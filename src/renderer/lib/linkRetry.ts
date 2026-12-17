@@ -24,9 +24,9 @@ import type { RemoteMachineView } from '../../shared/remote-machines'
 import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import { machineShownName } from '../../shared/container-rows'
 import { HELPER_HEALTH_THIS_COMPUTER } from '../../shared/service-health'
+import { machinesWithTabs, tabMachineKey, type HelperCardModel } from '../components/services/servicesModel'
 import { useSessionStore } from '../stores/sessionStore'
 import { reconnectHeldTab } from '../utils/heldLink'
-import { sessionMachine } from '../utils/hostAccounts'
 import { appRouteActionDeps, routeActionRun } from './routeStateToast'
 
 /** How long a link may be on its way back before the title bar says so. */
@@ -160,8 +160,8 @@ export interface PartSession {
   sshConfig?: { host: string; port: number; username: string }
 }
 
-/** One machine with a session lost on it: the machine, how it stands, and the
- *  sessions, in tab order. */
+/** One machine with a session open on it that is news, by the session rule: the
+ *  machine, how it stands, and the sessions, in tab order. */
 export interface MachinePart {
   /** The machine's device id, or HELPER_HEALTH_THIS_COMPUTER. */
   key: string
@@ -179,6 +179,8 @@ export interface MachinePartInput {
   machines: readonly RemoteMachineView[]
   /** The tabs on this computer that its session helper holds (utils/heldLink.ts useHeldLinkStore.tabs). */
   heldLinks: Readonly<Record<string, unknown>>
+  /** The helper cards the Services overlay draws (services/latestHelperCards.ts), or none yet. */
+  cards: readonly HelperCardModel[] | null
   platform?: string
 }
 
@@ -186,42 +188,43 @@ function sessionName(s: PartSession): string {
   return s.customName?.trim() || s.label
 }
 
-/** The parts to draw: each machine with a tab open there whose link was lost,
- *  ordered by its first tab. A machine a tab runs on is its device id (a tab on
- *  another machine, by sessionMachine) or This computer (a tab whose session
- *  helper holds it); a tab on no added machine has none. */
+/** The parts to draw (2.1.3-beta.40; the session rule): each machine with a
+ *  tab open there that is news, ordered by its first tab. Three things are news,
+ *  worst first: a tab that gave up its link, or whose helper's card needs you
+ *  (Unreachable); a link that has been on its way back for 10 s (Reconnecting);
+ *  a helper that stopped reporting (Not reporting). A card that needs you with
+ *  no tab open on its machine is not: it says so in the Services overlay only. A
+ *  machine a tab runs on is its device id (a tab on another machine, by
+ *  sessionMachine) or This computer (a tab whose session helper holds it). */
 export function machinePartsOf(input: MachinePartInput): MachinePart[] {
-  const byKey = new Map<string, { name: string; kind: MachineKind; tabs: Array<{ id: string; name: string; state: MachineState }> }>()
+  const withTabs = machinesWithTabs(input.sessions, input.machines, input.heldLinks)
+  // What each machine's card says, for the machines with a tab open.
+  const card = new Map<string, MachineState>()
+  for (const c of input.cards ?? []) {
+    if (!withTabs.has(c.key) || c.state.tone !== 'needs') continue
+    card.set(c.key, c.state.word === 'not reporting' ? 'not-reporting' : 'unreachable')
+  }
+  const byKey = new Map<string, { tabs: Array<{ id: string; name: string; state: MachineState }> }>()
   for (const s of input.sessions) {
+    const key = tabMachineKey(s, input.machines, input.heldLinks)
+    if (key === null) continue
     const incident = input.incidents[s.id]
-    if (!incident?.shown) continue
-    const state: MachineState = incident.word === 'gaveup' ? 'unreachable' : 'reconnecting'
-    const machine = sessionMachine(s, input.machines)
-    let key: string
-    let name: string
-    let kind: MachineKind
-    if (machine) {
-      key = machine.did
-      name = machineShownName(machine)
-      kind = machine.kind
-    } else if (input.heldLinks[s.id] !== undefined) {
-      key = HELPER_HEALTH_THIS_COMPUTER
-      name = 'This computer'
-      kind = thisComputerKind(undefined, input.platform)
-    } else {
-      continue
-    }
-    const entry = byKey.get(key) ?? { name, kind, tabs: [] }
+    const own = incident?.shown ? (incident.word === 'gaveup' ? 'unreachable' : 'reconnecting') : null
+    const said = card.get(key) ?? null
+    const state = own && said ? (RANK[own] >= RANK[said] ? own : said) : (own ?? said)
+    if (!state) continue
+    const entry = byKey.get(key) ?? { tabs: [] }
     entry.tabs.push({ id: s.id, name: sessionName(s), state })
     byKey.set(key, entry)
   }
   const parts: MachinePart[] = []
   for (const [key, e] of byKey) {
     const state = e.tabs.reduce<MachineState>((worst, t) => (RANK[t.state] > RANK[worst] ? t.state : worst), e.tabs[0].state)
+    const machine = input.machines.find((m) => m.did === key)
     parts.push({
       key,
-      name: e.name,
-      kind: e.kind,
+      name: machine ? machineShownName(machine) : 'This computer',
+      kind: machine ? machine.kind : thisComputerKind(undefined, input.platform),
       state,
       word: MACHINE_STATE_WORDS[state],
       tabs: e.tabs.filter((t) => t.state === state).map(({ id, name }) => ({ id, name })),

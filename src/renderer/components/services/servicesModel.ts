@@ -303,6 +303,10 @@ function versionText(v: [number, number, number] | null | undefined): string | n
   return v ? `${v[0]}.${v[1]}.${v[2]}` : null
 }
 
+/** A helper that is up and linked and has stopped reporting: its card's state (a
+ *  needs-you state with no action of its own: the figures say why). */
+const NOT_REPORTING: ItemState = { tone: 'needs', word: 'not reporting' }
+
 function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
   if (!m || m.answered === 0) return null
   return {
@@ -403,6 +407,53 @@ export function endedTabsByMachine(sessions: readonly EndedTabSession[], machine
   return out
 }
 
+/** What machinesWithTabs reads of a tab in the session store. */
+export interface MachineTabSession {
+  id: string
+  remoteDid?: string
+  sshConfig?: { host: string; port: number; username: string }
+}
+
+/** The machine a tab runs on, as the helper cards key it: an added machine's
+ *  device id (sessionMachine: its kept session's machine, else the machine its
+ *  SSH target is), or HELPER_HEALTH_THIS_COMPUTER for a tab whose link this
+ *  computer's session helper holds (`heldLinks`, by tab id: utils/heldLink.ts
+ *  useHeldLinkStore.tabs, which has a tab while its link is up or off). Null
+ *  for a tab on no added machine and with no held link. */
+export function tabMachineKey(session: MachineTabSession, machines: readonly RemoteMachineView[], heldLinks: Readonly<Record<string, unknown>>): string | null {
+  const m = sessionMachine(session, machines)
+  if (m) return m.did
+  return heldLinks[session.id] !== undefined ? HELPER_HEALTH_THIS_COMPUTER : null
+}
+
+/** The machines a session of the user's is open on (2.1.3-beta.40, the title
+ *  bar's session rule): a machine or helper that stops answering is news on
+ *  the bar only while one of these. Its card in the overlay says it either way. */
+export function machinesWithTabs(sessions: readonly MachineTabSession[], machines: readonly RemoteMachineView[], heldLinks: Readonly<Record<string, unknown>>): Set<string> {
+  const out = new Set<string>()
+  for (const s of sessions) {
+    const key = tabMachineKey(s, machines, heldLinks)
+    if (key !== null) out.add(key)
+  }
+  return out
+}
+
+/** The machines whose helper stopped reporting (2.1.3-beta.40): it holds
+ *  sessions the app is linked to, none of its holders is an older helper that
+ *  never offered a report, none answers now, and the last thing main noted of
+ *  it is that its reports went (helper-health.ts noteEvents: 'no-report', not
+ *  followed by 'report-back'). A first read that has not come is not that. */
+export function silentMachines(snap: HelperHealthSnapshot | null): Set<string> {
+  const out = new Set<string>()
+  if (!snap) return out
+  const last = new Map<string, HelperHealthEvent['kind']>()
+  for (const e of snap.events) last.set(e.machine, e.kind)
+  for (const m of snap.machines) {
+    if (m.holders > 0 && m.holders !== m.older && m.answered === 0 && last.get(m.id) === 'no-report') out.add(m.id)
+  }
+  return out
+}
+
 /** This computer first, then each added machine in the Machines page's order. */
 export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   const snap = input.helpers
@@ -415,6 +466,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   const kind: MachineKind = thisComputerKind(status?.system, input.platform)
   const localVersion = versionText(local?.version) ?? (status?.helper.version ? reasonDataText(status.helper.version) : null)
   const live = liveHelperState(input.helperRow, status)
+  const silent = silentMachines(snap)
   let localState: ItemState
   switch (live) {
     case 'ready': localState = { tone: 'ok', word: 'healthy' }; break
@@ -424,6 +476,9 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     case 'off': localState = { tone: 'off', word: 'off' }; break
     default: localState = { tone: 'busy', word: 'reading' }
   }
+  // Its helper is up but none of its holders answers any more: its figures are
+  // blank and its state said so (2.1.3-beta.40), never "healthy".
+  if (localState.word === 'healthy' && silent.has(HELPER_HEALTH_THIS_COMPUTER)) localState = NOT_REPORTING
   // The reason: the status's code and data where the status says the same;
   // else (the row moved first) the row's own last error, as data.
   const statusSays = status?.helper.state === live
@@ -478,8 +533,9 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       : !v.checked ? { tone: 'needs', word: 'needs check' }
       : waiting ? (at - waitFrom < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
       : gaveUp ? { tone: 'needs', word: 'unreachable' }
+      : silent.has(v.did) ? NOT_REPORTING
       : { tone: 'ok', word: 'healthy' }
-    const reason = state.tone === 'needs'
+    const reason = state.tone === 'needs' && state !== NOT_REPORTING
       ? joinReason([
         seen > 0 ? lastCheckLine(clockText(seen)) : null,
         // A lost link has no Check reason: the last Check passed.
@@ -501,18 +557,12 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       running: holders > 0,
       reachable: v.reachable,
       reason,
-      action: state.tone === 'needs' ? 'reconnect' : null,
-      lead: state.tone === 'needs' || state.word === 'reconnecting' ? 'reconnect' : null,
+      action: state.tone === 'needs' && state !== NOT_REPORTING ? 'reconnect' : null,
+      lead: (state.tone === 'needs' && state !== NOT_REPORTING) || state.word === 'reconnecting' ? 'reconnect' : null,
       dim: state.word === 'unreachable',
     })
   }
   return cards
-}
-
-/** The cards that need the user: the tone the overlay draws as its needs-you
- *  state (the one rule; the title bar's Services cap reads it from here). */
-export function cardsNeedingYou(cards: readonly HelperCardModel[]): HelperCardModel[] {
-  return cards.filter((c) => c.state.tone === 'needs')
 }
 
 /** The view the Services overlay opens in: what the user chose last

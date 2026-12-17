@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { SERVICE_ID } from '../../shared/service-health'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../shared/service-health'
-import { cardsNeedingYou, serviceState } from './services/servicesModel'
-import type { HelperCardModel } from './services/servicesModel'
+import { serviceState } from './services/servicesModel'
 import { useHelperCards } from './services/useHelperCards'
 import { CapWord } from './ui/Cap'
 import { sayNewFreezes } from '../lib/freeze-toast'
@@ -28,35 +27,24 @@ const STATE_SEVERITY: Record<string, number> = {
   crashed: 5,
 }
 
-/** `needs`: a helper card needs the user. It is read as its own state, the
- *  amber dot alone, beating, never a tint or a word (below). */
-type Reading = { tone: Tone; word: string | null; tip: string; needs?: boolean }
+type Reading = { tone: Tone; word: string | null; tip: string }
 
 /** The pill's hover: its state in a word or two, in the overlay's own words
  *  (services/servicesModel.ts serviceState), never a row's internals
  *  (2.1.3-beta.33 lane V3, the Fable review of beta.32, finding 21; the
- *  approved mockup v8 draws "Services: all running", "Services: degraded",
- *  "Services: needs you"). The detail is in the overlay. */
+ *  approved mockup v8 draws "Services: all running", "Services: degraded").
+ *  The detail is in the overlay. */
 export const SERVICES_TIP = {
   unknown: 'Services: unknown',
   allRunning: 'Services: all running',
-  needsYou: 'Services: needs you',
   off: 'Services: off',
   state: (word: string) => `Services: ${word}`,
 } as const
 
-/** What the pill says: the services' worst row, and where that is well (green)
- *  or off (grey) a helper card that needs the user. That one is the amber dot
- *  alone, and the dot beats: no tint and no word (Services v3,
- *  services/index.html .svc-chip[data-needs] .tb-dot; the approved mockup
- *  v8's Helper state, which takes the tone away and sets data-needs). A
- *  service that is worse (amber with its own word, or red) decides it. */
-function worst(services: ServiceHealth[], needing: readonly HelperCardModel[] = []): Reading {
-  const r = worstService(services)
-  if (needing.length === 0 || r.tone === 'amber' || r.tone === 'red') return r
-  return { tone: r.tone, word: null, tip: SERVICES_TIP.needsYou, needs: true }
-}
-
+/** What the pill says: the services' worst row. A helper card that needs the
+ *  user is not the pill's to say (2.1.3-beta.40, the title bar's session rule):
+ *  the machine part leads this group while a session of the user's is open on
+ *  that machine, and the card says it in the overlay either way. */
 function worstService(services: ServiceHealth[]): Reading {
   if (!services.length) return { tone: 'grey', word: null, tip: SERVICES_TIP.unknown }
 
@@ -161,15 +149,15 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
     sayLastHang(snap, deps)
   }, [snap, activeId])
 
-  // A helper that needs the user, read as the overlay reads it; none until
-  // the services are, so a start-up read cannot colour the pill alone.
-  const cards = useHelperCards(open, snap?.services.find((s) => s.id === SERVICE_ID.helper))
-  const w0 = worst(snap?.services ?? [], snap ? cardsNeedingYou(cards) : [])
+  // The helper cards, read as the overlay reads them and kept as the latest
+  // (the machine part of the title bar and Ask Conductor read them from there).
+  useHelperCards(open, snap?.services.find((s) => s.id === SERVICE_ID.helper))
+  const w0 = worstService(snap?.services ?? [])
 
   // 2.1.3-beta.40 (FRZ40 PR 4): a cause that keeps coming back (the snapshot's
   // `raise`, betas only) says Slow in amber until Services is opened, once per
   // cause; a state of its own that is worse (amber with a word, red) decides
-  // first, and so does a helper that needs the user. Never a toast. Opening
+  // first. Never a toast. Opening
   // Services (and a snapshot that comes in while it is open) marks every raised
   // cause seen, in the settings (servicesWeekSeen), so a restart does not say it
   // again; a cause that has left the raise is dropped from the list, so a return
@@ -184,7 +172,7 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
     if (next) void updateSettings({ servicesWeekSeen: next })
   }, [settingsLoaded, seen, snap, open, updateSettings])
   const unseen = settingsLoaded ? unseenRaise(snap, new Set(seen)) : []
-  const slow = !open && unseen.length > 0 && !w0.needs && w0.tone !== 'amber' && w0.tone !== 'red'
+  const slow = !open && unseen.length > 0 && w0.tone !== 'amber' && w0.tone !== 'red'
   const w: Reading = slow ? { tone: 'amber', word: SLOW_WORD, tip: SLOW_TIP } : w0
 
   return (
@@ -198,17 +186,13 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
       }}
       data-conductor-pill
       className="cap-part titlebar-no-drag"
-      data-tone={w.needs ? undefined : TONE[w.tone]}
-      // The needs-you beat runs on the dot (styles.css .cap-part[data-needs]
-      // .cap-dot): an asking signal, three beats, then still; none under
-      // reduced motion (lib/windowMotion.ts ASKING_SIGNALS).
-      data-needs={w.needs ? '' : undefined}
+      data-tone={TONE[w.tone]}
       title={w.tip}
       aria-expanded={open}
       aria-haspopup="dialog"
       aria-label="Services"
     >
-      <span className={`cap-dot rounded-full ${w.needs ? DOT.amber : DOT[w.tone]}`} />
+      <span className={`cap-dot rounded-full ${DOT[w.tone]}`} />
       <span>Services</span>
       <CapWord word={w.word} />
     </button>
