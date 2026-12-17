@@ -176,23 +176,29 @@ describe('forget: somebody else wrote the file', () => {
     expect(nowWrites).toEqual([])
   })
 
-  it('several writers are followed in the order they asked, so the last one has the last word', () => {
+  it('several writers: the last one replaces the hooks of the earlier ones, so only the last one has a word', () => {
     const order: string[] = []
     saver.save(req('v1', { keep: false }))
     saver.forget(FILE, () => order.push('first writer'))
     saver.forget(FILE, () => order.push('second writer'))
     land({ kind: 'saved', size: 1 })
-    expect(order).toEqual(['first writer', 'second writer'])
+    expect(order).toEqual(['second writer'])
   })
 
-  it('a hook that throws does not stop the others or the next save', () => {
+  it('a writer that asks nothing of the landing (a removal) takes the earlier writers\' hooks away: nothing is rewritten after it', () => {
+    const order: string[] = []
+    saver.save(req('v1', { keep: false }))
+    saver.forget(FILE, () => order.push('a writer that wants the file rewritten'))
+    saver.forget(FILE) // the account was removed: the file must stay gone
+    land({ kind: 'saved', size: 1 })
+    expect(order).toEqual([])
+  })
+
+  it('a hook that throws does not stop the next save', () => {
     saver.save(req('v1', { keep: false }))
     saver.forget(FILE, () => { throw new Error('the writer failed') })
-    const ran: string[] = []
-    saver.forget(FILE, () => ran.push('second'))
     saver.save(req('v2', { keep: false }))
     land({ kind: 'saved', size: 1 })
-    expect(ran).toEqual(['second'])
     expect(held).toHaveLength(1)
   })
 })
