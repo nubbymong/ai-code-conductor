@@ -717,6 +717,61 @@ describe('ci.yml: the Snap e2e dispatch also runs the Sentinel spec', () => {
   })
 })
 
+// 2.1.3-beta.40 lane STAT40 (PR 2): after the Sentinel shots, the same dispatch
+// runs the title bar statuses spec against the built app, with retries off,
+// failing on a retried or flaky test as they do; its readings, its shots and
+// its report go into the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', () => {
+  const STATUSES_SPEC = 'tests/e2e/title-bar-statuses.spec.ts'
+  const RUN = 'Run the title bar statuses shots'
+  const CHECK = 'Fail a title bar statuses run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the Sentinel shots, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${STATUSES_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a Sentinel run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.STATUSES_E2E_OUT ?? '')
+    expect(out, 'STATUSES_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(STATUSES_SPEC)
+    expect(spec).toContain('process.env.STATUSES_E2E_OUT')
+    expect(spec).toContain("'title-bar-statuses-readings.json'")
+    expect(spec).toContain("'title-bar-statuses-1600.png'")
+    for (const prefix of ['statuses-rest', 'statuses-flyout', 'statuses-pinned', 'statuses-provider', 'statuses-sentinel']) expect(spec, prefix).toContain(`'${prefix}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('title bar statuses shots')
+  })
+})
+
 // 2.1.3-beta.36, Command buttons v1 PR 2: after the Sentinel shots, the same
 // dispatch runs the command button spec against the built app, with retries
 // off, failing on a retried or flaky test as they do; its readings, its shots
