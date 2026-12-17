@@ -1285,9 +1285,25 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
 folder. The **Logs** tab is a
-chat-style transcript viewer with search and a timeline. Slots are labeled by
-the session's work name (or config label), so a renamed session is easy to
-find later.
+list of conversations with a chat-style transcript viewer and search beside it.
+A conversation that was resumed into a new file is one conversation, and the
+copy is hidden. A conversation is called by the name
+you gave the session, else the assistant's own title, else its first prompt, so
+a renamed session is easy to find later.
+
+The list groups the same conversations five ways, chosen in the row of chips
+above it: **Recent**, **Projects**, **Machines**, **Accounts** and **Dates**. A
+group shows its newest five and **More**; a group with nothing in the last
+seven days is its name and a count until you open it. The conversation you open
+has an outline beside it: a tick for each of your prompts, a longer one where
+it was resumed and a line for each new day; click a tick to jump to it. Search
+(press **/** to put the cursor in the field) shows its matches in the list, with
+the word marked; they stay until you clear the field. **More** on the page has
+**Delete all**, and **More** on an open conversation has **Delete**, which is
+off while the conversation is live; both ask first, and delete the app's index
+only, never the conversation's own files. The first start after an update that
+changes how conversations are kept builds them once, in the background, with
+grey bars in the list until it ends.
 
 Logs follows a running conversation live only while a Logs view is on screen,
 the Logs tab or a session's Logs pane. With none on screen the app reads a

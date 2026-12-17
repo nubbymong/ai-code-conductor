@@ -11,9 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.40] - 2026-12-17
 
+### Added
+- The Logs page is a list of conversations, not of sessions. The list is on the left, each conversation with its title, its project, its prompts and its time, and the one you open is on the right with an outline beside it: a tick for each of your prompts, a longer one where it was resumed and a line for each new day. It opens on Recent with the latest finished conversation open, and a conversation you are in now has a green dot and its age.
+- The list groups the same conversations five ways: Recent, Projects, Machines, Accounts and Dates. A group shows its newest five and More; one with nothing in the last seven days is only its name and a count until you open it. A conversation that Claude Code or Codex carried into a new file when it was resumed is one conversation here, and the copy is hidden, not deleted.
+
 ### Changed
 - The update check asks GitHub's public address only. When that gets no answer (a timeout, a network error or a server error) it asks once more after 3 seconds, so a check takes at most 23 seconds. Each ask ends after 10 seconds, also when the reply stops part way or only trickles in, which could leave the check waiting for ever. A 404, a 403 and the hourly limit are answers and are not asked again. The GitHub CLI is no longer used to check for an update or to download one; the rule that nothing is installed without the release's CHECKSUMS.txt is unchanged.
 - A check that could not ask GitHub is logged as information with its reason, not as an error. The hourly limit is said once for each time it resets. Anything else that goes wrong in the check is still an error.
+- Search shows its matches in the list, in place of the groups: the line with the word marked, its time and its project. They stay until you clear the field, and the conversation you have open stays open on the right. A conversation's copies are not matched twice. / puts the cursor in the field, Escape clears it, and Up and Down move through the rows.
+- Delete is in the open conversation's More and Delete all is in the page's More, each asking in the app's own dialog. Delete is off for a conversation that is live. Deleting a conversation removes its hidden copies with it, and Clear all is now Delete all.
+- A command you ran, a background result, an interruption, a compaction and a context line are one quiet line each in a transcript, with their kind and time. A transcript that is on its way is grey bars, and one that could not be read says Could not load, with Retry.
+- The first start after this update builds the conversations once, in the background, and asks nothing. The list is grey bars while it runs and opens on the latest conversation when it ends. The Memory page's link to a session opens that session's conversation.
 
 ### Fixed
 - A Codex session's transcript, once the app has found it, is no longer read on the main thread by a timer, so a drive that stops answering no longer freezes the app through it. The transcript was opened, checked and closed twice a second for as long as the session was open, and four freezes of 4 to 24 seconds on one day were that. It is now read on a thread of its own, one per drive. The eight places that read your saved settings and check the result answer from memory too, as the others did in beta.39. Other file reads can still wait on a stalled drive, among them the search that finds a new session's transcript.
