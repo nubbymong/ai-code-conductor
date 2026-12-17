@@ -471,7 +471,8 @@ export type SpawnFn = (file: string, args: readonly string[], opts: SpawnOptions
  * lease, starts ssh as before.
  */
 export function signInSpawnOptions(env: Record<string, string>, lease?: Pick<SignInLease, 'env' | 'noTerminal'> | null): SpawnOptions {
-  return { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...env, ...(lease?.env ?? {}) }, ...(lease?.noTerminal ? { detached: true } : {}) }
+  const own: SpawnOptions = { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...env, ...(lease?.env ?? {}) } }
+  return lease?.noTerminal ? { ...own, detached: true } : own
 }
 
 /**

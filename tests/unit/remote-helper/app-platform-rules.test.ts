@@ -48,6 +48,13 @@ const KEPT: Record<string, string> = {
   // on every system, and L2.2 made that reachable on macOS and Linux). It
   // narrows a limit to the system that has it; no system loses a feature.
   "askpass.ts: return this.d.needsAsciiProgram ?? this.d.platform === 'win32'": 'the plain-ASCII program rule is a limit of the Windows ssh client (probe P2)',
+  // 2.1.3-beta.39 (LEG39 PR 5): an ssh older than 8.4 runs its askpass only with no
+  // terminal attached and DISPLAY set, which the app gives it by starting it in a
+  // session of its own (setsid, held on OpenSSH 8.2 by the askpass-older-ssh CI job).
+  // The Windows ssh has no such session to leave: it waits on its hidden console, so
+  // its tab says Update ssh. It narrows a limit to the system that has it; macOS and
+  // Linux gain a sign-in and no system loses one.
+  "askpass.ts: return this.d.olderRule ?? this.d.platform !== 'win32'": 'the older askpass rule needs a session of its own, which the Windows ssh client has no way into',
 }
 
 function sources(dir: string): string[] {
