@@ -83,6 +83,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A config on another machine is made by picking the machine: its address, port and user come from the machine you added, so none of them is typed. A config that names a machine you have not added shows it as its own row, Needs helper. Browse picks a folder on This computer only; on a machine the folder is typed.' },
       { type: 'fix', description: 'A password or secret argument the keychain refuses to save is no longer marked as saved: the tab says it was not saved and the config goes back to what it was. A copy made with Duplicate no longer says Saved for a password, a sudo password or a secret argument it does not hold, and a config moved off Terminal no longer keeps its secret-argument mark.' },
       { type: 'fix', description: 'Default Working Directory in Settings is now used: a new config\'s Folder starts with it. It was saved and read by nothing.' },
+      { type: 'improvement', description: 'The app no longer puts a CI failed note in a session\'s prompt by itself when a GitHub workflow run fails: the built-in CI Self-Heal channel rule is removed. The GitHub panel still shows the run.' },
     ],
   },
   {

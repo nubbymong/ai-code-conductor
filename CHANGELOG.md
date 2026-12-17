@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A session on another machine says the machine's name over Not read in its Logs pane, in place of the line about SSH, and its Logs button reads the machine's name, then not read. That session's conversation is not read.
 - A Logs transcript opens at once: its newest page loads first, and the timeline rail reads a small summary instead of every row of the conversation, so a long one no longer takes over ten seconds or ends in couldn't load. Deleting a conversation or clearing all now gives the space back on disk.
 - A config on another machine is made by picking the machine: its address, port and user come from the machine you added, so none of them is typed. A config that names a machine you have not added shows it as its own row, Needs helper. Browse picks a folder on This computer only; on a machine the folder is typed.
+- The app no longer puts a CI failed note in a session's prompt by itself when a GitHub workflow run fails: the built-in CI Self-Heal channel rule is removed. The GitHub panel still shows the run.
 
 ### Fixed
 - Tokenomics switched off in Settings now reads off in Services, with Off in Settings on its Restart, as the hooks gateway does. It read stopped, as if it had failed.

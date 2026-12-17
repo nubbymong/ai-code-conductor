@@ -3,7 +3,6 @@ import { logError } from './debug-logger'
 
 export interface InternalEventMap {
   'pr:merged': { repo: string; number: number; branch: string }
-  'ci:failed': { sessionId?: string; prBranch?: string; logTail: string; repo?: string }
   'tokenomics:anomaly': { sessionId: string; sessionLabel: string; headroom: number; tool?: string; spendDelta: number; baseline: number }
   'memory:added': { project: string; projectPath?: string; entryTitle: string; entryBody: string }
   'attention:pulse': { sessionId: string }
