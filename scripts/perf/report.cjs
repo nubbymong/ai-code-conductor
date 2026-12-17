@@ -49,6 +49,30 @@ const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
 
+/** A processor's name with its whitespace squeezed. */
+const squeeze = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '')
+/** The processor a results folder was measured on: the name the sampler's headers carry (cpuName), else the run record's,
+ *  and the MHz Windows reports. Either may be missing (a folder from before the name was read has the MHz only). */
+function processorOf(record, headers, rate) {
+  const named = (headers || []).map((h) => squeeze(h && h.cpuName)).find(Boolean)
+  return { name: named || squeeze(record && record.machine && record.machine.processor) || null, mhz: (rate && rate.mhz) || null }
+}
+/** What tells two processors apart: the name when it has one, else the MHz; null when neither was recorded. */
+const processorKey = (p) => squeeze(p && p.name) || (p && p.mhz ? `${p.mhz} MHz` : null)
+/** A processor as the table names it. */
+const processorLabel = (p) => { const n = squeeze(p && p.name); return n && p.mhz ? `${n} (${p.mhz} MHz)` : n || (p && p.mhz ? `${p.mhz} MHz` : null) }
+/** The distinct processors of a list of folders' processors (by processorKey), in the order met; none recorded are left out. */
+function distinctProcessors(list) {
+  const seen = new Map()
+  for (const p of list || []) { const k = processorKey(p); if (k !== null && !seen.has(k)) seen.set(k, p) }
+  return [...seen.values()]
+}
+/** The processors a build's probes (or day) ran on, as one phrase: "2445 MHz", or "a and b" for two, or "not recorded". */
+const processorPhrase = (list) => (list && list.length ? list.map(processorLabel).join(' and ') : 'not recorded')
+/** Whether the builds' probes did not all run on the same processor: more than one processor among them all
+ *  (a build whose own two runs were on two counts too). A build with none recorded is not compared. */
+const probesProcessorsDiffer = (builds) => distinctProcessors(builds.flatMap((b) => (b.processors && b.processors.probes) || [])).length > 1
+
 /** What kind of run a run.json is: the day (--day), the probes grid (--probes) or the B1 grid. */
 function runKind(record) {
   const o = (record && record.options) || {}
@@ -387,7 +411,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     dir, appVersion: record.options && record.options.appVersion, checkout: record.checkout || null, started: record.started, finished: record.finished,
     aborted: record.aborted || null, header: null, windows: [], profiles: [], ab: [], failed: failedRuns(record), cleanup: [],
     probes: !!(record.options && record.options.probes), label: record.label || null, app: record.app || null, load: (record.options && record.options.load) || null, probeSetup: [], starts: null,
-    kind: runKind(record), machine: record.machine || null, day: null,
+    kind: runKind(record), machine: record.machine || null, processor: null, day: null,
   }
   // Each file is read once. The cycle counter's rate is one for the folder (one machine): the highest of the
   // sampler headers of every window's and A/B's sample file (A.cycleRate), read before any window is analysed.
@@ -404,6 +428,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
   sampleFiles.delete(undefined)
   const rate = A.cycleRate([...sampleFiles].flatMap((file) => readSamples(file).headers))
   json.cycleRate = rate
+  json.processor = processorOf(record, [...sampleFiles].flatMap((file) => readSamples(file).headers), rate)
   const raw = new Map()
   for (const runRec of record.runs) {
     json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [], freezes: runRec.freezes || null })
@@ -965,18 +990,22 @@ function stableCell(build, row) {
 
 /** The table as data: the builds in the order given, then each row's cell per build. */
 function stableTable(builds) {
-  const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => stableCell(b, row)) }))
-  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null })), rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
+  const unlike = probesProcessorsDiffer(builds)
+  const mark = (row, c) => (unlike && row.from === 'probes' && c ? { ...c, unlike: true } : c)
+  const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
+  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
 }
 
 /** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
- *  "one run", or how many of the expected runs it has; and a star when the spread is a quarter of the mean or more. */
+ *  "one run", or how many of the expected runs it has; a star when the spread is a quarter of the mean or more;
+ *  and "(!)" when it is a processor cell and the builds' probes did not all run on the same processor. */
 function stableText(c, digits) {
   if (!c) return 'not measured'
   const mean = A.fixed(c.mean, digits)
-  if (c.runs < c.expected) return `${mean} (${c.runs} of ${c.expected} runs)`
-  if (c.runs === 1) return `${mean} (one run)`
-  return `${mean} (spread ${A.fixed(c.spread, digits)})${tooNoisy(c) ? ' *' : ''}`
+  const unlike = c.unlike ? ' (!)' : ''
+  if (c.runs < c.expected) return `${mean} (${c.runs} of ${c.expected} runs)${unlike}`
+  if (c.runs === 1) return `${mean} (one run)${unlike}`
+  return `${mean} (spread ${A.fixed(c.spread, digits)})${tooNoisy(c) ? ' *' : ''}${unlike}`
 }
 
 /** The kind of machine the builds were measured on, from their runs' records. */
@@ -993,10 +1022,15 @@ function renderStable(builds, { quick = false } = {}) {
   const md = ['# Stable notes: the app\'s processor, memory, log and file calls, build against build', '']
   if (quick) md.push('**A quick check of the harness: these figures are not to be quoted.** The plan was shortened to see that it runs.', '')
   md.push(machineLine(builds), '')
+  for (const [part, word] of [['probes', 'probes'], ['day', 'days']]) {
+    if (!builds.some((b) => b.processors && b.processors[part] && b.processors[part].length)) continue
+    md.push(`Processors of the ${word}: ${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors[part])}`).join('; ')}.`, '')
+  }
   md.push(A.markdownTable([
     { label: 'Figure', align: 'left', get: (r) => r.label },
     ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
   ], t.rows))
+  if (t.processorsDiffer) md.push('', `(!) The builds' probes did not all run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}), so their processor cells do not compare: the same build under the same load has read up to a fifth apart on two processors (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
   if (noisy.length) md.push('', '* The spread of the runs is a quarter of the mean or more: not a figure to quote. ' + noisy.join('; ') + '.')
   // Windows and days in which fewer CLIs ran than the tabs they should have had are not quoted: a tab that died would make the build look cheaper.
@@ -1043,6 +1077,8 @@ function readBuild(dir, serviceMap) {
     label: first.label || path.basename(dir),
     version: (first.app && first.app.productVersion) || first.appVersion || null,
     machines: [...new Set(analysed.map((j) => j.machine && j.machine.kind).filter(Boolean))],
+    // The processors of the probes and of the day, as each results folder's own readings say: the builds' tables do not compare across them.
+    processors: { probes: distinctProcessors(analysed.filter((j) => j.kind === 'probes').map((j) => j.processor)), day: distinctProcessors(analysed.filter((j) => j.kind === 'day').map((j) => j.processor)) },
     probes: analysed.filter((j) => j.kind === 'probes'),
     day: analysed.filter((j) => j.kind === 'day'),
     folders: subs,
@@ -1059,7 +1095,7 @@ function buildsCli(argv) {
   const md = renderStable(builds, { quick: argv.includes('--quick') })
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
-  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, folders: b.folders })) }, null, 1))
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })) }, null, 1))
   console.log(md.join('\n'))
 }
 

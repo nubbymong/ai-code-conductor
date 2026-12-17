@@ -851,6 +851,7 @@ async function cli() {
     return
   }
   const machine = process.platform === 'win32' ? G.machineModel() : {}
+  const processor = process.platform === 'win32' ? G.processorName() : null
   const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, ...machine })
   if (refusal) throw new S.StageRefusal(refusal)
   const stage = S.resolveStage(process.env)
@@ -872,7 +873,7 @@ async function cli() {
   OUT = out
   fs.mkdirSync(OUT, { recursive: true })
   const exe = process.env.CCC_STAGE_APP_EXE ? path.resolve(process.env.CCC_STAGE_APP_EXE) : null
-  record = { started: Date.now(), options: opts, label: opts.label, app: { exe, productVersion: exe ? productVersion(exe) : null }, ports: { cdp: PORT, inspect: INSPECT }, stageRoot: stage.ROOT, checkout: checkout(), machine: G.machineKind({ env: process.env, ...machine }), harnessPids: [process.pid], plan: runs, runs: [] }
+  record = { started: Date.now(), options: opts, label: opts.label, app: { exe, productVersion: exe ? productVersion(exe) : null }, ports: { cdp: PORT, inspect: INSPECT }, stageRoot: stage.ROOT, checkout: checkout(), machine: G.machineKind({ env: process.env, ...machine, processor }), harnessPids: [process.pid], plan: runs, runs: [] }
   save()
   log(`perf matrix: ${runs.length} runs, about ${mins} min; results in ${OUT}; checkout ${record.checkout.commit || '?'}${record.checkout.changed ? ' (with changes)' : ''}`)
   try {

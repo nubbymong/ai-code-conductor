@@ -72,11 +72,15 @@ $os = Get-CimInstance Win32_OperatingSystem
 $mhz = $null
 try { $mhz = [int](Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -Name '~MHz').'~MHz' } catch { $mhz = $null }
 $cyclesPerSec = [CccPerfCycles]::PerSecond(5, 100)
+# The processor's name, so a results folder says what it ran on (a runner is drawn for each leg, and the same build under the
+# same load reads up to a fifth apart on two processors).
+$cpuName = $null
+try { $cpuName = ("$((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)" -replace '\s+', ' ').Trim() } catch { $cpuName = $null }
 Emit @((@{
   kind = 'header'; tag = $Tag; t = (Now); samplerPid = $PID; intervalSec = $IntervalSec; durationSec = $DurationSec
   logicalCpus = [int]$cs.NumberOfLogicalProcessors; memMb = [math]::Round($cs.TotalPhysicalMemory / 1MB)
   os = "$($os.Caption) $($os.BuildNumber)"; model = "$($cs.Model)"
-  cyclesPerSec = [math]::Round($cyclesPerSec); mhz = $mhz
+  cyclesPerSec = [math]::Round($cyclesPerSec); mhz = $mhz; cpuName = $cpuName
 } | ConvertTo-Json -Compress))
 
 $seen = @{}

@@ -821,7 +821,7 @@ const APP = '"C:\\Programs\\AI Code Conductor\\AI Code Conductor.exe" --user-dat
 type Win = { tag: string; header: Record<string, unknown> | null }
 
 /** A results folder with one run and a window for each header: the same process, a main using 10 % of the machine's true rate. */
-function folder(root: string, name: string, wins: Win[], options: Record<string, unknown> = { probes: true }): string {
+function folder(root: string, name: string, wins: Win[], options: Record<string, unknown> = { probes: true }, label: string = name): string {
   const dir = join(root, name)
   mkdirSync(dir, { recursive: true })
   const refs: Array<{ file: string }> = []
@@ -836,7 +836,7 @@ function folder(root: string, name: string, wins: Win[], options: Record<string,
     writeFileSync(join(dir, `window-${w.tag}.json`), JSON.stringify({ tag: w.tag, run: 'r', kind: 'grid', n: 0, mode: 'busy', off: 'none', from: 0, to: 10000, samples: `samples-${w.tag}.jsonl` }))
     refs.push({ file: `window-${w.tag}.json` })
   }
-  writeFileSync(join(dir, 'run.json'), JSON.stringify({ started: 1, options, label: name, stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [], runs: [{ id: 'r', n: 1, appPid: 100, windows: refs, profiles: [], ab: [] }] }))
+  writeFileSync(join(dir, 'run.json'), JSON.stringify({ started: 1, options, label, stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [], runs: [{ id: 'r', n: 1, appPid: 100, windows: refs, profiles: [], ab: [] }] }))
   return dir
 }
 
@@ -954,8 +954,8 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
     try {
       const a = join(root, 'a')
       const b = join(root, 'b')
-      folder(a, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2445, cpuName: 'Test CPU A' } }])
-      folder(b, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }])
+      folder(a, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2445, cpuName: 'Test CPU A' } }], { probes: true }, 'a')
+      folder(b, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }], { probes: true }, 'b')
       const out = join(root, 'out', 'stable-notes.md')
       const r = run(['--builds', a, b, '--out', out])
       expect(r.status, r.stderr).toBe(0)
@@ -965,13 +965,13 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
       expect(md.split('\n').find((l) => l.startsWith('| Processor with 10 working tabs'))).toMatch(/10\.0 \(one run\) \(!\) \| 10\.0 \(one run\) \(!\) \|/)
       // On one processor there is neither the line of stars nor the stars.
       const c = join(root, 'c')
-      folder(c, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }])
+      folder(c, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }], { probes: true }, 'c')
       const out2 = join(root, 'out2', 'stable-notes.md')
       expect(run(['--builds', b, c, '--out', out2]).status).toBe(0)
       expect(readFileSync(out2, 'utf8')).not.toContain('(!)')
       // The folder's own run record names it too, for a sampler without the name.
       const d = join(root, 'd')
-      const dd = folder(d, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596 } }])
+      const dd = folder(d, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596 } }], { probes: true }, 'd')
       const rec = JSON.parse(readFileSync(join(dd, 'run.json'), 'utf8'))
       writeFileSync(join(dd, 'run.json'), JSON.stringify({ ...rec, machine: { ...rec.machine, processor: 'Test CPU D' } }))
       const out3 = join(root, 'out3', 'stable-notes.md')

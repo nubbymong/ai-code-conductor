@@ -57,10 +57,11 @@ function testVmRefusal({ platform, env, model, manufacturer }) {
  * What kind of machine the run was on, for the report: 'GitHub-hosted runner',
  * 'Hyper-V test VM' (the opt-in set and a Hyper-V guest by its model), or
  * 'unknown'. The model and manufacturer are kept as read (null when they were
- * not).
+ * not), and the processor's name when it was read (the field is left out when it was not):
+ * the same build under the same load reads up to a fifth apart on two processors.
  */
-function machineKind({ env, model, manufacturer }) {
-  const m = { model: model || null, manufacturer: manufacturer || null }
+function machineKind({ env, model, manufacturer, processor }) {
+  const m = { model: model || null, manufacturer: manufacturer || null, ...(processor ? { processor } : {}) }
   if (hostedRunner(env)) return { kind: 'GitHub-hosted runner', ...m }
   const vm = String(model || '').trim() === 'Virtual Machine' && /^Microsoft\b/i.test(String(manufacturer || '').trim())
   return { kind: vm && env && env[OPT_IN] === '1' ? 'Hyper-V test VM' : 'unknown', ...m }
@@ -74,6 +75,16 @@ function machineModel(exec = execFileSync) {
     return i < 0 ? {} : { model: out.slice(0, i), manufacturer: out.slice(i + 1) }
   } catch {
     return {}
+  }
+}
+
+/** This machine's processor, by name (Win32_Processor), whitespace squeezed; null when it cannot be read. */
+function processorName(exec = execFileSync) {
+  try {
+    const out = String(exec('powershell.exe', ['-NoProfile', '-Command', '(Get-CimInstance Win32_Processor | Select-Object -First 1).Name'], { encoding: 'utf8', windowsHide: true, timeout: 30000 })).replace(/\s+/g, ' ').trim()
+    return out || null
+  } catch {
+    return null
   }
 }
 
@@ -112,4 +123,4 @@ function resultsDir(S, stage, given, stamp) {
   return p
 }
 
-module.exports = { OPT_IN, hostedRunner, hostedRunnerRefusal, testVmRefusal, machineKind, machineModel, checkStagedApp, resultsDir }
+module.exports = { OPT_IN, hostedRunner, hostedRunnerRefusal, testVmRefusal, machineKind, machineModel, processorName, checkStagedApp, resultsDir }
