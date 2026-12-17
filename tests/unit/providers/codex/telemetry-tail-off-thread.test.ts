@@ -217,6 +217,32 @@ describe('a late answer changes nothing', () => {
   })
 })
 
+describe('a late answer for the same rollout claimed again', () => {
+  it('the claim number drops it: only the answer of the claim that is held is applied, and no second job goes out', async () => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    const first = rollout(sessions, ID, metaLine(ID, '/p/demo'), tokenLine(111))
+    const second = rollout(sessions, ID2, metaLine(ID2, '/p/demo'), tokenLine(222))
+    const held = new Held()
+    const { claims, updates, src } = watch(sessions, ID, held)
+    await vi.advanceTimersByTimeAsync(300)
+    const stale = held.gains()[0] // the first claim of the first rollout
+    held.run(stale)
+    expect(src.noteExactRollout(second)).toMatchObject({ id: ID2 }) // the claim moves away ...
+    expect(src.noteExactRollout(first)).toMatchObject({ id: ID }) // ... and comes back to the very same file
+    expect(claims.length).toBeGreaterThanOrEqual(1)
+    expect(held.gains()).toHaveLength(3)
+    // The old claim's answer reaches a watch that holds the same path again: dropped, nothing emitted.
+    held.deliver(stale)
+    expect(tokens(updates).filter((n) => n === 111)).toEqual([])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(held.gains()).toHaveLength(3) // the held claim's job is still the one out: it was not freed by the old answer
+    held.answer(held.gains()[2])
+    expect(tokens(updates).filter((n) => n === 111)).toHaveLength(1)
+    src.stop()
+  })
+})
+
 describe('another file at the claimed path', () => {
   it('is answered changed with no bytes: the claim is let go, and claimed again', async () => {
     vi.useFakeTimers()
