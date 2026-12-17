@@ -285,7 +285,7 @@ include a session tab on screen beside two pins and the page tab, dark and light
      sign-in runs).
    - `components/settings/accounts/AddProviderAccountDialog.tsx:217` (`useSignInRun`): the dialog is open
      (both the Add account and the Sign in again dialogs use it): the sign-in or setup runs under it.
-   - `components/github/config/AddProfileModal.tsx:49`: a token, a label or repos typed, a save under way, or a
+   - `components/github/config/AddProfileModal.tsx:50`: a token, a label or repos typed, a save under way, or a
      sign-in that is being asked for (no code yet; round 4).
    - `components/github/config/HooksGatewaySection.tsx:147` (the port editor): a port typed and not saved.
    - `components/settings/CustomCommandsTab.tsx:125`: the button dialog open (a button half edited).
