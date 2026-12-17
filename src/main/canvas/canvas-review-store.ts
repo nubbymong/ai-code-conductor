@@ -157,15 +157,14 @@ const records = new Map<string, ReviewFileRecord>()
  * make no file call after the first (FRZ40 pull request 2; 438 calls an hour in beta.38).
  *
  * This is NOT the records map and warms nothing the rule at readRecordNoRebind forbids: it holds
- * the file's own text (or "too big to read"), never a parsed record, so every read still parses,
+ * the file's own text, never a parsed record, so every read still parses,
  * cleans and heals afresh, and the version rules that moved under a canvas (deadVersionIds) are
  * applied at every read. At most REVIEW_TEXT_MEMO_MAX canvases (the oldest kept goes first), a
  * canvas is dropped by every write of its file (persist), by a rebind and a settle (which
  * may write it) and by dropReviewsForCanvas, and an entry names the file it came from, so a
  * changed resources folder never answers from the other folder's text. Only persist() writes
  * reviews.json.
- */
-/**
+ *
  * Bounded, and checked against the file (FRZ40 review round). By size: at most
  * REVIEW_TEXT_MEMO_MAX canvases and REVIEW_TEXT_MEMO_TOTAL_BYTES in all, and no
  * file over REVIEW_TEXT_KEEP_MAX_BYTES is kept (a legal record is kilobytes: one
@@ -176,6 +175,11 @@ const records = new Map<string, ReviewFileRecord>()
  * most every KEPT_CHECK_EVERY_MS and started by a read, then reads it on the file
  * thread; the bound is the one that file states (d). This map keeps only the order
  * and the sizes, to evict by.
+ *
+ * The limits below (64 canvases, 256 KB a file, 2 MB in all) apply to the store's OWN reads
+ * (memoizeReviewText). A text that config-kept.ts reads again after an outside change can be up
+ * to KEPT_READ_MAX_BYTES (8 MB, kept-file-io.ts) and is not counted here: no new check is made
+ * when a kept text is answered.
  */
 const REVIEW_TEXT_MEMO_MAX = 64
 const REVIEW_TEXT_KEEP_MAX_BYTES = 256 * 1024

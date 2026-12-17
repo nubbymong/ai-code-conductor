@@ -25,8 +25,12 @@
  * And the steps the app registers (onHardExit, index.ts, 2.1.3-beta.40 FRZ40):
  * end the file threads and write the usage saves that still wait for one, as
  * the normal quit does. These exits skip the quit teardown, so without them a
- * save that always landed before the saves moved to the file thread was lost
- * (the next readings repeat it, but a waiting identity or usage text was gone).
+ * save that always landed before the saves moved to the file thread was lost.
+ * Only the usage text that waits is written here. A waiting rotation backup of
+ * an account's identity is dropped at every exit, this one and the normal quit,
+ * on purpose: it is a reading of files that others write too, and writing it at
+ * an exit could put an older credential over a newer one. The next rotation, or
+ * the exit-time backup of a normal quit, makes it again.
  * They run last: the sync's stop and the browser's end matter more to the exit,
  * and a write on a drive that does not answer must not hold them back.
  */

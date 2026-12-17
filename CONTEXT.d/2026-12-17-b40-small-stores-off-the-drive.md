@@ -69,7 +69,10 @@ C. **Git.** One kept git path per process (github/session/git-found-once.ts): th
    caller's next look asks again. A silent drive therefore never costs a git start on the main thread.
    No handle is held between turns (a Windows rename over HEAD is never lost to ours);
    a test runs 200 reads beside a loop that renames over HEAD on a Windows runner. The GitHub panel's own
-   polls are untouched.
+   polls are untouched. Not every session is helped: a session opened in a SUBFOLDER of a repository (no
+   `.git` of its own) and a reftable repository still start git at every sync, as the code comment of
+   branch-from-head.ts says; a stalled drive does not reach that start, because the read before it stays
+   silent, and so the changelog line says "usually".
 D. **Ratchet** (tests/unit/architecture/sync-fs-ratchet.json): 1069 calls in 129 files before, 1066 in
    127 after (cache-store.ts and repo-detector.ts left the list); it never rises, and every new file adds
    no synchronous call.
@@ -84,10 +87,16 @@ E. **Four small points**, each in its own commit.
      `run:<drive>`, so a program never waits behind a file job) and `backupProfileHomeToCanonicalOffThread`
      (account-profiles.ts), which reads .claude.json, profiles.json and the credentials with `read` jobs
      and saves through a second saver whose proof is the same memo plus the credential-folder verdict from
-     memory; the email guard is unchanged. It answers `done`, `nothing`, `later` or `unanswered`: a file
-     that cannot say (absent, unreadable) is nothing to back up; a file over the limit is `nothing` with
-     one log line; a drive or thread that did not answer is never a reason to run the old synchronous
-     backup on the main thread (the follower waits a minute and asks again, `ROTATION_UNANSWERED_RETRY_MS`).
+     memory; the email guard is unchanged. It answers `done`, `nothing`, `later` or `unanswered`: a
+     .claude.json that is not there or cannot be read is nothing to back up; a file over the limit is
+     `nothing` with one log line; a drive or thread that did not answer is never a reason to run the old
+     synchronous backup on the main thread (the follower waits a minute and asks again,
+     `ROTATION_UNANSWERED_RETRY_MS`). Integration round (the recheck's one minor finding, fixed in the
+     merge into beta.40): an accounts list that is there and cannot be read (anything but ENOENT:
+     denied, a folder, a loop) leaves the email guard nothing to go on, and a denied read of
+     .credentials.json whose stamp shows it there would save the identity without its credential and
+     disarm the follower; both answer `unanswered` and are asked again in a minute. Only a text or a
+     missing accounts list goes on.
      A `run` job a thread does not take answers null at once and the old `execFile` of the first-save
      path runs in the same turn (that path is today's, and stays on the main thread: see below).
      A `run` job carries `notAfter`: a program is started only if the worker reaches the job before then
@@ -152,7 +161,8 @@ owner-only-folders.ts (the native tools now start from the file thread), account
 from memory, two owner-only files written from a worker (mode 0600, exclusive create, staged name never
 followed through a link), the worker's folder identity check, the worker's `run` job (two system
 programs only, no shell, jobs from the main process alone; `notAfter` is checked before the start), the
-saver's `forget` and `keep: false` readings (a credential text is never replayed over a newer write or a
+saver's `forget` (the last writer has the only hook, so a removal is never followed by an
+earlier writer's rewrite) and `keep: false` readings (a credential text is never replayed over a newer write or a
 sign-out), `store.read({ fresh: true })` for the machines' writes, and the hard exits' two registered steps. The worker itself checks that the path is
 absolute and that its file name is whoami.exe or icacls.exe; that the folder is the system folder is the
 main process's doing (systemFolder), which a later pass may want the worker to check as well.
@@ -160,6 +170,12 @@ No finding of an unfixed vulnerability was made.
 
 ### What this pull request leaves for later
 
+- The FIRST read of each small store (configs.json, remote-machines.json, account-web-sessions.json, a
+  canvas's reviews.json) and every WRITE of them stay on the main thread: only the reads after the first are
+  answered from memory (the first load, persist-latch's recovery read and each writer's file calls are
+  synchronous as before). A drive that stops answering can still hold the window at one of those.
+- A GitHub session opened in a subfolder of a repository, and a reftable repository, still start git at
+  every sync (the branch is not in a `.git/HEAD` this reads).
 - The PowerShell starts (`runWindowsPowerShell`), the temp-file reads of `takeAclSaveFile` and the
   synchronous access-list paths of the first save of a run stay on the main thread.
 - The picker launch's search AFTER a decision (providers/codex/telemetry.ts `tryClaim`): for a "New
