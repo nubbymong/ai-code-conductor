@@ -1644,6 +1644,12 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(k).toContain("the app does not add a project's hooks to the session's settings file when its .claude folder or settings file")
     // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the entry about a Windows host on it is gone.
     expect(k).not.toContain('An SSH session to a Windows host on the usual SSH path')
+    // The same entry also said a session on THIS computer gets no merge while the switch is off or the gateway is not running, and that
+    // still holds (providers/claude/local-launch.ts calls injectHooks, the only step that merges the project's hooks, only while the
+    // gateway listens), so it stays as its own entry, and the settings-scope text's pointer to the known issues about project hooks lands on it.
+    expect(k).toContain("A session on this computer does not get the project's hooks added to its settings file by the app while the HTTP Hooks Gateway switch is off or the gateway is not running. When your user settings (~/.claude/settings.json) have hooks of their own, the session's settings file carries them.")
+    expect(k).toContain("Workaround, if the project's own hooks (its .claude/settings.json and settings.local.json) then do not run in that session: turn the HTTP Hooks Gateway switch on, or copy them into your user settings (~/.claude/settings.json), where they run for every session.")
+    expect(body('settings-scope')).toContain('a session on this computer while the switch is off or the gateway is not running do not get this merge')
     expect(k).toContain('on an SSH host where git is not installed, a session started in a subfolder of a git checkout')
     for (const s of APP_KNOWLEDGE_SECTIONS) {
       expect(s.body, s.id).not.toMatch(/project's hooks are skipped when/i)
