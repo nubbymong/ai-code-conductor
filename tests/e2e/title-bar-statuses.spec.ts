@@ -418,8 +418,9 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await expect(inRow).toHaveText('1', { timeout: 10_000 })
     await expect(inRow).not.toHaveAttribute('data-off', /.*/)
     await expect(inRow).toHaveAttribute('data-opens', 'sentinel')
-    // Each in one place: the bar's copy of the count is shut while the group is inside.
-    await expect(page().locator(`[data-testid="sentinel-mark-${A}"]`)).toHaveAttribute('data-off', '')
+    // Each in one place: the bar's group is folded (shut in its place, out of reach), so the bar has none to press.
+    await expect(group(A)).toHaveAttribute('data-gone', '')
+    await expect(group(A)).toHaveAttribute('inert', '')
     record('flyout-finding', { count: await inRow.textContent(), tone: await inRow.getAttribute('data-tone'), label: await inRow.getAttribute('aria-label') })
     await atEachWidth('statuses-flyout-finding', openFlyout)
     await size(1600, 1000)
