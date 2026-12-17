@@ -1099,6 +1099,17 @@ export function watchAndClaimRollout(
     // What is already there: all of it when small, else its head and its
     // tail (a resumed conversation's rollout can be large; P3.5 fix round 1).
     // The claim was reported above; the figures arrive with the answer.
+    //
+    // Until that answer the rollout is unread, and the turns it proves are not
+    // counted: the read state is the run's own, marked as not counted. A claim
+    // that ends first (stop, a claim moved to another rollout, a thread that
+    // refuses or fails) settles the run without them and keeps its windows as
+    // gaps, for the next run to count, as a large rollout's unfinished count
+    // does. Before FRZ40 this read was made in the turn that claimed, so no
+    // run could be settled before it. The first whole or head and tail answer
+    // replaces this state, and the mark goes with it.
+    readState = newRolloutReadState(run ? run.windows : [])
+    turnsIncomplete.add(readState)
     offset = 0
     requestRead()
   }

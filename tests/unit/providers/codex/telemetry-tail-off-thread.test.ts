@@ -8,7 +8,7 @@
 // and is answered when the test says, or never. Real files in a temp folder, fake timers.
 // The pick file's poll is a 'peek' job, and the pick is read as it always was only when
 // the peek says the file is there.
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 
 const h = vi.hoisted(() => ({
   /** Every synchronous fs call of these names, with its path, made while `watch` is true. */
@@ -37,7 +37,7 @@ import { join, dirname, basename } from 'path'
 import { tmpdir } from 'os'
 import { watchAndClaimRollout, __codexCountsSettledForTests } from '../../../../src/main/providers/codex/telemetry'
 import { codexFolderIdentity } from '../../../../src/main/providers/codex/rollout-lookup'
-import { noteConversationRunningTime } from '../../../../src/main/conversation-running-time'
+import { noteConversationRunningTime, conversationRunningTime, __resetConversationRunningTimesForTests } from '../../../../src/main/conversation-running-time'
 import { runFileJob } from '../../../helpers/in-process-file-threads'
 import type { FileAnswer, FileJob, FileThreads } from '../../../../src/main/file-thread'
 import type { StatuslineData } from '../../../../src/shared/types'
@@ -46,6 +46,7 @@ const ID = '019dd000-0001-7000-8000-0000000000c1'
 const ID2 = '019dd000-0001-7000-8000-0000000000c2'
 const temps: string[] = []
 const pickDirs: string[] = []
+beforeEach(() => { __resetConversationRunningTimesForTests() })
 afterEach(async () => {
   vi.useRealTimers()
   h.watch = false
@@ -240,6 +241,127 @@ describe('a late answer for the same rollout claimed again', () => {
     held.answer(held.gains()[2])
     expect(tokens(updates).filter((n) => n === 111)).toHaveLength(1)
     src.stop()
+  })
+})
+
+describe('a claim that ends before its first answer loses none of the conversation\'s earlier running time', () => {
+  // The claim used to read the rollout in the turn that made it, so the turns it proves were in the
+  // read state before anything could settle the run. Now the first read is an answer that comes later
+  // (one stalled drive: as late as the stall). A claim that ends before it must keep the run's windows
+  // as gaps, for the next run to count, as a large rollout's unfinished count does.
+  const T0 = Date.parse('2026-12-17T10:00:00.000Z')
+  const HOUR = 3_600_000
+  const HALF = 30 * 60_000
+  const iso = (t: number) => new Date(t).toISOString()
+  const metaAt = (id: string, t: number) => JSON.stringify({ timestamp: iso(t), type: 'session_meta', payload: { id, timestamp: iso(t), cwd: '/p/demo', cli_version: '0.155.1' } })
+  /** A turn completed at `t` after `ms` of work (the shape the rollout records). */
+  const doneAt = (t: number, ms: number) => JSON.stringify({ timestamp: iso(t), type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', last_agent_message: 'ok', started_at: Math.floor((t - ms) / 1000), completed_at: Math.floor(t / 1000), duration_ms: ms } })
+  /** A conversation the app never ran: two turns of 30 minutes in its rollout, both finished before this launch. */
+  function twoTurns(sessions: string): string {
+    return rollout(sessions, ID, metaAt(ID, T0 - 4 * HOUR), doneAt(T0 - 3 * HOUR, HALF), doneAt(T0 - 2 * HOUR, HALF), tokenLine(5))
+  }
+  /** The next run, on a reader that answers at once (the suite's default): the Duration its first figures show. */
+  function nextRunDuration(sessions: string): number {
+    const next = watch(sessions, ID, undefined)
+    next.src.stop()
+    return next.updates[0]?.totalDurationMs ?? -1
+  }
+
+  it('stop() before the first answer keeps the turns that read has not counted for the next run', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    const sessions = realm()
+    twoTurns(sessions)
+    const held = new Held()
+    const { claims, src } = watch(sessions, ID, held)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(claims).toEqual([ID])
+    expect(held.gains()).toHaveLength(1) // asked, never answered
+    src.stop()
+    // The span before the launch is still to be counted: not "all counted, up to now".
+    expect(conversationRunningTime(ID)).toEqual({ ms: 300, until: T0 + 300, gaps: [{ from: 0, to: T0 }] })
+    // The next run, on a working reader, shows the two turns (an hour) and the 300 ms.
+    expect(nextRunDuration(sessions)).toBe(2 * HALF + 300)
+  })
+
+  it('a claim moved to another rollout before the first answer keeps them too', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    const sessions = realm()
+    twoTurns(sessions)
+    const second = rollout(sessions, ID2, metaAt(ID2, T0), tokenLine(9))
+    const held = new Held()
+    const { src } = watch(sessions, ID, held)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(held.gains()).toHaveLength(1)
+    expect(src.noteExactRollout(second)).toMatchObject({ id: ID2 }) // lets the first claim go: its run is settled here
+    expect(conversationRunningTime(ID)).toEqual({ ms: 300, until: T0 + 300, gaps: [{ from: 0, to: T0 }] })
+    src.stop()
+    expect(nextRunDuration(sessions)).toBe(2 * HALF + 300)
+  })
+
+  it('an error as the first answer leaves them to the next run; the first good answer counts them and the mark goes', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    const sessions = realm()
+    twoTurns(sessions)
+    const held = new Held()
+    const { updates, src } = watch(sessions, ID, held)
+    await vi.advanceTimersByTimeAsync(300)
+    held.deliver(held.gains()[0], { kind: 'error', name: 'EIO' })
+    src.stop()
+    expect(conversationRunningTime(ID)).toEqual({ ms: 300, until: T0 + 300, gaps: [{ from: 0, to: T0 }] })
+
+    // The same, with a second try that is good: the turns are counted, and nothing is left over.
+    __resetConversationRunningTimesForTests()
+    const again = new Held()
+    const w = watch(sessions, ID, again)
+    await vi.advanceTimersByTimeAsync(300)
+    again.deliver(again.gains()[0], { kind: 'error', name: 'EIO' })
+    await vi.advanceTimersByTimeAsync(600)
+    again.answer(again.gains()[1])
+    expect(w.updates.at(-1)?.totalDurationMs).toBe(2 * HALF + 900)
+    w.src.stop()
+    expect(conversationRunningTime(ID)).toEqual({ ms: 2 * HALF + 900, until: T0 + 1_200, gaps: [] })
+    expect(updates).toEqual([])
+  })
+
+  it('a thread that refuses every job leaves them to the next run too', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    const sessions = realm()
+    twoTurns(sessions)
+    const held = new Held()
+    held.refuse = true
+    const { updates, src } = watch(sessions, ID, held)
+    await vi.advanceTimersByTimeAsync(2_000)
+    src.stop()
+    expect(updates).toEqual([])
+    expect(conversationRunningTime(ID)).toEqual({ ms: 2_000, until: T0 + 2_000, gaps: [{ from: 0, to: T0 }] })
+    expect(nextRunDuration(sessions)).toBe(2 * HALF + 2_000)
+  })
+
+  it('a conversation that already had gaps and a counted part of them keeps both', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    const sessions = realm()
+    // Before the app first ran it: a turn of 30 minutes (a gap the last run had counted 20 minutes of);
+    // then a run of 40 minutes that ended an hour ago; since then one more turn of 30 minutes.
+    rollout(sessions, ID, metaAt(ID, T0 - 6 * HOUR), doneAt(T0 - 4.5 * HOUR, HALF), doneAt(T0 - HALF, HALF), tokenLine(5))
+    noteConversationRunningTime(ID, 40 * 60_000, T0 - HOUR, [{ from: T0 - 5 * HOUR, to: T0 - 4 * HOUR }], 20 * 60_000)
+    vi.mocked(noteConversationRunningTime).mockClear()
+    const held = new Held()
+    const { src } = watch(sessions, ID, held)
+    await vi.advanceTimersByTimeAsync(300)
+    src.stop()
+    expect(conversationRunningTime(ID)).toEqual({
+      ms: 40 * 60_000 + 300,
+      until: T0 + 300,
+      gaps: [{ from: T0 - 5 * HOUR, to: T0 - 4 * HOUR }, { from: T0 - HOUR, to: T0 }],
+      gapMs: 20 * 60_000,
+    })
+    // The next run counts both spans' turns (an hour), on top of the 40 minutes it has.
+    expect(nextRunDuration(sessions)).toBe(40 * 60_000 + 300 + 2 * HALF)
   })
 })
 
