@@ -183,6 +183,20 @@ describe('the cause of a freeze', () => {
     expect(W.labelOf('fs.statSync of nosuchprogram')).toBe('statSync of a folder')
   })
 
+  // A program's name may hold a space or another unusual character (Program Files has one), or an extension the list of files does not
+  // know: a start or a run of it still reads as a program, never as a file. A file call keeps 'a file'.
+  it('a start or a run of an unknown program whose name holds a space or an unusual character, or has an extension that is not a file kind, reads as a program', () => {
+    expect(W.labelOf('start of Google Chrome')).toBe('start of a program')
+    expect(W.labelOf('start of My Tool.exe')).toBe('start of a program')
+    expect(W.labelOf('run of C:\\Program Files\\Acme Corp\\acme sync.exe')).toBe('run of a program')
+    expect(W.labelOf('start of tool.py')).toBe('start of a program')
+    expect(W.labelOf('run of acme(1)')).toBe('run of a program')
+    // A file call on such a name is still a file; a start of a known kind of file keeps its kind.
+    expect(W.labelOf('fs.readFileSync of My Notes.txt')).toBe('readFileSync of a file')
+    expect(W.labelOf('fs.readFileSync of notes.py')).toBe('readFileSync of a file')
+    expect(W.labelOf('fs.readFileSync of settings.json')).toBe('readFileSync of settings.json')
+  })
+
   it('whoami is a program the app starts (account-profiles.ts runs whoami.exe): it is named, with or without its extension', () => {
     expect(W.labelOf('start of whoami.exe')).toBe('start of whoami.exe')
     expect(W.labelOf('run of whoami')).toBe('run of whoami')

@@ -112,7 +112,9 @@ function maskIds(s: string): string {
 /** A subject (the part after 'of' or 'on'): the name of one of the app's own files or programs, else a
  *  phrase of the app's own, else the kind of thing it was ('a json file', 'a program', 'a folder').
  *  `program` is true when the label is a start or a run of something: a name with no extension then
- *  is a program the app does not name, never a folder (a bare name is a folder only for a file call). */
+ *  is a program the app does not name, never a folder (a bare name is a folder only for a file call),
+ *  and a name with a space or another unusual character, or an extension that is not a kind of file
+ *  the list knows, is a program too, never a file. */
 function subjectOf(raw: string, program = false): string {
   // eslint-disable-next-line no-control-regex
   let s = raw.replace(/[\x00-\x1f\x7f]/g, '').trim()
@@ -120,7 +122,7 @@ function subjectOf(raw: string, program = false): string {
   if (cut >= 0) s = s.slice(cut + 1)
   s = maskIds(s)
   if (PHRASE.test(s)) return s
-  if (!/^[\w#.-]+$/.test(s)) return 'a file'
+  if (!/^[\w#.-]+$/.test(s)) return program ? 'a program' : 'a file'
   const lower = s.toLowerCase()
   const dot = lower.lastIndexOf('.')
   const ext = dot > 0 ? lower.slice(dot + 1) : ''
@@ -130,7 +132,8 @@ function subjectOf(raw: string, program = false): string {
   if (prefix) return `${prefix}#${FILE_EXT.has(ext) ? `.${ext}` : ''}`
   if (dot <= 0) return program ? 'a program' : 'a folder'
   if (PROGRAM_EXT.has(ext)) return 'a program'
-  return FILE_EXT.has(ext) ? `a ${ext} file` : 'a file'
+  if (FILE_EXT.has(ext)) return `a ${ext} file`
+  return program ? 'a program' : 'a file'
 }
 
 /** An operation's label as a row says it. */

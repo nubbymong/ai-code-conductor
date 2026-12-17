@@ -40,7 +40,9 @@ This pull request makes the records say it, in the app, without a person reading
    functions, getters, a timer's `run`) and the bundler's one or two digit number dropped (`run2` is
    `run`), so one cause is one row across builds. A file is named only when it is one of the app's
    fixed file names (or a fixed prefix and a mark); any other reads as a file of its kind ("a json
-   file"), and a program is named only when the app starts it ("a program" otherwise): a name can hold
+   file"), and a program is named only when the app starts it ("a program" otherwise, also for a start or a
+   run of one whose name holds a space or another unusual character, such as `Google Chrome`, or has an
+   extension that is not a kind of file, such as `tool.py`: never "a file"): a name can hold
    an account's address or a project. Run on the installed app's own `freezes.jsonl`, the settings.json
    read from the watchdog's timer is one row (26 freezes, 299.6 s over two builds), and the machines call
    reads "existsSync of settings.json from savedSettings". Read once at the start: each file and
