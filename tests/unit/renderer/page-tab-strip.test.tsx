@@ -585,6 +585,21 @@ describe('the stylesheet', () => {
     expect(CSS).not.toMatch(/\.tab-pages > \.tab \{[^}]*container-type/)
   })
 
+  // The first Snap shot of round 2 at a strip of 540px showed the Insights pin at
+  // 66px with an "I" and an ellipsis, a sliver of its name (review finding 12 again,
+  // on a pinned tab: the name box is only 4px wide there). Measured in headless
+  // Chrome with the rules below: at 66px the name is on a second flex line, under
+  // the tab's clip (its top 39px into a 31px tab), the icon centred at 16px, and the
+  // natural widths are the same (Insights 97px, Logs 83px).
+  it('a pinned tab shows its name whole or not at all: the name wraps under the clip, never a sliver', () => {
+    expect(CSS).toMatch(/\.tab-pages > \.tab\[data-pinned\] \.tab-main \{ flex-wrap: wrap; align-content: flex-start; overflow: hidden; \}/)
+    expect(CSS).toMatch(/\.tab-pages > \.tab\[data-pinned\] \.tab-ico \{ height: 100%; \}/)
+    expect(CSS).toMatch(/\.tab-pages > \.tab\[data-pinned\] \.tab-tx \{ flex: 0 0 auto; \}/)
+    // Only the pinned tabs: the page tab's name is cut by an ellipsis at its fixed width, and hidden by its container.
+    expect(CSS).not.toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\) \.tab-main \{[^}]*flex-wrap/)
+    expect(CSS).not.toMatch(/\.tab-pages > \.tab \.tab-main \{[^}]*flex-wrap/)
+  })
+
   it('the page tab is told from a pinned one by its name in italic (an unpinned tab is the one the next page replaces)', () => {
     expect(CSS).toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\) \.tab-nm \{ font-style: italic; \}/)
   })

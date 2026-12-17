@@ -607,6 +607,12 @@ test.describe('The sidebar, beside mockup v8', () => {
         fontStyle: tabs.map((t) => getComputedStyle(t.querySelector('.tab-nm')!).fontStyle),
         names: tabs.map((t) => t.querySelector('[data-testid="page-tab"]')!.getAttribute('aria-label')),
         nameShown: tabs.map((t) => getComputedStyle(t.querySelector('.tab-tx')!).display !== 'none'),
+        // Whole, hidden (icon only) or cut: a pinned tab shows its name whole or not at all, never a sliver.
+        nameState: tabs.map((t) => {
+          const nm = t.querySelector('.tab-nm') as HTMLElement
+          if (getComputedStyle(t.querySelector('.tab-tx')!).display === 'none' || nm.getBoundingClientRect().top >= t.getBoundingClientRect().bottom - 1) return 'hidden'
+          return nm.scrollWidth > nm.clientWidth + 1 ? 'cut' : 'whole'
+        }),
         moreOff: over.hasAttribute('data-off'),
         moreCount: document.querySelector('[data-testid="tab-over-count"]')?.textContent ?? null,
       }
@@ -631,6 +637,7 @@ test.describe('The sidebar, beside mockup v8', () => {
       expect(w, JSON.stringify(wide)).toBeLessThan(wide.widths[2])
     }
     expect(wide.nameShown).toEqual([true, true, true])
+    expect(wide.nameState.slice(0, 2), JSON.stringify(wide)).toEqual(['whole', 'whole'])
     expect(wide.lastRight, JSON.stringify(wide)).toBeLessThanOrEqual(wide.stripRight)
     expect(wide.moreOff, JSON.stringify(wide)).toBe(false)
     expect(Number(wide.moreCount)).toBeGreaterThan(0)
@@ -651,6 +658,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     record('page-tabs-session', session)
     expect(session.fontStyle, JSON.stringify(session)).toEqual(['normal', 'normal', 'italic'])
     expect(session.widths, 'opening a session moves nothing').toEqual(wide.widths)
+    expect(session.nameState.slice(0, 2), JSON.stringify(session)).toEqual(['whole', 'whole'])
     await shoot('page-tabs-session-dark.png')
     await theme('light')
     await shoot('page-tabs-session-light.png')
@@ -665,6 +673,8 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(narrow.widths[0] + narrow.widths[1], JSON.stringify(narrow)).toBeLessThan(wide.widths[0] + wide.widths[1])
     expect(narrow.widths[2], JSON.stringify(narrow)).toBeGreaterThanOrEqual(130)
     expect(narrow.nameShown[2], JSON.stringify(narrow)).toBe(true)
+    // No sliver of a name on a pinned tab (the first read at 540px was Insights at 66px with an "I" and an ellipsis): the pins are down to their icons (the page tab's name is read above).
+    expect(narrow.nameState.slice(0, 2), JSON.stringify(narrow)).toEqual(['hidden', 'hidden'])
     expect(narrow.lastRight, JSON.stringify(narrow)).toBeLessThanOrEqual(narrow.stripRight)
     await shoot('page-tabs-narrow.png')
     await theme(was)
