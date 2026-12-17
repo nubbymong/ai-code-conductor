@@ -1095,7 +1095,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pages open in one page tab; pin the ones you keep',
         title: 'One Page Tab',
-        body: 'Opening Tokenomics, Logs, Memory or Settings does not take the window away from your sessions -- the page opens in the **page tab**, at the right end of the tab strip. Open another page and it takes the page tab\'s place, so the strip never fills up with pages.\n\nA page the next one replaces is closed, so to keep one, right-click its tab and choose **Pin tab**: it becomes a tab of its own and the page tab is free for the next one. **Unpin tab** puts it back in the page tab.\n\n**Ctrl+Tab** cycles the whole strip -- sessions and pages together -- and **Ctrl+W** closes whichever tab is in front: a page goes back to your sessions, and a session tab routes through the usual close question first.',
+        body: 'Opening Tokenomics, Logs, Memory or Settings does not take the window away from your sessions -- the page opens in the **page tab**, at the right end of the tab strip. Open another page and it takes the page tab\'s place, so the strip never fills up with pages.\n\nA page the next one replaces is closed, so to keep one, right-click its tab and choose **Pin tab**: it becomes a tab of its own and the page tab is free for the next one. A page with a form half filled or a sign-in running is kept for you as a pinned tab, so opening another page never loses it; close it with its **x** when you are done.\n\n**Ctrl+Tab** cycles the whole strip -- sessions and pages together -- and **Ctrl+W** closes whichever tab is in front: a page goes back to your sessions, and a session tab routes through the usual close question first.',
       },
     },
   },

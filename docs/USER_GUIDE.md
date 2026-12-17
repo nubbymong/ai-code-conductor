@@ -49,17 +49,19 @@ instance of it. You can run many sessions from the same config.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
   (Tokenomics, Logs, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
-  takes its place and closes the page it replaces (what you had half done there
-  ends with it; switching to a session tab keeps the page as it was). Nothing
-  closes it by itself. The page tab's name is in italics. Right-click a page tab
-  for its menu: **Pin tab** keeps that page as a tab of its own (its name is
-  upright, and the page tab is then empty until you open another page);
-  **Unpin tab** puts a pinned page back in the page tab and shows it (the page
-  that was in the page tab closes); **Close**, the tab's ✕, the ✕ in the page's
-  own header, or `Ctrl+W`, closes the tab and goes back to your sessions. Page
-  tabs are never in the scrolling row of session tabs and never in **More
-  tabs**; they share one width and take no more than half the strip. Pages are
-  not saved: after a restart the app opens on your sessions.
+  takes its place and closes the page it replaces (switching to a session tab
+  keeps the page as it was). A page with a form half filled or a sign-in running
+  is not closed: it is kept as a pinned tab of its own, with no question asked,
+  and you close it when you are done. Nothing closes a page by itself. The page
+  tab's name is in italics. Right-click a page tab for its menu: **Pin tab**
+  keeps that page as a tab of its own (its name is upright, and the page tab is
+  then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
+  page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
+  A pinned tab's menu is **Close** alone. Page tabs are never in the scrolling
+  row of session tabs and never in **More tabs**; the page tab has one width, a
+  pinned tab is as wide as its name, and together they take no more than half
+  the strip (the pinned tabs shrink to their icons first). Pages are not saved:
+  after a restart the app opens on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
