@@ -10,9 +10,10 @@
  * false on a PATH not yet read from the registry, and the bar took it as
  * final.
  *
- * Three states. Checking: from mount until a settled answer; a thin ring that
- * beats, neutral, never red or amber (the Machines host-check beat reused,
- * `.rr-host-check`). Found: green. Not found: red, and the only state in
+ * Three states. Checking: from mount until a settled answer; a solid neutral
+ * dot that beats, never red or amber (the Machines host-check dot and beat
+ * reused, `.rr-host-check`; the app draws "not known yet" as a solid grey dot
+ * and "off" as a ring, so Checking is never a ring). Found: green. Not found: red, and the only state in
  * which the press opens the help. A first "not found" is not settled: the bar
  * asks again after CLI_CONFIRM_MS and shows red only when the second answer
  * says the same. A later poll that flips from found to not found is
@@ -22,8 +23,17 @@
  *
  * Uses React.createElement (not JSX) so the file stays a *.test.ts.
  *
+ * Fix round 1 after the independent review: an answer is used only when no
+ * ask sent after it has answered already (a confirm still out when a newer
+ * poll settles is dropped, in either order); a check that throws in the help's
+ * Check again is no answer; the accessible name carries the state in all three;
+ * the button says it is busy while Checking and disabled unless red; a settled
+ * not-found is said once in a polite status; after two polls with no answer
+ * the beat rests (a still grey dot, still Checking).
+ *
  * Mutants, each shown red: the first false shown as red; the confirm timer
- * left after unmount; the ring's beat taken out of the app's own class.
+ * left after unmount; the beat taken out of the app's own class; a late
+ * confirm applied over a newer answer.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
@@ -45,12 +55,15 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 })
 
 /** What each ask of cli:check does, in order; the last entry repeats. */
-type Reply = boolean | 'throw' | 'never'
+type Reply = boolean | 'throw' | 'never' | 'defer'
 let replies: Reply[] = []
+/** The asks answered 'defer', in order: each one answers when the test says. */
+let deferred: Array<(v: boolean) => void> = []
 const cliCheck = vi.fn((): Promise<boolean> => {
   const r = replies.length > 1 ? replies.shift()! : replies[0]
   if (r === 'throw') return Promise.reject(new Error('ipc went away'))
   if (r === 'never') return new Promise<boolean>(() => { /* main has not answered */ })
+  if (r === 'defer') return new Promise<boolean>((resolve) => { deferred.push(resolve) })
   return Promise.resolve(r)
 })
 const installRecipes = vi.fn(async () => null)
@@ -75,6 +88,7 @@ beforeEach(() => {
   installRecipes.mockClear()
   SETTINGS.claudeEnabled = undefined
   replies = [true]
+  deferred = []
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -127,23 +141,92 @@ describe('the CLI dot never starts red', () => {
     w.stop()
   })
 
-  it('Checking is a thin neutral ring on the app\'s own beat; found and not found are the solid dots as before', async () => {
+  it('Checking is a solid neutral dot on the app\'s own beat, never a ring (a ring is the app\'s "off"); found and not found are the solid dots as before', async () => {
     replies = ['never']
     await render()
-    const ring = dot()
-    expect(ring.classList.contains('rr-host-check'), 'the host-check beat, reused').toBe(true)
-    expect(ring.classList.contains('cli-dot-checking')).toBe(true)
-    expect(ring.getAttribute('style') ?? '', 'no colour set inline: the ring\'s own class draws it, never red or amber').not.toMatch(/danger|warning|red|amber/)
-    expect(ring.getAttribute('style') ?? '', 'and no animation set inline (the window rules cannot stop that)').not.toMatch(/animation/)
-    expect(ring.className).toContain('w-1.5')
-    expect(ring.className).toContain('h-1.5')
+    const d = dot()
+    expect(d.classList.contains('rr-host-check'), 'the host-check beat, reused').toBe(true)
+    expect(d.getAttribute('style') ?? '', 'a solid fill, the neutral muted colour (as the Machines host-check dot)').toContain('background: var(--text-muted)')
+    expect(d.getAttribute('style') ?? '', 'never red, amber or green, no clear fill, no border, and no animation set inline (the window rules cannot stop that)').not.toMatch(/danger|warning|success|red|amber|transparent|border|animation/)
+    expect(d.className, 'no ring: no border or ring class').not.toMatch(/border|ring/)
+    expect(d.className).toContain('w-1.5')
+    expect(d.className).toContain('h-1.5')
+    expect(d.className).toContain('rounded-full')
     replies = [true]
     await advance(POLL_MS)
     expect(stateOf()).toBe('found')
     expect(dot().classList.contains('rr-host-check')).toBe(false)
-    expect(dot().classList.contains('cli-dot-checking')).toBe(false)
     expect(dot().getAttribute('style')).toContain('--status-success')
-    expect(button()!.getAttribute('aria-label')).toBeNull()
+    expect(button()!.getAttribute('aria-label')).toBe('Claude CLI available')
+  })
+
+  it('the accessible name says the state in all three, and the button says it is busy while Checking and not actionable unless it is red (still focusable)', async () => {
+    replies = ['never']
+    await render()
+    expect(button()!.getAttribute('aria-label')).toBe('Checking CLI')
+    expect(button()!.getAttribute('aria-busy')).toBe('true')
+    expect(button()!.getAttribute('aria-disabled')).toBe('true')
+    expect(button()!.disabled, 'focusable: the tooltip and the name still reach a keyboard').toBe(false)
+    replies = [true]
+    await advance(POLL_MS)
+    expect(stateOf()).toBe('found')
+    expect(button()!.getAttribute('aria-label')).toBe('Claude CLI available')
+    expect(button()!.getAttribute('aria-busy')).toBeNull()
+    expect(button()!.getAttribute('aria-disabled')).toBe('true')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    replies = [false]
+    await render()
+    await advance(CONFIRM_MS)
+    expect(stateOf()).toBe('missing')
+    expect(button()!.getAttribute('aria-label')).toBe('Claude CLI not found')
+    expect(button()!.getAttribute('aria-busy')).toBeNull()
+    expect(button()!.getAttribute('aria-disabled'), 'red is the one state a press does something').toBe('false')
+  })
+
+  it('a settled not-found is said once in a polite status beside the button; Checking, an unsettled first false and found say nothing there', async () => {
+    replies = [false, false, true]
+    await render()
+    const status = (): HTMLElement => container.querySelector('[data-testid="bottom-bar-cli-status"]') as HTMLElement
+    expect(status(), 'present from mount, so a change in it is announced').not.toBeNull()
+    expect(status().getAttribute('role')).toBe('status')
+    expect(status().classList.contains('sr-only'), 'nothing is written on the bar').toBe(true)
+    expect(status().textContent, 'Checking, a first false not yet settled').toBe('')
+    await advance(CONFIRM_MS)
+    expect(stateOf()).toBe('missing')
+    expect(status().textContent).toBe('Claude CLI not found')
+    await advance(POLL_MS)
+    expect(stateOf()).toBe('found')
+    expect(status().textContent).toBe('')
+  })
+
+  it('after two polls with no answer the beat rests (a still grey dot, still Checking); an answer then ends Checking', async () => {
+    replies = ['never']
+    await render()
+    const beats = (): boolean => dot().classList.contains('rr-host-check')
+    expect(beats()).toBe(true)
+    await advance(POLL_MS)
+    expect(beats(), 'one poll with no answer: still beating').toBe(true)
+    await advance(POLL_MS)
+    expect(beats(), 'two polls with no answer: the beat rests').toBe(false)
+    expect(stateOf()).toBe('checking')
+    expect(button()!.getAttribute('title')).toBe('Checking CLI')
+    expect(dot().getAttribute('style')).toContain('background: var(--text-muted)')
+    replies = [true]
+    await advance(POLL_MS)
+    expect(stateOf()).toBe('found')
+    expect(beats()).toBe(false)
+  })
+
+  it('the same for a check that keeps throwing: the beat rests after two polls, and the dot is never red', async () => {
+    replies = ['throw']
+    const w = watchStates()
+    await render()
+    expect(dot().classList.contains('rr-host-check')).toBe(true)
+    await advance(POLL_MS * 2)
+    expect(dot().classList.contains('rr-host-check')).toBe(false)
+    expect(w.seen).toEqual(['checking'])
+    w.stop()
   })
 
   it('a first false then a true within the confirm shows green and never red', async () => {
@@ -259,6 +342,78 @@ describe('the CLI dot never starts red', () => {
     expect(stateOf()).toBe('found')
   })
 
+  it('a confirm still out when a newer poll settles true is dropped: its late false never turns the dot red (first false, then found)', async () => {
+    // Ask 1 false (a first), ask 2 (the confirm) is sent at 2 s and does not
+    // answer, ask 3 (the poll at 30 s) answers true; ask 2 answers false late.
+    replies = [false, 'defer', true]
+    const w = watchStates()
+    await render()
+    await advance(CONFIRM_MS)
+    expect(deferred, 'the confirm is out').toHaveLength(1)
+    await advance(POLL_MS - CONFIRM_MS)
+    expect(stateOf()).toBe('found')
+    deferred[0](false)
+    await advance(0)
+    expect(stateOf(), 'the older ask\'s false does not overwrite the newer true').toBe('found')
+    expect(w.seen).toEqual(['checking', 'found'])
+    await advance(POLL_MS - 1)
+    expect(stateOf()).toBe('found')
+    w.stop()
+  })
+
+  it('the same order from a found dot: a confirm of one poll still out when the next poll says true is dropped, and the dot stays green', async () => {
+    replies = [true, false, 'defer', true]
+    const w = watchStates()
+    await render()
+    expect(stateOf()).toBe('found')
+    await advance(POLL_MS) // ask 2: false, a first; the dot stays green
+    expect(stateOf()).toBe('found')
+    await advance(CONFIRM_MS) // ask 3: the confirm, out and unanswered
+    expect(deferred).toHaveLength(1)
+    await advance(POLL_MS - CONFIRM_MS) // ask 4: the next poll says true
+    deferred[0](false)
+    await advance(0)
+    expect(stateOf()).toBe('found')
+    expect(w.seen).toEqual(['checking', 'found'])
+    w.stop()
+  })
+
+  it('a confirm that answers in its turn still counts: false, false in order, with a poll out behind it, turns red once and a later true turns it green', async () => {
+    replies = [false, 'defer', 'defer']
+    await render()
+    await advance(CONFIRM_MS) // ask 2, the confirm, out
+    await advance(POLL_MS - CONFIRM_MS) // ask 3, the poll, out as well
+    expect(deferred).toHaveLength(2)
+    deferred[0](false) // the older (the confirm) answers first: it is the newest heard so far
+    await advance(0)
+    expect(stateOf()).toBe('missing')
+    deferred[1](true) // the newer one answers after it: it is used
+    await advance(0)
+    expect(stateOf()).toBe('found')
+  })
+
+  it('the help\'s Check again that throws is no answer: the dot keeps its last answer', async () => {
+    replies = [false]
+    await render()
+    await advance(CONFIRM_MS)
+    expect(stateOf()).toBe('missing')
+    await act(async () => { button()!.click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(helpOpen()).toBe(true)
+    // A poll finds it while the help is open: green. Then Check again throws.
+    replies = [true]
+    await advance(POLL_MS)
+    expect(stateOf()).toBe('found')
+    replies = ['throw']
+    const w = watchStates()
+    const recheck = document.querySelector('[data-testid="bottombar-cli-recheck"]') as HTMLButtonElement
+    await act(async () => { recheck.click(); await vi.advanceTimersByTimeAsync(0) })
+    expect(stateOf(), 'a throw is not a not-found').toBe('found')
+    expect(w.seen).toEqual(['found'])
+    expect(document.querySelector('[data-testid="bottombar-cli-after-install"]'), 'and the help does not say it was still missing').toBeNull()
+    expect(recheck.textContent, 'the press ends: the button is Check again once more').toBe('Check again')
+    w.stop()
+  })
+
   it('Claude Code switched off shows nothing and asks nothing; switched on again it starts at Checking, not at the last answer', async () => {
     SETTINGS.claudeEnabled = false
     replies = [false]
@@ -307,11 +462,11 @@ describe('the CLI dot never starts red', () => {
   })
 })
 
-// The ring's look rides on the app's own parts, so the window rules reach it:
+// The dot's look rides on the app's own parts, so the window rules reach it:
 // the host-check beat is on the allow-list of loops (windowMotion.ts), it is
 // still under reduced motion, it rests while the window has no focus, and
 // every animation pauses while the window is hidden.
-describe('the ring\'s motion: reduced motion and a hidden window', () => {
+describe('the Checking dot\'s motion: reduced motion and a hidden window', () => {
   const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
   const ruleBodies = (selector: string): string[] => {
     const out: string[] = []
@@ -321,27 +476,23 @@ describe('the ring\'s motion: reduced motion and a hidden window', () => {
     return out
   }
 
-  it('the ring is drawn by a rule with no animation of its own: a thin border, a clear fill, a neutral colour', () => {
-    const bodies = ruleBodies('.cli-dot-checking')
-    expect(bodies).toHaveLength(1)
-    expect(bodies[0]).not.toMatch(/animation/)
-    expect(bodies[0]).toMatch(/background:\s*transparent/)
-    expect(bodies[0]).toMatch(/border:\s*1px solid var\(--text-muted\)/)
-    expect(bodies[0]).not.toMatch(/danger|warning|red|amber/)
+  it('no rule draws a ring for the dot: it is the Machines host-check dot (a solid fill on the app\'s own beat), and the app\'s ring means off', () => {
+    expect(ruleBodies('.cli-dot-checking'), 'no .cli-dot-checking rule').toEqual([])
+    expect(css).not.toContain('cli-dot-checking')
   })
 
-  it('reduced motion: the beat is off, so the ring is still', () => {
+  it('reduced motion: the beat is off, so the dot is still', () => {
     const reduced = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.rr-host-check\s*\{\s*animation:\s*none;\s*\}\s*\}/)
     expect(reduced, 'the reduced-motion rule for .rr-host-check').not.toBeNull()
     expect(ruleBodies('.rr-host-check').join('\n')).toMatch(/animation:\s*rr-host-check-beat/)
   })
 
-  it('a hidden window: every animation pauses, and the ring\'s beat is one of them (no exception for it)', () => {
+  it('a hidden window: every animation pauses, and the dot\'s beat is one of them (no exception for it)', () => {
     const hidden = ruleBodies("html[data-window-motion='hidden'] :not(#window-motion-none)")
     expect(hidden.join('\n')).toMatch(/animation-play-state:\s*paused/)
-    // The page-wide pause names no class, so nothing exempts the ring.
-    expect(css).not.toMatch(/data-window-motion='hidden'\][^{]*\.cli-dot-checking/)
-    // Without focus the beat rests (a still ring).
+    // The page-wide pause names no class, so nothing exempts the dot.
+    expect(css).not.toMatch(/data-window-motion='hidden'\][^{]*\.rr-host-check/)
+    // Without focus the beat rests (a still dot).
     expect(ruleBodies("html[data-window-motion='unfocused'] .rr-host-check").join('\n')).toMatch(/animation:\s*none/)
   })
 })
