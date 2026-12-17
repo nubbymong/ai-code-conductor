@@ -182,11 +182,11 @@ are untouched. The ledger rows PR 2 and PR 3 will need are named in their fragme
 Two rows are green but their `resolvedEvidence` wording is out of date, for the release
 owner's settle commit (the lane does not edit the ledger):
 
-- `src/main/ipc/cloud-agent-handlers.ts` (`tests/wp1/legacy-codex-ledger.json` :2830-2841)
+- `src/main/ipc/cloud-agent-handlers.ts` (the WP1 ledger file in `tests/wp1/`, rows at :2830-2841)
   says every cloud-agent channel answers fixed values, "an empty list and output". The
   list and the output channels now answer the saved list's rows and one saved output, to
   the app window only.
-- `src/renderer/components/CloudAgentsPage.tsx` (:4453-4463) says the page shows the one
+- `src/renderer/components/CloudAgentsPage.tsx` (the same file, :4453-4463) says the page shows the one
   line "and nothing else", "has no control and asks main for nothing", and cites
   `agents-summary-metricchip.test.tsx` for "no cloud agent request". It now also shows the
   Earlier agents entry (only with saved agents) and asks main for the list.
