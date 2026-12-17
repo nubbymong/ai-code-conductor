@@ -131,6 +131,7 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
+import { shutdownFileThreads } from './file-thread'
 import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
@@ -1678,6 +1679,10 @@ if (!gotTheLock) {
     try { shutdownTokenomics() } catch { /* never init */ }
 try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { stopFreezeWatchdog() } catch { /* never started */ }
+    // The file threads end without waiting for a job (FRZ40): one held in a file call on a
+    // drive that does not answer cannot be ended, and the freeze watchdog's quit guard ends
+    // the process then, as it does for its own drive threads.
+    try { shutdownFileThreads() } catch { /* never started */ }
     try { stopFreezeRecord() } catch { /* never started */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
