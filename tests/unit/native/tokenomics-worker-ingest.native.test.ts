@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import Database from 'better-sqlite3'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -556,4 +557,61 @@ describe('codex rollouts are streamed, not slurped', () => {
     fake.post({ type: 'set-codex-realm-dirs', dirs: [...bad, { dir: realmA, accountKey: 'codex:acct-a' }] as never })
     expect(await sweepUntilStable(fake, msgs)).toBe(1)
   })
+})
+
+// 2.1.3-beta.40 (FRZ40 PR 4): the worker posts the stored event count after every
+// pass, and that count is kept, not run again. The one COUNT statement over the
+// events table is observed by wrapping it; its runs are counted.
+describe('tokenomics worker: the event count is not counted after every pass', () => {
+  let tmp: string
+  let worker: { stop: () => void } | null = null
+  const countRuns = { n: 0 }
+  beforeEach(() => {
+    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tkwc-')))
+    countRuns.n = 0
+    const realPrepare = Database.prototype.prepare
+    vi.spyOn(Database.prototype, 'prepare').mockImplementation(function (this: unknown, sql: string) {
+      const stmt = realPrepare.call(this, sql) as { get: (...a: unknown[]) => unknown }
+      if (/SELECT COUNT\(\*\) AS n FROM tk_events\b/.test(sql)) {
+        const get = stmt.get.bind(stmt)
+        stmt.get = (...a: unknown[]) => { countRuns.n++; return get(...a) }
+      }
+      return stmt
+    } as never)
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    try { worker?.stop() } catch { /* already stopped */ }
+    worker = null
+    fs.rmSync(tmp, { recursive: true, force: true })
+  })
+
+  it('100 passes with nothing new run the COUNT statement once', async () => {
+    const claudeDir = path.join(tmp, 'claude')
+    writeClaudeFile(claudeDir, 'F--proj', 's1.jsonl', [
+      { type: 'user', cwd: 'F:\\proj', sessionId: 's1' },
+      { type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's1', requestId: 'r1',
+        message: { id: 'm1', model: 'claude-opus-4-8', usage: { input_tokens: 1000, output_tokens: 0 } } },
+    ])
+    const fake = new FakeTkWorkerTransport()
+    const msgs: FromTkWorker[] = []
+    fake.onMessage((m) => msgs.push(m))
+    worker = createTokenomicsWorker(fake.asWorkerSide(), {})
+    const completes = () => msgs.filter((m) => m.type === 'index-complete').length
+    const until = async (pred: () => boolean, what: string) => {
+      for (let i = 0; i < 400 && !pred(); i++) await new Promise((r) => setTimeout(r, 10))
+      if (!pred()) throw new Error(`timed out waiting for ${what}`)
+    }
+    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
+    await until(() => msgs.some((m) => m.type === 'ready') && completes() >= 1, 'the first pass')
+    const before = completes()
+    for (let i = 1; i <= 100; i++) {
+      fake.post({ type: 'reindex' })
+      await until(() => completes() >= before + i, `pass ${i}`)
+    }
+    const totals = msgs.filter((m) => m.type === 'index-complete').map((m) => (m as { eventsTotal: number }).eventsTotal)
+    expect(totals.length).toBeGreaterThanOrEqual(101)
+    expect(new Set(totals)).toEqual(new Set([1]))
+    expect(countRuns.n).toBe(1)
+  }, 30_000)
 })

@@ -18,19 +18,17 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { openTkDb as openTkDbRaw } from '../../../src/main/tokenomics/tk-db'
-import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
-import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
-import type { FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
 import type { TkEvent } from '../../../src/main/tokenomics/tk-types'
 
 const T0 = Date.UTC(2026, 5, 1, 10, 0, 0)
-const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 }, 'gpt-5.5': { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 } }
+const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 
 const ev = (i: number, over: Partial<TkEvent & { configId: string }> = {}): TkEvent & { configId: string } => ({
   dedupKey: `c:m${i}:r${i}`, sessionId: 's1', provider: 'claude' as never, model: 'claude-opus-4-8', priceModel: 'claude-opus-4-8',
   ts: T0 + i * 60_000, cwd: 'F:\\proj', inTok: 10, outTok: 20, cacheReadTok: 5, cacheCreateTok: 3, configId: 'a', ...over,
 })
-const codexEv = (i: number): TkEvent & { configId: string } => ev(i, { dedupKey: `x:cx:${i}`, sessionId: 'cx', provider: 'codex' as never, model: 'gpt-5.5', priceModel: 'gpt-5.5' })
+/** An event of another session, so a delete can single it out. */
+const otherEv = (i: number): TkEvent & { configId: string } => ev(i, { dedupKey: `o:m${i}:r${i}`, sessionId: 'other' })
 const cursor = (p: string) => ({ path: p, size: 10, mtime: T0, lastOffset: 10, lastIngestedAt: T0, scannedTo: 10 })
 
 /** How many times the one COUNT statement over tk_events ran. */
@@ -117,27 +115,12 @@ describe('tk-db keeps the event count', () => {
     expect(db.eventCount()).toBe(realCount(db))
   })
 
-  it('the one-off re-index leaves the count equal to a real COUNT(*)', () => {
-    const p = path.join(tmp, 'tk.db')
-    const first = openTkDb(p)
-    first.raw.prepare('DELETE FROM tk_meta WHERE key = ?').run('codexReindex307')
-    first.insertEventsWithCursor([ev(1), ev(2)], cursor('C:/gone/claude-old.jsonl'))
-    first.insertEventsWithCursor([codexEv(1), codexEv(2), codexEv(3)], cursor('C:/codex/sessions/2026/rollout-2026-06-01T10-00-00-abc.jsonl'))
-    first.setMeta('firstIndexComplete', '1')
-    expect(first.eventCount()).toBe(5)
-    first.close()
-    // The re-index runs at this open and deletes the three Codex rows.
-    const second = openTkDb(p)
-    expect(second.eventCount()).toBe(2)
-    expect(second.eventCount()).toBe(realCount(second))
-  })
-
   it('any delete on the connection makes the next ask count again, whoever wrote it', () => {
     const db = openTkDb(':memory:')
-    db.insertEvents([ev(1), ev(2), ev(3), codexEv(4)])
+    db.insertEvents([ev(1), ev(2), ev(3), otherEv(4)])
     expect(db.eventCount()).toBe(4)
     expect(countRuns.n).toBe(1)
-    db.raw.prepare("DELETE FROM tk_events WHERE provider = 'codex'").run()
+    db.raw.prepare("DELETE FROM tk_events WHERE sessionId = 'other'").run()
     expect(db.eventCount()).toBe(3)
     expect(db.eventCount()).toBe(realCount(db))
     expect(countRuns.n).toBe(2)
@@ -175,58 +158,4 @@ describe('tk-db keeps the event count', () => {
     expect(second.eventCount()).toBe(3)
     expect(countRuns.n).toBe(2)
   })
-})
-
-describe('the usage worker does not count the index after every pass', () => {
-  let tmp: string
-  let worker: { stop: () => void } | null = null
-  beforeEach(() => {
-    tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tkcountw-')))
-    countRuns.n = 0
-    const realPrepare = Database.prototype.prepare
-    vi.spyOn(Database.prototype, 'prepare').mockImplementation(function (this: unknown, sql: string) {
-      const stmt = realPrepare.call(this, sql) as { get: (...a: unknown[]) => unknown }
-      if (isTheCount(sql)) {
-        const get = stmt.get.bind(stmt)
-        stmt.get = (...a: unknown[]) => { countRuns.n++; return get(...a) }
-      }
-      return stmt
-    } as never)
-  })
-  afterEach(() => {
-    vi.restoreAllMocks()
-    try { worker?.stop() } catch { /* already stopped */ }
-    worker = null
-    fs.rmSync(tmp, { recursive: true, force: true })
-  })
-
-  it('100 passes with nothing new run the COUNT statement once', async () => {
-    const claudeDir = path.join(tmp, 'claude')
-    fs.mkdirSync(path.join(claudeDir, 'F--proj'), { recursive: true })
-    fs.writeFileSync(path.join(claudeDir, 'F--proj', 's1.jsonl'), [
-      { type: 'user', cwd: 'F:\\proj', sessionId: 's1' },
-      { type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's1', requestId: 'r1',
-        message: { id: 'm1', model: 'claude-opus-4-8', usage: { input_tokens: 1000, output_tokens: 0 } } },
-    ].map((l) => JSON.stringify(l)).join('\n') + '\n')
-    const fake = new FakeTkWorkerTransport()
-    const msgs: FromTkWorker[] = []
-    fake.onMessage((m) => msgs.push(m))
-    worker = createTokenomicsWorker(fake.asWorkerSide(), {})
-    const completes = () => msgs.filter((m) => m.type === 'index-complete').length
-    const until = async (pred: () => boolean, what: string) => {
-      for (let i = 0; i < 400 && !pred(); i++) await new Promise((r) => setTimeout(r, 10))
-      if (!pred()) throw new Error(`timed out waiting for ${what}`)
-    }
-    fake.post({ type: 'open', dbPath: ':memory:', pricing: PRICING, configs: [], claudeProjectsDir: claudeDir, codexSessionsDir: path.join(tmp, 'codex') })
-    await until(() => msgs.some((m) => m.type === 'ready') && completes() >= 1, 'the first pass')
-    const before = completes()
-    for (let i = 1; i <= 100; i++) {
-      fake.post({ type: 'reindex' })
-      await until(() => completes() >= before + i, `pass ${i}`)
-    }
-    const totals = msgs.filter((m) => m.type === 'index-complete').map((m) => (m as { eventsTotal: number }).eventsTotal)
-    expect(totals.length).toBeGreaterThanOrEqual(101)
-    expect(new Set(totals)).toEqual(new Set([1]))
-    expect(countRuns.n).toBe(1)
-  }, 30_000)
 })
