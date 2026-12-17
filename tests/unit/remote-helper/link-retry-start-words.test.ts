@@ -209,6 +209,22 @@ describe('a tab on an account, restarted while its machine is down, is still los
     ssh.host = up((c) => (c.script === 'account' ? { stdout: result(c.values[0], { gone: 'yes' }) } : undefined))
     expect(await restartWord(id, { profileId: 'profile-personal' })).toEqual(['retrying', 'back'])
   }, 40_000)
+
+  // The other half of what refreshAccountFolder reads as an answer: the account script itself refused the refresh (a
+  // refusal of its own, not a folder that is gone), so the machine answered; with no route to it at the refresh it did not.
+  it('the machine is back and its account script refuses the refresh (a refusal of its own): the machine answered, back', async () => {
+    const id = 'words-acct-refresh-refused'
+    await lose(id, { profileId: 'profile-personal' })
+    ssh.host = up((c) => (c.script === 'account' ? { stdout: result(c.values[0], {}, 'refused no-space-left') } : undefined))
+    expect(await restartWord(id, { profileId: 'profile-personal' })).toEqual(['retrying', 'back'])
+  }, 40_000)
+
+  it('control: the machine answered the accounts read and no route reaches it at the refresh: gaveup', async () => {
+    const id = 'words-acct-refresh-down'
+    await lose(id, { profileId: 'profile-personal' })
+    ssh.host = up((c) => (c.script === 'account' ? DOWN : undefined))
+    expect(await restartWord(id, { profileId: 'profile-personal' })).toEqual(['retrying', 'gaveup'])
+  }, 40_000)
 })
 
 describe('a start the machine refused after it answered (failWith): back; one it never answered: gaveup', () => {
