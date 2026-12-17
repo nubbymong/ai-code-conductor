@@ -72,7 +72,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupForTest } = await import('../../../src/main/claude-start-lookup')
-const { _resetClaudeWindowsLookupForTest, setClaudeProfileLookupAllowed } = await import('../../../src/main/claude-cli-probe')
+const { _resetClaudeWindowsLookupForTest, setClaudeProfileLookupAllowed, PROFILE_RETRY_AFTER_FAILURE_MS } = await import('../../../src/main/claude-cli-probe')
 const { _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')
@@ -219,6 +219,44 @@ describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
     void cliCheck().then((a) => { none = a })
     await vi.advanceTimersByTimeAsync(1)
     expect(none, 'asked and not there').toBe(false)
+  })
+
+  // Merge check: the null is for as long as a retry is still to come. The profile
+  // is asked once more a few minutes after the first failure; when that fails too
+  // nothing is left to ask until a check the user asks for, so the answer is
+  // false: the dot goes red, reads Not found and opens the install help. Without
+  // it a PC with no Claude Code and a PowerShell that never answers sat on the grey
+  // Checking CLI dot for the whole run, and the bar never led to the help.
+  it('the retry of the profile question failed too: false from then on, the dot goes red; before that, null', async () => {
+    setClaudeProfileLookupAllowed(() => true)
+    h.profile = 'failed'
+    const ask = async (waitMs: number): Promise<unknown> => {
+      let answer: unknown = 'not answered yet'
+      void cliCheck().then((a) => { answer = a })
+      await vi.advanceTimersByTimeAsync(waitMs)
+      return answer
+    }
+    expect(await ask(1), 'the first failure: a retry is still to come').toBe(null)
+    expect(await ask(PROFILE_RETRY_AFTER_FAILURE_MS - 1000), 'just before the retry is due').toBe(null)
+    expect(await ask(2000), 'the retry was asked and failed too: nothing is left to ask').toBe(false)
+    expect(await ask(30_000), 'and the next poll').toBe(false)
+    expect(await ask(PROFILE_RETRY_AFTER_FAILURE_MS * 3), 'and for as long as it goes on').toBe(false)
+  })
+
+  it('the retry is answered, with no Claude Code in it: false, as before', async () => {
+    setClaudeProfileLookupAllowed(() => true)
+    h.profile = 'failed'
+    let first: unknown = 'not answered yet'
+    void cliCheck().then((a) => { first = a })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(first).toBe(null)
+    h.profile = 'none'
+    await vi.advanceTimersByTimeAsync(PROFILE_RETRY_AFTER_FAILURE_MS)
+    let second: unknown = 'not answered yet'
+    void cliCheck().then((a) => { second = a })
+    await vi.advanceTimersByTimeAsync(1)
+    // It answered, with none in it: a real not-found.
+    expect(second).toBe(false)
   })
 
   it('a walk that finds Claude Code answers true whatever the profile question did', async () => {
