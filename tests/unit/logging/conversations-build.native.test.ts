@@ -17,8 +17,10 @@
  *     adds two rows;
  *   file B (alpha): the file after a compaction, whose first rows repeat three
  *     of A's (two prompts and a reply), then two rows of its own;
- *   file C (project beta): shares ONE record with A at the same time (the
- *     control: another project, one record: not joined);
+ *   file C (project beta): repeats three of A's rows at the same times (the
+ *     control for the project guard: another project, not joined);
+ *   file E (project alpha): repeats only TWO of A's rows (the control for the
+ *     threshold: too few, not joined);
  *   run 6 rotates from A to file D (a divider, content ''), run 7 goes A, D, A
  *     (a third part with no file of its own, which belongs to A and is counted);
  *   a run of a second provider (a rollout-named file) whose first prompt is
@@ -40,6 +42,7 @@ const FILE = {
   B: `/home/dev/.claude/projects/alpha/${ID(2)}.jsonl`,
   C: `/home/dev/.claude/projects/beta/${ID(3)}.jsonl`,
   D: `/home/dev/.claude/projects/alpha/${ID(4)}.jsonl`,
+  E: `/home/dev/.claude/projects/alpha/${ID(6)}.jsonl`,
   G: `/home/dev/sessions/2026/12/01/rollout-2026-12-01T10-00-00-${ID(5)}.jsonl`,
 }
 const keyOf = (p: string): string => p.split('/').pop()!.replace(/\.jsonl$/, '').replace(/^rollout-.*T[0-9-]+-/, '').toLowerCase()
@@ -88,6 +91,8 @@ const B_RUN4: Array<[number, string, string, string]> = [
 ]
 const C_RUN5: Array<[number, string, string, string]> = [
   [10, 'user', 'message', PROMPT0],
+  [20, 'assistant', 'message', REPLY0],
+  [40, 'user', 'message', 'ok thanks'],
   [5020, 'assistant', 'message', 'a different answer in another project'],
   [5030, 'user', 'message', 'and now the beta project needs its own thing'],
   [5040, 'assistant', 'message', 'ok beta'],
@@ -110,6 +115,12 @@ const RUN7: Array<[number, string, string, string]> = [
   [7045, 'system', 'clear', ''],
   [7050, 'user', 'message', 'final check of the form now please'],
   [7060, 'assistant', 'message', 'all good'],
+]
+const E_RUN9: Array<[number, string, string, string]> = [
+  [10, 'user', 'message', PROMPT0],
+  [20, 'assistant', 'message', REPLY0],
+  [9010, 'user', 'message', 'a separate topic about the caching layer please'],
+  [9020, 'assistant', 'message', 'ok caching'],
 ]
 const G_RUN8: Array<[number, string, string, string]> = [
   [8010, 'user', 'message', 'hi there'],
@@ -187,6 +198,7 @@ describe('the conversation build (LOGS40)', () => {
     seedRun('r6', { sessionId: 's6', startedAt: 6000, cwd: alpha, files: [FILE.A, FILE.D], rows: rows(RUN6) })
     seedRun('r7', { sessionId: 's7', startedAt: 7000, cwd: alpha, files: [FILE.A, FILE.D], rows: rows(RUN7) })
     seedRun('r8', { sessionId: 's8', startedAt: 8000, cwd: '/work/gamma', provider: 'other', account: 'other@example.test', files: [FILE.G], rows: rows(G_RUN8) })
+    seedRun('r9', { sessionId: 's9', startedAt: 9000, cwd: alpha, files: [FILE.E], rows: rows(E_RUN9) })
   })
 
   afterEach(() => {
@@ -199,14 +211,15 @@ describe('the conversation build (LOGS40)', () => {
     expect(db.buildStep(1, deps).state).toBe('pending')
   })
 
-  it('makes one conversation for A with B joined, and one each for C, D and the second provider', () => {
+  it('makes one conversation for A with B joined, and one each for C, D, E and the second provider', () => {
     buildAll()
-    expect(one<{ c: number }>(`SELECT COUNT(*) AS c FROM conversations`).c).toBe(4)
+    expect(one<{ c: number }>(`SELECT COUNT(*) AS c FROM conversations`).c).toBe(5)
     expect(convOf(FILE.B)).toBe(convOf(FILE.A))
-    const ids = new Set([convOf(FILE.A), convOf(FILE.C), convOf(FILE.D), convOf(FILE.G)])
-    expect(ids.size).toBe(4)
-    // the control: C shares one record with A at the same time, in another project: not joined
+    const ids = new Set([convOf(FILE.A), convOf(FILE.C), convOf(FILE.D), convOf(FILE.E), convOf(FILE.G)])
+    expect(ids.size).toBe(5)
+    // the controls: C repeats three of A's rows in another project: the project guard; E repeats two in the same project: the threshold
     expect(convOf(FILE.C)).not.toBe(convOf(FILE.A))
+    expect(convOf(FILE.E)).not.toBe(convOf(FILE.A))
     expect(one<{ provider: string; projectCwd: string }>(`SELECT provider, projectCwd FROM conversations WHERE convId = ?`, convOf(FILE.G))).toEqual({ provider: 'other', projectCwd: '/work/gamma' })
   })
 
@@ -259,7 +272,7 @@ describe('the conversation build (LOGS40)', () => {
       { fromIdx: 3, toIdx: 5, shown: 1, convId: d },
       { fromIdx: 6, toIdx: 7, shown: 1, convId: a },
     ])
-    expect(last.defaulted).toBe(1)
+    expect(last.totals?.defaulted).toBe(1)
   })
 
   it('counts shown rows only, and names the first prompt of six words or more', () => {
@@ -292,7 +305,7 @@ describe('the conversation build (LOGS40)', () => {
 
   it('builds the prompt index, marks done once, and a second open runs no step', () => {
     const { last } = buildAll()
-    expect(last).toMatchObject({ state: 'done', conversations: 4, runs: 8 })
+    expect(last).toMatchObject({ state: 'done', totals: { conversations: 5, runs: 9, defaulted: 1 } })
     expect(inspect((raw) => (raw.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_messages_prompt'`).get() as { name: string } | undefined)?.name)).toBe('idx_messages_prompt')
     expect(meta('conversations')).toBe('done')
     const spans = one<{ c: number }>(`SELECT COUNT(*) AS c FROM conversation_spans`).c
@@ -365,6 +378,19 @@ describe('LOG1\'s first-open marker (LOGS40)', () => {
     raw((r) => r.prepare(`UPDATE meta SET value = '1' WHERE key = 'cleanupCursor'`).run())
     openTranscriptsDb(dbPath).close()
     expect(meta('cleanupCursor')).toBe('1')
+  })
+
+  it('narrows the FTS trigger an earlier build made on any column to the text', () => {
+    openTranscriptsDb(dbPath).close()
+    raw((r) => {
+      r.exec(`DROP TRIGGER messages_au;
+              CREATE TRIGGER messages_au AFTER UPDATE ON messages BEGIN
+                INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
+                INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+              END;`)
+    })
+    openTranscriptsDb(dbPath).close()
+    expect(raw((r) => (r.prepare(`SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_au'`).get() as { sql: string }).sql)).toMatch(/AFTER UPDATE OF content ON messages/)
   })
 
   it('leaves a done file done after the rail table is dropped, and drops the table and its trigger', () => {

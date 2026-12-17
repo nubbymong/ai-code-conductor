@@ -96,7 +96,8 @@ describe('transcripts-db', () => {
       }
     })()
     expect(metaValue).toBe('1')
-    expect(tables).toEqual(expect.arrayContaining(['runs', 'transcripts', 'messages', 'meta', 'rail_buckets']))
+    expect(tables).toEqual(expect.arrayContaining(['runs', 'transcripts', 'messages', 'meta', 'conversations', 'conversation_files', 'conversation_spans']))
+    expect(tables).not.toContain('rail_buckets')
     // LOG1: a file made by this build gives space back (INCREMENTAL = 2) from the start.
     expect(autoVacuum).toBe(2)
 
@@ -485,59 +486,6 @@ describe('transcripts-db', () => {
     expect(kinds).toEqual(['message', 'message', 'relaunch', 'message', 'message'])
     expect(page[2]).toMatchObject({ runId: rC, idx: -1, ts: 300, kind: 'relaunch' })
   })
-
-  // -------------------------------------------------------------------------
-  // 7. turnSummary
-  // -------------------------------------------------------------------------
-
-  it('turnSummary returns one item a bucket of 32 rows from the rail summary, in stitched order, without content (LOG1)', () => {
-    const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
-    db.appendMessages(r1, Array.from({ length: 70 }, (_, i) => {
-      if (i >= 32 && i < 52) return msg(i, { role: 'assistant', kind: 'tool_call', toolName: 'Bash', content: '' })
-      if (i >= 64 && i % 2 === 1) return msg(i, { role: 'system', kind: 'clear', content: '' })
-      return msg(i)
-    }))
-    const r2 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 200 }))
-    db.appendMessages(r2, [msg(0)])
-
-    const summ = db.turnSummary({ configId: 'cfg1' })
-    // Run 1's idx 0..31 are one bucket, 32..63 the next, 64..69 the third; run 2 has one.
-    expect(summ.map((s) => [s.runId, s.idx, s.kind])).toEqual([
-      [r1, 0, 'message'],
-      [r1, 32, 'tool_call'],
-      [r1, 64, 'message'], // 3 messages and 3 clears tie: message first
-      [r2, 0, 'message'],
-    ])
-    expect(summ[1]).toEqual({ runId: r1, idx: 32, role: '', kind: 'tool_call', ts: 1032, toolName: null })
-    expect(Object.keys(summ[1]).sort()).toEqual(['idx', 'kind', 'role', 'runId', 'toolName', 'ts'])
-    // Each idx is a stored row's (a click on a rail cell can jump to it).
-    for (const s of summ) {
-      const n = inspect((raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM messages WHERE runId = ? AND idx = ?`).get(s.runId, s.idx) as { c: number }).c)
-      expect(n).toBe(1)
-    }
-
-    // sessionId scope works too
-    expect(db.turnSummary({ sessionId: 's1' }).length).toBe(4)
-  })
-
-  it('the rail never reads messages: a scope of 100,000 rows in 3 runs gives at most 2000 items, and the same items once its messages are gone (LOG1)', () => {
-    const runs = [1, 2, 3].map((n) => db.insertRun(runMeta({ configId: 'big', sessionId: `big${n}`, startedAt: 100 * n })))
-    inspect((raw) => {
-      const ins = raw.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-        INSERT INTO messages (runId, idx, ts, role, kind, content) SELECT ?, i, 1000 + i, 'user', 'message', 'row ' || i FROM n`)
-      ins.run(33_332, runs[0])
-      ins.run(33_332, runs[1])
-      ins.run(33_333, runs[2])
-    })
-    const items = db.turnSummary({ configId: 'big' })
-    expect(items.length).toBeGreaterThan(1000)
-    expect(items.length).toBeLessThanOrEqual(2000)
-    expect(new Set(items.map((i) => i.runId))).toEqual(new Set(runs))
-    // The messages of the scope go (the summary's foreign key is to runs, so it stays).
-    inspect((raw) => raw.prepare(`DELETE FROM messages WHERE runId IN (?, ?, ?)`).run(...runs))
-    expect(inspect((raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM messages`).get() as { c: number }).c)).toBe(0)
-    expect(db.turnSummary({ configId: 'big' })).toEqual(items)
-  }, 120_000)
 
   // -------------------------------------------------------------------------
   // 8. searchMessages (FTS)
@@ -1193,71 +1141,6 @@ describe('transcripts-db', () => {
       db.appendMessages(r1, [msg(9, { content: 'the one real row' })])
       const page = db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })
       expect(page.map((m) => m.content)).toEqual(['the one real row'])
-    })
-  })
-  // LOG1: the rail summary (rail_buckets) the timeline rail reads instead of
-  // every row of a slot; one trigger keeps it for every insert path.
-  describe('the rail summary (LOG1)', () => {
-    const RECOUNT = `
-      SELECT runId, idx >> 5 AS bucket, MIN(idx) AS firstIdx, MIN(ts) AS firstTs,
-             SUM(kind = 'message') AS nMessage, SUM(kind = 'tool_call') AS nTool,
-             SUM(kind = 'sidechain') AS nSidechain, SUM(kind = 'clear') AS nClear
-      FROM messages WHERE kind <> 'unknown' GROUP BY runId, idx >> 5 ORDER BY runId, bucket`
-    const STORED = `SELECT runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear FROM rail_buckets ORDER BY runId, bucket`
-    const railRows = () => inspect((raw) => raw.prepare(STORED).all())
-    const recount = () => inspect((raw) => raw.prepare(RECOUNT).all())
-
-    it('rows added through appendBatch and appendMessages give rail rows equal to a recount over messages', () => {
-      const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
-      const { transcriptId } = db.bindTranscript(r1, 'C:/t/r1.jsonl', { confidence: 'exact', parserVersion: 2 })
-      const kinds = ['message', 'tool_call', 'sidechain', 'clear']
-      const batch = Array.from({ length: 100 }, (_, i) => msg(i, { kind: kinds[i % 4], role: 'assistant' }))
-      db.appendBatch(r1, transcriptId, batch.slice(0, 60), 111)
-      db.appendMessages(r1, batch.slice(60))
-      const r2 = db.insertRun(runMeta({ configId: 'cfg1', sessionId: 's2', startedAt: 200 }))
-      db.appendMessages(r2, [msg(0), msg(5, { kind: 'tool_call' }), msg(40)])
-
-      const stored = railRows()
-      expect(stored).toEqual(recount())
-      // 100 rows of run 1 (idx 0..99) are 4 buckets; run 2 holds idx 0..5 and 40: 2 buckets.
-      expect(stored).toHaveLength(6)
-      expect(stored[0]).toEqual({ runId: r1, bucket: 0, firstIdx: 0, firstTs: 1000, nMessage: 8, nTool: 8, nSidechain: 8, nClear: 8 })
-    })
-
-    it('an insert out of order keeps the earliest first idx and time', () => {
-      const r1 = db.insertRun(runMeta({ startedAt: 100 }))
-      db.appendMessages(r1, [msg(7, { ts: 700 }), msg(3, { ts: 300 }), msg(9, { ts: 900 })])
-      expect(railRows()).toEqual([{ runId: r1, bucket: 0, firstIdx: 3, firstTs: 300, nMessage: 3, nTool: 0, nSidechain: 0, nClear: 0 }])
-      expect(railRows()).toEqual(recount())
-    })
-
-    it('a row of kind unknown adds nothing to the summary, not even a bucket', () => {
-      const r1 = db.insertRun(runMeta({ startedAt: 100 }))
-      db.appendMessages(r1, [msg(0)])
-      inspect((raw) => {
-        raw.prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', 'x')`).run(r1, 1, 1001)
-        raw.prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', 'x')`).run(r1, 500, 1500)
-      })
-      expect(railRows()).toEqual([{ runId: r1, bucket: 0, firstIdx: 0, firstTs: 1000, nMessage: 1, nTool: 0, nSidechain: 0, nClear: 0 }])
-      expect(railRows()).toEqual(recount())
-    })
-
-    it('Delete slot and Clear all remove the scope\'s rail rows; a running run keeps its own', () => {
-      const a = db.insertRun(runMeta({ configId: 'cfgA', sessionId: 'sa', startedAt: 100 }))
-      db.appendMessages(a, [msg(0), msg(40)])
-      db.closeRun('sa', 150, 'exited')
-      const b = db.insertRun(runMeta({ configId: 'cfgB', sessionId: 'sb', startedAt: 200 }))
-      db.appendMessages(b, [msg(0)])
-      db.closeRun('sb', 250, 'exited')
-      const live = db.insertRun(runMeta({ configId: 'cfgL', sessionId: 'sl', startedAt: 300 }))
-      db.appendMessages(live, [msg(0), msg(1)])
-      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([a, a, b, live])
-
-      db.deleteSlot({ configId: 'cfgA' })
-      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([b, live])
-      db.clearAll()
-      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([live])
-      expect(railRows()).toEqual(recount())
     })
   })
 })

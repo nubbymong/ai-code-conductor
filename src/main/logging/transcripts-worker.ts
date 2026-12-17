@@ -979,9 +979,6 @@ export function createTranscriptsWorker(
         rows = db!.readMessagesPage(scope, { anchor, dir, limit })
         break
       }
-      case 'turn-summary':
-        rows = db!.turnSummary(scopeFromArgs(args))
-        break
       case 'search': {
         const query = typeof args.query === 'string' ? args.query : ''
         const limit = typeof args.limit === 'number' ? args.limit : undefined

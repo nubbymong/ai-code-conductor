@@ -29,8 +29,12 @@
  *    never stored in the DB and never counts against the page limit.
  */
 import Database from 'better-sqlite3'
+import { createHash } from 'crypto'
 import { dedupeSearchHits, type RankedSearchRow } from './search-dedupe'
-import { railItems, type RailBucketRow } from './rail-items'
+import { normaliseClaudeFolder } from './claude-folder-key'
+import {
+  JOIN_SCAN_ROWS, SUMMARY_MAX_CHARS, decideJoin, isNamingPrompt, isRotationDivider, labelText, leadingCopies, pairParts, rowKey, splitParts,
+} from './conversations'
 import type { Statement } from 'better-sqlite3'
 
 // ---------------------------------------------------------------------------
@@ -107,6 +111,33 @@ export interface NewMessage {
 }
 
 export type TranscriptScope = { configId: string } | { sessionId: string }
+
+/** LOGS40: what the one-time build needs from the harnesses, which own both
+ *  (the build itself names none). */
+export interface BuildDeps {
+  /** The kind a stored user row has, from its text alone ('message' when it is
+   *  the user's own words). */
+  classify: (provider: string, text: string) => string
+  /** The key of a harness file from its path: the same file read through
+   *  another account's folder has the same key. */
+  fileKey: (path: string) => string
+}
+
+/** LOGS40: what one build step answers. */
+export interface BuildStepResult {
+  /** 'pending' while runs remain, 'index' when they are done and the prompt
+   *  index is yet to be built, 'done' once it has been. */
+  state: 'pending' | 'index' | 'done'
+  /** The runs this step built. */
+  runs: number
+  /** Only with the step that marks 'done': the totals of the whole build. */
+  totals?: {
+    conversations: number
+    runs: number
+    /** The parts that had no file of their own and were paired with the first. */
+    defaulted: number
+  }
+}
 
 /** LOG1: what one clean-up step answers. */
 export interface CleanupStepResult {
@@ -260,20 +291,18 @@ export interface TranscriptsDb {
   ): StitchedMessage[]
 
   /**
-   * The timeline rail's items for the scope, stitched order, read from the
-   * per-bucket summary (rail_buckets), never from the messages: one item for a
-   * group of buckets of 32 idx, at most RAIL_MAX_ITEMS items (rail-items.ts),
-   * none spanning two runs. An item's idx is a stored row's (the first of its
-   * group), its kind the group's largest count, its role '' and toolName null.
+   * LOGS40: one step of the one-time build of the conversation model, from
+   * what older builds stored. Works while meta('conversations') is not 'done':
+   * one transaction a call, over at most `maxRuns` runs, oldest first (by
+   * (startedAt, runId), after the saved cursor); a run that has spans is
+   * skipped. When no run is left it builds the prompt index (state 'index', the
+   * next call), then marks 'done' and answers the totals. Any state after
+   * 'done': nothing is done.
    */
-  turnSummary(scope: TranscriptScope): {
-    runId: number
-    idx: number
-    role: string
-    kind: string
-    ts: number
-    toolName: string | null
-  }[]
+  buildStep(maxRuns: number, deps: BuildDeps): BuildStepResult
+
+  /** Whether the one-time build has finished ('done'). */
+  conversationsBuilt(): boolean
 
   /**
    * FTS search over message content. Tokens are double-quoted (FTS5 phrase
@@ -460,41 +489,12 @@ CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
   INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
 END;
 
-CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
+-- LOGS40: FTS follows the text only. A change of kind (the one-time build
+-- reclassifies user rows) writes no FTS row. A file an earlier build made has
+-- this trigger on any column; the open replaces it (openTranscriptsDb).
+CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF content ON messages BEGIN
   INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
   INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
-END;
-
--- LOG1: what the timeline rail reads, instead of every row of a slot: one row a
--- bucket of 32 idx of a run (bucket = idx >> 5), its first stored idx and time
--- and how many rows of each kind it holds. Kept by the trigger below for every
--- insert path; rows of kind 'unknown' (an older build stored them) are not
--- counted. A run's rows go with the run (Delete slot, Clear all).
-CREATE TABLE IF NOT EXISTS rail_buckets (
-  runId      INTEGER NOT NULL REFERENCES runs(runId) ON DELETE CASCADE,
-  bucket     INTEGER NOT NULL,
-  firstIdx   INTEGER NOT NULL,
-  firstTs    INTEGER NOT NULL,
-  nMessage   INTEGER NOT NULL DEFAULT 0,
-  nTool      INTEGER NOT NULL DEFAULT 0,
-  nSidechain INTEGER NOT NULL DEFAULT 0,
-  nClear     INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (runId, bucket)
-) WITHOUT ROWID;
-
-CREATE TRIGGER IF NOT EXISTS messages_rail AFTER INSERT ON messages
-WHEN new.kind <> 'unknown'
-BEGIN
-  INSERT INTO rail_buckets (runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear)
-  VALUES (new.runId, new.idx >> 5, new.idx, new.ts,
-          new.kind = 'message', new.kind = 'tool_call', new.kind = 'sidechain', new.kind = 'clear')
-  ON CONFLICT (runId, bucket) DO UPDATE SET
-    firstIdx   = MIN(firstIdx, excluded.firstIdx),
-    firstTs    = MIN(firstTs, excluded.firstTs),
-    nMessage   = nMessage + excluded.nMessage,
-    nTool      = nTool + excluded.nTool,
-    nSidechain = nSidechain + excluded.nSidechain,
-    nClear     = nClear + excluded.nClear;
 END;
 
 ${META_TABLE_DDL}
@@ -519,6 +519,54 @@ CREATE TABLE IF NOT EXISTS session_conversation (
   confidence TEXT NOT NULL DEFAULT 'exact',
   updatedAt  INTEGER NOT NULL
 );
+
+-- LOGS40: a conversation is a harness file and every run that wrote it, with
+-- any file that carries on from it. The rows stay where they are (messages by
+-- (runId, idx)); spans say which of them are the conversation's. lastTs and
+-- firstTs are -1 while it has no shown row. machineId is NULL for this computer.
+-- titleIsCustom: harnessTitle holds the harness's custom title (the user's own),
+-- which an automatic one does not replace.
+CREATE TABLE IF NOT EXISTS conversations (
+  convId         INTEGER PRIMARY KEY,
+  provider       TEXT NOT NULL,
+  projectCwd     TEXT,
+  projectKey     TEXT NOT NULL DEFAULT '',
+  machineId      TEXT,
+  name           TEXT,
+  harnessTitle   TEXT,
+  titleIsCustom  INTEGER NOT NULL DEFAULT 0,
+  harnessSummary TEXT,
+  firstPrompt    TEXT,
+  firstTs        INTEGER NOT NULL DEFAULT -1,
+  lastTs         INTEGER NOT NULL DEFAULT -1,
+  nPrompt        INTEGER NOT NULL DEFAULT 0,
+  nReply         INTEGER NOT NULL DEFAULT 0,
+  nTool          INTEGER NOT NULL DEFAULT 0,
+  lastRunId      INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_conversations_last ON conversations(lastTs);
+CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(projectKey, lastTs);
+
+CREATE TABLE IF NOT EXISTS conversation_files (
+  fileKey TEXT PRIMARY KEY,
+  convId  INTEGER NOT NULL REFERENCES conversations(convId) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_conversation_files_conv ON conversation_files(convId);
+
+-- A span: rows fromIdx..toIdx of a run (toIdx NULL while the run is still
+-- writing it), shown or a copy (shown 0). Every stored row of a run that has a
+-- file lies in exactly one span. Shown spans never overlap in time, so a
+-- conversation reads in (startTs, runId, idx) order.
+CREATE TABLE IF NOT EXISTS conversation_spans (
+  runId   INTEGER NOT NULL REFERENCES runs(runId) ON DELETE CASCADE,
+  fromIdx INTEGER NOT NULL,
+  toIdx   INTEGER,
+  convId  INTEGER NOT NULL REFERENCES conversations(convId) ON DELETE CASCADE,
+  shown   INTEGER NOT NULL,
+  startTs INTEGER NOT NULL,
+  PRIMARY KEY (runId, fromIdx)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_spans_conversation ON conversation_spans(convId, startTs, runId, fromIdx);
 `
 
 // ---------------------------------------------------------------------------
@@ -641,29 +689,36 @@ function sanitizeFtsQuery(query: string): string {
 export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const sqlite = new Database(dbPath)
 
-  // LOG1: a file with no rail table was made by an earlier build (or is new):
-  // mark the one-time clean-up pending, the cursor just above its newest row.
-  // Read BEFORE the schema runs, which creates the table. A file that already
-  // holds rows is marked first, so a crash between the two leaves it marked; a
-  // new file is marked after the schema (creating a table first would fix its
-  // auto_vacuum mode before the schema names it).
-  const tablePresent = (name: string): boolean =>
-    sqlite.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
-  const needsCleanup = !tablePresent('rail_buckets')
-  const holdsRows = needsCleanup && tablePresent('messages')
+  // Apply PRAGMAs and create schema. exec() runs multiple semicolon-separated
+  // statements so we can do this in one shot. (A new file's auto_vacuum mode is
+  // named by the schema's first line, before any table exists.)
+  sqlite.exec(DDL)
+
+  // LOG1: a file with no clean-up marker was made by an earlier build (or is
+  // new): mark the one-time clean-up pending, the cursor just above its newest
+  // row. LOGS40: read after the schema, from the marker itself (the rail table
+  // it used to key on is gone), so the same files are marked and a file marked
+  // done stays done. A crash before the mark leaves the schema as it is, and the
+  // next open marks it.
   const markCleanupPending = sqlite.transaction(() => {
-    sqlite.exec(META_TABLE_DDL)
-    const top = tablePresent('messages') ? (sqlite.prepare('SELECT MAX(id) AS top FROM messages').get() as { top: number | null }).top : null
+    const top = (sqlite.prepare('SELECT MAX(id) AS top FROM messages').get() as { top: number | null }).top
     const put = sqlite.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)')
     put.run('cleanup', 'pending')
     put.run('cleanupCursor', String((top ?? 0) + 1))
   })
-  if (holdsRows) markCleanupPending()
-
-  // Apply PRAGMAs and create schema. exec() runs multiple semicolon-separated
-  // statements so we can do this in one shot.
-  sqlite.exec(DDL)
-  if (needsCleanup && !holdsRows) markCleanupPending()
+  if ((sqlite.prepare("SELECT value FROM meta WHERE key = 'cleanup'").get() as { value: string } | undefined) === undefined) markCleanupPending()
+  // LOGS40: what beta.39 kept for the timeline rail is gone with the rail.
+  sqlite.exec('DROP TRIGGER IF EXISTS messages_rail; DROP TABLE IF EXISTS rail_buckets;')
+  // LOGS40: a file an earlier build made fires FTS on a change of any column;
+  // it follows the text only (a change of kind writes no FTS row).
+  const auSql = (sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_au'").get() as { sql: string } | undefined)?.sql
+  if (auSql !== undefined && !/UPDATE OF content/i.test(auSql)) {
+    sqlite.exec(`DROP TRIGGER messages_au;
+      CREATE TRIGGER messages_au AFTER UPDATE OF content ON messages BEGIN
+        INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', old.id, old.content);
+        INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content);
+      END;`)
+  }
   // P3.12 round 1: a Codex rollout's file identity, on a database made before it.
   const transcriptCols = new Set((sqlite.prepare('PRAGMA table_info(transcripts)').all() as Array<{ name: string }>).map((c) => c.name))
   if (!transcriptCols.has('sourceIdentity')) sqlite.exec('ALTER TABLE transcripts ADD COLUMN sourceIdentity TEXT')
@@ -890,20 +945,6 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     sessionId: makePageStmts('sessionId'),
   }
 
-  // LOG1: the rail's rows, from the per-bucket summary, never from messages.
-  const makeTurnSummaryStmt = (scopeCol: 'configId' | 'sessionId'): Statement =>
-    sqlite.prepare(`
-      SELECT b.runId AS runId, b.bucket AS bucket, b.firstIdx AS firstIdx, b.firstTs AS firstTs,
-             b.nMessage AS nMessage, b.nTool AS nTool, b.nSidechain AS nSidechain, b.nClear AS nClear
-      FROM runs r JOIN rail_buckets b ON b.runId = r.runId
-      WHERE r.${scopeCol} = ?
-      ORDER BY r.startedAt ASC, r.runId ASC, b.bucket ASC
-    `)
-  const stmtTurnSummary = {
-    configId: makeTurnSummaryStmt('configId'),
-    sessionId: makeTurnSummaryStmt('sessionId'),
-  }
-
   // ---- search ----
   // snippet() uses FTS column index 0 (content), marks up to 16 tokens.
   // P3.12: with each hit's provider, role, time and words, so a turn indexed
@@ -1061,26 +1102,10 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     WHERE id >= @lo AND id < @hi
       AND kind = 'unknown' AND content = '' AND toolName IS NULL AND toolMeta IS NULL
   `)
-  // Recount (replace, never add) every bucket the range still holds a row of,
-  // from the whole bucket: a bucket the trigger already touched, or one this
-  // step ran over before, comes out the same.
-  const stmtCleanupRecount: Statement = sqlite.prepare(`
-    WITH touched AS (
-      SELECT DISTINCT runId, idx >> 5 AS bucket FROM messages WHERE id >= @lo AND id < @hi
-    )
-    INSERT OR REPLACE INTO rail_buckets (runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear)
-    SELECT m.runId, t.bucket, MIN(m.idx), MIN(m.ts),
-           SUM(m.kind = 'message'), SUM(m.kind = 'tool_call'), SUM(m.kind = 'sidechain'), SUM(m.kind = 'clear')
-    FROM touched t
-    JOIN messages m ON m.runId = t.runId AND m.idx >= t.bucket * 32 AND m.idx < t.bucket * 32 + 32
-    WHERE m.kind <> 'unknown'
-    GROUP BY t.runId, t.bucket
-  `)
   const runCleanupStep = sqlite.transaction((maxIds: number): CleanupStepResult => {
     const hi = Number(metaValue('cleanupCursor') ?? 0)
     const lo = Math.max(0, hi - Math.max(1, Math.floor(maxIds)))
     const removed = Number(stmtCleanupDelete.run({ lo, hi }).changes)
-    stmtCleanupRecount.run({ lo, hi })
     stmtMetaSet.run('cleanupCursor', String(lo))
     if (lo > 0) return { state: 'pending', removed }
     stmtMetaSet.run('cleanup', 'vacuum')
@@ -1093,6 +1118,378 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     const free = Number(sqlite.pragma('freelist_count', { simple: true }))
     return { bytes: pages * pageSize, keptBytes: (pages - free) * pageSize }
   }
+
+  // ---------------------------------------------------------------------------
+  // LOGS40: the conversation model (rules in conversations.ts)
+  // ---------------------------------------------------------------------------
+
+  interface ConvRow {
+    convId: number
+    provider: string
+    projectKey: string
+    name: string | null
+    harnessTitle: string | null
+    titleIsCustom: number
+    harnessSummary: string | null
+    firstPrompt: string | null
+    firstTs: number
+    lastTs: number
+    nPrompt: number
+    nReply: number
+    nTool: number
+    lastRunId: number | null
+  }
+  interface SpanRow { runId: number; fromIdx: number; toIdx: number | null; convId: number; shown: number; startTs: number }
+  /** The span a run is writing now. */
+  interface SpanState { runId: number; fromIdx: number; shown: number; startTs: number }
+  /** A stored row as the placement reads it; `content` only for a user row. */
+  interface PlaceRow { idx: number; ts: number; role: string; kind: string; content?: string | null }
+
+  const stmtConvGet: Statement = sqlite.prepare('SELECT * FROM conversations WHERE convId = ?')
+  const stmtConvInsert: Statement = sqlite.prepare(
+    'INSERT INTO conversations (provider, projectCwd, projectKey, lastRunId) VALUES (@provider, @projectCwd, @projectKey, @lastRunId)',
+  )
+  const stmtConvByFile: Statement = sqlite.prepare('SELECT convId FROM conversation_files WHERE fileKey = ?')
+  const stmtFileInsert: Statement = sqlite.prepare('INSERT OR IGNORE INTO conversation_files (fileKey, convId) VALUES (?, ?)')
+  const stmtFilesMove: Statement = sqlite.prepare('UPDATE OR IGNORE conversation_files SET convId = @into WHERE convId = @from')
+  const stmtSpanInsert: Statement = sqlite.prepare(
+    'INSERT INTO conversation_spans (runId, fromIdx, toIdx, convId, shown, startTs) VALUES (@runId, @fromIdx, @toIdx, @convId, @shown, @startTs)',
+  )
+  const stmtSpanClose: Statement = sqlite.prepare('UPDATE conversation_spans SET toIdx = @toIdx WHERE runId = @runId AND fromIdx = @fromIdx')
+  const stmtSpanShow: Statement = sqlite.prepare('UPDATE conversation_spans SET shown = 1, startTs = @startTs WHERE runId = @runId AND fromIdx = @fromIdx')
+  const stmtSpanHide: Statement = sqlite.prepare('UPDATE conversation_spans SET shown = 0 WHERE runId = @runId AND fromIdx = @fromIdx')
+  const stmtSpanStart: Statement = sqlite.prepare('UPDATE conversation_spans SET startTs = @startTs WHERE runId = @runId AND fromIdx = @fromIdx')
+  const stmtSpansOf: Statement = sqlite.prepare(
+    'SELECT runId, fromIdx, toIdx, convId, shown, startTs FROM conversation_spans WHERE convId = ? ORDER BY startTs, runId, fromIdx',
+  )
+  const stmtSpansMove: Statement = sqlite.prepare('UPDATE conversation_spans SET convId = @into WHERE convId = @from')
+  const stmtConvDelete: Statement = sqlite.prepare('DELETE FROM conversations WHERE convId = ?')
+  const stmtConvStats: Statement = sqlite.prepare(`
+    UPDATE conversations SET firstTs = @firstTs, lastTs = @lastTs, nPrompt = @nPrompt, nReply = @nReply, nTool = @nTool,
+      firstPrompt = @firstPrompt, lastRunId = @lastRunId WHERE convId = @convId
+  `)
+  const stmtConvFacts: Statement = sqlite.prepare(`
+    UPDATE conversations SET name = @name, harnessTitle = @harnessTitle, titleIsCustom = @titleIsCustom, harnessSummary = @harnessSummary
+    WHERE convId = @convId
+  `)
+  const stmtMaxIdx: Statement = sqlite.prepare('SELECT MAX(idx) AS m FROM messages WHERE runId = ?')
+  const stmtSpanRowTimes: Statement = sqlite.prepare('SELECT idx, ts FROM messages WHERE runId = ? AND idx >= ? AND idx <= ? AND kind <> \'unknown\' ORDER BY idx')
+
+  const configSafeKey = (cwd: string | undefined | null): string => {
+    if (!cwd) return ''
+    try {
+      return normaliseClaudeFolder(cwd)
+    } catch {
+      return ''
+    }
+  }
+
+  /**
+   * Put the stored rows `rows` (ascending idx, all of one stretch of one file)
+   * into conversation `convId`, where `span` is the span the stretch starts in:
+   * shown 0 while the conversation already has rows (the stretch may begin with
+   * a replay), shown 1 for the first. The copy rule moves the first row after
+   * the copies into a shown span of its own; the counts follow the shown rows.
+   * Returns the span the last row is in. Runs inside the caller's transaction.
+   */
+  const placeRows = (convId: number, span: SpanState, rows: PlaceRow[]): SpanState => {
+    if (rows.length === 0) return span
+    const conv = stmtConvGet.get(convId) as ConvRow
+    let { firstTs, lastTs, nPrompt, nReply, nTool, firstPrompt } = conv
+    let cur = span
+    let start = 0
+    if (cur.shown === 0) {
+      start = leadingCopies(rows, lastTs)
+      if (start >= rows.length) return cur
+      const r = rows[start]
+      if (r.idx <= cur.fromIdx) {
+        stmtSpanShow.run({ runId: cur.runId, fromIdx: cur.fromIdx, startTs: r.ts })
+        cur = { ...cur, shown: 1, startTs: r.ts }
+      } else {
+        stmtSpanClose.run({ runId: cur.runId, fromIdx: cur.fromIdx, toIdx: r.idx - 1 })
+        stmtSpanInsert.run({ runId: cur.runId, fromIdx: r.idx, toIdx: null, convId, shown: 1, startTs: r.ts })
+        cur = { runId: cur.runId, fromIdx: r.idx, shown: 1, startTs: r.ts }
+      }
+    } else if (cur.startTs < 0) {
+      stmtSpanStart.run({ runId: cur.runId, fromIdx: cur.fromIdx, startTs: rows[0].ts })
+      cur = { ...cur, startTs: rows[0].ts }
+    }
+    for (let i = start; i < rows.length; i++) {
+      const r = rows[i]
+      if (firstTs < 0 || r.ts < firstTs) firstTs = r.ts
+      if (r.ts > lastTs) lastTs = r.ts
+      if (r.role === 'user' && r.kind === 'message') {
+        nPrompt++
+        if (firstPrompt === null && typeof r.content === 'string' && isNamingPrompt(r.content)) firstPrompt = labelText(r.content)
+      } else if (r.role === 'assistant' && r.kind === 'message') nReply++
+      else if (r.kind === 'tool_call') nTool++
+    }
+    stmtConvStats.run({ convId, firstTs, lastTs, nPrompt, nReply, nTool, firstPrompt, lastRunId: cur.runId })
+    return cur
+  }
+
+  const stmtRecount: Statement = sqlite.prepare(`
+    SELECT COALESCE(SUM(m.role = 'user' AND m.kind = 'message'), 0) AS nPrompt,
+           COALESCE(SUM(m.role = 'assistant' AND m.kind = 'message'), 0) AS nReply,
+           COALESCE(SUM(m.kind = 'tool_call'), 0) AS nTool,
+           MIN(m.ts) AS firstTs, MAX(m.ts) AS lastTs
+    FROM conversation_spans s
+    JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
+    WHERE s.convId = ? AND s.shown = 1 AND m.kind <> 'unknown'
+  `)
+  const stmtRecountPrompts: Statement = sqlite.prepare(`
+    SELECT m.content AS content
+    FROM conversation_spans s
+    JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
+    WHERE s.convId = ? AND s.shown = 1 AND m.role = 'user' AND m.kind = 'message'
+    ORDER BY s.startTs, s.runId, m.idx
+  `)
+  const stmtLastShownRun: Statement = sqlite.prepare(
+    'SELECT runId FROM conversation_spans WHERE convId = ? AND shown = 1 ORDER BY startTs DESC, runId DESC, fromIdx DESC LIMIT 1',
+  )
+  /** The counts, times, first prompt and last run of a conversation, from its shown spans. */
+  const recountConversation = (convId: number): void => {
+    const s = stmtRecount.get(convId) as { nPrompt: number; nReply: number; nTool: number; firstTs: number | null; lastTs: number | null }
+    let firstPrompt: string | null = null
+    for (const p of stmtRecountPrompts.iterate(convId) as IterableIterator<{ content: string }>) {
+      if (isNamingPrompt(p.content)) { firstPrompt = labelText(p.content); break }
+    }
+    const last = stmtLastShownRun.get(convId) as { runId: number } | undefined
+    const conv = stmtConvGet.get(convId) as ConvRow | undefined
+    stmtConvStats.run({
+      convId, firstTs: s.firstTs ?? -1, lastTs: s.lastTs ?? -1, nPrompt: s.nPrompt, nReply: s.nReply, nTool: s.nTool,
+      firstPrompt, lastRunId: last?.runId ?? conv?.lastRunId ?? null,
+    })
+  }
+
+  // ---- the join rule: a new file's first rows found in another conversation ----
+  const stmtJoinRows: Statement = sqlite.prepare(`
+    SELECT m.ts AS ts, m.role AS role, m.kind AS kind, m.content AS content
+    FROM conversation_spans s
+    JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
+    WHERE s.convId = ? AND m.role <> 'system' AND m.kind <> 'unknown'
+    ORDER BY s.startTs, s.runId, m.idx LIMIT ${JOIN_SCAN_ROWS}
+  `)
+  const stmtJoinCandidates: Statement = sqlite.prepare(`
+    SELECT convId FROM conversations
+    WHERE provider = @provider AND projectKey = @projectKey AND convId <> @convId
+      AND firstTs >= 0 AND lastTs >= @minTs AND firstTs <= @maxTs
+    ORDER BY lastTs DESC, convId LIMIT 20
+  `)
+  const stmtShownSpans: Statement = sqlite.prepare(
+    'SELECT runId, fromIdx, toIdx FROM conversation_spans WHERE convId = ? AND shown = 1 ORDER BY startTs, runId, fromIdx',
+  )
+  const stmtRowAtOrAfter: Statement = sqlite.prepare('SELECT idx, ts FROM messages WHERE runId = ? AND idx >= ? AND idx <= ? ORDER BY idx LIMIT 1')
+  const stmtWindowRows: Statement = sqlite.prepare(`
+    SELECT ts, role, kind, content FROM messages
+    WHERE runId = @runId AND idx >= @lo AND idx <= @hi AND ts >= @minTs AND ts <= @maxTs AND kind <> 'unknown'
+  `)
+  /** The first idx in [from, to] whose time is at least `target`, or to + 1: a
+   *  search over a run's rows, which a run writes in time order (rows that are
+   *  not are met by the window kept around the answer). */
+  const lowerBoundIdx = (runId: number, from: number, to: number, target: number): number => {
+    let lo = from
+    let hi = to + 1
+    while (lo < hi) {
+      const mid = lo + ((hi - lo) >> 1)
+      const row = stmtRowAtOrAfter.get(runId, mid, to) as { idx: number; ts: number } | undefined
+      if (!row) { hi = mid; continue }
+      if (row.ts >= target) hi = row.idx
+      else lo = row.idx + 1
+    }
+    return lo
+  }
+  /** How many rows either side of the search's answer are read, for a run that was not in time order. */
+  const JOIN_WINDOW_MARGIN = 256
+  const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+  /** The existing conversation `convId` has to join, or null. */
+  const findJoin = (convId: number): number | null => {
+    const conv = stmtConvGet.get(convId) as ConvRow | undefined
+    if (!conv || !conv.projectKey) return null
+    const mine = stmtJoinRows.all(convId) as Array<{ ts: number; role: string; kind: string; content: string }>
+    if (mine.length < 3) return null
+    const want = new Map<string, Array<{ hash: string; isText: boolean; used: boolean }>>()
+    let minTs = Infinity
+    let maxTs = -Infinity
+    for (const r of mine) {
+      if (r.ts < minTs) minTs = r.ts
+      if (r.ts > maxTs) maxTs = r.ts
+      const k = rowKey(r.role, r.ts)
+      const list = want.get(k) ?? []
+      list.push({ hash: sha256(r.content ?? ''), isText: r.kind === 'message', used: false })
+      want.set(k, list)
+    }
+    const candidates = stmtJoinCandidates.all({ provider: conv.provider, projectKey: conv.projectKey, convId, minTs, maxTs }) as Array<{ convId: number }>
+    let best: { convId: number; matches: number } | null = null
+    for (const cand of candidates) {
+      const used = new Set<object>()
+      const matches: Array<{ isText: boolean }> = []
+      for (const sp of stmtShownSpans.all(cand.convId) as Array<{ runId: number; fromIdx: number; toIdx: number | null }>) {
+        const to = sp.toIdx ?? (stmtMaxIdx.get(sp.runId) as { m: number | null }).m ?? -1
+        if (to < sp.fromIdx) continue
+        const lo = Math.max(sp.fromIdx, lowerBoundIdx(sp.runId, sp.fromIdx, to, minTs) - JOIN_WINDOW_MARGIN)
+        const hi = Math.min(to, lowerBoundIdx(sp.runId, sp.fromIdx, to, maxTs + 1) + JOIN_WINDOW_MARGIN)
+        if (hi < lo) continue
+        for (const r of stmtWindowRows.iterate({ runId: sp.runId, lo, hi, minTs, maxTs }) as IterableIterator<{ ts: number; role: string; kind: string; content: string }>) {
+          const list = want.get(rowKey(r.role, r.ts))
+          if (!list) continue
+          const h = sha256(r.content ?? '')
+          const entry = list.find((e) => !used.has(e) && e.hash === h)
+          if (!entry) continue
+          used.add(entry)
+          matches.push({ isText: entry.isText && r.kind === 'message' })
+        }
+      }
+      if (decideJoin(matches) && (best === null || matches.length > best.matches)) best = { convId: cand.convId, matches: matches.length }
+    }
+    return best?.convId ?? null
+  }
+
+  /** Move conversation `fromId` (a newer file) into `intoId`: its files and
+   *  spans go over, its rows that the older one already has become copies, and
+   *  the counts are made again. */
+  const mergeConversation = (fromId: number, intoId: number): void => {
+    const moved = stmtSpansOf.all(fromId) as SpanRow[]
+    const from = stmtConvGet.get(fromId) as ConvRow
+    const into = stmtConvGet.get(intoId) as ConvRow
+    stmtFilesMove.run({ from: fromId, into: intoId })
+    stmtSpansMove.run({ from: fromId, into: intoId })
+    // The facts the older one lacks come over; a custom title outranks an automatic one.
+    const takeTitle = from.harnessTitle !== null && (into.harnessTitle === null || (from.titleIsCustom === 1 && into.titleIsCustom === 0))
+    stmtConvFacts.run({
+      convId: intoId,
+      name: into.name ?? from.name,
+      harnessTitle: takeTitle ? from.harnessTitle : into.harnessTitle,
+      titleIsCustom: takeTitle ? from.titleIsCustom : into.titleIsCustom,
+      harnessSummary: into.harnessSummary ?? from.harnessSummary,
+    })
+    stmtConvDelete.run(fromId)
+    let base = into.lastTs
+    for (const sp of moved) {
+      if (sp.shown === 0) continue
+      const hi = sp.toIdx ?? (stmtMaxIdx.get(sp.runId) as { m: number | null }).m ?? -1
+      if (hi < sp.fromIdx) continue
+      const rs = stmtSpanRowTimes.all(sp.runId, sp.fromIdx, hi) as Array<{ idx: number; ts: number }>
+      if (rs.length === 0) continue
+      const k = leadingCopies(rs, base)
+      if (k >= rs.length) {
+        stmtSpanHide.run({ runId: sp.runId, fromIdx: sp.fromIdx })
+        continue
+      }
+      if (k > 0) {
+        stmtSpanClose.run({ runId: sp.runId, fromIdx: sp.fromIdx, toIdx: rs[k - 1].idx })
+        stmtSpanHide.run({ runId: sp.runId, fromIdx: sp.fromIdx })
+        stmtSpanInsert.run({ runId: sp.runId, fromIdx: rs[k].idx, toIdx: sp.toIdx, convId: intoId, shown: 1, startTs: rs[k].ts })
+      }
+      for (let i = k; i < rs.length; i++) if (rs[i].ts > base) base = rs[i].ts
+    }
+    recountConversation(intoId)
+  }
+
+  // ---- the one-time build ----
+  const stmtRunsAfter: Statement = sqlite.prepare(`
+    SELECT runId, provider, projectCwd, status FROM runs
+    WHERE startedAt > @s OR (startedAt = @s AND runId > @r)
+    ORDER BY startedAt, runId LIMIT @limit
+  `)
+  const stmtRunHasSpans: Statement = sqlite.prepare('SELECT 1 AS x FROM conversation_spans WHERE runId = ? LIMIT 1')
+  const stmtRunFiles: Statement = sqlite.prepare('SELECT path FROM transcripts WHERE runId = ? ORDER BY ord')
+  const stmtRunRows: Statement = sqlite.prepare(`
+    SELECT idx, ts, role, kind,
+           CASE WHEN (role = 'user' AND kind = 'message') OR kind = 'clear' THEN content ELSE NULL END AS content
+    FROM messages WHERE runId = ? AND kind <> 'unknown' ORDER BY idx
+  `)
+  const stmtSetKind: Statement = sqlite.prepare('UPDATE messages SET kind = @kind WHERE runId = @runId AND idx = @idx')
+
+  /** Build one run: its parts, each paired with the file that wrote it. */
+  const buildRun = (run: { runId: number; provider: string; projectCwd: string | null; status: string }, deps: BuildDeps, totals: { defaulted: number }): void => {
+    if (stmtRunHasSpans.get(run.runId)) return
+    const files = (stmtRunFiles.all(run.runId) as Array<{ path: string }>).map((f) => f.path)
+    if (files.length === 0) return
+    const rows = stmtRunRows.all(run.runId) as PlaceRow[]
+    const live = run.status === 'running'
+    if (rows.length === 0 && !live) return
+    let parts = splitParts(rows, isRotationDivider, live)
+    if (parts.length === 0) parts = [[]]
+    const pairs = pairParts(parts.length, files.length)
+    let nextFrom = 0
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]
+      if (pairs[i].defaulted) totals.defaulted++
+      const key = deps.fileKey(files[pairs[i].file])
+      for (const r of part) {
+        if (r.role === 'user' && r.kind === 'message' && typeof r.content === 'string') {
+          const k = deps.classify(run.provider, r.content)
+          if (k !== 'message') {
+            stmtSetKind.run({ kind: k, runId: run.runId, idx: r.idx })
+            r.kind = k
+          }
+        }
+      }
+      const fromIdx = part.length > 0 ? part[0].idx : nextFrom
+      let convId: number
+      let created = false
+      const known = stmtConvByFile.get(key) as { convId: number } | undefined
+      if (known) convId = known.convId
+      else {
+        convId = Number(stmtConvInsert.run({ provider: run.provider, projectCwd: run.projectCwd, projectKey: configSafeKey(run.projectCwd), lastRunId: run.runId }).lastInsertRowid)
+        stmtFileInsert.run(key, convId)
+        created = true
+      }
+      const conv = stmtConvGet.get(convId) as ConvRow
+      const shown = conv.lastTs >= 0 ? 0 : 1
+      stmtSpanInsert.run({ runId: run.runId, fromIdx, toIdx: null, convId, shown, startTs: shown === 1 ? (part[0]?.ts ?? -1) : conv.lastTs })
+      const state = placeRows(convId, { runId: run.runId, fromIdx, shown, startTs: shown === 1 ? (part[0]?.ts ?? -1) : conv.lastTs }, part)
+      // A part that ended with a divider, or the last of a run that has ended, is closed at its last row.
+      if (part.length > 0 && !(live && i === parts.length - 1)) {
+        stmtSpanClose.run({ runId: run.runId, fromIdx: state.fromIdx, toIdx: part[part.length - 1].idx })
+      } else if (part.length === 0 && !live) {
+        stmtSpanClose.run({ runId: run.runId, fromIdx: state.fromIdx, toIdx: fromIdx - 1 })
+      }
+      if (part.length > 0) nextFrom = part[part.length - 1].idx + 1
+      if (created) {
+        const into = findJoin(convId)
+        if (into !== null) mergeConversation(convId, into)
+      }
+    }
+  }
+
+  const stmtCountConversations: Statement = sqlite.prepare('SELECT COUNT(*) AS c FROM conversations')
+  const runBuildStep = sqlite.transaction((maxRuns: number, deps: BuildDeps): BuildStepResult => {
+    const state = metaValue('conversations')
+    if (state === 'done') return { state: 'done', runs: 0 }
+    const stored = (() => {
+      try { return JSON.parse(metaValue('conversationsTotals') ?? '{}') as { runs?: number; defaulted?: number } } catch { return {} }
+    })()
+    const totals = { runs: Number(stored.runs) || 0, defaulted: Number(stored.defaulted) || 0 }
+    if (state === 'index') {
+      // A partial index on the prompts, read by the outline: a few thousand entries.
+      sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_messages_prompt ON messages(runId, idx, ts) WHERE role = 'user' AND kind = 'message'`)
+      stmtMetaSet.run('conversations', 'done')
+      const conversations = (stmtCountConversations.get() as { c: number }).c
+      return { state: 'done', runs: 0, totals: { conversations, runs: totals.runs, defaulted: totals.defaulted } }
+    }
+    const [cs, cr] = (metaValue('conversationsCursor') ?? '-1:-1').split(':').map(Number)
+    const limit = Math.max(1, Math.floor(maxRuns))
+    const runs = stmtRunsAfter.all({ s: cs, r: cr, limit }) as Array<{ runId: number; provider: string; projectCwd: string | null; status: string }>
+    let last: { runId: number } | undefined
+    for (const run of runs) {
+      buildRun(run, deps, totals)
+      last = run
+    }
+    if (last) {
+      const started = (sqlite.prepare('SELECT startedAt FROM runs WHERE runId = ?').get(last.runId) as { startedAt: number }).startedAt
+      stmtMetaSet.run('conversationsCursor', `${started}:${last.runId}`)
+      totals.runs += runs.length
+      stmtMetaSet.run('conversationsTotals', JSON.stringify(totals))
+    }
+    if (runs.length < limit) {
+      stmtMetaSet.run('conversations', 'index')
+      return { state: 'index', runs: runs.length }
+    }
+    return { state: 'pending', runs: runs.length }
+  })
 
   // ---------------------------------------------------------------------------
   // TranscriptsDb implementation
@@ -1245,12 +1642,6 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       return stitchRows(rows, stitchOpts)
     },
 
-    turnSummary(scope) {
-      const scopeCol = 'configId' in scope ? ('configId' as const) : ('sessionId' as const)
-      const scopeValue = 'configId' in scope ? scope.configId : scope.sessionId
-      return railItems(stmtTurnSummary[scopeCol].all(scopeValue) as RailBucketRow[])
-    },
-
     searchMessages(query, limit = 50) {
       const safeQuery = sanitizeFtsQuery(query)
       if (!safeQuery) return []
@@ -1318,6 +1709,14 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       stmtMetaSet.run('cleanup', 'done')
       sqlite.pragma('wal_checkpoint(TRUNCATE)')
       return { state: 'done', bytesBefore: before.bytes, bytesAfter: fileShape().bytes, needBytes }
+    },
+
+    buildStep(maxRuns, deps) {
+      return runBuildStep(maxRuns, deps)
+    },
+
+    conversationsBuilt() {
+      return metaValue('conversations') === 'done'
     },
 
     sessionActivity() {
