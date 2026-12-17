@@ -636,7 +636,12 @@ describe('the hooks knob: hook events as Claude Code posts them', () => {
     const p = JSON.parse(r.http.calls[0].body)
     expect(p).toMatchObject({ session_id: 'abc', hook_event_name: 'PreToolUse', tool_name: expect.any(String) })
     expect(typeof p.cwd).toBe('string')
-    expect(typeof p.transcript_path).toBe('string')
+    // A path the app keeps (an empty one is dropped with a warning on every event: sanitiseTranscriptPath),
+    // the same one its status file names.
+    expect(p.transcript_path).toMatch(/\.claude\\projects\\[^\\]+\\[^\\]+\.jsonl$/)
+    expect(p.transcript_path).not.toMatch(/[\u0000-\u001f\u007f]/)
+    const status = JSON.parse(r.f.writes.find((w: { text: string }) => w.text.includes('"transcriptPath"'))!.text) as { transcriptPath: string }
+    expect(p.transcript_path).toBe(status.transcriptPath)
   })
 })
 

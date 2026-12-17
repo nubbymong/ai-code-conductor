@@ -23,6 +23,9 @@
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
+import { spawnSync } from 'child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'report.cjs'))
@@ -512,7 +515,7 @@ describe('the stable-notes table: three builds side by side', () => {
   const probes = (rest: number | null, ten: number | null, twentyFive: number | null | undefined): Run => ({
     windows: [cellOf('n10-idle', rest), cellOf('n10-busy', ten), ...(twentyFive === undefined ? [] : [cellOf('n25-busy', twentyFive)])],
   })
-  const day = (o: Record<string, number | null> = {}): Run => ({ day: { startMb: 900, endMb: 1500, mbPerHour: 120, logLinesPerHour: 5000, fileCallsPerHour: 90000, fileSyncCallsPerHour: 30000, fileSyncMsPerHour: 4000, messagesPerSec: 80, processesStarted: { total: 12, perHour: 8, names: { 'reg.exe': 12 } }, restMb: 1400, readings: [], tops: { files: [], messages: [], logShapes: [] }, ...o } })
+  const day = (o: Record<string, number | null> = {}): Run => ({ day: { startMb: 900, endMb: 1500, mbPerHour: 120, logLinesPerHour: 5000, fileCallsPerHour: 90000, fileSyncCallsPerHour: 30000, fileSyncMsPerHour: 4000, messagesPerSec: 80, hookEventsPerSec: 20, processesStarted: { total: 12, perHour: 8, names: { 'reg.exe': 12 } }, restMb: 1400, readings: [], tops: { files: [], messages: [], logShapes: [] }, ...o } })
   const build = (label: string, version: string, runs: Run[], days: Run[], machines = ['GitHub-hosted runner']): Build => ({ label, version, machines, probes: runs, day: days })
   const three = () => [
     build('2.1.2', '2.1.2', [probes(10, 20, 40), probes(11, 22, 44)], [day()]),
@@ -613,6 +616,7 @@ describe('the stable-notes table: three builds side by side', () => {
     const md = table(three())
     expect(md).toMatch(/File calls an hour that held main's thread/)
     expect(rowOf(md, 'Messages to the window a second')).toContain('80.0 (one run)')
+    expect(rowOf(md, 'Hook events that reached the window a second')).toContain('20.0 (one run)')
     expect(rowOf(md, 'Processes the app started an hour')).toContain('8.0 (one run)')
     expect(rowOf(md, 'Memory after 10 minutes at rest')).toContain('1400 (one run)')
   })
@@ -625,5 +629,62 @@ describe('the stable-notes table: three builds side by side', () => {
     const quick = S.renderStable(three(), { quick: true }).join('\n')
     expect(quick).toMatch(/A quick check of the harness: these figures are not to be quoted/)
     expect(table(three())).not.toMatch(/quick check/)
+  })
+})
+
+describe('the stable-notes table: a day that did not carry the same load', () => {
+  type Run = { day?: Record<string, any> }
+  type Build = { label: string; version: string | null; machines?: string[]; probes: Run[]; day: Run[] }
+  const S = R as unknown as { renderStable: (builds: Build[], o?: Record<string, unknown>) => string[] }
+  const day = (hook: number | null): Run => ({ day: { startMb: 900, endMb: 1500, mbPerHour: 120, logLinesPerHour: 5000, fileCallsPerHour: 90000, messagesPerSec: 80, hookEventsPerSec: hook, restMb: 1400, readings: [], tops: { files: [], messages: [], logShapes: [] } } })
+  const build = (label: string, hook: number | null, days = [day(hook)]): Build => ({ label, version: label, machines: ['GitHub-hosted runner'], probes: [], day: days })
+  const md = (builds: Build[]) => S.renderStable(builds, {}).join('\n')
+  const NOTE = /not like for like/
+
+  it('says so, naming the build, when a build got far fewer hook events than another: its log, file and memory figures carry a lighter load', () => {
+    const out = md([build('2.1.2', 20), build('2.1.3-beta.39', 0)])
+    expect(out).toMatch(NOTE)
+    const line = out.split('\n').find((l) => NOTE.test(l)) || ''
+    expect(line).toContain('2.1.3-beta.39')
+    expect(line).not.toContain('2.1.2 ')
+    // Below half of the most any build got.
+    expect(md([build('a', 20), build('b', 9)])).toMatch(NOTE)
+    expect(md([build('a', 20), build('b', 11)])).not.toMatch(NOTE)
+  })
+
+  it('stays quiet when the hook events were alike, when none was counted anywhere, and for a build with no day', () => {
+    expect(md([build('a', 20), build('b', 19.8), build('c', 20.1)])).not.toMatch(NOTE)
+    expect(md([build('a', null), build('b', null)])).not.toMatch(NOTE)
+    expect(md([build('a', 0), build('b', 0)])).not.toMatch(NOTE)
+    expect(md([build('a', 20), build('b', 0, [])])).not.toMatch(NOTE)
+  })
+
+  it('shows a build whose hook events were not counted as not measured, never as none', () => {
+    const row = md([build('a', 20), build('b', null)]).split('\n').find((l) => l.startsWith('| Hook events that reached the window a second')) || ''
+    expect(row).toContain('20.0 (one run)')
+    expect(row).toContain('not measured')
+  })
+})
+
+describe('report.cjs --builds, run as the CI job runs it', () => {
+  const REPORT = resolve(__dirname, '../../../scripts/perf/report.cjs')
+  const run = (args: string[]) => spawnSync(process.execPath, [REPORT, ...args], { encoding: 'utf8' })
+
+  it('makes the folder the table goes in, as the job names one that is not there yet, and says "not measured" for a build with no readings', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-report-cli-'))
+    try {
+      const build = join(root, '2.1.2')
+      mkdirSync(build)
+      const out = join(root, 'not', 'there', 'yet', 'stable-notes.md')
+      const r = run(['--builds', build, '--out', out])
+      expect(r.status, r.stderr).toBe(0)
+      expect(existsSync(out)).toBe(true)
+      expect(readFileSync(out, 'utf8')).toContain('not measured')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('refuses no build folder and more than three', () => {
+    expect(run(['--builds']).status).not.toBe(0)
+    expect(run(['--builds', 'a', 'b', 'c', 'd']).status).not.toBe(0)
   })
 })

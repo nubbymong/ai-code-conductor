@@ -628,6 +628,14 @@ describe('the hourly rates of the new counters', () => {
     const r = Q.messageRates(a, b)
     expect(r.perSec).toBe(60)
     expect(r.top[0]).toEqual({ kind: 'pty:data:<id>', perSec: 55 })
+    // No hook event among them: counted, and none (the counter ran), never "not measured".
+    expect(r.hookPerSec).toBe(0)
+  })
+
+  it('counts the hook events that reached the window a second, whatever else is commoner', () => {
+    const a = main(0, files(0, 0, 0, {}), 100, { 'pty:data:<id>': 90, 'hooks:event': 4 })
+    const b = main(10_000, files(0, 0, 0, {}), 700, { 'pty:data:<id>': 640, 'hooks:event': 44 })
+    expect(Q.messageRates(a, b).hookPerSec).toBe(4)
   })
 
   it('gives no rate across a reinstall, with no time between, or from a build with no counter', () => {
@@ -666,7 +674,7 @@ describe("the day's figures: what grew from the reading at minute 30 to the end"
     tag, mode, from: T0 + minute * MIN, to: T0 + (minute + 1) * MIN, privateMb,
     heap: { renderer: { usedMb: 70 + minute / 10 }, main: { usedMb: 40 + minute / 20 } },
     log: { start: log(T0 + minute * MIN, 0), end: log(T0 + (minute + 1) * MIN, minute * 10) },
-    mainEnd: snap(T0 + (minute + 1) * MIN, files(minute * 100, minute * 40, minute, { 'settings.json': minute * 60, 'app.log': minute * 40 }), minute * 30, { 'pty:data:<id>': minute * 25, 'serviceHealth:update': minute * 5 }),
+    mainEnd: snap(T0 + (minute + 1) * MIN, files(minute * 100, minute * 40, minute, { 'settings.json': minute * 60, 'app.log': minute * 40 }), minute * 30, { 'pty:data:<id>': minute * 25, 'serviceHealth:update': minute * 5, 'hooks:event': minute * 2 }),
     ...o,
   })
   const day = () => [
@@ -702,6 +710,7 @@ describe("the day's figures: what grew from the reading at minute 30 to the end"
     expect(f.fileCallsPerHour).toBeCloseTo(((119 - 30) * 100) / (89 / 60), 6)
     expect(f.fileSyncCallsPerHour).toBeCloseTo(((119 - 30) * 40) / (89 / 60), 6)
     expect(f.messagesPerSec).toBeCloseTo(((119 - 30) * 30) / (89 * 60), 6)
+    expect(f.hookEventsPerSec).toBeCloseTo(((119 - 30) * 2) / (89 * 60), 6)
     expect(f.tops.files[0]).toMatchObject({ name: 'settings.json' })
     expect(f.tops.messages[0]).toMatchObject({ kind: 'pty:data:<id>' })
   })
