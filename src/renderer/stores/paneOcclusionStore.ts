@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { createContext, createElement, useContext, useEffect, useInsertionEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { create } from 'zustand'
 import type { ViewType } from '../types/views'
 
@@ -262,14 +262,26 @@ export function usePageCloseEffect(fn: () => void): void {
  * A hidden page runs no effect, so work that ends (or begins) while it is hidden
  * is not heard as it happens. The part keeps what it holds as it is drawn, and
  * the page reads that when another page opens (PageCloseScope's onKeptReader),
- * not the value it had when the page was hidden. Limit: a part that is removed
- * while its page is hidden runs no cleanup either, so what it held when the page
- * was hidden is still counted until the page is shown again.
+ * not the value it had when the page was hidden. Two things happen to a part
+ * while its page is hidden that no ordinary effect hears, so an insertion
+ * effect does (React runs its cleanup when a component is deleted, hidden or
+ * not, and does not run it at a hide):
+ *  - a part that is REMOVED is let go at once. A part that finishes its work
+ *    finishes by being removed (the add panel closes, the dialog goes), so
+ *    without this the page it left stayed counted and the next page pinned it;
+ *  - a part that MOUNTS is counted at once, as drawn (a sign-in card that begins
+ *    while the user looks at a session), and its own effect takes over at the
+ *    show.
  */
 export function usePageKeep(holds: boolean): void {
   const host = useContext(PageCloseContext)
   const part = useRef<PartHold>({ holds }).current
   part.holds = holds
+  useInsertionEffect(() => {
+    // Mounted in a page that is hidden: parked, like a part the hide parked, read as it is drawn.
+    if (host?.hidden) host.parked.add(part)
+    return () => { host?.parked.delete(part) }
+  }, [host, part])
   useEffect(() => {
     if (!host) return
     if (holds) host.kept.add(part)

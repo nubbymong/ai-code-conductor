@@ -720,7 +720,7 @@ describe('every part that holds work of its own says so, and the list is closed'
     ['components/machines/AddMachinePanel.tsx', /usePageKeep\(host !== '' \|\| user !== '' \|\| keyFile !== '' \|\| password !== '' \|\| name !== '' \|\| port !== '22'\)/, 'a field filled (a step past the form needs host and user, so it is always filled)'],
     ['components/github/config/OAuthDeviceFlow.tsx', /usePageKeep\(true\)/, 'the card exists only while a sign-in runs'],
     ['components/settings/accounts/AddProviderAccountDialog.tsx', /usePageKeep\(true\)/, 'the dialog exists only while an account is being signed in (both dialogs use useSignInRun)'],
-    ['components/github/config/AddProfileModal.tsx', /usePageKeep\(patToken !== '' \|\| patLabel !== '' \|\| patRepos !== '' \|\| patSaving\)/, 'a token, a label or repos typed, or a save under way'],
+    ['components/github/config/AddProfileModal.tsx', /usePageKeep\(patToken !== '' \|\| patLabel !== '' \|\| patRepos !== '' \|\| patSaving \|\| starting\)/, 'a token, a label or repos typed, a save under way, or a sign-in being asked for'],
     ['components/github/config/HooksGatewaySection.tsx', /usePageKeep\(value !== String\(initial\)\)/, 'a port typed and not saved'],
     ['components/settings/CustomCommandsTab.tsx', /usePageKeep\(editing !== null\)/, 'the button dialog is open'],
     ['components/accounts/bar/ViewEditor.tsx', /usePageKeep\(/, 'a view whose name or rules were changed'],
