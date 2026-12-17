@@ -38,18 +38,9 @@ import { onRendererLeave } from './renderer-leave'
 const READ_LIMIT_MAX = 1000
 const SEARCH_LIMIT_MAX = CONVERSATIONS_PAGE_MAX
 
-/** Exactly one of conversationId | sessionId — never both, never neither (the
- *  worker's scopeFromArgs throws on neither; an ambiguous both is rejected up front). */
-const scopeSchema = z
-  .object({
-    conversationId: z.number().int().positive().optional(),
-    sessionId: z.string().min(1).max(200).optional(),
-  })
-  .strict()
-  .refine(
-    (s) => (s.conversationId === undefined) !== (s.sessionId === undefined),
-    { message: 'scope must include exactly one of conversationId or sessionId' },
-  )
+/** A conversation, by its id. Messages are read by conversation only (LOGS40): the Logs page
+ *  and a tab's pane both name the conversation; a scope by session or by config is refused. */
+const scopeSchema = z.object({ conversationId: z.number().int().positive() }).strict()
 
 const bySchema = z.enum(CONVERSATION_BY)
 const conversationGroupsSchema = z.object({ by: bySchema, retry: z.boolean().optional() }).strict()

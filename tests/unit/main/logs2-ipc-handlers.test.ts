@@ -153,22 +153,6 @@ describe('logs2 IPC handlers', () => {
     expect(querySpy).toHaveBeenCalledWith('read-messages', { conversationId: 7, anchor: 'tail', dir: 'older', limit: 200 })
   })
 
-  it('readMessages (sessionId scope, pair anchor, newer) routes correctly', async () => {
-    querySpy.mockResolvedValue([])
-    await invoke(IPC.LOGS2_READ_MESSAGES, {
-      scope: { sessionId: 'sess' },
-      anchor: { runId: 3, idx: 12 },
-      dir: 'newer',
-      limit: 50,
-    })
-    expect(querySpy).toHaveBeenCalledWith('read-messages', {
-      sessionId: 'sess',
-      anchor: { runId: 3, idx: 12 },
-      dir: 'newer',
-      limit: 50,
-    })
-  })
-
   it('readMessages (conversationId scope, pair anchor, newer) routes correctly', async () => {
     querySpy.mockResolvedValue([])
     await invoke(IPC.LOGS2_READ_MESSAGES, {

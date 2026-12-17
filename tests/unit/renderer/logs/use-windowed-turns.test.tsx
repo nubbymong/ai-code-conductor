@@ -118,7 +118,7 @@ beforeEach(() => {
   }
 })
 
-const SCOPE = { sessionId: 's1' } as const
+const SCOPE = { conversationId: 1 } as const
 
 // Flush microtasks (awaited readMessages + the .then state writes).
 async function flush() {
@@ -188,7 +188,7 @@ describe('useWindowedTurns', () => {
     expect(result.current.follow).toBe(true)
     const callsBefore = readMessages.mock.calls.length
     act(() => {
-      onNewCb!({ sessionId: 's1', configId: null, count: 1 })
+      onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 1 })
     })
     await flush()
     // A push while following refreshes the tail page (a 'tail' read fires).
@@ -205,7 +205,7 @@ describe('useWindowedTurns', () => {
     expect(result.current.follow).toBe(false)
     const callsBefore = readMessages.mock.calls.length
     act(() => {
-      onNewCb!({ sessionId: 's1', configId: null, count: 3 })
+      onNewCb!({ sessionId: 's1', configId: null, count: 3, conversationId: 1 })
     })
     await flush()
     // No new read while not following.
@@ -217,7 +217,7 @@ describe('useWindowedTurns', () => {
     await flush()
     const callsBefore = readMessages.mock.calls.length
     act(() => {
-      onNewCb!({ sessionId: 'OTHER', configId: null, count: 1 })
+      onNewCb!({ sessionId: 'OTHER', configId: null, count: 1, conversationId: 2 })
     })
     await flush()
     expect(readMessages.mock.calls.length).toBe(callsBefore)
@@ -261,16 +261,7 @@ describe('useWindowedTurns', () => {
     expect(newCalls.some((a) => a.anchor === 'tail' && a.scope.conversationId === 12)).toBe(true)
   })
 
-  it('a session scope still follows its own session, whatever conversation the push names', async () => {
-    renderHook(() => useWindowedTurns(SCOPE))
-    await flush()
-    const callsBefore = readMessages.mock.calls.length
-    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 5 } as never) })
-    await flush()
-    expect(readMessages.mock.calls.length).toBeGreaterThan(callsBefore)
-  })
-
-  it('a conversation and a session of the same number are not the same scope: the hook reads again for the new one', async () => {
+  it('another conversation is another scope: the hook reads again for the new one', async () => {
     const Host: React.FC<{ scope: Parameters<typeof useWindowedTurns>[0] }> = ({ scope }) => {
       useWindowedTurns(scope)
       return null
@@ -281,10 +272,10 @@ describe('useWindowedTurns', () => {
     act(() => { root.render(<Host scope={{ conversationId: 7 }} />) })
     await flush()
     const callsBefore = readMessages.mock.calls.length
-    act(() => { root.render(<Host scope={{ sessionId: '7' }} />) })
+    act(() => { root.render(<Host scope={{ conversationId: 8 }} />) })
     await flush()
     expect(readMessages.mock.calls.length).toBeGreaterThan(callsBefore)
-    expect(readMessages.mock.calls.at(-1)![0].scope).toEqual({ sessionId: '7' })
+    expect(readMessages.mock.calls.at(-1)![0].scope).toEqual({ conversationId: 8 })
     act(() => root.unmount())
     container.remove()
   })
@@ -343,7 +334,7 @@ describe('useWindowedTurns', () => {
 
   it('clears jumpTarget when the scope re-initializes (no stale highlight target)', async () => {
     // A host that re-runs the hook with a SWAPPABLE scope so we exercise the
-    // in-place scope re-init path (configId<->sessionId, sk changes) WITHOUT a
+    // in-place scope re-init path (the conversation changes) WITHOUT a
     // remount — the case GlobalLogsView's keyed panel hides but ChatTranscript /
     // LogsPane allow. A stale jumpTarget here could scroll/flash the wrong row
     // (runIds are per-transcript, not globally unique).
@@ -355,14 +346,14 @@ describe('useWindowedTurns', () => {
       result.current = useWindowedTurns(scope)
       return null
     }
-    act(() => { root.render(<Host scope={{ sessionId: 's1' }} />) })
+    act(() => { root.render(<Host scope={{ conversationId: 1 }} />) })
     await flush()
     await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 200 }) })
     await flush()
     expect(result.current.jumpTarget).not.toBeNull()
 
     // Re-init on a DIFFERENT scope must wipe the stale jump target.
-    act(() => { root.render(<Host scope={{ sessionId: 's2' }} />) })
+    act(() => { root.render(<Host scope={{ conversationId: 2 }} />) })
     await flush()
     expect(result.current.jumpTarget).toBeNull()
 
@@ -416,7 +407,7 @@ describe('useWindowedTurns', () => {
 // them up again at a show, which reads the tail once as well: page-hidden-idle.)
 describe('useWindowedTurns: the live follow is for the pane on screen (LG1)', () => {
   const subs = new Set<(e: { sessionId: string; configId: string | null; count: number }) => void>()
-  const push = (sessionId = 's1'): void => { for (const cb of [...subs]) cb({ sessionId, configId: null, count: 1 }) }
+  const push = (sessionId = 's1', conversationId = 1): void => { for (const cb of [...subs]) cb({ sessionId, configId: null, count: 1, conversationId }) }
 
   beforeEach(() => {
     subs.clear()
@@ -638,7 +629,7 @@ describe('useWindowedTurns: pages both ways (LOGS40)', () => {
     expect(result.current.pageCount).toBe(MAX_PAGES)
     expect(result.current.atEnd).toBe(false)
     const from = readMessages.mock.calls.length
-    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1 }) })
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 1 }) })
     await flush()
     expect(readMessages.mock.calls.length).toBe(from) // no live read away from the end
   })
@@ -648,7 +639,7 @@ describe('useWindowedTurns: pages both ways (LOGS40)', () => {
     await flush()
     act(() => result.current.setFollow(false))
     const from = readMessages.mock.calls.length
-    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 2 }) })
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 2, conversationId: 1 }) })
     await flush()
     expect(readMessages.mock.calls.length).toBe(from)
     expect(result.current.atEnd).toBe(false)
@@ -676,7 +667,7 @@ describe('useWindowedTurns: pages both ways (LOGS40)', () => {
     await flush()
     expect(idxs(result)[0]).toBe(TOTAL - 2 * PAGE_SIZE)
     DATA = [...ALL, makeMsg(TOTAL), makeMsg(TOTAL + 1), makeMsg(TOTAL + 2)]
-    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 3 }) })
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 3, conversationId: 1 }) })
     await flush()
     const ids = idxs(result)
     expect(ids[ids.length - 1]).toBe(TOTAL + 2)
@@ -690,7 +681,7 @@ describe('useWindowedTurns: pages both ways (LOGS40)', () => {
     await flush()
     for (let n = 1; n <= 8; n++) {
       DATA = [...ALL, ...Array.from({ length: n * 150 }, (_, i) => makeMsg(TOTAL + i))]
-      act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 150 }) })
+      act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 150, conversationId: 1 }) })
       await flush()
     }
     expect(result.current.messages.length).toBeLessThanOrEqual(MAX_PAGES * PAGE_SIZE)

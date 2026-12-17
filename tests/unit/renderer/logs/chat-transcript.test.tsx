@@ -548,7 +548,7 @@ describe('ChatTranscript (container)', () => {
     ;(globalThis as any).window.electronAPI = { logs2: { readMessages, onNewMessages } }
 
     await act(async () => {
-      root.render(React.createElement(ChatTranscript, { scope: { sessionId: 's1' } }))
+      root.render(React.createElement(ChatTranscript, { scope: { conversationId: 1 } }))
     })
     await flush()
 

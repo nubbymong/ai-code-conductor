@@ -492,7 +492,7 @@ export interface ElectronAPI {
     conversation: (args: { conversationId: number }) => Promise<ConversationDetail | null>
     conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
     readMessages: (args: {
-      scope: { conversationId: number } | { sessionId: string }
+      scope: { conversationId: number }
       anchor?: 'tail' | { runId: number; idx: number }
       dir?: 'older' | 'newer'
       limit?: number
@@ -1441,7 +1441,7 @@ const electronAPI: ElectronAPI = {
     conversation: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION, args),
     conversationForSession: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, args),
     readMessages: (args: {
-      scope: { conversationId: number } | { sessionId: string }
+      scope: { conversationId: number }
       anchor?: 'tail' | { runId: number; idx: number }
       dir?: 'older' | 'newer'
       limit?: number

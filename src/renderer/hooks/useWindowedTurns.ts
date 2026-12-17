@@ -37,8 +37,8 @@ export interface Logs2Message {
   provider?: string
 }
 
-/** Read-scope: a conversation (the Logs page), or a single session instance (a tab's Logs pane). */
-export type Logs2Scope = { conversationId: number } | { sessionId: string }
+/** Read-scope: a conversation, for the Logs page and for a tab's Logs pane alike (the pane asks the worker which conversation its session is in, then reads that). */
+export type Logs2Scope = { conversationId: number }
 
 /** Messages per page; ≤3 pages mounted at any time. */
 export const PAGE_SIZE = 200
@@ -110,12 +110,11 @@ interface Held {
 const NONE: Held = { pages: [], atStart: false, atEnd: false }
 
 function scopeKey(scope: Logs2Scope): string {
-  return 'conversationId' in scope ? `v:${scope.conversationId}` : `s:${scope.sessionId}`
+  return `v:${scope.conversationId}`
 }
 
-/** Does a live push belong to this scope? A conversation is named by the push (the rows went into it); a session by its id. */
+/** Does a live push belong to this scope? The push names the conversation its rows went into. */
 function pushMatchesScope(scope: Logs2Scope, e: LogsNewMessages): boolean {
-  if ('sessionId' in scope) return e.sessionId === scope.sessionId
   return e.conversationId === scope.conversationId
 }
 

@@ -520,7 +520,7 @@ export interface ElectronAPI {
     /** The conversation of a session's latest run, with its title and whether it is live; or null. */
     conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
     readMessages: (args: {
-      scope: { conversationId: number } | { sessionId: string }
+      scope: { conversationId: number }
       anchor?: 'tail' | { runId: number; idx: number }
       dir?: 'older' | 'newer'
       limit?: number
