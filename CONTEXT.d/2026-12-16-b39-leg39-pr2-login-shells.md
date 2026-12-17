@@ -76,22 +76,30 @@ not need.
 | Where | What |
 | --- | --- |
 | Unit (any PC) | the route table for each kind of tab on each kind of shell; every launch form's argv, env and folder; each fixed text pinned; the document carries each text; `shWords` for awkward words; both mutants below |
-| CI Linux legs (fish, tcsh, csh from the apt line already in `ci.yml`; `/bin/sh`) | `post-connect-login-shells-real.test.ts` in the machine step's step and report (second file of the same vitest line) |
-| CI macOS legs | the same file with the Mac's `/bin/csh` and `/bin/tcsh` (fish is not installed there; its rows are not registered, so none is skipped) |
-| Not shown | fish, csh or tcsh on the Windows legs (no such login shell is added there); nu or xonsh as a real login shell (a stub script stands in); Ctrl-C inside the command as a user feels it in a real terminal (the rows signal the process group; a terminal's own job control is not shown); tcsh and csh reading a multi-line command in `eval`, which the CI rows are the proof of |
+| CI Linux legs (fish, tcsh and Debian's csh from the apt line in `ci.yml`; `/bin/sh`; python3) | `post-connect-login-shells-real.test.ts` in the machine step's step and report (second file of the same vitest line); the rows for csh's kind run twice over: tcsh, and the Berkeley csh (`/bin/bsd-csh`, reached by a symlink named csh) |
+| CI macOS legs | the same file with the Mac's `/bin/csh` and `/bin/tcsh` (fish and the Berkeley csh are not there; their rows are not registered, so none is skipped) |
+| Ctrl-C | on a pseudo-terminal (`pty-driver.ts`, python3's `pty`): the login shell has job control there as in a tab, so a Ctrl-C reaches the job and not the shell, which a process-group signal over pipes does not show |
+| Not shown | fish, csh or tcsh on the Windows legs (no such login shell is added there); nu or xonsh as a real login shell (a stub script stands in); fish, tcsh or csh through the whole helper over ssh (the rows start each launch as the holder does); tcsh and csh reading a multi-line command in `eval`, which the CI rows are the proof of |
 
 The rows are real processes started as the holder starts a launch, in a temporary home with empty
 start-up files; the file's header is `HOST QUARANTINE`, so it never runs on the author's PC.
 
 ### Known gaps, named (and in the Feature Guide)
 
-- Ctrl-C while the command runs (measured on the runners' real shells, `post-connect-login-shells-real.test.ts`): fish ends
-  its whole `-c` text, so the launch ends with status 130 and the tab ends, with no line and no shell (Restart starts it again);
-  csh and tcsh end the command only, so the tail runs, the tab says "The post-connect command failed (exit status 1)" (not
-  "was stopped") and leaves the user at the login shell. Both are in the known issue.
+- Ctrl-C while the command runs (measured at a pseudo-terminal on the runners, run 49935139599): fish would end its whole `-c`
+  text with status 130, the tab ending with no line and no shell, so its text begins with a function on the signal that hands the
+  tail status 130 (the tab says the command was stopped and leaves the user at the login shell, as on the sh family); csh and tcsh
+  end the command only, so the tail runs and the tab says "The post-connect command failed (exit status 1)" (not "was stopped") and
+  leaves the user at the login shell. Both are in the known issue.
+- Debian's own csh package (the Berkeley csh, `/bin/bsd-csh`, not tcsh): it ends the whole `-c` text on a Ctrl-C and on any builtin of
+  the shell that fails in the command (a `cd` to a missing folder, an undefined variable, a command not found), so the launch ends
+  with the shell's own message and status 1 and nothing after it (no line, no login shell). No change to the text carries a command past
+  that (csh has no try and no exit hook), so it is a known issue with a way through (the command as a call to `sh`, or tcsh or fish as
+  the login shell), and the rows assert it as measured. On a runner with tcsh and the csh package both installed `/bin/csh` is the
+  Berkeley csh.
 - A sudo in the command on fish, csh or tcsh asks for its password in the terminal; the saved sudo
-  password is not answered there (SUDO_STEP is sh text and the command does not run in sh). The
-  app still makes the token for that start; the launch carries none of it, so nothing is used.
+  password is not answered there (SUDO_STEP is sh text and the command does not run in sh). Since the review round no token is made and
+  no secret is kept for that start (`sudoAnswerFor`); the Windows shells, which answer none either, take the same condition.
 - While the command runs, its children see the two tail variables (fixed app text, and the CLI's own
   program and arguments). No secret is in them; the command's own text is erased by the same `eval`
   that runs it.
@@ -106,6 +114,21 @@ start-up files; the file's header is `HOST QUARANTINE`, so it never runs on the 
 
 The other mutants of the lane's list belong to other PRs (tmux name, cmd.exe batch rules, su lines,
 askpass checksum).
+
+### Review round 1
+
+An independent review of the build found nothing blocking and eight things to fix. Each, and what was done:
+
+| Finding | What was done | Red without it |
+| --- | --- | --- |
+| csh was tcsh run twice, and no Berkeley csh was ever run; no row ended a command with a failing builtin | the Linux legs install Debian's `csh` too; a symlink named csh reaches `/bin/bsd-csh`; the `csh` rows are registered only where csh is a file of its own; a row on every shell ends the command with a failing builtin (and csh an undefined variable). Measured: the Berkeley csh ends the whole text on a failing builtin and on a Ctrl-C, so those rows assert that, and the known issue, the guide, the route points, the protocol document, the changelog and the ADR say it | the rows are CI-only: red on run 49935139599 (the first run to carry them, with the rows still asserting the tail's answer), green at the tip |
+| two texts promised a shell after Ctrl-C, and fish ended the tab (measured only by signalling a process group) | a pty driver (`pty-driver.ts`) runs the launch on a pseudo-terminal; fish's text begins with `function aicc_stop --on-signal INT; exec ... sh 130; end` (a handler on `fish_exit` did not run: measured, run 49935139599); csh and tcsh answer with the failed line, as measured | `post-connect-login-shells.test.ts` "fish and csh take the command ..." (the pinned text) and the document row, red before the text changed; the pty row in CI |
+| machineStepLaunchSpec's comment lost a sentence | restored | none (comment) |
+| the pushed tip had no green run | the last run of the round, at the final tip, is named in the PR | n/a |
+| CLI_PLAIN_FUNCTION and CLI_AFTER_COMMAND sat between POST_CONNECT_CLI_WRAPPER's comment and its export | moved above the comment | none (comment) |
+| two statements in the protocol document were wrong | the known issues name sudo, Ctrl-C and Debian's csh, the tail's two variables are recorded in the document only; a Terminal only tab's launch is in the session's folder (the FISH_POST_CONNECT comment too) | document row |
+| the tmux row said no command was carried, but it was | under tmux a login shell outside the sh family is given no command (the step ends the launch; the sh family's wrapper keeps its own); the row asserts both | `post-connect-login-shells.test.ts` "a session under tmux" |
+| a fish, csh or tcsh tab made a sudo token and kept the secret for nothing | `sudoAnswerFor`: the answer is made only where the post-connect command runs in sh text; both callers use it | `remote-sudo.test.ts` "sudoAnswerFor" rows (3 failed against the old source) |
 
 ### Surfaces
 
@@ -139,6 +162,9 @@ Security-sensitive paths touched (no adversarial pass run, per the beta rule; fo
   machine record; a `'` inside any is written `'\''`.
 - The launch's `taken` set now also refuses a provider environment that names either new variable.
 - Credential handling: the saved sudo password is answered through the existing sudo token only for
-  the sh family and the `other` kind; for fish and csh it is not placed in any launch.
+  the sh family and the `other` kind; for fish and csh it is not placed in any launch, and (review round 1) no token is made and no
+  secret is kept for that start (`sudoAnswerFor`; the Windows shells take the same condition).
+- Fish's stop guard (`FISH_POST_CONNECT`): a function on the INT signal that `exec`s the machine's sh with the same fixed tail text
+  and status 130; it holds nothing of the command and adds no new variable. A test-only pty driver (`pty-driver.ts`, python3) is CI-only.
 - The route (`route.ts`): the usual-path reason `postCommandShell` is removed, so one more class of
   saved shape goes through the helper instead of the usual path.
