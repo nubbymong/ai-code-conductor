@@ -577,7 +577,7 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       // A negative control on the same real entries: the settled DACL is NOT
       // recognised against another machine's pair, so the skip is an equality
       // against what THIS machine observed and not a shape.
-      expect(windowsAclIsOwnerOnly(windowsAclEntries(dir), new Set(['OTHER\\a', 'OTHER\\b']), new Set(stuck))).toBe(false)
+      expect(windowsAclIsOwnerOnly(windowsAclEntries(dir) ?? [], new Set(['OTHER\\a', 'OTHER\\b']), new Set(stuck))).toBe(false)
     },
   )
 
@@ -627,7 +627,8 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
     const missing = path.join(testRoot, 'not-created')
     expect(() => hardenDirAclWindows(missing)).not.toThrow()
     expect(hardenDirAclWindows(missing)).toBe(false)
-    expect(windowsAclEntries(missing)).toEqual([])
+    // A read that failed is null, never an empty list (2.1.3-beta.40).
+    expect(windowsAclEntries(missing)).toBeNull()
   })
 })
 

@@ -354,24 +354,20 @@ export function windowsAclPrincipals(user: string = currentUserName(), domain: s
 }
 
 /** The DACL entries of `target`, one `principal:(flags)` per entry, every
- *  principal by SID (aclEntriesFromSddl). Empty when the DACL cannot be read
- *  at all, which is a fallback signal and not an "it is empty" claim -- see
- *  `hardenDirAclWindows`.
+ *  principal by SID (aclEntriesFromSddl), telling a read that FAILED (null: the
+ *  run did not end on its own with success, as when the drive does not answer
+ *  or the time limit comes, or the file that holds its answer could not be
+ *  read) from one that succeeded and gave no usable list ([]: no access list,
+ *  one that cannot be read, a file that is not one read's answer). A null is a
+ *  fallback signal and not an "it is empty" claim -- see `hardenDirAclWindows`.
+ *  This is the one read (2.1.3-beta.40: there was a second, that answered [] for
+ *  both, which only a test used).
  *
  *  icacls writes the list to a save file (aclReadArgs), not to what it
  *  prints: what it prints is in the console's OEM code page, which cannot
  *  hold most names (see the notes above). The file is read once and deleted
- *  whatever happened. */
-export function windowsAclEntries(target: string): string[] {
-  return windowsAclRead(target) ?? []
-}
-
-/** windowsAclEntries, telling a read that FAILED (null: the run did not end on
- *  its own with success, as when the drive does not answer or the time limit
- *  comes) from one that succeeded and gave no usable list ([]: no access list,
- *  one that cannot be read, a file that is not one read's answer). Only
- *  readAndProve asks the difference. */
-function windowsAclRead(target: string): string[] | null {
+ *  whatever happened (takeAclSaveFile). */
+export function windowsAclEntries(target: string): string[] | null {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
   let ran = false
@@ -389,7 +385,7 @@ function windowsAclRead(target: string): string[] | null {
 const ACL_SAVE_MAX_BYTES = 1024 * 1024
 
 /** The entries in a read's save file, read once and deleted, for both ways a
- *  read is started (windowsAclRead, windowsAclEntriesOffThread). Read only
+ *  read is started (windowsAclEntries, windowsAclEntriesOffThread). Read only
  *  when that read `succeeded`; deleted whatever happened. A small file in
  *  this user's temp folder, read in one go. Three answers, which the callers
  *  treat differently (2.1.3-beta.40, FRZ40 pull request 2):
@@ -720,9 +716,10 @@ function icaclsStatus(args: string[]): number | null {
  *  icacls run whose exit code is the answer, or whoami.exe for the user's
  *  SID (userSidStep). */
 type AclStep = { read: string } | { run: string[] } | { who: true }
-/** What a step is answered with: a read's entries (windowsAclEntries), a
- *  run's exit code (icaclsStatus: null when it never exited on its own), or
- *  the user's SID (whoamiUserSid: '' when whoami gave none). */
+/** What a step is answered with: a read's entries (windowsAclEntries: null when
+ *  the read failed, [] when it ran and gave no usable list), a run's exit
+ *  code (icaclsStatus: null when it never exited on its own), or the user's
+ *  SID (whoamiUserSid: '' when whoami gave none). */
 type AclAnswer = string[] | number | string | null
 type AclSteps<T> = Generator<AclStep, T, AclAnswer>
 
@@ -802,7 +799,7 @@ function* readAclStep(target: string): AclSteps<string[]> {
 }
 
 /** readAclStep, telling a run that FAILED (null) from a read that succeeded
- *  and gave no usable list ([]): see windowsAclRead. */
+ *  and gave no usable list ([]): see windowsAclEntries. */
 function* readAclStepOrNull(target: string): AclSteps<string[] | null> {
   const answer = yield { read: target }
   return Array.isArray(answer) ? answer : null
@@ -819,7 +816,7 @@ function runAclStepsHere<T>(steps: AclSteps<T>): T {
   let r = steps.next()
   while (!r.done) {
     const step = r.value
-    r = steps.next('read' in step ? windowsAclRead(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
+    r = steps.next('read' in step ? windowsAclEntries(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
   }
   return r.value
 }
@@ -838,7 +835,7 @@ async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
   return r.value
 }
 
-/** windowsAclRead with icacls started by execFile and awaited: the same
+/** windowsAclEntries with icacls started by execFile and awaited: the same
  *  program, arguments and time limit, the same save file taken the same way
  *  (takeAclSaveFile, once the run has ended), and the same answer (null when
  *  the read failed in any way: a run that did not end on its own with success
