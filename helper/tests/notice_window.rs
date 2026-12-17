@@ -907,8 +907,6 @@ fn the_title_bar_shows_the_key_whatever_the_light_and_does_not_move_the_window()
     assert!(until(Duration::from_secs(15), || !aicc_helper::pids::alive(tray.0)), "the tray did not end");
 }
 
-/// The running mark the app writes while it runs, with its page's state
-/// (manager.ts writeMarker, noteWindowStall).
 /// Windows' "apps use light theme" value of the signed-in user, set for a
 /// test and put back afterwards, even when the test fails (2.1.3-beta.39,
 /// FRZ39). The tray reads it when the notice is made and at each setting
@@ -1119,6 +1117,8 @@ fn the_closed_notice_is_dark_in_windows_dark_mode_and_light_in_light_mode() {
     drop(tray);
 }
 
+/// The running mark the app writes while it runs, with its page's state
+/// (manager.ts writeMarker, noteWindowStall).
 fn write_mark(root: &Root, pid: u32, extra: &str) {
     std::fs::write(root.dir.join("app-running.json"), format!(r#"{{"v":1,"pid":{pid},"at":{}{extra}}}"#, store::now_ms())).expect("write the mark");
 }
