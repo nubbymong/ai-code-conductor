@@ -194,10 +194,15 @@ test.describe('One page tab', () => {
     await expect(page.locator('[data-testid="page-tab"][aria-current="page"]')).toHaveCount(0)
     await expect(pinned).toHaveCount(1)
 
-    // Unpin on a pinned page that is not on screen closes it.
+    // Unpin on a pinned page that is not on screen moves it into the page tab, and shows it
+    // (one result for the word, wherever its tab is pressed).
     await tabs.first().click({ button: 'right' })
+    await expect(page.locator('[data-testid="page-tab-menu-unpin"]')).toBeVisible({ timeout: 5000 })
     await page.locator('[data-testid="page-tab-menu-unpin"]').click()
-    await expect(tabs).toHaveCount(0)
+    await expect(tabs).toHaveCount(1)
+    await expect(tabs.first()).toHaveAttribute('data-page', 'tokenomics')
+    await expect(tabs.first()).toHaveAttribute('aria-current', 'page')
+    await expect(pinned).toHaveCount(0)
   })
 })
 
