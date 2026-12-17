@@ -62,9 +62,9 @@ found by the first run of the built-app check):
 2. **A fall back that starts nothing says it gave up, unless the machine answered**
    (`helper-pty.ts` `fallBack`): the word `gaveup` is sent when nothing started and the
    machine did not answer, so the part is not left reading Reconnecting. A retry the machine
-   answered closes with `back`, never `gaveup`: a refused container (`remote-helper/session.ts`
-   `refuseContainer`, a second one-line flag: `NothingStartedError(why, true)`) is an answer, and
-   a link that answered is not a lost one.
+   answered closes with `back`, never `gaveup`, and a retry nothing answered closes with `gaveup`,
+   never `back`: which one is decided where each error is THROWN (the third review round below), not
+   by the class of the error.
 3. **A lost link needs a tab of the user's that ended there** (`servicesModel.ts` `linkLost`).
 4. **The docs of the above** (changelog, app knowledge, `linkRetry.ts`, the PR 1 fragment's
    sentence) say what the code does.
@@ -114,9 +114,9 @@ the ones that guard behaviour already right, a mutant that the test kills.
   `announcementsOf`): a line is rendered anew (`key`) when an incident that cleared comes back;
   the text is cleared when nothing it named is news; each part is named (`Claude Code Partial`,
   never three `Claude Partial`).
-- **Tones**: Sentinel `void` (a check that could not run) is red, in the part, the slide-out and
-  the button's dot (`SentinelDot` `news`); the Statuses button is grey until Services has been read
-  (`isServicesUnread`), not green; a provider part whose status page is unread is `off`.
+- **Tones**: the Statuses button is grey until Services has been read (`isServicesUnread`), not green;
+  a provider part whose status page is unread is `off`. (Sentinel's `void` was made red here; the third
+  review round below makes it red for a check that could not run only.)
 - **A provider that is on has its row and pin before its status page is read**; the bar waits for
   the first read (`provider.readAt === null` draws no cap).
 - **Keyboard**: Escape on the Statuses button closes the fly-out; focus leaving the button to
@@ -136,8 +136,72 @@ the ones that guard behaviour already right, a mutant that the test kills.
   line that put the seen list "in the app's settings file" (it is the app's own record) now says it
   is remembered across restarts, the newest 200; `CHANGELOG.md` regenerated.
 - **Built-app check**: the pin names, the fly-out with a finding present (dark at each width, light at
-  1600), Services pressed in the fly-out with Escape giving focus back. The lost machine on a folded bar
-  is shot by `services-sentinel-v4.spec.ts` (the step before it; it needs tabs and a helper's links).
+  1600), Services pressed in the fly-out with Escape giving focus back. The lost-machine shots of
+  `services-sentinel-v4.spec.ts` (the step before it; it needs tabs and a helper's links) are of the
+  PINNED bar: that spec's app starts as an upgrader (the seed writes `lastSeenVersion`, which the
+  app reads as one, so it migrates to `{'*': true}`). Wrongly called folded in the first review
+  round; corrected in the third, which adds the folded one (below).
+
+### The third review round (a recheck and an escalated review of the second; each finding fixed, and its class searched)
+
+**The answered flag is decided where an error is thrown.** The second round read `answered` off
+whatever error a start threw, and the errors did not agree. `FinalError` always said it (so a
+tab on an account, restarted while its machine was down, closed its retry with `back`: a false
+all-clear, and merge-check item 2 undone for every remote tab on an account); a start's own
+failures (`failWith`) never did (so a launcher that refused, on a machine that answered, still
+turned the bar red). `fallBack` is unchanged. Red through the REAL `RemoteHelperPty`
+(`tests/unit/remote-helper/link-retry-start-words.test.ts`, 11 red on the tip, 55 of 55 green
+after) and `helper-pty-link-retry.test.ts`.
+
+How the class was searched: every `new FinalError`, `new NothingStartedError`, `failWith` and
+`refuseContainer` call in `remote-helper/session.ts`, every `fallBack` call in `helper-pty.ts`
+(grep, then read the line above each), and each thrower they call (`prepareAccountFolder`,
+`readHostForStart`, `launchFailure`, `readMachineAccounts`). The rule each site follows: `answered`
+is true only where an exec of THIS start reached the machine and got its answer (a refusal of its
+own, a result the app declines), or where the app decided AFTER such an answer; false where
+nothing reached it (no route, no read, no answer) and where the app decided before it asked.
+
+| Site | Decision |
+| --- | --- |
+| `FinalError` (session.ts) | takes `answered` from its caller; default true for the bridge's and the holder's final answers (`connectOnce`, the exit-3 gone, a session kept until it is ended) |
+| `refuseForAccount` | `this.accountsAnswered`: the accounts read's own `ok`; false for a stopped account (the machine is not read) |
+| `failWith` | takes `answered`, default false |
+| `bindAccount`: account no longer on this computer | false (decided before asking) |
+| `bindAccount`: folder elsewhere (3 words), folder could not be made | true when the script refused (`refused`), false for no route or no answer |
+| `bindAccount`: own sign-in, no launch | true (after the read answered) |
+| `launchWithReads`: the host files read | true when the machine's script refused (`host-reads.ts` flags that one throw); false for no route or no answer |
+| `launchWithReads`: the five checks after the read | true (the read answered) |
+| `refreshAccountFolder` | true when the folder is gone or the script refused |
+| `writeFiles` | true when the `files` script refused; false for no route, no answer, or an error |
+| `startHolder`: could not be reached | false |
+| `startHolder`: the launcher's hash or refusal | true; its silence (`noAnswer`) false |
+| `startHolder`: a session still runs, a holder could not start, a record that does not read, another kind, a job reading that disagrees, no holder at the end | true (the exec ran), except a hold with no exit code (killed here) |
+| `refuseContainer` | true; false for a step that ended with `LOST_EXIT_CODE` (the link dropped) |
+| `openContainerTab`: `c.open()` returned a reason | true (it answers a reason by contract); a throw is a plain error, false |
+| `HelperPty.runLaunch`: the holder refused the launch | `attachRefused(err)`: a code of the holder's own |
+| `StepNotRun` (a step that never ran) | said nothing; now `gaveup` while a retry is open for the tab (`sayRetryGaveUp`, a number of its own) |
+
+**Two named limits** (each says `gaveup`, as before the second round, which is the safe word):
+an accounts read the machine ANSWERED with a refusal of its own (`host-accounts.ts`
+`runAccountsRead`'s `did not read its accounts`) has no flag to carry: `HostMachineAccounts` holds
+`ok` and `why` only, and the flag would widen a shared type; and a step that never ran because the
+machine REFUSED its own hold (`StepNotRun` does not say why the step never ran): the ruling says
+`gaveup`. Neither can say `back` while the machine is down.
+
+**Title bar.** A check that has not been made yet (no record, or none with a time) is the grey
+waiting dot, not red: `SentinelNow.failed`, worked out from the loss itself
+(`sentinelCheckFailed`), is what makes `void` red. The part and the button say one tone: a failed
+check is red in the fly-out for as long as it stands. A PINNED bar draws a failed check as the
+ring it always drew (red is for the part that slid out of a folded bar). Escape gives focus to
+nothing that is shut (`data-off`, `aria-hidden`, `inert`): a count with nothing to say falls
+to the Sentinel part, else the Statuses button.
+
+**Built-app check.** `services-sentinel-v4.spec.ts` has a last test that folds the bar (every
+pin pressed off in the fly-out, asserted) and shoots the lost-session part, dark and light at
+1600 and 1280 (`statuses-lost-folded-bar-*.png`). Whether the app's group is shut before the
+loss, and whether Services and Sentinel are folded beside the part, are READ into the readings
+file and not asserted: the runner's own Sentinel may hold a failed check (news), which holds the
+group out. The two sentences that called the pinned shots folded are corrected.
 
 ### Defaults taken
 
@@ -153,11 +217,13 @@ the ones that guard behaviour already right, a mutant that the test kills.
 
 ### ADR-009 note (betas skip the adversarial pass)
 
-No path of the table is expected here. The main-side edits are the findings' flag in
-`remote-helper/session.ts` (`FinalError.answered` and the refused container's `answered`) and
+No path of the table is expected here. The main-side edits are the answered flag in
+`remote-helper/session.ts` (`FinalError`, `failWith`, `refuseContainer`, each told by its caller; one
+more call into `helper-pty.ts`), one flagged throw in `remote-helper/host-reads.ts`, and
 `helper-pty.ts` (the link-retry word sent to the
-window: a tab id, a number and one of three words, as PR 1), not a new channel, argument
-or credential path. Pins persist through the existing `updateSettings`; the seen set through
+window: a tab id, a number and one of three words, as PR 1, and one more exported function that
+sends the same three-field word), not a new channel, argument
+or credential path. None of the three is an SSH blast-radius file. Pins persist through the existing `updateSettings`; the seen set through
 the existing app meta save. No IPC, preload, MCP, PTY argv, credential, updater or
 `webPreferences` change. No adversarial pass run.
 
