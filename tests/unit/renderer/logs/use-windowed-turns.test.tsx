@@ -1100,6 +1100,39 @@ describe('useWindowedTurns: fills, and where following comes back (LOGS40 second
     expect(result.current.loadingNewer).toBe(false)
   })
 
+  it('two fills of a window that only missed rows land in the same batch: the one let go takes no part, though no draw has happened between them', async () => {
+    DATA = rowsTo(1000)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(result.current.pageCount).toBe(2)
+    act(() => result.current.setFollow(false))
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 10, conversationId: 1 }) })
+    await flush()
+    expect(result.current.atEnd).toBe(false) // behind
+    DATA = rowsTo(1010)
+    const older = held()
+    const newer = held()
+    readMessages.mockImplementationOnce(() => older.answer)
+    readMessages.mockImplementationOnce(() => newer.answer)
+    const trim = result.current.trimToken
+    let a: Promise<void> = Promise.resolve()
+    let b: Promise<void> = Promise.resolve()
+    act(() => { a = result.current.loadOlder({ fill: true }) })
+    act(() => { b = result.current.loadNewer({ fill: true, stillAtBottom: () => true }) })
+    // both answers in ONE batch: the second continuation runs before React has drawn the first one's page
+    await act(async () => { older.release(DATA.slice(400, 600)); newer.release(DATA.slice(1000, 1010)); await a; await b })
+    await flush()
+    const ids = idxs(result)
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(ids[0]).toBe(400)
+    expect(ids[ids.length - 1]).toBe(999) // the older page was taken, the newer one was not
+    expect(result.current.atEnd).toBe(false)
+    expect(result.current.follow).toBe(false)
+    expect(result.current.trimToken).toBe(trim)
+  })
+
   it('a window that only missed rows keeps that through an older page that does not cut it: its last page makes a reader at the bottom follow (control)', async () => {
     DATA = rowsTo(1000)
     const { result } = renderHook(() => useWindowedTurns(SCOPE))

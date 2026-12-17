@@ -137,8 +137,8 @@ describe('the window and the view together (LOGS40 PR 2, second review round)', 
     await mount()
     await flush(40)
     expect(container.querySelectorAll('[data-fold]').length).toBe(1)
-    expect(reads.length).toBeLessThanOrEqual(MAX_PAGES) // the tail, then at most the older pages that fill the three
-    expect(reads.slice(0, 3)).toEqual(['tail', `older@${PAGE_SIZE * 5}`, `older@${PAGE_SIZE * 4}`])
+    // exactly the tail and the two older pages that fill the three: nothing is read once they are held
+    expect(reads).toEqual(['tail', `older@${PAGE_SIZE * 5}`, `older@${PAGE_SIZE * 4}`])
     expect(win().pageCount).toBe(MAX_PAGES)
     expect(win().atEnd).toBe(true)
     expect(win().follow).toBe(true)

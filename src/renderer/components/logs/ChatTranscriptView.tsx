@@ -20,7 +20,11 @@
 //   - bottom-anchored initial render (opens at the tail),
 //   - an Older row at the top and a Newer row at the bottom, each a button that loads its
 //     page and also loads when the reader scrolls to that edge (grey bars while it is on
-//     its way; "Could not load" and Retry in the same place when it failed),
+//     its way; "Could not load" and Retry in the same place when it failed). When what is drawn
+//     does not fill the view the view asks by itself, as a FILL: the window then reads only
+//     while it holds fewer than three pages, so no ask of the view's own trades one end for the
+//     other (useWindowedTurns). A jump that could not be read says so at the top of what the
+//     reader sees (sticky), whatever they have scrolled to,
 //   - scroll-position detection that toggles live-follow (at the bottom of the END of the
 //     conversation = follow),
 //   - scroll-position PRESERVATION when an older page prepends, and when the oldest page
