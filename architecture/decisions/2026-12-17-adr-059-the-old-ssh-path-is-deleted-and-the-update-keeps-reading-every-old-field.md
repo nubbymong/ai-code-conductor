@@ -8,8 +8,10 @@
   path; the old path's deletion was left out of it), ADR-047 (old configs move
   once, in the update flow; one reader outlives the old code), ADR-050 (one
   session contract), ADR-032 (pictures reach a remote CLI by `file.put`),
-  ADR-009 (the note is in the lane's fragment). Numbered 058: ADR-057 is the
-  last ADR at this lane's base; the number is the next free one at merge.
+  ADR-009 (the note is in the lane's fragment). Numbered 059: ADR-057 was the
+  last ADR at this lane's base, then ADR-058 (a timer never waits for a drive on
+  the main thread) merged into the beta.40 aggregate first; 059 is the next
+  free number there.
 
 ## Context
 
@@ -54,14 +56,11 @@ path, and a set of tests whose only job is to keep dead code working.
    outcome, the fetch-file list and its quit-time cleanup. A saved
    `conductorTools.hostTransfer` stays in the file and nothing reads it.
 4. **The update keeps reading every old field.** `src/shared/upgrade/old-data.ts`
-   and `src/main/upgrade/*` (the reader and the move) are not touched.
+   and `src/main/upgrade/*` (the reader and the move) are not touched in code.
    `src/main/upgrade/end-left-tmux.ts`, which ends a session an older version
    left running under tmux, keeps every frozen builder (`safeSid`,
-   `tmuxKillCommand`, `TMUX_LOCATIONS`, held by one digest) and gains one
-   addition after review: a probe that asks a machine which of several left
-   sessions still run (`tmuxLiveCommand`, `tmuxLiveFrom`, `liveTmuxSessions`),
-   built from `safeSid` output only and run over the helper's runner. Its edits
-   before that were comments. `tests/unit/architecture/old-data-imports.test.ts`
+   `tmuxKillCommand`, `TMUX_LOCATIONS`, held by one digest); its edits are
+   comments only. `tests/unit/architecture/old-data-imports.test.ts`
    stays as it was: the old data layer imports nothing the deleted files held. An
    old config is never rewritten (ADR-047).
 5. **Teardown ledgers follow the stores.** The session contract
@@ -80,22 +79,30 @@ path, and a set of tests whose only job is to keep dead code working.
    `REMOTE_USUAL_PATH_NOTE_MAX` is renamed `REMOTE_ROUTE_NOTE_MAX`, the
    `tabsRestored` type loses its unread `tmuxConfigId` field, and two comments
    are reworded.
-7. **A session left under tmux is still ended and still checked, through the
-   update's ender.** A card in Remote Resumable for a session an older build
+7. **A session left under tmux is still ended, through the update's ender; it
+   is not checked.** A card in Remote Resumable for a session an older build
    left under tmux has no tab, so Remove cannot end it through an open tab.
    `ssh:endRemote` asks the open-tab question first (`endRemoteTmuxTab`, which
    must be answered before anything yields), then ends the session on the
    machine its config reaches with `endTmuxSession` (the update's ender, over
-   the helper's runner and the machine's own sign-in), behind the #54 guard
-   (`recordedDestinationMoved`). A machine that is not added, or a Windows
-   one, answers `no-target`, and when the end did not run or failed the card
-   is still removed and a notice names the command to type. The liveness
-   question (`ssh:checkDetachedLive`) asks the helper for its kept ids and the
-   same ender's probe for the tmux ones, both at once; either part not
-   answering keeps the whole answer unverified, so nothing is pruned. No new
-   channel, tool or argument is added. A container runtime on a left tmux
-   session is not entered: only the host's tmux is ended (the old path's
-   in-container end is deleted with it).
+   the helper's runner and the machine's own sign-in, which is the user's press
+   of Remove), behind the #54 guard (`recordedDestinationMoved`). A machine that
+   is not added, or a Windows one, answers `no-target`, and when the end did not
+   run or failed the card is still removed and a notice names the command to
+   type. The liveness question (`ssh:checkDetachedLive`) asks the helper's list
+   mode for the ids the helper keeps and nothing else: a session left under tmux
+   is never asked after, so it is never read as gone; a question with none the
+   helper keeps is 'unverified', and in a question with both kinds the tmux ids
+   come back in the live list unchecked. A tmux probe was written for this in
+   review round 1 and deleted in round 2: it read a tmux that could not reach its
+   server as "none run" (the card of a live session was then deleted) and it took
+   the sign-in's press for a background check. It is not rebuilt: it would need
+   the deleted `ssh-liveness.ts`'s rules back, and a check made by no press must
+   not take one. No new channel, tool or argument is added. A container runtime
+   on a left tmux session is not entered by this End: only the host's tmux is
+   ended. No release since 2.1.0 ran a container session under tmux
+   (`persistenceEnabled` needed `!isContainerSession`), so such a card should not
+   exist; the update page's own End does stop the process inside a container.
 8. **`restoredTabs` and `lastPath`'s tmux value stay.** The session contract
    once said they go in beta.39. They stay in this PR because the re-attach
    to a session an older version left under tmux still reads `lastPath`, and
