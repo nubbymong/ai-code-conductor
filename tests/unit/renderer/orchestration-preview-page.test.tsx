@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { FLOW_PATH, PAGE_TAB_META } from '../../../src/renderer/page-tab-meta'
+import { allByRole } from './orchestration-preview/dom'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -145,6 +146,37 @@ describe('the pane\'s header holds Earlier agents and Close', () => {
     expect(container.contains(overlay)).toBe(false)
     expect(overlay.parentElement).toBe(document.body)
     expect(document.body.querySelector('[data-testid="earlier-agents-dialog"] h2')!.textContent).toBe('Earlier agents')
+  })
+})
+
+describe('Escape belongs to what is on top', () => {
+  const key = (el: Element, k: string) => act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
+
+  it('closes the Earlier agents dialog first when a card is selected behind it: the detail stays, focus goes back to the entry', async () => {
+    api.list.mockImplementation(() => Promise.resolve(SAVED))
+    await draw()
+    await act(async () => { allByRole(container, 'button', { name: /^Person · Maya/ })[0].click() })
+    expect(allByRole(container, 'button', { name: /^Close details/ })).toHaveLength(1)
+    const opener = q('[data-testid="earlier-agents-open"]')!
+    opener.focus()
+    await act(async () => { opener.click() })
+    await flush()
+    const dialog = document.body.querySelector('[data-testid="earlier-agents-dialog"]')
+    expect(dialog).not.toBeNull()
+    // The key as a person sends it: from the control that has focus inside the dialog.
+    expect(dialog!.contains(document.activeElement)).toBe(true)
+    await key(document.activeElement!, 'Escape')
+    expect(document.body.querySelector('[data-testid="earlier-agents-dialog"]')).toBeNull()
+    expect(allByRole(container, 'button', { name: /^Close details/ })).toHaveLength(1)
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('still closes the detail with Escape when nothing is on top of the pane', async () => {
+    await draw()
+    await act(async () => { allByRole(container, 'button', { name: /^Person · Maya/ })[0].click() })
+    expect(allByRole(container, 'button', { name: /^Close details/ })).toHaveLength(1)
+    await key(document.activeElement!, 'Escape')
+    expect(allByRole(container, 'button', { name: /^Close details/ })).toHaveLength(0)
   })
 })
 
