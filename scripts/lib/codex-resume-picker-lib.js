@@ -14,6 +14,15 @@ const crypto = require('crypto')
 // P3.12 round 1 (V3): the user's words in one event_msg payload, by the
 // conversation index's rule (codex-rollout-normalizer.ts eventEntries and
 // contentText): null when the event is not a user message, or is blank.
+// LOGS40: the index files a user row by its text (classifyCodexUserText in
+// src/main/logging/codex-rollout-normalizer.ts): one that opens with an aborted-turn
+// tag, a shell line the user ran or the context Codex puts in front of the user's
+// words is not the user's own, so it is not the title either. Keep the two in step;
+// tests/unit/scripts/codex-resume-picker.test.ts pins them record for record.
+function isNotTheUsersWords(text) {
+  return /^\s*(?:<turn_aborted>|<environment_context>|<user_instructions>|<INSTRUCTIONS>|# AGENTS\.md instructions|<user_shell_command>)/.test(text)
+}
+
 function eventUserText(p) {
   if (p.type === 'user_message') {
     // Only a plain user_message (or one with no kind) is the user's words.
@@ -22,11 +31,11 @@ function eventUserText(p) {
     if (typeof p.message === 'string' && p.message.length > 0) parts.push(p.message)
     for (const list of [p.images, p.local_images]) if (Array.isArray(list)) for (let i = 0; i < list.length; i++) parts.push('[image]')
     const text = parts.join('\n\n')
-    return text.trim() ? text : null
+    return text.trim() && !isNotTheUsersWords(text) ? text : null
   }
   if (p.type === 'item_completed' && p.item && typeof p.item === 'object' && p.item.type === 'UserMessage') {
     const text = contentText(p.item.content)
-    return text.trim() ? text : null
+    return text.trim() && !isNotTheUsersWords(text) ? text : null
   }
   return null
 }
