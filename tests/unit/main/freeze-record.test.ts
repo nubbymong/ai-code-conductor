@@ -123,6 +123,20 @@ describe('one line per freeze', () => {
     expect(R.freezesToday()).toEqual([])
   })
 
+  // 2.1.3-beta.40 (STAT40): Services says Slow on every build, so a stable version lists
+  // today's freezes too: the list is not told to by the app's version.
+  it('a stable version lists freezesToday', async () => {
+    await R.startFreezeRecord(deps({ version: '2.1.3', showFreezes: undefined as never, takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
+    J.startJankDetector(() => perf)
+    await stall('fs.readFileSync of state.json', 3_000)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    const listed = R.freezesToday()
+    expect(listed).toHaveLength(1)
+    expect(listed[0].ms).toBeGreaterThanOrEqual(2_000)
+    expect(listed[0].kind).toBe('main')
+  })
+
   // The beta.34 VM check (finding 3): a beta run under test said "a stable
   // build". The label carries the reason that applied.
   it.each([

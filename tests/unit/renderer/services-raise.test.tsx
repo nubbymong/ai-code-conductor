@@ -6,6 +6,11 @@
 // Services in Advanced at This week. It says it once per cause until Services
 // is opened; a cause new after that says it again. It is never a toast. A worse
 // state of its own (Degraded, Down) decides the part as it did.
+//
+// 2.1.3-beta.40 (STAT40): the same word says a freeze that is slow NOW, on every
+// build, in place of the beta "Froze N s" toast (tests/unit/renderer/services-slow.test.ts
+// holds the rule; the cases at the end of "the Services part" hold what the part and the
+// overlay do with it).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -13,7 +18,8 @@ import { act } from 'react'
 import { createInitialHealth, type DiagnosticsSnapshot, type ServiceState } from '../../../src/shared/service-health'
 import { DEFAULT_SETTINGS, useSettingsStore, type AppSettings } from '../../../src/renderer/stores/settingsStore'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
-import { nextSeen, requestWeekFocus, seenOf, takeWeekFocus, unseenRaise } from '../../../src/renderer/lib/week-raise'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { nextSeen, requestFreezesFocus, requestWeekFocus, seenOf, takeFreezesFocus, takeWeekFocus, unseenRaise } from '../../../src/renderer/lib/week-raise'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -222,6 +228,159 @@ describe('the Services part of the title bar', () => {
     const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }), () => {}, true)
     await act(async () => { p.btn().click() })
     expect(takeWeekFocus()).toBe(false)
+  })
+})
+
+describe('Slow now, from today\'s freezes (STAT40)', () => {
+  const NOW = Date.UTC(2026, 11, 17, 9, 30, 0)
+  const MIN = 60_000
+  const frz = (end: number, ms: number) => ({ at: end - ms, ms, kind: 'main' as const, what: 'readFileSync of state.json', short: 'readFileSync', report: 'report' })
+  const slowSnap = (over: Partial<DiagnosticsSnapshot> = {}, state: ServiceState = 'listening') => snap({ capturedAt: NOW, freezes: [frz(NOW - 1_000, 20_000)], ...over }, state)
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW) })
+  afterEach(() => { vi.useRealTimers(); useSessionStore.setState({ activeSessionId: null }) })
+
+  it('a freeze of 20 s with no week and no raise: amber, the word Slow, a hover in the same word', async () => {
+    const p = await mountPill(slowSnap())
+    expect(p.btn().getAttribute('data-tone')).toBe('warn')
+    expect(said(p.btn())).toBe('Slow')
+    expect(p.btn().title).toBe('Services: slow')
+  })
+
+  it('a freeze of 19 s is not slow', async () => {
+    const p = await mountPill(slowSnap({ freezes: [frz(NOW - 1_000, 19_999)] }))
+    expect(said(p.btn())).toBeNull()
+    expect(p.btn().title).toBe('Services: all running')
+  })
+
+  it('it says Slow above Starting, and Degraded above Slow', async () => {
+    const starting = await mountPill(slowSnap({}, 'starting'))
+    expect(said(starting.btn())).toBe('Slow')
+    act(() => root!.unmount())
+    container!.remove()
+    const degraded = await mountPill(slowSnap({}, 'degraded'))
+    expect(said(degraded.btn())).toBe('Degraded')
+  })
+
+  it('never a toast: a freeze of 20 s says nothing in the open tab', async () => {
+    const notify = vi.spyOn(usePasteHintStore.getState(), 'notify')
+    useSessionStore.setState({ activeSessionId: 't1' })
+    const p = await mountPill(slowSnap())
+    await p.push(slowSnap({ freezes: [frz(NOW - 1_000, 20_000), frz(NOW - 500, 30_000)] }))
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('one timeout, at until, only while it is slow: the word goes at until and nothing is left armed', async () => {
+    const p = await mountPill(snap({ capturedAt: NOW }))
+    const base = vi.getTimerCount()
+    await p.push(slowSnap())
+    expect(said(p.btn())).toBe('Slow')
+    expect(vi.getTimerCount()).toBe(base + 1)
+    // until = the freeze's end (NOW - 1 s) + 10 min.
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * MIN - 1_000 - 1) })
+    expect(said(p.btn())).toBe('Slow')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(said(p.btn())).toBeNull()
+    expect(p.btn().title).toBe('Services: all running')
+    expect(vi.getTimerCount()).toBe(base)
+  })
+
+  it('a later slow freeze moves the one timeout on, it does not add one', async () => {
+    const p = await mountPill(snap({ capturedAt: NOW }))
+    const base = vi.getTimerCount()
+    await p.push(slowSnap())
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * MIN) })
+    await p.push(slowSnap({ capturedAt: NOW + 5 * MIN, freezes: [frz(NOW - 1_000, 20_000), frz(NOW + 5 * MIN - 1_000, 25_000)] }))
+    expect(vi.getTimerCount()).toBe(base + 1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(9 * MIN) })
+    expect(said(p.btn())).toBe('Slow')
+    await act(async () => { await vi.advanceTimersByTimeAsync(MIN) })
+    expect(said(p.btn())).toBeNull()
+    expect(vi.getTimerCount()).toBe(base)
+  })
+
+  it('no timeout is armed while nothing is slow', async () => {
+    const p = await mountPill(snap({ capturedAt: NOW }))
+    const base = vi.getTimerCount()
+    await p.push(snap({ capturedAt: NOW, freezes: [frz(NOW - 1_000, 19_999)] }))
+    expect(vi.getTimerCount()).toBe(base)
+  })
+
+  it('open, the part does not say it: Services says it', async () => {
+    const p = await mountPill(slowSnap(), () => {}, true)
+    expect(said(p.btn())).toBeNull()
+  })
+
+  it('a press asks Services to open at Freezes today, not This week, and asks it once', async () => {
+    const onOpen = vi.fn()
+    const p = await mountPill(slowSnap({ week: WEEK, raise: [WEEK[0].cause] }), onOpen)
+    await act(async () => { p.btn().click() })
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(takeWeekFocus()).toBe(false)
+    expect(takeFreezesFocus()).toBe(true)
+    expect(takeFreezesFocus()).toBe(false)
+  })
+
+  it('a press for a raised cause alone still asks for This week', async () => {
+    const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }))
+    await act(async () => { p.btn().click() })
+    expect(takeFreezesFocus()).toBe(false)
+    expect(takeWeekFocus()).toBe(true)
+  })
+
+  it('a press while Degraded decides the part asks nothing of Services', async () => {
+    const p = await mountPill(slowSnap({}, 'degraded'))
+    await act(async () => { p.btn().click() })
+    expect(takeFreezesFocus()).toBe(false)
+    expect(takeWeekFocus()).toBe(false)
+  })
+
+  it('a raised cause shown once does not bring the word back after the freezes have gone quiet', async () => {
+    const p = await mountPill(slowSnap({ week: WEEK, raise: [WEEK[0].cause] }), () => {}, false, [WEEK[0].cause])
+    expect(said(p.btn())).toBe('Slow')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * MIN) })
+    expect(said(p.btn())).toBeNull()
+  })
+
+  describe('the overlay', () => {
+    const viewOf = (c: HTMLElement) => c.querySelector('[role="dialog"]')?.getAttribute('data-view')
+    async function mountPanel(first: DiagnosticsSnapshot): Promise<HTMLElement> {
+      mockApi(first)
+      container = document.createElement('div')
+      document.body.appendChild(container)
+      root = createRoot(container)
+      await act(async () => { root!.render(React.createElement(ConductorServicesPanel, { open: true, onClose: () => {} })) })
+      await settle()
+      return container
+    }
+
+    it('opens Advanced at Freezes today, without changing the view the user chose', async () => {
+      useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
+      const scroll = vi.fn()
+      ;(Element.prototype as any).scrollIntoView = scroll
+      requestFreezesFocus()
+      const c = await mountPanel(slowSnap())
+      expect(viewOf(c)).toBe('advanced')
+      expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-freezes')
+      expect((window as any).electronAPI.config.save).not.toHaveBeenCalled()
+      expect(useSettingsStore.getState().settings.servicesView).toBe('simple')
+      expect(takeFreezesFocus()).toBe(false)
+    })
+
+    it('a stable build lists the freezes in Advanced: they are on every build', async () => {
+      useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced' }))
+      const c = await mountPanel(slowSnap())
+      expect(c.querySelector('[data-testid="services-freezes"]')).not.toBeNull()
+    })
+
+    it('asked for This week it still goes to This week', async () => {
+      useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
+      const scroll = vi.fn()
+      ;(Element.prototype as any).scrollIntoView = scroll
+      requestWeekFocus()
+      const c = await mountPanel(slowSnap({ week: WEEK, raise: [WEEK[0].cause] }))
+      expect(viewOf(c)).toBe('advanced')
+      expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-week')
+    })
   })
 })
 
