@@ -13,7 +13,7 @@ import { act } from 'react'
 import { createInitialHealth, type DiagnosticsSnapshot, type ServiceState } from '../../../src/shared/service-health'
 import { DEFAULT_SETTINGS, useSettingsStore, type AppSettings } from '../../../src/renderer/stores/settingsStore'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
-import { requestWeekFocus, takeWeekFocus, unseenRaise } from '../../../src/renderer/lib/week-raise'
+import { nextSeen, requestWeekFocus, seenOf, takeWeekFocus, unseenRaise } from '../../../src/renderer/lib/week-raise'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -21,12 +21,15 @@ const { default: ConductorHealthPill } = await import('../../../src/renderer/com
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
 
 const WEEK = [
-  { cause: 'readFileSync of settings.json from tick', times: 13, ms: 178_000 },
+  { cause: 'existsSync of settings.json from silenceWindowMs', times: 13, ms: 178_000 },
   { cause: 'Not tracked', times: 4, ms: 19_000 },
 ]
 function snap(over: Partial<DiagnosticsSnapshot> = {}, state: ServiceState = 'listening'): DiagnosticsSnapshot {
   return { capturedAt: 1, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state }], log: [], ...over }
 }
+
+/** The settings as a file from this build holds them. */
+const stored = (extra: Record<string, unknown> = {}): AppSettings => ({ ...DEFAULT_SETTINGS, fontMigratedV2: true, gpuDefaultOnMigrated: true, ...extra }) as AppSettings
 
 let pushed: Array<(s: DiagnosticsSnapshot) => void> = []
 let root: Root | null = null
@@ -45,8 +48,11 @@ function mockApi(first: DiagnosticsSnapshot): void {
     config: { save: vi.fn().mockResolvedValue(true) },
   }
 }
-async function mountPill(first: DiagnosticsSnapshot, onOpen: () => void = () => {}, open = false) {
+/** The pill mounted with the settings loaded (`seen`: the causes the saved settings hold as seen; `loaded` false: not loaded yet). */
+async function mountPill(first: DiagnosticsSnapshot, onOpen: () => void = () => {}, open = false, seen?: string[], loaded = true) {
   mockApi(first)
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false })
+  if (loaded) useSettingsStore.getState().hydrate(stored(seen ? { servicesWeekSeen: seen } : {}))
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -59,7 +65,7 @@ async function mountPill(first: DiagnosticsSnapshot, onOpen: () => void = () => 
 /** The word the part says now (a shut word is kept in the DOM, hidden: not said). */
 const said = (b: HTMLElement) => b.querySelector('.cap-word[data-on]')?.textContent ?? null
 
-beforeEach(() => { takeWeekFocus() })
+beforeEach(() => { takeWeekFocus(); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false }) })
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount() })
   container?.remove()
@@ -116,6 +122,62 @@ describe('the Services part of the title bar', () => {
     expect(said(p.btn())).toBeNull()
   })
 
+  it('a cause seen before a restart is not said again; one that left the raise and came back is', async () => {
+    const first = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }))
+    expect(said(first.btn())).toBe('Slow')
+    const saves = () => (window as any).electronAPI.config.save.mock.calls.length as number
+    const before = saves()
+    await first.show(true)
+    // Kept in the settings, through the same save the view switch uses.
+    expect(useSettingsStore.getState().settings.servicesWeekSeen).toEqual([WEEK[0].cause])
+    expect(saves()).toBe(before + 1)
+    const saved = useSettingsStore.getState().settings.servicesWeekSeen
+    act(() => root!.unmount())
+    container!.remove()
+    // The app starts again: the settings are what was saved, the week is read again, the same cause is raised.
+    const again = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }), () => {}, false, saved)
+    expect(said(again.btn())).toBeNull()
+    expect(again.btn().getAttribute('data-tone')).toBeNull()
+    // It leaves the raise (the week was read whole): dropped from the list. Back again: said again.
+    await again.push(snap({ week: [WEEK[1]], raise: [], weekRead: true }))
+    expect(useSettingsStore.getState().settings.servicesWeekSeen).toEqual([])
+    await again.push(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }))
+    expect(said(again.btn())).toBe('Slow')
+  })
+
+  it('a snapshot from before the week was read whole drops nothing from the list', async () => {
+    const p = await mountPill(snap(), () => {}, false, [WEEK[0].cause])
+    const saves = () => (window as any).electronAPI.config.save.mock.calls.length as number
+    const before = saves()
+    await p.push(snap({ raise: [WEEK[1].cause] }))
+    await p.push(snap())
+    expect(useSettingsStore.getState().settings.servicesWeekSeen).toEqual([WEEK[0].cause])
+    expect(saves()).toBe(before)
+  })
+
+  it('nothing is said before the settings are loaded (the list of what was seen is not known yet)', async () => {
+    const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }), () => {}, false, undefined, false)
+    expect(said(p.btn())).toBeNull()
+    await act(async () => { useSettingsStore.getState().hydrate(stored({ servicesWeekSeen: [WEEK[0].cause] })) })
+    await settle()
+    expect(said(p.btn())).toBeNull()
+  })
+
+  it('what is kept as seen is bounded, text only, each once', () => {
+    expect(seenOf(['a', 'a', 7, '', null, 'b'])).toEqual(['a', 'b'])
+    expect(seenOf('x')).toEqual([])
+    expect(seenOf(Array.from({ length: 60 }, (_, i) => `c${i}`))).toHaveLength(32)
+    expect(seenOf(['x'.repeat(101)])).toEqual([])
+    // Open: every raised cause joins; closed: none does; the oldest go past the bound.
+    expect(nextSeen([], snap({ raise: ['a', 'b'] }), true)).toEqual(['a', 'b'])
+    expect(nextSeen([], snap({ raise: ['a', 'b'] }), false)).toBeNull()
+    expect(nextSeen(['a'], snap({ raise: ['a'] }), true)).toBeNull()
+    expect(nextSeen(['a', 'x'], snap({ raise: ['a'], weekRead: true }), false)).toEqual(['a'])
+    expect(nextSeen(['a', 'x'], snap({ raise: ['a'] }), false)).toBeNull()
+    const full = Array.from({ length: 32 }, (_, i) => `c${i}`)
+    expect(nextSeen(full, snap({ raise: ['new'] }), true)).toEqual([...full.slice(1), 'new'])
+  })
+
   it('a worse state of its own decides it: Degraded and Down are not hidden by Slow', async () => {
     const degraded = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }, 'degraded'))
     expect(said(degraded.btn())).toBe('Degraded')
@@ -147,6 +209,15 @@ describe('the Services part of the title bar', () => {
     expect(takeWeekFocus()).toBe(false)
   })
 
+  it('a press while a worse state decides the part asks nothing of Services: it opens as it always did', async () => {
+    const onOpen = vi.fn()
+    const down = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }, 'crashed'), onOpen)
+    expect(said(down.btn())).toBe('Down')
+    await act(async () => { down.btn().click() })
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(takeWeekFocus()).toBe(false)
+  })
+
   it('a press that closes Services asks nothing', async () => {
     const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }), () => {}, true)
     await act(async () => { p.btn().click() })
@@ -164,7 +235,6 @@ describe('what is unseen', () => {
 })
 
 describe('Services opened from a raise', () => {
-  const stored = (extra: Record<string, unknown> = {}): AppSettings => ({ ...DEFAULT_SETTINGS, fontMigratedV2: true, gpuDefaultOnMigrated: true, ...extra }) as AppSettings
   const viewOf = (c: HTMLElement) => c.querySelector('[role="dialog"]')?.getAttribute('data-view')
   async function mountPanel(first: DiagnosticsSnapshot): Promise<HTMLElement> {
     mockApi(first)
@@ -205,7 +275,7 @@ describe('Services opened from a raise', () => {
     const btn = c.querySelector('[data-testid="services-week"] button') as HTMLButtonElement
     await act(async () => { btn.click() })
     await settle()
-    expect(write).toHaveBeenCalledWith('readFileSync of settings.json from tick\t13\t2m 58s\nNot tracked\t4\t19s')
+    expect(write).toHaveBeenCalledWith('existsSync of settings.json from silenceWindowMs\t13\t2m 58s\nNot tracked\t4\t19s')
     expect(c.textContent).toContain('Copied')
   })
 })

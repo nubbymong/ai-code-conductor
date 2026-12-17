@@ -354,6 +354,24 @@ describe('reading seven days of the files, off the main thread', () => {
     expect(W.freezeWeekNow()!.week).toHaveLength(1)
   })
 
+  it('the week says it was read whole only once both files were read', async () => {
+    const f = files({ 'freezes.jsonl': lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)]) })
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const slow = async (file: string, max: number) => { await gate; return f.readTail(file, max) }
+    const done = W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: slow })
+    expect(W.freezeWeekNow()!.read).toBe(false)
+    W.noteFreezeForWeek(fsOp('readFileSync', 'kpis.json', 5_000, undefined))
+    expect(W.freezeWeekNow()!.read).toBe(false)
+    release()
+    await done
+    expect(W.freezeWeekNow()!.read).toBe(true)
+    // A start begins again from nothing.
+    const again = W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
+    await again
+    expect(W.freezeWeekNow()!.read).toBe(false)
+  })
+
   it('a stable build reads nothing and sends nothing', async () => {
     const f = files({ 'freezes.jsonl': lines(fixture()) })
     await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: false, wallNow: () => NOW, readTail: f.readTail })
@@ -393,7 +411,8 @@ describe('reading seven days of the files, off the main thread', () => {
 
   it('a read that fails leaves the week as it was, and says nothing is wrong', async () => {
     await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
-    expect(W.freezeWeekNow()).toEqual({ week: [], raise: [] })
+    // Not read whole: the week says so, and the title bar drops nothing it has seen.
+    expect(W.freezeWeekNow()).toEqual({ week: [], raise: [], read: false })
   })
 
   it('an hour of processes noted live joins the run, and tells the panel', async () => {

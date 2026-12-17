@@ -110,7 +110,7 @@ export interface ServiceRegistrySources {
   hang?: () => HangNotice | null
   /** The week's causes (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): betas only,
    *  as `freezes`; null when there are none to say or this is a stable build. */
-  week?: () => { week: WeekRow[]; raise: string[] } | null
+  week?: () => { week: WeekRow[]; raise: string[]; read?: boolean } | null
   /** Injectable clock for tests. */
   now?: () => number
 }
@@ -318,7 +318,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       let hang: HangNotice | null = null
       try { hang = sources.hang?.() ?? null } catch { hang = null }
       // The week's causes: left out when there are none or they cannot be read.
-      let week: { week: WeekRow[]; raise: string[] } | null = null
+      let week: { week: WeekRow[]; raise: string[]; read?: boolean } | null = null
       try { week = sources.week?.() ?? null } catch { week = null }
       return {
         capturedAt,
@@ -330,6 +330,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
         ...(hang ? { hang } : {}),
         ...(week && week.week.length > 0 ? { week: week.week.slice(0, WEEK_ROWS_MAX) } : {}),
         ...(week && week.raise.length > 0 ? { raise: week.raise.slice(0, WEEK_ROWS_MAX) } : {}),
+        ...(week?.read === true ? { weekRead: true as const } : {}),
       }
     },
 

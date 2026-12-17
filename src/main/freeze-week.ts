@@ -340,6 +340,8 @@ let hours: HourlyProcs[] = []
 let freezeKeys = new Set<string>()
 let hourKeys = new Set<number>()
 let version = 0
+/** The files were read whole at the start: the week is whole, so a cause not raised has left the raise. */
+let weekRead = false
 let cached: { v: number; minute: number; value: WeekReading } | null = null
 
 const wall = (): number => deps?.wallNow?.() ?? Date.now()
@@ -409,6 +411,7 @@ export async function startFreezeWeek(d: FreezeWeekDeps): Promise<void> {
       const h = hourlyOf(line, at)
       if (h) addHour(h)
     })
+    if (deps === mine) { weekRead = true; version++ }
   } catch {
     // What could not be read leaves the week as it was.
   }
@@ -433,12 +436,12 @@ export function noteHourlyProcs(p: { atMs: number; fromMs: number; rows: Readonl
 }
 
 /** The week as the snapshot carries it: null on a stable build and before the start. */
-export function freezeWeekNow(): { week: WeekRow[]; raise: string[] } | null {
+export function freezeWeekNow(): { week: WeekRow[]; raise: string[]; read: boolean } | null {
   if (!deps?.showFreezes) return null
   const now = wall()
   const minute = Math.floor(now / 60_000)
   if (!cached || cached.v !== version || cached.minute !== minute) cached = { v: version, minute, value: weekOf(freezes, hours, now) }
-  return { week: cached.value.rows.map((r) => ({ ...r })), raise: [...cached.value.raise] }
+  return { week: cached.value.rows.map((r) => ({ ...r })), raise: [...cached.value.raise], read: weekRead }
 }
 
 /** Forget the week (a start begins from nothing). */
@@ -449,6 +452,7 @@ function forgetWeek(): void {
   freezeKeys = new Set()
   hourKeys = new Set()
   version = 0
+  weekRead = false
   cached = null
 }
 

@@ -6,14 +6,45 @@
  * process over 5 % of a core for six hours. The Services part of the title bar
  * (ConductorHealthPill) says Slow, in amber, for one it has not shown, and a
  * press opens Services in Advanced at This week. It is said once per cause
- * until Services is opened; never a toast. What was shown is kept here, for the
- * run, in the renderer: no channel and no setting.
+ * until Services is opened; never a toast. What was shown is kept in the
+ * settings (servicesWeekSeen, through the same updateSettings the view switch
+ * uses: no channel), because the week is read from the files at every start and
+ * a cause that was seen would else be said again after every restart. A cause
+ * that leaves the raise is dropped from the list, so a real return is said again.
  */
 import type { DiagnosticsSnapshot } from '../../shared/service-health'
 
 /** The word the part says, and its hover in the overlay's own words. */
 export const SLOW_WORD = 'Slow'
 export const SLOW_TIP = 'Services: slow'
+
+/** How many causes are kept as seen, and how long a cause may be (as main's rows are). */
+export const SEEN_MAX = 32
+const SEEN_TEXT_MAX = 100
+
+/** The saved list as it may be trusted: text only, each once, within the bounds. */
+export function seenOf(v: unknown): string[] {
+  if (!Array.isArray(v)) return []
+  const out: string[] = []
+  for (const c of v) {
+    if (typeof c !== 'string' || c === '' || c.length > SEEN_TEXT_MAX || out.includes(c)) continue
+    out.push(c)
+    if (out.length >= SEEN_MAX) break
+  }
+  return out
+}
+
+/** The list to keep after this snapshot, or null when it stays as it is. Once main has read the whole
+ *  week, a saved cause that is no longer raised is dropped (a return is said again); while Services
+ *  is open, every raised cause is seen. The oldest go when the bound is passed. */
+export function nextSeen(saved: readonly string[], snap: DiagnosticsSnapshot | null | undefined, open: boolean): string[] | null {
+  if (!snap) return null
+  const raise = Array.isArray(snap.raise) ? snap.raise.filter((c): c is string => typeof c === 'string') : []
+  let next = snap.weekRead === true ? saved.filter((c) => raise.includes(c)) : [...saved]
+  if (open) for (const c of raise) if (!next.includes(c) && c !== '' && c.length <= SEEN_TEXT_MAX) next.push(c)
+  if (next.length > SEEN_MAX) next = next.slice(next.length - SEEN_MAX)
+  return next.length === saved.length && next.every((c, i) => c === saved[i]) ? null : next
+}
 
 /** The raised causes the part has not shown, in the order main sent them. */
 export function unseenRaise(snap: DiagnosticsSnapshot | null | undefined, seen: ReadonlySet<string>): string[] {

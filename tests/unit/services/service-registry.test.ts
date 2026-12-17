@@ -452,6 +452,12 @@ describe('service registry: the week', () => {
     const quiet = createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [] }) })).snapshot()
     expect(quiet.week).toEqual([row('a')])
     expect('raise' in quiet).toBe(false)
+    // Until the week's files were read whole at the start, the snapshot does not say so; after it, it does (a quiet week too).
+    expect('weekRead' in both).toBe(false)
+    expect('weekRead' in quiet).toBe(false)
+    const whole = createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [], read: true }) })).snapshot()
+    expect(whole.weekRead).toBe(true)
+    expect('raise' in whole).toBe(false)
     expect('week' in createServiceRegistry(sources()).snapshot()).toBe(false)
     expect('week' in createServiceRegistry(sources({ week: () => null })).snapshot()).toBe(false)
     expect('week' in createServiceRegistry(sources({ week: () => ({ week: [], raise: [] }) })).snapshot()).toBe(false)
