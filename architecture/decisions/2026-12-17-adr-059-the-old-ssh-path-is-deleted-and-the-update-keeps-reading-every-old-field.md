@@ -1,4 +1,4 @@
-# ADR-058: The old SSH path is deleted, and the update keeps reading every old field
+# ADR-059: The old SSH path is deleted, and the update keeps reading every old field
 
 - Status: Accepted (the owner's decision of 2026-12-13, ADR-046: the legacy
   remote methods leave the app, with no ssh and tmux fallback). Built by lane

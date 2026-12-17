@@ -3,7 +3,7 @@
 Lane LEG39, PR 6 of the legacy removal (the deletion), on branch `chore/b40-delete-old-ssh`, based on `2b98d50bd`.
 Ships in 2.1.3-beta.40. After PR 1 to 5 every remote tab goes through the session helper and `REMOTE_NOT_YET`
 is empty (pinned empty by `saved-shape-map.test.ts`); this PR deletes the code and the tests that kept the old
-path alive. The decision and what was not chosen: ADR-058. Citations are by name, not by line.
+path alive. The decision and what was not chosen: ADR-059. Citations are by name, not by line.
 
 ### The NOT-YET list
 
@@ -19,7 +19,7 @@ because the old path is gone, not because a rule sends a tab elsewhere.
 - 7be71104e refactor(ssh): delete the old SSH argv builder, the tunnel port, the line buffers, the partner folder step and the remote attention sentinel
 - ecf9a42dd refactor(mcp): delete the host fetch tool, its switch and the paste route's fetch answer
 - 0e6a8f31d chore(tests): delete the retired live SSH statusline packs, their harness and the gate's live phase
-- (the last build commit) docs, Feature Guide, tips, training steps, README, user guide, changelog, ADR-058 and this fragment
+- (the last build commit) docs, Feature Guide, tips, training steps, README, user guide, changelog, ADR-059 and this fragment
 
 ### Commits (review round 1: ten findings, one round, on top of 84d13c1e3)
 
@@ -28,7 +28,7 @@ because the old path is gone, not because a rule sends a tab elsewhere.
 - 0657d3da5 docs(ssh): comments and docs stop describing the deleted SSH path as live (findings 6, 7: comments only)
 - 3db9c7c1e docs(security): the threat model and the beta.40 warning say what the deleted host screenshot tool did (finding 4)
 - 96a8859ab chore(ssh): tidy the mechanical-edit leftovers; the contract note says restoredTabs and lastPath stay (findings 10, 7)
-- (this commit) the fragment and ADR-058 corrected (findings 7, 9); finding 8 is the CI re-dispatch, below
+- (this commit) the fragment and ADR-059 corrected (findings 7, 9); finding 8 is the CI re-dispatch, below
 
 Finding 8 (row E4, "kept through a quit", of the Windows remote helper e2e job failed once on run 50013258350: the Resume click hung 30 seconds): it is not called a flake on one pass. The same workflow, with the same inputs as the last green run of the build, was dispatched once more on the final tip of this round, and E4 is read from that run. A result is not written here, because a commit to record it would move the tip it ran on; the orchestrator's report carries it.
 
@@ -244,7 +244,7 @@ Review round 1 (the tip after the build, each against the test named):
 - `src/shared/app-knowledge.ts`: the old setup paragraphs removed (the remote attention hook, what a setup did to settings.json and .claude.json, the partner's typed cd and its known issues, project hooks merged on an SSH host, tmux scrollback, hosts with no tmux copy, Terminal only types its command at a first prompt); the sentences about the partner, the Terminal only tab, SSH Persistent, the account login and the Remote card rewritten for the helper. History rows of older releases are untouched.
 - `src/renderer/tips-library.ts`: the partner tip, Remote Attention, Terminal only over SSH. `src/renderer/training-steps.ts`: the Combined Mode card. Host screenshots and reverse tunnel lines were done in the C4 commit.
 - `README.md`, `docs/USER_GUIDE.md`, `AGENTS.md` (the SSH sessions line and the retired matrix line; the sentence `pr-numbers.test.ts` pins is kept), `CONTRIBUTING.md`, `docs/remote/helper-threat-model.md` (an as-built note and the usual-path wording), `docs/remote/helper-protocol.md` (two file names).
-- ADR-058 new; as-built lines on ADR-030 (D14, D15), ADR-046 (item 6 done), ADR-047 (consequences) and ADR-050 (consequences).
+- ADR-059 new; as-built lines on ADR-030 (D14, D15), ADR-046 (item 6 done), ADR-047 (consequences) and ADR-050 (consequences).
 - Needed nothing: the guided tour and Feature Guide cards (no card names the old path), the in-app Machines page text, `docs/dev-alongside-prod.md`, `docs/session-isolation.md`, `.claude/skills/adversarial-review/SKILL.md` (its retired-matrix line stays true).
 
 ### ADR-009 note

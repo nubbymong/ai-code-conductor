@@ -550,7 +550,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   filtering proxy and the remote session's own browser context (below); the
   canvas's egress-confined policy (below); and the adversarial pass a new
   row needs. Each is for the security round before stable.
-- **As built in 2.1.3-beta.40 (ADR-058, the old path deleted): what left the
+- **As built in 2.1.3-beta.40 (ADR-059, the old path deleted): what left the
   surface.** The old SSH path's code is gone, so a remote tab reaches the
   Conductor's server by one route only, the helper's `mcp` forward (the
   side channel above). Four things that path put on a host or in the app are

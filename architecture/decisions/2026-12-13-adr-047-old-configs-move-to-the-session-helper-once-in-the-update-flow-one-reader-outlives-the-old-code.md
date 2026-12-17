@@ -81,7 +81,7 @@ user screen built from approved parts.
 
 - Every config type is listed by hand in tables (`tests/unit/upgrade/`),
   with what it shows after the page.
-- **As built in 2.1.3-beta.40 (ADR-058):** the old code the reader outlives is
+- **As built in 2.1.3-beta.40 (ADR-059):** the old code the reader outlives is
   deleted, and the reader (`old-data.ts`, `src/main/upgrade/*` with
   `end-left-tmux.ts`) is untouched. Its import test
   (`tests/unit/architecture/old-data-imports.test.ts`) was not changed, and
