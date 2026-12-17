@@ -106,8 +106,6 @@
       "ProgramUpdates.running"
     ],
     "src/main/ipc/pty-handlers.ts": [
-      "sshShellSessions",
-      "sshClaudeLaunches",
       "restoredTabsNotStarted"
     ],
     "src/main/launch-one-at-a-time.ts": [
@@ -132,16 +130,6 @@
     ],
     "src/main/providers/<second>/session-screen.ts": [
       "runs"
-    ],
-    "src/main/pty-manager.ts": [
-      "sshNonceBySession",
-      "sshEntryNonceBySession",
-      "sshFlows",
-      "sshTargetBySession",
-      "endDispatchedBySession",
-      "sshSetupTargetBySession",
-      "sshTmuxWrappedBySession",
-      "sshOscBuffers"
     ],
     "src/main/remote-helper/helper-update.ts": [
       "retryNext"
@@ -258,7 +246,6 @@
     ]
   },
   "notes": {
-    "src/main/pty-manager.ts": "The old SSH path's eight: they go with that path's deletion (beta.39). Its two module stores not keyed by a tab (the taken leases, by lease; the uncertain conversations, by conversation) are not counted here; the teardown ledger's RATCHET counts all ten.",
     "src/main/remote-helper/index.ts": "Eleven, fixed: none is added (2.1.3-beta.39, lane LEG39 PR 1: todayTabs went, its one reader with it). Behind one door, forgetRemoteHelperTab (T1's first call: a close forgets all eleven, a Restart only the start's route mark and, for a tab attached to its session under tmux, ends that session). The old SSH path's standing (restoredTabs, and lastPath's value for it): beta.39. The tab's facts across a Restart (signInTabs, keptOn, keptShown, clockShown, conversations, freshAsked, programRestarts, the rest of lastPath): several are written before a record exists. One start's facts (statusModels, promptsSeen): the transport part's by right, the first to move when a lane next edits that door.",
     "src/main/session-helper/manager.ts": "The session helper's own, each let go of by its own doors: the held terminal and its ending (live, endings, launchRecords, recordsDue, holdStarts, agentClears, agentsNotCleared), the adoption surface (released, keptForTabs, reclaimed, adoptable, keepers, bindings, handover) and the saved tabs, replaced whole at each save (savedTabs, savedTabAccounts, savedTabEntries). storesForTest reads each for the teardown ledger.",
     "src/main/providers/<second>/lifecycle.ts": "The gateway token mark stays in its package, not held: it outlives its run and marks a served session, which has no record.",
@@ -319,12 +306,10 @@
       }
     }
   },
-  "notHeld": 132,
+  "notHeld": 122,
   "teardown": {
     "ptyKillAfterClose": [
       "forgetRemoteHelperTab",
-      "sshClaudeLaunches.delete",
-      "sshShellSessions.delete",
       "forgetCanvasMarkers",
       "forgetAskLaunch",
       "keptTabClosed",
@@ -333,8 +318,7 @@
     ],
     "endRun": [
       "currentRun",
-      "sshTmuxWrappedBySession.has",
-      "logInfo",
+        "logInfo",
       "walkingEnd",
       "walkRunEnd"
     ],
@@ -344,7 +328,7 @@
       "walkSessionEnd"
     ]
   },
-  "fixedRows": 51,
+  "fixedRows": 41,
   "doors": [
     "LifecycleCore.noteGatewayToken(<second>)",
     "LifecycleCore.mark<Second>ConversationUncertain",

@@ -17,21 +17,22 @@ import {
 const errors = vi.hoisted(() => [] as string[])
 vi.mock('../../../src/main/debug-logger', () => ({ logError: (...a: unknown[]) => { errors.push(a.map(String).join(' ')) } }))
 
-/** The order of the base, row by row: [row, block]. */
+/** The order of the base, row by row: [row, block]. (2.1.3-beta.40, lane LEG39, PR 6: the rows of the old SSH path (hostFiles,
+ *  statusTail, sentinelBuffers, nonce, entryNonce, sshFlow, sshTargets, tmuxFlag, endMark, flowExit) went with it.) */
 const BASE_ORDER: Array<[string, string]> = [
-  ['windDown', 'kill-head'], ['gatewayToken', 'kill-head'], ['hostFiles', 'kill-head'],
+  ['windDown', 'kill-head'], ['gatewayToken', 'kill-head'],
   ['kill', 'kill'],
-  ['profileHold', 'cleanup'], ['launchProvider', 'cleanup'], ['integrityCount', 'cleanup'], ['statusTail', 'cleanup'],
-  ['sentinelBuffers', 'cleanup'], ['nonce', 'cleanup'], ['entryNonce', 'cleanup'], ['pastes', 'cleanup'], ['statusFile', 'cleanup'],
+  ['profileHold', 'cleanup'], ['launchProvider', 'cleanup'], ['integrityCount', 'cleanup'],
+  ['pastes', 'cleanup'], ['statusFile', 'cleanup'],
   ['backgroundContext', 'cleanup'], ['resumeTarget', 'cleanup'], ['telemetry', 'cleanup'], ['idleMarks', 'cleanup'],
-  ['sshFlow', 'cleanup'], ['registrations', 'cleanup'], ['watchdog', 'cleanup'],
-  ['integrityEnd', 'kill-tail'], ['sshTargets', 'kill-tail'], ['tmuxFlag', 'kill-tail'], ['endMark', 'kill-tail'],
+  ['registrations', 'cleanup'], ['watchdog', 'cleanup'],
+  ['integrityEnd', 'kill-tail'],
 ]
 /** S2.5.2's rows, in the order the base made these calls (2fe2c4b14): the listeners on a process's exit in the
  *  order they were added, around the session's end, whose own calls are finishSession's, in its order. */
 const GONE_ORDER: Array<[string, string]> = [
   ['earlyExit', 'gone-head'], ['runFolder', 'gone-head'], ['windowCloser', 'gone-head'],
-  ['flowExit', 'session-end'], ['sessionRun', 'session-end'], ['sessionMeta', 'session-end'], ['liveMark', 'session-end'],
+  ['sessionRun', 'session-end'], ['sessionMeta', 'session-end'], ['liveMark', 'session-end'],
   ['loggingRun', 'session-end'], ['indexedRun', 'session-end'], ['transcriptBinder', 'session-end'], ['logBinder', 'session-end'],
   ['sessionName', 'session-end'], ['servicesRecord', 'session-end'], ['launchFiles', 'session-end'], ['reviewSession', 'session-end'],
   ['reviewUsage', 'session-end'],
@@ -110,16 +111,16 @@ describe('walkRunEnd: the end of a run', () => {
   it('R1 (plan 2.3): a row that throws is its own try, logged by its name; the rows after it still run, the registrations and the Watchdog among them', () => {
     errors.length = 0
     const r = recorder()
-    const cleanup = { ...r.cleanup, nonce: () => { throw new Error('nonce broke') } } as CleanupCalls
+    const cleanup = { ...r.cleanup, statusFile: () => { throw new Error('status file broke') } } as CleanupCalls
     const rows = { ...r.rows, gatewayToken: () => { throw new Error('token broke') } } as RunEndCalls<{ id: string }>
     expect(() => walkRunEnd(rows, cleanup, { id: 'walk-2' })).not.toThrow()
-    expect(r.journal.map(([row]) => row)).toEqual(ALL.filter((row) => row !== 'nonce' && row !== 'gatewayToken'))
-    expect(r.journal.map(([row]) => row)).toEqual(expect.arrayContaining(['kill', 'registrations', 'watchdog', 'endMark']))
+    expect(r.journal.map(([row]) => row)).toEqual(ALL.filter((row) => row !== 'statusFile' && row !== 'gatewayToken'))
+    expect(r.journal.map(([row]) => row)).toEqual(expect.arrayContaining(['kill', 'registrations', 'watchdog', 'integrityEnd']))
     expect(errors).toHaveLength(2)
     expect(errors[0]).toContain('row gatewayToken')
     expect(errors[0]).toContain('token broke')
-    expect(errors[1]).toContain('row nonce')
-    expect(errors[1]).toContain('nonce broke')
+    expect(errors[1]).toContain('row statusFile')
+    expect(errors[1]).toContain('status file broke')
   })
 })
 
@@ -222,10 +223,10 @@ describe('walkCleanup: the cleanup block alone (the session\'s end walks it agai
   it('R1: a cleanup row that throws does not stop the registrations or the Watchdog after it', () => {
     errors.length = 0
     const r = recorder()
-    walkCleanup({ ...r.cleanup, sshFlow: () => { throw new Error('flow broke') } } as CleanupCalls, 'walk-4')
-    expect(r.journal.map(([row]) => row)).toEqual(CLEANUP.filter((row) => row !== 'sshFlow'))
+    walkCleanup({ ...r.cleanup, statusFile: () => { throw new Error('status file broke') } } as CleanupCalls, 'walk-4')
+    expect(r.journal.map(([row]) => row)).toEqual(CLEANUP.filter((row) => row !== 'statusFile'))
     expect(r.journal.slice(-2).map(([row]) => row)).toEqual(['registrations', 'watchdog'])
-    expect(errors).toEqual([expect.stringContaining('row sshFlow')])
+    expect(errors).toEqual([expect.stringContaining('row statusFile')])
   })
 })
 

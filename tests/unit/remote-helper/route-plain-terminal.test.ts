@@ -45,7 +45,7 @@ const FISH: RemoteMachineRecord = { ...MACHINE, shell: '/usr/bin/fish', shellIsS
 const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const ATTACH = 'tmux attach -t main'
-const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const NEW: PersistentStanding = { marked: false, configUnderTmux: false }
 
 const shellTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PERSISTENT, shellOnly: true, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
@@ -61,7 +61,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   })
 
   it('no tmux standing and no logind read holds it back: it keeps nothing past its tab', () => {
-    expect(shellTab({ standing: { ...NEW, sessionUnderTmux: true } })).toEqual(AWAY)
+    expect(shellTab({ standing: { ...NEW, configUnderTmux: true } })).toEqual(AWAY)
     expect(shellTab({ standing: { ...NEW, restoredUnmarked: true } })).toEqual(AWAY)
     expect(shellTab({ standing: { ...NEW, configUnderTmux: true } })).toEqual(AWAY)
     // Where logind ends a login's processes, its holder

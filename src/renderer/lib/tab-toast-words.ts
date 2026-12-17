@@ -20,7 +20,6 @@ import { PASTE_NOTES } from '../../shared/clipboard-paste'
 import { LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { decisionNoticeFailed, decisionNoticeSendable, decisionNoticeText, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
 import { markerRefOf } from '../../shared/canvas-marker-line'
-import { REMOTE_USUAL_PATH_STATE } from '../../shared/remote-machines'
 
 /** A notice's tone: its icon's colour, and whether it waits for an answer. */
 export type ToastTone = 'info' | 'ok' | 'needs' | 'error'
@@ -235,8 +234,8 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
   // come along whole (utils/launchNote.ts carryNote), saved arguments a start
   // left out (shared/extra-args-marks.ts LEFT_OUT_LEAD) and Plan mode not on
   // (its composer's planModeNote). 2.1.3-beta.38 (the remote cutover,
-  // ADR-046): the usual SSH path's note, once read here by its sentence, is
-  // read by its reason key (lib/routeStateToast.ts). A terminal the session helper
+  // ADR-046): a route's note is read by its reason key (lib/routeStateToast.ts),
+  // not by its sentence. A terminal the session helper
   // lost and the app started again says nothing when it worked (lane L15), so
   // no rule reads those sentences; one lost again is the Disconnected toast.
   {
@@ -255,8 +254,6 @@ export const LAUNCH_WORDS = {
   notCarried: 'Conversation not carried',
   argsLeftOut: 'CLI arguments left out',
   planModeOff: 'Plan mode not on',
-  /** The NOT-YET state (shared/remote-machines.ts REMOTE_USUAL_PATH_STATE). */
-  usualPath: REMOTE_USUAL_PATH_STATE,
 } as const
 
 /** A note given as a sentence, in the toast's words, with the sentence as
@@ -341,7 +338,6 @@ export const DECISION_HINTS: Readonly<Record<string, string>> = {
   'app-restarted': 'app restarted',
   // On its way (DECISION_WAITING_REASONS): never raised as a toast, but
   // named here so a reason moved between the two lists keeps its words.
-  'usual-ssh': 'at idle prompt',
   'gateway-off': 'at idle prompt',
   'gateway-no-reply': 'at idle prompt',
   'no-gateway-hooks': 'at idle prompt',

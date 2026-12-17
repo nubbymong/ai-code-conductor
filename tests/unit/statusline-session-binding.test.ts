@@ -1,47 +1,25 @@
 // Status updates are taken only for the session that sent them.
 //
-// Two deliveries are taken only for their own session: the status sentinel
-// an SSH session's remote prints into that session's terminal stream, and the
-// per-session status file `<resources>/status/<id>.json` the local bridge
-// writes when the MCP route is not available. Each knows which session it
-// belongs to (the terminal it arrived on, the file it was written to), so a
-// payload naming any other session reaches no consumer: not the renderer's
-// status bar, not the usage figure, not the transcript binder. A payload
-// naming its own session flows as before. The real spawnPty SSH branch and
-// the real watcher; node-pty and Electron faked.
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+// The per-session status file `<resources>/status/<id>.json` the local bridge
+// writes when the MCP route is not available is taken only for its own
+// session. It knows which session it belongs to (the file it was written to),
+// so a payload naming any other session reaches no consumer: not the
+// renderer's status bar, not the usage figure, not the transcript binder. A
+// payload naming its own session flows as before. The real watcher; Electron
+// faked. (The status sentinel an SSH session's remote printed into its
+// terminal stream is deleted with the old SSH path, 2.1.3-beta.40, lane LEG39,
+// PR 6.)
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
 import * as fs from 'fs'
-import * as os from 'os'
 import * as path from 'path'
 
 const h = vi.hoisted(() => ({
-  ptys: [] as Array<{ emitData: (d: string) => void }>,
   sent: [] as Array<[string, unknown]>,
   resDir: '',
   /** Every warning the code under test logged. */
   warned: [] as string[],
 }))
 
-vi.mock('node-pty', () => ({
-  spawn: () => {
-    const { EventEmitter } = require('events') as typeof import('events')
-    const out = new EventEmitter()
-    out.on('error', () => {})
-    const dataCbs: Array<(d: string) => void> = []
-    h.ptys.push({ emitData: (d: string) => { for (const cb of dataCbs) cb(d) } })
-    return {
-      pid: 4545,
-      process: 'ssh',
-      onData: (cb: (d: string) => void) => { dataCbs.push(cb); return { dispose: () => {} } },
-      onExit: () => ({ dispose: () => {} }),
-      write: () => {},
-      resize: () => {},
-      kill: () => {},
-      on: (ev: string, l: (...a: unknown[]) => void) => { out.on(ev, l) },
-      _agent: { inSocket: new EventEmitter() },
-    }
-  },
-}))
 vi.mock('electron', () => ({
   app: { getPath: () => require('os').tmpdir(), getAppPath: () => process.cwd(), on: () => {}, quit: () => {}, isPackaged: false },
   ipcMain: { handle: () => {}, on: () => {} },
@@ -70,7 +48,6 @@ vi.mock('../../src/main/sentinel/index', async (importOriginal) => ({
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (...a: unknown[]) => { h.warned.push(a.map(String).join(' ')) }, logError: () => {}, logDebug: () => {} }))
 
-const { spawnPty, killPty } = await import('../../src/main/pty-manager')
 const watcher = await import('../../src/main/statusline-watcher')
 const { registerProvider } = await import('../../src/main/providers')
 const { ClaudeProvider } = await import('../../src/main/providers/claude')
@@ -105,8 +82,6 @@ const payload = (sessionId: string): Record<string, unknown> => ({
   usageBuckets: [{ key: 'session:', label: '5h', group: 'session', percent: 7, resetsAt: '', severity: 'normal' }],
 })
 const ch = (code: number): string => String.fromCharCode(code)
-/** The status sentinel as a remote prints it into its terminal stream. */
-const sentinel = (body: Record<string, unknown>): string => `${ch(27)}]9999;CMSTATUS=${JSON.stringify(body)}${ch(7)}`
 
 let stopWatcher: (() => void) | null = null
 beforeAll(() => {
@@ -123,30 +98,6 @@ beforeEach(() => {
   h.sent.length = 0
   usage.length = 0
   transcripts.length = 0
-})
-
-describe('an SSH session\'s status sentinel', () => {
-  const OWN = 'statusbindowna000000001'
-  const OTHER = 'statusbindothr000000002'
-  // Every case's session ends here, so a failed case leaves nothing running.
-  afterEach(() => { try { killPty(OWN) } catch { /* gone */ } })
-
-  it('a status update naming another session reaches no consumer', () => {
-    spawnPty(fakeWin, OWN, { ssh: { username: 'me', host: 'example.com', port: 22, remotePath: '~' }, cwd: os.homedir() } as never)
-    const p = h.ptys[h.ptys.length - 1]
-    p.emitData(`remote output ${sentinel(payload(OTHER))} more output`)
-    expect(reached()).toEqual({ renderer: [], usage: [], transcripts: [] })
-    // The sentinel is still taken out of what the terminal shows.
-    const shown = h.sent.filter(([c]) => c === `pty:data:${OWN}`).map(([, d]) => String(d)).join('')
-    expect(shown).toBe('remote output  more output')
-  })
-
-  it('the session\'s own status update reaches every consumer, as before', () => {
-    spawnPty(fakeWin, OWN, { ssh: { username: 'me', host: 'example.com', port: 22, remotePath: '~' }, cwd: os.homedir() } as never)
-    const p = h.ptys[h.ptys.length - 1]
-    p.emitData(sentinel(payload(OWN)))
-    expect(reached()).toEqual({ renderer: [OWN], usage: [OWN], transcripts: [OWN] })
-  })
 })
 
 describe('the per-session status file', () => {
@@ -201,11 +152,11 @@ describe('the per-session status file', () => {
   }, 20_000)
 
   // Every delivery passes one shape filter: a status file's payload reaches
-  // the renderer exactly as the same payload through the session's terminal
-  // does, whatever fields it carries.
+  // the renderer exactly as the same payload through the /status post does,
+  // whatever fields it carries.
   // Mutation to prove this can fail: fan a status file's payload out as it was parsed.
-  it('a status file passes the same shape filter as the terminal and /status deliveries', async () => {
-    const ownSsh = 'statusshapessh0000000010'
+  it('a status file passes the same shape filter as the /status delivery', async () => {
+    const ownPost = 'statusshapepost000000010'
     const ownFile = 'statusshapefil0000000011'
     const odd = (sessionId: string): Record<string, unknown> => ({
       ...payload(sessionId),
@@ -214,28 +165,21 @@ describe('the per-session status file', () => {
       rateLimitExtra: { enabled: true },
       // A label far past any real one (the sanitiser keeps at most 256
       // characters), an account that is not an address, and a nested object
-      // no reader takes. The whole payload stays inside the terminal's 16 KiB
-      // status payload limit: a longer one is no sentinel at all
-      // (ssh-sentinel-chunking.test.ts), so it would never reach the filter.
+      // no reader takes.
       label: 'L'.repeat(1_000),
       accountEmail: `someone${ch(0x202e)}@example.com${ch(7)}`,
       nested: { deep: { x: 1 } },
     })
-    spawnPty(fakeWin, ownSsh, { ssh: { username: 'me', host: 'example.com', port: 22, remotePath: '~' }, cwd: os.homedir() } as never)
-    try {
-      h.ptys[h.ptys.length - 1].emitData(sentinel(odd(ownSsh)))
-    } finally {
-      killPty(ownSsh)
-    }
+    watcher.dispatchSSHStatuslineUpdate(JSON.stringify(odd(ownPost)))
     await writeAndWaitForRead(ownFile, odd(ownFile))
     const shown = h.sent.filter(([c]) => c === 'statusline:update').map(([, d]) => d as Record<string, unknown>)
-    const viaTerminal = shown.find((d) => d.sessionId === ownSsh)
+    const viaPost = shown.find((d) => d.sessionId === ownPost)
     const viaFile = shown.find((d) => d.sessionId === ownFile)
-    expect(viaTerminal).toBeDefined()
+    expect(viaPost).toBeDefined()
     expect(viaFile).toBeDefined()
-    const { sessionId: _t, ...terminalFields } = viaTerminal!
+    const { sessionId: _t, ...postFields } = viaPost!
     const { sessionId: _f, ...fileFields } = viaFile!
-    expect(fileFields).toEqual(terminalFields)
+    expect(fileFields).toEqual(postFields)
     for (const dropped of ['rateLimitExtra', 'label', 'accountEmail', 'nested']) expect(viaFile, dropped).not.toHaveProperty(dropped)
     expect(viaFile!.model).toBe('m')
   }, 20_000)

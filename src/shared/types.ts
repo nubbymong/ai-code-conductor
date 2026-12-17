@@ -402,7 +402,7 @@ export interface DetachedRemoteLiveness {
 }
 
 /**
- * What ending an SSH remote session did (`ssh:endRemote`, endSshRemote):
+ * What ending an SSH remote session did (`ssh:endRemote`):
  *   - 'completed'            the End exec ran to the end.
  *   - 'failed'               it could not connect, or timed out.
  *   - 'no-target'            main had no connection for the session.

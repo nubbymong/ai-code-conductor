@@ -46,10 +46,9 @@ export const ENTRY_NONCE_RE = /^[a-z0-9]{8,64}$/
  * value is loaded from a JSON config file and, on the no-configId spawn branch,
  * arrives straight off the IPC request — neither of which the type system
  * checks. `(runtime.container ?? '').trim()` throws a TypeError on a number or
- * an array, and one of the two call sites (buildContainerKillCommand, reached
- * from endSshRemote OUTSIDE the executor try) would have turned that throw into
- * a skipped cleanup of EVERYTHING — container, tmux and sidecars alike. A
- * non-string is now simply "no name", which both call sites already reject.
+ * an array, and a call site outside any try would have turned that throw into
+ * a skipped cleanup of everything. A non-string is now simply "no name", which
+ * both call sites already reject.
  */
 export function readContainerName(runtime: SshRuntime): string {
   return typeof runtime.container === 'string' ? runtime.container.trim() : ''

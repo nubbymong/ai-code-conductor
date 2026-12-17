@@ -1,9 +1,9 @@
 import { ipcMain, BrowserWindow, app } from 'electron'
 import { z } from 'zod'
-import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, endSshRemoteForRestart, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
+import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { endRemoteTmuxTab, forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
@@ -40,7 +40,7 @@ import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
-import { resolveRemoteOs, withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
+import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -136,10 +136,8 @@ const sshSchema = z.object({
   // folder of dots alone. A refusal is one sentence that names the
   // character (remoteFolderRefusal), as the New Session dialog shows it.
   // Each sink still quotes the folder for the shell that reads it, a second
-  // layer: the session helper's (remote-helper/session.ts) and the old SSH
-  // path's setup line (ssh-shim.ts), whose assertSafeRemotePath throws from
-  // inside a setTimeout, which would crash main (adversarial review, #188),
-  // so the tab is refused first (remote-helper/index.ts usualPathRefusal).
+  // layer: the session helper's (remote-helper/session.ts), whose launch is
+  // refused for a folder it cannot take (remote-helper/index.ts).
   remotePath: z.string().min(1),
   postCommand: z.string().optional(),
   reconnect: z.boolean().optional(),
@@ -149,11 +147,9 @@ const sshSchema = z.object({
   // discarded (see the spawn handler) -- `options` itself is forwarded to
   // spawnPty, so an undeclared field is not stripped, it is waved through. On
   // the no-configId branch this block therefore reached the container-command
-  // composer and the End kill-command builder straight off the IPC request, with
-  // its TypeScript types unenforced: a numeric or array `container` made
-  // `(runtime.container ?? '').trim()` throw a TypeError, and in endSshRemote
-  // that throw sat OUTSIDE the executor's try -- skipping the whole remote
-  // cleanup, container and tmux and sidecars alike (adversarial review, ADR-009).
+  // composer straight off the IPC request, with its TypeScript types
+  // unenforced: a numeric or array `container` made
+  // `(runtime.container ?? '').trim()` throw a TypeError (adversarial review, ADR-009).
   //
   // Types and bounds only. The container NAME/DIR charsets stay with
   // composeRuntimeCommand so a bad value fails into the session's
@@ -329,24 +325,6 @@ async function carryForRespawn(sessionId: string, accountId: string, service: Pi
   }
   logWarn(`[pty] Session ${sessionId}: its conversation was not carried into the new account (${r ? r.code : 'internal'})`)
   return { uuid: kept.uuid, notice: r ? { code: r.code, message: r.message } : { code: 'internal', message: 'The conversation could not be carried over.' } }
-}
-
-/** WP2: shell-only SSH sessions, by id (spawned as such by pty:spawn), and
- *  those among them whose "Launch Claude" main accepted. pty-manager
- *  registers a shell-only session with no provider, and types `claude` into
- *  it later (after setup and staging, up to minutes), so without this a
- *  switch-off in that window would be accepted with Claude about to start.
- *  An accepted launch counts as Claude in use until the session's PTY is
- *  gone (pruned when counted), it is killed, or the id is spawned again. */
-const sshShellSessions = new Set<string>()
-const sshClaudeLaunches = new Set<string>()
-
-/** Shell-only SSH sessions whose "Launch Claude" was accepted and whose PTY
- *  is still running: Claude in use there, for the switch-off rule
- *  (provider-in-use.ts). */
-export function countSshClaudeLaunches(): number {
-  for (const id of sshClaudeLaunches) if (!isSessionWritable(id)) sshClaudeLaunches.delete(id)
-  return sshClaudeLaunches.size
 }
 
 /** beta.32 lane L3b: the tabs Resume restored (pty:tabsRestored)
@@ -666,9 +644,7 @@ const checkDetachedLiveSchema = z.object({
 // and host/user/port come only from the saved config.
 //
 // `restart` (2.1.3-beta.34): the End is a Restart's first step (restartRun.ts,
-// a tab under tmux); main marks the session's Restart before End runs
-// (endSshRemoteForRestart), so its ssh client's own exit after End reads as
-// the Restart's. It names nothing to kill; only `true` is taken.
+// a tab under tmux). It names nothing to kill; only `true` is taken.
 const endRemoteSchema = z.union([
   sessionIdSchema,
   z.object({ sessionId: sessionIdSchema, configId: configIdSchema.optional(), restart: z.literal(true).optional() }),
@@ -773,61 +749,6 @@ function recordedDestinationMoved(
 ): boolean {
   const entry = registry.find((e) => e.sessionId === sessionId)
   return !!entry && !detachedDestinationAgrees(entry, ssh)
-}
-
-/**
- * Rebuild an End-remote target from the SAVED config on disk (Phase 3.5).
- *
- * The one place a DETACHED remote's connection details come from, and every
- * field is read from main's own state: host/user/port from the config file,
- * password and sudo password from that config's OWN keychain slots (the same
- * `<id>` / `<id>_sudo` keys pty:spawn uses), the container runtime from the
- * saved SSH block. The caller passes an id; it does not pass a host, a
- * credential, or a command — the same trust rule as bindSshToSavedConfig, and
- * the same shape SSH_CHECK_DETACHED_LIVE already relies on.
- *
- * `undefined` for an unknown id, a non-SSH config, or a config with no SSH
- * block: End then has no target and no-ops, which is the correct fail-closed
- * answer — there is no host to reach, so there is nothing to guess at.
- *
- * The runtime rides along deliberately. Without it a detached CONTAINER
- * session's kill would drop the tmux client and leave claude running inside the
- * container forever — #572's one-hop-deeper orphan, reached by the detached
- * road instead of the live one.
- */
-function endTargetFromSavedConfig(configId: string, sessionId: string): SshEndTarget | undefined {
-  const saved = findSavedConfig(readConfig('configs'), configId)
-  if (!saved || saved.sessionType !== 'ssh' || !saved.sshConfig) return undefined
-  const s = saved.sshConfig
-  if (recordedDestinationMoved(sessionId, s)) {
-    // The config no longer points where this session was left (#54). Ending
-    // through it would kill `ccc-<sessionId>` on whatever host it points at NOW
-    // -- a different machine -- and leave the real remote running. No target:
-    // End no-ops, and the resume surface's orphan dialog says how to end it
-    // on the host it is actually on.
-    logWarn(`[ssh] endRemote refused for session ${sessionId}: config ${configId} now reaches a different destination than the one the session was left on`)
-    return undefined
-  }
-  // host/user/port and the credential(s) are read for the SAME id here. What
-  // keeps the two in agreement is config-handlers' config:save guard: a renderer
-  // that rewrites this config's host/username/port has its `<id>` / `<id>_sudo`
-  // credentials dropped in that same save, so after a malicious rewrite these
-  // loadCredential calls return null and there is nothing to misdirect. No guard
-  // is needed HERE (the secret is simply gone); do not weaken that upstream drop.
-  return {
-    username: s.username,
-    host: s.host,
-    port: Number(s.port),
-    password: loadCredential(configId) ?? undefined,
-    runtime: s.runtime,
-    sudoPassword: loadCredential(configId + '_sudo') ?? undefined,
-    // A Windows host is cleaned up with the Windows command (no tmux there).
-    // 2.1.3-beta.31 (plan step L10.2): Windows too where the
-    // config names none and its machine was added as a Windows machine
-    // (shared/remote-os.ts), so a session left running there is not sent
-    // the POSIX clean-up.
-    remoteOs: resolveRemoteOs(s, machineSystems()),
-  }
 }
 
 /** P4.1 review A-2: the realm ownership of the account a launch prepared, from
@@ -1304,11 +1225,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const configClaim = claimConfigLaunch(sessionId, options, { savedConfigs: () => readConfig('configs'), isLive: (id) => isSessionLiveOrStarting(id) })
     if ('refused' in configClaim) return { started: false as const, refused: configClaim.refused }
     claim.ticket = configClaim.ticket
-    // A new spawn of this id replaces whatever ran under it before: an
-    // accepted SSH "Launch Claude" of the old PTY no longer counts.
-    sshClaudeLaunches.delete(sessionId)
-    if (options?.shellOnly && options.ssh) sshShellSessions.add(sessionId)
-    else sshShellSessions.delete(sessionId)
 
     // WP2: a spawn that is to run on another machine is refused HERE, before
     // anything is installed, loaded or leased for it, when its provider's
@@ -2004,8 +1920,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // 2.1.3-beta.17 A2: a remote tab whose start failed is over already, so killPty does not reach it.
     // 2.1.3-beta.19: a Restart keeps the path the tab started on; a close forgets it.
     forgetRemoteHelperTab(sessionId, reason === 'restart')
-    sshClaudeLaunches.delete(sessionId)
-    sshShellSessions.delete(sessionId)
     // #580: nothing left to deliver a queued canvas marker to. Logged loudly if
     // any were still held, because that is a verdict the agent never heard.
     forgetCanvasMarkers(sessionId)
@@ -2064,104 +1978,31 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     getPtyIntegrityMonitor()?.recordRendererReport(report)
   })
 
-  // SSH manual-flow controller — renderer drives stage transitions.
-  //
-  // #86: the partner shell of an SSH session is a PLAIN shell on the host,
-  // and that is why the one-at-a-time rule does not count it. It never runs
-  // the config's post-connect command and never becomes Claude: main refuses
-  // both here, whatever the renderer asks, so the shell the rule let through
-  // stays a shell. Typed by the user in that shell, anything
-  // is theirs to run, as in any terminal.
-  ipcMain.handle(IPC.SSH_FLOW_RUN_POSTCOMMAND, async (_event, sessionId: string) => {
-    sessionIdSchema.parse(sessionId)
-    if (isPartnerPtyId(sessionId)) {
-      logWarn(`[ssh] ${sessionId}: post-connect command refused: a partner shell runs none`)
-      return
-    }
-    getSshFlow(sessionId)?.runPostCommand()
-  })
-
-  // "Launch Claude" on the remote starts Claude: a shell-only SSH session's
-  // one way to it (pty:spawn never refuses a shell), and a manual-flow Claude
-  // session's retry. Refused while Claude Code is off, before the flow writes
-  // anything; answered, so the overlay says why. Once accepted for a
-  // shell-only session, it counts as Claude in use (countSshClaudeLaunches)
-  // in the same step as the check, so a switch-off cannot slip in before the
-  // flow types `claude`. A Claude session is counted by pty-manager already.
-  ipcMain.handle(IPC.SSH_FLOW_LAUNCH_CLAUDE, async (_event, sessionId: string) => {
-    sessionIdSchema.parse(sessionId)
-    // #86: a partner shell never becomes Claude (above): nothing is written
-    // and nothing is counted. No screen offers it; the overlay is gone once
-    // the partner reaches its shell.
-    if (isPartnerPtyId(sessionId)) {
-      logWarn(`[ssh] ${sessionId}: Launch Claude refused: a partner shell stays a plain shell`)
-      return
-    }
-    const refused = providerLaunchRefusal('claude')
-    if (refused) return { refused }
-    if (sshShellSessions.has(sessionId)) sshClaudeLaunches.add(sessionId)
-    getSshFlow(sessionId)?.launchClaude()
-  })
-
-  ipcMain.handle(IPC.SSH_FLOW_SKIP, async (_event, sessionId: string) => {
-    sessionIdSchema.parse(sessionId)
-    getSshFlow(sessionId)?.skip()
-  })
+  // The manual flow's three actions (Run command, Launch Claude, Skip) acted on the old SSH path's flow controller, which
+  // 2.1.3-beta.40 (lane LEG39, PR 6) deleted. A tab through the session helper has no manual flow: its states are never
+  // awaiting-*, so the overlay shows it no button for them. The channels stay so a stale click resolves; they are removed
+  // with the overlay's manual states (a renderer and preload change, left for a later run).
+  for (const channel of [IPC.SSH_FLOW_RUN_POSTCOMMAND, IPC.SSH_FLOW_LAUNCH_CLAUDE, IPC.SSH_FLOW_SKIP]) {
+    ipcMain.handle(channel, async (_event, sessionId: string) => { sessionIdSchema.parse(sessionId) })
+  }
 
   ipcMain.handle(IPC.SSH_FLOW_GET_STATE, async (_event, sessionId: string) => {
     sessionIdSchema.parse(sessionId)
-    // 2.1.3-beta.17 A2: a tab through the session helper has no SSH flow, and the overlay is not shown for it.
     // 2.1.3-beta.19: a kept tab's names the machine that keeps it.
-    return getSshFlow(sessionId)?.getState() ?? remoteHelperFlowState(sessionId) ?? { state: 'connecting' }
+    return remoteHelperFlowState(sessionId) ?? { state: 'connecting' }
   })
 
-  // SSH tmux enhancement (item 4): deliberately END a persistent remote session
-  // (tmux kill-session + sidecar cleanup over a SEPARATE ssh exec). The renderer
-  // still tears down the local PTY itself (killSessionPty) after this resolves.
-  //
-  // Phase 3.5 adds the DETACHED branch: a remote the user LEFT RUNNING has no
-  // live target in main (killPty dropped it, and a restart never had one), so
-  // when the payload names a `configId` the target is rebuilt from the SAVED
-  // config exactly as SSH_CHECK_DETACHED_LIVE does — host/user/port off the
-  // config on disk, secrets straight from that config's own keychain slots. The
-  // renderer supplies two ids and nothing else; it can neither name a host nor
-  // name the tmux session to kill (that is `ccc-<safeSid(sessionId)>`, derived
-  // locally in buildRemoteTmuxKillCommand).
-  //
-  // Best-effort throughout: an unknown config, a non-SSH config, an unreachable
-  // host and an already-dead session all end the same way — nothing thrown at
-  // the renderer, which drops the registry entry regardless.
-  //
-  // The invoke resolves with what End did (SshEndRemoteResult) once the exec
-  // finishes; the input is still validated by endRemoteSchema before anything
-  // else runs. End reads its target the moment it is called, here, so the
-  // renderer callers do not wait for this result before tearing the local
-  // session down; they only show the one outcome that needs the user
-  // ('container-needs-sudo', readSshEndRemoteResult + the End notice). That
-  // makes the call below ORDER-SENSITIVE: nothing may yield (no await) before
-  // it, or the renderer's pty kill, sent right after the End call, is handled
-  // first, drops the live target, and End finds nothing to end
-  // (end-remote-detached-fallback.test.ts pins this).
-  //
-  // 2.1.3-beta.39 (containers under machines): a tab the session helper runs
-  // has no target here. Its container's helper folder goes with its last
-  // session (container.ts tabEnded), and there is no tmux session on the
-  // machine; the saved config's runtime and sudo password would run a second
-  // way into the container by name, outside the helper
-  // (end-remote-helper-tab.test.ts pins this). The question is answered
-  // synchronously too, so the order above holds.
+  // End of a session left running: the session helper's own tab attached to its session under tmux has that session ended
+  // through the ender (endRemoteTmuxTab), over the machine's own sign-in. The invoke is ORDER-SENSITIVE: nothing may yield
+  // (no await) before the question is answered, or the renderer's pty kill, sent right after the End call, is handled first
+  // and the tab's standing is gone (end-remote-helper-tab.test.ts pins this). Any other tab has nothing to end here: a tab
+  // the helper holds ends with its own close, and 2.1.3-beta.40 (lane LEG39, PR 6) deleted the old SSH path, whose End
+  // reached a host over a second connection, so the answer is 'no-target'. The renderer supplies a session id (and,
+  // for a Restart's End, `restart`) and nothing else; it can neither name a host nor a session to kill.
   ipcMain.handle(IPC.SSH_END_REMOTE, async (_event, payload: unknown): Promise<SshEndRemoteResult> => {
     const parsed = endRemoteSchema.parse(payload)
     const sessionId = typeof parsed === 'string' ? parsed : parsed.sessionId
-    // 2.1.3-beta.39 (lane LEG39, PR 1): a tab the session helper attached to its session under tmux has that session
-    // ended through the ender, over the machine's own sign-in; nothing before it may yield.
-    const underTmux = endRemoteTmuxTab(sessionId)
-    if (underTmux) return underTmux
-    const configId = typeof parsed === 'string' ? undefined : parsed.configId
-    const fallback = configId && !isRemoteHelperTab(sessionId) ? endTargetFromSavedConfig(configId, sessionId) : undefined
-    return typeof parsed !== 'string' && parsed.restart === true
-      ? endSshRemoteForRestart(sessionId, fallback)
-      : endSshRemoteDetailed(sessionId, fallback)
+    return endRemoteTmuxTab(sessionId) ?? { outcome: 'no-target' }
   })
 
   // SSH Persistent (resume liveness): is a set of DETACHED `ccc-<sessionId>` tmux
@@ -2169,7 +2010,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // ENTIRELY from the SAVED config named by `configId` (host/user/port) with the
   // password from that config's keychain slot — never from the renderer, which
   // supplies only the config id and the candidate session ids. The ids reach the
-  // remote host only via safeSid-matched NAMES (probeTmuxLive), never the command.
+  // remote host only through the helper's own list mode, never a command.
   // Fail-open: an unknown/non-SSH config, or any exec failure, returns
   // 'unverified' (not "dead"), so a host that is merely asleep is never mistaken
   // for a wiped session.
@@ -2191,24 +2032,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       logWarn(`[ssh] checkDetachedLive answered unverified for config ${configId}: a queried session is recorded at a different destination than the config reaches now`)
       return { outcome: 'unverified', liveSessionIds: [] }
     }
-    // Same guarantee as pty:spawn / endTargetFromSavedConfig: the config:save
-    // credential invalidation drops `<id>` when this config's host/username/port
-    // is rewritten, so a redirected password is gone before this read. No extra
-    // guard needed here.
-    // 2.1.3-beta.19 section 1.2: a session the session helper keeps (a
-    // 'helper' entry) is asked of its machine's list mode, one exec, not of
-    // tmux. Both halves must answer for the whole to be verified (fail-open).
+    // 2.1.3-beta.19 section 1.2: a session the session helper keeps (a 'helper' entry) is asked of its machine's list
+    // mode, one exec. 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path's second check, tmux over a connection of its
+    // own, is deleted: a session left under tmux by an earlier build cannot be verified, so it answers 'unverified'
+    // (fail-open: nothing is pruned, the End and the update's own handling of it stay).
     const kept = new Set(registry.filter((e) => e.mux === 'helper').map((e) => e.sessionId))
     const keptIds = sessionIds.filter((id) => kept.has(id))
-    const tmuxIds = sessionIds.filter((id) => !kept.has(id))
-    const target = { username: s.username, host: s.host, port: Number(s.port) }
-    const viaList = keptIds.length > 0 ? await remoteHelperLiveness(target, keptIds) : null
-    if (viaList && tmuxIds.length === 0) return viaList
-    const password = loadCredential(configId) ?? undefined
-    const viaTmux = await probeTmuxLive({ ...target, password }, tmuxIds)
-    if (!viaList) return viaTmux
-    if (viaList.outcome !== 'verified' || viaTmux.outcome !== 'verified') return { outcome: 'unverified', liveSessionIds: [] }
-    return { outcome: 'verified', liveSessionIds: [...viaList.liveSessionIds, ...viaTmux.liveSessionIds] }
+    if (keptIds.length < sessionIds.length) return { outcome: 'unverified', liveSessionIds: [] }
+    if (keptIds.length === 0) return { outcome: 'verified', liveSessionIds: [] }
+    return (await remoteHelperLiveness({ username: s.username, host: s.host, port: Number(s.port) }, keptIds)) ?? { outcome: 'unverified', liveSessionIds: [] }
   })
 
   // SSH Persistent (resume liveness, TIER 1): is a host answering at all? No ssh,

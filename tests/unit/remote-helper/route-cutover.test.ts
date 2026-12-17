@@ -1,11 +1,11 @@
 /**
  * The remote cutover (2.1.3-beta.38, lane CUT38): no tab has the old path
- * to choose. Red on the base, green from the cutover:
+ * to choose. Red on the base, green from the cutover (2.1.3-beta.40, lane LEG39,
+ * PR 6: the old path is deleted, so the door can only answer with a tab):
  *
  * - no fallback: a Claude Code tab whose machine is not added, not checked,
  *   or whose helper update failed lately starts nothing, makes no exec, and
- *   its start is a note (never the null answer pty-manager takes as the old
- *   path);
+ *   its start is a note;
  * - all the same: a tab whose saved sudo password its command does not call
  *   by name (a Linux and a Windows machine) and an SSH Persistent tab on a
  *   machine whose logind gave the Check no answer go through the helper;
@@ -13,11 +13,9 @@
  *   true, absent, or settings that do not read gives the same route (a
  *   ready machine: through the helper; a command that opens a shell the
  *   table does not take, and a saved password the app cannot sign in with:
- *   nothing, as no shape is on the NOT-YET list since LEG39 PR 4 and PR 5;
- *   a machine not added: nothing).
- * - its fix round: a run with no remote machines starts no SSH tab (never the
- *   old path's null with no deps), and a sign-in tab that starts nothing says
- *   the one map's state and action.
+ *   nothing; a machine not added: nothing).
+ * - its fix round: a run with no remote machines starts no SSH tab, and a
+ *   sign-in tab that starts nothing says the one map's state and action.
  *
  * Driven through the real remoteHelperPty with stand-in deps, and the real
  * routeSshTab.
@@ -92,12 +90,11 @@ describe('no fallback: a Claude Code tab whose machine is not ready starts nothi
     ['its machine is not checked', { ...MACHINE, check: { at: 1, ok: false, detail: 'its self-test failed' } }],
   ]
   for (const [name, machine] of cases) {
-    it(`${name}: a note, never the old path's null answer, and no exec`, () => {
+    it(`${name}: a note, and no exec`, () => {
       const id = `cut-${name.length}`
       forgetRemoteHelperTab(id)
       const runner = plugIn(machine)
       const pty = remoteHelperPty(win, id, { ssh: PLAIN }, 100, 30)
-      expect(pty, 'the old path was taken').not.toBeNull()
       expect(remoteHelperFlowState(id)).toMatchObject({ nothing: true })
       expect(runner.calls).toHaveLength(0)
       pty?.kill()
@@ -105,7 +102,7 @@ describe('no fallback: a Claude Code tab whose machine is not ready starts nothi
     })
   }
 
-  it('its machine\'s helper update failed lately: a note, never the old path\'s null answer, and no exec', async () => {
+  it('its machine\'s helper update failed lately: a note, and no exec', async () => {
     const id = 'cut-update-failed'
     forgetRemoteHelperTab(id)
     const machine = { ...MACHINE, helper: { ...MACHINE.helper, sha256: OTHER } }
@@ -113,7 +110,6 @@ describe('no fallback: a Claude Code tab whose machine is not ready starts nothi
     // An update there failed a moment ago (helper-update.ts updateFailedLately).
     await updateHelperOnce({ machines: { updateHelper: async () => ({ ok: false, code: 'self-test-failed' }), sweepEarlier: async () => ({ swept: false, kept: 0 }), get: () => machine } as never, bundledSha256: () => SHA, log: () => {} }, machine.did)
     const pty = remoteHelperPty(win, id, { ssh: PLAIN }, 100, 30)
-    expect(pty, 'the old path was taken').not.toBeNull()
     expect(remoteHelperFlowState(id)).toMatchObject({ nothing: true })
     expect(runner.calls).toHaveLength(0)
     pty?.kill()
@@ -131,7 +127,7 @@ describe('all the same: what once kept the old path goes through the session hel
 
   it('an SSH Persistent tab on a machine whose logind gave the Check no answer: not kept, on the one-shot hold', () => {
     const unread = { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } }
-    expect(route({ ssh: PERSISTENT, machine: unread, standing: { marked: false, sessionUnderTmux: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: unread, kind: 'away', noReattach: true })
+    expect(route({ ssh: PERSISTENT, machine: unread, standing: { marked: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: unread, kind: 'away', noReattach: true })
   })
 })
 
@@ -142,20 +138,20 @@ describe('no switch: the remote sessions switch an earlier build saved changes n
     ['absent', () => ({})],
     ['settings that do not read', () => { throw new Error('settings.json could not be read') }],
   ]
-  /** What one start of `ssh` on `machine` does: the old path (null), nothing, or the helper. */
+  /** What one start of `ssh` on `machine` does: nothing, or the helper. */
   function outcome(id: string, ssh: SSHOptions, machine: RemoteMachineRecord | undefined, settings: () => Record<string, unknown> | null): string {
     forgetRemoteHelperTab(id)
     plugIn(machine, settings)
     const pty = remoteHelperPty(win, id, { ssh }, 100, 30)
     const flow = remoteHelperFlowState(id)
-    const out = pty === null ? 'old path' : flow?.nothing ? 'nothing' : 'helper'
+    const out = flow?.nothing ? 'nothing' : 'helper'
     pty?.kill()
     forgetRemoteHelperTab(id)
     return out
   }
   const shapes: Array<[string, SSHOptions, RemoteMachineRecord | undefined, string]> = [
     ['a ready machine', PLAIN, MACHINE, 'helper'],
-    // 2.1.3-beta.39 (lane LEG39, PR 5): a saved password the app cannot sign in with was the last NOT-YET shape (the old path); it starts nothing now.
+    // A saved password the app cannot sign in with starts nothing (2.1.3-beta.39, lane LEG39, PR 5).
     ['a config with a saved password the app cannot sign in with', { ...PLAIN, password: 'pw' }, MACHINE, 'nothing'],
     // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing; one the table takes goes through the helper.
     ['a config whose command opens a shell the table does not take', { ...PLAIN, postCommand: 'su -' }, MACHINE, 'nothing'],
@@ -182,13 +178,13 @@ async function until(ok: () => boolean, ms = 2000): Promise<void> {
 }
 
 // The cutover's fix round (review MINOR 3): with no deps, a Claude Code SSH
-// tab got the old path's null, with no state and no note. A run whose
-// remote machines have no records file (ipc/remote-machines-handlers.ts,
-// which marks it) now starts nothing and says so; only a run whose remote
-// machines' handlers never registered, which the app never is (they
-// register at start-up, before the window can ask for a spawn), still
-// reaches the old path's null: the usual path's own unit tests.
-describe('a run with no remote machines: nothing starts, never the old path', () => {
+// tab got a null answer, with no state and no note. A run whose remote
+// machines have no records file (ipc/remote-machines-handlers.ts, which marks
+// it) starts nothing and says so; so does a run whose remote machines'
+// handlers never registered (the app never is one: they register at start-up,
+// before the window can ask for a spawn). 2.1.3-beta.40 (lane LEG39, PR 6):
+// the old path's null is gone, so that run says it too.
+describe('a run with no remote machines: nothing starts', () => {
   afterEach(() => setRemoteMachinesUnavailable(null))
 
   it('a Claude Code tab, a Terminal only tab and a sign-in tab start nothing and say Launch not made, with Check; no exec', async () => {
@@ -203,7 +199,6 @@ describe('a run with no remote machines: nothing starts, never the old path', ()
     for (const [id, options] of starts) {
       forgetRemoteHelperTab(id)
       const pty = remoteHelperPty(win, id, options as never, 100, 30)
-      expect(pty, `${id}: the old path was taken`).not.toBeNull()
       expect(remoteHelperFlowState(id), id).toMatchObject({ nothing: true })
       await until(() => shownOf(id) !== '')
       expect(shownOf(id), id).toContain(`[${routeStateLine('launch')}]`)
@@ -212,11 +207,16 @@ describe('a run with no remote machines: nothing starts, never the old path', ()
     }
   })
 
-  it('with no such mark (the handlers never registered: a unit test of the usual path), the old path\'s null, as before', () => {
+  it('with no such mark (the handlers never registered), the tab starts nothing too: its terminal says it cannot start, with no route note', async () => {
     setRemoteHelperDeps(null)
     forgetRemoteHelperTab('cut-none-unwired')
-    expect(remoteHelperPty(win, 'cut-none-unwired', { ssh: PLAIN }, 100, 30)).toBeNull()
+    const pty = remoteHelperPty(win, 'cut-none-unwired', { ssh: PLAIN }, 100, 30)
+    expect(remoteHelperFlowState('cut-none-unwired')).toMatchObject({ nothing: true })
+    await until(() => shownOf('cut-none-unwired') !== '')
+    expect(shownOf('cut-none-unwired')).toContain('This tab cannot start')
     expect(notesOf('cut-none-unwired')).toEqual([])
+    pty.kill()
+    forgetRemoteHelperTab('cut-none-unwired')
   })
 })
 

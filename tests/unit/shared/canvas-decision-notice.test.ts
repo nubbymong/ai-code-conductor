@@ -154,9 +154,8 @@ describe('a decision on its way (S21, S25)', () => {
     }
   })
 
-  it('the usual SSH path: no delivery at the turn\'s end, and the helper gives it', () => {
-    expect(DECISION_REASON_WORDS['usual-ssh']).toMatch(/usual SSH path, which has no delivery at the turn's end/)
-    expect(DECISION_REASON_WORDS['usual-ssh']).toMatch(/remote sessions through the session helper get it at the turn's end/)
+  it('no reason names the usual SSH path: it is deleted (2.1.3-beta.40, lane LEG39, PR 6)', () => {
+    expect(Object.keys(DECISION_REASON_WORDS)).not.toContain('usual-ssh')
   })
 
   it('the gateway off at the start: the gateway on, and the tab restarted', () => {

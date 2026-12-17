@@ -17,13 +17,12 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
-  REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, REMOTE_USUAL_PATH_NOTE_MAX, REMOTE_USUAL_PATH_STATE,
+  REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, REMOTE_ROUTE_NOTE_MAX,
   routeNoteFrom, routeNoteOf, routeStateLine, type RemoteRouteReason,
 } from '../../../src/shared/remote-machines'
 import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { ROUTE_REASON_STATE } from '../../../src/main/update-handover'
 import { MACHINE_REASON_WORDS } from '../../../src/shared/machine-reason-words'
-import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 
 const KEYS = Object.keys(REMOTE_ROUTE_REASONS) as RemoteRouteReason[]
 const wordsOf = (s: string): number => s.trim().split(/\s+/).length
@@ -79,20 +78,12 @@ describe('every reason key has a state and at most one action', () => {
       // 2.1.3-beta.39 (lane LEG39, PR 5): lifted; nothing starts, and the state names the one step.
       password: ['No password sign-in', 'Edit config'],
       oldSsh: ['Update ssh', 'Check'],
-      sessionUnderTmux: ['Under tmux', 'End'],
       restoredUnmarked: ['Under tmux', 'End'],
       configUnderTmux: ['Under tmux', 'End'],
     }
     for (const k of KEYS) {
       const { state, action } = REMOTE_ROUTE_STATES[k]
       expect([state, action ? REMOTE_ROUTE_ACTION_WORDS[action] : null], k).toEqual(want[k])
-    }
-  })
-
-  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): the list is empty, so no key reads Usual SSH path; a NOT-YET key added again would.
-  it('every NOT-YET key reads Usual SSH path; no other key does (none does while the list is empty)', () => {
-    for (const k of KEYS) {
-      expect(REMOTE_ROUTE_STATES[k].state === REMOTE_USUAL_PATH_STATE, k).toBe(REMOTE_ROUTE_REASONS[k].class === 'notYet')
     }
   })
 
@@ -137,17 +128,8 @@ describe('one state, one wording, across the surfaces', () => {
 })
 
 describe('the note leads with the key, and the key is what is read', () => {
-  it('a NOT-YET note and a start-nothing note, each with its own sentence', () => {
-    // 2.1.3-beta.39 (lane LEG39): the NOT-YET list is empty (PR 2 lifted postCommandShell, PR 4 postCommandOpens, PR 5 password), so every
-    // note says it cannot start; the sentence of a NOT-YET one is still built by routeNoteOf until the deletion lane, and a key counted
-    // as NOT-YET for this one check (old-path-seam.ts) reads it.
+  it('a start-nothing note says it cannot start, with its own sentence', () => {
     expect(routeNoteOf('password', ROUTE_WHY.password)).toBe(`password: This tab cannot start through the session helper now: ${ROUTE_WHY.password}.`)
-    takeTheUsualPath('password')
-    try {
-      expect(routeNoteOf('password', ROUTE_WHY.password)).toBe(`password: This tab took the usual SSH path, not the session helper, because ${ROUTE_WHY.password}.`)
-    } finally {
-      restoreUsualPaths()
-    }
     expect(routeNoteOf('postCommandOpens', ROUTE_WHY.postCommandOpens)).toBe(`postCommandOpens: This tab cannot start through the session helper now: ${ROUTE_WHY.postCommandOpens}.`)
     // 2.1.3-beta.39 (lane CPC39): a container config's command that did not succeed on the machine starts nothing in the container: a note of its own key, said as a start-nothing one.
     expect(routeNoteOf('containerCommandFailed', ROUTE_WHY.containerCommandFailed)).toBe(`containerCommandFailed: This tab cannot start through the session helper now: ${ROUTE_WHY.containerCommandFailed}.`)
@@ -158,19 +140,19 @@ describe('the note leads with the key, and the key is what is read', () => {
     expect(routeNoteOf('notAdded', ROUTE_WHY.notAdded)).toBe(`notAdded: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`)
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 1): a tab under tmux is attached to by the helper: its note is neither the usual SSH path's nor a start-nothing one's.
-  it('a note of a tab under tmux says it is attached to its session, never the usual SSH path nor that it cannot start', () => {
-    for (const reason of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a tab under tmux is attached to by the helper: its note is not a start-nothing one's.
+  it('a note of a tab under tmux says it is attached to its session, never that it cannot start', () => {
+    for (const reason of ['restoredUnmarked', 'configUnderTmux'] as const) {
       const note = routeNoteOf(reason, ROUTE_WHY[reason])
       expect(note, reason).toBe(`${reason}: This tab is attached to its session under tmux, because ${ROUTE_WHY[reason]}.`)
-      expect(note, reason).not.toMatch(/usual SSH path|cannot start/)
+      expect(note, reason).not.toMatch(/cannot start/)
       expect(routeNoteFrom(note)?.reason, reason).toBe(reason)
     }
   })
 
   it('read back: its key and its sentence; a note with no key reads as none', () => {
     expect(routeNoteFrom(routeNoteOf('oldHelper', ROUTE_WHY.oldHelper))).toEqual({ reason: 'oldHelper', sentence: `This tab cannot start through the session helper now: ${ROUTE_WHY.oldHelper}.` })
-    expect(routeNoteFrom('This tab took the usual SSH path, not the session helper, because x.')).toBeNull()
+    expect(routeNoteFrom('This tab cannot start through the session helper now: x.')).toBeNull()
     expect(routeNoteFrom('notAKey: words')).toBeNull()
     expect(routeNoteFrom('toString: words')).toBeNull()
     expect(routeNoteFrom(42)).toBeNull()
@@ -178,7 +160,7 @@ describe('the note leads with the key, and the key is what is read', () => {
 
   it('bounded, never cut inside a character', () => {
     const long = routeNoteOf('launch', `x${'\u{1F600}'.repeat(2000)}`)
-    expect(long.length).toBeLessThanOrEqual(REMOTE_USUAL_PATH_NOTE_MAX)
+    expect(long.length).toBeLessThanOrEqual(REMOTE_ROUTE_NOTE_MAX)
     expect(long.endsWith('...')).toBe(true)
     const before = long.charCodeAt(long.length - 4)
     expect(before >= 0xd800 && before <= 0xdbff).toBe(false)
@@ -207,7 +189,7 @@ describe('the toast: the state and the action by key, the sentence on its title'
     usePasteHintStore.setState({ notify: (id: string, n: Notice) => { notices.push([id, n]) }, resolve: () => {} } as never)
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 5): `password` is a start-nothing key now (it was the last NOT-YET one, Usual SSH path, no action).
+  // 2.1.3-beta.39 (lane LEG39, PR 5): `password` is a start-nothing key now (No password sign-in, with Edit config).
   it('reads the key, not the sentence: a note of the password key whose sentence names a machine not added still reads No password sign-in, with Edit config', async () => {
     const { sayRouteNote } = await import('../../../src/renderer/lib/routeStateToast')
     expect(sayRouteNote('tab-1', `password: This tab cannot start through the session helper now: ${ROUTE_WHY.notAdded}.`, deps())).toBe(true)
@@ -229,8 +211,8 @@ describe('the toast: the state and the action by key, the sentence on its title'
       sayRouteNote('tab-1', routeNoteOf(reason, ROUTE_WHY[reason]), deps())
       const n = notices[0][1]
       expect(n.text, reason).toBe(REMOTE_ROUTE_STATES[reason].state)
-      // The note of a tab that started (a NOT-YET start on the usual path, or one attached under tmux) is an info toast that goes once seen; a start-nothing one stays until a Restart.
-      const started = REMOTE_ROUTE_REASONS[reason].class === 'notYet' || ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'].includes(reason)
+      // The note of a tab that started (one attached under tmux) is an info toast that goes once seen; a start-nothing one stays until a Restart.
+      const started = ['restoredUnmarked', 'configUnderTmux'].includes(reason)
       expect(n.tone, reason).toBe(started ? 'info' : 'needs')
       if (started) expect(n.ms, reason).toBeGreaterThan(0)
       else expect(n.ms, reason).toBeNull()
@@ -247,7 +229,7 @@ describe('the toast: the state and the action by key, the sentence on its title'
     expect(await press('oldHelper')).toBe('Retry')
     expect(calls).toEqual(['restart tab-1'])
     calls = []
-    expect(await press('sessionUnderTmux')).toBe('End')
+    expect(await press('configUnderTmux')).toBe('End')
     expect(calls).toEqual(['end tab-1'])
     calls = []
     expect(await press('containerUnread')).toBe('Edit config')

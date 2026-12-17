@@ -3,8 +3,7 @@
  * gives the window and main's readers, written down on the S1 base before
  * S2.3 changes a line of the output sites (plan S2.3, risk 8).
  *
- * One chunk stream, with an escape sequence cut across two reads (and, for an
- * SSH tab, a status sentinel cut across two reads), is fed through each tab
+ * One chunk stream, with an escape sequence cut across two reads, is fed through each tab
  * kind's own output site: once while its process is the session's, and once
  * after a respawn of the same id replaced it. For each, the exact sends on the
  * session's output channel (payload and count), the integrity count, the
@@ -12,10 +11,10 @@
  * late output reaches none of them; the new process's reaches each once.
  *
  * Kinds: this computer through node-pty (terminal, Claude Code, the second
- * provider), the same three through the session helper on this computer (a
- * fake manager), and legacy SSH (Claude Code, terminal). Their output sites
- * are pty-manager.ts's two (the local one and the usual SSH path's) and the
- * second provider's local launch. A tab through the helper on another machine
+ * provider) and the same three through the session helper on this computer (a
+ * fake manager). Their output sites are pty-manager.ts's local one and the
+ * second provider's local launch (the usual SSH path's is deleted, 2.1.3-beta.40,
+ * lane LEG39, PR 6). A tab through the helper on another machine
  * sends from remote-helper/index.ts, whose check is its own (the tab's `over`
  * flag), not the session's process; it is covered by
  * tests/unit/remote-helper/pty-manager-route*.test.ts.
@@ -85,7 +84,7 @@ vi.mock('electron', () => ({
   screen: { getAllDisplays: () => [] },
 }))
 vi.mock('node-pty', () => ({ spawn: (file: string) => h.make(file).handle }))
-// No program is started: an ssh exec is answered; anything else is recorded and refused.
+// No program is started: an exec is answered; anything else is recorded and refused.
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
   const refuse = (file: unknown): never => { h.otherChildren.push(String(file)); throw new Error('no program is started in this test') }
@@ -204,11 +203,10 @@ function registerStandIns(): void {
 
 const win = { webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } }, isDestroyed: () => false } as never
 const lease = () => ({ id: 1, accountId: 'acct-output', providerId: SECOND, kind: 'session', ownerId: 'output', released: false, release() {} })
-const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
 
 interface Kind {
   name: string
-  family: 'node-pty' | 'helper-here' | 'ssh'
+  family: 'node-pty' | 'helper-here'
   options(): Record<string, unknown>
   /** The provider whose run screen its output feeds; none for a terminal. */
   screen: string | null
@@ -223,10 +221,6 @@ function localKinds(family: 'node-pty' | 'helper-here', project: () => string): 
     },
   ]
 }
-const SSH_KINDS: Kind[] = [
-  { name: 'ssh Claude Code', family: 'ssh', screen: DEFAULT_PROVIDER_ID, options: () => ({ ssh: SSH }) },
-  { name: 'ssh terminal', family: 'ssh', screen: null, options: () => ({ ssh: SSH, shellOnly: true }) },
-]
 
 /** The session helper on this computer, faked: every spawn routed to it, each a stand-in process. */
 const fakeManager = new Proxy({
@@ -243,16 +237,8 @@ const fakeManager = new Proxy({
 // ---------------------------------------------------------------------------
 
 const ESC = String.fromCharCode(27)
-const BEL = String.fromCharCode(7)
 /** One recorded stream: an SGR escape cut across two reads, then a line. */
 const STREAM = [`hello ${ESC}[3`, `1mred${ESC}[0m `, 'world\r\n']
-/** A status sentinel as the remote status line writes it, cut inside its opening. */
-const statusFor = (id: string): string => `${ESC}]9999;CMSTATUS=${JSON.stringify({ sessionId: id, model: 'm' })}${BEL}`
-const CUT = 6
-const streamOf = (kind: Kind, id: string): string[] => (kind.family === 'ssh' ? [...STREAM, `x${statusFor(id).slice(0, CUT)}`, `${statusFor(id).slice(CUT)}y`] : STREAM)
-/** What the tab is sent for it: every chunk as it came; on SSH the sentinel's bytes taken out (its cut opening held for the next read). */
-const shownOf = (kind: Kind): string[] => (kind.family === 'ssh' ? [...STREAM, 'x', 'y'] : STREAM)
-
 let seq = 0
 const sidFor = (kind: Kind): string => `out${kind.name.replace(/[^a-z]/gi, '').slice(0, 12)}${String(++seq).padStart(8, '0')}`.slice(0, 24)
 const lastRun = (): StandIn => h.runs[h.runs.length - 1]
@@ -280,12 +266,11 @@ async function start(kind: Kind, id: string): Promise<StandIn> {
 
 /** The exact sends, counts and feeds for one pass of the stream. */
 function expectGiven(kind: Kind, id: string, label: string): void {
-  const shown = shownOf(kind)
+  const shown = STREAM
   expect(sends(id), `${label}: the sends on the output channel`).toEqual(shown)
   expect(entriesOf(readers!.counted, id), `${label}: the integrity count`).toEqual(shown.map((s) => s.length))
   expect(entriesOf(readers!.fed, id), `${label}: the Watchdog's feed`).toEqual(shown)
   expect(screensOf(id), `${label}: the run screen's feed`).toEqual(kind.screen ? shown.map((s) => [kind.screen, s]) : [])
-  if (kind.family === 'ssh') expect(h.statuses, `${label}: the cut status reached the status line once`).toEqual([[id, JSON.stringify({ sessionId: id, model: 'm' })]])
 }
 function expectNothing(id: string, label: string): void {
   expect(sends(id), `${label}: nothing sent`).toEqual([])
@@ -299,18 +284,17 @@ function cases(kinds: Kind[]): void {
   for (const kind of kinds) {
     it(`${kind.name}: its own process's output, exactly; then a replaced process's late output reaches nothing, and the new one's is exact again`, async () => {
       vi.useFakeTimers()
-      if (kind.family === 'ssh') h.osPlatform = 'linux'
       const id = sidFor(kind)
       const first = await start(kind, id)
-      for (const chunk of streamOf(kind, id)) first.feed(chunk)
+      for (const chunk of STREAM) first.feed(chunk)
       expectGiven(kind, id, `${kind.name}, live`)
 
       // A respawn of the same id (the renderer's Restart, a Switch account): the first process is replaced.
       const second = await start(kind, id)
       expect(second).not.toBe(first)
-      for (const chunk of streamOf(kind, id)) first.feed(chunk)
+      for (const chunk of STREAM) first.feed(chunk)
       expectNothing(id, `${kind.name}, the replaced process`)
-      for (const chunk of streamOf(kind, id)) second.feed(chunk)
+      for (const chunk of STREAM) second.feed(chunk)
       expectGiven(kind, id, `${kind.name}, the process that replaced it`)
     })
   }
@@ -352,8 +336,4 @@ describe('each tab kind\'s output: this computer, through the session helper (a 
   beforeAll(() => { setSessionHelper(fakeManager as never) })
   afterAll(() => { setSessionHelper(null) })
   cases(localKinds('helper-here', () => project))
-})
-
-describe('each tab kind\'s output: legacy SSH', () => {
-  cases(SSH_KINDS)
 })

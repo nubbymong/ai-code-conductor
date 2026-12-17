@@ -29,19 +29,17 @@ import { readClipboardImageWithRetry } from '../clipboard-image'
 import { pickPasteableImage, readClipboardFilePaths } from '../clipboard-file'
 import { logInfo } from '../debug-logger'
 import { saveClipboardImage } from './clipboard-handlers'
-import { getSshFlow, isSessionLiveOrStarting } from '../pty-manager'
+import { isSessionLiveOrStarting } from '../pty-manager'
 import { isRemoteHelperTab, remoteTabPaste } from '../remote-helper'
 import { getClaudeProfileId } from '../claude-account-identity'
 import { profileClaudeConfigDir } from '../account-profiles'
 import { takeSnapForPaste } from '../screenshot-capture'
 
 /** Where a session's CLI runs, from the remote helper's record of the tabs
- *  it started and the PTY manager's record of SSH flows; null when the
- *  session has no terminal. */
+ *  it started; null when the session has no terminal. */
 export function sessionWhere(sessionId: string): PasteSessionWhere | null {
   if (!isSessionLiveOrStarting(sessionId)) return null
   if (isRemoteHelperTab(sessionId)) return 'helper'
-  if (getSshFlow(sessionId)) return 'ssh'
   return 'local'
 }
 

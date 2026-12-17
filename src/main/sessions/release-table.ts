@@ -16,9 +16,9 @@
  *    walked AGAIN at the session's end (below) and by a local spawn that fails
  *    after its process started (the second walk does real work: keystrokes
  *    buffered after the kill, a status file a dying CLI wrote, so it is not
- *    deduplicated; plan 2.3: only S2.9 may, row by row); kill tail (T4), the
- *    tab's SSH state with its keep rule, never reached by a natural exit, so
- *    the SSH targets outlive a transient drop;
+ *    deduplicated; plan 2.3: only S2.9 may, row by row); kill tail (T4), what a
+ *    close alone ends, never reached by a natural exit (2.1.3-beta.40: the SSH
+ *    targets and the tmux flag that were here went with the old SSH path);
  *  - process gone (S2.5.2): ONE exit listener per process walks the
  *    process-gone rows in two blocks, before and after the session's end, in
  *    the order the separate listeners they replace were added (the early-exit
@@ -84,15 +84,8 @@ export const RELEASE_ROWS = [
    *  tab was not shown (its take-over writes its own over it). The record that
    *  the hooks are that provider's stays until the process exits. */
   { row: 'gatewayToken', block: 'kill-head' },
-  /** A CLOSE of a non-persistent SSH tab whose Claude setup was written on a
-   *  host removes those files over a SEPARATE connection, fire and forget.
-   *  Never on a Restart or a spawn's own kill (the next launch re-creates
-   *  them), never after an End (End's command is the removal), never under
-   *  tmux (Leave running keeps them). Nothing is typed into the terminal. */
-  { row: 'hostFiles', block: 'kill-head' },
   // The kill.
-  /** Every run, SSH or not, is killed now (a tmux-persistent run's kill
-   *  detaches its tmux client; the remote survives for reattach), and stops
+  /** Every run is killed now, and stops
    *  being its session's process (`ending`). */
   { row: 'kill', block: 'kill' },
   // Cleanup (T3).
@@ -108,15 +101,6 @@ export const RELEASE_ROWS = [
     fixed: 'its release restarts the count and keeps the record (resetSession, in the order test\'s releases): ' +
       'more than a let-go',
   },
-  /** A split SSH status sentinel's tail. */
-  { row: 'statusTail', block: 'cleanup' },
-  /** Every SSH sentinel line buffer of the session, all three kinds (#242 I1). */
-  { row: 'sentinelBuffers', block: 'cleanup' },
-  /** The run's SSH sentinel nonce, so it never reaches an unrelated later
-   *  spawn of the same id (#242 F1). */
-  { row: 'nonce', block: 'cleanup' },
-  /** The container entry attempt's nonce (its test mirror). */
-  { row: 'entryNonce', block: 'cleanup' },
   /** The channel paste queue: stop draining, drop what is pending (P1.5). Held: the queue's maker says so
    *  (session-input/index.ts pasteEnvelope). */
   { row: 'pastes', block: 'cleanup', held: true },
@@ -136,9 +120,6 @@ export const RELEASE_ROWS = [
   /** A turn's pending idle mark goes with the run it was for (P3.10 Q1), with the approval and the open call. Held:
    *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). */
   { row: 'idleMarks', block: 'cleanup', held: true },
-  /** The SSH flow controller, destroyed: a stale one keeps a closure over
-   *  the old process, and a click after a Restart would write to it. */
-  { row: 'sshFlow', block: 'cleanup' },
   /** The launch's registrations (MCP record, canvas roots and markers). */
   {
     row: 'registrations', block: 'cleanup',
@@ -165,15 +146,6 @@ export const RELEASE_ROWS = [
     fixed: 'a close with no process left ends the Services record with its event: more than a let-go, and its ' +
       'block reads what the run\'s end read',
   },
-  /** The SSH end target and setup target go, unless the setup mark is kept:
-   *  a kill that is not a close, not under tmux and with no End sent keeps
-   *  both, so a close or an End before the next launch writes its setup still
-   *  reaches the host the files are on, with its own password. */
-  { row: 'sshTargets', block: 'kill-tail' },
-  /** The run was wrapped in tmux. */
-  { row: 'tmuxFlag', block: 'kill-tail' },
-  /** An End was sent for the session. */
-  { row: 'endMark', block: 'kill-tail' },
   // Process gone, before the session's end: run by the exit of THAT process (never by session id), in the order their
   // listeners were added. Nothing here can tell an old run's exit from the new run's but the process it is on.
   /** The bundled console host's early-exit check: a process under it that ended within moments, having drawn nothing,
@@ -188,9 +160,6 @@ export const RELEASE_ROWS = [
   { row: 'windowCloser', block: 'gone-head', grace: true },
   // The session's end (T5): at the session's own end only (a stale exit runs none; a parked one runs when its start is
   // cancelled or fails with no process). Each row is the call it was, in the order it was made.
-  /** An SSH flow that still exists hears its process ended (a deliberate close destroyed it first): one that never
-   *  reached its CLI offers Retry. */
-  { row: 'flowExit', block: 'session-end' },
   /** The run is its session's process no more. */
   { row: 'sessionRun', block: 'session-end' },
   /** The session's meta entry. */

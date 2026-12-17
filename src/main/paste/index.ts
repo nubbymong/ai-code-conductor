@@ -64,7 +64,7 @@ import { writeTempPicture } from '../pictures-sweep'
 import { statSync } from 'fs'
 
 /** Where a session's CLI runs, as main's own records say. */
-export type PasteSessionWhere = 'local' | 'helper' | 'ssh'
+export type PasteSessionWhere = 'local' | 'helper'
 
 /** The picture the old SSH path saves for its fetch request
  *  (saveClipboardImage in ../ipc/clipboard-handlers.ts), or why there is none. */
@@ -240,11 +240,6 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
   try {
     const where = deps.where(sessionId)
     if (where === null) return logged(sessionId, what, notPasted('session-gone'))
-    if (where === 'ssh') {
-      // Q9: only a press from outside the terminal is the fetch request.
-      if (focused || chord === 'text') return logged(sessionId, what, notPasted('no-picture'))
-      return logged(sessionId, what, await fetchAnswer())
-    }
     if (where === 'helper') {
       if (remoteRoute) return logged(sessionId, what, await remoteRoute.paste(sessionId, { press }))
       // Until phase 5's route: the text chord says nothing to paste, as

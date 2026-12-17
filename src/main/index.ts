@@ -11,7 +11,7 @@ import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
-import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, getSshFlow } from './pty-manager'
+import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
 import { holdsCodexGatewayToken } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession } from './session-input'
@@ -1288,7 +1288,6 @@ if (!gotTheLock) {
     // A change in the last 250 ms before a quit is written at the quit.
     app.once('will-quit', writeInbox)
     const decisionRoute = (id: string): RouteReading => {
-      if (getSshFlow(id) !== undefined && !isRemoteHelperTab(id)) return { route: 'none', why: 'usual-ssh' }
       if (isRemoteHelperTab(id)) return { route: 'none', why: 'holder-no-inbox' }
       const gw = getGateway()
       if (!gw || !gw.status().listening) return { route: 'none', why: 'gateway-off' }

@@ -12,14 +12,10 @@
  *     system the config names;
  *   - the session helper's mirror (remote-helper/session.ts sessionFolderOn,
  *     through remoteLaunchSpec), by the machine record's system;
- *   - the usual SSH path's mirror (remote-helper/index.ts usualPathRefusal),
- *     by the system the config names;
- *   - the usual path's setup line (providers/claude/ssh-shim.ts
- *     assertSafeRemotePath, a POSIX machine's: the Windows setup takes no
- *     folder);
- *   - its partner shell's folder line (ssh-partner-folder.ts
- *     partnerFolderLine, POSIX only, null for a folder it does not type).
- * The New Session dialog asks remoteFolderRefusal itself
+ *
+ * (2.1.3-beta.40, lane LEG39, PR 6: the usual SSH path's three mirrors, its
+ * refusal, its setup line's assertSafeRemotePath and its partner shell's
+ * folder line, went with the path.) The New Session dialog asks remoteFolderRefusal itself
  * (the config editor's draft.ts folder rule); its own table is in
  * tests/unit/renderer/config-editor-folders.test.tsx.
  */
@@ -27,9 +23,6 @@ import { describe, it, expect } from 'vitest'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { remoteLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { usualPathRefusal } from '../../../src/main/remote-helper/index'
-import { assertSafeRemotePath } from '../../../src/main/providers/claude/ssh-shim'
-import { partnerFolderLine } from '../../../src/main/ssh-partner-folder'
 
 const SHA = 'a'.repeat(64)
 const POSIX_MACHINE: RemoteMachineRecord = {
@@ -65,13 +58,6 @@ function gates(folder: string, system: System): Record<string, string | null> {
   const out: Record<string, string | null> = {
     door: door === null ? null : door.replace(/^The /, 'the ').replace(/\.$/, ''),
     helper: helper === null ? null : helper.replace(/^the session's folder on [^ ]+ cannot be started in through the session helper: /, ''),
-    usual: usualPathRefusal({ remotePath: folder, ...(windows ? { remoteOs: 'windows' as const } : {}) }),
-  }
-  if (!windows) {
-    let shim: string | null = null
-    try { assertSafeRemotePath(folder) } catch (err) { shim = (err as Error).message.replace(/^Refusing to build SSH setup command: /, '') }
-    out.shim = shim
-    out.partner = partnerFolderLine('s1-partner', { shellOnly: true }, { remotePath: folder }) === null ? 'no line' : null
   }
   return out
 }
@@ -79,15 +65,14 @@ function gates(folder: string, system: System): Record<string, string | null> {
 /** Every gate passes `folder` on each of `systems`. */
 function passes(folder: string, systems: readonly System[]): void {
   for (const system of systems) {
-    // The partner's line types nothing for the home, where the partner already is.
-    for (const [gate, said] of Object.entries(gates(folder, system))) expect(said, `${system} ${gate}: ${JSON.stringify(folder)}`).toBe(gate === 'partner' && folder === '~' ? 'no line' : null)
+    for (const [gate, said] of Object.entries(gates(folder, system))) expect(said, `${system} ${gate}: ${JSON.stringify(folder)}`).toBeNull()
   }
 }
 
-/** Every gate refuses `folder` on `system`, each in `sentence` (the partner line types nothing). */
+/** Every gate refuses `folder` on `system`, each in `sentence`. */
 function refuses(folder: string, system: System, sentence: string): void {
   for (const [gate, said] of Object.entries(gates(folder, system))) {
-    expect(said, `${system} ${gate}: ${JSON.stringify(folder)}`).toBe(gate === 'partner' ? 'no line' : sentence)
+    expect(said, `${system} ${gate}: ${JSON.stringify(folder)}`).toBe(sentence)
   }
 }
 

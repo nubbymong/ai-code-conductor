@@ -370,7 +370,6 @@ const standInRun = (stand: StandIn): Run => ({ exit: () => stand.exit(0), feed: 
 const NO_HOOKS = 'it runs no assistant: no hook event names it, and it starts no status line'
 const NO_TOOLS = 'its launch binds no tool record: only an assistant\'s launch does'
 const CLAUDE_ONLY = 'the idle marks and the run screen are the second provider\'s'
-const NOT_ARMED_SSH = 'the old SSH path arms its Watchdog only once its flow latches the CLI running (the ledger\'s late latch rows)'
 function localKinds(here: boolean): Kind[] {
   const fam = here ? 'through the helper here' : 'this computer'
   return [
@@ -399,13 +398,6 @@ const terminalKinds = (): Kind[] => [
     async start(id) { h.settings = { ...WATCHED }; spawnPty(win, id, this.options() as never); await started(id); return standInRun(lastRun()) },
   },
 ]
-const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
-const sshKind = (): Kind => ({
-  name: 'saved shape on the old SSH path', launch: '', can: 'ICEMSBPNFV', never: { W: NOT_ARMED_SSH, A: CLAUDE_ONLY, R: CLAUDE_ONLY }, agent: false, standIn: true,
-  options: () => ({ ssh: SSH }),
-  async start(id) { h.settings = { ...WATCHED }; h.osPlatform = 'linux'; spawnPty(win, id, this.options() as never); return standInRun(lastRun()) },
-})
-
 /** A tab through the session helper on another machine: the real remote launch over a fake ssh, held by a fake holder. */
 const SHA = 'a'.repeat(64)
 const MACHINE = {
@@ -693,10 +685,6 @@ describe('what a tab holds, by moment: through the session helper on this comput
   afterEach(endAll)
   cells(localKinds(true), 4)
 })
-describe('what a tab holds, by moment: a saved shape still on the old SSH path', () => {
-  afterEach(endAll)
-  cells([sshKind()], 6)
-})
 describe('what a tab holds, by moment: through the session helper on another machine', () => {
   beforeAll(() => { store = fs.mkdtempSync(path.join(h.root, 'holder-')); plugInRemote() })
   afterAll(() => { setRemoteHelperDeps(null) })
@@ -717,7 +705,7 @@ describe('an id that never is a tab (M16)', () => {
 
 describe('the table\'s guard', () => {
   it('every kind by every moment was driven or listed with why, and the counts are printed', () => {
-    const kinds = [...localKinds(false), ...terminalKinds(), ...localKinds(true), sshKind(), remoteKind()]
+    const kinds = [...localKinds(false), ...terminalKinds(), ...localKinds(true), remoteKind()]
     let notCount = 0
     for (const kind of kinds) {
       for (const c of [...ORDER]) if (!kind.can.includes(c)) expect(kind.never[c], `${kind.name}: ${c} is never held, and says why`).toBeTruthy()

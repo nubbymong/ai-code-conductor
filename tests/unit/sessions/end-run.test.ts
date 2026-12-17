@@ -343,7 +343,7 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
 
   it('each cleanup release is made once in the file, in the row that is named for it: no caller does that work of its own', () => {
     const calls: Array<[row: string, call: string]> = [
-      ['launchProvider', 'unbindLaunchProvider('], ['sentinelBuffers', 'clearAllSshLineBuffers('], ['nonce', 'sshNonceBySession.delete('],
+      ['launchProvider', 'unbindLaunchProvider('],
       ['statusFile', 'cleanupStatusFile('],
       ['telemetry', 'unbindLaunchTelemetry('], ['registrations', 'unbindLaunchRegistrations('], ['watchdog', 'stopWatchdog('],
       // S2.7.4: the hold is the run's, taken out of it by the row (session-directory.ts takeProfileHold).
@@ -364,12 +364,8 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
   })
 
   it('the kill tail\'s releases are made in the rows named for them only', () => {
-    const calls: Array<[row: string, call: string]> = [
-      ['sshTargets', 'sshTargetBySession.delete('], ['sshTargets', 'sshSetupTargetBySession.delete('], ['endMark', 'endDispatchedBySession.delete('],
-    ]
-    for (const [row, call] of calls) {
-      expect(src.split(call).length - 1, `${call} in the file`).toBe(1)
-      expect(rowText('RUN_END_ROWS', row).includes(call), `${call} in the ${row} row`).toBe(true)
-    }
+    // The kill tail is one row (2.1.3-beta.40, lane LEG39, PR 6: the old SSH path's three went with it). The call is made
+    // elsewhere too (the services record, a session's end), so it is read in its row, not counted in the file.
+    expect(rowText('RUN_END_ROWS', 'integrityEnd').includes('getPtyIntegrityMonitor()?.endSession('), 'the integrity end in its row').toBe(true)
   })
 })

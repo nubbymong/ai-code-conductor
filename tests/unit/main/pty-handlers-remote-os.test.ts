@@ -2,18 +2,16 @@
  * 2.1.3-beta.31 (plan step L10.2; decision D11): main lays
  * the remote OS of the machine Add recorded over an SSH spawn wherever it
  * builds an SSH target: the spawn's door (its folder and user-name rules),
- * the block bound to the saved config, and the End target rebuilt from the
- * saved config for a session that was left running. A config made in the
- * New Session dialog names no Remote OS; before this lane all three read
- * only the config's own value, so such a config for a Windows machine got
- * the Linux and Mac rules: a drive path refused, the POSIX setup and the
- * POSIX clean-up.
+ * and the block bound to the saved config. A config made in the New Session
+ * dialog names no Remote OS; before this lane both read only the config's own
+ * value, so such a config for a Windows machine got the Linux and Mac rules:
+ * a drive path refused, the POSIX setup. (The third place, the End target
+ * rebuilt from the saved config for a session left running, is deleted with
+ * the old SSH path, 2.1.3-beta.40, lane LEG39, PR 6.)
  *
  * Driven through the real handlers on a fake ipcMain, with the real
  * remote-helper module given a machines list (setRemoteHelperDeps), the
- * configs file, the keychain and pty-manager mocked. The usual path's setup
- * and End's clean-up themselves are proved through the real pty-manager in
- * remote-os-windows-machine.test.ts.
+ * configs file, the keychain and pty-manager mocked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -26,12 +24,10 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
 }))
 const spawnPty = vi.fn()
-const endSshRemoteDetailed = vi.fn()
 /** The sessions running now (a partner terminal opens only beside a running session). */
 const live = new Set<string>()
 vi.mock('../../../src/main/pty-manager', () => ({
-  spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(), getSshFlow: vi.fn(), endSshRemote: vi.fn(),
-  endSshRemoteDetailed, probeTmuxLive: vi.fn(),
+  spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(),
   isSessionLiveOrStarting: (id: string) => live.has(id),
   isSessionWritable: (id: string) => live.has(id),
 }))
@@ -53,7 +49,6 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const { setRemoteHelperDeps, machineSystems } = await import('../../../src/main/remote-helper')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
-const endRemote = handlers.get('ssh:endRemote')!
 
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 /** The owner's rule (6 Dec 2026): a Windows user with a space, an accent and an apostrophe. */
@@ -75,8 +70,6 @@ const plugDeps = () => setRemoteHelperDeps({
 
 beforeEach(() => {
   spawnPty.mockClear()
-  endSshRemoteDetailed.mockReset()
-  endSshRemoteDetailed.mockResolvedValue({ outcome: 'completed' })
   configsOnDisk = [sshCfg('cfgW')]
   records = [WINDOWS_RECORD]
   listThrows = false
@@ -216,30 +209,6 @@ describe('the bind to the saved config keeps the resolved remote OS', () => {
   })
 })
 
-describe('the End target of a session left running', () => {
-  const endTarget = () => endSshRemoteDetailed.mock.calls[0][1] as { remoteOs?: unknown; host: string } | undefined
-
-  it('rebuilt from a saved config that names none, on a Windows machine, reads Windows (its clean-up is the Windows one)', async () => {
-    await endRemote({}, { sessionId: SID, configId: 'cfgW' })
-    expect(endTarget()).toMatchObject({ host: 'winbox.lan', remoteOs: 'windows' })
-  })
-
-  it('on a Linux machine, or with none added, the config\'s own value, as before', async () => {
-    records = [POSIX_RECORD]
-    await endRemote({}, { sessionId: SID, configId: 'cfgW' })
-    expect(endTarget()?.remoteOs).toBeUndefined()
-    endSshRemoteDetailed.mockClear()
-    records = []
-    configsOnDisk = [sshCfg('cfgW', { remoteOs: 'windows' })]
-    await endRemote({}, { sessionId: SID, configId: 'cfgW' })
-    expect(endTarget()?.remoteOs).toBe('windows')
-  })
-})
-
-// Lane L10's fix round (review NIT): the New Session dialog decides Windows from the machine's
-// card (shared/remote-os.ts machineSystemsOfCards), main from its record's flavour (machineSystems).
-// Over the real RemoteMachines and the records it reads, both say the same of each machine,
-// including a POSIX record whose system reads MINGW, which its card shows as the windows kind.
 describe('the dialog reads a machine card as main reads its record', () => {
   const SHA = 'a'.repeat(64)
   const helper = (path: string) => ({ path, version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` })
