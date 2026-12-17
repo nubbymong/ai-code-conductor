@@ -85,7 +85,6 @@
       "lastBySession"
     ],
     "src/main/github/session/sync-orchestrator.ts": [
-      "lastCiConclusion",
       "SyncOrchestrator.sessions"
     ],
     "src/main/hooks/hooks-gateway.ts": [
@@ -319,7 +318,7 @@
       }
     }
   },
-  "notHeld": 132,
+  "notHeld": 131,
   "teardown": {
     "ptyKillAfterClose": [
       "forgetRemoteHelperTab",

@@ -13,11 +13,11 @@ const FILE = 'rules.json'
 
 describe('channel-rules-store', () => {
   beforeEach(() => { store.clear(); writes.count = 0 })
-  it('seeds exactly 5 built-in rules with stable ids', () => {
+  it('seeds exactly 4 built-in rules with stable ids', () => {
     const rules = loadRules()
-    expect(rules).toHaveLength(5)
+    expect(rules).toHaveLength(4)
     expect(rules.map(r => r.id).sort()).toEqual(
-      ['attention-pulse', 'ci-self-heal', 'memory-broadcast', 'pr-cascade', 'rate-limit-guard'])
+      ['attention-pulse', 'memory-broadcast', 'pr-cascade', 'rate-limit-guard'])
     expect(rules.every(r => r.builtin === true)).toBe(true)
   })
   it('every built-in is enabled by default', () => {
@@ -26,7 +26,7 @@ describe('channel-rules-store', () => {
   it('saveRule on a built-in persists an override, not a duplicate', () => {
     saveRule({ ...BUILTIN_RULES[0], enabled: false })
     const rules = loadRules()
-    expect(rules).toHaveLength(5)
+    expect(rules).toHaveLength(4)
     expect(rules.find(r => r.id === BUILTIN_RULES[0].id)!.enabled).toBe(false)
   })
 })
@@ -148,6 +148,59 @@ describe('the removed Codex Routing rule', () => {
     writes.count = 0
     loadRules()
     expect(store.has(FILE)).toBe(false)
+    expect(writes.count).toBe(0)
+  })
+})
+
+// The built-in CI Self-Heal rule put a note in a session's prompt when a
+// workflow run failed. The app no longer does that, so the rule is gone. It
+// shipped with a cooldown of 60 s, so the copy the app saved of it holds one.
+describe('the removed CI Self-Heal rule', () => {
+  beforeEach(() => { store.clear(); writes.count = 0 })
+
+  it('is no longer a built-in, and no built-in listens for a failed run', () => {
+    expect(BUILTIN_RULES.map(r => r.id)).not.toContain('ci-self-heal')
+    expect(BUILTIN_RULES.filter(r => r.when.event === 'ci:failed')).toEqual([])
+    expect(loadRules().map(r => r.id)).not.toContain('ci-self-heal')
+  })
+
+  it('the copy the app saved of it, with the cooldown it shipped with, is dropped once and nothing else changes', () => {
+    const guard = { enabled: true, cooldownMs: 300000, fireCount: 2, lastFiredAt: '2026-12-01T09:00:00.000Z' }
+    for (const copy of [
+      { enabled: true, cooldownMs: 60000, fireCount: 3, lastFiredAt: '2026-12-02T10:00:00.000Z' },
+      { enabled: true, fireCount: 1 },
+      {},
+    ]) {
+      store.clear()
+      writes.count = 0
+      store.set(FILE, { schemaVersion: 1, rules: [], overrides: { 'ci-self-heal': structuredClone(copy), 'rate-limit-guard': structuredClone(guard) } })
+      expect(loadRules().map(r => r.id), JSON.stringify(copy)).not.toContain('ci-self-heal')
+      expect(store.get(FILE), JSON.stringify(copy)).toEqual({ schemaVersion: 1, rules: [], overrides: { 'rate-limit-guard': guard } })
+      loadRules()
+      expect(writes.count, JSON.stringify(copy)).toBe(1)
+    }
+  })
+
+  it('a copy someone changed is left in the file as it is, and never used', () => {
+    for (const copy of [
+      { enabled: false, cooldownMs: 60000, fireCount: 0 },
+      { enabled: true, cooldownMs: 5000, fireCount: 1 },
+    ]) {
+      store.clear()
+      writes.count = 0
+      const file = { schemaVersion: 1, rules: [], overrides: { 'ci-self-heal': copy } }
+      store.set(FILE, structuredClone(file))
+      expect(loadRules().map(r => r.id), JSON.stringify(copy)).not.toContain('ci-self-heal')
+      expect(store.get(FILE), JSON.stringify(copy)).toEqual(file)
+      expect(writes.count, JSON.stringify(copy)).toBe(0)
+    }
+  })
+
+  it('the cooldown of one retired rule is not read as the other one\'s', () => {
+    const file = { schemaVersion: 1, rules: [], overrides: { 'codex-routing': { enabled: true, cooldownMs: 60000, fireCount: 1 } } }
+    store.set(FILE, structuredClone(file))
+    loadRules()
+    expect(store.get(FILE)).toEqual(file)
     expect(writes.count).toBe(0)
   })
 })

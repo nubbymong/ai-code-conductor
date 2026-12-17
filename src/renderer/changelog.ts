@@ -90,6 +90,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'Default Working Directory in Settings is now used: a new config\'s Folder starts with it. It was saved and read by nothing.' },
       { type: 'feature', description: 'The Cloud Agents page is now the Orchestration preview, first on the left rail and on its tab: a guided walkthrough of an orchestrated project in eight chapters, from Plan to Status, drawn from sample data. Nothing in it is real, nothing starts or is sent, and Close in its header goes back to your sessions.' },
       { type: 'feature', description: 'The agents you saved with cloud agents are kept. If you saved any, Earlier agents, with its count, is in the header of the Orchestration preview and opens a read-only list: each agent\'s name, how it ended and its date, and, opened, its prompt, its output and its error, with Copy prompt and Copy output. An agent still saved as running reads Stopped. Nothing starts or changes, and your saved list is left as it is for 2.2.' },
+      { type: 'improvement', description: 'The app no longer puts a CI failed note in a session\'s prompt by itself when a GitHub workflow run fails: the built-in CI Self-Heal channel rule is removed. The GitHub panel still shows the run.' },
     ],
   },
   {
