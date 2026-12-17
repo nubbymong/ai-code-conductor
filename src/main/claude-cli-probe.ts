@@ -2,7 +2,7 @@ import { execFile, type ChildProcess } from 'child_process'
 import * as os from 'os'
 import { isAbsolute, posix } from 'path'
 import { logInfo } from './debug-logger'
-import { findOnPosixPathAsync, loginShellPathAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
+import { findOnPosixPathAsync, loginShellPathReadAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
 import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRegularFileAsync, pathWalkDeadline, windowsEnvValue, windowsPathRefreshCount, withPathWalkDeadline, type PathWalkInFlight, type PowerShellProfileLookup } from './windows-programs'
 
 /**
@@ -789,9 +789,22 @@ export interface ClaudeInLoginShellPath {
   claude: string | null
 }
 
+/** What claudeInLoginShellPathAsync answers: the PATH and the Claude Code in
+ *  it; `{ path: null, claude: null }` when the shell ANSWERED and no PATH came
+ *  of it (it exited with a status, or printed no PATH the app can read); null
+ *  when it gave NO answer (stopped at its limit, or did not start) or is of the
+ *  sh family. The CLI check tells the two apart: a which that misses after an
+ *  answer is a real not-found, after no answer it is no answer to go by. */
+export type ClaudeInLoginShellLook = ClaudeInLoginShellPath | { path: null; claude: null }
+
+/** What a launch reads of a look: an answer with no PATH in it is none. */
+function pathOfLook(look: ClaudeInLoginShellLook | null): ClaudeInLoginShellPath | null {
+  return look && look.path !== null ? look : null
+}
+
 /** The last answer, for the login shell and the PATH it was asked under;
  *  `answer` null when that shell gave none. */
-let lastLoginShellAnswer: { key: string; answer: ClaudeInLoginShellPath | null; at: number } | null = null
+let lastLoginShellAnswer: { key: string; answer: ClaudeInLoginShellLook | null; at: number } | null = null
 
 function loginShellAnswerKey(shell: string, env: NodeJS.ProcessEnv): string {
   return `${shell}\0${env.PATH ?? ''}`
@@ -801,24 +814,28 @@ function loginShellAnswerKey(shell: string, env: NodeJS.ProcessEnv): string {
  *  at a time, so a shell that is slow to start is asked once, not once more by
  *  each caller (several tabs restored together, a launch and the CLI check)
  *  while it works. Every caller of claudeInLoginShellPathAsync joins it. */
-let loginShellLookInFlight: { key: string; run: Promise<ClaudeInLoginShellPath | null> } | null = null
+let loginShellLookInFlight: { key: string; run: Promise<ClaudeInLoginShellLook | null> } | null = null
 
 /** The user's login shell's PATH and the Claude Code in it, asked off the
- *  event loop; null when the login shell is of the sh family (or on Windows)
- *  or gave no answer. The answer is kept for recentClaudeInLoginShellPath. A
- *  caller asking while the same question is under way joins it. */
+ *  event loop. Null when the login shell is of the sh family (or on Windows) or
+ *  gave NO answer (stopped at its limit, did not start); `{ path: null,
+ *  claude: null }` when it answered with no PATH (ClaudeInLoginShellLook). The
+ *  answer is kept for recentClaudeInLoginShellPath. A caller asking while the
+ *  same question is under way joins it. */
 export function claudeInLoginShellPathAsync(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = os.platform(),
   now: () => number = Date.now,
-): Promise<ClaudeInLoginShellPath | null> {
+): Promise<ClaudeInLoginShellLook | null> {
   const shell = loginShellWithOwnPath(env, platform)
   if (!shell) return Promise.resolve(null)
   const key = loginShellAnswerKey(shell, env)
   if (loginShellLookInFlight?.key === key) return loginShellLookInFlight.run
-  const run: Promise<ClaudeInLoginShellPath | null> = (async () => {
-    const path = await loginShellPathAsync(shell, env)
-    const answer = path ? { path, claude: await findOnPosixPathAsync('claude', path) } : null
+  const run: Promise<ClaudeInLoginShellLook | null> = (async () => {
+    const read = await loginShellPathReadAsync(shell, env)
+    const answer: ClaudeInLoginShellLook | null = read.outcome === 'path'
+      ? { path: read.path, claude: await findOnPosixPathAsync('claude', read.path) }
+      : read.outcome === 'none' ? { path: null, claude: null } : null
     lastLoginShellAnswer = { key, answer, at: now() }
     return answer
   })().finally(() => { if (loginShellLookInFlight?.run === run) loginShellLookInFlight = null })
@@ -828,8 +845,9 @@ export function claudeInLoginShellPathAsync(
 
 /** The answer claudeInLoginShellPathAsync (or a launch) got less than
  *  CLAUDE_LOOKUP_REUSE_MS ago for the same login shell and PATH: the answer,
- *  null when that shell gave none, undefined when there is no recent one (or
- *  the login shell is of the sh family). Synchronous; starts no process. */
+ *  null when that shell gave none or answered with no PATH (a launch reads
+ *  both as none), undefined when there is no recent one (or the login shell is
+ *  of the sh family). Synchronous; starts no process. */
 export function recentClaudeInLoginShellPath(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = os.platform(),
@@ -838,7 +856,7 @@ export function recentClaudeInLoginShellPath(
   const shell = loginShellWithOwnPath(env, platform)
   if (!shell || !lastLoginShellAnswer || lastLoginShellAnswer.key !== loginShellAnswerKey(shell, env)) return undefined
   const age = now() - lastLoginShellAnswer.at
-  return age >= 0 && age < CLAUDE_LOOKUP_REUSE_MS ? lastLoginShellAnswer.answer : undefined
+  return age >= 0 && age < CLAUDE_LOOKUP_REUSE_MS ? pathOfLook(lastLoginShellAnswer.answer) : undefined
 }
 
 /** For the session launch, which cannot wait: the recent answer, else none

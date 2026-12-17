@@ -41,11 +41,14 @@ export function registerCliHandlers(): void {
     // every terminal in lockstep. true: found; false: asked and not there;
     // null (2.1.3-beta.40): could not tell, which is not a not-found. On
     // Windows that is a walk that found none and a PowerShell profile that
-    // gave no answer; elsewhere a login shell that gave none (it was stopped
-    // at its limit, or did not start), or any failure that is not a status
-    // the shell answered with. The bar keeps what its dot shows on a null and
-    // asks again at the next poll.
+    // gave no answer, until the retry of that question has failed too (then
+    // false: nothing is left to ask); elsewhere a login shell that gave none
+    // (it was stopped at its limit, or did not start: the user's own shell
+    // outside the sh family, or the sh-family shell's `which`), or any
+    // failure that is not a status the shell answered with. The bar keeps what
+    // its dot shows on a null and asks again at the next poll.
     const execFileAsync = promisify(execFile)
+    let ownShellSilent = false
     try {
       if (process.platform === 'win32') {
         // First, at start: the bar asks as soon as it mounts, before this
@@ -87,17 +90,25 @@ export function registerCliHandlers(): void {
         // is not there, the launcher's own sh-family login shell, to pick up
         // Homebrew/nvm PATH entries. The platform is passed explicitly and is
         // the same source as the gate above.
-        if (loginShellWithOwnPath(process.env, process.platform) && (await claudeInLoginShellPathAsync(process.env, process.platform))?.claude) return true
+        if (loginShellWithOwnPath(process.env, process.platform)) {
+          const own = await claudeInLoginShellPathAsync(process.env, process.platform)
+          if (own?.claude) return true
+          // The user's own shell gave no answer (null: stopped at its limit, or
+          // did not start), as against one that answered with a PATH that has no
+          // Claude Code or with no PATH at all: a `which` below that misses is
+          // then no answer to go by either, not a not-found.
+          ownShellSilent = own === null
+        }
         const shell = shFamilyLoginShell(process.env, process.platform)
         await execFileAsync(shell, ['-l', '-c', 'which claude'], { encoding: 'utf-8', timeout: 5000 })
         return true
       }
     } catch (err) {
-      // `which` exiting with a status is the shell's answer: not there. A shell
-      // stopped at the limit (killed, no status) or one that did not start (a
-      // code that is a name, ENOENT) gave none.
+      // `which` exiting with a status is the shell's answer: not there, unless
+      // the user's own shell had given none. A shell stopped at the limit (killed,
+      // no status) or one that did not start (a code that is a name, ENOENT) gave none.
       const e = err as { code?: unknown; killed?: unknown } | null
-      return typeof e?.code === 'number' && e.killed !== true ? false : null
+      return typeof e?.code === 'number' && e.killed !== true && !ownShellSilent ? false : null
     }
   })
 
