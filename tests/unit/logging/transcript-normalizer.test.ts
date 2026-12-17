@@ -1126,6 +1126,8 @@ describe('the kind of a user row (LOGS40)', () => {
     ['command', 'the output of a local command', '<local-command-stdout>Compacted</local-command-stdout>'],
     ['command', 'a shell line the user ran', '<bash-input>ls -la</bash-input>'],
     ['background', 'a finished background task', '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>'],
+    ['background', 'a message from another agent', '<agent-message from="helper">the build is green</agent-message>'],
+    ['background', 'a message from another agent with no attributes', '<agent-message>the build is green</agent-message>'],
     ['interrupt', 'an interrupt', '[Request interrupted by user]'],
     ['interrupt', 'an interrupt for a tool use', '[Request interrupted by user for tool use]'],
     ['compaction', 'the compaction summary', 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier part.'],
@@ -1136,6 +1138,8 @@ describe('the kind of a user row (LOGS40)', () => {
     ['message', 'a pasted block that holds a tag in the middle', 'Here is the log I got:\n<command-name>/clear</command-name>\nwhat does it mean?'],
     ['message', 'a prompt that follows a reminder', '<system-reminder>some context</system-reminder>\n\nplease fix the build now'],
     ['message', 'an interrupt notice quoted in the middle', 'I saw [Request interrupted by user] in the log, why?'],
+    ['message', 'a pasted block that holds an agent tag in the middle', 'See this:\n<agent-message from="x">y</agent-message>\nwhy?'],
+    ['message', 'a tag whose name only begins the same way', '<agent-messages-list>one two</agent-messages-list>'],
   ]
 
   it.each(CASES)('reads %s as the kind it is: %s', (kind, _what, text) => {
@@ -1241,53 +1245,121 @@ describe('the title facts (LOGS40)', () => {
     expect(n.takeFacts()).toEqual({})
   })
 
-  // A prompt typed while a reply is still running: Claude Code writes a queue record (and
-  // may never write a user entry for it). It is the reader's prompt, counted once.
+  // A prompt typed while a reply is still running: Claude Code writes a queue record, and then
+  // either a 'dequeue' record followed at once by the user entry (the prompt is sent after the
+  // reply), or a 'remove' record that carries the words (the prompt was absorbed into the reply
+  // that was running, and no user entry is ever written). The prompt is the reader's, counted
+  // once. (Made-up fixtures of the public record format.)
   describe('a prompt typed while a reply runs (made-up fixture of the public record format)', () => {
-    const enqueue = (content: unknown, at = '2024-01-15T10:00:00.000Z') =>
-      line({ type: 'queue-operation', operation: 'enqueue', timestamp: at, sessionId: 's1', content })
+    const at = (s: number) => new Date(Date.parse('2024-01-15T10:00:00.000Z') + s * 1000).toISOString()
+    const enqueue = (content: unknown, sec = 0) =>
+      line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(sec), sessionId: 's1', content })
+    const dequeue = (sec: number) => line({ type: 'queue-operation', operation: 'dequeue', timestamp: at(sec), sessionId: 's1' })
+    const remove = (sec: number, content?: string) =>
+      line({ type: 'queue-operation', operation: 'remove', timestamp: at(sec), sessionId: 's1', reason: 'absorbed_mid_turn', ...(content === undefined ? {} : { content }) })
+    const popAll = (sec: number) => line({ type: 'queue-operation', operation: 'popAll', timestamp: at(sec), sessionId: 's1' })
+    const user = (text: string, sec: number) => line(userEntry(text, { timestamp: at(sec) }))
+    const reply = (text: string, sec: number) => line(assistantEntry(text, { timestamp: at(sec) }))
+    /** The prompts of the reader the rows hold, in order. */
+    const prompts = (rows: Array<{ role: string; kind: string; content: string }>) =>
+      rows.filter((r) => r.role === 'user' && r.kind === 'message').map((r) => r.content)
+    const feed = (n: ReturnType<typeof makeNormalizer>, lines: string[]) => lines.flatMap((l) => n.push(l))
 
     it('a queue record with no user entry after it is one prompt of the reader', () => {
       const n = makeNormalizer()
       const rows = n.push(enqueue('also add a test please'))
       expect(rows.map((r) => [r.role, r.kind, r.content])).toEqual([['user', 'message', 'also add a test please']])
       expect(rows[0].ts).toBe(Date.parse('2024-01-15T10:00:00.000Z'))
-      // the later records of the queue (dequeue, remove) are metadata
-      expect(n.push(line({ type: 'queue-operation', operation: 'dequeue', timestamp: '2024-01-15T10:00:05.000Z', sessionId: 's1' }))).toEqual([])
+      // the later records of the queue are metadata
+      expect(n.push(dequeue(5))).toEqual([])
+      expect(n.push(remove(6))).toEqual([])
+      expect(n.push(popAll(7))).toEqual([])
     })
 
-    it('when the user entry follows, the prompt is still counted once', () => {
+    it('a queued prompt followed by its own user entry (a dequeue between) is still counted once', () => {
       const n = makeNormalizer()
-      const queued = n.push(enqueue('also add a test please'))
-      const sent = n.push(line(userEntry('also add a test please', { timestamp: '2024-01-15T10:00:07.000Z' })))
-      expect(queued.length + sent.length).toBe(1)
+      const rows = feed(n, [enqueue('also add a test please'), reply('working', 3), dequeue(6), user('also add a test please', 7)])
+      expect(prompts(rows)).toEqual(['also add a test please'])
       expect(n.takeFacts()).toEqual({})
     })
 
-    it('two prompts with the same words are two prompts, each met once', () => {
+    it('a prompt absorbed into the running reply (remove with its words, no user entry) is one prompt, and a later prompt with the same words is another', () => {
       const n = makeNormalizer()
-      const a = n.push(enqueue('yes'))
-      const b = n.push(enqueue('yes', '2024-01-15T10:00:02.000Z'))
-      const c = n.push(line(userEntry('yes', { timestamp: '2024-01-15T10:00:03.000Z' })))
-      const d = n.push(line(userEntry('yes', { timestamp: '2024-01-15T10:00:04.000Z' })))
-      const e = n.push(line(userEntry('yes', { timestamp: '2024-01-15T10:00:09.000Z' })))
-      expect(a.length + b.length).toBe(2)
-      expect(c).toEqual([])
-      expect(d).toEqual([])
-      expect(e.map((r) => r.content)).toEqual(['yes'])
+      const rows = feed(n, [
+        user('start the work', 0), reply('on it', 1),
+        enqueue('continue', 2), remove(3, 'continue'), reply('done', 4),
+        user('continue', 7200), reply('again', 7201),
+      ])
+      expect(prompts(rows)).toEqual(['start the work', 'continue', 'continue'])
+    })
+
+    it('a dequeue with no user entry after it (a reply comes first) ends the wait: the same words later are a new prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('yes', 0), dequeue(1), reply('ok', 2), user('yes', 600)])
+      expect(prompts(rows)).toEqual(['yes', 'yes'])
+    })
+
+    it('two queued prompts with the same words, each followed by its own user entry, are two prompts; one typed later is a third', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [
+        enqueue('yes', 0), enqueue('yes', 1), reply('ok', 2),
+        dequeue(3), user('yes', 4), dequeue(5), user('yes', 6), reply('fine', 7),
+        user('yes', 900),
+      ])
+      expect(prompts(rows)).toEqual(['yes', 'yes', 'yes'])
+    })
+
+    it('a remove that carries words takes out that queued prompt, not the oldest', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('alpha', 0), enqueue('beta', 1), remove(2, 'beta'), reply('ok', 3), dequeue(4), user('alpha', 5)])
+      // alpha is met once by its own entry; beta was absorbed
+      expect(prompts(rows)).toEqual(['alpha', 'beta'])
+    })
+
+    it('a remove with no words takes out the oldest queued prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('alpha', 0), enqueue('beta', 1), remove(2), reply('ok', 3), dequeue(4), user('beta', 5), reply('fine', 6), user('alpha', 90)])
+      // alpha was taken out, so its later entry is a new prompt; beta is met by its own entry
+      expect(prompts(rows)).toEqual(['alpha', 'beta', 'alpha'])
+    })
+
+    it('prompts that were absorbed leave the queue, so many of them do not push a waiting prompt out of it', () => {
+      const n = makeNormalizer()
+      const lines = [enqueue('keep waiting', 0)]
+      for (let i = 0; i < 40; i++) lines.push(enqueue(`absorbed ${i}`, 1 + 2 * i), remove(2 + 2 * i, `absorbed ${i}`))
+      lines.push(reply('done', 100), dequeue(101), user('keep waiting', 102))
+      const rows = feed(n, lines)
+      // the 40 absorbed ones and the waiting one: its own entry is met, not a 42nd prompt
+      expect(prompts(rows)).toHaveLength(41)
+    })
+
+    it('popAll empties the queue: words put back and sent again are a new prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('a plan', 0), enqueue('another', 1), dequeue(2), popAll(3), user('a plan', 4)])
+      expect(prompts(rows)).toEqual(['a plan', 'another', 'a plan'])
+    })
+
+    it('a message from another agent that waits in the queue is a background row, not a prompt of the reader', () => {
+      const n = makeNormalizer()
+      const rows = n.push(enqueue('<agent-message from="peer">the build is green</agent-message>'))
+      expect(rows.map((r) => [r.role, r.kind])).toEqual([['user', 'background']])
+      expect(prompts(rows)).toEqual([])
+    })
+
+    it('a user entry that repeats queued words with no dequeue before it is a prompt of its own', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('continue', 0), user('continue', 1)])
+      expect(prompts(rows)).toEqual(['continue', 'continue'])
     })
 
     it('rows keep rising indexes whatever the mix', () => {
       const n = makeNormalizer()
-      const rows = [
-        ...n.push(line(userEntry('first'))),
-        ...n.push(enqueue('second')),
-        ...n.push(line(assistantEntry('ok'))),
-        ...n.push(line(userEntry('second', { timestamp: '2024-01-15T10:02:00.000Z' }))),
-        ...n.push(line(userEntry('third', { timestamp: '2024-01-15T10:03:00.000Z' }))),
-      ]
-      expect(rows.map((r) => r.idx)).toEqual([0, 1, 2, 3])
-      expect(rows.map((r) => r.content)).toEqual(['first', 'second', 'ok', 'third'])
+      const rows = feed(n, [
+        user('first', 0), reply('working', 1), enqueue('second', 2), reply('done', 3),
+        dequeue(4), user('second', 5), reply('ok', 6), user('third', 120),
+      ])
+      expect(rows.map((r) => r.idx)).toEqual([0, 1, 2, 3, 4, 5])
+      expect(rows.map((r) => r.content)).toEqual(['first', 'working', 'second', 'done', 'ok', 'third'])
     })
 
     it('an empty or odd queue record gives no row, and a slash command typed meanwhile is a command', () => {
