@@ -38,6 +38,10 @@ const M = req('./run-matrix.cjs') as {
   FOCUS_SETTLE: number
   FRAMES_SEC: number
   START_WATCH_SEC: number
+  isBusy: (mode: string) => boolean
+  loadOf: (run: Run, o: Opts) => string
+  HOOKS_ORDER: ReadonlyArray<readonly [string, string]>
+  HOOKS_RATE: number
 }
 type Session = { id: string; label?: string; customName?: string; resumeUuid: string; resumeCwd?: string; workingDirectory?: string; claudeOptions?: Record<string, unknown>; shellOnly?: boolean }
 const Gs = req('./gen-sessions.cjs') as {
@@ -140,7 +144,7 @@ describe('the beta.33 probes grid (--probes)', () => {
 
   it('adds the focus windows after busy at --focus-at, the fill window at --fill-at, and the cold starts at the middle N', () => {
     const runs = M.planMatrix(o)
-    expect(runs.map((r) => [r.id, r.kind])).toEqual([['n1', 'grid'], ['n8', 'grid'], ['n25', 'grid'], ['starts', 'starts']])
+    expect(runs.map((r) => [r.id, r.kind])).toEqual([['n1', 'grid'], ['n8', 'grid'], ['n25', 'grid'], ['hooks-n10', 'hooks'], ['starts', 'starts']])
     expect(runs[0].phases.map((p) => [p.tag, p.mode, p.settle, p.window, p.profile, p.ab])).toEqual([['n1-idle', 'idle', 120, 60, 60, 0], ['n1-busy', 'busy', 60, 60, 60, 0]])
     expect(runs[1].phases.slice(2).map((p) => [p.tag, p.mode, p.focus, p.settle, p.frames, p.profile])).toEqual([
       ['n8-busy-focused', 'busy', 'focused', M.FOCUS_SETTLE, M.FRAMES_SEC, 0],
@@ -148,7 +152,7 @@ describe('the beta.33 probes grid (--probes)', () => {
     ])
     // The fill window starts as the fill does: no settle.
     expect(runs[2].phases.slice(2).map((p) => [p.tag, p.mode, p.settle, p.window])).toEqual([['n25-fill', 'fill', 0, 60]])
-    expect([runs[3].n, runs[3].starts, runs[3].phases]).toEqual([8, 5, []])
+    expect([runs[4].n, runs[4].starts, runs[4].phases]).toEqual([8, 5, []])
   })
 
   it("counts the focus windows' frames and the cold starts in its length and the transcript writer's", () => {
@@ -286,6 +290,16 @@ describe('the start state every run is put back to', () => {
     expect(() => Gs.generate(['--off', 'watchdog'], stage)).toThrow(/--off is none, tokenomics, logging, hooks/)
     expect(() => Gs.generate(['--n', '0'], stage)).toThrow(/--n is a whole number from 1 to 60/)
     expect(() => Gs.generate(['--load', 'chunks=1000'], stage)).toThrow(/--load: chunksPerSec 1000 is outside the range/)
+  })
+
+  it('writes the busy-nohooks mode (busy with the hook events held) into fake-stage.json, and the hooks rate of a hooks run, and still refuses a mode it does not know', () => {
+    Gs.generate(['--load', 'status=2,chunks=30,hooks=0.54', '--mode', 'busy-nohooks'], stage)
+    const fake = JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8'))
+    expect(fake.mode).toBe('busy-nohooks')
+    expect(fake.load).toEqual({ statusPerSec: 2, chunksPerSec: 30, hooksPerSec: 0.54, root })
+    Gs.generate(['--mode', 'busy'], stage)
+    expect(JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8')).mode).toBe('busy')
+    expect(() => Gs.generate(['--mode', 'busy-nohook'], stage)).toThrow(/--mode is idle or busy \(or fill, or busy-nohooks: busy with no hook event sent\), not busy-nohook/)
   })
 
   it('writes the load knobs into fake-stage.json with the staging root, takes them out with --load off, and knows fill', () => {
@@ -649,5 +663,89 @@ describe('the process-start watcher gets as long to arm as a loaded runner needs
     const src = readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')
     expect(src).not.toMatch(/k < 60\b/)
     expect(src.match(/k < ARM_WAIT_SEC \* 2/g)).toHaveLength(2)
+  })
+})
+
+// OPT40 PR 8 (lane HOOK40 PR 1): the hooks off/on pairs. A run of its own at ten tabs: the stand-ins send hook events in the
+// "on" windows and hold them in the "off" windows, two pairs with the order turned round in the second, each window read for
+// the whole machine's busy time. Every other run keeps its load, so the processor cells stay comparable with older builds.
+describe('the hooks off/on pairs (--hooks-at)', () => {
+  const probes = () => M.parseOptions(['--probes'])
+  const hooksRun = (o: Opts) => M.planMatrix(o).find((r) => r.kind === 'hooks')
+
+  it('is in the probes plan at ten tabs by default and in no other plan: not the B1 grid, not the day', () => {
+    expect(probes().hooksAt).toEqual([10])
+    expect(M.parseOptions([]).hooksAt).toEqual([])
+    expect(M.parseOptions(['--day']).hooksAt).toEqual([])
+    expect(hooksRun(M.parseOptions([]))).toBeUndefined()
+    expect(hooksRun(M.parseOptions(['--day']))).toBeUndefined()
+    // The CI probes leg's own arguments (scripts/perf/ci-measure.cjs) carry it with no change to them.
+    expect(M.planMatrix(M.parseOptions(['--probes', '--n', '1,10,25', '--focus-at', 'none'])).map((r) => r.id)).toEqual(['n1', 'n10', 'n25', 'hooks-n10', 'starts'])
+  })
+
+  it('has four windows in the order off, on, on, off, hooks held in the off ones, each read for the machine', () => {
+    const r = hooksRun(probes())!
+    expect([r.id, r.kind, r.n, r.off]).toEqual(['hooks-n10', 'hooks', 10, 'none'])
+    expect(M.HOOKS_ORDER).toEqual([['off', 'busy-nohooks'], ['on', 'busy'], ['on-2', 'busy'], ['off-2', 'busy-nohooks']])
+    expect(r.phases.map((p) => [p.tag, p.mode])).toEqual([['n10-hooks-off', 'busy-nohooks'], ['n10-hooks-on', 'busy'], ['n10-hooks-on-2', 'busy'], ['n10-hooks-off-2', 'busy-nohooks']])
+    expect(r.phases.every((p) => (p as Phase & { machineCpu?: boolean }).machineCpu === true && p.profile === 0 && p.ab === 0 && !p.focus)).toBe(true)
+    // The first settle is the run's own; the later ones are the mode's.
+    expect(r.phases.map((p) => p.settle)).toEqual([120, 60, 60, 60])
+  })
+
+  it('reads a window twice as long as the probes\' own, and says its rate: 0.54 hook events a second a tab', () => {
+    const r = hooksRun(probes())!
+    expect(r.phases.map((p) => p.window)).toEqual([120, 120, 120, 120])
+    expect((r as Run & { hooks?: number }).hooks).toBe(0.54)
+    expect(M.HOOKS_RATE).toBe(0.54)
+    const o = M.parseOptions(['--probes', '--hooks-rate', '0.2', '--hooks-window', '90'])
+    const r2 = hooksRun(o)! as Run & { hooks?: number }
+    expect([r2.hooks, r2.phases[0].window]).toEqual([0.2, 90])
+    // A short quick run (the CI quick plan) gives a short hooks window too.
+    expect(hooksRun(M.parseOptions(['--probes', '--window', '20']))!.phases[0].window).toBe(40)
+  })
+
+  it('moves with --hooks-at, and none takes it out', () => {
+    expect(hooksRun(M.parseOptions(['--probes', '--hooks-at', 'none']))).toBeUndefined()
+    const two = M.planMatrix(M.parseOptions(['--probes', '--hooks-at', '4,10'])).filter((r) => r.kind === 'hooks')
+    expect(two.map((r) => [r.id, r.n])).toEqual([['hooks-n4', 4], ['hooks-n10', 10]])
+    expect(M.parseOptions(['--hooks-at', '10']).hooksAt).toEqual([10])
+  })
+
+  it.each([
+    [['--probes', '--hooks-rate', '0.05'], /--hooks-rate must be a number of at least 0.1/],
+    [['--probes', '--hooks-rate', '25'], /--hooks-rate is at most 20/],
+    [['--probes', '--hooks-window', '5'], /--hooks-window \(5 s\) must hold at least two --interval/],
+    [['--probes', '--hooks-at', '0'], /--hooks-at: 0 is not a whole number from 1 to 60/],
+    [['--probes', '--hooks-at', '61'], /--hooks-at: 61/],
+    [['--probes', '--hooks-rate'], /--hooks-rate needs a value/],
+  ])('refuses %j before anything starts', (argv, message) => {
+    expect(() => M.parseOptions(argv)).toThrow(message)
+  })
+
+  it('gives the hooks run its rate on top of the probes\' load and every other run the load it had, so the other cells compare with older builds', () => {
+    const o = probes()
+    const runs = M.planMatrix(o)
+    expect(M.loadOf(runs.find((r) => r.kind === 'hooks')!, o)).toBe('status=2,chunks=30,profile-mb=2.5,profile-every=10,hooks=0.54')
+    for (const r of runs.filter((x) => x.kind !== 'hooks')) expect(M.loadOf(r, o), r.id).toBe('status=2,chunks=30,profile-mb=2.5,profile-every=10')
+    // No load given (--load off): the hooks run has just its rate; a B1 run has 'off'.
+    const off = M.parseOptions(['--probes', '--load', 'off'])
+    expect(M.loadOf(hooksRun(off)!, off)).toBe('hooks=0.54')
+    const b1 = M.parseOptions([])
+    expect(M.loadOf(M.planMatrix(b1)[0], b1)).toBe('off')
+    // What gen-sessions.cjs takes it as.
+    expect(Gs.parseLoadSpec(M.loadOf(hooksRun(o)!, o), 'R')).toMatchObject({ hooksPerSec: 0.54, statusPerSec: 2, chunksPerSec: 30 })
+  })
+
+  it('counts busy-nohooks as a busy mode (the transcript writer runs through it) and idle and fill as not', () => {
+    expect([M.isBusy('busy'), M.isBusy('busy-nohooks'), M.isBusy('idle'), M.isBusy('fill')]).toEqual([true, true, false, false])
+  })
+
+  it('adds its windows to the plan\'s length: the four settles and windows', () => {
+    const o = probes()
+    const without = M.parseOptions(['--probes', '--hooks-at', 'none'])
+    const extra = M.planSeconds(M.planMatrix(o), o) - M.planSeconds(M.planMatrix(without), without)
+    expect(extra).toBeGreaterThanOrEqual(4 * 120 + 120 + 3 * 60)
+    expect(extra).toBeLessThan(2 * (4 * 120 + 120 + 3 * 60) + 600)
   })
 })

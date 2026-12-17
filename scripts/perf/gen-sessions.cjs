@@ -33,7 +33,7 @@ const crypto = require('crypto')
 const S = require(path.join(__dirname, '..', 'readme-shots', 'stage', 'stage-root.js'))
 
 const OFF_SETTING = Object.freeze({ tokenomics: 'tokenomicsEnabled', logging: 'loggingEnabled', hooks: 'hooksEnabled' })
-const MODES = Object.freeze(['idle', 'busy', 'fill'])
+const MODES = Object.freeze(['idle', 'busy', 'fill', 'busy-nohooks'])
 const MAX_SESSIONS = 60
 const FAKE_MODE = require(path.join(__dirname, '..', 'readme-shots', 'stage', 'fake-mode.js'))
 /** The --load spec's keys: the knob each sets in fake-stage.json's `load`, and how a value is turned into it. */
@@ -135,7 +135,7 @@ function generate(argv, stage) {
   const say = (s) => { said.push(s); console.log(s) }
 
   const mode = opt('--mode')
-  if (mode !== undefined && !MODES.includes(mode)) throw new S.StageRefusal(`--mode is idle or busy (or fill), not ${mode}`)
+  if (mode !== undefined && !MODES.includes(mode)) throw new S.StageRefusal(`--mode is idle or busy (or fill, or busy-nohooks: busy with no hook event sent), not ${mode}`)
   const loadArg = opt('--load')
   let load
   if (loadArg !== undefined && loadArg !== 'off') { try { load = parseLoadSpec(loadArg, stage.ROOT) } catch (e) { throw new S.StageRefusal(e.message) } }

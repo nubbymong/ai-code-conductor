@@ -665,10 +665,10 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(S.summarise([null, null])).toBeNull()
   })
 
-  it('puts the builds in the order given, one column each, with the eight rows the notes quote', () => {
+  it('puts the builds in the order given, one column each, with the ten rows the notes quote (the two hook rows after the processor rows)', () => {
     const t = S.stableTable(three())
     expect(t.builds.map((b) => b.label)).toEqual(['2.1.2', '2.1.3-beta.39', 'candidate'])
-    expect(t.rows.map((r) => r.key)).toEqual(['cpuRest', 'cpu10', 'cpu25', 'memStart', 'memEnd', 'mbPerHour', 'logPerHour', 'filePerHour'])
+    expect(t.rows.map((r) => r.key)).toEqual(['cpuRest', 'cpu10', 'cpu25', 'hookCpu', 'hookMs', 'memStart', 'memEnd', 'mbPerHour', 'logPerHour', 'filePerHour'])
     const md = table(three())
     expect(md).toContain('| Figure | 2.1.2 | 2.1.3-beta.39 | candidate |')
     const reversed = table(three().reverse())
@@ -1088,5 +1088,140 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
   it('refuses no build folder and more than three', () => {
     expect(run(['--builds']).status).not.toBe(0)
     expect(run(['--builds', 'a', 'b', 'c', 'd']).status).not.toBe(0)
+  })
+})
+
+// OPT40 PR 8 (lane HOOK40 PR 1): what a hook event costs, read from the hooks off/on pairs of a probes run: two rows in the stable
+// table (processor seconds an hour, milliseconds an event), "not measured" where no pair could be read, never 0, and the rate the
+// day's processes-started row was read at.
+describe('the hooks off/on rows', () => {
+  type HookBuild = { label: string; version: string; machines: string[]; probes: unknown[]; day: unknown[]; hooks?: Array<Record<string, unknown>> }
+  const S = R as unknown as { renderStable: (builds: HookBuild[], o?: Record<string, unknown>) => string[]; stableTable: (builds: HookBuild[]) => { rows: Array<{ key: string; cells: Array<{ runs: number; mean: number; spread: number | null; expected: number } | null> }> } }
+  const pair = (secPerHour: number | null, msPerEvent: number | null = null) => (secPerHour === null ? null : { coresOff: 2, coresOn: 2 + secPerHour / 3600, secPerHour, eventsPerSec: 5.4, msPerEvent })
+  const hooks = (pairs: Array<ReturnType<typeof pair>>, over: Record<string, unknown> = {}) => ({ n: 10, rate: 0.54, windowSec: 120, cpus: 4, defender: true, pairs, ...over })
+  const build = (label: string, h?: Array<Record<string, unknown>>): HookBuild => ({ label, version: label, machines: ['GitHub-hosted runner'], probes: [], day: [], ...(h ? { hooks: h } : {}) })
+  const md = (builds: HookBuild[]) => S.renderStable(builds, {}).join('\n')
+  const rowOf = (text: string, start: string) => text.split('\n').find((l) => l.startsWith('| ' + start)) || ''
+
+  it('shows the processor seconds an hour and the milliseconds an event of each build, the mean of its two pairs with their spread', () => {
+    const text = md([build('2.1.2', [hooks([pair(100, 5.0), pair(110, 5.5)])]), build('candidate', [hooks([pair(40, 2.0), pair(42, 2.2)])])])
+    expect(rowOf(text, 'Processor seconds an hour for hook events')).toContain('| 105 (spread 10) | 41 (spread 2) |')
+    expect(rowOf(text, 'Milliseconds of processor an hook event costs')).toContain('| 5.3 (spread 0.5) | 2.1 (spread 0.2) |')
+  })
+
+  it('says not measured for a build with no hooks run, and for one whose pairs both failed: never 0', () => {
+    const text = md([build('2.1.2'), build('beta', [hooks([null, null])]), build('candidate', [hooks([pair(40, 2.0), pair(42, 2.2)])])])
+    const row = rowOf(text, 'Processor seconds an hour for hook events')
+    expect(row).toContain('| not measured | not measured | 41 (spread 2) |')
+    expect(row).not.toMatch(/\| 0(\.0)? /)
+    expect(rowOf(text, 'Milliseconds of processor an hook event costs')).toContain('| not measured | not measured |')
+  })
+
+  it('says "1 of 2 runs" where one pair of a build failed, and the milliseconds not measured where its events were not counted', () => {
+    const text = md([build('candidate', [hooks([pair(40, 2.0), null])]), build('beta', [hooks([pair(80, null), pair(90, null)])])])
+    expect(rowOf(text, 'Processor seconds an hour for hook events')).toContain('| 40 (1 of 2 runs) | 85 (spread 10) |')
+    expect(rowOf(text, 'Milliseconds of processor an hook event costs')).toContain('| 2.0 (1 of 2 runs) | not measured |')
+  })
+
+  it('keeps a negative reading as it is (noise is not a zero)', () => {
+    const text = md([build('candidate', [hooks([pair(-30, -1.5), pair(20, 1)])])])
+    expect(rowOf(text, 'Processor seconds an hour for hook events')).toContain('| -5 (spread 50)')
+  })
+
+  it('says what the two rows are, at what rate, and whether Defender\'s live check was on, for each build', () => {
+    const text = md([build('2.1.2', [hooks([pair(100, 5)], { defender: false })]), build('candidate', [hooks([pair(40, 2)], { defender: true })]), build('old')])
+    expect(text).toContain('each sending 0.54 hook events a second in a hooks on window and none in a hooks off window')
+    expect(text).toContain('two pairs of windows (off then on, then on then off: the order turned round)')
+    expect(text).toContain('about 120 s')
+    expect(text).toContain("- 2.1.2: Defender's live check was off; the machine has 4 logical CPUs.")
+    expect(text).toContain("- candidate: Defender's live check was on; the machine has 4 logical CPUs.")
+    expect(text).toContain('- old: no hooks off/on run.')
+    expect(text).toContain('every process in it, the short ones a hook event starts too')
+  })
+
+  it("says the rate the day's processes-started row was read at", () => {
+    const text = md([build('candidate')])
+    expect(rowOf(text, 'Processes started an hour under the app')).toContain("at the day's load of 2 hook events a second a tab")
+  })
+
+  it("marks the hook rows (!) when the builds' probes did not all run on the same processor, as the processor rows are", () => {
+    const processors = (name: string) => [{ name, mhz: 2300 }]
+    const withProc = (b: HookBuild, name: string) => ({ ...b, processors: { probes: processors(name) } }) as unknown as HookBuild
+    const text = md([withProc(build('a', [hooks([pair(40, 2)])]), 'Xeon A'), withProc(build('b', [hooks([pair(41, 2)])]), 'EPYC B')])
+    expect(rowOf(text, 'Processor seconds an hour for hook events')).toContain('(!)')
+  })
+})
+
+describe('a hooks run in a results folder', () => {
+  const F = R as unknown as { analyseFolder: (dir: string, serviceMap: Record<string, unknown>) => { json: Record<string, any> } }
+  const sum = (sent: number) => ({ files: 10, routes: { program: { sent, waits: { 20: sent } } }, dropped: 0, byKind: {} })
+  const cpu = (busySec: number, over: Record<string, unknown> = {}) => ({ cpus: 4, seconds: 112, idleSec: 448 - busySec, kernelSec: 200, userSec: 248, busySec, defenderRealtime: false, ...over })
+  /** A window of the hooks run: the machine busy `cores` cores, `events` hook events sent between the two readings of the records. */
+  const win = (tag: string, mode: string, cores: number, events: number, over: Record<string, unknown> = {}) => ({
+    tag, run: 'hooks-n10', kind: 'hooks', n: 10, mode, off: 'none', from: 0, to: 120000,
+    machineCpu: cpu(cores * 112, over), hookRecord: { start: sum(500), end: sum(500 + events), spanMs: 120_000 },
+  })
+
+  const hooksFolder = (root: string, windows: Array<ReturnType<typeof win>>) => {
+    const dir = join(root, 'hooks')
+    mkdirSync(dir, { recursive: true })
+    for (const w of windows) writeFileSync(join(dir, `window-${w.tag}.json`), JSON.stringify(w))
+    writeFileSync(join(dir, 'run.json'), JSON.stringify({
+      started: 1, options: { probes: true }, label: 'candidate', stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [],
+      runs: [{ id: 'hooks-n10', kind: 'hooks', n: 10, hooks: 0.54, appPid: 100, windows: windows.map((w) => ({ tag: w.tag, mode: w.mode, file: `window-${w.tag}.json` })), profiles: [], ab: [], errors: [] }],
+    }))
+    return dir
+  }
+  const four = () => [
+    win('n10-hooks-off', 'busy-nohooks', 1.0, 0), win('n10-hooks-on', 'busy', 1.2, 65),
+    win('n10-hooks-on-2', 'busy', 1.3, 65), win('n10-hooks-off-2', 'busy-nohooks', 1.05, 0),
+  ]
+
+  it('reads the two pairs into json.hooks, and the stable table\'s inputs are the probes run\'s', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-hooks-'))
+    try {
+      const { json } = F.analyseFolder(hooksFolder(root, four()), { services: [] })
+      expect(json.kind).toBe('probes')
+      expect(json.hooks.n).toBe(10)
+      expect(json.hooks.rate).toBe(0.54)
+      expect(json.hooks.defender).toBe(false)
+      expect(json.hooks.pairs).toHaveLength(2)
+      expect(json.hooks.pairs[0].secPerHour).toBeCloseTo(0.2 * 3600, 6)
+      expect(json.hooks.pairs[1].secPerHour).toBeCloseTo(0.25 * 3600, 6)
+      // 65 events over 120 s: 0.5417 a second; 0.2 cores over that is 369 ms an event.
+      expect(json.hooks.pairs[0].eventsPerSec).toBeCloseTo(65 / 120, 9)
+      expect(json.hooks.pairs[0].msPerEvent).toBeCloseTo(200 / (65 / 120), 6)
+      // The hooks windows are in no other table.
+      expect(json.windows.map((c: Cell) => c.tag)).toEqual([])
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('leaves out the pair whose machine reading failed, says not measured where none is left, and writes a section a reader can follow', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-hooks-'))
+    try {
+      const w = four()
+      w[3] = { ...w[3], machineCpu: { error: 'machine-cpu.ps1 exited 1' } as never }
+      const { json } = F.analyseFolder(hooksFolder(root, w), { services: [] })
+      expect(json.hooks.pairs[0]).not.toBeNull()
+      expect(json.hooks.pairs[1]).toBeNull()
+      const dir = join(root, 'hooks')
+      expect(spawnSync(process.execPath, [join(PERF, 'report.cjs'), dir], { encoding: 'utf8' }).status).toBe(0)
+      const md = readFileSync(join(dir, 'report.md'), 'utf8')
+      expect(md).toContain('### Hook events (N=10 working tabs, 0.54 hook events a second each in the hooks on windows)')
+      expect(md).toMatch(/\| off then on \| 1\.00 \| 1\.20 \| 0\.54 \| 720 \| 369\.2 \|/)
+      expect(md).toMatch(/\| on then off \(turned round\) \| not measured \| not measured \| not measured \| not measured \| not measured \|/)
+      expect(md).toContain("Windows Defender's live check was off")
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('leaves out a pair whose hooks off window was not off', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-hooks-'))
+    try {
+      const w = four()
+      w[0] = win('n10-hooks-off', 'busy-nohooks', 1.0, 60)
+      const { json } = F.analyseFolder(hooksFolder(root, w), { services: [] })
+      expect(json.hooks.pairs[0]).toBeNull()
+      expect(json.hooks.pairs[1]).not.toBeNull()
+    } finally { rmSync(root, { recursive: true, force: true }) }
   })
 })
