@@ -36,6 +36,9 @@ interface TokenomicsState {
   selected: TkSessionDetail | null
   loadingSummary: boolean
   loadingSessions: boolean
+  /** Load more's own request is running (2.1.3-beta.40): apart from `loadingSessions`, which the reads of the figures set, since a
+   *  read that keeps the rows shown leaves the button usable. A press while it is set does nothing. */
+  loadingMore: boolean
   indexJustCompleted: boolean
   /** 2.1.3-beta.4: a Rescan was asked for and has not read every file to
    *  its end yet. The figures stay up while it runs. */
@@ -104,6 +107,10 @@ let reading: Reading | null = null
 /** How many times Load more has added rows to the list. A read that was started to keep the rows the reader loaded checks it when it answers: rows added meanwhile are newer than what it read. */
 let rowsAddedByLoadMore = 0
 
+/** The Load more request that is running (the newest), and the filter it was asked for. One at a time for a filter: a press while it runs does nothing, since a second would ask main for the same rows again. */
+let moreFlight = 0
+let moreFilter: TkUiFilter | null = null
+
 /** TK1 (2.1.3-beta.39): tell main the page is on screen, or is not. Main
  *  keeps the usage worker watching only while it is, and lets it sleep
  *  after. Never waited for and never a failure: a main that refuses or has
@@ -155,6 +162,8 @@ async function readOnce(me: Reading, opts: { keepList?: boolean } | undefined): 
     return true
   }
 
+  // A Load more asked for another filter is let go: its answer adds nothing, and its button state is not this filter's.
+  if (get().loadingMore && moreFilter !== filter) { moreFlight++; set({ loadingMore: false }) }
   set({ loadingSummary: true, ...(quiet ? {} : { loadingSessions: true }), error: null })
 
   try {
@@ -206,6 +215,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
   selected: null,
   loadingSummary: false,
   loadingSessions: false,
+  loadingMore: false,
   indexJustCompleted: false,
   rescanning: false,
   error: null,
@@ -367,10 +377,15 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
   loadMore: async () => {
     const { nextCursor, filter } = get()
     if (!nextCursor) return
+    // One request at a time for a filter (a press that waits behind a slow one is not a second ask).
+    if (get().loadingMore && moreFilter === filter) return
 
     const tk = window.electronAPI.tokenomics
 
     const base = tkQueryFilter(filter, Date.now())
+    const me = ++moreFlight
+    moreFilter = filter
+    set({ loadingMore: true })
 
     try {
       const page = await tk.sessions({
@@ -390,6 +405,9 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     } catch (err) {
       console.error('[tokenomicsStore] loadMore failed', err)
       set({ error: err instanceof Error ? err.message : String(err) })
+    } finally {
+      // Only the newest request owns the flag: one let go (its filter changed) leaves it to the one that replaced it.
+      if (me === moreFlight) set({ loadingMore: false })
     }
   },
 

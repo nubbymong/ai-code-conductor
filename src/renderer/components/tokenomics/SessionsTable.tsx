@@ -167,6 +167,7 @@ export const SessionsTable = memo(function SessionsTable() {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const nextCursor = useTokenomicsStore((s) => s.nextCursor)
   const loadingSessions = useTokenomicsStore((s) => s.loadingSessions)
+  const loadingMore = useTokenomicsStore((s) => s.loadingMore)
   const loadMore = useTokenomicsStore((s) => s.loadMore)
   const selectSession = useTokenomicsStore((s) => s.selectSession)
 
@@ -224,7 +225,7 @@ export const SessionsTable = memo(function SessionsTable() {
         <div className="mt-3 flex justify-center">
           <button
             onClick={() => loadMore()}
-            disabled={loadingSessions}
+            disabled={loadingSessions || loadingMore}
             className="px-4 py-1.5 text-xs rounded-lg transition-colors disabled:opacity-40"
             style={{
               background: 'var(--surface-stage)',
@@ -232,7 +233,7 @@ export const SessionsTable = memo(function SessionsTable() {
               color: 'var(--text-secondary)',
             }}
           >
-            {loadingSessions ? 'Loading…' : 'Load more'}
+            {loadingSessions || loadingMore ? 'Loading…' : 'Load more'}
           </button>
         </div>
       )}
