@@ -118,6 +118,13 @@ export interface RunJob {
   timeoutMs: number
   capture: 'utf8' | 'latin1' | null
   env: Readonly<Record<string, string>>
+  /**
+   * The latest time (Date.now() milliseconds) the program may be STARTED. Runs on one drive go one after
+   * another on one thread, and the caller counts its wait from the send, so a run that waited behind a slow
+   * one may be given up by its caller before it reaches the front: the thread then answers { error ELATE }
+   * and starts nothing. Else a program the caller no longer waits for would run after its sequence ended.
+   */
+  notAfter: number
 }
 export type FileJob = GainJob | PeekJob | ReadJob | SaveJob | RunJob
 

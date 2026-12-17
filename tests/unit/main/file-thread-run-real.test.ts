@@ -16,7 +16,7 @@ const W = req('./file-thread-worker.cjs') as { runJob: (job: unknown, fs: unknow
 const WHOAMI = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe')
 const env = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'))
 const run = (over: Record<string, unknown>): Answer =>
-  W.runJob({ kind: 'run', file: WHOAMI, program: WHOAMI, args: ['/user', '/fo', 'csv', '/nh'], timeoutMs: 5000, capture: null, env: env(), ...over }, realFs, nodePath)
+  W.runJob({ kind: 'run', file: WHOAMI, program: WHOAMI, args: ['/user', '/fo', 'csv', '/nh'], timeoutMs: 5000, capture: null, env: env(), notAfter: Date.now() + 60_000, ...over }, realFs, nodePath)
 
 describe.runIf(process.platform === 'win32')('the worker\'s run job starts a real program', () => {
   it('answers the exit code 0 and, when asked, what it wrote', () => {

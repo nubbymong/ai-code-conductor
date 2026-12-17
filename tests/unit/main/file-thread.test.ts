@@ -405,7 +405,7 @@ describe('the worker\'s run job: which programs it starts, and how (FRZ40 pull r
   // tests/unit/main/file-thread-run-real.test.ts, which runs in CI only.
   const tool = (dir: string, name: string) => join(dir, name)
   const job = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
-    kind: 'run', file: tool(folder(), 'whoami.exe'), program: tool(folder(), 'whoami.exe'), args: ['/user'], timeoutMs: 1000, capture: null, env: {}, ...over,
+    kind: 'run', file: tool(folder(), 'whoami.exe'), program: tool(folder(), 'whoami.exe'), args: ['/user'], timeoutMs: 1000, capture: null, env: {}, notAfter: Date.now() + 60_000, ...over,
   })
 
   it('refuses a program that is not one of the two, a program with no folder, and one with a name only', () => {
@@ -437,6 +437,35 @@ describe('the worker\'s run job: which programs it starts, and how (FRZ40 pull r
 
   it('its file must be an absolute path like any job\'s: the lane is the drive it names', () => {
     expect(run(job({ file: 'relative.exe' }))).toEqual({ kind: 'error', name: 'EINVAL' })
+  })
+
+  it('a run carries the latest time it may START, and one that is not a time is refused', () => {
+    const d = folder()
+    for (const notAfter of [undefined, null, '1', Number.NaN, Number.POSITIVE_INFINITY, 0, -5]) {
+      expect(run(job({ file: d, program: tool(d, 'whoami.exe'), notAfter })), String(notAfter)).toEqual({ kind: 'error', name: 'EINVAL' })
+    }
+  })
+
+  it('a run whose time has passed is NOT started: its caller gave it up while it waited behind another run (review round, finding 5)', () => {
+    // Runs on one drive go one after another on one thread, and the caller of a run counts its wait from the
+    // submission. A run queued behind a slow one that the caller has given up on must not start afterwards:
+    // an access-list change made after its sequence has ended would race with a newer one, and a read would
+    // write its save file after the caller removed it. The program here is not there: a start would answer
+    // 'ran' with no exit code, never 'ELATE'.
+    const d = folder()
+    const late = run(job({ file: d, program: tool(d, 'whoami.exe'), notAfter: Date.now() - 1 }))
+    expect(late).toEqual({ kind: 'error', name: 'ELATE' })
+    const inTime = run(job({ file: d, program: tool(d, 'whoami.exe'), notAfter: Date.now() + 60_000 }))
+    expect(inTime).toEqual({ kind: 'ran', code: null, text: '' })
+  })
+
+  it('the time is read when the run reaches the front, not when it was sent: a job that waited past it answers late', () => {
+    const d = folder()
+    const sent = Date.now()
+    const waitedFor = vi.spyOn(Date, 'now').mockReturnValue(sent + 61_000)
+    try {
+      expect(run(job({ file: d, program: tool(d, 'whoami.exe'), notAfter: sent + 60_000 }))).toEqual({ kind: 'error', name: 'ELATE' })
+    } finally { waitedFor.mockRestore() }
   })
 })
 

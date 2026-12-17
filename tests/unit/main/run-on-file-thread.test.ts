@@ -18,7 +18,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { join, resolve } from 'node:path'
-import { startProgramOnFileThread, RUN_ANSWER_MARGIN_MS } from '../../../src/main/run-on-file-thread'
+import { startProgramOnFileThread, RUN_ANSWER_MARGIN_MS, RUN_QUEUE_WAIT_MS } from '../../../src/main/run-on-file-thread'
 import type { FileAnswer, FileJob, FileThreads } from '../../../src/main/file-thread'
 
 afterEach(() => { vi.useRealTimers() })
@@ -48,9 +48,14 @@ function taken(p: ReturnType<typeof startProgramOnFileThread>): NonNullable<type
 describe('startProgramOnFileThread', () => {
   it('sends one run job with the program, its arguments, the path the lane is chosen by, the time limit and the environment', async () => {
     const t = held()
+    const before = Date.now()
     const p = taken(startProgramOnFileThread({ ...base, env: { SystemRoot: 'C:\\Windows', Odd: 'x' }, threads: () => t }))
     expect(t.sent).toHaveLength(1)
-    expect(t.sent[0].job).toEqual({ kind: 'run', file: AT, program: TOOL, args: ['/a', 'b c'], timeoutMs: 5000, capture: null, env: { SystemRoot: 'C:\\Windows', Odd: 'x' } })
+    const { notAfter, ...rest } = t.sent[0].job
+    expect(rest).toEqual({ kind: 'run', file: AT, program: TOOL, args: ['/a', 'b c'], timeoutMs: 5000, capture: null, env: { SystemRoot: 'C:\\Windows', Odd: 'x' } })
+    // The latest time the run may START: the time of the send and the wait the caller allows for the runs ahead of it.
+    expect(notAfter).toBeGreaterThanOrEqual(before + RUN_QUEUE_WAIT_MS)
+    expect(notAfter).toBeLessThanOrEqual(Date.now() + RUN_QUEUE_WAIT_MS)
     t.sent[0].done({ kind: 'ran', code: 0, text: '' })
     await expect(p).resolves.toEqual({ code: 0, stdout: '' })
   })
@@ -106,13 +111,30 @@ describe('startProgramOnFileThread', () => {
     const t = held()
     let result: unknown = 'pending'
     void taken(startProgramOnFileThread({ ...base, env: {}, threads: () => t })).then((r) => { result = r })
-    await vi.advanceTimersByTimeAsync(base.timeoutMs + RUN_ANSWER_MARGIN_MS - 1)
+    // The wait counts from the send: what the runs ahead of it may take, its own limit, and a margin.
+    await vi.advanceTimersByTimeAsync(RUN_QUEUE_WAIT_MS + base.timeoutMs + RUN_ANSWER_MARGIN_MS - 1)
     expect(result).toBe('pending')
     await vi.advanceTimersByTimeAsync(2)
     expect(result).toEqual({ code: null, stdout: '' })
     expect(t.sent).toHaveLength(1) // not started a second time
     t.sent[0].done({ kind: 'ran', code: 0, text: '' })
     expect(result).toEqual({ code: null, stdout: '' })
+  })
+
+  it('a run that waited behind a slow one is never started once its caller has given it up: the job\'s own latest start is before the caller\'s give-up by the run\'s limit', async () => {
+    vi.useFakeTimers()
+    const t = held()
+    let result: unknown = 'pending'
+    void taken(startProgramOnFileThread({ ...base, env: {}, threads: () => t })).then((r) => { result = r })
+    const { notAfter } = t.sent[0].job
+    const sentAt = Date.now()
+    // The caller gives up at notAfter + timeoutMs + margin. A run that STARTS by notAfter has ended by
+    // notAfter + timeoutMs (its own limit counts from its start), so the caller never gives up on a run
+    // that is still going, and no run starts after the caller is gone.
+    expect(notAfter - sentAt).toBe(RUN_QUEUE_WAIT_MS)
+    await vi.advanceTimersByTimeAsync(notAfter - sentAt + base.timeoutMs + RUN_ANSWER_MARGIN_MS + 1)
+    expect(result).toEqual({ code: null, stdout: '' })
+    expect(Date.now()).toBeGreaterThan(notAfter) // the thread's own check refuses a start now (file-thread.test.ts)
   })
 
   it('an answer in the same turn as the send (an in-process reader) is taken, and leaves no timer running', async () => {

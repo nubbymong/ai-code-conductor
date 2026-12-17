@@ -17,9 +17,11 @@
 //  - null: the thread could not take the run (it was refused, or the thread had failed). Nothing was
 //    started. The caller starts the program the way it always did, so a file thread that is down is the
 //    behaviour of every beta before this one, never worse.
-//  - A run that was taken and has not answered within its time limit and RUN_ANSWER_MARGIN_MS (a drive
-//    that does not answer holds the thread in the program) is answered as a run that did not end. It is
-//    never started a second time.
+//  - A run that was taken and has not answered within RUN_QUEUE_WAIT_MS, its time limit and
+//    RUN_ANSWER_MARGIN_MS (a drive that does not answer holds the thread in the program) is answered as a
+//    run that did not end. It is never started a second time, and it is never started AFTER that: the thread
+//    does not start a run past its `notAfter`, and a run that does start by then has ended before the
+//    caller's give-up (its limit counts from its start).
 // The program, its arguments and its time limit are the caller's; the worker accepts only absolute paths
 // of two Windows programs (whoami.exe, icacls.exe) and holds the sizes (file-thread-worker.cjs).
 import { isAbsolute } from 'path'
@@ -27,6 +29,14 @@ import { defaultFileThreads, type FileThreads } from './file-thread'
 
 /** How long past its time limit a run is waited for before it is given up as one that did not end. */
 export const RUN_ANSWER_MARGIN_MS = 10_000
+/**
+ * How long a run may wait behind the runs ahead of it on its drive before it is not started at all. Runs on
+ * one drive go one after another on one thread, and a run's own limit counts from its START (spawnSync's), not
+ * from its send: a 5 s run behind a 30 s one used to be given up as a run that did not end although it had
+ * not started, and then started anyway. The job carries its latest start (`notAfter`, checked by the thread),
+ * and the caller waits that long, the run's own limit, and the margin.
+ */
+export const RUN_QUEUE_WAIT_MS = 60_000
 
 export interface ProgramRunRequest {
   /** The program, by absolute path. */
@@ -89,6 +99,7 @@ export function startProgramOnFileThread(request: ProgramRunRequest): Promise<Pr
       timeoutMs: request.timeoutMs,
       capture: request.capture,
       env: request.env ?? ownEnvironment(),
+      notAfter: Date.now() + RUN_QUEUE_WAIT_MS,
     }, (answer) => {
       if (answer.kind === 'ran') finish({ code: answer.code, stdout: answer.text })
       else if (answer.kind === 'error' && answer.name === 'EWORKER') finish(null)
@@ -99,7 +110,7 @@ export function startProgramOnFileThread(request: ProgramRunRequest): Promise<Pr
   }
   if (!taken) return null
   if (!settled) {
-    timer = setTimeout(() => finish(DID_NOT_END), request.timeoutMs + RUN_ANSWER_MARGIN_MS)
+    timer = setTimeout(() => finish(DID_NOT_END), RUN_QUEUE_WAIT_MS + request.timeoutMs + RUN_ANSWER_MARGIN_MS)
     ;(timer as { unref?: () => void }).unref?.()
   }
   return promise

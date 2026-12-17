@@ -63,7 +63,11 @@
 //         program that ended on its own, and null for one that did not (killed on the
 //         limit, never started, printed past the limit); `text` is '' unless captured.
 //         It runs on a thread of its own per drive (file-thread.ts), so a program held
-//         by a drive that does not answer never holds a read of that drive.
+//         by a drive that does not answer never holds a read of that drive. The job
+//         carries `notAfter`, the latest time it may START: runs on one drive are in
+//         order, a run can wait behind a slow one past what its caller allows, and one
+//         that reaches the front after `notAfter` is answered { error, ELATE } and
+//         starts nothing (its caller has given it up).
 // An error (the file is missing, the drive reports one) is answered
 // { kind: 'error', name } with the errno name, and nothing else.
 //
@@ -277,6 +281,8 @@ function run(path, job) {
   if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000) return { kind: 'error', name: 'EINVAL' }
   const capture = job.capture === undefined ? null : job.capture
   if (capture !== null && capture !== 'utf8' && capture !== 'latin1') return { kind: 'error', name: 'EINVAL' }
+  const notAfter = job.notAfter
+  if (typeof notAfter !== 'number' || !Number.isFinite(notAfter) || notAfter <= 0) return { kind: 'error', name: 'EINVAL' }
   const env = job.env
   if (!env || typeof env !== 'object' || Array.isArray(env)) return { kind: 'error', name: 'EINVAL' }
   const keys = Object.keys(env)
@@ -284,6 +290,9 @@ function run(path, job) {
   for (const k of keys) {
     if (typeof env[k] !== 'string' || k.includes('\0') || env[k].includes('\0')) return { kind: 'error', name: 'EINVAL' }
   }
+  // The caller counts its wait from the send, and the runs ahead of this one may have taken longer than it
+  // allowed: a run whose time has passed is not started (its caller has answered for it already).
+  if (Date.now() > notAfter) return { kind: 'error', name: 'ELATE' }
   let result
   try {
     result = require('node:child_process').spawnSync(program, args, {
