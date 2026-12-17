@@ -129,6 +129,95 @@ describe('the Tokenomics page tells main when it is on screen (TK1)', () => {
     expect(api.setOnScreen.mock.invocationCallOrder[2]).toBeLessThan(api.indexStatus.mock.invocationCallOrder[1])
   })
 
+  // The reader's place in the list (2.1.3-beta.40, One page tab): a hide and a
+  // show runs the page's start again, which only reads the figures afresh; it
+  // does not send the list back to its first page.
+  describe('the rows the reader loaded (Load more) are kept across a hide and a show', () => {
+    /** 120 rows in main's order; a row's cost is its place, until a case changes it. */
+    const ALL = Array.from({ length: 120 }, (_, i) => ({ sessionId: `r${String(i).padStart(3, '0')}`, costUsd: i }))
+    /** As main answers: `limit` rows after the cursor (its row place), and the cursor of the next. */
+    const paged = async (q: { cursor?: { lastTs: number } | null; limit?: number }) => {
+      const from = q.cursor ? q.cursor.lastTs : 0
+      const rows = ALL.slice(from, from + (q.limit ?? 50))
+      const next = from + rows.length
+      return { rows, nextCursor: next < ALL.length ? { lastTs: next, sessionId: ALL[next - 1].sessionId } : null }
+    }
+    const rows = () => useTokenomicsStore.getState().sessions as unknown as Array<{ sessionId: string; costUsd: number }>
+    const loadMore = async (): Promise<void> => { await act(async () => { await useTokenomicsStore.getState().loadMore() }); await settle() }
+
+    beforeEach(() => {
+      ALL.forEach((r, i) => { r.costUsd = i })
+      api.sessions.mockImplementation(paged as never)
+    })
+
+    it('a page that is hidden and shown again has the rows it had, read afresh; only the figures change', async () => {
+      await show(true)
+      expect(rows()).toHaveLength(50)
+      await loadMore()
+      expect(rows()).toHaveLength(100)
+      await show(false)
+      // A row changed while the page was hidden.
+      ALL[3].costUsd = 999
+      await show(true)
+      await settle()
+      expect(rows().map((r) => r.sessionId)).toEqual(ALL.slice(0, 100).map((r) => r.sessionId))
+      expect(rows()[3].costUsd).toBe(999)
+      // The rest is still there to load.
+      expect(useTokenomicsStore.getState().nextCursor).not.toBeNull()
+      await loadMore()
+      expect(rows()).toHaveLength(120)
+      expect(useTokenomicsStore.getState().nextCursor).toBeNull()
+    })
+
+    it('more rows than one answer holds (past 200) are read in turn: the whole list is back', async () => {
+      ALL.push(...Array.from({ length: 180 }, (_, i) => ({ sessionId: `r${String(120 + i).padStart(3, '0')}`, costUsd: 120 + i })))
+      try {
+        await show(true)
+        for (let i = 0; i < 4; i++) await loadMore()
+        expect(rows()).toHaveLength(250)
+        await show(false)
+        await show(true)
+        await settle()
+        expect(rows()).toHaveLength(250)
+      } finally {
+        ALL.length = 120
+      }
+    })
+
+    it('a page closed and opened again starts from the first page', async () => {
+      await show(true)
+      await loadMore()
+      expect(rows()).toHaveLength(100)
+      act(() => { root.unmount() })
+      await settle()
+      root = createRoot(container)
+      await show(true)
+      await settle()
+      expect(rows()).toHaveLength(50)
+    })
+
+    it('a pass that ends while the page is on screen reads the figures again and keeps the rows', async () => {
+      await show(true)
+      await loadMore()
+      expect(rows()).toHaveLength(100)
+      ALL[0].costUsd = 777
+      const onComplete = api.onIndexComplete.mock.calls[0][0] as (e: { drained: boolean; firstIndex: boolean; filesFailed: number }) => void
+      await act(async () => { onComplete({ drained: true, firstIndex: false, filesFailed: 0 }) })
+      await settle()
+      expect(rows()).toHaveLength(100)
+      expect(rows()[0].costUsd).toBe(777)
+    })
+
+    it('a filter changed starts from the first page, as it always did', async () => {
+      await show(true)
+      await loadMore()
+      expect(rows()).toHaveLength(100)
+      await act(async () => { useTokenomicsStore.getState().setRange('7d') })
+      await settle()
+      expect(rows()).toHaveLength(50)
+    })
+  })
+
   it('switched off in Settings says nothing, and asks main for nothing', async () => {
     setSettings({ tokenomicsEnabled: false })
     await show(true)
