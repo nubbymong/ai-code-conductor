@@ -1169,20 +1169,36 @@ which must be the only one that opens a shell, with nothing after it but blanks,
 redirection and no pipe into it, the program by its own name (not through `env`,
 `exec`, `sudo`, `command`, `time`, `nohup` or a path), and not one the command can
 skip: after a `||`, or after a test (`[`, `[[`, `test`, `command`, `type`, `which`,
-`hash`, `false`) with `&&`, anywhere back along its list, where the shell would
-not open, the CLI would not start, and nothing would say why. It rewrites that
+`hash`, `false`, the programs whose status says "not found" and nothing else, `grep`,
+`egrep`, `fgrep`, `pgrep`, `pidof`, `getent` and `cmp`, or `((`, an arithmetic test)
+with `&&`, anywhere back along its list,
+where the shell would not open, the CLI would not start, and nothing would say why.
+That check fails closed: the list is read right to left with the brackets of a
+substitution, a `( )` and a `{ }` group counted, so a `;` or a newline INSIDE one
+does not end it (`[ $(uname) = Linux ] && bash`, ``test `hostname` = a && nix develop``,
+`[[ ( -f x ) ]] && bash` are refused), a `&>` or `&>>` is a redirection and `|&` a pipe
+(`command -v nix &>/dev/null && nix develop` is refused), a newline right after `&&`
+or `||` (blanks and comments between) or after a backslash goes on with the same
+list, and only a `;`, a newline that ends a line or a lone `&` at the list's own
+level ends it. It rewrites that
 command: `nix develop ... -c sh -c <start>`, `nix-shell ... --run <start>`,
-`poetry run sh -c <start>` (`pipenv` too), `scl enable <collections> <start>` (after
-the `--` where the user wrote one: scl runs a lone word as the command text, as
-written, and joins several by rules that quote nothing, the 1.x line with bare
-spaces and 2.0.x with each later word in double quotes, so the start is ONE word),
-`bash -lc <start>`. The `<start>` is single-quoted text: `cd -- <folder> || exit 1`,
-`export` of the launch's own variables (the provider's, the terminal's, and the
-account's `LANG`, `TERM` and `COLORTERM`, each value in single quotes; a shell that
-clears its environment, `nix-shell --pure` or `nix develop -i`, would otherwise give
-the CLI none of them, an account's folder included; not `HOME`, `USER`, `LOGNAME`,
-`SHELL` or `PATH`, which the shell owns; a name a shell cannot set is refused at the
-launch), the clipboard stand-in's folder first on `PATH` where there is one, and
+`poetry run sh -c <start>` (`pipenv` too), `scl enable <collections> <start>` (the
+user's `--`, where they wrote one, is dropped: with no `--` scl takes the last word
+as the command and runs a lone word as written, in every version read, while after
+a `--` it joins the words by one of THREE rules that quote nothing or quote every
+word, the 1.x line with bare spaces, 20130529 to 20140815 (RHEL 7's package) with
+EVERY word in double quotes, the first too, and 2.0.x with the first bare and each
+later one in double quotes; so the start is ONE word and both spellings become
+`scl enable <collections> '<start>'`), `bash -lc <start>`. The `<start>` is single-quoted text: `cd -- <folder> || exit 1`,
+`export` of the launch's own variables (the provider's and the terminal's, each value
+in single quotes; a shell that clears its environment, `nix-shell --pure` or
+`nix develop -i`, would otherwise give the CLI none of them, an account's folder
+included; not `HOME`, `USER`, `LOGNAME`, `SHELL` or `PATH`, which the shell owns; a
+name a shell cannot set is refused at the launch), the account's `LANG`, `TERM` and
+`COLORTERM` set only where the shell has none (`[ -n "${LANG-}" ] || LANG=...`, then
+`export LANG TERM COLORTERM`), so what the user's own command exported before the
+shell, as `export LANG=de_DE.UTF-8 && nix develop`, is the value the CLI gets, as it
+is on the step path, the clipboard stand-in's folder first on `PATH` where there is one, and
 `exec` of the CLI's program and arguments, each in single quotes. The holder's own
 `WAYLAND_DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` (the socket Codex reads a picture
 from) are set on the login shell's process by the holder and cannot be carried: a
@@ -1198,6 +1214,29 @@ Opens a shell, Edit config) and again at the launch. A Windows machine's are all
 refused: the table is the POSIX shells'. A tab whose session an earlier build left
 under tmux (`tmux` in the route) is attached to first, whatever the command: the
 attach step never runs it, so the route does not refuse it and the launch reads none.
+
+The pair with a login shell outside the sh family (LEG39 PR 2 with PR 4): the shell
+kind decides which wrapper carries a command that opens a shell. The sh family's
+login shell runs the opens wrapper as `[<shell>, '-il', '-c', POST_CONNECT_OPENS_WRAPPER,
+<shell>, ...]`; any other login shell that is not fish or csh (nu, xonsh, a PowerShell
+on Linux, rc) runs it through the machine's own sh, `['/bin/sh', '-il', '-c',
+POST_CONNECT_OPENS_WRAPPER, <shell>, ...]`, as PR 2 runs the command as sh text there,
+and never starts that login shell; fish, csh and tcsh refuse every command that opens
+a shell, a shell of the table too (`postCommandOpens`, Opens a shell, Edit config, in
+the route and at the launch, one decision, `postCommandOpensOn`), because the rewrite
+is sh text and neither has a wrapper that hands the CLI to the shell a command opens.
+A command that opens no shell keeps PR 2's wrappers on every kind.
+
+**What the start text is, and is not** (ADR-009 note, 2.1.3-beta.39). The command
+BEFORE the rewrite stays in `AICC_POST_CONNECT`, never an argument. The REWRITTEN
+command carries the start text as an argument of the process it opens: `bash -lc
+'<start>'`, `nix develop -c sh -c '<start>'`, `nix-shell --run '<start>'`,
+`poetry run sh -c '<start>'`, `scl enable <collections> '<start>'`, so the machine's
+process list shows it to the machine's other users for as long as that process lives
+(with scl 1.x, the whole session). Today's values in it are paths, switches and ids
+(the session's folder, the account's folder, the terminal's colours, the locale, the
+CLI's own flags), never a credential. No secret may be added to the variables a launch
+sets without moving it out of this text first.
 
 **Sudo in a post-connect command** (ADR-030 parity row Containers and sudo;
 from 2.1.3-beta.26; a Terminal only tab's container, which this section once
@@ -1286,8 +1325,9 @@ container name or folder it refuses, a Runtime of a kind it does not know) is
 refused with its state. A container on a Windows machine takes the same route (2.1.3-beta.39, CON39 PR
 4): the `windowsContainer` reason is gone, and (CPC39) the reason
 `containerPostCommand` is gone with it, the NOT-YET list held three reasons
-(`password`, `postCommandOpens`, `postCommandShell`), and holds two since LEG39 PR 2
-(`password`, `postCommandOpens`). A step on a login shell outside the sh family is
+(`password`, `postCommandOpens`, `postCommandShell`), held two after LEG39 PR 2
+(`password`, `postCommandOpens`) and holds one since LEG39 PR 4 (`password`:
+`postCommandOpens` is class `refused`). A step on a login shell outside the sh family is
 `[<shell>, '-il', '-c', FISH_STEP]` for fish and `[<shell>, '-ic', CSH_STEP]` for csh
 and tcsh, the command read in that shell's syntax and the step ended with its
 status, and `['/bin/sh', '-il', '-c', MACHINE_STEP_WRAPPER, <shell>]` for any other:
