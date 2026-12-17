@@ -255,6 +255,65 @@ describe('a connect that fails', () => {
   })
 })
 
+describe('a retry that ends with no attach (a word closes it)', () => {
+  // Two narrow ways a terminal ends while its retry is open, with no attach to say back:
+  // another connection takes the terminal right after the attach reply (giveUp, replaced),
+  // and its program's exit arrives before the reply (finish). Without a word the window
+  // would show Reconnecting until the tab is closed.
+  type Inside = { replaced: boolean; giveUp: (why: string, endIt?: boolean) => void; finish: (code: number) => void }
+
+  async function retryOpen(local: boolean): Promise<{ r: Rig; said: Said[]; release: () => void }> {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    let go: () => void = () => {}
+    r.gate.wait = new Promise<void>((res) => { go = res })
+    r.h.fallBehind()
+    await until(() => words(said).includes('retrying'), 'the retrying')
+    return { r, said, release: go }
+  }
+
+  it.each([
+    ['this computer', true],
+    ['another machine', false],
+  ])('a terminal on %s that another connection takes while it attaches again says gaveup', async (_name, local) => {
+    const { r, said, release } = await retryOpen(local)
+    const inside = r.p as unknown as Inside
+    inside.replaced = true
+    inside.giveUp('another connection took this terminal', false)
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+    release()
+    await tick(40)
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it.each([
+    ['this computer', true],
+    ['another machine', false],
+  ])('a terminal on %s whose program ends while it attaches again says back', async (_name, local) => {
+    const { r, said, release } = await retryOpen(local)
+    ;(r.p as unknown as Inside).finish(0)
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'back'])
+    release()
+    await tick(40)
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('a terminal that is over after it said back says nothing more at its exit', async () => {
+    const said = listen()
+    const r = rig({ local: false })
+    await attached(r)
+    r.h.fallBehind()
+    await until(() => r.h.attaches === 2 && r.p.isAttached, 'the attach again')
+    await until(() => words(said).length === 2, 'the two words')
+    ;(r.p as unknown as Inside).finish(0)
+    await tick(30)
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+})
+
 describe('a terminal that says nothing', () => {
   it.each([
     ['a partner terminal on this computer', true],
