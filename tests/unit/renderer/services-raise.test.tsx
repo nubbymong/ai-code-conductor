@@ -316,9 +316,22 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
     expect(vi.getTimerCount()).toBe(base)
   })
 
-  it('open, the part does not say it: Services says it', async () => {
+  it('open, a slow freeze is still said: it is a state, not news that opening Services marks as seen', async () => {
     const p = await mountPill(slowSnap(), () => {}, true)
-    expect(said(p.btn())).toBeNull()
+    expect(said(p.btn())).toBe('Slow')
+    expect(p.btn().getAttribute('data-tone')).toBe('warn')
+    // Shut and opened again, it does not come and go.
+    await p.show(false)
+    expect(said(p.btn())).toBe('Slow')
+    await p.show(true)
+    expect(said(p.btn())).toBe('Slow')
+  })
+
+  it('a press that closes Services, while a freeze is slow, asks it for nothing', async () => {
+    const p = await mountPill(slowSnap(), () => {}, true)
+    await act(async () => { p.btn().click() })
+    expect(takeFreezesFocus()).toBe(false)
+    expect(takeWeekFocus()).toBe(false)
   })
 
   it('a press asks Services to open at Freezes today, not This week, and asks it once', async () => {
