@@ -308,7 +308,7 @@ describe('the cards, the README and the strays', () => {
     // Moved (STAT40, 2.1.3-beta.40): the guide says the title bar's machine part in place of an amber dot.
     expect(g).toContain('and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**. While a tab is open on it, the title bar also shows the machine')
     expect(g).not.toContain('point at it for which card')
-    expect(g).toContain('shows every account as a card: one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
+    expect(g).toContain('in its harness pill, one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
     expect(g).not.toMatch(BETA32_ACCOUNTS_CARD)
     expect(g).toContain('asks first: **Carry conversation** (Claude Code then asks whether to copy it to the other account')
     expect(g).toContain('or **New conversation**. **Cancel** changes nothing.')

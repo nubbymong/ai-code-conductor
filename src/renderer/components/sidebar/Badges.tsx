@@ -567,9 +567,13 @@ export interface HarnessPillProps extends Omit<React.HTMLAttributes<HTMLSpanElem
  * flat and dark, the harness's LOGO itself in its colour, no gradient, no
  * ring). Where it is drawn is a prop and not a copy:
  *
- * - the Accounts cards, the Add panel and the Machines bar draw the mark: the
- *   logo alone in an 18px round pill (`mark`), named for a screen reader and
- *   the hover, or, beside its own name, a picture only (`decorative`);
+ * - the Add panel, the Accounts page's harness chips and the Machines bar draw
+ *   the mark: the logo alone in an 18px round pill (`mark`), named for a
+ *   screen reader and the hover, or, beside its own name, a picture only
+ *   (`decorative`);
+ * - the Accounts cards draw it named (`decorative`, with the assistant's
+ *   one-word name as its child, the `hpill--named` class: accounts/AccountCard.tsx
+ *   AccountHarnessPill), still 18px tall;
  * - the session card draws the pill it grows its model and effort from
  *   (`CardHarnessPill`): its class, its logo's class and the parts after the
  *   logo come in as props, and it keeps its own fit steps.

@@ -1,12 +1,13 @@
 // The Accounts page, as the dashboard of
 // 2.1.3-beta.31 (#534, the approved v3 design, plan 3.1) with the approved
 // "Accounts page" mockup v1 of 2.1.3-beta.32 (canvas 583a78fb501131b78882fb78):
-// two focus areas. beta.31's overview tiles are gone, and nothing takes
-// their place.
+// two focus areas. beta.31's overview tiles are gone; since 2.1.3-beta.40 a
+// chip for each assistant, after the views, takes their one job: list one
+// assistant's accounts at a time.
 //
 //  - The list: the contexts (Contexts.tsx: Availability with "Hide in use",
-//    All, the saved views, New view) over one card per account
-//    (AccountCard.tsx), each CARD_WIDTH_PX wide, in two left-aligned
+//    All, the saved views, New view, and the assistant chips) over one card
+//    per account (AccountCard.tsx), each CARD_WIDTH_PX wide, in two left-aligned
 //    columns from CARD_TWO_COLUMNS_PAGE_PX of PAGE (one under it: the
 //    page's width decides, so opening the bar never moves a card; the
 //    approved mockup v2 of 2.1.3-beta.33), in the Account usage page's groups: In use, Available, Not
@@ -192,12 +193,16 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   onNow.delete(PROFILES_PROVIDER)
   if (data.profiles.on) onNow.add(PROFILES_PROVIDER)
   const providersOn = PROVIDER_IDS.filter((p) => onNow.has(p))
-  // A saved provider context (beta.31's tile press; its token still clears
-  // it) that is not on now: every card shows, and the choice is kept for
+  // A saved provider context (a harness chip's press, or beta.31's tile
+  // press) that is not on now: every card shows, and the choice is kept for
   // when it is back.
   const context: AccountContext = chosenContext.providerId && !providersOn.includes(chosenContext.providerId)
     ? (({ providerId: _p, ...rest }) => rest)(chosenContext)
     : chosenContext
+  // What an add that finishes later sees: the context now, not the one of the
+  // drawing that started it.
+  const contextNow = useRef(context)
+  contextNow.current = context
   const setContext = (next: AccountContext) => {
     const clean: AccountContext = { kind: next.kind }
     if (next.kind === 'view' && next.viewId) clean.viewId = next.viewId
@@ -344,6 +349,11 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     if (context.kind === 'view' && context.viewId === id) setContext({ ...context, kind: 'availability', viewId: undefined })
     return null
   }
+  // The harness chips: the assistants that are on and hold an account, in
+  // display order, and the one the context filters by while it is set (so a
+  // pressed chip can always be let go, even with nothing left under it).
+  const holding = new Set(items.map((i) => i.providerId))
+  const harnesses = providersOn.filter((p) => holding.has(p) || p === context.providerId)
   const providerScoped = context.providerId ? items.filter((i) => i.providerId === context.providerId) : items
   // The bar: its head, then its body, for the mode it is in.
   const barHead: { title: string; accent?: string; actions?: React.ReactNode; onClose: () => void } | null = bar === null ? null
@@ -404,7 +414,16 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     : bar.mode === 'details'
       ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onMenuItems={onMenuItems} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
       : bar.mode === 'add'
-        ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => { const why = await actions.addWith(p, choice); if (!why) closeBar(); return why }} onAccent={setAddAccent} />
+        ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => {
+          const why = await actions.addWith(p, choice)
+          if (!why) {
+            // The new card must be on the list: a chip for another assistant is let go with the bar.
+            const now = contextNow.current
+            if (now.providerId && now.providerId !== p) setContext({ ...now, providerId: undefined })
+            closeBar()
+          }
+          return why
+        }} onAccent={setAddAccent} />
         : <ViewEditor view={bar.view} saved={bar.saved} providers={providersOn} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
 
   const empty = settled && items.length === 0 && !data.profiles.loadError
@@ -481,8 +500,14 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 <Contexts
                   context={context}
                   views={views}
+                  harnesses={harnesses}
                   editingId={bar?.mode === 'view' ? (bar.saved ? bar.view.id : 'new') : null}
-                  onChange={(c) => { if (bar?.mode === 'view') closeBar(); setContext(c) }}
+                  onChange={(c) => {
+                    // The bar goes with its subject: the view editor, and the details of
+                    // an account the other assistant's chip leaves off the list.
+                    if (bar?.mode === 'view' || (bar?.mode === 'details' && c.providerId && shownItem && shownItem.providerId !== c.providerId)) closeBar()
+                    setContext(c)
+                  }}
                   onNewView={() => setBar({ mode: 'view', view: { id: newViewId(), name: '', rules: [] }, saved: false })}
                   onEditView={(id) => { const v = views.find((x) => x.id === id); if (v) setBar({ mode: 'view', view: v, saved: true }) }}
                 />

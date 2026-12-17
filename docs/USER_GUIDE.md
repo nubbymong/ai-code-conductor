@@ -729,16 +729,20 @@ ends at it, the tab offers **Start a new conversation**, and **Switch back**
 when the account it came from can still be used.
 
 **The Accounts page** (Accounts on the left rail) shows every account as a
-card: one pie of its week with the share used beside it (a red **5h** mark
-only while the 5-hour window is used up and the week is not), the hours to
-its reset as one number (**Resets 100 h**) and its sign-in. The cards are
+card: its assistant, **Claude** or **Codex**, in its harness pill, one pie of
+its week with the share used beside it (a red **5h** mark only while the
+5-hour window is used up and the week is not), the hours to its reset as one
+number (**Resets 100 h**) and its sign-in. The cards are
 grouped **In use**, **Available** and **Not usable now**, each group in the
 order of the week; **Availability** (with **Hide in use**), **All** and your
 own saved views (**New view**: a name and rules such as **Weekly left**,
-**Throwaway** or **Expires within**) choose what is listed. Click a card for
-its details in the right bar, among them **Machines**, the machines it is
-signed in on; right-click it (or press **Shift+F10**) for **Open details**,
-**Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**.
+**Throwaway** or **Expires within**) choose what is listed; while you have
+accounts of both assistants, two chips after the views, **Claude** and
+**Codex**, list only that assistant's (press the pressed one again for both).
+Click a card for its details in the right bar, among them **Machines**, the
+machines it is signed in on; right-click it (or press **Shift+F10**) for
+**Open details**, **Rename**, **Make active** or **Make inactive**, and
+**Mark as throwaway**.
 A state that needs a sentence shows as a word or two, such as **Needs
 attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
