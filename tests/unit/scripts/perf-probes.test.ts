@@ -846,6 +846,14 @@ describe("the day's figures: what grew from the reading at minute 30 to the end"
     expect(Q.dayFigures([], { starts: null, mainPid: 1 }).endMb).toBeNull()
   })
 
+  it('names the readings in which fewer CLIs ran than the tabs the day should have had, so a day that lost tabs is known', () => {
+    expect(Q.dayFigures(day(), { starts: null, mainPid: 1 }).tabsLost).toEqual([])
+    const d = day()
+    d[1] = { ...d[1], tabsAll: false }
+    d[3] = { ...d[3], tabsAll: false }
+    expect(Q.dayFigures(d, { starts: null, mainPid: 1 }).tabsLost).toEqual(['day-30m', 'day-rest'])
+  })
+
   it('keeps a heap reading that failed as a failure, never as a number', () => {
     const d = day()
     d[2] = reading('day-2h', 'busy', 119, 1500, { heap: { renderer: { error: 'the page did not answer' }, main: { usedMb: 44 } } })

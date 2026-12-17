@@ -587,7 +587,20 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(S.appCpuValue(lost)).toBeNull()
     expect(S.appCpuValue(whole)).toBe(20)
     const b: Build = { label: 'x', version: 'x', probes: [{ windows: [lost] }, { windows: [whole] }], day: [] }
-    expect(table([b])).toMatch(/\| Processor with 10 working tabs \(% of one core, the app\) \| 20\.0 \(1 of 2 runs\) \|/)
+    const md = table([b])
+    expect(md).toMatch(/\| Processor with 10 working tabs \(% of one core, the app\) \| 20\.0 \(1 of 2 runs\) \|/)
+    // And the table says which window it left out, and why.
+    expect(md).toMatch(/x: n10-busy had fewer CLIs running than tabs, so its processor figure is not quoted/)
+  })
+
+  it("does not quote a day in which tabs were lost: its memory and counts read not measured, and a line names the readings", () => {
+    const lost = (o: Record<string, number | null> = {}): Run => ({ day: { ...day(o).day!, tabsLost: ['day-30m', 'day-2h'] } })
+    const md = table([build('2.1.2', '2.1.2', [probes(10, 20, 40)], [lost()]), build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30)], [day()])])
+    expect(rowOf(md, 'Memory after the day')).toContain('| not measured | 1500 (one run) |')
+    expect(rowOf(md, 'File calls an hour')).toContain('| not measured | 90000 (one run) |')
+    expect(md).toMatch(/2\.1\.2 lost tabs in its day \(day-30m, day-2h\)/)
+    // A day with no lost tab is quoted as before.
+    expect(table(three())).not.toContain('lost tabs in its day')
   })
 
   it('is the mean of the runs with their spread, from the values it has', () => {
