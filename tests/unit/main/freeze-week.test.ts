@@ -43,8 +43,8 @@ const TIMER_TAIL = ['listOnTimeout (timers:5)', 'processTimers (timers:6)']
 /** The watchdog's timer reading settings.json: `run` in one build, `run2` in another (the bundler's own number). */
 const settingsFromTimer = (run: string) => [...CLOCK, '(anonymous) (index.js:812)', 'readConfig (index.js:640)', 'readWatchdogSettings (index.js:1210)', 'silenceWindowMs (index.js:1230)', `${run} (index.js:1244)`, ...TIMER_TAIL]
 const rolloutRead = [...CLOCK, 'runTimedFs (index.js:223)', '(anonymous) (index.js:7)', 'readNew (index.js:1258)', '(anonymous) (index.js:1073)', ...TIMER_TAIL]
-const icaclsFromRotation = ['ErrnoException (errors:1)', 'spawnSync (child_process:1)', 'spawnSync (child_process:2)', 'execFileSync (child_process:3)', 'func (node_init:3)', '(anonymous) (index.js:5)', 'timedStart (loop-stall-monitor-DZ1vgSJ7.js:70)', '(anonymous) (index.js:6)', 'windowsAclEntries (index.js:365)', 'runAclStepsHere (index.js:300)', 'hardenDirAclWindows (index.js:1294)', 'hardenCredentialDir (index.js:1416)', 'writeCanonicalIdentity (index.js:3859)', 'backupProfileHomeToCanonical (index.js:4178)', 'followCredentialRotation (index.js:429)']
-const icaclsFromSessionStart = ['ErrnoException (errors:1)', 'spawnSync (child_process:1)', 'spawnSync (child_process:2)', 'execFileSync (child_process:3)', 'func (node_init:3)', '(anonymous) (index.js:5)', 'timedStart (loop-stall-monitor-DZ1vgSJ7.js:70)', '(anonymous) (index.js:6)', 'icaclsStatus (index.js:340)', 'runAclStepsHere (index.js:300)', 'hardenDirAclWindows (index.js:1294)', 'hardenCredentialDir (index.js:1416)', 'writeLocalSessionStatusUrl (index.js:900)', 'writeLocalSessionSettings (index.js:880)', 'spawnPtyResolved (index.js:700)', '(anonymous) (index.js:8)']
+const aclFromRotation = ['ErrnoException (errors:1)', 'spawnSync (child_process:1)', 'spawnSync (child_process:2)', 'execFileSync (child_process:3)', 'func (node_init:3)', '(anonymous) (index.js:5)', 'timedStart (loop-stall-monitor-DZ1vgSJ7.js:70)', '(anonymous) (index.js:6)', 'windowsAclEntries (index.js:365)', 'runAclStepsHere (index.js:300)', 'hardenDirAclWindows (index.js:1294)', 'hardenCredentialDir (index.js:1416)', 'writeCanonicalIdentity (index.js:3859)', 'backupProfileHomeToCanonical (index.js:4178)', 'followCredentialRotation (index.js:429)']
+const aclFromSessionStart = ['ErrnoException (errors:1)', 'spawnSync (child_process:1)', 'spawnSync (child_process:2)', 'execFileSync (child_process:3)', 'func (node_init:3)', '(anonymous) (index.js:5)', 'timedStart (loop-stall-monitor-DZ1vgSJ7.js:70)', '(anonymous) (index.js:6)', 'aclStatus (index.js:340)', 'runAclStepsHere (index.js:300)', 'hardenDirAclWindows (index.js:1294)', 'hardenCredentialDir (index.js:1416)', 'writeLocalSessionStatusUrl (index.js:900)', 'writeLocalSessionSettings (index.js:880)', 'spawnPtyResolved (index.js:700)', '(anonymous) (index.js:8)']
 /** An IPC handler: the app's timing wrapper is the outer frame. */
 const machinesState = [...CLOCK, '(anonymous) (index.js:1)', 'readConfig (index.js:640)', 'savedSettings (index.js:50)', '(anonymous) (index.js:60)', '(anonymous) (index.js:61)', 'timedHandler (index.js:41)', '(anonymous) (index.js:42)']
 const helperStart = ['get hasSubscribers (diagnostics_channel:1)', 'spawn (child_process:1)', 'spawn (child_process:2)', 'execFile (child_process:3)', '(anonymous) (node_init:3)', '(anonymous) (index.js:1)', 'timedStart (loop-stall-monitor-CJAbo8n4.js:70)', '(anonymous) (index.js:2)', '(anonymous) (index.js:3)', 'execHelper (index.js:100)', 'list (index.js:90)', 'processTicksAndRejections (task_queues:1)']
@@ -59,7 +59,7 @@ function fixture(): FreezeRecord[] {
     // the rollout reader: 4 x, 50 s, a file named by date and id
     ...N(4, (i) => fsOp('openSync', `rollout-2026-12-1${i}T10-20-30-0198aa11-2222-3333-4444-55556666777${i}.jsonl`, 12_500, rolloutRead, (1 + i) * DAY + 2 * H)),
     rec({ ms: 37_300, agoMs: 3 * DAY + H, inFlight: [{ label: 'start of git.exe', ms: 37_300, overlapMs: 37_300 }], stack: { error: 'not taken' } }),
-    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'icacls.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: icaclsFromRotation } }),
+    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'attrib.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: aclFromRotation } }),
     // an IPC call that waited on settings.json: the file is the cause, not the handler's wrapper
     rec({ ms: 22_100, agoMs: 5 * DAY + H, inFlight: [{ label: 'ipc machines:remote:state', ms: 22_100, overlapMs: 22_100 }, { label: 'fs.existsSync of settings.json', ms: 22_100, overlapMs: 22_100 }], slowest: { label: 'ipc machines:remote:state', ms: 22_100, overlapMs: 22_100 }, stack: { frames: machinesState } }),
     // nothing in flight: 4 x, 19 s
@@ -103,9 +103,9 @@ describe('the cause of a freeze', () => {
   })
 
   it('two callers of one helper are two causes: the outermost caller names it, not the helper they share', () => {
-    const label = [{ label: 'icacls.exe on one folder', ms: 22_900, overlapMs: 22_900 }]
-    expect(W.causeOf(rec({ inFlight: label, stack: { frames: icaclsFromRotation } }))).toBe('icacls.exe on one folder from followCredentialRotation')
-    expect(W.causeOf(rec({ inFlight: label, stack: { frames: icaclsFromSessionStart } }))).toBe('icacls.exe on one folder from spawnPtyResolved')
+    const label = [{ label: 'attrib.exe on one folder', ms: 22_900, overlapMs: 22_900 }]
+    expect(W.causeOf(rec({ inFlight: label, stack: { frames: aclFromRotation } }))).toBe('attrib.exe on one folder from followCredentialRotation')
+    expect(W.causeOf(rec({ inFlight: label, stack: { frames: aclFromSessionStart } }))).toBe('attrib.exe on one folder from spawnPtyResolved')
     expect(W.causeOf(rec({ inFlight: [{ label: 'start of aicc-helper.exe', ms: 5_900, overlapMs: 5_900 }], stack: { frames: helperStart } }))).toBe('start of aicc-helper.exe from list')
     expect(W.causeOf(fsOp('openSync', 'rollout-2026-12-14T05-07-18-01a2f.jsonl', 4_000, rolloutRead))).toBe('openSync of rollout-#.jsonl from readNew')
   })
@@ -171,7 +171,7 @@ describe('the week', () => {
       ['existsSync of settings.json, no stack', 2, 56_000],
       ['openSync of rollout-#.jsonl from readNew', 4, 50_000],
       ['start of git.exe, no stack', 1, 37_300],
-      ['icacls.exe on one folder from followCredentialRotation', 1, 22_900],
+      ['attrib.exe on one folder from followCredentialRotation', 1, 22_900],
       ['existsSync of settings.json from savedSettings', 1, 22_100],
       ['Not tracked', 4, 19_000],
       ['start of aicc-helper.exe from list', 1, 5_900],
@@ -322,7 +322,7 @@ describe('reading seven days of the files, off the main thread', () => {
       'existsSync of settings.json, no stack',
       'openSync of rollout-#.jsonl from readNew',
       'start of git.exe, no stack',
-      'icacls.exe on one folder from followCredentialRotation',
+      'attrib.exe on one folder from followCredentialRotation',
       'existsSync of settings.json from savedSettings',
       'Not tracked',
       'Utility tokenomics CPU',
