@@ -42,6 +42,7 @@ const M = req('./run-matrix.cjs') as {
   loadOf: (run: Run, o: Opts) => string
   HOOKS_ORDER: ReadonlyArray<readonly [string, string]>
   HOOKS_RATE: number
+  HOOKS_MODE_SETTLE: number
 }
 type Session = { id: string; label?: string; customName?: string; resumeUuid: string; resumeCwd?: string; workingDirectory?: string; claudeOptions?: Record<string, unknown>; shellOnly?: boolean }
 const Gs = req('./gen-sessions.cjs') as {
@@ -689,20 +690,23 @@ describe('the hooks off/on pairs (--hooks-at)', () => {
     expect(M.HOOKS_ORDER).toEqual([['off', 'busy-nohooks'], ['on', 'busy'], ['on-2', 'busy'], ['off-2', 'busy-nohooks']])
     expect(r.phases.map((p) => [p.tag, p.mode])).toEqual([['n10-hooks-off', 'busy-nohooks'], ['n10-hooks-on', 'busy'], ['n10-hooks-on-2', 'busy'], ['n10-hooks-off-2', 'busy-nohooks']])
     expect(r.phases.every((p) => (p as Phase & { machineCpu?: boolean }).machineCpu === true && p.profile === 0 && p.ab === 0 && !p.focus)).toBe(true)
-    // The first settle is the run's own; the later ones are the mode's.
-    expect(r.phases.map((p) => p.settle)).toEqual([120, 60, 60, 60])
+    // The first settle is the run's own (the app has just started); the later ones are a switch of mode's, short (the CLI reads its mode every 2 s).
+    expect(M.HOOKS_MODE_SETTLE).toBe(20)
+    expect(r.phases.map((p) => p.settle)).toEqual([120, 20, 20, 20])
+    // A quick run's own mode settle is shorter still and is kept.
+    expect(hooksRun(M.parseOptions(['--probes', '--mode-settle', '5']))!.phases.map((p) => p.settle)).toEqual([120, 5, 5, 5])
   })
 
-  it('reads a window twice as long as the probes\' own, and says its rate: 0.54 hook events a second a tab', () => {
+  it('reads a window as long as the probes\' own (so the run fits the leg\'s 40 minutes), and says its rate: 0.54 hook events a second a tab', () => {
     const r = hooksRun(probes())!
-    expect(r.phases.map((p) => p.window)).toEqual([120, 120, 120, 120])
+    expect(r.phases.map((p) => p.window)).toEqual([60, 60, 60, 60])
     expect((r as Run & { hooks?: number }).hooks).toBe(0.54)
     expect(M.HOOKS_RATE).toBe(0.54)
     const o = M.parseOptions(['--probes', '--hooks-rate', '0.2', '--hooks-window', '90'])
     const r2 = hooksRun(o)! as Run & { hooks?: number }
     expect([r2.hooks, r2.phases[0].window]).toEqual([0.2, 90])
     // A short quick run (the CI quick plan) gives a short hooks window too.
-    expect(hooksRun(M.parseOptions(['--probes', '--window', '20']))!.phases[0].window).toBe(40)
+    expect(hooksRun(M.parseOptions(['--probes', '--window', '20']))!.phases[0].window).toBe(20)
   })
 
   it('moves with --hooks-at, and none takes it out', () => {
@@ -745,7 +749,8 @@ describe('the hooks off/on pairs (--hooks-at)', () => {
     const o = probes()
     const without = M.parseOptions(['--probes', '--hooks-at', 'none'])
     const extra = M.planSeconds(M.planMatrix(o), o) - M.planSeconds(M.planMatrix(without), without)
-    expect(extra).toBeGreaterThanOrEqual(4 * 120 + 120 + 3 * 60)
-    expect(extra).toBeLessThan(2 * (4 * 120 + 120 + 3 * 60) + 600)
+    // A start and stop (120 s), the first settle and window, and three more of a mode settle and window, each with its sampler interval: under ten minutes of the 40 a probes run has in the CI leg.
+    expect(extra).toBe(120 + (120 + 60 + 5) + 3 * (20 + 60 + 5))
+    expect(extra).toBeLessThan(10 * 60)
   })
 })

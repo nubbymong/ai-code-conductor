@@ -97,9 +97,11 @@ const DAY = Object.freeze({
   restMinutes: 10,
 })
 /** The hooks off/on pairs (--hooks-at, OPT40 PR 8): the hook events a second each tab sends in a hooks on window (every other probe
- *  window sends none), and the four windows of a run: a pair of off and on, then a pair with the order turned round. A window is
- *  twice the probes' own (--hooks-window): the cost of a hook event is read as a difference between two windows. */
+ *  window sends none), and the four windows of a run: a pair of off and on, then a pair with the order turned round. A window is the
+ *  probes' own (--hooks-window gives another), and a switch of mode settles for HOOKS_MODE_SETTLE seconds (the CLI reads its mode every
+ *  2 s): the run has to fit the 40 minutes a probes run is given in the CI leg (ci-measure.cjs), about ten of them to spare. */
 const HOOKS_RATE = 0.54
+const HOOKS_MODE_SETTLE = 20
 const HOOKS_ORDER = Object.freeze([['off', 'busy-nohooks'], ['on', 'busy'], ['on-2', 'busy'], ['off-2', 'busy-nohooks']])
 /** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
 const FOCUS_SETTLE = 30
@@ -172,7 +174,7 @@ function parseOptions(argv) {
     ablate,
     hooksAt: at('--hooks-at', D.hooksAt),
     hooksRate: num('--hooks-rate', HOOKS_RATE, { min: 0.1 }),
-    hooksWindow: num('--hooks-window', 2 * num('--window', D.window, { min: 1 }), { min: 1 }),
+    hooksWindow: num('--hooks-window', num('--window', D.window, { min: 1 }), { min: 1 }),
     ablateN: counts('--ablate-n', '25')[0],
     ablateSettle: num('--ablate-settle', 300),
     sidecarMs: num('--sidecar-ms', 5000, { min: 200 }),
@@ -256,7 +258,7 @@ function planMatrix(o) {
   })
   // The hooks off/on pairs: ten working tabs, hook events a second each in the on windows only, the same run for every build.
   for (const n of o.hooksAt) {
-    runs.push({ id: `hooks-n${n}`, kind: 'hooks', n, off: 'none', hooks: o.hooksRate, phases: HOOKS_ORDER.map(([name, mode], i) => ({ tag: `n${n}-hooks-${name}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.hooksWindow, profile: 0, ab: 0, machineCpu: true })) })
+    runs.push({ id: `hooks-n${n}`, kind: 'hooks', n, off: 'none', hooks: o.hooksRate, phases: HOOKS_ORDER.map(([name, mode], i) => ({ tag: `n${n}-hooks-${name}`, mode, settle: i === 0 ? o.settle : Math.min(o.modeSettle, HOOKS_MODE_SETTLE), window: o.hooksWindow, profile: 0, ab: 0, machineCpu: true })) })
   }
   if (o.ablate.length) {
     const offs = ['none', ...o.ablate, 'none']
@@ -367,7 +369,7 @@ async function coldStart(one, ops) {
   return ops.check()
 }
 
-module.exports = { isBusy, loadOf, HOOKS_ORDER, HOOKS_RATE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
+module.exports = { isBusy, loadOf, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
