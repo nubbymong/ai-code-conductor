@@ -137,6 +137,7 @@ import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, se
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
+import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
 import { createProcessKeeper, createWindowTimeKeeper, windowStateOf } from './hourly-processes'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
@@ -1160,6 +1161,8 @@ if (!gotTheLock) {
       freezes: () => freezesToday(),
       // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
       hang: () => lastHang(),
+      // The week's causes (2.1.3-beta.40): betas only, as Freezes today (freeze-week.ts).
+      week: () => freezeWeekNow(),
     })
     const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
@@ -1416,7 +1419,12 @@ if (!gotTheLock) {
       // processes with its CPU and memory, and the window's minutes hidden,
       // unfocused and in front (read once an hour, never at a stall or the quit).
       const processKeeper = createProcessKeeper()
-      setHourlyExtras(() => ({ procs: processKeeper.take(app.getAppMetrics()), window: windowTime.take() }))
+      setHourlyExtras(() => {
+        const procs = processKeeper.take(app.getAppMetrics())
+        // The same hour, to the week's reading (a process over 5 % of a core for six hours raises).
+        try { noteHourlyProcs({ atMs: Date.now(), fromMs: procs.fromMs, rows: procs.rows }) } catch { /* never stops the line */ }
+        return { procs, window: windowTime.take() }
+      })
       // The same guard for the file threads (FRZ40), whatever the watchdog does: a thread still
       // holding a job at the teardown may be held in a file call on a drive the watchdog does not
       // probe (a rollout can be on another), and the process would wait for it at its end. At
@@ -1450,6 +1458,13 @@ if (!gotTheLock) {
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
     // listed in Services and toasted (5 s or more) on betas only.
     try {
+      // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
+      // thread (betas); the panel is told when they are in.
+      void startFreezeWeek({
+        logDir: () => getLogDir(),
+        showFreezes: isPrereleaseVersion(app.getVersion()),
+        changed: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+      })
       void startFreezeRecord({
         version: app.getVersion(),
         logDir: () => getLogDir(),
@@ -1461,7 +1476,9 @@ if (!gotTheLock) {
         readPoolWatch: (fromMs, toMs) => readPoolWatch(fromMs, toMs),
         // 2.1.3-beta.40: the watchdog's worker's word on the stall (its late looks, the PC's load).
         readPcLoad: (fromMs, toMs) => readPcLoad(fromMs, toMs),
-        onRecord: () => {
+        onRecord: (_entry, record) => {
+          // The week's causes take it too (betas), before the push that carries them.
+          try { noteFreezeForWeek(record) } catch { /* the next start reads it from the file */ }
           try { pushDiagnostics() } catch { /* the next push carries it */ }
           // The sync-call counts so far (betas): after each recorded stall.
           try { flushSyncCounts() } catch { /* never stops the record */ }
