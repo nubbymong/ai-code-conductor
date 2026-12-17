@@ -335,16 +335,22 @@ include a session tab on screen beside two pins and the page tab, dark and light
    One more shot with a session tab on screen beside two pins and the page tab, dark and light
    (`page-tabs-session-dark.png`, `page-tabs-session-light.png`), in the tab headers test of
    `sidebar-refresh.spec.ts`, which reads that opening a session moves nothing and the page tab is still italic.
-   A pinned name between its natural width and 56px is cut by its own ellipsis, never as a sliver of letters
-   (the name box is 0px wide at 56px: 2px border, 38px padding, the icon, the gap). CSS alone cannot hide a name at
-   a threshold when the tab's width IS its name's, so it is left; I have not seen the last few pixels drawn, and
-   the 540px Snap shot is where to look.
+   A sliver came back on a pinned tab, and the Snap shot showed it: at a strip of 540px (the second dispatched
+   run, `page-tabs-narrow.png`) the Insights pin was 66px with an "I" and an ellipsis (the name box is only
+   4px wide at 66px: 2px border, 38px padding, the icon, the gap). A container query cannot hide it, because a
+   size container on a pinned tab would take away the width the name gives it. So the name is a flex item on a
+   wrapping line (`.tab-pages > .tab[data-pinned] .tab-main`): narrower than icon and name, it falls to a
+   second line under the tab's clip, and the pin is its icon alone. Measured in headless Chrome: natural widths
+   unchanged, at 540px the pins are 65.5px and 56px with the names 39px down in a 31px tab and the icons
+   centred at 16px (`e86ad5d0d`, red `93816dca8`). The e2e reads each tab's name as whole, hidden or cut, and
+   expects the narrow pins hidden. The built app's own read at 540px in the second run, before this fix: the
+   pins 66px and 56px, the page tab 136px, More tabs counting 3.
 7. **No CI-run test guarded App's props to TabBar (nit).** `page-tab-strip.test.tsx` pins, from App's text,
    `onClosePage`, `onPinPage`, `onActivatePage` and the PageHost `onKept` (three mutants, each 1 red), and
    `tab-on-screen.test.tsx` and `page-hidden-idle.test.tsx`, which pin the PageHost line, follow it (`2e029e52e`).
 
 Commits of the round, in order: `5d1dc7239`, `661cfd769` (Tokenomics); `d83946a85`, `fbe4e7d05` (the keep rule, no
-Unpin); `79530b262`, `c6f5d4c8f` (widths); `2e029e52e` (the older pins); `0758aa51e` (the e2e stand-in, after the first Snap run failed on it); `702253f72` (the surfaces: What's New and
+Unpin); `79530b262`, `c6f5d4c8f` (widths); `2e029e52e` (the older pins); `0758aa51e` (the e2e stand-in, after the first Snap run failed on it); `93816dca8`, `e86ad5d0d` (no sliver on a pinned tab, after the shot showed one); `702253f72` (the surfaces: What's New and
 `CHANGELOG.md`, Feature Guide and Ask Conductor's knowledge, the tip `tip.pages-as-tabs` (id kept), the training
 steps, the README and the user guide drop Unpin Tab and say the keep rule and the widths).
 Touched tests together: 12 files, 398 passed. The WP1 gate: 8 of 8 (taken after the Tokenomics and keep-rule
