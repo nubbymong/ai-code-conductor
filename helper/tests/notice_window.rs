@@ -1036,7 +1036,10 @@ fn describe(window: HWND) -> String {
 /// Mark all of the notice to be painted again. It is painted at the tray's next
 /// turn of its message loop (nothing is waited for here: the colour check polls),
 /// so a part of it that was not painted when it was first read, or was painted
-/// while something covered it, is painted now.
+/// while something covered it, is painted now. Only `check_drawn` calls it, and
+/// only after a read of ten seconds did not find the colours and the screen does
+/// not show the notice's surface: a repaint from outside on every read would make
+/// the check pass on a notice that never asks to be redrawn on a change of colours.
 fn paint_again(window: HWND) {
     // SAFETY: a plain call on a window of the tray (it may be gone, which fails
     // quietly); no rectangle and no region: the whole window and its children.
@@ -1055,21 +1058,36 @@ fn is_colour(got: [u8; 3], want: u32) -> bool {
 /// notice is), and its title bar dark when `dark_bar`, light when not, read
 /// from the screen where the screen shows the notice (a title bar is not in
 /// the window's own area). Waited for, as the window draws itself at its next
-/// turn. Where nothing can be read (or all of it is black: no colour of the
-/// dark set is pure black), nothing is checked and the test says so, as
-/// `keep_picture` does.
+/// turn, and read without forcing a paint: the notice has to redraw itself on a
+/// change of colours. Only where the colours are not found after ten seconds AND
+/// the screen does not show the notice's surface (a desktop covers it, as on the
+/// windows-11-arm runner) is the notice marked to be painted again and read for
+/// ten seconds more, and a line in `notice-colours.txt` says it needed a second
+/// paint, with what `describe` read before it. Where the screen shows the notice
+/// (windows-2025), nothing is ever forced. Where nothing can be read (or all of
+/// it is black: no colour of the dark set is pure black), nothing is checked and
+/// the test says so, as `keep_picture` does.
 fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
     let inside = [(4, 4), (4, 150)];
-    let mut own = None;
-    let drawn = until(Duration::from_secs(10), || {
-        paint_again(window);
-        own = client_pixels_at(window, &inside);
-        match &own {
+    let mut own: Option<Vec<[u8; 3]>> = None;
+    // One read of the window's own colours: done when they are the set's, or cannot be read, or are all black.
+    let poll = |own: &mut Option<Vec<[u8; 3]>>| -> bool {
+        *own = client_pixels_at(window, &inside);
+        match own.as_ref() {
             None => true,
             Some(p) if p[0] == [0, 0, 0] && p[1] == [0, 0, 0] => true,
             Some(p) => is_colour(p[0], set.surface) && is_colour(p[1], set.band),
         }
-    });
+    };
+    let mut drawn = until(Duration::from_secs(10), || poll(&mut own));
+    if !drawn {
+        let surface_on_screen = pixels_at(window, &[(4, 4)]).map(|s| is_colour(s[0], set.surface)).unwrap_or(false);
+        if !surface_on_screen {
+            keep_note(&format!("wanted {:06x} over {:06x}: the notice needed a second paint ({})", set.surface, set.band, describe(window)));
+            paint_again(window);
+            drawn = until(Duration::from_secs(10), || poll(&mut own));
+        }
+    }
     let Some(p) = own.filter(|p| p[0] != [0, 0, 0] || p[1] != [0, 0, 0]) else {
         eprintln!("the window's own colours could not be read: the notice's colours were not checked");
         keep_note(&format!("wanted {:06x} over {:06x}: the window's own colours could not be read, nothing checked", set.surface, set.band));
