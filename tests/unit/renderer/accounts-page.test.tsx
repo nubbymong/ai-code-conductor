@@ -24,6 +24,8 @@
 //    accounts, a failed list, the foot, macOS's one account, one account.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
@@ -32,6 +34,7 @@ import type { AccountRunningSession, AccountView as SavedView } from '../../../s
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { WAITING_FIRST_LINE } from '../../../src/renderer/components/accounts/usage-parts'
+import { changelog } from '../../../src/renderer/changelog'
 import { DAY, NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, rid, type Seed } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -780,5 +783,31 @@ describe('what the page kept from the ledger', () => {
     expect(one('accounts-bar-host')?.dataset.mode).toBe('details')
     expect(lines()[0].dataset.selected).toBe('true')
     expect(one('accounts-band-note')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.40: the surfaces a user reads say what the card and the contexts
+// now show (the changelog is the one CI guards; the Feature Guide and the user
+// guide drift unless held).
+describe('the surfaces say the named harness pill and the harness chips', () => {
+  const read = (file: string) => fs.readFileSync(path.resolve(__dirname, '../../../', file), 'utf8').replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+
+  it('the Feature Guide: the chips after the views, then the pill, then the card\'s name with its role, whole', () => {
+    const k = read('src/shared/app-knowledge.ts')
+    expect(k).toContain('and Delete view, in its editor, removes it. While the page holds accounts of both assistants, two chips after the views, Claude and Codex, list only that assistant\'s accounts; press the pressed one again for both. A card leads with its harness pill: the assistant\'s logo and its name, Claude or Codex. A card has the account\'s name with its role (Primary, or a provider\'s Default), its sessions,')
+  })
+
+  it('the user guide: the assistant in the card\'s harness pill, and the chips', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain('shows every account as a card: its assistant, **Claude** or **Codex**, in its harness pill, one pie of its week')
+    expect(g).toContain('while you have accounts of both assistants, two chips after the views, **Claude** and **Codex**, list only that assistant\'s (press the pressed one again for both).')
+  })
+
+  it('the 2.1.3-beta.40 entry of What\'s New says both, as one improvement', () => {
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.40')!
+    const line = entry.changes.filter((c) => c.description.includes('harness pill now names its assistant'))
+    expect(line).toHaveLength(1)
+    expect(line[0].type).toBe('improvement')
+    expect(line[0].description).toContain('two chips after the views, Claude and Codex, list only that assistant\'s accounts; press the pressed one again for both.')
   })
 })
