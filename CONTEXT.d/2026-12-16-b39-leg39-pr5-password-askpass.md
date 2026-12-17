@@ -417,7 +417,9 @@ no longer true): the Feature Guide's Remote sessions text and eight other passag
 (code review, key file, Snap, canvas idle prompt, failing command, image paste for Linux and Mac, the dev
 channels list), ten known-issue entries that described a tab on the usual path (closing an SSH tab at its
 password prompt; a home with a space; code review refused; three container entries; the Windows attention
-indicator; the Windows hooks; a Terminal only folder line; the key file), the user guide (three), the README
+indicator; the Windows hooks, of which one clause, a session on this computer while the HTTP Hooks Gateway switch is off, is
+true still and went back as an entry of its own at the aggregate merge (the last section), its other clauses being the old path's; a
+Terminal only folder line; the key file), the user guide (three), the README
 (five), the tips library (four), the guided tour steps (five), the helper protocol (two), `remote-machines.ts`
 (header, point 5, the point on the cut-over), and the changelog's own beta.39 password line. Left as they
 are: history ("until beta.38", "took the usual SSH path before"), comparisons ("as on the usual SSH path"),
@@ -459,8 +461,44 @@ read is refused. What to attack: a form of `$((`-like text that is a real arithm
 expansion, now that a `$` or `(` before `((` ends the match (`$(( ... ))` is never a test; `( ((x)) > 1 )`
 still is, being preceded by a blank).
 
-Not done, for the orchestrator: the description of the Conductor MCP server's `fetch_host_screenshot` tool
+Left for the orchestrator, and done at the aggregate merge (the last section): the description of the Conductor MCP server's `fetch_host_screenshot` tool
 (`conductor-mcp-server.ts`, text only) still says "for a session on the usual SSH path" (the file is on the
 security-sensitive list and the tool's old route goes with PR 6), and `helper-threat-model.md` still says a
 NOT-YET shape takes the usual SSH path (written as built in beta.38): both go with PR 6, which deletes the path. Windows ssh older than 8.4 stays unprobed (the
 beta.40 list, before stable).
+
+
+### At the aggregate merge (into beta.39, tip 50090a604 joined to the aggregate at 34d79fd6f)
+
+One conflict, README.md (the Agent tools bullet: the lane dropped "or on the usual SSH path"; the aggregate replaced the
+Cloud Agents bullet with the Orchestration preview bullet): both kept. The other files both sides changed (CHANGELOG.md, the
+changelog, app-knowledge.ts, the tips library, the user guide, the CI workflow, the app-knowledge test) merged by themselves and
+were read both ways: every sentence either side added is in the merged file.
+
+The orchestrator's check of the lane (Opus recheck, 2 MINOR, 1 NIT), settled here:
+
+1. MINOR, a known issue dropped too far. The sweep removed the whole entry that began "An SSH session to a Windows host on the
+   usual SSH path" as true of the usual path only, but its clause about a session on this computer while the HTTP Hooks Gateway
+   switch is off or the gateway is not running holds still: `providers/claude/local-launch.ts` calls `injectHooks`, the only
+   step that merges the project's hooks, only while the gateway listens, and `writeLocalSessionSettings` still copies the user's
+   own hooks into the session's settings file. The settings-scope text sends the reader to the known issues about project hooks,
+   and none covered it. It is back as an entry of its own with its workaround (turn the switch on, or copy the project's hooks
+   into the user settings), and the 'remote project hooks' test in `app-knowledge.test.ts` pins its two sentences and the
+   settings-scope clause beside it (red first, 1 of 304; then 313 of 313 in the three app-knowledge files). The other two clauses
+   of the old entry were the old path's (the Windows host; the Linux or macOS host whose attention setup, the shim's, did not
+   complete) and stay out. The list of ten removed entries above is corrected.
+2. MINOR, no CI on the lane's tip. The run 49966814873 was on an earlier commit. The integration merge's own run, dispatched on
+   the merged aggregate with the helper build, the remote helper e2e and the Windows tests on, is the answer: its legs are read
+   by test name in the orchestrator's report, not here.
+3. NIT, taken. `REDIRECTION` and `REDIRECTION_ALONE` in `post-connect-shape.ts` now read `<<<` (as `<{1,3}`) and a
+   `{name}` before the operator, so `<<< a grep -q a && bash` and `{fd}>/dev/null [ -f x ] && bash` are refused (a test behind
+   a redirection), and `exec {fd}>log` and `exec <<< a`, which run no program, are steps, as `exec >>log 2>&1` was. The
+   patterns stay one line each, so nothing was left out for readability. Red first: five refused rows in
+   `post-connect-opens-reader.test.ts` and two step rows in `post-connect-shape.test.ts` (7 of 330); then the five post-connect
+   files that run on this PC pass (439; `post-connect-opens-real-shell.test.ts` is quarantined here and runs in CI). The
+   protocol's skip-check section names the two forms.
+
+Text made true at the merged tree: the `fetch_host_screenshot` tool's description (the app saves a picture only for a session
+that has to fetch it, the old SSH path, which no tab takes in this release), the helper threat model's sentence on a NOT-YET
+shape, and a dated note on ADR-046, whose list is no longer "pinned at 12" (the decision and the beta.38 table are not rewritten).
+The fetch tool's description is a string in a file on the security-sensitive list; nothing else in the file changed.

@@ -269,7 +269,7 @@ an Opus recheck: PASS, with three NITs, folded at the merge into beta.39.
   chapter strip in the DOM and the stylesheet's order only moves them after it. The two-row header is
   right. The fix the review named (the actions slot after the chapter nav in the DOM, placed at the top
   right of the title bar in the two-row layout) is not a small move: it needs the actions positioned
-  over the title bar at each of its heights (43, 38 and 35 px) and cannot be measured here, with no
+  over the title bar at each of its heights (43, 38, 35 and, in a short split pane, 26 px: orchestration-preview.css :369-370) and cannot be measured here, with no
   browser, so it is left for the preview's next round.
 
 Line citations at the merge into beta.39, read both ways at the merged tree. This lane's own: the PR 1
@@ -282,5 +282,5 @@ containers-under-machines :1781 to :1783, tokenomics-asleep :1809 to :1811, logs
 Did not move: logs-idle's electron.d.ts:556 (above the lane's lines at 937); the spawn-parts fragment's
 types.ts:1146 (src/main/providers/types.ts, not a file of this lane); the container fragments' index.ts
 :1177 and :1531 (src/main/remote-helper/index.ts); the Agent tools page 2 fragment's USER_GUIDE.md :1256
-(above the lane's hunk at 1369) and the app-knowledge.ts cites of the opens-a-shell fragment (the lane
+(above the lane's hunk at 1369), the Agent tools page 2 fragment's page-hidden-idle.test.tsx cite (the old row key `review` of `agentTools.inUse`), which moved :225-226 to :230-231 with this lane's edit to that file (read again at the tip), and the app-knowledge.ts cites of the opens-a-shell fragment (the lane
 edits two lines of it in place). No ADR from 054 on cites a line.
