@@ -164,7 +164,7 @@ export function listRunning(limitMs: number): Promise<Running[]> {
       execFile(path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_LIST], opts, done(parseWindowsRunning))
       return
     }
-    execFile('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'args='], { ...opts, env: { ...process.env, LC_ALL: 'C' } }, done(parsePosixRunning))
+    execFile('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'args='], { ...opts, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, done(parsePosixRunning))
   })
 }
 
