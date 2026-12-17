@@ -175,7 +175,8 @@ describe('on the bar', () => {
       pty: { onLinkRetry: vi.fn().mockReturnValue(() => {}) },
     }
     useAppMetaStore.setState({ meta: { lastSeenVersion: '2.1.3-beta.39' }, isLoaded: true })
-    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, ...({ statusPins: { '*': false } } as object) }, isLoaded: true })
+    // Sentinel is opt-in: on, with nothing pinned (the bar folded).
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, sentinelEnabled: true, ...({ statusPins: { '*': false } } as object) }, isLoaded: true })
     useSentinelStore.setState({ snap: snapOf(), panelOpen: false, focus: null })
     container = document.createElement('div')
     document.body.appendChild(container)

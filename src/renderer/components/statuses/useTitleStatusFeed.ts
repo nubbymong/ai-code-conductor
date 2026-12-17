@@ -10,8 +10,14 @@ import { listenForLinkRetry } from '../../lib/linkRetry'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { usePasteHintStore } from '../../stores/pasteHintStore'
-import { resetTitleStatus, useTitleStatusStore, type MachineNews, type ServicesNow } from '../../stores/titleStatusStore'
+import { resetTitleStatus, useTitleStatusStore, type MachineNews, type SentinelNow, type ServicesNow } from '../../stores/titleStatusStore'
 import { useMachineParts } from './useMachineParts'
+import { useSentinelStore } from '../../stores/sentinelStore'
+import { useAppMetaStore } from '../../stores/appMetaStore'
+import { useSentinelInUse } from '../sentinel/SentinelDot'
+import { isSentinelEnabled } from '../../../shared/sentinel-enabled'
+import { sentinelDot } from '../../../shared/sentinel-result'
+import { sentinelNewsKeys, sentinelSeenOf } from '../../lib/sentinel-news'
 
 /**
  * 2.1.3-beta.40 (lane STAT40, PR 2: the fold; the approved "Title bar statuses" v1): the ONE place the title
@@ -28,7 +34,8 @@ import { useMachineParts } from './useMachineParts'
  *  - the raised causes Services has been opened on (servicesWeekSeen);
  *  - T2, the wrong-hold timeout: a service that is down, degraded or on fallback is news only after 10 s of it;
  *  - T3, the one timeout of Slow now;
- *  - the machine part's words from main (listenForLinkRetry), and which machines they make news (T1).
+ *  - the machine part's words from main (listenForLinkRetry), and which machines they make news (T1);
+ *  - the Sentinel part's reading and its news (T5), from the Sentinel store and what was seen (the app's meta).
  * The Services part's reading is worked out here and written to the store only when it changes, so a push that
  * is not news renders this feed and nothing else.
  */
@@ -126,6 +133,24 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
     const was = useTitleStatusStore.getState().machines
     if (JSON.stringify(was) === JSON.stringify(machines)) return
     useTitleStatusStore.setState({ machines })
+  })
+
+  // T5: the Sentinel part, as the fold reads it (its dot's state and hover, and what is news: a breaking finding or a check
+  // that could not run which Sentinel has not been opened on, lib/sentinel-news.ts). Nothing is news before the app's meta,
+  // which holds what was seen, is loaded. Written only when it changes.
+  const sentinelSnap = useSentinelStore((s) => s.snap)
+  const sentinelOn = useSettingsStore((s) => isSentinelEnabled(s.settings.sentinelEnabled))
+  const inUse = useSentinelInUse()
+  const metaLoaded = useAppMetaStore((s) => s.isLoaded)
+  const savedKeys = useAppMetaStore((s) => s.meta.sentinelSeen)
+  const seenKeys = useMemo(() => new Set(sentinelSeenOf(savedKeys)), [savedKeys])
+  useEffect(() => {
+    const now: SentinelNow = sentinelOn && sentinelSnap
+      ? { ...sentinelDot(sentinelSnap, inUse), news: metaLoaded ? sentinelNewsKeys(sentinelSnap, inUse, seenKeys) : [] }
+      : { state: 'off', tip: 'Sentinel', news: [] }
+    const was = useTitleStatusStore.getState().sentinel
+    if (was.state === now.state && was.tip === now.tip && was.news.length === now.news.length && was.news.every((k, i) => k === now.news[i])) return
+    useTitleStatusStore.setState({ sentinel: now })
   })
 
   // T3, the one timeout of slow now: at its end, and only while it is slow (open or shut: it is judged again then, so

@@ -9,7 +9,20 @@
 // stored value of it is ignored. The overlay opens from the Sentinel part,
 // or from an assistant's mark with that assistant's row open (`focus`).
 import { create } from 'zustand'
-import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
+import { SENTINEL_PROVIDERS, type SentinelProvider, type SentinelStateSnapshot } from '../../shared/sentinel-types'
+import { nextSentinelSeen, sentinelCountingKeys, sentinelSeenOf } from '../lib/sentinel-news'
+import { useAppMetaStore } from './appMetaStore'
+
+/** Opening Sentinel is what marks it seen (2.1.3-beta.40, the title bar's fold, T5): every key that counts is kept in the
+ *  app's meta (the newest 200), so the Sentinel part, which slides out of the fold for a finding that is new, goes back and
+ *  does not come again for it, however the app is restarted. Never before the meta is loaded (it would overwrite it), and
+ *  nothing is written when nothing is new. */
+function markSeen(snap: SentinelStateSnapshot | null): void {
+  const app = useAppMetaStore.getState()
+  if (!app.isLoaded) return
+  const next = nextSentinelSeen(sentinelSeenOf(app.meta.sentinelSeen), sentinelCountingKeys(snap, SENTINEL_PROVIDERS))
+  if (next) app.update({ sentinelSeen: next })
+}
 
 interface SentinelUiState {
   snap: SentinelStateSnapshot | null
@@ -48,7 +61,13 @@ export const useSentinelStore = create<SentinelUiState>((set, get) => ({
     }
   },
 
-  setPanelOpen: (open) => set(open ? { panelOpen: true } : { panelOpen: false, focus: null }),
+  setPanelOpen: (open) => {
+    if (open) markSeen(get().snap)
+    set(open ? { panelOpen: true } : { panelOpen: false, focus: null })
+  },
 
-  openAt: (harness) => set((s) => ({ panelOpen: true, focus: { harness, seq: (s.focus?.seq ?? 0) + 1 } })),
+  openAt: (harness) => {
+    markSeen(get().snap)
+    set((s) => ({ panelOpen: true, focus: { harness, seq: (s.focus?.seq ?? 0) + 1 } }))
+  },
 }))
