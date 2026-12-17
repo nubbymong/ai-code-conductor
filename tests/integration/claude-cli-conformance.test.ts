@@ -281,7 +281,9 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       expect(PROVE_RED ? 'prove red' : '', 'the hook program form (prove red)').toBe('')
       return
     }
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), HOOK_PREFIX))
+    // The run folder by its real (long) name: Claude Code treats a file under a Windows 8.3 short name (RUNNER~1) as outside its working folder, and asks leave to read it.
+    const tmp = fs.realpathSync.native(os.tmpdir())
+    const root = fs.mkdtempSync(path.join(tmp, HOOK_PREFIX))
     const events: Array<Record<string, unknown>> = []
     const model = standIn.createModelStandIn({ onEvent: (e) => { events.push(e) } })
     try {
@@ -354,7 +356,7 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       const got = readHookRecords(records)
       const problems = hookProgramProblems(got, { args: written.args, program, cliPid })
       const result = events.find((e) => e.ev === 'request' && e.kind === 'result')
-      console.log(`[claude-conformance] hook program form (${version}, ${process.platform}): CLI exit ${exit}, tool call sent ${events.some((e) => e.ev === 'tool-call-sent')}, tool ran ${result?.ran === true}; the program started for ${got.map((r) => r.event).join(', ') || 'no event'}; parents ${[...new Set(got.map((r) => `${r.parent} (${r.ppid === cliPid ? 'the CLI\'s pid' : 'another pid'})`))].join(', ') || 'none'}; problems ${JSON.stringify(problems)}`)
+      console.log(`[claude-conformance] hook program form (${version}, ${process.platform}): CLI exit ${exit}, tool call sent ${events.some((e) => e.ev === 'tool-call-sent')}, tool ran ${result?.ran === true}${result?.ran === true ? '' : ` (${JSON.stringify(String(result?.excerpt ?? 'no result').slice(0, 200))})`}; the program started for ${got.map((r) => r.event).join(', ') || 'no event'}; parents ${[...new Set(got.map((r) => `${r.parent} (${r.ppid === cliPid ? 'the CLI\'s pid' : 'another pid'})`))].join(', ') || 'none'}; problems ${JSON.stringify(problems)}`)
       if (problems.length > 0 || result?.ran !== true) console.log(`[claude-conformance] hook program form, what the CLI printed: ${JSON.stringify((read(outFile) + read(errFile)).slice(0, 800))}`)
       expect(events.some((e) => e.ev === 'tool-call-sent'), 'the stand-in model never sent the tool call: the CLI did not reach a turn').toBe(true)
       expect(result?.ran, 'the Read tool did not run, so no hook event for it was to be had').toBe(true)
@@ -362,7 +364,7 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       expect(PROVE_RED ? 'prove red' : '', 'the hook program form (prove red)').toBe('')
     } finally {
       await model.close().catch(() => { /* already closed */ })
-      if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith(HOOK_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+      if (path.dirname(root) === tmp && path.basename(root).startsWith(HOOK_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
     }
   }, CASE_MS + 60_000)
 
