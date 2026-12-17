@@ -2025,14 +2025,18 @@ jobs:
   # hook bound 150 s, seven tests, one bound 180 s, and a close hook at 30 s:
   # 9 min) makes the checks 101.5, so 147, 179 and 194 (45 + 101.5 = 146.5,
   # rounded up; 45 + 3.5 + 29 + 101.5 = 179; 45 + 46.8 + 101.5 = 193.3,
-  # rounded up).
+  # rounded up). The Orchestration preview page check (2.1.3-beta.39, the
+  # Cloud Agents spec rewritten: a start hook bound 150 s, a third test bound
+  # 120 s, and two more tests and a close hook at 30 s: 6 min, where it was 2.5)
+  # makes the checks 105, so 150, 183 and 197 (45 + 105; 45 + 3.5 + 29 + 105 =
+  # 182.5, rounded up; 45 + 46.8 + 105 = 196.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 194 || inputs.snap_e2e_paste == 'probe' && 179 || 147 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 197 || inputs.snap_e2e_paste == 'probe' && 183 || 150 }}
     permissions:
       contents: read
     strategy:
@@ -2349,10 +2353,14 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/agent-tools-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # 2.1.3-beta.37, Cloud Agents retired: the page keeps its place on the
-      # rail and shows one line, a start or retry is refused with the same
-      # words, and a saved list an earlier version left is kept byte for byte.
-      # Same rules: retries off, and a retried or flaky test fails the job.
+      # 2.1.3-beta.37, Cloud Agents retired; from 2.1.3-beta.39 the page keeps
+      # its place on the rail as the Orchestration preview: its chapters walk
+      # by keyboard, the page asks the network for nothing, three is one lazy
+      # chunk of the built renderer, the pane holds at most one WebGL context
+      # and leaves none when the tab is left, twenty visits with four shell
+      # tabs open blank no terminal, and a saved list an earlier version left
+      # is listed by Earlier agents and kept byte for byte. The step keeps its
+      # name. Same rules: retries off, and a retried or flaky test fails the job.
       - name: Run the Cloud Agents page check
         if: ${{ !cancelled() }}
         shell: bash
