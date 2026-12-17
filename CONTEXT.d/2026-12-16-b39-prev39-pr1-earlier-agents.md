@@ -105,10 +105,18 @@ comments and the two ledger rows). The ten:
   own quit path could leave such an agent saved as Failed (the manager's close listener, and
   `cleanupStuckAgents`), so only what the reader does is certain: they now say an agent
   still saved as running reads Stopped, and a test pins the three places.
+- The scroll that brings the opened row into view is on `useOnChange` (keyed on the open row), not a
+  plain effect: `tests/unit/architecture/page-effects-run-once.test.ts` flagged it on the merged tip,
+  because under the page host every effect runs again at each show. The effect that stops the
+  Copied clock also clears a Copied still waiting for it, so a page hidden within the 1.5 seconds
+  does not show Copied when it is shown again (a test hides and shows the page).
 - `tests/e2e/cloud-agents.spec.ts`: the page's wrapper has its own test id
   (`cloud-agents-page`) and the first test asserts the page holds exactly one control, the
   entry; the second asserts both copy buttons are in the viewport. The spec's slots (two
   hooks, three tests) are unchanged.
+
+The aggregate tip was merged in again at 40e15debb (the Logs idle lane): one conflict, the
+pages line of `src/shared/app-knowledge.ts`, kept both sides.
 
 ### What it leaves for the later PRs
 
