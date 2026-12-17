@@ -164,7 +164,7 @@ import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, read
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
-import { exitOnSigterm } from './hard-exit'
+import { exitOnSigterm, onHardExit } from './hard-exit'
 import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
@@ -613,6 +613,12 @@ if (!gotTheLock) {
     // (adversarial-review round-2). Flush, then exit HARD: app.quit() would be
     // vetoed by that same dialog, so a signal must not route through it. The
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
+    // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
+    // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
+    onHardExit(() => {
+      try { shutdownFileThreads() } catch { /* never started */ }
+      try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
+    })
     process.on('SIGTERM', () => {
       exitOnSigterm({
         flushSessions: () => sessionDurability.flushOnExit('SIGTERM'),

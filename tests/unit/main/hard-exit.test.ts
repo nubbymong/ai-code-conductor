@@ -37,7 +37,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   }),
 }))
 
-const { hardExitTeardown, exitOnSigterm } = await import('../../../src/main/hard-exit')
+const { hardExitTeardown, exitOnSigterm, onHardExit, _resetHardExitStepsForTest } = await import('../../../src/main/hard-exit')
 
 function deps(throwing: string[] = []) {
   const step = (name: string) => () => {
@@ -57,6 +57,7 @@ beforeEach(() => {
   steps.logThrows = false
   steps.syncThrows = false
   log.error.length = 0
+  _resetHardExitStepsForTest()
 })
 
 describe('hardExitTeardown', () => {
@@ -84,6 +85,38 @@ describe('hardExitTeardown', () => {
     steps.endThrows = true
     expect(() => hardExitTeardown()).not.toThrow()
     expect(steps.order).toEqual(['stop the GitHub sync', 'end the vision browser'])
+  })
+})
+
+// An update install and SIGTERM leave through app.exit, which skips the quit teardown (FRZ40 review round):
+// the file threads were not ended and a usage save still waiting for one, which the normal quit writes on
+// this thread, was lost. index.ts registers the two steps; they run last, after the sync's stop and the
+// browser's end (which matter more to the exit), each guarded on its own.
+describe('the steps the app registers for an exit that skips the quit teardown', () => {
+  it('run after the sync stop and the browser end, in the order they were registered', () => {
+    onHardExit(() => { steps.order.push('end the file threads') })
+    onHardExit(() => { steps.order.push('write the saves that wait') })
+    hardExitTeardown()
+    expect(steps.order).toEqual(['stop the GitHub sync', 'end the vision browser', 'end the file threads', 'write the saves that wait'])
+  })
+
+  it('one that throws skips none of the others and never throws out of the teardown', () => {
+    onHardExit(() => { steps.order.push('first'); throw new Error('the first failed') })
+    onHardExit(() => { steps.order.push('second') })
+    expect(() => hardExitTeardown()).not.toThrow()
+    expect(steps.order).toEqual(['stop the GitHub sync', 'end the vision browser', 'first', 'second'])
+  })
+
+  it('run in the SIGTERM exit too, before the exit', () => {
+    onHardExit(() => { steps.order.push('write the saves that wait') })
+    exitOnSigterm(deps())
+    expect(steps.order).toEqual(['flush the sessions', 'flush the indexing gaps', 'stop the GitHub sync', 'end the vision browser', 'write the saves that wait', 'exit 0'])
+  })
+
+  it('are registered by the app: the file threads end first, then the waiting usage saves are written, as the normal quit does', () => {
+    const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+    expect(src).toMatch(/import \{ exitOnSigterm, onHardExit \} from '\.\/hard-exit'/)
+    expect(src).toMatch(/onHardExit\(\(\) => \{\s*try \{ shutdownFileThreads\(\) \} catch \{[^}]*\}\s*try \{ flushConfigSavesAtQuit\(\) \} catch \{[^}]*\}\s*\}\)/)
   })
 })
 
@@ -131,6 +164,6 @@ describe('the SIGTERM exit', () => {
     expect(handler).toContain("flushSessions: () => sessionDurability.flushOnExit('SIGTERM')")
     expect(handler).toContain('flushIndexingGaps: () => flushIndexingGaps()')
     expect(handler).toContain('exit: (code) => app.exit(code)')
-    expect(src).toMatch(/^import \{ exitOnSigterm \} from '\.\/hard-exit'$/m)
+    expect(src).toMatch(/^import \{ exitOnSigterm, onHardExit \} from '\.\/hard-exit'$/m)
   })
 })
