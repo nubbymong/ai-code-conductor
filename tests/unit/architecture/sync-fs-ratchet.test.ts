@@ -25,9 +25,12 @@
 //
 // WHAT FAILS: a file whose count is over the number in sync-fs-ratchet.json (a
 // file not in it has 0). The failure names the file and says to read off the main
-// thread: fs/promises, or a worker. A number that falls is fine and the file may
-// be lowered by hand (SYNC_FS_RATCHET_WRITE=1 writes the file as it now counts);
-// raising one is a deliberate act that needs a reason in the commit.
+// thread: fs/promises, or a worker. A file whose count is UNDER its number fails
+// too (and so does a listed file that is gone, or has none left), asking for the
+// number to be lowered: otherwise the room a removed call leaves would let a new
+// one in unseen, and "may fall and never rise" would not hold. Lower it with
+// SYNC_FS_RATCHET_WRITE=1 (writes the file as it now counts); raising a number is a
+// deliberate act that needs a reason in the commit.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -212,13 +215,13 @@ describe('the scan reads code', () => {
 
 describe('the synchronous file and process calls of src/main', () => {
   const now = counts()
-  const baseline = JSON.parse(readFileSync(BASELINE, 'utf8')) as Record<string, number>
+  const nowKeyed: Record<string, number> = {}
+  for (const [file, n] of Object.entries(now)) nowKeyed[keyOf(file)] = n
 
   if (process.env.SYNC_FS_RATCHET_WRITE === '1') {
-    const keyed: Record<string, number> = {}
-    for (const [file, n] of Object.entries(now)) keyed[keyOf(file)] = n
-    writeFileSync(BASELINE, `${JSON.stringify(keyed, null, 2)}\n`)
+    writeFileSync(BASELINE, `${JSON.stringify(nowKeyed, null, 2)}\n`)
   }
+  const baseline = JSON.parse(readFileSync(BASELINE, 'utf8')) as Record<string, number>
 
   it('the scan reads the app\'s source', () => {
     expect(Object.keys(now).length).toBeGreaterThan(50)
@@ -234,5 +237,22 @@ describe('the synchronous file and process calls of src/main', () => {
       }
     }
     expect(over).toEqual([])
+  })
+
+  it('no file makes fewer of them than the ratchet says: the number is lowered with the call', () => {
+    const under: string[] = []
+    for (const [key, allowed] of Object.entries(baseline)) {
+      const n = nowKeyed[key] ?? 0
+      if (n < allowed) {
+        under.push(`${key}: ${n} synchronous file or process calls now, the ratchet says ${allowed}${n === 0 ? ' (the file has none left, or is gone: remove its row)' : ''}. Lower the number so a new call cannot take the room the old one left: SYNC_FS_RATCHET_WRITE=1 npx vitest run tests/unit/architecture/sync-fs-ratchet.test.ts writes the file as it now counts.`)
+      }
+    }
+    expect(under).toEqual([])
+  })
+
+  it('every number in the ratchet is a whole number above zero', () => {
+    for (const [key, n] of Object.entries(baseline)) {
+      expect(Number.isInteger(n) && n > 0, `${key}: ${n}`).toBe(true)
+    }
   })
 })
