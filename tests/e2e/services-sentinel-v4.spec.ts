@@ -39,16 +39,19 @@
  *   rows (a week of two causes, one raised; a freeze of 24 s) answer the
  *   panel, as main answers them; the view the user chose is not saved by the
  *   press (the settings file is read back).
- * - statuses-lost-disconnected-, -reconnecting-, -not-reporting- and -two-machines-
- *   (dark and light, each at 1600 and at 1280; 2.1.3-beta.40, lane STAT40): the
- *   lost-session part of the AICC group in every state it shows. A tab on another
- *   machine needs a real machine, which this job does not have; so the states are
- *   those a tab on this computer is in, said as main says them (a held link, then
- *   the retry words, with a terminal number no real terminal has reached) and a
- *   helper that stopped reporting. The "two machines" shot is stand-in nodes: the
- *   real part, cloned with long names and twice, put in the real capsule, so the
- *   width is measured with the real stylesheet. Services, Sentinel, the state word
- *   and Reconnect must stay whole and inside the capsule (measured, at both sizes).
+ * - statuses-lost-disconnected-, -reconnecting-, -not-reporting-, -long-names-,
+ *   -two-machines- and -two-machines-folded- (dark and light, each at 1600 and at
+ *   1280; 2.1.3-beta.40, lane STAT40): the lost-session part of the AICC group in
+ *   every state it shows. A tab on another machine needs a real machine, which this
+ *   job does not have; so the states are those a tab on this computer is in, said as
+ *   main says them (a held link, then the retry words, with a terminal number no
+ *   real terminal has reached) and a helper that stopped reporting. The last three
+ *   are stand-in nodes: the real part, cloned into the real capsule, so the width is
+ *   measured with the real stylesheet: one part with the longest names (the most a
+ *   real part can be), the part twice (what the bar drew before it folded two
+ *   machines into one, which it no longer can), and the folded "2 machines". In
+ *   every one Services and Sentinel stay whole and inside the capsule (measured, at
+ *   both sizes); in every one the app can draw, the state word and Reconnect do too.
  *
  * This computer's helper, its report and its read are answered as main
  * answers them (the session helper's service row in serviceHealth:get,
@@ -580,15 +583,17 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       return { cap: Math.round(c.width), items }
     })
   }
-  /** One state, dark and light, at 1600 and at 1280: the capsule shot, and the measure that nothing in it is cut. */
-  async function lostShots(name: string): Promise<void> {
+  /** One state, dark and light, at 1600 and at 1280: the capsule shot, and the measure that nothing in it is cut.
+   *  `only` names the parts that must be whole where the state is not one the app draws (two unfolded machines:
+   *  the lost parts give way there, ellipsis first and then the word, so only Services and Sentinel are held). */
+  async function lostShots(name: string, only?: readonly string[]): Promise<void> {
     for (const width of [1600, 1280]) {
       await size(width, width === 1600 ? 1000 : 720)
       await away()
       await page().waitForTimeout(400)
       const f = await fits()
       record(`lost-${name}-${width}`, f)
-      for (const it of f.items) {
+      for (const it of f.items.filter((i) => !only || only.includes(i.id))) {
         expect(Number.isFinite(it.fromRight), `${name} at ${width}: ${it.id} is in the capsule`).toBe(true)
         expect(it.fromRight, `${name} at ${width}: ${it.id} is not pushed out of the capsule`).toBeGreaterThanOrEqual(-0.5)
         expect(it.whole, `${name} at ${width}: ${it.id} is whole`).toBe(true)
@@ -655,7 +660,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     // and they are taken out again.
     await retry('gaveup')
     await expect(part()).toBeVisible({ timeout: 15_000 })
-    const stand = async (what: 'two' | 'folded'): Promise<void> => {
+    const stand = async (what: 'long' | 'two' | 'folded'): Promise<void> => {
       await page().evaluate((mode) => {
         const cap = document.querySelector('[data-testid="status-group-aicc"]') as HTMLElement
         const machine = cap.querySelector('[data-testid="status-out-machine"]') as HTMLElement
@@ -676,6 +681,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
         if (mode === 'two') {
           real.forEach((n) => { n.style.display = '' })
           make('build-server-with-a-long-name', 'Unreachable', 'a session with a very long name indeed', true)
+        } else if (mode === 'long') {
+          real.forEach((n) => { n.style.display = 'none' })
+          make('build-server-with-a-very-long-machine-name-indeed', 'Unreachable', 'a session with a very long name indeed, longer than the bar', true)
         } else {
           real.forEach((n) => { n.style.display = 'none' })
           make('2 machines', 'Unreachable', '3 sessions', false)
@@ -683,9 +691,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       }, what)
       await page().waitForTimeout(300)
     }
-    for (const what of ['two', 'folded'] as const) {
+    for (const what of ['long', 'two', 'folded'] as const) {
       await stand(what)
-      await lostShots(what === 'two' ? 'two-machines' : 'two-machines-folded')
+      await lostShots(what === 'long' ? 'long-names' : what === 'two' ? 'two-machines' : 'two-machines-folded', what === 'two' ? ['services', 'sentinel'] : undefined)
     }
     await page().evaluate(() => {
       document.querySelectorAll('[data-stand-in]').forEach((n) => n.remove())
@@ -697,6 +705,6 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await heldLink(TABS[0].id, 'none')
     await expect(part()).toHaveCount(0)
     await size(1600, 1000)
-    record('lost-session-part', { states: ['disconnected', 'reconnecting', 'not-reporting', 'two-machines', 'two-machines-folded'], sizes: [1600, 1280] })
+    record('lost-session-part', { states: ['disconnected', 'reconnecting', 'not-reporting', 'long-names', 'two-machines', 'two-machines-folded'], sizes: [1600, 1280] })
   })
 })

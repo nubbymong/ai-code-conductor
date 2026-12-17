@@ -105,8 +105,10 @@ out (PR 2), and no setup step is added (PR 3).
 - The machine part's mark uses `.cap-machine-mark`: `.cap-mark` is Sentinel's.
 - The Services Slow and This week shots are in `tests/e2e/services-sentinel-v4.spec.ts`
   (dark and light); they come from the Snap e2e run.
-- The Snap job has no second machine, so the two-machine width is measured with stand-in
-  nodes cloned from the real part into the real capsule (and the fold the same way);
+- The Snap job has no second machine, so the width is measured with stand-in nodes cloned
+  from the real part into the real capsule: one part with the longest names (all of its
+  parts must be whole), the part twice (what the bar drew before it folded; only Services
+  and Sentinel are held there, since the app no longer draws it) and the fold;
   the part's states are those a tab on this computer is in, sent as main sends them
   (a held link, retry words with a terminal number no real terminal reaches, a silent
   helper report). Real remote machines are the live matrix's, not this job's.
