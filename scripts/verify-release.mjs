@@ -1,254 +1,46 @@
 // Unified release gate — one command that verifies a build is releasable.
 //
-//   node scripts/verify-release.mjs            # smoke (default): typecheck + unit + fast live matrix
-//   node scripts/verify-release.mjs --full     # include the slow (480s) tmux-reattach live combos
-//   node scripts/verify-release.mjs --no-live   # unit + typecheck only (no fleet needed)
-//   node scripts/verify-release.mjs --live-only # just the live SSH matrix
+//   node scripts/verify-release.mjs            # typecheck, then the unit suite
 //
-// Three fail-fast phases, non-zero exit on any real failure:
+// Two fail-fast phases, non-zero exit on any failure:
 //   1. typecheck  (npm run typecheck)
 //   2. unit suite (vitest, default config)
-//   3. LIVE SSH connectivity matrix (opt-in; needs tests/live/hosts.local.json)
 //
-// Phase 3 drives the REAL statusline-over-SSH pipeline against the fleet and
-// asserts the thing users actually see: a statusline update arrived, the
-// account resolved, and (where the host's account is authed) the usage buckets
-// incl. the per-model "Fable" bucket came through. It parses the pack's own
-// report() lines into a per-host PASS/WARN/FAIL table.
+// A third phase, the live SSH statusline matrix, ran here until 2.1.3-beta.40;
+// it went with the old SSH path it drove (its packs, tests/live/ssh-statusline-*,
+// were retired earlier). Whether a build works across real machines is checked
+// by tests/live/remote-helper-device.live.ts, run on its own, by hand.
 //
-// TRANSPORT NOTES (hard-won — do not "simplify" these away):
-//  - The live pack lives in tests/live/ and is matched ONLY by
-//    --config vitest.live.config.ts. Run without that flag and vitest silently
-//    finds 0 tests (the default config excludes tests/live).
-//  - We target the statusline packs SPECIFICALLY: one file per target host,
-//    tests/live/ssh-statusline-<host>.live.ts (the matrix was one file,
-//    ssh-statusline.live.ts, until it was split into a lane per host). They
-//    are found by name when the gate runs (liveStatuslinePacks) and run under
-//    the live config, as `npm run test:live:ssh` runs them, lanes in parallel.
-//    The live config also globs tests/live/ssh-multisession*.live.ts, whose
-//    "-R port coexistence" test fails in a headless runner for an UNRELATED
-//    reason: it reuses the real
-//    force-TTY (`-t`) ssh argv under spawnSync (no tty), so its preflight gets
-//    "Pseudo-terminal will not be allocated..." instead of its PREFLIGHT marker.
-//    That is not a harmonise/statusline failure, so it must not pollute this gate.
-//  - Under the live config the process EXITS cleanly, so plain stdout capture
-//    works (no exit-hang to babysit).
-//  - vitest is invoked as `node node_modules/vitest/vitest.mjs` — never npx/.cmd
-//    — so the smoke `-t` negative-lookahead regex passes literally with no shell
-//    mangling.
-//  - EMPTY buckets are a HOST AUTH-STATE condition (that host's stored token is
-//    empty/expired/missing), NOT a code failure — verified: 185 (empty token)
-//    and Mac (no credentials file) legitimately show no buckets while the SAME
-//    account shows Fable:93% on Pi/WINDOWS_2/Rocky. So empty buckets
-//    are WARN, never FAIL.
+// vitest is invoked as `node node_modules/vitest/vitest.mjs` — never npx/.cmd —
+// so an argument reaches it literally, with no shell mangling.
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const REPO = fileURLToPath(new URL('..', import.meta.url))
-const LIVE_DIR = join(REPO, 'tests', 'live')
-const HOSTS_FILE = join(LIVE_DIR, 'hosts.local.json')
 const VITEST = join(REPO, 'node_modules', 'vitest', 'vitest.mjs')
-
-// ── The packs the live step runs ─────────────────────────────────────────────
-
-/** A statusline pack's file name: one lane per target host. */
-const STATUSLINE_PACK_NAME = /^ssh-statusline-[A-Za-z0-9_.-]+\.live\.ts$/
-
-/** The statusline packs among `names` (the file names in tests/live), as
- *  repo-relative paths in name order. Nothing else the live config globs is
- *  among them (the multisession packs, the harness). Pure. */
-export function statuslinePacks(names) {
-  return names.filter((n) => STATUSLINE_PACK_NAME.test(n)).sort().map((n) => `tests/live/${n}`)
-}
-
-/** The statusline packs that are in tests/live now: what the live step
- *  hands to vitest. Empty when the folder cannot be listed. */
-export function liveStatuslinePacks(dir = LIVE_DIR) {
-  try {
-    return statuslinePacks(readdirSync(dir))
-  } catch {
-    return []
-  }
-}
-
-// ── Pure, unit-tested parsing ────────────────────────────────────────────────
-
-const ANSI = /\x1b\[[0-9;]*m/g
-export function stripAnsi(s) { return String(s).replace(ANSI, '') }
-
-/** Parse `5h:0%,Weekly:100%,Fable:93%` (or `-`) into [{label,percent}]. */
-export function parseBuckets(raw) {
-  if (!raw || raw === '-') return []
-  const out = []
-  for (const part of raw.split(',')) {
-    const m = part.match(/^(.+):(\d+)%$/)
-    if (m) out.push({ label: m[1], percent: Number(m[2]) })
-  }
-  return out
-}
-
-/**
- * Parse the live pack's stdout into per-combo results + the vitest tally.
- * The pack emits, per combo, a `<label> payload: account=… buckets=… 5h=… wk=…`
- * line and a `<label>: updates=N … wrapped=BOOL …` line. Pure: stdout in,
- * structured result out (no I/O), so the classification is unit-testable.
- */
-export function parseLiveMatrixOutput(stdout) {
-  const text = stripAnsi(stdout)
-  const byLabel = new Map()
-  const get = (label) => {
-    let c = byLabel.get(label)
-    if (!c) { c = { combo: label, account: '', buckets: [], updates: null, wrapped: null }; byLabel.set(label, c) }
-    return c
-  }
-  for (const line of text.split(/\r?\n/)) {
-    const p = line.match(/(T\d+[^:]*?) payload: account=(\S*) buckets=(\S+) 5h=(\S*) wk=(\S*)/)
-    if (p) {
-      const c = get(p[1].trim())
-      c.account = p[2] === '-' ? '' : p[2]
-      c.buckets = parseBuckets(p[3])
-      continue
-    }
-    const s = line.match(/(T\d+[^:]*?): updates=(\d+) .*?wrapped=(true|false)/)
-    if (s) {
-      const c = get(s[1].trim())
-      c.updates = Number(s[2])
-      c.wrapped = s[3] === 'true'
-    }
-  }
-  const tally = text.match(/Tests\s+(?:(\d+)\s+failed\s+\|\s+)?(\d+)\s+passed/)
-  const summary = tally ? { failed: Number(tally[1] ?? 0), passed: Number(tally[2]) } : null
-  return { combos: [...byLabel.values()], summary }
-}
-
-/** PASS = statusline + account + >=1 bucket; WARN = statusline+account, no buckets
- *  (host auth-state); FAIL = no statusline update or no account. */
-export function classifyCombo(c) {
-  if (!c.updates || c.updates < 1) return 'FAIL'
-  if (!c.account) return 'FAIL'
-  if (!c.buckets || c.buckets.length === 0) return 'WARN'
-  return 'PASS'
-}
-
-/** Roll combos + vitest tally + the live process's exit code into a gate
- *  verdict. Gate fails on any FAIL row, a real vitest assertion failure, or a
- *  non-zero exit: with several packs in one run, one can fail collection or
- *  setup (no report lines, no failed-test tally) while another passes, so the
- *  parsed rows alone can read as a pass. WARN rows do not fail it. */
-export function summarizeGate(parsed, exitCode = 0) {
-  const rows = parsed.combos.map((c) => ({ ...c, verdict: classifyCombo(c) }))
-  const fails = rows.filter((r) => r.verdict === 'FAIL')
-  const warns = rows.filter((r) => r.verdict === 'WARN')
-  const vitestFailed = parsed.summary ? parsed.summary.failed : 0
-  const exitFailed = exitCode !== 0
-  const ok = fails.length === 0 && vitestFailed === 0 && !exitFailed && rows.length > 0
-  return { ok, rows, fails, warns, vitestFailed, exitFailed, exitCode, summary: parsed.summary }
-}
-
-/** Whether the live run's dump folder (the pane dumps and app logs, in the machine
- *  temp folder) is kept for a person to read: when the gate failed or a host warned.
- *  After a clean pass there is nothing to read, so the folder is removed (#332). */
-export function keepDump(gate) {
-  return !gate.ok || gate.warns.length > 0
-}
-
-// ── Orchestration (not exported) ─────────────────────────────────────────────
 
 function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, {
-      cwd: REPO,
-      stdio: opts.capture ? ['inherit', 'pipe', 'pipe'] : 'inherit',
-      shell: !!opts.shell,
-      env: opts.env ? { ...process.env, ...opts.env } : process.env,
-    })
-    let out = ''
-    if (opts.capture) {
-      child.stdout.on('data', (d) => { out += d; process.stdout.write(d) })
-      child.stderr.on('data', (d) => { out += d; process.stderr.write(d) })
-    }
-    child.on('close', (code) => resolve({ code: code ?? 1, out }))
-    child.on('error', (e) => { process.stderr.write(String(e) + '\n'); resolve({ code: 1, out }) })
+    const child = spawn(cmd, args, { cwd: REPO, stdio: 'inherit', shell: !!opts.shell, env: process.env })
+    child.on('close', (code) => resolve({ code: code ?? 1 }))
+    child.on('error', (e) => { process.stderr.write(String(e) + '\n'); resolve({ code: 1 }) })
   })
 }
 
 function banner(t) { console.log(`\n${'═'.repeat(64)}\n  ${t}\n${'═'.repeat(64)}`) }
 
 async function main() {
-  const argv = new Set(process.argv.slice(2))
-  const full = argv.has('--full')
-  const noLive = argv.has('--no-live')
-  const liveOnly = argv.has('--live-only')
+  banner('Phase 1 — typecheck')
+  const tc = await run('npm', ['run', 'typecheck'], { shell: true })
+  if (tc.code !== 0) { console.error('\n❌ typecheck failed — gate stops here.'); process.exit(1) }
 
-  if (!liveOnly) {
-    banner('Phase 1 — typecheck')
-    const tc = await run('npm', ['run', 'typecheck'], { shell: true })
-    if (tc.code !== 0) { console.error('\n❌ typecheck failed — gate stops here.'); process.exit(1) }
+  banner('Phase 2 — unit suite')
+  const unit = await run(process.execPath, [VITEST, 'run'])
+  if (unit.code !== 0) { console.error('\n❌ unit suite failed — gate stops here.'); process.exit(1) }
 
-    banner('Phase 2 — unit suite')
-    const unit = await run(process.execPath, [VITEST, 'run'])
-    if (unit.code !== 0) { console.error('\n❌ unit suite failed — gate stops here.'); process.exit(1) }
-  }
-
-  if (noLive) { console.log('\n✅ typecheck + unit green (--no-live: live matrix skipped).'); process.exit(0) }
-
-  banner(`Phase 3 — live SSH matrix (${full ? 'full' : 'smoke'})`)
-  if (!existsSync(HOSTS_FILE)) {
-    console.log('no tests/live/hosts.local.json — skipping live matrix (seed it from tests/live/hosts.example.json to enable).')
-    console.log('\n✅ typecheck + unit green; live matrix not run (no fleet configured).')
-    process.exit(liveOnly ? 0 : 0)
-  }
-
-  const packs = liveStatuslinePacks()
-  if (packs.length === 0) {
-    console.error('❌ no statusline pack found in tests/live (ssh-statusline-<host>.live.ts): nothing to run.')
-    process.exit(1)
-  }
-
-  const dump = mkdtempSync(join(tmpdir(), 'ccc-verify-dump-'))
-  // Smoke: skip the two 480s tmux-reattach combos via a negative-lookahead
-  // testNamePattern. `node vitest.mjs` (not npx/.cmd) means this regex reaches
-  // vitest literally, no shell interpretation.
-  const args = [VITEST, 'run', '--config', 'vitest.live.config.ts', ...packs]
-  if (!full) args.push('-t', '^(?!.*reattach)')
-  const live = await run(process.execPath, args, { capture: true, env: { CCC_LIVE_DUMP: dump } })
-
-  const parsed = parseLiveMatrixOutput(live.out)
-  const gate = summarizeGate(parsed, live.code)
-
-  banner('Live matrix result')
-  if (gate.rows.length === 0) {
-    console.error('❌ no combos parsed from the live run — the pack produced no report() lines (a spawn/config error).')
-    process.exit(1)
-  }
-  for (const r of gate.rows) {
-    const b = r.buckets.length ? r.buckets.map((x) => `${x.label}:${x.percent}%`).join(',') : '(none)'
-    const icon = r.verdict === 'PASS' ? '✅' : r.verdict === 'WARN' ? '⚠️ ' : '❌'
-    console.log(`${icon} ${r.verdict.padEnd(4)} ${r.combo.padEnd(26)} account=${r.account || '(none)'} updates=${r.updates ?? '?'} buckets=${b}`)
-  }
-  if (gate.warns.length) {
-    console.log(`\n⚠️  ${gate.warns.length} host(s) delivered statusline+account but no usage buckets — a HOST AUTH-STATE condition (that account's stored token is empty/expired/missing on that host), not a code failure. Re-auth that host's claude to populate buckets.`)
-  }
-  if (gate.summary) console.log(`\nvitest: ${gate.summary.passed} passed | ${gate.summary.failed} failed`)
-  if (keepDump(gate)) console.log(`dump (kept): ${dump}`)
-  else {
-    try { rmSync(dump, { recursive: true, force: true }) } catch { /* best effort */ }
-    console.log('dump: removed (every combo passed)')
-  }
-
-  if (!gate.ok) {
-    const exit = gate.exitFailed ? `; the live run exited with code ${gate.exitCode} (a pack failed outside the parsed reports: collection, setup or a crash)` : ''
-    console.error(`\n❌ RELEASE GATE FAILED — ${gate.fails.length} FAIL row(s), vitest ${gate.vitestFailed} failed${exit}.`)
-    process.exit(1)
-  }
-  console.log(`\n✅ RELEASE GATE PASSED — ${gate.rows.length} combos, ${gate.rows.filter((r) => r.verdict === 'PASS').length} full / ${gate.warns.length} warn, live exit 0.`)
+  console.log('\n✅ typecheck + unit green.')
   process.exit(0)
 }
 
-// Only orchestrate when run directly; importing (the unit test) gets the pure fns.
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  main().catch((e) => { console.error(e); process.exit(1) })
-}
+main().catch((e) => { console.error(e); process.exit(1) })
