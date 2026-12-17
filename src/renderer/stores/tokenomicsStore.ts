@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { TkSummary, TkSessionRow, TkSessionDetail, TkIndexStatus, TkAccountPresent, TkProvider, TkSummaryFilter } from '../../shared/types'
+import type { TkSummary, TkSessionRow, TkSessionsPage, TkSessionDetail, TkIndexStatus, TkAccountPresent, TkProvider, TkSummaryFilter } from '../../shared/types'
 
 export type TkRange = '7d' | '30d' | 'all'
 /** Usage track MP12: `provider` (only when both have data) and `account`
@@ -46,8 +46,10 @@ interface TokenomicsState {
   error: string | null
   _unsubs: Array<() => void>
 
-  init: () => Promise<void>
-  refresh: () => Promise<void>
+  /** The page's start. `keepList`: it is shown again after a hide, not opened, so the rows the reader loaded stay (and are read afresh). */
+  init: (opts?: { keepList?: boolean }) => Promise<void>
+  /** The figures and the list, read again. `keepList`: as many rows as the reader had loaded, not the first page (a new filter, or the page opened, starts from the first). */
+  refresh: (opts?: { keepList?: boolean }) => Promise<void>
   refreshIndexStatus: () => Promise<void>
   /** 2.1.3-beta.4: read every transcript again from its first byte. What is
    *  stored stays; the figures refresh as the passes finish. */
@@ -108,7 +110,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
   error: null,
   _unsubs: [],
 
-  init: async () => {
+  init: async (opts) => {
     const tk = window.electronAPI.tokenomics
     const started = ++generation
 
@@ -143,7 +145,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
       // 2.1.3-beta.4: a worker that comes up says what the index already
       // holds (Tokenomics switched on while the page is open). The figures
       // recorded before are loaded then, not after a whole pass.
-      if (st.firstIndexComplete && !had) void get().refresh()
+      if (st.firstIndexComplete && !had) void get().refresh({ keepList: true })
     })
 
     // Subscribe to progress events — update filesDone/filesTotal
@@ -171,15 +173,15 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
         // A Rescan is over once a pass has read every file to its end.
         rescanning: e.drained ? false : s.rescanning,
       }))
-      // Always refresh after an index completion
-      get().refresh()
+      // Always refresh after an index completion (the rows the reader loaded stay)
+      get().refresh({ keepList: true })
     })
 
     set((s) => ({ _unsubs: [...s._unsubs, unsubStatus, unsubProgress, unsubComplete] }))
 
     // If the first index is already done, load data now
     if (status.firstIndexComplete) {
-      await get().refresh()
+      await get().refresh({ keepList: opts?.keepList })
     }
   },
 
@@ -208,18 +210,32 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     }
   },
 
-  refresh: async () => {
+  refresh: async (opts) => {
     const { filter } = get()
     const tk = window.electronAPI.tokenomics
 
     const base = tkQueryFilter(filter, Date.now())
+    // As many rows as the reader had loaded (Load more), up to what one answer
+    // holds (200) at a time; the first page otherwise.
+    const want = opts?.keepList ? get().sessions.length : 0
+    const readRows = async (): Promise<TkSessionsPage> => {
+      const rows: TkSessionRow[] = []
+      let cursor: TkSessionsPage['nextCursor'] = null
+      do {
+        const page: TkSessionsPage = await tk.sessions({ ...base, search: filter.search, ...(cursor ? { cursor } : {}), limit: Math.min(200, Math.max(50, want - rows.length)) })
+        rows.push(...page.rows)
+        cursor = page.nextCursor
+        if (page.rows.length === 0) break
+      } while (cursor && rows.length < want)
+      return { rows, nextCursor: cursor }
+    }
 
     set({ loadingSummary: true, loadingSessions: true, error: null })
 
     try {
       const [summary, page, accounts] = await Promise.all([
         tk.summary(base),
-        tk.sessions({ ...base, search: filter.search, limit: 50 }),
+        readRows(),
         // The filters' choices; an answer lost keeps the last ones.
         (tk.accounts ? tk.accounts() : Promise.resolve([] as TkAccountPresent[])).catch(() => get().accounts),
       ])
