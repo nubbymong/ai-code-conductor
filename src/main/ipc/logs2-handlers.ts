@@ -151,6 +151,13 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     return rows[0] ?? { prompts: [], resumes: [] }
   })
 
+  // The head of an open conversation: its facts, and its Tools and Files lists. Read only.
+  handle(IPC.LOGS2_CONVERSATION, async (_e, args: unknown) => {
+    const { conversationId } = conversationIdSchema.parse(args)
+    const rows = await q('conversation-detail', { conversationId })
+    return rows[0] ?? null
+  })
+
   handle(IPC.LOGS2_CONVERSATION_FOR_SESSION, async (_e, args: unknown) => {
     const { sessionId } = ingestStatusSchema.parse(args)
     const rows = await q('conversation-for-session', { sessionId })

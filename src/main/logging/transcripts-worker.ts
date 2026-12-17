@@ -1133,6 +1133,11 @@ export function createTranscriptsWorker(
       case 'outline':
         rows = [db!.outline(typeof args.conversationId === 'number' ? args.conversationId : -1)]
         break
+      case 'conversation-detail': {
+        const detail = db!.conversationDetail(typeof args.conversationId === 'number' ? args.conversationId : -1)
+        rows = detail === null ? [] : [detail]
+        break
+      }
       case 'conversation-for-session': {
         const ref = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
         rows = ref === null ? [] : [ref]

@@ -196,6 +196,7 @@ const mockElectronAPI = {
     conversationGroups: vi.fn(() => Promise.resolve({ building: false, groups: [] })),
     conversations: vi.fn(() => Promise.resolve([])),
     outline: vi.fn(() => Promise.resolve([])),
+    conversation: vi.fn(() => Promise.resolve(null)),
     conversationForSession: vi.fn(() => Promise.resolve(null)),
     readMessages: vi.fn(() => Promise.resolve([])),
     search: vi.fn(() => Promise.resolve([])),

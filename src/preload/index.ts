@@ -18,7 +18,7 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
-import type { ConversationBy, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../shared/logs-conversations'
+import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../shared/logs-conversations'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -489,6 +489,7 @@ export interface ElectronAPI {
     conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => Promise<ConversationGroups>
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
     outline: (args: { conversationId: number }) => Promise<ConversationOutline>
+    conversation: (args: { conversationId: number }) => Promise<ConversationDetail | null>
     conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
     readMessages: (args: {
       scope: { conversationId: number } | { sessionId: string }
@@ -1437,6 +1438,7 @@ const electronAPI: ElectronAPI = {
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) =>
       ipcRenderer.invoke(IPC.LOGS2_CONVERSATIONS, args),
     outline: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_OUTLINE, args),
+    conversation: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION, args),
     conversationForSession: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, args),
     readMessages: (args: {
       scope: { conversationId: number } | { sessionId: string }

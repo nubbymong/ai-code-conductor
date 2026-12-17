@@ -62,8 +62,8 @@ import type {
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 import type { AgentToolsInUse } from '../../shared/agent-tools'
-import type { ConversationBy, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../../shared/logs-conversations'
-export type { ConversationBy, ConversationGroup, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
+import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../../shared/logs-conversations'
+export type { ConversationBy, ConversationDetail, ConversationDetailFacts, ConversationFileCount, ConversationToolCount, ConversationGroup, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -515,6 +515,8 @@ export interface ElectronAPI {
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
     /** Where one conversation's prompts stand, and where a run took it up again, each in reading order. */
     outline: (args: { conversationId: number }) => Promise<ConversationOutline>
+    /** The facts (counted over the rows that are shown), the Tools and the Files of one conversation; null when there is none. */
+    conversation: (args: { conversationId: number }) => Promise<ConversationDetail | null>
     /** The conversation of a session's latest run, with its title and whether it is live; or null. */
     conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
     readMessages: (args: {
