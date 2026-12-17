@@ -74,6 +74,26 @@ describe('the tips', () => {
   })
 })
 
+describe('the review round of the fold', () => {
+  it('the tips that send a user to Services, Sentinel or its count say where they are while the bar is folded: the Statuses list', () => {
+    for (const id of ['tip.services-panel', 'tip.sentinel', 'tip.sentinel-mark', 'tip.tokenomics-service']) {
+      const text = tipText(id)
+      expect(text, id).toContain('**Statuses** list')
+    }
+    expect(tipText('tip.tokenomics-service')).not.toContain('the pill in the title bar')
+    expect(tipText('tip.sentinel')).not.toContain('Press **Sentinel** in the title bar to open it')
+  })
+
+  it('the changelog says the seen list is remembered across restarts (it is in the app\'s own record, not the settings file), and where an assistant\'s count is', () => {
+    const text = descriptions()
+    expect(text).toContain('The list is remembered across restarts, the newest 200')
+    expect(text).not.toContain('kept in the app\'s settings file')
+    expect(text).toContain('Sentinel\'s count on its logo is in its row of the list')
+    // CHANGELOG.md is generated from it, and is in sync (the changelog guard); the sentence is there too.
+    expect(read('CHANGELOG.md')).toContain('The list is remembered across restarts, the newest 200')
+  })
+})
+
 describe('the training cards', () => {
   it('the Settings card and the Sentinel card say where the statuses are', () => {
     expect(card('settings')).toContain('the **Statuses** button')
