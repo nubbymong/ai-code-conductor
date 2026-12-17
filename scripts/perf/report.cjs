@@ -89,7 +89,9 @@ function contextOf(w, record, extra = []) {
 
 /** A window's process rows: each one's role, or null when it is neither in the app's process tree
  *  nor a process always reported: Defender, WMI, the harness, and the staging root's own session
- *  helper and vision browser (their command lines name the root; another install's are not ours). */
+ *  helper and vision browser (their command lines name the root; another install's are not ours),
+ *  with what each of that root's holders runs (its console hosts, shells and CLIs): a holder is
+ *  started detached, so its parent is gone and they are not in main's own tree. */
 function roleFunction(parsed, ctx, record, runRec) {
   const harness = new Set([...(record.harnessPids || []), parsed.header && parsed.header.samplerPid].filter(Boolean))
   const c = { ...ctx, harnessPids: harness }
@@ -103,12 +105,17 @@ function roleFunction(parsed, ctx, record, runRec) {
   const mainPid = C.findMainPid(list, runRec && runRec.appPid)
   const tree = mainPid ? C.processTree(list, mainPid) : new Set()
   const root = String(record.stageRoot || '').toLowerCase()
+  const namesRoot = (row) => !!root && String(row.cmd || '').toLowerCase().includes(root)
+  for (const row of list) {
+    if (!namesRoot(row) || C.classifyProcess(row, c) !== 'helper-hold') continue
+    for (const pid of C.processTree(list, row.pid)) tree.add(pid)
+  }
   const always = /^(msmpeng\.exe|wmiprvse\.exe)$/i
   return (row) => {
     const role = C.classifyProcess(row, c)
     if (role === 'harness' || tree.has(row.pid)) return role
     if (always.test(row.name)) return role
-    if ((role === 'vision-chrome' || role === 'helper' || role === 'helper-hold') && root && String(row.cmd || '').toLowerCase().includes(root)) return role
+    if ((role === 'vision-chrome' || role === 'helper' || role === 'helper-hold') && namesRoot(row)) return role
     return null
   }
 }
@@ -159,7 +166,27 @@ function groupCpu(cell, group) {
 const MARK = Object.freeze({ cycles: '', app: ' a', windows: ' w' })
 /** A CPU cell for a table: the value, then its source's mark when it is not the cycle counts. */
 const markCpu = (c, d = 2) => (c.value === null ? '-' : A.fixed(c.value, d) + (MARK[c.source] || ''))
-const markGroup = (g, d = 2) => A.fixed(g.value, d) + g.sources.map((s) => MARK[s] || '').join('')
+// A group none of whose roles gave a reading is not 0: it was not measured.
+const markGroup = (g, d = 2) => (g.sources.length ? A.fixed(g.value, d) + g.sources.map((s) => MARK[s] || '').join('') : 'not measured')
+/** A group's value for the repeat figures: null when no role of it gave a reading. */
+const groupValue = (cell, group) => { const g = groupCpu(cell, group); return g.sources.length ? g.value : null }
+
+/** The CLIs seen running at once in a window, fewest to most, from its roles; null when no CLI row was seen. */
+function sessionsLiveOf(roles) {
+  const cli = (roles || []).find((r) => r.role === 'fake-claude')
+  return cli ? { min: cli.minConcurrent || 0, max: cli.maxConcurrent || 0 } : null
+}
+const sessionsLiveWord = (cell) => (!cell.sessionsLive ? 'not measured' : cell.sessionsLive.min === cell.sessionsLive.max ? String(cell.sessionsLive.min) : `${cell.sessionsLive.min} to ${cell.sessionsLive.max}`)
+
+/**
+ * Whether a window had all its tabs: the CLIs seen running were never fewer than the tabs it was meant
+ * to have (cell.n). A window with fewer, or with no CLI row to count, is not a figure for that many tabs
+ * (a tab that died would make the build look cheaper). A cell that records no tabs has nothing to compare.
+ */
+function tabsAllLive(cell) {
+  if (!cell || !Number.isFinite(cell.n) || cell.n <= 0) return true
+  return !!cell.sessionsLive && cell.sessionsLive.min >= cell.n
+}
 const CPU_NOTE = 'Unmarked CPU is from the sampler\'s cycle counts (QueryProcessCycleTime), mean and p95 alike. `a`: the app\'s own figure (app.getAppMetrics), where the samples had no cycle count. `w`: Windows\' tick-sampled time, which can read low or high for processes that run in short timer-driven bursts (on the VM at N=25 busy, console hosts 0.03 against 3.44 from their cycles, the GPU process 6.14 against 3.66).'
 
 /** The runs that failed, and the planned runs that never started (the grid was cut short). */
@@ -289,7 +316,7 @@ function mainProfileSplit(p) {
 
 /** The rows a cell is summarised by in the repeat table: the two totals, then each role. */
 function cellFigures(cell) {
-  const out = { 'App total': groupCpu(cell, 'app').value, 'Terminals total': groupCpu(cell, 'terminals').value }
+  const out = { 'App total': groupValue(cell, 'app'), 'Terminals total': groupValue(cell, 'terminals') }
   for (const r of cell.roles || []) if (groupOf(r.role)) out[roleLabel(r.role)] = cpuOf(cell, r.role).value
   for (const r of Object.keys(cell.appCpu || {})) if (groupOf(r) && !(roleLabel(r) in out)) out[roleLabel(r)] = cpuOf(cell, r).value
   return out
@@ -368,11 +395,10 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       const parsed = A.parseSampleText(fs.readFileSync(path.join(dir, w.samples), 'utf8'))
       const a = analyseSamples(parsed, ctx, record, runRec, { from: w.from, to: w.to })
       json.header = json.header || a.header
-      const cli = a.roles.find((r) => r.role === 'fake-claude') || {}
       const queryMs = A.mean(parsed.ticks.filter((t) => t.t >= w.from && t.t <= w.to).map((t) => Number(t.queryMs)))
       json.windows.push({
         tag: w.tag, kind: w.kind || null, n: w.n, mode: w.mode, focus: w.focus || null, off: w.off, from: w.from, to: w.to,
-        sessionsLive: { min: cli.minConcurrent || 0, max: cli.maxConcurrent || 0 },
+        sessionsLive: sessionsLiveOf(a.roles),
         roles: a.roles, appCpu: appCpu(w.mainStart, w.mainEnd, ctx), renderer: rendererDelta(w), services: serviceRows(w),
         sweeps: expectedSweeps(msOf(w.appStartedAt !== undefined ? w.appStartedAt : runRec.appStartedAt), w.from, w.to),
         queryMs, cyclesPerSec: (a.header && a.header.cyclesPerSec) || null,
@@ -427,7 +453,7 @@ function analyseDay(dir, record, json, raw) {
   const runRec = (record.runs || []).find((r) => r.kind === 'day') || {}
   const readings = json.windows.map((cell) => {
     const w = raw.get(cell.tag) || {}
-    return { tag: cell.tag, mode: cell.mode, from: cell.from, to: cell.to, privateMb: appPrivateMb(cell), heap: w.heap || null, log: w.log || null, mainEnd: w.mainEnd || null }
+    return { tag: cell.tag, mode: cell.mode, from: cell.from, to: cell.to, tabsAll: tabsAllLive(cell), privateMb: appPrivateMb(cell), heap: w.heap || null, log: w.log || null, mainEnd: w.mainEnd || null }
   })
   let starts = null
   if (runRec.startsTrace && fs.existsSync(path.join(dir, runRec.startsTrace))) starts = P.parseStartTrace(fs.readFileSync(path.join(dir, runRec.startsTrace), 'utf8'))
@@ -503,7 +529,7 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
     row('**App total (Electron, helper, vision)**', (cell) => markGroup(groupCpu(cell, 'app'))),
     row('**Terminals total (shell, console host, CLI)**', (cell) => markGroup(groupCpu(cell, 'terminals'))),
     ...roles.map((role) => row(roleLabel(role), (cell) => markCpu(cpuOf(cell, role)))),
-    row('Sessions live (CLIs running at once, fewest to most)', (cell) => (cell.sessionsLive.min === cell.sessionsLive.max ? String(cell.sessionsLive.min) : `${cell.sessionsLive.min} to ${cell.sessionsLive.max}`)),
+    row('Sessions live (CLIs running at once, fewest to most)', (cell) => sessionsLiveWord(cell)),
     row('Main JS thread busy % (CPU profile, where taken)', (cell) => f1(profileOf(cell.tag).mainBusyPct)),
     row('Renderer main thread busy % (CDP task time)', (cell) => f1(cell.renderer && cell.renderer.taskBusyPct)),
     row('Tokenomics full sweep in the window (estimated)', (cell) => sweepWord(cell.sweeps)),
@@ -838,7 +864,7 @@ function renderSpread(folders) {
 /** The app's CPU in a window, % of one core, or null when the window gave none (never 0 for a window
  *  that has no process figure). */
 function appCpuValue(cell) {
-  if (!cell) return null
+  if (!cell || !tabsAllLive(cell)) return null
   const g = groupCpu(cell, 'app')
   return g.sources.length ? g.value : null
 }
@@ -863,31 +889,33 @@ const SPREAD_LIMIT = 0.25
 const tooNoisy = (s) => !!s && s.spread !== null && s.mean !== 0 && s.spread >= Math.abs(s.mean) * SPREAD_LIMIT
 
 const windowOf = (json, tag) => ((json && json.windows) || []).find((c) => c.tag === tag)
+/** A run's day, unless it lost tabs: with fewer CLIs than tabs it is not the day it claims to be, and would read as a saving. */
+const dayOf = (j) => (j && j.day && !(j.day.tabsLost || []).length ? j.day : null)
 const workingReadings = (day) => ((day && day.readings) || []).filter((r) => r.mode === 'busy')
 /** The rows of the table and of the lines beside it: where each run's value comes from. */
 const STABLE_ROWS = Object.freeze([
   { key: 'cpuRest', label: 'Processor at rest, 10 tabs open (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-idle')) },
   { key: 'cpu10', label: 'Processor with 10 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-busy')) },
   { key: 'cpu25', label: 'Processor with 25 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n25-busy')) },
-  { key: 'memStart', label: 'Memory after start (private MB, the app)', digits: 0, from: 'day', get: (j) => (j.day ? j.day.startMb : null) },
-  { key: 'memEnd', label: 'Memory after the day (private MB, the app)', digits: 0, from: 'day', get: (j) => (j.day ? j.day.endMb : null) },
-  { key: 'mbPerHour', label: 'MB an hour from minute 30 to the end of the day', digits: 1, from: 'day', get: (j) => (j.day ? j.day.mbPerHour : null) },
-  { key: 'logPerHour', label: 'Lines added to app.log an hour', digits: 0, from: 'day', get: (j) => (j.day ? j.day.logLinesPerHour : null) },
-  { key: 'filePerHour', label: 'File calls an hour', digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileCallsPerHour : null) },
+  { key: 'memStart', label: 'Memory after start (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).startMb : null) },
+  { key: 'memEnd', label: 'Memory after the day (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).endMb : null) },
+  { key: 'mbPerHour', label: 'MB an hour from minute 30 to the end of the day', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).mbPerHour : null) },
+  { key: 'logPerHour', label: 'Lines added to app.log an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).logLinesPerHour : null) },
+  { key: 'filePerHour', label: 'File calls an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileCallsPerHour : null) },
 ])
 /** What else the day counted, beside the table. */
 const EXTRA_ROWS = Object.freeze([
-  { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncCallsPerHour : null) },
-  { key: 'fileFd', label: 'Calls an hour on an open file (read, write, flush, close), counted apart from the file calls', digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileFdCallsPerHour : null) },
-  { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncMsPerHour : null) },
-  { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (j.day ? j.day.messagesPerSec : null) },
-  { key: 'hookEvents', label: 'Hook events that reached the window a second', digits: 1, from: 'day', get: (j) => (j.day ? j.day.hookEventsPerSec : null) },
-  { key: 'started', label: 'Processes the app started an hour', digits: 1, from: 'day', get: (j) => (j.day && j.day.processesStarted ? j.day.processesStarted.perHour : null) },
-  { key: 'memRest', label: 'Memory after 10 minutes at rest (private MB, the app)', digits: 0, from: 'day', get: (j) => (j.day ? j.day.restMb : null) },
-  { key: 'rendererHeapStart', label: "The window's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day)[0]; return r ? r.rendererHeapMb : null } },
-  { key: 'rendererHeapEnd', label: "The window's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day).slice(-1)[0]; return r ? r.rendererHeapMb : null } },
-  { key: 'mainHeapStart', label: "Main's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day)[0]; return r ? r.mainHeapMb : null } },
-  { key: 'mainHeapEnd', label: "Main's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day).slice(-1)[0]; return r ? r.mainHeapMb : null } },
+  { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncCallsPerHour : null) },
+  { key: 'fileFd', label: 'Calls an hour on an open file (read, write, flush, close), counted apart from the file calls', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileFdCallsPerHour : null) },
+  { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncMsPerHour : null) },
+  { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).messagesPerSec : null) },
+  { key: 'hookEvents', label: 'Hook events that reached the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).hookEventsPerSec : null) },
+  { key: 'started', label: 'Processes the app started an hour', digits: 1, from: 'day', get: (j) => (dayOf(j) && dayOf(j).processesStarted ? dayOf(j).processesStarted.perHour : null) },
+  { key: 'memRest', label: 'Memory after 10 minutes at rest (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).restMb : null) },
+  { key: 'rendererHeapStart', label: "The window's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j))[0]; return r ? r.rendererHeapMb : null } },
+  { key: 'rendererHeapEnd', label: "The window's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j)).slice(-1)[0]; return r ? r.rendererHeapMb : null } },
+  { key: 'mainHeapStart', label: "Main's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j))[0]; return r ? r.mainHeapMb : null } },
+  { key: 'mainHeapEnd', label: "Main's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j)).slice(-1)[0]; return r ? r.mainHeapMb : null } },
 ])
 
 /** A build's cell for a row: its runs' summary and how many runs there should have been. */
@@ -933,6 +961,11 @@ function renderStable(builds, { quick = false } = {}) {
   ], t.rows))
   const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
   if (noisy.length) md.push('', '* The spread of the runs is a quarter of the mean or more: not a figure to quote. ' + noisy.join('; ') + '.')
+  // Windows and days in which fewer CLIs ran than the tabs they should have had are not quoted: a tab that died would make the build look cheaper.
+  const lostWindows = builds.map((b) => ({ label: b.label || b.version, tags: [...new Set((b.probes || []).flatMap((j) => (j.windows || []).filter((w) => !tabsAllLive(w)).map((w) => w.tag)))] })).filter((x) => x.tags.length)
+  for (const x of lostWindows) md.push('', `${x.label}: ${x.tags.join(', ')} had fewer CLIs running than tabs, so its processor figure is not quoted.`)
+  const lostDays = builds.map((b) => ({ label: b.label || b.version, tags: [...new Set((b.day || []).flatMap((j) => (j.day && j.day.tabsLost) || []))] })).filter((x) => x.tags.length)
+  for (const x of lostDays) md.push('', `${x.label} lost tabs in its day (${x.tags.join(', ')}): fewer CLIs were running than tabs, so its day figures are not quoted.`)
   // The hook events that reached the window: a build that got under half of what the busiest did had a
   // lighter day, so its log, file and memory figures do not compare with theirs.
   const hookRow = t.extras.find((r) => r.key === 'hookEvents')
@@ -947,7 +980,7 @@ function renderStable(builds, { quick = false } = {}) {
     { label: 'Figure', align: 'left', get: (r) => r.label },
     ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
   ], t.extras))
-  const tops = builds.map((b) => ({ label: b.label || b.version, tops: ((b.day || []).find((j) => j.day) || {}).day }))
+  const tops = builds.map((b) => ({ label: b.label || b.version, tops: ((b.day || []).find((j) => dayOf(j)) || {}).day }))
   const top = (list, name, unit) => (list && list.length ? list.slice(0, 5).map((x) => `${x[name]} ${A.fixed(x[unit], unit === 'perSec' ? 1 : 0)}${unit === 'perSec' ? ' a second' : ' an hour'}`).join('; ') : 'not measured')
   md.push('', '## Commonest, minute 30 to the end of the day', '')
   for (const b of tops) {
@@ -1017,7 +1050,7 @@ function main() {
   })
 }
 
-module.exports = { renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
+module.exports = { sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }

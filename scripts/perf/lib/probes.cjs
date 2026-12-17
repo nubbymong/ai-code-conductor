@@ -229,8 +229,10 @@ function logRates(a, b) {
  * app after its start, the last the end of the day, the one before it the base the growth is read
  * from (minute 30 in the day's plan). Everything an hour is from the end of the base reading to the
  * end of the last, so the counters and the memory cover the same stretch. `plannedBusy` is how many
- * working readings the plan had: fewer than that and the day did not reach its end. A figure with no
- * reading behind it is null, never 0.
+ * working readings the plan had: fewer than that and the day did not reach its end. A reading whose
+ * `tabsAll` is false had fewer CLIs running than the day had tabs: `tabsLost` names those readings, and
+ * the stable-notes table does not quote a day that lost tabs (one that did would look cheaper). A figure
+ * with no reading behind it is null, never 0.
  */
 function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = null } = {}) {
   const all = (readings || []).slice().sort((a, b) => a.from - b.from)
@@ -254,6 +256,7 @@ function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = nul
     processesStarted = { total: kids.total, perHour: kids.total / hours, names: kids.names }
   }
   return {
+    tabsLost: all.filter((r) => r.tabsAll === false).map((r) => r.tag),
     readings: all.map((r) => ({ tag: r.tag, mode: r.mode, privateMb: mb(r), rendererHeapMb: heapOf(r, 'renderer'), mainHeapMb: heapOf(r, 'main') })),
     startMb: mb(first),
     baseMb: mb(base),
