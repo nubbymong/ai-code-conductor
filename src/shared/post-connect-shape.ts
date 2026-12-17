@@ -444,20 +444,47 @@ const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'h
 
 /**
  * Whether the command's last simple command (the shell) may be skipped: it follows a `||`, or a `&&` after a test (`[ -f flake.nix ]`,
- * `command -v nix`), anywhere back along its list (up to a `;`, a newline or another way to end it). Skipped, the shell never opens, the CLI
- * never starts, and the tab ends with the test's status and nothing on screen. A `&&` after a step that says why it failed (`cd`, `source`) is
- * not one.
+ * `command -v nix`, `[[ -f x ]]`, `(( n > 1 ))`), anywhere back along its list (up to a `;`, a newline or a lone `&`). Skipped, the shell never
+ * opens, the CLI never starts, and the tab ends with the test's status and nothing on screen. A `&&` after a step that says why it failed
+ * (`cd`, `source`) is not one.
+ *
+ * The walk is over the pieces scanCommands made, which also splits at `(`, `)`, backquotes and `|`, so a test that holds a substitution
+ * (`[ $(uname) = Linux ]`, `test \`hostname\` = a`) or a redirection (`command -v nix &>/dev/null`) is several pieces. It fails closed:
+ * - the gaps between pieces are read right to left with their brackets counted (`( )` and `{ }`), so a `;` or a newline INSIDE a
+ *   substitution or a group that was walked past does not end the list, and only one at the list's own level does;
+ * - `&>` and `&>>` (the next piece starts with the `>` right after the `&`) and `|&` are redirections and pipes, not the end of a list;
+ * - every piece back along the list, whatever it is split from, is looked at for a test program (`[`, `test`, `command`...), or for `((`,
+ *   which opens an arithmetic test (not `$((`, an expansion), once a `&&` lies between it and the shell.
  */
 function mayBeSkipped(command: string, commands: readonly ScannedWord[][], at: number): boolean {
+  const gapBefore = (i: number): string => command.slice(i === 0 ? 0 : commands[i - 1][commands[i - 1].length - 1].end, commands[i][0].start).replace(/#[^\n]*/g, '')
+  let chain = false
+  let depth = 0
   for (let i = at; i > 0; i--) {
+    const gap = gapBefore(i)
+    // What stands right after the gap, for `&>`: the next piece's own first character when the gap ends the text before it.
+    const after = (k: number): string | undefined => (k === gap.length - 1 ? command[commands[i][0].start] : gap[k + 1])
+    for (let k = gap.length - 1; k >= 0; k--) {
+      const c = gap[k]
+      if (c === ')') depth++
+      else if (c === '(') depth--
+      else if (c === '|' && gap[k - 1] === '|') return true
+      else if (c === '&' && gap[k - 1] === '&') {
+        chain = true
+        k--
+      } else if (c === '&') {
+        // `&>` and `&>>` are a redirection, `|&` a pipe: neither ends the list.
+        if (after(k) !== '>' && gap[k - 1] !== '|' && depth <= 0) return false
+      } else if ((c === ';' || c === '\n') && depth <= 0) return false
+    }
     const before = commands[i - 1]
-    // What lies between the two: operators and blanks, and a comment (which may hold anything).
-    const between = command.slice(before[before.length - 1].end, commands[i][0].start).replace(/#[^\n]*/g, '')
-    if (between.includes('||')) return true
-    if (!between.includes('&&')) return false
+    // A `{ ...; }` group is the status of its last command, as a `( ... )` one is: the `;` inside it is not the end of the list either.
+    if (before.length === 1 && before[0].text === '}') depth++
+    else if (before[0].text === '{') depth--
+    if (!chain) continue
     let p = 0
     while (p < before.length - 1 && (RESERVED.has(before[p].text) || ASSIGNMENT.test(before[p].text))) p++
-    if (TEST_PROGRAMS.has(before[p].text.slice(before[p].text.lastIndexOf('/') + 1))) return true
+    if (TEST_PROGRAMS.has(before[p].text.slice(before[p].text.lastIndexOf('/') + 1)) || /(?<!\$)\(\(\s*$/.test(command.slice(0, before[0].start))) return true
   }
   return false
 }
@@ -502,10 +529,13 @@ export function postCommandOpensRewrite(command: string): PostCommandOpens {
       const dashed = args[args.length - 2] === '--'
       const collections = args.slice(1, dashed ? -2 : -1)
       if (args[0] !== 'enable' || !SCL_SHELLS.has(shell) || collections.length === 0 || collections.some((c) => c.startsWith('-'))) return OPENS_REFUSED
-      // The start is ONE word, in the shell's place: scl runs a lone word as the command text, as written, and joins several by rules that
-      // quote nothing (scl-utils args.c extract_command: the first word bare, each later one in double quotes, none escaped; the 1.x line,
-      // bare spaces), which would split the start or change its dollar signs and quotes.
-      return replace('scl enable', last, '')
+      // The start is ONE word, in the shell's place, and the user's `--` goes: scl runs a lone word as the command text, as written, with no
+      // `--` (the last argument is the command: scl-utils args.c extract_command, every version read), and joins the words after a `--` by rules
+      // that quote nothing or quote every word, the first as well (the 1.x line: bare spaces; 20130529 to 20140815, RHEL 7's package: each word in
+      // double quotes, the first too, so the whole start became one command name; 2.0.x: the first bare, each later one in double quotes), which
+      // would split the start, change its dollar signs and quotes, or never run it. Both spellings become `scl enable <collections> '<start>'`.
+      const dash = dashed ? words[words.length - 2] : undefined
+      return replace('scl enable', dash ? { text: last.text, start: dash.start, end: last.end } : last, '')
     }
     case 'bash':
     case 'zsh':
