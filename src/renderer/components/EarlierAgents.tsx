@@ -10,7 +10,8 @@ import { SectionLabel } from './ui/SectionLabel'
 /**
  * Earlier agents (2.1.3-beta.39, nothing lost). Cloud agents is retired in
  * 2.1.3, and a user who saved agents with it keeps every one of them: this is
- * the one quiet entry on the Cloud Agents page that shows them, read-only. It is
+ * the one quiet entry, in the header of the Orchestration preview page, that
+ * shows them, read-only. It is
  * there only when at least one agent was saved, and says its two words and the
  * count. It opens a dialog of the shipped parts: a row is a name, a status word
  * and a date; opening one shows its Prompt, its Output, and its Error when it
@@ -87,8 +88,10 @@ function EarlierAgentsDialog({ rows, onClose }: { rows: EarlierAgentRow[]; onClo
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement | null>(null)
   useFocusTrap(panelRef, true, onClose)
-  /** The row open, by its place in the list (one at a time). */
-  const [open, setOpen] = useState<number | null>(null)
+  /** The row open, by its place in the list (one at a time). The list is read again at each show of the page, so the place may be gone from it: see open. */
+  const [openAt, setOpen] = useState<number | null>(null)
+  /** The row open, when its place is still in the list: none when a list that came back shorter has left it out. */
+  const open = openAt !== null && openAt < rows.length ? openAt : null
   /** Each opened agent's saved output, by id; kept while the dialog is open. Absent: not read yet. null: saved, and could not be read. */
   const [outputs, setOutputs] = useState<Record<string, string | null>>({})
   const asked = useRef(new Set<string>())
