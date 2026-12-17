@@ -35,11 +35,14 @@ colour, no gradient), here with the assistant's name as its words.
    open account's closes that account's details, so no bar is headed by a card that is not on the
    list (on a pair on one address the bar would have shown the other card's figures under the same
    name and colour); an account added for another assistant than the pressed chip lets the chip go
-   (through the page's own context save, before the bar closes), so the new card joins the top of its
-   group and is not filtered out; and letting go of the last chip, which takes the group with it,
-   moves the focus to the row's last chip (New view) instead of dropping it to the window's body (only
-when the focus was lost to the body: the effect is `useOnChangeLayout`, keyed on the group being
-open, because the page-effects guard refuses an effect that focuses and runs at every show).
+   where that account is there (through the page's own context save: a Claude Code profile as it is
+   made, before the bar closes; a provider's own sign-in, Codex today, when its account is found in
+   the registry, not when the sign-in dialog opens, so a sign-in cancelled or failed before an
+   account existed keeps the chip), so the new card joins the top of its group and is not filtered
+   out; and letting go of the last chip, which takes the group with it, moves the focus to the row's
+   last chip (New view) instead of dropping it to the window's body (only when the focus was lost to
+   the body: the effect is `useOnChangeLayout`, keyed on the group being open, because the
+   page-effects guard refuses an effect that focuses and runs at every show).
 
 ### The decisions, and why
 
@@ -150,6 +153,21 @@ of accounts-widths.test.ts now say what they measure. The changelog line says "e
 the cards test paraphrases the owner instead of quoting altered words (the exact words are above),
 and three edited paragraphs are re-wrapped.
 
+The recheck round (Opus, PASS with three nits), taken in the merge into beta.40: for a registry
+provider (Codex today) `addWith` answers null as soon as its sign-in dialog opens, so the chip had
+been let go before any account existed, and a cancelled or failed sign-in cleared the saved filter
+for nothing (the mocked case covered only a refusal `addWith` itself returns). `addWith` now takes a
+third argument, `onAdded`, the page's step that lets the chip go (useAccountsPageActions.ts,
+AccountsPage.tsx `onAdd`): a Claude Code profile calls it as the profile is made, before the add
+answers; a registry provider's own sign-in keeps it in the pending add and calls it when the
+account it added is found (the match `pendingAdd` already makes for the bar's name, colour and
+throwaway choices), and a sign-in left without an account never calls it, so the pressed chip and
+the saved filter stay. Through the page's real `onAdd` and the real actions
+(accounts-row-actions.test.tsx, "the bar's add with an assistant's chip pressed"): red at
+0087e6852, green at 217840154; accounts-page.test.tsx's fake actions follow the new call shape and
+one case there answers before its account is there. The other two nits: the "below" in a test
+comment is now "above", and the two lines of list item 3 above are indented with it.
+
 Not changed, with the reason:
 - An e2e case for the pair and the chips in both themes (owner question 6): the lane's default is
   none, and tests/e2e/accounts-page.spec.ts is not a file this lane was given. The chips, the pair
@@ -170,7 +188,7 @@ Not changed, with the reason:
   chips come back pressed on the old assistant, which says why the new card is not listed, and one
   press lists both. Letting the page clear a saved choice on any arrival would also clear it at
   start-up, when the registry's accounts can arrive after the first drawing, so only the page's
-  own add lets the chip go.
+  own add, once its account is there, lets the chip go.
 
 ### User-facing surfaces
 
