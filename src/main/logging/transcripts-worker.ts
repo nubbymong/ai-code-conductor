@@ -902,8 +902,14 @@ export function createTranscriptsWorker(
   function armBuild(ms: number): void {
     clearBuildTimer()
     buildTimerIsImmediate = ms <= 0
-    buildTimer = buildTimerIsImmediate ? setImmediate(buildStepNow) : setTimeout(buildStepNow, ms)
-    ;(buildTimer as { unref?: () => void }).unref?.()
+    if (buildTimerIsImmediate) {
+      // Not unref'd: an unref'd immediate does not keep an idle worker thread's loop turning (a chain of
+      // 38 steps did one in 4 s). It runs on the next turn, and stop() clears it, so it holds nothing open.
+      buildTimer = setImmediate(buildStepNow)
+      return
+    }
+    buildTimer = setTimeout(buildStepNow, ms)
+    ;(buildTimer as { unref?: () => void }).unref?.() // a wait between steps may not hold the worker open
   }
 
   /** The build is over for this worker life (built, or stopped on an error): the clean-up may start. */
