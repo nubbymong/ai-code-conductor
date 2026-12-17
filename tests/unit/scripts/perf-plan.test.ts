@@ -641,3 +641,13 @@ describe('the heap after a forced collection (cdp-sample.cjs heapAfterGc)', () =
     expect(c.closed).toBe(1)
   })
 })
+
+describe('the process-start watcher gets as long to arm as a loaded runner needs', () => {
+  it('waits for its header as long as ARM_WAIT_SEC, in the day and in the cold starts alike: it took 29 of the 30 s it was given (run 50031233490), and the next one took more', () => {
+    const W = M as unknown as { ARM_WAIT_SEC: number }
+    expect(W.ARM_WAIT_SEC).toBeGreaterThanOrEqual(120)
+    const src = readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')
+    expect(src).not.toMatch(/k < 60\b/)
+    expect(src.match(/k < ARM_WAIT_SEC \* 2/g)).toHaveLength(2)
+  })
+})
