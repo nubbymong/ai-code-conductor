@@ -82,6 +82,27 @@ export function freezeLengthText(ms: number): string {
   return tenths < 10 ? `${tenths.toFixed(1)}s` : spanText(tenths)
 }
 
+/** A length in the week's table (2.1.3-beta.40): tenths under 10 s, whole seconds under a
+ *  minute, minutes and seconds under an hour, then hours: "5.9s", "56s", "2m 58s", "7h". */
+export function weekLengthText(ms: number): string {
+  const tenths = Math.round(Math.max(0, ms) / 100) / 10
+  if (tenths < 10) return `${tenths.toFixed(1)}s`
+  const sec = Math.round(Math.max(0, ms) / 1000)
+  if (sec < 60) return `${sec}s`
+  if (sec < 3600) {
+    const m = Math.floor(sec / 60)
+    const r = sec % 60
+    return r ? `${m}m ${r}s` : `${m}m`
+  }
+  return spanText(sec)
+}
+
+/** What Copy puts on the clipboard for the week: one line a row (cause, times, length, and New
+ *  when it is), a tab between the cells, and nothing else. */
+export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number; ms: number; isNew?: boolean }>): string {
+  return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : [])].join('\t')).join('\n')
+}
+
 /** A day and a time: "6 Dec 23:10". */
 export function dateText(ms: number): string {
   const d = new Date(ms)

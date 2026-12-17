@@ -385,6 +385,11 @@ export interface AppSettings {
    *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
+  /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
+   *  Slow for and Services was opened on, kept so a restart does not say them again. A cause is
+   *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
+   *  seenOf and nextSeen). Absent = none seen. */
+  servicesWeekSeen?: string[]
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   /** 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): one-time

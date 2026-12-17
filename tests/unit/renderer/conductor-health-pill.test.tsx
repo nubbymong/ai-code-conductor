@@ -365,6 +365,25 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     expect(titleOf(r.container)).toBe('Services: needs you')
   })
 
+  // 2.1.3-beta.40 (FRZ40 PR 4): a raised cause (the title bar says Slow) is a notice about past freezes;
+  // a helper that waits for the user is not hidden behind it.
+  it('a raised cause does not hide a helper that needs the user: the dot alone, beating, and no word', async () => {
+    const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+    useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, fontMigratedV2: true, gpuDefaultOnMigrated: true } as never)
+    const raised = { ...mkRows(['hooks', 'listening'], HELPER_ROW('listening')), week: [{ cause: 'a cause', times: 3, ms: 70_000 }], raise: ['a cause'], weekRead: true as const }
+    mockHelperApi(raised, [
+      added({ did: 'dev-lab-pi-0001', hostName: 'lab-pi' }),
+      added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false }),
+    ], ['dev-lab-pi-0001'])
+    const r = await renderPill({ open: false, onOpen: () => {} })
+    unmount = r.unmount
+    expect(partOf(r.container).hasAttribute('data-needs')).toBe(true)
+    expect(partOf(r.container).hasAttribute('data-tone')).toBe(false)
+    expect(r.container.querySelector('.cap-word[data-on]')).toBeNull()
+    expect(titleOf(r.container)).toBe('Services: needs you')
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false })
+  })
+
   it('the needs-you beat is on the dot: an asking signal, three beats then still, again when the window has focus back; none under reduced motion', async () => {
     const { readFileSync } = await import('node:fs')
     const { resolve } = await import('node:path')

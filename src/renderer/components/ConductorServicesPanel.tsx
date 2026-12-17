@@ -24,6 +24,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
+import { takeWeekFocus } from '../lib/week-raise'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -228,6 +229,17 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     fadeNote()
   }, [fadeNote])
 
+  /** Text as it is, to the clipboard (This week's Copy). */
+  const copyText = useCallback(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      say('Copied')
+    } catch (err) {
+      console.error('[services] copy failed', err)
+      say('Not copied', false)
+    }
+  }, [say])
+
   const copy = useCallback(async (value: unknown) => {
     try {
       await navigator.clipboard.writeText(JSON.stringify(value, null, 2))
@@ -244,6 +256,23 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     // config-saver retries a failed write and records it itself; the switch holds either way.
     void updateSettings({ servicesView: v })
   }
+
+  // 2.1.3-beta.40 (FRZ40 PR 4): opened from a raise (the title bar says Slow), it
+  // opens in Advanced at This week. The view is not kept: it is the user's to choose.
+  const [weekFocus, setWeekFocus] = useState(false)
+  useEffect(() => {
+    if (!open || !takeWeekFocus()) return
+    setViewState('advanced')
+    setWeekFocus(true)
+  }, [open])
+  const weekShown = (snap?.week?.length ?? 0) > 0
+  useEffect(() => {
+    if (!weekFocus || !weekShown) return
+    const el = ref.current?.querySelector('[data-testid="services-week"]')
+    if (!el) return
+    el.scrollIntoView?.({ block: 'nearest' })
+    setWeekFocus(false)
+  }, [weekFocus, weekShown, view])
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {
@@ -625,7 +654,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
           </div>
         </div>
 
-        <AdvancedColumn snap={snap} lines={lines} scope={advanced ? scope : null} sessionName={sessionName} />
+        <AdvancedColumn snap={snap} lines={lines} scope={advanced ? scope : null} sessionName={sessionName} onCopyText={(t) => void copyText(t)} />
       </div>
       {menu && <ItemMenu label={menu.label} items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
     </>

@@ -20,6 +20,15 @@
 // slowest that overlapped it, and for a long stall the last IPC call begun
 // BEFORE it (the one noted at the tick before). Each stall is also handed to
 // the listeners onStall registers (the freeze record, freeze-record.ts).
+//
+// 2.1.3-beta.40 (FRZ40 PR 4): each tick also reads the main thread's own CPU
+// time (process.threadCpuUsage()), and a stall hands the listeners the CPU the
+// thread used between the tick before it and the tick that saw it. A freeze
+// with nothing in flight could not say whether the app was working, the PC was
+// starved or the thread was waiting inside Windows; the CPU time of the stall
+// settles the first from the other two (freeze-record.ts cpu, shortWhat). One
+// read is a few microseconds (the fragment has the figure). A runtime that
+// cannot say leaves the figure out and the stall is handled as before.
 import { logInfo } from './debug-logger'
 import { lastIpcCall, stallReport, type StallReport } from './main-thread-ops'
 
@@ -51,6 +60,18 @@ export function jankLabel(since: number, gap: number, report: StallReport, befor
   return `${label}; the last IPC call begun before it: ${before.channel} (${Math.round(since - before.at)}ms before it)`
 }
 
+/** The calling thread's own CPU time so far, in ms (user and system), or null
+ *  when this runtime cannot say (process.threadCpuUsage is Node 23.9 and later). */
+export function threadCpuMs(): number | null {
+  try {
+    const read = (process as unknown as { threadCpuUsage?: () => { user: number; system: number } }).threadCpuUsage
+    if (typeof read !== 'function') return null
+    const u = read.call(process)
+    const ms = (u.user + u.system) / 1000
+    return Number.isFinite(ms) && ms >= 0 ? ms : null
+  } catch { return null }
+}
+
 /** One stall the detector saw, as its listeners get it. */
 export interface StallSeen {
   /** The tick before the stall, and the tick that saw it (the detector's clock). */
@@ -62,6 +83,9 @@ export interface StallSeen {
   before: IpcBegun
   /** The [jank] line's label. */
   label: string
+  /** The main thread's own CPU time between the tick before the stall and the
+   *  tick that saw it, in ms; absent when this runtime cannot say. */
+  mainCpuMs?: number
 }
 
 const listeners = new Set<(s: StallSeen) => void>()
@@ -74,26 +98,30 @@ export function onStall(fn: (s: StallSeen) => void): () => void {
 
 let timer: ReturnType<typeof setTimeout> | null = null
 let last = 0
-export function startJankDetector(now: () => number = () => performance.now()): void {
+export function startJankDetector(now: () => number = () => performance.now(), cpu: () => number | null = threadCpuMs): void {
   if (timer) return
   last = now()
+  let lastCpu = cpu()
   // The last IPC call begun as of the tick before: a call begun during a
   // stall is handled after it, never the stall's own.
   let before: IpcBegun = lastIpcCall()
   const tick = () => {
     const t = now()
     const gap = t - last
+    const cpuNow = cpu()
     if (gap > INTERVAL_MS * STALL_FACTOR) {
       const report = stallReport(last, t)
       const label = jankLabel(last, gap, report, before)
       reportIfStalled(gap, INTERVAL_MS, (m) => logInfo(m), label)
       const seen: StallSeen = { since: last, until: t, gapMs: Math.round(gap), report, before, label }
+      if (cpuNow !== null && lastCpu !== null) seen.mainCpuMs = Math.max(0, Math.round(cpuNow - lastCpu))
       for (const fn of listeners) {
         try { fn(seen) } catch { /* a listener never stops the detector */ }
       }
     }
     before = lastIpcCall()
     last = t
+    lastCpu = cpuNow
     timer = setTimeout(tick, INTERVAL_MS)
     timer.unref?.()
   }

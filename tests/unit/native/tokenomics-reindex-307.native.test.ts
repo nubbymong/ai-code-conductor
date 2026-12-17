@@ -74,6 +74,18 @@ describe('#307 re-index is Codex-scoped', () => {
     db.close()
   })
 
+  it('the kept event count agrees with a real COUNT after the re-index, and moves with the next insert (FRZ40 PR 4)', () => {
+    seedPreUpgradeDb()
+    const db = openTkDb(dbPath)
+    const real = () => (db.raw.prepare('SELECT count(1) AS c FROM tk_events').get() as { c: number }).c
+    expect(db.eventCount()).toBe(real())
+    expect(db.eventCount()).toBe(3)
+    expect(db.insertEvents([claudeEvent(4)])).toBe(1)
+    expect(db.eventCount()).toBe(4)
+    expect(db.eventCount()).toBe(real())
+    db.close()
+  })
+
   it('rebuilds every rollup from the surviving events with the live upsert rules', () => {
     seedPreUpgradeDb()
     const db = openTkDb(dbPath)

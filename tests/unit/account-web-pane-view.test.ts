@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const createdViews: { opts: any; view: any }[] = []
 const openedExternal: string[] = []
 const partitions: Record<string, any> = {}
+/** A load error the next view's first loadURL rejects with (the replaced-load tests). */
+const FakeWebContentsViewLoad = { next: null as unknown }
 
 function fakeSession(partition: string) {
   if (partitions[partition]) return partitions[partition]
@@ -45,7 +47,7 @@ class FakeWebContentsView {
       destroyed: false,
       on: (ev: string, fn: Function) => { handlers[ev] = fn },
       setWindowOpenHandler: (fn: Function) => { handlers.__open = fn },
-      loadURL: vi.fn(async () => {}),
+      loadURL: vi.fn(async () => { const e = FakeWebContentsViewLoad.next; FakeWebContentsViewLoad.next = null; if (e) throw e }),
       close() { this.destroyed = true },
       isDestroyed() { return this.destroyed },
       executeJavaScript: vi.fn(async () => null),
@@ -83,6 +85,7 @@ vi.mock('electron', () => ({
   session: { fromPartition: (p: string) => fakeSession(p) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+import * as logErrorOf from '../../src/main/debug-logger'
 
 /** In-memory session-store file so recording is observable without disk. */
 const fake = { disk: null as unknown }
@@ -553,5 +556,88 @@ describe('the still image of the account view (a menu over the pane)', () => {
     expect(await captureAccountPane('sess-fail')).toBeNull()
     view.webContents.capturePage.mockResolvedValueOnce({ isEmpty: () => true, toDataURL: () => 'data:image/png;base64,' })
     expect(await captureAccountPane('sess-fail')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.40 (FRZ40 PR 4): a load that another navigation replaced (Electron's
+// ERR_ABORTED, -3) is not a failure, and its log line was an error line on every
+// recall and every start. It is not logged now; the recall still runs, and every
+// other code is logged as it was (host and code, never the URL).
+describe('a load that was replaced is not logged as an error', () => {
+  const { logError } = vi.mocked(logErrorOf)
+  const aborted = () => Object.assign(new Error("ERR_ABORTED (-3) loading 'https://claude.ai/artifacts?code=SECRET'"), { code: 'ERR_ABORTED', errno: -3 })
+  const refused = () => Object.assign(new Error("ERR_CONNECTION_REFUSED (-102) loading 'https://claude.ai/artifacts?code=SECRET'"), { code: 'ERR_CONNECTION_REFUSED', errno: -102 })
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+  const loadLines = () => logError.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('could not load'))
+
+  /** The A1 recall: the view parked off the service while the session goes live. */
+  async function recall(sessionId: string, profile: string, rejectWith: unknown, how: 'reject' | 'throw' = 'reject') {
+    createdViews.length = 0
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, sessionId, profile, BOUNDS)
+    const ses = partitions[webPartitionForProfile(profile)]
+    const view = createdViews[0].view
+    await flush()
+    view.webContents.loadURL.mockClear()
+    logError.mockClear()
+    if (how === 'throw') view.webContents.loadURL.mockImplementationOnce(() => { throw rejectWith })
+    else view.webContents.loadURL.mockRejectedValueOnce(rejectWith)
+    view.webContents.currentUrl = 'https://evil.example/landing'
+    ses.cookies.get.mockResolvedValue([{ name: 'sessionKey', expirationDate: 4102444800 }])
+    ses.cookies.listeners[0](null, { name: 'sessionKey' })
+    await flush(); await flush()
+    return view
+  }
+
+  it('a replaced recall logs nothing, and the recall still ran', async () => {
+    const view = await recall('sess-abort', 'profile-abort1', aborted())
+    expect(view.webContents.loadURL).toHaveBeenCalledWith('https://claude.ai/artifacts')
+    expect(loadLines()).toEqual([])
+    closeAccountPane('sess-abort')
+  })
+
+  it('the same when the load throws at once, and when only the code or only the number says it', async () => {
+    const thrown = await recall('sess-abort2', 'profile-abort2', aborted(), 'throw')
+    expect(thrown.webContents.loadURL).toHaveBeenCalled()
+    expect(loadLines()).toEqual([])
+    closeAccountPane('sess-abort2')
+    for (const [i, err] of [[0, { code: 'ERR_ABORTED' }], [1, { errno: -3 }]] as const) {
+      const v = await recall(`sess-abort-${i}`, `profile-abort-${i}`, Object.assign(new Error('x'), err))
+      expect(v.webContents.loadURL).toHaveBeenCalled()
+      expect(loadLines()).toEqual([])
+      closeAccountPane(`sess-abort-${i}`)
+    }
+  })
+
+  it('every other code is logged as it was: the host and the code, never the URL', async () => {
+    const view = await recall('sess-refused', 'profile-refused1', refused())
+    expect(view.webContents.loadURL).toHaveBeenCalledWith('https://claude.ai/artifacts')
+    expect(loadLines()).toEqual(['[account-pane] the return to the start page could not load claude.ai (ERR_CONNECTION_REFUSED -102)'])
+    expect(loadLines().join('')).not.toContain('SECRET')
+    closeAccountPane('sess-refused')
+  })
+
+  it('an error with no code is logged too', async () => {
+    await recall('sess-plain', 'profile-plain1', new Error('boom'))
+    expect(loadLines()).toEqual(['[account-pane] the return to the start page could not load claude.ai (error)'])
+    closeAccountPane('sess-plain')
+  })
+
+  it('the first load of the account view, replaced, logs nothing; refused, it logs', async () => {
+    const win = new FakeParentWindow()
+    // The view is made inside openAccountPane: its first load is the first call of the next fake.
+    const original = FakeWebContentsViewLoad.next
+    FakeWebContentsViewLoad.next = aborted()
+    logError.mockClear()
+    openAccountPane(win as never, 'sess-first', 'profile-first1', BOUNDS)
+    await flush()
+    expect(loadLines()).toEqual([])
+    closeAccountPane('sess-first')
+    FakeWebContentsViewLoad.next = refused()
+    openAccountPane(win as never, 'sess-first2', 'profile-first2', BOUNDS)
+    await flush()
+    expect(loadLines()).toEqual(['[account-pane] the account view could not load claude.ai (ERR_CONNECTION_REFUSED -102)'])
+    closeAccountPane('sess-first2')
+    FakeWebContentsViewLoad.next = original
   })
 })

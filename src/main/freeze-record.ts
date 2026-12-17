@@ -43,6 +43,14 @@
 // the user (an error box: main-thread-ops.ts userWaitedDuring) is the
 // user's, not a freeze: not recorded, as a sleep of the PC is not. Lines
 // whose v is not 1 (the worker's) are skipped when read back.
+//
+// 2.1.3-beta.40 (FRZ40 PR 4): a main-thread record carries cpu { mainMs,
+// lateMs, pcPct }: the main thread's own CPU time inside the stall (the jank
+// detector), the watchdog thread's worst late look in it and the PC's load in
+// it (the watchdog's worker). A freeze with nothing in flight now says whose
+// it was: the app's own work (mainMs most of the length), a starved PC (mainMs
+// low, the watchdog thread late or the PC loaded) or a wait inside Windows
+// (all low: Not tracked). The version stays 1; a line without cpu still reads.
 import * as path from 'node:path'
 import { promises as fsp } from 'node:fs'
 import type { FreezeEntry } from '../shared/service-health'
@@ -78,6 +86,40 @@ const QUIT_MAX = 4
 
 export type LongTasksReading = RendererLongTasks | null | 'no answer'
 
+/** Whose a stall was: the main thread's CPU in it, the watchdog thread's worst
+ *  late look in it and the PC's load in it (the last two when the watchdog ran). */
+export interface FreezeCpu {
+  mainMs: number
+  lateMs?: number
+  pcPct?: number
+}
+
+/** What the watchdog's worker says of a span: its worst late look, and the PC's load (null: none sampled). */
+export interface PcLoad {
+  lateMs: number
+  pcPct: number | null
+}
+
+/** A stall whose main thread used this share of its length in CPU was the app's own work. */
+export const APP_SHARE = 0.6
+/** The PC's load, in percent, at which a stall that was not the app's is the PC's. */
+export const PC_BUSY_PCT = 90
+/** The watchdog thread this late (or half the stall, if less) in a stall: the PC was starved. */
+export const PC_LATE_MS = 1_000
+
+const finiteAtLeast0 = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+
+/** The cpu field as it may be trusted: null for anything that is not one. */
+export function cpuOf(raw: unknown): FreezeCpu | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const a = raw as Record<string, unknown>
+  if (!finiteAtLeast0(a.mainMs)) return null
+  const out: FreezeCpu = { mainMs: a.mainMs }
+  if (finiteAtLeast0(a.lateMs)) out.lateMs = a.lateMs
+  if (finiteAtLeast0(a.pcPct) && a.pcPct <= 100) out.pcPct = a.pcPct
+  return out
+}
+
 /** One line of freezes.jsonl. */
 export interface FreezeRecord {
   v: 1
@@ -92,6 +134,9 @@ export interface FreezeRecord {
   slowest?: StallOp | null
   /** The last IPC call begun before it, and how long before. */
   lastIpc?: { channel: string; msBefore: number } | null
+  /** Whose the stall was (2.1.3-beta.40); absent on a line from an older build,
+   *  on a window freeze, and where this runtime cannot read the thread's CPU. */
+  cpu?: FreezeCpu
   /** The main thread's stack when the watchdog caught it; else why not. */
   stack?: { frames?: string[]; error?: string; blockedMs?: number } | string
   window: { unresponsive: boolean; unresponsiveMs: number; longTasks: LongTasksReading }
@@ -121,6 +166,8 @@ export interface FreezeRecordDeps {
   windowState: (fromMs: number, toMs: number) => { unresponsive: boolean; unresponsiveMs: number }
   readLongTasks: (fromMs: number, toMs: number) => Promise<LongTasksReading>
   readPoolWatch: (fromMs: number, toMs: number) => Promise<PoolWatchReading | null>
+  /** The watchdog's worker's word on a span: its worst late look and the PC's load (freeze-watchdog.ts readPcLoad). */
+  readPcLoad?: (fromMs: number, toMs: number) => Promise<PcLoad | null>
   /** A new freeze (betas: its entry is in freezesToday() now). */
   onRecord?: (entry: FreezeEntry, record: FreezeRecord) => void
   log?: (m: string) => void
@@ -174,7 +221,7 @@ export function boundRecord(rec: FreezeRecord): FreezeRecord {
     step()
     if (fits(r)) return r
   }
-  return { v: 1, at: r.at, atMs: r.atMs, kind: r.kind, ms: r.ms, what: r.what.slice(0, 200), window: { unresponsive: r.window.unresponsive, unresponsiveMs: r.window.unresponsiveMs, longTasks: null }, poolwatch: null, app: r.app.slice(0, 40) }
+  return { v: 1, at: r.at, atMs: r.atMs, kind: r.kind, ms: r.ms, what: r.what.slice(0, 200), ...(r.cpu ? { cpu: r.cpu } : {}), window: { unresponsive: r.window.unresponsive, unresponsiveMs: r.window.unresponsiveMs, longTasks: null }, poolwatch: null, app: r.app.slice(0, 40) }
 }
 
 /** Seconds as the report says them: tenths under 10 s, rounded first, so
@@ -194,6 +241,12 @@ export function reportText(rec: FreezeRecord): string {
     const st = rec.stack
     if (st && typeof st === 'object') lines.push(st.frames && st.frames.length > 0 ? `Stack: ${st.frames.join(' < ')}` : `Stack: not taken (${st.error ?? 'unknown'})`)
     else lines.push(`Stack: ${st ?? 'none'}`)
+  }
+  const cpu = rec.kind === 'main' ? cpuOf(rec.cpu) : null
+  if (cpu) {
+    const late = cpu.lateMs !== undefined ? `; the watchdog thread was late up to ${Math.round(cpu.lateMs)} ms` : ''
+    const pc = cpu.pcPct !== undefined ? `; the PC was ${Math.round(cpu.pcPct)} % busy` : ''
+    lines.push(`CPU: the main thread used ${Math.round(cpu.mainMs)} ms of its ${rec.ms} ms${late}${pc}`)
   }
   const w = rec.window
   const lt = w.longTasks === 'no answer' ? 'the window did not answer the read'
@@ -215,14 +268,23 @@ export function reportText(rec: FreezeRecord): string {
 const SHORT_MAX = 120
 
 /** What the Services list shows for a freeze: the operations in flight,
- *  else the slowest that overlapped with its time, else Not tracked; a
- *  window freeze reads Window. The [jank] line's wording (its "no IPC call
- *  had begun" and the like) stays in `what` and the report. */
+ *  else the slowest that overlapped with its time; a window freeze reads
+ *  Window. With nothing tracked, the CPU says whose it was (2.1.3-beta.40):
+ *  App when the main thread used most of the stall's length itself, PC busy
+ *  when it did not and the watchdog thread was late or the PC loaded, else
+ *  Not tracked (a wait inside Windows, or no figure). The [jank] line's
+ *  wording (its "no IPC call had begun" and the like) stays in `what` and
+ *  the report. */
 export function shortWhat(rec: FreezeRecord): string {
   if (rec.kind === 'window') return 'Window'
   const inFlight = (rec.inFlight ?? []).map((o) => o.label).filter((l) => !!l)
   if (inFlight.length > 0) return inFlight.join(', ').slice(0, SHORT_MAX)
   if (rec.slowest?.label) return `${rec.slowest.label} ${rec.slowest.ms}ms`.slice(0, SHORT_MAX)
+  const cpu = cpuOf(rec.cpu)
+  if (cpu && rec.ms > 0) {
+    if (cpu.mainMs >= rec.ms * APP_SHARE) return 'App'
+    if ((cpu.pcPct ?? 0) >= PC_BUSY_PCT || (cpu.lateMs ?? 0) >= Math.min(PC_LATE_MS, rec.ms / 2)) return 'PC busy'
+  }
   return 'Not tracked'
 }
 
@@ -332,6 +394,23 @@ function stackOf(d: FreezeRecordDeps, fromMs: number, toMs: number): FreezeRecor
   return 'none captured'
 }
 
+/** The stall's cpu: the main thread's own (the detector's), with the watchdog's
+ *  worker's late looks and the PC's load when it answers (not at the quit: the
+ *  slower reads are not waited for). Absent when the runtime cannot read the
+ *  thread's CPU. */
+async function cpuOfStall(d: FreezeRecordDeps, s: StallSeen, fromMs: number, toMs: number, quick: boolean): Promise<FreezeCpu | null> {
+  if (typeof s.mainCpuMs !== 'number' || !Number.isFinite(s.mainCpuMs)) return null
+  const cpu: FreezeCpu = { mainMs: Math.max(0, Math.round(s.mainCpuMs)) }
+  if (quick || !d.readPcLoad) return cpu
+  const read = d.readPcLoad
+  const load = await Promise.resolve().then(() => read(fromMs, toMs)).catch(() => null)
+  if (load && finiteAtLeast0(load.lateMs)) {
+    cpu.lateMs = Math.round(load.lateMs)
+    if (finiteAtLeast0(load.pcPct) && load.pcPct <= 100) cpu.pcPct = Math.round(load.pcPct)
+  }
+  return cpu
+}
+
 /** A stall the detector saw: recorded when it is FREEZE_RECORD_MIN_MS or more. */
 export function recordStall(s: StallSeen): void {
   const d = deps
@@ -353,6 +432,7 @@ export function recordStall(s: StallSeen): void {
       d.readLongTasks(fromMs, toMs).catch(() => null),
       d.readPoolWatch(fromMs, toMs).catch(() => null),
     ])
+    const cpu = await cpuOfStall(d, s, fromMs, toMs, quick)
     await finish({
       v: 1,
       at: new Date(fromMs).toISOString(),
@@ -363,6 +443,7 @@ export function recordStall(s: StallSeen): void {
       inFlight: s.report.inFlight,
       slowest: s.report.slowest,
       lastIpc,
+      ...(cpu ? { cpu } : {}),
       // The capture arrives once the loop runs again: allow for its trip.
       stack: stackOf(d, fromMs, toMs + 1_000),
       window: { ...windowNow, longTasks },
@@ -406,6 +487,12 @@ export function readRecordLine(line: string): FreezeRecord | null {
   if (!r || typeof r !== 'object') return null
   const a = r as Record<string, unknown>
   if (a.v !== 1 || typeof a.atMs !== 'number' || typeof a.ms !== 'number' || (a.kind !== 'main' && a.kind !== 'window') || typeof a.what !== 'string' || typeof a.at !== 'string' || !a.window || typeof a.window !== 'object') return null
+  // A cpu field is kept only as figures it can be trusted for; a line from an older build has none.
+  if ('cpu' in a) {
+    const cpu = cpuOf(a.cpu)
+    if (cpu) a.cpu = cpu
+    else delete a.cpu
+  }
   return r as FreezeRecord
 }
 

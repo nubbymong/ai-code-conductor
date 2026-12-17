@@ -425,7 +425,7 @@ its own) and the session helper on each machine a card: This computer, then
 every machine you added, with its sessions and the CPU and memory its helper
 reports. **Advanced** opens them all, with each helper's last half hour,
 PTY integrity, the Session Watchdog and the event log; on a beta it also lists
-*Freezes today* (see below). The overlay opens in the view you chose last.
+*Freezes today* and *This week* (see below). The overlay opens in the view you chose last.
 
 In **Advanced**, a card's line of figures starts with **Helper**: those are
 its session helper's own. The chevron after **App**, or after a machine's
@@ -471,9 +471,18 @@ is short, the sections scroll under the overlay's head.
   responding** with how long and from when (for example *Not responding 9 min
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
   report**. On a beta, Advanced lists today's under *Freezes today* (time,
-  length, what was in flight), a freeze of 5 s or more shows **Froze** with
-  its length on the tab you are in, with **Copy report**, and
-  `freeze-counts.jsonl` counts each hour's file calls by file name and drive.
+  length, what was in flight; with nothing in flight, **App**, **PC busy** or
+  **Not tracked** says whose it was), a freeze of 5 s or more shows **Froze**
+  with its length on the tab you are in, with **Copy report**, and
+  `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
+  the programs the app started, each of its processes' CPU and memory by kind,
+  and the minutes the window was hidden, unfocused and in front. *This week*,
+  under *Freezes today*, groups the last seven days by cause: how many times
+  each came and how long it held the app, **New** on a cause the week before
+  did not have, and **Copy** for the rows. A cause seen 3 times or for 60 s in
+  the week, or a background process of the app over 5 percent of a core for
+  six hours in a row, makes **Services** in the title bar say **Slow**, once
+  for each cause until you open it; press it to open Advanced at *This week*.
   A stable build records freezes too, and shows only the next start's **Not
   responding**.
 
