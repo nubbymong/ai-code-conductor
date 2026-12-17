@@ -65,7 +65,7 @@ That is how the index is written, not how a person remembers their work.
    line are drawn as one quiet line (which opens to its text on a press, and when it is
    the match the reader picked); only a message counts as a prompt and gives the outline
    a tick. A prompt typed while a reply runs is the reader's and is counted once.
-   Parsers record the kind from now on (`PARSER_VERSION` and `CODEX_PARSER_VERSION` 3).
+   Both harnesses' parsers record the kind from now on (parser version 3 in each).
    Nothing compares a stored file's parser version with the current one, so an older
    file is NOT read again: its rows were stored with kind `message`, and the one-time
    build files each of them once from its text (`classify` in `buildStep`), without
