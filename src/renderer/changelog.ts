@@ -77,6 +77,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Delete is in the open conversation\'s More and Delete all is in the page\'s More, each asking in the app\'s own dialog. Delete is off for a conversation that is live. Deleting a conversation removes its hidden copies with it, and Clear all is now Delete all.' },
       { type: 'improvement', description: 'A command you ran, a background result, an interruption, a compaction and a context line are one quiet line each in a transcript, with their kind and time. A transcript that is on its way is grey bars, and one that could not be read says Could not load, with Retry.' },
       { type: 'improvement', description: 'The first start after this update builds the conversations once, in the background, and asks nothing. The list is grey bars while it runs and opens on the latest conversation when it ends; a search typed meanwhile waits for it, and if it stops on an error the list says Could not load, with Retry.' },
+      { type: 'improvement', description: 'Claude Code sessions do less in the background: on Windows each step of a tool call started four small processes to tell the app about it, and now starts two. Claude Code 2.1.139 and later start the app\'s small helper program themselves instead of going through a shell. A session on a Claude Code the app cannot identify, or an older one, keeps the way it had, so nothing stops working.' },
     ],
   },
   {
