@@ -744,3 +744,19 @@ describe("the day's figures: what grew from the reading at minute 30 to the end"
     expect(f.rendererHeapMbPerHour).toBeNull()
   })
 })
+
+describe("a day that stopped before its end gives no end figure", () => {
+  const MIN = 60_000
+  const T0 = 1_800_000_000_000
+  const r = (tag: string, minute: number, mb: number) => ({ tag, mode: 'busy', from: T0 + minute * MIN, to: T0 + (minute + 1) * MIN, privateMb: mb, heap: null, log: null, mainEnd: null })
+
+  it('does not call the last reading it has the end of the day when the plan had more working readings', () => {
+    const got = [r('day-5m', 5, 1000), r('day-30m', 30, 1200)]
+    const stopped = Q.dayFigures(got, { starts: null, mainPid: 1, plannedBusy: 3 })
+    expect(stopped).toMatchObject({ startMb: 1000, endMb: null, baseMb: null, mbPerHour: null, hours: null })
+    // The same readings of a plan of two are a whole day.
+    expect(Q.dayFigures(got, { starts: null, mainPid: 1, plannedBusy: 2 })).toMatchObject({ startMb: 1000, baseMb: 1000, endMb: 1200 })
+    // No plan given: what there is.
+    expect(Q.dayFigures(got, { starts: null, mainPid: 1 }).endMb).toBe(1200)
+  })
+})
