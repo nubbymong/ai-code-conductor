@@ -1187,7 +1187,8 @@ skip: after a `||`, or after a test (`[`, `[[`, `test`, `command`, `type`, `whic
 `egrep`, `fgrep`, `pgrep`, `pidof`, `getent` and `cmp`, read past `time`, `builtin`, `nohup`,
 `nice`, `env`, `ssh-agent`, `sudo` and `doas`, so `time [ -f x ]` and `sudo test -f /x`
 are tests, past a redirection written before the program too, so `2>/dev/null [ -f x ]`
-and `>/dev/null 2>&1 command -v nix` are tests, or `((`, an arithmetic test, whatever
+and `>/dev/null 2>&1 command -v nix` are tests (a here-string `<<<` and a named descriptor `{fd}>` count as
+redirections: `<<< a grep -q a && bash` and `{fd}>/dev/null [ -f x ] && bash` are refused), or `((`, an arithmetic test, whatever
 opening brackets follow it, but not the `$((` of an expansion, whatever bracket follows
 its two: `echo $(((1+2)*3)) && bash` is rewritten) with `&&`, anywhere back along its list,
 where the shell would not open, the CLI would not start, and nothing would say why.

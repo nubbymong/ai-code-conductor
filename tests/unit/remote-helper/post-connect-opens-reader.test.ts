@@ -231,6 +231,12 @@ describe('any other command that opens a shell is refused', () => {
     ['a redirection before command -v', '>/dev/null 2>&1 command -v nix && nix develop'],
     ['a redirection before a [ test', '2>/dev/null [ -f x ] && bash'],
     ['a redirection and its target apart, before grep -q', '2> /dev/null grep -q a b && bash'],
+    // The two rarer forms of the same (the LEG39 PR 5 merge recheck, NIT): a here-string with its word apart, and a named descriptor, each before a test.
+    ['a here-string with its word apart, before grep -q', '<<< a grep -q a && bash'],
+    ['a here-string with its word apart, before a [ test', '<<< a [ -f x ] && bash'],
+    ['a named descriptor, before a [ test', '{fd}>/dev/null [ -f x ] && bash'],
+    ['a named descriptor and its target apart, before grep -q', '{fd}> /dev/null grep -q a b && bash'],
+    ['a named descriptor with an input redirection, before command -v', '{fd}</dev/null command -v nix && nix develop'],
     // A test behind a program that runs another (the reader looks past them for a shell): time, env, builtin, sudo, nice, nohup, doas.
     ['time before a test', 'time [ -f x ] && bash'],
     ['env before a test', 'env test -f x && bash'],

@@ -29,9 +29,11 @@
 const RESERVED = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', '{', '}'])
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'yash', 'fish', 'tcsh', 'csh', 'nu', 'xonsh', 'elvish', '$SHELL', '${SHELL}'])
-/** A redirection word: `>`, `2>>`, `<`, `&>`, `>&2`, `2>&1`, `>|`, `<>`; with `$`, the operator alone (its target is the next word). */
-const REDIRECTION = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)/
-const REDIRECTION_ALONE = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)$/
+/** A redirection word: `>`, `2>>`, `<`, `<<<`, `&>`, `>&2`, `2>&1`, `>|`, `<>`, and with a named descriptor in front (`{fd}>`); with `$`, the
+ *  operator alone (its target is the next word). 2.1.3-beta.39, lane LEG39, PR 5: `<<<` and `{name}` are read too, so `<<< a grep -q a && bash`
+ *  and `{fd}>/dev/null [ -f x ] && bash` are a test behind a redirection (refused), and `exec {fd}>log` or `exec <<< a` runs no program. */
+const REDIRECTION = /^(\d+|&|\{[A-Za-z_]\w*\})?(>>?|<{1,3}|<>|>&|<&|>\|)/
+const REDIRECTION_ALONE = /^(\d+|&|\{[A-Za-z_]\w*\})?(>>?|<{1,3}|<>|>&|<&|>\|)$/
 
 /** A word of a simple command, with where it stands in the text (2.1.3-beta.39, lane LEG39, PR 4): `start` is the index of its
  *  first character (a quote or backslash that opens it too), `end` the index after its last. */

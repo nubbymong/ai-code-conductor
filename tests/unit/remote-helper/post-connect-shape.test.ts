@@ -121,6 +121,8 @@ const STEPS: Array<[string, string]> = [
   ['vagrant ssh -c', 'vagrant ssh -c uptime'],
   ['sg with a command', 'sg docker -c "docker ps"'],
   ['exec with redirections only', 'exec >>~/log 2>&1'],
+  ['exec with a named descriptor only', 'exec {fd}>>~/log'],
+  ['exec with a here-string only', 'exec <<< text'],
   ['a quoted word that reads like a shell', 'echo "bash"'],
   ['a shell named in a comment', 'cd /srv # then bash'],
   ['a program whose name holds a shell\'s', 'bashtop --version; zshdb --help'],
