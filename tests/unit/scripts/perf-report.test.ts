@@ -13,6 +13,11 @@
  * cold-starts run, and the before and after builds side by side (flagged where
  * their load or the page's focus differed).
  *
+ * And the stable-notes table (OPT40 PR 1; report.cjs --builds): three builds side by side in the
+ * order given, each cell the mean of its runs with their spread, a cell a build cannot give saying
+ * "not measured" and never 0, a spread of a quarter of the mean or more flagged, and the words that
+ * go beside the table (the kind of machine, the runner's missing graphics card, Windows only).
+ *
  * Pure functions on in-memory data: nothing is read, written or started.
  */
 import { describe, it, expect } from 'vitest'
@@ -489,5 +494,136 @@ describe('the beta.33 probes in the report', () => {
     expect(md).not.toContain('do not compare')
     const other = RP.renderCompare(RP.compareFolders(before, folder('after', '2.1.3-beta.33', {}, null, 'off'))).join('\n')
     expect(other).toContain('The two runs had different fake CLI load (status=2,chunks=30 against off): their figures do not compare.')
+  })
+})
+
+describe('the stable-notes table: three builds side by side', () => {
+  type Run = { windows?: Cell[]; day?: Record<string, any> }
+  type Build = { label: string; version: string | null; machines?: string[]; probes: Run[]; day: Run[] }
+  const S = R as unknown as {
+    appCpuValue: (cell: Cell | undefined) => number | null
+    appPrivateMb: (cell: Cell | undefined) => number | null
+    summarise: (values: Array<number | null | undefined>) => { runs: number; mean: number; spread: number | null } | null
+    stableTable: (builds: Build[]) => { builds: Array<{ label: string }>; rows: Array<{ key: string; label: string; cells: Array<{ runs: number; mean: number; spread: number | null; expected: number } | null> }> }
+    renderStable: (builds: Build[], o?: Record<string, unknown>) => string[]
+    runKind: (record: Record<string, unknown>) => string
+  }
+  const cellOf = (tag: string, cpu: number | null, privateMb = 100): Cell => ({ tag, roles: cpu === null ? [] : [{ role: 'main', cpuMean: cpu, cpuSource: 'cycles', privateMb }], appCpu: {} })
+  const probes = (rest: number | null, ten: number | null, twentyFive: number | null | undefined): Run => ({
+    windows: [cellOf('n10-idle', rest), cellOf('n10-busy', ten), ...(twentyFive === undefined ? [] : [cellOf('n25-busy', twentyFive)])],
+  })
+  const day = (o: Record<string, number | null> = {}): Run => ({ day: { startMb: 900, endMb: 1500, mbPerHour: 120, logLinesPerHour: 5000, fileCallsPerHour: 90000, fileSyncCallsPerHour: 30000, fileSyncMsPerHour: 4000, messagesPerSec: 80, processesStarted: { total: 12, perHour: 8, names: { 'reg.exe': 12 } }, restMb: 1400, readings: [], tops: { files: [], messages: [], logShapes: [] }, ...o } })
+  const build = (label: string, version: string, runs: Run[], days: Run[], machines = ['GitHub-hosted runner']): Build => ({ label, version, machines, probes: runs, day: days })
+  const three = () => [
+    build('2.1.2', '2.1.2', [probes(10, 20, 40), probes(11, 22, 44)], [day()]),
+    build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(8.5, 16.4, 30.5)], [day({ mbPerHour: 80 })]),
+    build('candidate', '2.1.3-beta.40', [probes(6, 12, 20), probes(6.2, 12.2, 20.2)], [day({ mbPerHour: 40 })]),
+  ]
+  const table = (builds: Build[]) => S.renderStable(builds, {}).join('\n')
+  const rowOf = (md: string, start: string) => md.split('\n').find((l) => l.startsWith('| ' + start)) || ''
+
+  it('takes the app\'s CPU and private memory of a window, and nothing where the window gave none', () => {
+    expect(S.appCpuValue(cellOf('x', 12.5))).toBe(12.5)
+    expect(S.appCpuValue(cellOf('x', null))).toBeNull()
+    expect(S.appCpuValue(undefined)).toBeNull()
+    expect(S.appPrivateMb(cellOf('x', 1, 640))).toBe(640)
+    expect(S.appPrivateMb(cellOf('x', null))).toBeNull()
+    // The terminals are not the app's.
+    const roles = [{ ...role('main', 1, 'cycles'), privateMb: 200 }, { ...role('renderer', 1, 'cycles'), privateMb: 300 }, { ...role('fake-claude', 1, 'cycles'), privateMb: 500 }]
+    expect(S.appPrivateMb({ tag: 'x', roles, appCpu: {} })).toBe(500)
+  })
+
+  it('is the mean of the runs with their spread, from the values it has', () => {
+    expect(S.summarise([10, 11])).toEqual({ runs: 2, mean: 10.5, spread: 1 })
+    expect(S.summarise([7])).toEqual({ runs: 1, mean: 7, spread: null })
+    expect(S.summarise([null, 7, undefined, Number.NaN])).toEqual({ runs: 1, mean: 7, spread: null })
+    expect(S.summarise([])).toBeNull()
+    expect(S.summarise([null, null])).toBeNull()
+  })
+
+  it('puts the builds in the order given, one column each, with the eight rows the notes quote', () => {
+    const t = S.stableTable(three())
+    expect(t.builds.map((b) => b.label)).toEqual(['2.1.2', '2.1.3-beta.39', 'candidate'])
+    expect(t.rows.map((r) => r.key)).toEqual(['cpuRest', 'cpu10', 'cpu25', 'memStart', 'memEnd', 'mbPerHour', 'logPerHour', 'filePerHour'])
+    const md = table(three())
+    expect(md).toContain('| Figure | 2.1.2 | 2.1.3-beta.39 | candidate |')
+    const reversed = table(three().reverse())
+    expect(reversed).toContain('| Figure | candidate | 2.1.3-beta.39 | 2.1.2 |')
+  })
+
+  it('gives each processor cell as the mean of the two runs with their spread, the day\'s as one run', () => {
+    const md = table(three())
+    expect(rowOf(md, 'Processor at rest')).toContain('| 10.5 (spread 1.0) | 8.3 (spread 0.5) | 6.1 (spread 0.2) |')
+    expect(rowOf(md, 'Processor with 10 working tabs')).toContain('| 21.0 (spread 2.0) |')
+    expect(rowOf(md, 'Processor with 25 working tabs')).toContain('| 42.0 (spread 4.0) |')
+    expect(rowOf(md, 'MB an hour')).toContain('| 120.0 (one run) | 80.0 (one run) | 40.0 (one run) |')
+    expect(rowOf(md, 'Lines added to app.log an hour')).toContain('5000 (one run)')
+    expect(rowOf(md, 'File calls an hour')).toContain('90000 (one run)')
+    expect(rowOf(md, 'Memory after start')).toContain('900 (one run)')
+    expect(rowOf(md, 'Memory after the day')).toContain('1500 (one run)')
+  })
+
+  it('says not measured where a build cannot give the cell, and never a zero', () => {
+    const builds = three()
+    // No 25-tab window, no reading of the log or of the file calls, no app CPU in its idle window.
+    builds[0] = build('2.1.2', '2.1.2', [probes(null, 20, undefined), probes(null, 22, undefined)], [day({ logLinesPerHour: null, fileCallsPerHour: null, startMb: null })])
+    const md = table(builds)
+    expect(rowOf(md, 'Processor at rest')).toMatch(/\| not measured \| 8\.3/)
+    expect(rowOf(md, 'Processor with 25 working tabs')).toMatch(/\| not measured \| 30\.3/)
+    expect(rowOf(md, 'Lines added to app.log an hour')).toMatch(/\| not measured \| 5000/)
+    expect(rowOf(md, 'File calls an hour')).toMatch(/\| not measured \| 90000/)
+    expect(rowOf(md, 'Memory after start')).toMatch(/\| not measured \| 900/)
+    // A build with no day run at all, and no probes run at all, is not measured throughout, not zero.
+    const bare = [build('2.1.2', '2.1.2', [], []), three()[2]]
+    const bareMd = table(bare)
+    for (const l of bareMd.split('\n').filter((x) => /^\| (Processor|Memory|MB an hour|Lines|File calls)/.test(x))) {
+      expect(l, l).toMatch(/\| not measured \|/)
+      expect(l).not.toMatch(/\| 0(\.0+)? ?(\(|\|)/)
+    }
+  })
+
+  it('says how many runs a cell has when one of them could not be read', () => {
+    const builds = three()
+    builds[1] = build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(null, 16.4, 30.5)], [day()])
+    expect(rowOf(table(builds), 'Processor at rest')).toContain('8.0 (1 of 2 runs)')
+  })
+
+  it('flags a spread of a quarter of the mean or more, and says what the flag means', () => {
+    const builds = three()
+    // Spread 2 on a mean of 5: more than a quarter. 2.1 on 20: less.
+    builds[0] = build('2.1.2', '2.1.2', [probes(4, 20, 40), probes(6, 22.1, 44)], [day()])
+    const md = table(builds)
+    expect(rowOf(md, 'Processor at rest')).toContain('5.0 (spread 2.0) *')
+    expect(rowOf(md, 'Processor with 10 working tabs')).not.toContain('*')
+    expect(md).toMatch(/\* The spread of the runs is a quarter of the mean or more: not a figure to quote/)
+    expect(table(three())).not.toMatch(/The spread of the runs is a quarter/)
+  })
+
+  it('writes beside the table what it was measured on, and what the figures are and are not', () => {
+    const md = table(three())
+    expect(md).toContain('Measured on: GitHub-hosted runner.')
+    expect(md).toContain("The runner draws terminals without a graphics card, so the window's figures compare builds and are not those of a desktop; Windows only.")
+    expect(md).toMatch(/minute 30 to the end/)
+    const mixed = table([build('a', '1', [probes(1, 2, 3)], [day()], ['Hyper-V test VM']), build('b', '2', [probes(1, 2, 3)], [day()], ['GitHub-hosted runner'])])
+    expect(mixed).toMatch(/not all measured on the same kind of machine/)
+    expect(table([build('a', '1', [probes(1, 2, 3)], [day()], [])])).toContain('Measured on: not recorded')
+  })
+
+  it('lists beside it what else the day counted: file calls on the thread, messages, processes started, the heaps', () => {
+    const md = table(three())
+    expect(md).toMatch(/File calls an hour that held main's thread/)
+    expect(rowOf(md, 'Messages to the window a second')).toContain('80.0 (one run)')
+    expect(rowOf(md, 'Processes the app started an hour')).toContain('8.0 (one run)')
+    expect(rowOf(md, 'Memory after 10 minutes at rest')).toContain('1400 (one run)')
+  })
+
+  it('tells a day from a probes run by what the run recorded, and a quick check from the real thing', () => {
+    expect(S.runKind({ options: { day: true, probes: true } })).toBe('day')
+    expect(S.runKind({ options: { probes: true } })).toBe('probes')
+    expect(S.runKind({ options: {} })).toBe('grid')
+    expect(S.runKind({})).toBe('grid')
+    const quick = S.renderStable(three(), { quick: true }).join('\n')
+    expect(quick).toMatch(/A quick check of the harness: these figures are not to be quoted/)
+    expect(table(three())).not.toMatch(/quick check/)
   })
 })
