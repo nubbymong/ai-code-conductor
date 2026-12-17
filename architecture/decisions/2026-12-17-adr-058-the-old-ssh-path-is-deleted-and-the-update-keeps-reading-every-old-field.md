@@ -54,11 +54,16 @@ path, and a set of tests whose only job is to keep dead code working.
    outcome, the fetch-file list and its quit-time cleanup. A saved
    `conductorTools.hostTransfer` stays in the file and nothing reads it.
 4. **The update keeps reading every old field.** `src/shared/upgrade/old-data.ts`
-   and `src/main/upgrade/*` (the reader, the move, and `end-left-tmux.ts`, which
-   ends a session an older version left running under tmux) are not touched.
-   `tests/unit/architecture/old-data-imports.test.ts` stays as it was: the old
-   data layer imports nothing the deleted files held. An old config is never
-   rewritten (ADR-047).
+   and `src/main/upgrade/*` (the reader and the move) are not touched.
+   `src/main/upgrade/end-left-tmux.ts`, which ends a session an older version
+   left running under tmux, keeps every frozen builder (`safeSid`,
+   `tmuxKillCommand`, `TMUX_LOCATIONS`, held by one digest) and gains one
+   addition after review: a probe that asks a machine which of several left
+   sessions still run (`tmuxLiveCommand`, `tmuxLiveFrom`, `liveTmuxSessions`),
+   built from `safeSid` output only and run over the helper's runner. Its edits
+   before that were comments. `tests/unit/architecture/old-data-imports.test.ts`
+   stays as it was: the old data layer imports nothing the deleted files held. An
+   old config is never rewritten (ADR-047).
 5. **Teardown ledgers follow the stores.** The session contract
    (`tests/wp1/session-contract.json`) drops `sshShellSessions`,
    `sshClaudeLaunches` and the eight stores of the SSH branch; `notHeld` goes
@@ -70,7 +75,32 @@ path, and a set of tests whose only job is to keep dead code working.
 6. **No new surface.** No IPC channel, tool, argument, setting or route is
    added. The three manual SSH flow actions (`SSH_RUN_POST_COMMAND`,
    `SSH_LAUNCH_CLAUDE`, `SSH_SKIP`) stay as channels the preload still names,
-   now validated no-ops, so the preload is not changed in this PR.
+   now validated no-ops, so no preload channel is added, renamed or removed.
+   The preload's source does change in three small ways: the constant
+   `REMOTE_USUAL_PATH_NOTE_MAX` is renamed `REMOTE_ROUTE_NOTE_MAX`, the
+   `tabsRestored` type loses its unread `tmuxConfigId` field, and two comments
+   are reworded.
+7. **A session left under tmux is still ended and still checked, through the
+   update's ender.** A card in Remote Resumable for a session an older build
+   left under tmux has no tab, so Remove cannot end it through an open tab.
+   `ssh:endRemote` asks the open-tab question first (`endRemoteTmuxTab`, which
+   must be answered before anything yields), then ends the session on the
+   machine its config reaches with `endTmuxSession` (the update's ender, over
+   the helper's runner and the machine's own sign-in), behind the #54 guard
+   (`recordedDestinationMoved`). A machine that is not added, or a Windows
+   one, answers `no-target`, and when the end did not run or failed the card
+   is still removed and a notice names the command to type. The liveness
+   question (`ssh:checkDetachedLive`) asks the helper for its kept ids and the
+   same ender's probe for the tmux ones, both at once; either part not
+   answering keeps the whole answer unverified, so nothing is pruned. No new
+   channel, tool or argument is added. A container runtime on a left tmux
+   session is not entered: only the host's tmux is ended (the old path's
+   in-container end is deleted with it).
+8. **`restoredTabs` and `lastPath`'s tmux value stay.** The session contract
+   once said they go in beta.39. They stay in this PR because the re-attach
+   to a session an older version left under tmux still reads `lastPath`, and
+   `restoredUnmarked` reads `restoredTabs`; deleting them is the change that
+   removes the re-attach, which is not part of this PR.
 
 ## Not chosen
 

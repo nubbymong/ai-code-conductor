@@ -10,7 +10,7 @@ path alive. The decision and what was not chosen: ADR-058. Citations are by name
 Before: empty (verified empty on the base). After: empty. No key was added or lifted here; nothing starts on the old path
 because the old path is gone, not because a rule sends a tab elsewhere.
 
-### Commits
+### Commits (the build)
 
 - 60e24c339 refactor(ssh): a remote tab starts only through the session helper; delete the old SSH start path in pty-manager
 - 867b1ec1f refactor(session-signals): split statusline-watcher.ts into the status post, the helper tab's status and the status file
@@ -19,7 +19,18 @@ because the old path is gone, not because a rule sends a tab elsewhere.
 - 7be71104e refactor(ssh): delete the old SSH argv builder, the tunnel port, the line buffers, the partner folder step and the remote attention sentinel
 - ecf9a42dd refactor(mcp): delete the host fetch tool, its switch and the paste route's fetch answer
 - 0e6a8f31d chore(tests): delete the retired live SSH statusline packs, their harness and the gate's live phase
-- (this commit) docs, Feature Guide, tips, training steps, README, user guide, changelog, ADR-058 and this fragment
+- (the last build commit) docs, Feature Guide, tips, training steps, README, user guide, changelog, ADR-058 and this fragment
+
+### Commits (review round 1: ten findings, one round, on top of 84d13c1e3)
+
+- 63d65652f fix(ssh): remove on a left tmux card ends its session; liveness asks tmux too; drop dead tmuxConfigId (findings 1, 2, 3)
+- c945a9f89 fix(copy): the SSH Persistent tip and chip title no longer say a new start runs in tmux (finding 5)
+- 0657d3da5 docs(ssh): comments and docs stop describing the deleted SSH path as live (findings 6, 7: comments only)
+- 3db9c7c1e docs(security): the threat model and the beta.40 warning say what the deleted host screenshot tool did (finding 4)
+- 96a8859ab chore(ssh): tidy the mechanical-edit leftovers; the contract note says restoredTabs and lastPath stay (findings 10, 7)
+- (this commit) the fragment and ADR-058 corrected (findings 7, 9); finding 8 is the CI re-dispatch, below
+
+Finding 8 (row E4, "kept through a quit", of the Windows remote helper e2e job failed once on run 50013258350: the Resume click hung 30 seconds): it is not called a flake on one pass. The same workflow, with the same inputs as the last green run of the build, was dispatched once more on the final tip of this round, and E4 is read from that run. A result is not written here, because a commit to record it would move the tip it ran on; the orchestrator's report carries it.
 
 ### Numbers, before and after
 
@@ -32,7 +43,7 @@ because the old path is gone, not because a rule sends a tab elsewhere.
 | Provider-name ceilings: comparisons / re-derivations / lookups | 218 / 81 / 18 | 216 / 79 / 16 |
 | Source files deleted | | 14 (5,590 lines at the base; 818 of them moved, below) |
 | Test files deleted | | 71 (28 pinned by the baseline inventory, 43 not) |
-| Whole PR against the base | | about 2,625 insertions and 37,580 deletions in 334 files |
+| Whole PR against the base (`git diff --shortstat 2b98d50bd 96a8859ab`, the tip before this fragment's own edit) | | 3,818 insertions and 38,100 deletions in 372 files |
 
 ### Deleted source files (lines at the base)
 
@@ -67,7 +78,7 @@ left under tmux moved to `src/main/upgrade/end-left-tmux.ts` earlier (beta.38) a
 
 - `tests/unit/end-remote-fallback-exec.test.ts` (170 lines, 9 tests): End of a left tmux session: now `remote-helper/index.ts` `endRemoteTmuxTab` over `upgrade/end-left-tmux.ts`, pinned by `tests/unit/main/end-remote-tmux-tab.test.ts`, `end-remote-helper-tab.test.ts`, `tests/unit/upgrade/end-left-tmux.test.ts` and `end-left-tmux-parity.test.ts` (its text held by one digest)
 - `tests/unit/main/container-entry-shell-compat.test.ts` (156 lines, 0 tests): a HOST QUARANTINE test that ran the typed container entry command through real shells (it held no counted test); the typed command is deleted, the entry is a helper step
-- `tests/unit/main/end-remote-detached-fallback.test.ts` (385 lines, 29 tests): End of a left tmux session: now `remote-helper/index.ts` `endRemoteTmuxTab` over `upgrade/end-left-tmux.ts`, pinned by `tests/unit/main/end-remote-tmux-tab.test.ts`, `end-remote-helper-tab.test.ts`, `tests/unit/upgrade/end-left-tmux.test.ts` and `end-left-tmux-parity.test.ts` (its text held by one digest)
+- `tests/unit/main/end-remote-detached-fallback.test.ts` (385 lines, 29 tests): End of a session left under tmux with NO tab open (the Remote Resumable card's Remove): now `remote-helper/index.ts` `endLeftTmuxSession` over `upgrade/end-left-tmux.ts` `endTmuxSession`, reached by `ssh:endRemote` after the open-tab question, pinned by `tests/unit/remote-helper/tmux-left-sessions.test.ts` (the machine, the exec) and `tests/unit/main/end-remote-helper-tab.test.ts` (the handler: ended, destination moved, machine not added, failed), with the notice in `tests/unit/renderer/ssh-end-notice.test.tsx` and `remote-resumable-section.test.tsx`; the open-tab End stays pinned by `end-remote-tmux-tab.test.ts`, and the text the ender types by `end-left-tmux.test.ts` and `end-left-tmux-parity.test.ts` (held by one digest)
 - `tests/unit/main/ssh-end-remote-password.test.ts` (745 lines, 37 tests): End of a left tmux session: now `remote-helper/index.ts` `endRemoteTmuxTab` over `upgrade/end-left-tmux.ts`, pinned by `tests/unit/main/end-remote-tmux-tab.test.ts`, `end-remote-helper-tab.test.ts`, `tests/unit/upgrade/end-left-tmux.test.ts` and `end-left-tmux-parity.test.ts` (its text held by one digest)
 - `tests/unit/main/ssh-liveness-r8.test.ts` (214 lines, 14 tests): the liveness probe (deleted)
 - `tests/unit/main/ssh-liveness-tmux-candidates.test.ts` (62 lines, 4 tests): the liveness probe (deleted)
@@ -100,19 +111,20 @@ The inventory pins `namesSha256` for each of these, so the gate will report each
 
 - `tests/unit/container-command.test.ts`: 7 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/credential-file-mode-hardening.test.ts`: 6 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
-- `tests/unit/main/check-detached-live-destination.test.ts`: 1 name(s) gone, 1 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/main/clipboard-file.test.ts`: 2 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/providers/claude/ui-detection.test.ts`: 16 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/providers/host-color-scheme.test.ts`: 4 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/providers/types.test.ts`: 1 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/pty-stale-data-generation-r9.test.ts`: 1 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
+- `tests/unit/renderer/remote-resumable-section.test.tsx`: 0 name(s) gone, 3 added (review round 1: an End that answered failed or no-target raises the notice and the card goes; an End that completed raises nothing)
+- `tests/unit/renderer/session-persistence-restore.test.ts`: 2 name(s) gone, 1 added (review round 1: the tmuxConfigId test is renamed to the id-only one, and the test of a restored SSH Persistent tab of the second harness with no mark naming no config is deleted, its subject being gone)
 - `tests/unit/shared/app-knowledge.test.ts`: 17 name(s) gone, 7 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/shared/ssh-tmux-persistence.test.ts`: 4 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/spawn-model-flag-emission.test.ts`: 1 name(s) gone, 1 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/spawn-model-flag-versioned.test.ts`: 1 name(s) gone, 0 added (the subject was deleted code, or the sentence it pinned was rewritten)
 - `tests/unit/status-post-url.test.ts`: 12 name(s) gone, 3 added (the subject was deleted code, or the sentence it pinned was rewritten)
 
-Baseline-pinned files edited with NO name change (names verified equal by title extraction): account-usage-live-open, ansi-strip, conductor-secret-rotation,
+Baseline-pinned files edited with NO name change (names verified equal by title extraction): check-detached-live-destination (the builder's one renamed test is back to its base name, the mock now answers for the tmux ids; review round 1), account-usage-live-open, ansi-strip, conductor-secret-rotation,
 per-session-settings-statusline, pty-handlers-sessionid, pty-spawn-waits-for-refresh, statusline-watcher-cleanup, pr600-r3-fresh-wait, preload-on-channel,
 pty-shell-only-profile-hold, keyboard-glyph-capture, keyboard-tab-cycle, the renderer statusline banner test, status-ingest, statusline-sentinel-sanitiser, statusline-usage-sink.
 Several of these are HOST QUARANTINE files, edited without being run here (CI runs them).
@@ -190,11 +202,41 @@ The end-left-tmux parity test was rewritten around one sha256 of the matrix it u
 - A second attention vocabulary (merged into `attention-source.ts`).
 - `sentence` plumbing in the renderer paste answer.
 
-The three manual SSH flow actions (`SSH_RUN_POST_COMMAND`, `SSH_LAUNCH_CLAUDE`, `SSH_SKIP`) stay as validated no-op channels so the preload is untouched.
+The three manual SSH flow actions (`SSH_RUN_POST_COMMAND`, `SSH_LAUNCH_CLAUDE`, `SSH_SKIP`) stay as validated no-op channels, so no preload channel is added, renamed or removed. `src/preload/index.ts` does change: the constant `REMOTE_USUAL_PATH_NOTE_MAX` is renamed `REMOTE_ROUTE_NOTE_MAX`, the `tabsRestored` type loses its unread `tmuxConfigId`, and two comments are reworded.
+
+### Kept on purpose
+
+- `restoredTabs` and `lastPath`'s tmux value in `remote-helper/index.ts` (the contract note said they go in beta.39): the re-attach to a session an older version left under tmux reads `lastPath`, and `restoredUnmarked` reads `restoredTabs`. They go with the re-attach, not before.
+- The tmux titles in `Badges.tsx` and `SessionHeader.tsx`: they are true for an Under tmux tab and for a session an older build left under tmux; only the "either" chip title, which described a NEW start, changed.
+- `src/main/upgrade/end-left-tmux.ts`: every frozen builder is unchanged and held by the same digest; one probe is added (review round 1), below.
 
 ### Mutants (each turns a named test red)
 
-The four mutants the brief asks for are recorded in the PR text with their red lines (run on the final tip, then reverted).
+Each applied alone, the named test run alone, then reverted (the mutated line searched for afterwards: none left).
+
+The builder's four (run by the builder, as it reported them):
+
+1. An import of a deleted module added to `src/main/upgrade/end-left-tmux.ts` (`import '../ssh-tmux'`): RED `tests/unit/architecture/old-data-imports.test.ts` > "the old-data code imports only its closed list > src/main/upgrade/end-left-tmux.ts" (1 failed, 7 passed; expected 7 entries to equal 6). That test file is unchanged by this PR.
+2. A field the update reads dropped from `old-data.ts` (`connection: v.detachable === false ? 'ssh' : 'persistent'` made the constant `'persistent'`): RED `tests/unit/upgrade/old-data-reader.test.ts` ("a Standard key config: every field", "an absent detachable reads SSH Persistent...", "every SSH config of the seed is its shape on its machine"), on both the stable-2.1.2 and the beta-latest seeds.
+3. A reason key with no rule (`notYetShape: { class: 'refused' }` added to `REMOTE_ROUTE_REASONS` in `src/shared/remote-machines.ts`): RED `tests/unit/remote-helper/route-states.test.ts` ("the map is closed over the reason keys, both ways" and six more: state wording, action wording, class states, terminal line).
+4. A deleted store kept in the ledger count (`const sshFlows = new Map<string, number>()` added to `pty-manager.ts`): RED `tests/unit/sessions/teardown-ledger.test.ts` "exactly 2, and every one is a fact of the ledger" (expected 3 to be 2). The session-contract lock stayed green on this one.
+
+Review round 1 (the tip after the build, each against the test named):
+
+5. `ssh:endRemote` answers `no-target` for the card's Remove (the review's finding): RED `end-remote-helper-tab.test.ts` 5 of 10 (ended through the ender with the exact target; failed and no-target pass through; default port; no registry entry still ends; destination moved).
+6. The #54 guard dropped from End: RED `end-remote-helper-tab.test.ts` "the config now reaches a different destination than the session was left on (#54)..." (expected `no-target`, got `completed`).
+7. A tab the helper runs also ended through its config: RED `end-remote-helper-tab.test.ts` "a tab the helper runs: no target, no second way into the container by name...".
+8. A mixed liveness question answered unverified without asking the helper: RED `check-detached-live-helper.test.ts` "both kinds: each part is asked only its own ids, and the answer is both parts' live ids".
+9. The tmux ids dropped from a verified liveness answer: RED the same file, 2 tests ("tmux entries only..." and "both kinds...").
+10. The machine check dropped from `endLeftTmuxSession` (a Windows machine would still exec): RED `tmux-left-sessions.test.ts` "a Windows machine has no tmux: no-target and no exec".
+11. No tmux answering read as "none run" (the checked mark ignored): RED `tmux-left-sessions.test.ts` 2 tests ("no checked line: no tmux answered..." and "no tmux answered on the machine: unverified, never none run").
+12. A raw session id in the probe's command (no `safeSid`): RED `tmux-left-sessions.test.ts` "an id reaches it only as safeSid's output inside an exact target, never raw".
+13. Remove not handing the card's machine to the End report: RED `remote-resumable-section.test.tsx` 2 tests (failed, no-target raise the notice).
+14. The tmux notice raised for an End that named no left-running session: RED `ssh-end-notice.test.tsx` 2 tests.
+15. The tmux notice built with the sudo paragraph: RED `ssh-end-notice.test.tsx` "the dialog says the card is gone and the session may still run, shows the command, and has no sudo paragraph".
+16. `tmuxConfigId` accepted again by the payload schema: RED `pty-kept-tab-signals.test.ts` "a restored SSH tab names nothing but its id...".
+17. The renderer naming a restored SSH tab's config again: RED `session-persistence-restore.test.ts` 4 tests.
+18. The "either" chip title saying tmux again: RED `config-row-persistent-title.test.tsx` 2 tests.
 
 ### User-facing surfaces
 
@@ -211,6 +253,7 @@ No adversarial pass is run in a beta; this is the note. Paths in the table that 
 
 - **PTY and remote launch construction.** The SSH branch of `pty-manager.ts`, `ssh-args.ts`, the typed launch, setup and password lines, the tmux ladder and the container entry composition for the old path are DELETED. `container-command.ts` loses `composeContainerEntryCommand` and the entry sentinels (its only caller was the SSH branch). No argv builder is added or widened; the helper start (`remote-helper/`) is not changed.
 - **Credential code.** The typed saved-password stage and the shim credential files (`ccc-attn-<session>.key`) are deleted; nothing reads or writes a credential in a new place. `credential-file-mode-hardening.test.ts` loses the shim setup describe.
+- **IPC: the left-session End and liveness (review round 1).** `ssh:endRemote` and `ssh:checkDetachedLive` keep their channel names, payload schemas and window-only gate; no channel is added. What changed is what they run: the End of a session left under tmux with no tab is `endTmuxSession` on the machine the card's saved config reaches (the machine's own sign-in, the helper's runner), after the #54 destination guard; the liveness question runs one added probe (`tmuxLiveCommand`, in `upgrade/end-left-tmux.ts`) whose command is a fixed `sh -c` script plus one `has-session -t "=ccc-<sid>"` per id, where each `<sid>` is `safeSid`'s output (`[A-Za-z0-9_-]` only) and nothing else is interpolated. `tmux-left-sessions.test.ts` feeds a hostile id and pins that only the two `sh -c` quotes are in the command. A Windows machine and a machine not added are refused before any exec.
 - **The Conductor MCP server.** `fetch_host_screenshot` is deleted with its switch row, and the reverse tunnel's status post is removed (`statusPostUrl` takes three arguments). The server's one tool wrapper and the remote tool list (`remote-tools.ts`) lose one row each; no tool is added and none is widened. A remote tab reaches the server through the helper's `mcp` forward only.
 - **IPC.** The paste answer's fetch outcome is removed from the type and the handlers. No channel is added or renamed; three SSH flow channels stay and are validated no-ops.
 - **Not touched:** `webPreferences`, the updater's verification path, runtime dependency majors.
@@ -223,5 +266,7 @@ Owner-question defaults taken: the live SSH matrix packs and harness are deleted
 - The `restartControl` `ssh-tmux` kind, `SshEndRemoteOutcome` (including `container-needs-sudo`), the preload's `ssh.runPostCommand`, `launchClaude` and `skip`, and the `tmuxWrapped: () => false` port of `session-input`.
 - `ansi-strip.ts` (still imported by the bundled ConPTY early-exit watch), `ssh-program.ts` and `usualPathUserNameProblem` stay.
 - `scripts/fleet-matrix.mjs`, `tests/live/seed-matrix-configs.mjs`, `master-connectivity-cases.csv` (read by `saved-shape-map.test.ts`), `fleet.example.json` and `hosts.example.json` still name the retired packs.
+- The detached End does not enter a container: a session left under tmux on a container runtime is ended on the host's tmux only, as the update's own ender does (the old path's in-container end went with it). The card is still removed, and the notice names the host command.
+- `tmuxWrapped: () => false`: a dead port of `session-input`, passed by 14 test files; removing it touches all of them, so it stays on this list.
 - The Feature Guide entries about tmux scrollback were removed as describing a tmux the app no longer starts; a tab attached to a session an older version left under tmux still carries the frozen wheel bindings (`tmux-reattach.ts`), which this PR could not try.
 - The header of the third commit is 140 characters (over the 120 the hook allows): it went in because the commit was not gated on commitlint; only the PR title is checked in CI.
