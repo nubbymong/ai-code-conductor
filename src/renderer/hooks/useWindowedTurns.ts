@@ -67,16 +67,21 @@ export interface WindowedTurns {
   atEnd: boolean
   /** Last read error of the first page, or null. */
   error: Error | null
-  /** A later page that could not be read, said in its own place (the Older or the Newer row); the next try clears it. */
-  pageError: 'older' | 'newer' | null
+  /** A later page that could not be read, said in its own place (the Older or the Newer row, or at the top for a jump over rows held); the next try clears it. */
+  pageError: 'older' | 'newer' | 'jump' | null
   /** Set the follow flag (component reports at-bottom from scroll position); refused away from the end. */
   setFollow: (v: boolean) => void
-  /** Read the first page again after it failed. */
+  /** Read again what failed: the jump that could not be read, else the first page. */
   retry: () => void
   /** Load the next OLDER page (anchor = oldest mounted cursor, dir 'older'). */
   loadOlder: () => Promise<void>
-  /** Load the next NEWER page (anchor = newest mounted cursor, dir 'newer'). */
-  loadNewer: () => Promise<void>
+  /**
+   * Load the next NEWER page (anchor = newest mounted cursor, dir 'newer'). A reader who was at
+   * the bottom when it was asked for says so with stillAtBottom: when the page lands and the
+   * window holds the end, and they are still there, they follow again (a live conversation keeps
+   * arriving on screen).
+   */
+  loadNewer: (opts?: { stillAtBottom?: () => boolean }) => Promise<void>
   /** Reload a window around a target turn (100 before, 100 after); turns follow OFF. */
   jumpTo: (target: { runId: number; idx: number }) => Promise<void>
   /**
@@ -108,6 +113,15 @@ interface Held {
   atEnd: boolean
 }
 const NONE: Held = { pages: [], atStart: false, atEnd: false }
+
+/** The first row of a page that is a message of the conversation: not a divider the database made at a seam (idx -1). */
+function firstReal(page: readonly Logs2Message[]): Logs2Message | undefined {
+  return page.find((m) => m.idx >= 0)
+}
+function lastReal(page: readonly Logs2Message[]): Logs2Message | undefined {
+  for (let i = page.length - 1; i >= 0; i--) if (page[i].idx >= 0) return page[i]
+  return undefined
+}
 
 function scopeKey(scope: Logs2Scope): string {
   return `v:${scope.conversationId}`
@@ -156,7 +170,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [loadingNewer, setLoadingNewer] = useState(false)
   const [error, setError] = useState<Error | null>(null)
-  const [pageError, setPageError] = useState<'older' | 'newer' | null>(null)
+  const [pageError, setPageError] = useState<'older' | 'newer' | 'jump' | null>(null)
   const [prependToken, setPrependToken] = useState(0)
   const [trimToken, setTrimToken] = useState(0)
   // Retry after a failed first read: the first-read effect asks again.
@@ -179,6 +193,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   // Monotonic id stamped on each jumpTarget so a repeat jump to the SAME target
   // still changes identity and re-triggers the view's scroll + highlight.
   const jumpNonceRef = useRef(0)
+  // The jump that could not be read: Retry repeats it, rather than opening the tail.
+  const failedJump = useRef<{ runId: number; idx: number } | null>(null)
 
   const sk = scopeKey(scope)
   // Hold the latest scope in a ref so `read` stays identity-stable per scope key
@@ -220,6 +236,13 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       })
   }, [read])
 
+  // A surface that was away heard nothing: a reader who is not following, and holds the end, no
+  // longer knows it is the end. Say so; the Newer row then reads what was missed when it is reached,
+  // and an empty answer makes it the end again.
+  const markBehind = useCallback(() => {
+    setHeld((h) => (h.atEnd && h.pages.length > 0 ? { ...h, atEnd: false } : h))
+  }, [])
+
   // ---- Initial load (tail) + re-init on scope change -----------------------
   // The scope key whose first read has landed. A page that is hidden has this
   // effect set up again when it is shown (PageHost): that is not a new scope, so
@@ -235,10 +258,17 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     if (loadedKey.current === sk) {
       missed.current = false
       if (followRef.current) refreshTail()
+      else markBehind()
       return
     }
     loadedKey.current = null
     const myGen = ++genRef.current
+    // Reads of the scope before are let go: their rows will not be taken, so their flags go too.
+    loadingOlderRef.current = false
+    loadingNewerRef.current = false
+    failedJump.current = null
+    setLoadingOlder(false)
+    setLoadingNewer(false)
     setLoading(true)
     setError(null)
     setPageError(null)
@@ -286,6 +316,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     if (missed.current) {
       missed.current = false
       if (followRef.current) refreshTail()
+      else markBehind()
     }
     const unsub = window.electronAPI.logs2.onNewMessages((e) => {
       if (!pushMatchesScope(scopeRef.current, e)) return
@@ -298,14 +329,15 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     return unsub
     // Re-subscribe when the scope key changes (via the stable `read`) and when the
     // surface comes on or goes off screen.
-  }, [read, refreshTail, onScreen])
+  }, [read, refreshTail, markBehind, onScreen])
 
   // ---- The Older row: load the next OLDER page -----------------------------
   const loadOlder = useCallback(async () => {
     if (loadingOlderRef.current) return
     const cur = heldRef.current
     if (cur.atStart || cur.pages.length === 0) return
-    const oldest = cur.pages[0][0]
+    // A divider (idx -1) is where the database puts a run's first shown span: reading on from it can skip rows.
+    const oldest = firstReal(cur.pages[0])
     if (!oldest) return
     loadingOlderRef.current = true
     setLoadingOlder(true)
@@ -318,7 +350,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       setPageError((e) => (e === 'older' ? null : e))
       setHeld((prev) => {
         // The window was formed again while this was on its way (a live refresh let its oldest page go): the page would not meet it.
-        if (!prev.pages[0] || !prev.pages[0][0] || msgKey(prev.pages[0][0]) !== msgKey(oldest)) return prev
+        const now = prev.pages[0] && firstReal(prev.pages[0])
+        if (!now || msgKey(now) !== msgKey(oldest)) return prev
         if (older.length === 0) return prev.atStart ? prev : { ...prev, atStart: true }
         const pages = [older, ...prev.pages]
         let atEnd = prev.atEnd
@@ -335,18 +368,21 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       // The window is as it was; the Older row says it could not read, and Retry asks again.
       if (genRef.current === myGen) setPageError('older')
     } finally {
-      if (genRef.current === myGen) setLoadingOlder(false)
-      loadingOlderRef.current = false
+      // Only the read that is still the window's clears its flags: a jump or a new scope has cleared them already.
+      if (genRef.current === myGen) {
+        setLoadingOlder(false)
+        loadingOlderRef.current = false
+      }
     }
   }, [read])
 
   // ---- The Newer row: load the next NEWER page -----------------------------
-  const loadNewer = useCallback(async () => {
+  const loadNewer = useCallback(async (opts?: { stillAtBottom?: () => boolean }) => {
     if (loadingNewerRef.current) return
     const cur = heldRef.current
     if (cur.atEnd || cur.pages.length === 0) return
-    const lastPage = cur.pages[cur.pages.length - 1]
-    const last = lastPage[lastPage.length - 1]
+    // A divider (idx -1) can end a page read toward the start; the database places it at the run's FIRST shown span: read on from the last real row.
+    const last = lastReal(cur.pages[cur.pages.length - 1])
     if (!last) return
     loadingNewerRef.current = true
     setLoadingNewer(true)
@@ -358,7 +394,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       setPageError((e) => (e === 'newer' ? null : e))
       setHeld((prev) => {
         const p = prev.pages[prev.pages.length - 1]
-        const l = p && p[p.length - 1]
+        const l = p && lastReal(p)
         if (!l || msgKey(l) !== msgKey(last)) return prev // formed again meanwhile
         if (newer.length === 0) return prev.atEnd ? prev : { ...prev, atEnd: true }
         const pages = [...prev.pages, newer]
@@ -368,11 +404,18 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
         return { pages, atStart, atEnd: newer.length < PAGE_SIZE }
       })
       if (willTrim && newer.length > 0) setTrimToken((t) => t + 1)
+      // The window holds the end now, and the reader who asked from the bottom is still there: they follow again.
+      if (newer.length < PAGE_SIZE && opts?.stillAtBottom?.()) {
+        setFollowState(true)
+        followRef.current = true
+      }
     } catch {
       if (genRef.current === myGen) setPageError('newer')
     } finally {
-      if (genRef.current === myGen) setLoadingNewer(false)
-      loadingNewerRef.current = false
+      if (genRef.current === myGen) {
+        setLoadingNewer(false)
+        loadingNewerRef.current = false
+      }
     }
   }, [read])
 
@@ -380,6 +423,11 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   const jumpTo = useCallback(
     async (target: { runId: number; idx: number }) => {
       const myGen = ++genRef.current // invalidate any in-flight reads
+      // ...and the flags of those reads: they will not clear them (they are no longer the window's).
+      loadingOlderRef.current = false
+      loadingNewerRef.current = false
+      setLoadingOlder(false)
+      setLoadingNewer(false)
       setFollowState(false)
       followRef.current = false
       // Surface the target so the view can scroll to + flash the exact row once
@@ -407,9 +455,13 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
         })
         // The window is the reader's now, as the first read's was.
         loadedKey.current = scopeKey(scopeRef.current)
+        failedJump.current = null
       } catch (e) {
         if (genRef.current !== myGen) return
-        setError(e instanceof Error ? e : new Error(String(e)))
+        failedJump.current = { runId: target.runId, idx: target.idx }
+        // Over rows already held the failure is said in place and the window stays; with none held it is a failed read.
+        if (heldRef.current.pages.length > 0) setPageError('jump')
+        else setError(e instanceof Error ? e : new Error(String(e)))
       } finally {
         if (genRef.current === myGen) setLoading(false)
       }
@@ -424,7 +476,11 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     followRef.current = next
   }, [])
 
-  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  const retry = useCallback(() => {
+    const again = failedJump.current
+    if (again) void jumpTo(again)
+    else setAttempt((n) => n + 1)
+  }, [jumpTo])
 
   // ---- Flatten mounted pages in global order, deduped ----------------------
   const messages = useMemo(() => {
