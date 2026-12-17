@@ -1106,7 +1106,7 @@ describe('the hooks off/on rows', () => {
   it('shows the processor seconds an hour and the milliseconds an event of each build, the mean of its two pairs with their spread', () => {
     const text = md([build('2.1.2', [hooks([pair(100, 5.0), pair(110, 5.5)])]), build('candidate', [hooks([pair(40, 2.0), pair(42, 2.2)])])])
     expect(rowOf(text, 'Processor seconds an hour for hook events')).toContain('| 105 (spread 10) | 41 (spread 2) |')
-    expect(rowOf(text, 'Milliseconds of processor an hook event costs')).toContain('| 5.3 (spread 0.5) | 2.1 (spread 0.2) |')
+    expect(rowOf(text, 'Milliseconds of processor a hook event costs')).toContain('| 5.3 (spread 0.5) | 2.1 (spread 0.2) |')
   })
 
   it('says not measured for a build with no hooks run, and for one whose pairs both failed: never 0', () => {
@@ -1114,13 +1114,13 @@ describe('the hooks off/on rows', () => {
     const row = rowOf(text, 'Processor seconds an hour for hook events')
     expect(row).toContain('| not measured | not measured | 41 (spread 2) |')
     expect(row).not.toMatch(/\| 0(\.0)? /)
-    expect(rowOf(text, 'Milliseconds of processor an hook event costs')).toContain('| not measured | not measured |')
+    expect(rowOf(text, 'Milliseconds of processor a hook event costs')).toContain('| not measured | not measured |')
   })
 
   it('says "1 of 2 runs" where one pair of a build failed, and the milliseconds not measured where its events were not counted', () => {
     const text = md([build('candidate', [hooks([pair(40, 2.0), null])]), build('beta', [hooks([pair(80, null), pair(90, null)])])])
     expect(rowOf(text, 'Processor seconds an hour for hook events')).toContain('| 40 (1 of 2 runs) | 85 (spread 10) |')
-    expect(rowOf(text, 'Milliseconds of processor an hook event costs')).toContain('| 2.0 (1 of 2 runs) | not measured |')
+    expect(rowOf(text, 'Milliseconds of processor a hook event costs')).toContain('| 2.0 (1 of 2 runs) | not measured |')
   })
 
   it('keeps a negative reading as it is (noise is not a zero)', () => {

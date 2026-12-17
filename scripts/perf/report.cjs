@@ -1000,7 +1000,7 @@ const STABLE_ROWS = Object.freeze([
   // The hooks off/on pairs: the whole machine's busy time with hooks on less hooks off, ten working tabs at HOOKS_RATE hook events a second each. A pair whose window
   // gave no reading is not measured, never 0.
   { key: 'hookCpu', label: 'Processor seconds an hour for hook events (the whole machine, 10 working tabs)', digits: 0, from: 'hooks', pairs: (h) => h.pairs.map((p) => (p ? p.secPerHour : null)) },
-  { key: 'hookMs', label: 'Milliseconds of processor an hook event costs (the whole machine)', digits: 1, from: 'hooks', pairs: (h) => h.pairs.map((p) => (p ? p.msPerEvent : null)) },
+  { key: 'hookMs', label: 'Milliseconds of processor a hook event costs (the whole machine)', digits: 1, from: 'hooks', pairs: (h) => h.pairs.map((p) => (p ? p.msPerEvent : null)) },
   { key: 'memStart', label: 'Memory after start (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).startMb : null) },
   { key: 'memEnd', label: 'Memory after the day (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).endMb : null) },
   { key: 'mbPerHour', label: 'MB an hour from minute 30 to the end of the day', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).mbPerHour : null) },
