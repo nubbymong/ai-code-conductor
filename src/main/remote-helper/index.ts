@@ -10,8 +10,9 @@
  * path), and either way one log line says which and why. 2.1.3-beta.38 (the
  * remote cutover): the remote sessions switch, read first until then, is
  * gone; null is answered only for a route on the NOT-YET list
- * (shared/remote-machines.ts REMOTE_NOT_YET), and any other tab the helper
- * cannot take starts nothing and says its state. machineSystems below reads
+ * (shared/remote-machines.ts REMOTE_NOT_YET, empty from 2.1.3-beta.39, lane
+ * LEG39, PR 5: nothing reaches the old path from the route), and any other tab
+ * the helper cannot take starts nothing and says its state. machineSystems below reads
  * the records for every SSH tab's remote OS, and the first such read on an
  * install that has none makes the file (see there). Until main plugs in the deps
  * (setRemoteHelperDeps, from ipc/remote-machines-handlers.ts at start-up)

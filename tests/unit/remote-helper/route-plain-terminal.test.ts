@@ -215,8 +215,8 @@ describe('route: a Claude Code tab', () => {
   // 2.1.3-beta.26 (ADR-030 D8): its post-connect command runs
   // through the helper too, before its CLI, on a Terminal only tab's two
   // conditions, and one of its own: the attach a Terminal only tab takes
-  // through the helper (D20) keeps a Claude Code tab on the usual path, which
-  // starts Claude Code inside it (route-post-connect-cli.test.ts has the rest).
+  // through the helper (D20) starts nothing on a Claude Code tab from LEG39 PR 4
+  // (Opens a shell; route-post-connect-cli.test.ts has the rest).
   it('its post-connect command goes through the helper (D8), a saved sudo password for it included; a command that opens a shell starts nothing on any login shell, an attach included, and says Opens a shell', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source .venv/bin/activate' } })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' } })).toEqual(AWAY)
