@@ -105,6 +105,13 @@ naming OpenSSH 8.4) stays only where the rule cannot run: the Windows ssh.
   exec and bridge, `end-left-tmux.test.ts`), the version re-read (`ssh-version-kept.test.ts`)
   and the copy (`askpass-copy.test.ts`, the broker's copy block, the handlers wiring):
   red `fb001007b`, green `ba114b7df`.
+- The repo-wide guards: `main-spawn-console-audit.test.ts` (a detached spawn with piped
+  output) and `app-platform-rules.test.ts` (a line that asks which system the app runs
+  on) went red at `ba114b7df`, as they should, and green at `e56883f97`: each lists the
+  new line by name with why it stays (the detached start only for a lease that says no
+  terminal, which the broker gives off Windows alone; the rule's default is off on
+  Windows). The spawn audit's one exception became a list of two, each still narrow and
+  live. Their test titles are unchanged.
 - The existing Windows-rule tests now switch the older rule off by name (`olderRule:
   false`), so they hold on every host, not only on the host that happened to be Windows.
 - Mutants this suite fails: run the copy with no SHA-256 check (`askpass-copy.test.ts` "a
@@ -138,6 +145,13 @@ outlives an app that ends abnormally (its stdin pipe closing ends an exec; a bri
 with its holder's connection).
 
 ### Left for later PRs, and open points
+
+- On this workstation `installer-branding-guard.test.ts` (the app-builder-lib pin reads
+  26.15.3 from the shared node_modules, the file pins 26.18.0) and `home-guard.test.ts`
+  (".. from an allowed folder": its canary path joins a drive letter onto the scratch
+  folder) fail on their own, with nothing of this lane's in what they read; a few timing
+  tests (take-over, replay queries, the Tokenomics sweep) fail only under the guard run's
+  load and pass alone. CI runs them in its own environment.
 
 - Left for PR 2 (`postCommandShell`) and PR 4 (`postCommandOpens`): their NOT-YET shapes,
   the usual path that serves them, and the deletion of that path (PR 6) once the list is
