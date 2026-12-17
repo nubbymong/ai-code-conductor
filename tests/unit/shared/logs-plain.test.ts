@@ -5,7 +5,7 @@ import { buildPlainLines, clockTime, dayLabel, toolInputLine, walkRows, type Log
 
 const at = (d: number, h: number, m: number, month = 11): number => new Date(2026, month, d, h, m, 0).getTime()
 const NOW = at(17, 12, 0)
-const names = (p: string | undefined): string => (p === 'codex' ? 'Codex' : 'Claude')
+const names = (p: string | undefined): string => (p === 'other' ? 'Other' : 'Claude')
 let n = 0
 function row(p: Partial<LogRow> & { ts: number }): LogRow {
   return { runId: 1, idx: n++, role: 'assistant', kind: 'message', content: '', toolName: null, toolMeta: null, provider: 'claude', ...p }
@@ -79,10 +79,10 @@ describe('the lines of Plain', () => {
     const out = lines([
       row({ ts: at(13, 9, 25), role: 'user', content: 'q' }),
       row({ ts: at(13, 9, 26), content: long, provider: 'claude' }),
-      row({ ts: at(13, 9, 27), content: 'from codex', provider: 'codex' }),
+      row({ ts: at(13, 9, 27), content: 'from the other', provider: 'other' }),
     ])
     expect(out[2]).toMatchObject({ type: 'reply', who: 'Claude', text: long })
-    expect(out[3]).toMatchObject({ type: 'reply', who: 'Codex', text: 'from codex' })
+    expect(out[3]).toMatchObject({ type: 'reply', who: 'Other', text: 'from the other' })
   })
 
   it('a tool call is one quiet line: time, the tool, the first line of its input', () => {
