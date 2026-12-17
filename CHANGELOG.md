@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.40] - 2026-12-17
+
+### Changed
+- The update check asks GitHub's public address only. When that gets no answer (a timeout, a network error or a server error) it asks once more after 3 seconds, so a check takes at most 23 seconds. A 404, a 403 and the hourly limit are answers and are not asked again. The GitHub CLI is no longer used to check for an update or to download one; the rule that nothing is installed without the release's CHECKSUMS.txt is unchanged.
+- A check that could not ask GitHub is one info line in the log with its reason, not an error. The hourly limit is said once for each time it resets. Anything else that goes wrong in the check is still an error.
+
+### Fixed
+- The window no longer stands still while the app backs up an account's sign-in after it was renewed, or while it saves a setting. Both waited for the Windows access-list program on the main thread, and once held the window for over 20 seconds on a slow drive. The account's folder is now checked beside the work, and nothing is written into it until its access list has been shown to be yours alone. A folder that cannot be shown so is tried again at the next checks, then once in ten minutes, and the log says so once.
+- A config write no longer waits to check CONFIG again after ten minutes: from the eighth minute the folder is checked beside the write, and the write goes on. A folder the app has not checked yet this run, or another folder at the same path, is checked first, as before.
+
 ## [2.1.3-beta.39] - 2026-12-17
 
 ### Warnings
@@ -3030,6 +3040,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40
 [2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
