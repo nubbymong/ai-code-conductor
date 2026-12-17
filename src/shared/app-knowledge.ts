@@ -600,7 +600,7 @@ On Linux and macOS, on this computer and on a machine you added, the app does no
 
 With session-log indexing turned off, a restored tab can come back to the resume picker instead of its own conversation. Pick the conversation there, or run /resume in the tab.
 
-Logs, right after the update (from 2.1.3-beta.40): the first start builds the list of conversations once, in the background, so for a while the list is grey bars and the page opens on the latest conversation when it ends; a long history takes longer. Nothing is lost and nothing is asked. A session resumed from a file with no project folder, or from one that does not begin with the older conversation's own lines, is listed as a conversation of its own, not joined to the older one. Workaround: wait for the grey bars to go; for the others, nothing is needed, the conversation is complete.
+Logs, right after the update (from 2.1.3-beta.40): the first start builds the list of conversations once, in the background, so for a while the list is grey bars and the page opens on the latest conversation when it ends; a long history takes longer. Nothing is lost and nothing is asked. A session resumed from a file with no project folder, or from one that does not begin with the older conversation's own lines, is listed as a conversation of its own, not joined to the older one. Workaround: wait for the grey bars to go; for the others, nothing is needed, the conversation is complete. A conversation on another machine is not in Logs yet.
 
 After a crash, the app's Something went wrong page has no minimize, maximize or close buttons on Windows and Linux, and nothing on it moves the window. Press Try to recover to go back to the app, or close the window with Alt+F4 or from the taskbar.
 
