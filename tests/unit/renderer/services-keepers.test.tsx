@@ -3,16 +3,19 @@
  * 2.1.3-beta.40 (lane STAT40, PR 1): Services lists the keepers. When the session helper on this
  * computer keeps running for saved tabs the app is not attached to (the app closed and opened
  * again, or the tab is restored and not yet taken over), its card says which tabs it keeps: the
- * tabs' names, up to three on the card; more than three say how many, and the list is in the
- * card's fold. State and names only, no sentence. It reads what the card already reads (the
- * machine status's held sessions: no new poll). A report the app runs on its own, a partner
- * terminal and a session the app is attached to are not tabs it keeps.
+ * tabs' names, up to three on the card; more than three say how many (all of them, however many),
+ * and the list is in the card's fold. State and names only, no sentence. It reads what the card
+ * already reads (the machine status's held sessions: no new poll). A report the app runs on its
+ * own, a partner terminal, a session the app is attached to and a held terminal that no tab has
+ * (a crash left it, and the helper is ending it) are not tabs it keeps. A name is whole: the card
+ * draws it with an ellipsis where it is too long, and the hover and the fold have all of it.
  *
  * An added machine's card has no list of names to read: the machine's own sessions come from a
  * separate read the Machines page takes, so its card says nothing of keepers here.
  *
- * Mutants this must catch: an attached session listed; a report listed; a partner listed; four
- * names drawn on the card; the count drawn for three; a name that is not bounded.
+ * Mutants this must catch: an attached session listed; a report listed; a partner listed; a held
+ * terminal with no tab listed; four names drawn on the card; the count drawn for three; a name that is
+ * not bounded; a name cut where the card could cut it; a count that stops at the list's bound.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import React from 'react'
@@ -22,7 +25,7 @@ import type { HelperHealthSnapshot } from '../../../src/shared/service-health'
 import { HELPER_HEALTH_THIS_COMPUTER } from '../../../src/shared/service-health'
 import type { HeldSession, MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
-import { helperCards, KEEPS_INLINE_MAX, KEEPS_MAX, KEEPS_NAME_MAX } from '../../../src/renderer/components/services/servicesModel'
+import { helperCards, KEEPS_INLINE_MAX, KEEPS_MAX, KEEPS_NAME_MAX, keptNames } from '../../../src/renderer/components/services/servicesModel'
 import { HelperCard } from '../../../src/renderer/components/services/ServicesParts'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -49,8 +52,8 @@ const local = (sessions: HeldSession[]) => cardsOf(sessions)[0]
 describe('the keepers, in the model', () => {
   it('the bounds are the ones the card is drawn with', () => {
     expect(KEEPS_INLINE_MAX).toBe(3)
-    expect(KEEPS_NAME_MAX).toBe(24)
-    expect(KEEPS_MAX).toBe(50)
+    expect(KEEPS_NAME_MAX).toBe(200)
+    expect(KEEPS_MAX).toBe(200)
   })
 
   it('names the tabs kept that no app is attached to, in the order the helper lists them', () => {
@@ -66,20 +69,33 @@ describe('the keepers, in the model', () => {
     expect(local([held('1', 'Insights report', { run: true }), held('2', 'Docs partner', { kind: 'partner' }), held('3', 'Docs')]).keeps).toEqual(['Docs'])
   })
 
-  it('a tab with no app tab shown (a crash left it) is kept all the same', () => {
-    expect(local([held('1', 'Left behind', { tabOpen: false })]).keeps).toEqual(['Left behind'])
+  it('a held terminal that no tab has (a crash left it, and the helper is ending it) is not a tab it keeps', () => {
+    expect(local([held('1', 'Left behind', { tabOpen: false }), held('2', 'Docs')]).keeps).toEqual(['Docs'])
+    expect(local([held('1', 'Left behind', { tabOpen: false })]).keeps).toEqual([])
+    expect(keptNames([{ ...held('1', 'No flag'), tabOpen: undefined as never }])).toEqual([])
   })
 
-  it('a name is text, one line, at most 24 characters, ending in an ellipsis when it was cut; one that is empty is a Session', () => {
-    const [long, blank, spaced] = local([held('1', 'A very long session name indeed here'), held('2', '   '), held('3', 'two\nlines\there')]).keeps
-    expect([...long].length).toBeLessThanOrEqual(24)
-    expect(long.endsWith('\u2026')).toBe(true)
+  it('a name is text and one line; one that is empty is a Session; a long one is whole (the card draws the ellipsis)', () => {
+    const whole = 'A very long session name indeed here, and then some more'
+    const [long, blank, spaced] = local([held('1', whole), held('2', '   '), held('3', 'two\nlines\there')]).keeps
+    expect(long).toBe(whole)
     expect(blank).toBe('Session')
     expect(spaced).toBe('two lines here')
   })
 
-  it('at most 50 names', () => {
-    expect(local(Array.from({ length: 60 }, (_, i) => held(String(i), `Tab ${i}`))).keeps).toHaveLength(50)
+  it('a name no one would draw is bounded, ending in an ellipsis where it was cut', () => {
+    const [cut] = local([held('1', 'x'.repeat(KEEPS_NAME_MAX + 50))]).keeps
+    expect([...cut]).toHaveLength(KEEPS_NAME_MAX)
+    expect(cut.endsWith('\u2026')).toBe(true)
+  })
+
+  it('at most 200 names are listed, and the count is of all of them', () => {
+    const many = Array.from({ length: 260 }, (_, i) => held(String(i), `Tab ${i}`))
+    const c = local(many)
+    expect(c.keeps).toHaveLength(200)
+    expect(c.keepsTotal).toBe(260)
+    expect(local([held('1', 'A'), held('2', 'B')]).keepsTotal).toBe(2)
+    expect(local([]).keepsTotal).toBe(0)
   })
 
   it('no status, or none held: none', () => {
@@ -126,6 +142,19 @@ describe('the keepers, on the card', () => {
     expect(c.querySelector('[data-keeps]')!.textContent).toBe('Kept: 4')
     expect(c.querySelector('[data-keeps]')!.getAttribute('title')).toBe('A, B, C, D')
     expect([...c.querySelectorAll('[data-keeps-list] li')].map((li) => li.textContent)).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('a helper that keeps more than the list holds still says how many it keeps', () => {
+    const c = draw(Array.from({ length: 260 }, (_, i) => held(String(i), `Tab ${i}`)))
+    expect(c.querySelector('[data-keeps]')!.textContent).toBe('Kept: 260')
+    expect(c.querySelectorAll('[data-keeps-list] li')).toHaveLength(200)
+  })
+
+  it('a long name is whole in the hover and the fold: the card\'s own ellipsis cuts it where it is drawn', () => {
+    const whole = 'conductor release prep tab for the long weekend'
+    const c = draw([held('1', whole), held('2', 'B'), held('3', 'C'), held('4', 'D')])
+    expect(c.querySelector('[data-keeps]')!.getAttribute('title')).toBe(`${whole}, B, C, D`)
+    expect(c.querySelector('[data-keeps-list] li')!.textContent).toBe(whole)
   })
 
   it('nothing kept: nothing drawn', () => {
