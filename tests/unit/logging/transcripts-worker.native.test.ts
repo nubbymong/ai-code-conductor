@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync, appendFileSync, statSync, openSync,
 import { join } from 'path'
 import { homedir, tmpdir } from 'os'
 import Database from 'better-sqlite3'
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createTranscriptsWorker, classifyUserRow } from '../../../src/main/logging/transcripts-worker'
 import type { TranscriptsWorker, TranscriptsWorkerFs } from '../../../src/main/logging/transcripts-worker'
 import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
@@ -1514,6 +1514,20 @@ describe('transcripts-worker', () => {
       for (let i = 0; i < 5; i++) h2.worker.buildStepNow()
       expect(buildLines(h2)).toEqual([])
       expect(builtNotices(h2)).toEqual([])
+    })
+
+    it('the next build step is an immediate that is not unref\'d: an unref\'d one does not keep an idle worker thread\'s loop turning', () => {
+      seed()
+      const spy = vi.spyOn(globalThis, 'setImmediate')
+      try {
+        const h = makeWorker()
+        h.send({ type: 'open', dbPath })
+        const at = spy.mock.calls.findIndex((c) => (c[0] as { name?: string }).name === 'buildStepNow')
+        expect(at).toBeGreaterThanOrEqual(0)
+        expect((spy.mock.results[at].value as { hasRef: () => boolean }).hasRef()).toBe(true)
+      } finally {
+        spy.mockRestore()
+      }
     })
   })
 
