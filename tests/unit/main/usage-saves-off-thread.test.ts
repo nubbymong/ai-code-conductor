@@ -96,7 +96,8 @@ vi.mock('../../../src/main/account-profiles', async () => {
     hardenCredentialFile: () => {},
     getProfileConfigDir: () => '',
     provenFolderForOffThreadSave: () => h.proof,
-    forgetHardenedDir: (dir: string) => { h.forgotten.push(dir) },
+    // As the real one: what was proved of the folder is gone, so provenFolderForOffThreadSave answers null.
+    forgetHardenedDir: (dir: string) => { h.forgotten.push(dir); h.proof = null },
   }
 })
 
@@ -311,18 +312,42 @@ describe('the folder check', () => {
 })
 
 describe('a save that failed', () => {
-  it('stays the newest figures, is said once, forgets the folder\'s proof, and is tried again at the next save', () => {
+  it('stays the newest figures, is said once, keeps the folder\'s proof, and is tried again on the thread at the next save', () => {
     thread.mode = 'error'
     writeConfigOffThread('usageSnapshots', n(1))
     writeConfigOffThread('usageSnapshots', n(2))
     expect(realFs.existsSync(snapshotsFile())).toBe(false)
     expect(readConfig('usageSnapshots')).toEqual(n(2))
     expect(h.logs.filter((l) => /was not written/.test(l))).toHaveLength(1)
-    expect(h.forgotten).toEqual([config, config])
+    // The drive said an error: that is no reason to put the next timer's save back on the main thread
+    // (its folder check, its program start and its waits). The proof stays, the worker checks the
+    // folder's identity again at every save, and both saves went to the thread.
+    expect(h.forgotten).toEqual([])
+    expect(h.todays).toEqual([])
+    expect(texts('usage-snapshots.json')).toEqual([n(1), n(2)])
     thread.mode = 'now'
+    h.watch = true
     writeConfigOffThread('usageSnapshots', n(3))
+    h.watch = false
+    expect(h.calls).toEqual([]) // no file call on this thread
+    expect(h.todays).toEqual([])
+    expect(texts('usage-snapshots.json')).toEqual([n(1), n(2), n(3)])
     expect(disk(snapshotsFile())).toEqual(n(3))
     expect(configSaves.answer(snapshotsFile())).toBeNull()
+  })
+
+  it('a save held on the thread that then fails hands its newest successor to the thread, not to the main thread', () => {
+    thread.mode = 'hold'
+    writeConfigOffThread('usageSnapshots', n(1))
+    writeConfigOffThread('usageSnapshots', n(2)) // waits behind the first
+    const first = thread.held.shift()!
+    first.done({ kind: 'error', name: 'EIO', stage: 'rename' })
+    // The landing of the error sent the newest at once, from inside the thread's answer: to the thread.
+    expect(thread.held).toHaveLength(1)
+    expect(h.todays).toEqual([])
+    thread.release()
+    expect(disk(snapshotsFile())).toEqual(n(2))
+    expect(h.todays).toEqual([])
   })
 
   it('a thread that did not take the job leaves the text answered and the next save sends again', () => {

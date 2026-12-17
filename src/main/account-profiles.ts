@@ -4479,7 +4479,6 @@ export function backupProfileHomeToCanonical(id: string): void {
 /** The two canonical identity files are saved by their own saver: the proof it asks is the identity folder's. */
 const identitySaves = createOffThreadSaver({
   proof: (dir) => provenIdentityFolderForOffThreadSave(dir),
-  failed: (dir) => forgetHardenedDir(dir),
 })
 
 /** The quit: a canonical identity save that is not known to be on the disk is written now, on this thread. */

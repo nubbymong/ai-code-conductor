@@ -55,8 +55,6 @@ export interface OffThreadSaveDeps {
   /** What is proved of `dir`, asking nothing of the file system: null when nothing is. */
   proof: (dir: string) => FolderProof | null
   log?: (message: string) => void
-  /** A save on the thread ended in an error (not a refusal): the owner of the proof forgets it for that folder (account-profiles.ts forgetHardenedDir), as a failed write on this thread does. */
-  failed?: (dir: string) => void
 }
 
 export interface OffThreadSaver {
@@ -162,8 +160,11 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
       st.today = true
       say('[save] the folder is not the one that was proved; the next save is made on the main thread once')
     } else {
-      // An error, or no answer: the text stays the newest one and the next save sends again.
-      try { deps.failed?.(dirname(req.file)) } catch { /* never stops the next save */ }
+      // An error, or no answer: the text stays the newest one and the next save sends again. The folder's
+      // proof is NOT forgotten: the thread checks the folder's identity again at every save and another
+      // folder is refused, so a drive that said an error is no reason to put the next timer's save back
+      // on the main thread (its folder check, its program start and its waits), which is the very thing
+      // a drive that does not answer must not be able to make this app do.
       if (!st.failedSaid) {
         st.failedSaid = true
         say(`[save] a save was not written (${answer.kind === 'error' ? answer.name : 'no answer'}); it is tried again at the next one`)

@@ -6,13 +6,11 @@
 // persist-latch.ts) and usage-history.json (usage/usage-history.ts). Nothing else: a file is added
 // only when a timer saves it and its newest text may be the only one that matters.
 import { createOffThreadSaver } from './offthread-save'
-import { provenFolderForOffThreadSave, forgetHardenedDir, flushIdentitySavesAtQuit } from './account-profiles'
+import { provenFolderForOffThreadSave, flushIdentitySavesAtQuit } from './account-profiles'
 
 export const configSaves = createOffThreadSaver({
   // Asked at each save, so a mock of account-profiles in a test that has no such export reads as "nothing proved".
   proof: (dir) => provenFolderForOffThreadSave(dir),
-  // A save that ended in an error makes the next one prove the folder again, as a failed write on the main thread does.
-  failed: (dir) => forgetHardenedDir(dir),
 })
 
 /** The quit: what waits for the file thread is written now, on this thread (index.ts, hard-exit.ts).
