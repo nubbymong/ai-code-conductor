@@ -278,7 +278,8 @@ function planMatrix(o) {
   if (o.day) return [planDay(o)]
   if (o.drawing) return o.ns.map((n) => planDrawing(o, n))
   const runs = o.ns.map((n) => {
-    const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0 }))
+    // The probes' busy windows end with the drawing part's short trace: the frames a second are one of the counts a build is held to (report.cjs DRAW_ROWS).
+    const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0, ...(o.probes && mode === 'busy' ? { draw: { switch: null, trace: 0 } } : {}) }))
     // The focus windows: the same busy load with the page focused, then unfocused, each with frames.
     if ((o.focusAt || []).includes(n)) for (const focus of ['focused', 'unfocused']) phases.push({ tag: `n${n}-busy-${focus}`, mode: 'busy', focus, settle: FOCUS_SETTLE, window: o.window, profile: 0, ab: 0, frames: FRAMES_SEC })
     // The fill window starts as the CLIs do: the lines are printed once, when fill begins.
@@ -340,7 +341,7 @@ function writerSeconds(run, from, o) {
  * session-0 window never has the input focus, so without the hold the page reads unfocused.
  * ops (async; doRun's real steps, the unit suite's stand-ins): holdFocus() -> { page, error?,
  * release() }, setFocus(want), settle(phase), window(phase) -> the window record, frames(phase),
- * draw(phase) (only a drawing phase), heap(phase) (only for a phase that asks, the day's), save(w),
+ * draw(phase) (a drawing phase, and the probes' busy ones), heap(phase) (only for a phase that asks, the day's), save(w),
  * after(phase). Returns the window record.
  */
 async function runPhase(phase, ops) {

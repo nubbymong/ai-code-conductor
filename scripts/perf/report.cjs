@@ -470,6 +470,8 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
         sweeps: expectedSweeps(msOf(w.appStartedAt !== undefined ? w.appStartedAt : runRec.appStartedAt), w.from, w.to),
         queryMs, cyclesPerSec: (a.header && a.header.cyclesPerSec) || null,
         resources: (ok(w.mainEnd) && w.mainEnd.resources) || {}, mainMem: ok(w.mainEnd) && w.mainEnd.mem,
+        framesMadePerSec: w.draw && w.draw.counts && w.draw.counts.kinds ? w.draw.counts.kinds.commit.perSec : null,
+        framesDrawnPerSec: w.draw && w.draw.counts && w.draw.counts.kinds ? w.draw.counts.kinds.frames.perSec : null,
         page: w.renderer && w.renderer.end && w.renderer.end.page ? { terminals: w.renderer.end.page.terminals, runningTab: w.renderer.end.page.runningTab } : null,
         errors: runRec.errors,
       })
@@ -1010,6 +1012,24 @@ const STABLE_ROWS = Object.freeze([
   { key: 'logPerHour', label: 'Lines added to app.log an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).logLinesPerHour : null) },
   { key: 'filePerHour', label: 'File calls an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileCallsPerHour : null) },
 ])
+/** How often the window draws: counts, not times, so they do not depend on the runner's processor and a build is
+ *  held to them from one dispatch to the next. A frame made is one the window's main thread committed; a frame drawn
+ *  one whose picture changed. Both: 2.1.2 makes a frame on every refresh with ten working tabs and draws 37 of them
+ *  (run 50152256698), so frames made alone would not tell it from a build that draws them all. */
+const drawCell = (j, tag, get) => { const c = windowOf(j, tag); return c && tabsAllLive(c) ? get(c) : null }
+const DRAW_ROWS = Object.freeze([1, 10].flatMap((n) => [
+  { key: `frames${n}`, label: `Frames the window makes a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => c.framesMadePerSec) },
+  { key: `drawn${n}`, label: `Frames the window draws a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => c.framesDrawnPerSec) },
+  { key: `layouts${n}`, label: `Layouts a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => (c.renderer ? c.renderer.layoutsPerSec : null)) },
+]))
+/** A build draws more than the first one of the table when a count is over it by a tenth and by two a second. */
+const DRAWS_MORE = Object.freeze({ share: 1.1, perSec: 2 })
+function drawsMore(rows, builds) {
+  return rows.flatMap((r) => {
+    const base = r.cells[0]
+    return base ? r.cells.slice(1).map((c, i) => (c && c.mean > base.mean * DRAWS_MORE.share && c.mean > base.mean + DRAWS_MORE.perSec ? { label: r.label, build: builds[i + 1].label, mean: c.mean, base: base.mean } : null)).filter(Boolean) : []
+  })
+}
 /** What else the day counted, beside the table. */
 const EXTRA_ROWS = Object.freeze([
   { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncCallsPerHour : null) },
@@ -1038,7 +1058,7 @@ function stableTable(builds) {
   const unlike = processorState !== null
   const mark = (row, c) => (unlike && row.from === 'probes' && c ? { ...c, unlike: true } : c)
   const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
-  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
+  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), draws: rows(DRAW_ROWS).map((r) => ({ ...r, cells: r.cells.map((c) => { if (!c) return c; const { unlike: _, ...rest } = c; return rest }) })), extras: rows(EXTRA_ROWS) }
 }
 
 /** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
@@ -1075,6 +1095,16 @@ function renderStable(builds, { quick = false } = {}) {
     { label: 'Figure', align: 'left', get: (r) => r.label },
     ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
   ], t.rows))
+  if (t.draws.some((r) => r.cells.some(Boolean))) {
+    md.push('', '## How often the window draws', '', 'Counts, not times: they do not depend on the processor, so they also compare with a table from another dispatch.', '', A.markdownTable([
+      { label: 'Figure', align: 'left', get: (r) => r.label },
+      ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
+    ], t.draws))
+    const more = drawsMore(t.draws, t.builds)
+    md.push('', more.length
+      ? `**Draws more than ${t.builds[0].label}:** ${more.map((m) => `${m.build}, ${m.label.charAt(0).toLowerCase()}${m.label.slice(1)}: ${A.fixed(m.mean, 1)} against ${A.fixed(m.base, 1)}`).join('; ')}. The drawing part (\`perf_parts: drawing\`) says what asks for it.`
+      : t.builds.length > 1 ? `No build draws more than ${t.builds[0].label} by a tenth.` : '')
+  }
   if (t.processorState === 'differ') md.push('', `(!) The builds' probes did not all run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   if (t.processorState === 'unproven') md.push('', `(!) The builds' probes cannot be shown to have run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}): a processor whose name was not recorded is known by its clock only, and two processors can report the same clock (an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
@@ -1183,7 +1213,7 @@ function main() {
   })
 }
 
-module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
+module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, drawsMore, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }

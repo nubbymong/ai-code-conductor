@@ -338,6 +338,9 @@ describe('the drawing plan (--drawing)', () => {
   it('is asked for by name only, never beside the day', () => {
     expect(() => M.parseOptions(['--drawing', '--day'])).toThrow(/two runs/)
     expect(() => M.parseOptions(['--probes', '--draw-trace', '5'])).toThrow(/--draw-trace needs --drawing/)
-    for (const argv of [[], ['--probes'], ['--day']]) expect(M.planMatrix(M.parseOptions(argv)).some((r) => r.phases?.some((p: Rec) => p.draw)), argv.join(' ')).toBe(false)
+    const draws = (...argv: string[]) => M.planMatrix(M.parseOptions(argv)).flatMap((r) => r.phases.filter((p: Rec) => p.draw))
+    for (const argv of [[], ['--day']]) expect(draws(...argv), argv.join(' ')).toEqual([])
+    // The probes count the frames of their busy windows with the same short trace, and take nothing away.
+    expect(draws('--probes').map((p) => [p.tag, p.draw])).toEqual([1, 8, 25].map((n) => [`n${n}-busy`, { switch: null, trace: 0 }]))
   })
 })

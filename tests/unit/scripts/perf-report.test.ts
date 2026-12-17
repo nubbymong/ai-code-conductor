@@ -706,6 +706,39 @@ describe('the stable-notes table: three builds side by side', () => {
     }
   })
 
+  // 2.1.3-beta.40, DRAW40: how often the window draws, in every table, so that the next build that draws more is seen.
+  describe('how often the window draws', () => {
+    const at = (n: number, layouts: number | null, frames: number | null) => ({ tag: `n${n}-busy`, n, sessionsLive: { min: n, max: n }, roles: [], appCpu: {}, renderer: layouts === null ? null : { layoutsPerSec: layouts }, framesMadePerSec: frames, framesDrawnPerSec: frames === null ? null : frames / 2 })
+    const draws = (label: string, one: [number | null, number | null], ten: [number | null, number | null]) => build(label, label, [1, 2].map(() => ({ kind: 'probes', windows: [at(1, ...one), at(10, ...ten)] })) as never, [day()])
+
+    it('has a row for the frames and one for the layouts at 1 and at 10 working tabs, and names each that is more than a tenth over the first build', () => {
+      const md = table([draws('2.1.2', [31.2, 30], [39.7, 34]), draws('candidate', [72, 64.1], [42, 64.2])])
+      expect(rowOf(md, 'Layouts a second, 1 working tab')).toBe('| Layouts a second, 1 working tab | 31.2 (spread 0.0) | 72.0 (spread 0.0) |')
+      expect(rowOf(md, 'Frames the window makes a second, 10 working tabs')).toBe('| Frames the window makes a second, 10 working tabs | 34.0 (spread 0.0) | 64.2 (spread 0.0) |')
+      const line = md.split('\n').find((l) => l.startsWith('**Draws more than'))!
+      expect(line).toBe('**Draws more than 2.1.2:** candidate, frames the window makes a second, 1 working tab: 64.1 against 30.0; candidate, frames the window draws a second, 1 working tab: 32.0 against 15.0; candidate, layouts a second, 1 working tab: 72.0 against 31.2; candidate, frames the window makes a second, 10 working tabs: 64.2 against 34.0; candidate, frames the window draws a second, 10 working tabs: 32.1 against 17.0. The drawing part (`perf_parts: drawing`) says what asks for it.')
+      // 42 is within a tenth of 39.7.
+      expect(line).not.toContain('layouts a second, 10 working tabs')
+      // Frames drawn are their own row: a build that makes as many frames as the first but draws more of them is named too.
+      expect(rowOf(md, 'Frames the window draws a second, 10 working tabs')).toBe('| Frames the window draws a second, 10 working tabs | 17.0 (spread 0.0) | 32.1 (spread 0.0) |')
+      expect(line).toContain('candidate, frames the window draws a second, 10 working tabs: 32.1 against 17.0')
+    })
+
+    it('says so when none does, and never takes a cell that was not read for one that draws less', () => {
+      const md = table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [30, 31], [null, null])])
+      expect(md).toContain('No build draws more than 2.1.2 by a tenth.')
+      expect(rowOf(md, 'Layouts a second, 10 working tabs')).toContain('| not measured |')
+      expect(table([draws('2.1.2', [null, null], [null, null])])).not.toContain('How often the window draws')
+    })
+
+    it('counts do not depend on the processor: they carry no star for builds that ran on two', () => {
+      const two = [draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [72, 64], [78, 64])].map((b, i) => ({ ...b, processors: { probes: [{ name: `Test CPU ${i}`, mhz: 2445 }], day: [] } }))
+      const md = table(two as Build[])
+      expect(md).toContain('(!) The builds')
+      expect(rowOf(md, 'Layouts a second, 1 working tab')).not.toContain('(!)')
+    })
+  })
+
   it('says how many runs a cell has when one of them could not be read', () => {
     const builds = three()
     builds[1] = build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(null, 16.4, 30.5)], [day()])
@@ -1126,6 +1159,17 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
       const md2 = readFileSync(out2, 'utf8')
       expect(md2.split('\n').find((l) => l.startsWith('| Processor with 10 working tabs'))).toContain('(one run)')
       expect(md2).toContain('## What draws the window')
+      // The probes' busy windows carry the same short trace: the frames made and drawn are read from it, each from its own count.
+      const probesBuild = join(root, 'probes-only')
+      const pdir = folder(probesBuild, 'probes-1', [{ tag: 'n1-busy', header: { cyclesPerSec: HZ, mhz: 2596 } }], { probes: true }, 'probes-only')
+      const pw = JSON.parse(readFileSync(join(pdir, 'window-n1-busy.json'), 'utf8'))
+      writeFileSync(join(pdir, 'window-n1-busy.json'), JSON.stringify({ ...pw, renderer: { start: metrics(0, 0), end: metrics(10, 400) }, draw: { switch: null, counts: { kinds: { commit: { perSec: 64 }, frames: { perSec: 21 } } } } }))
+      const out3 = join(root, 'out3', 'stable-notes.md')
+      expect(run(['--builds', probesBuild, '--out', out3]).status).toBe(0)
+      const md3 = readFileSync(out3, 'utf8')
+      expect(md3.split('\n').find((l) => l.startsWith('| Frames the window makes a second, 1 working tab'))).toContain('| 64.0 (one run) |')
+      expect(md3.split('\n').find((l) => l.startsWith('| Frames the window draws a second, 1 working tab'))).toContain('| 21.0 (one run) |')
+      expect(md3.split('\n').find((l) => l.startsWith('| Layouts a second, 1 working tab'))).toContain('| 40.0 (one run) |')
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 

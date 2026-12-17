@@ -436,6 +436,10 @@ layouts a second, do not depend on the processor and compare with any run of the
 build is held to. A frame made is one the window's main thread styled, laid out, painted and committed; a frame drawn is
 one whose picture differed. A change too small to move a pixel makes frames and draws none, so both are in the table.
 
+The probes count the same two things in their busy windows, so every table for stable has a section "How often the window
+draws": the frames made and the layouts a second at 1 and 10 working tabs, with a line that names each build that is over
+the first one by more than a tenth. That line is the sign to run this part.
+
     node scripts/perf/run-matrix.cjs --drawing --app-version <v>                    # about 70 minutes
     node scripts/perf/run-matrix.cjs --drawing --draw-switches none --app-version <v>  # the counts and the traces only
 
