@@ -103,6 +103,9 @@ const FRAMES_SEC = 5
  *  own start before it, and a margin), and the app is stopped after it. */
 const START_WINDOW_SEC = 20
 const START_WATCH_SEC = 35
+/** How long the process-start watcher gets to write its header (PowerShell starting and the CIM
+ *  registration): 29 s on a loaded runner in the first dispatch, against the 30 it had. */
+const ARM_WAIT_SEC = 150
 
 /** The options, every one checked before anything starts (a typo must not
  *  fail the grid an hour in). Throws with what is wrong. */
@@ -343,7 +346,7 @@ async function coldStart(one, ops) {
   return ops.check()
 }
 
-module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC }
+module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
@@ -554,7 +557,7 @@ async function heapReadings() {
 async function watchStarts(file, seconds, runRec) {
   const watcher = startChild('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'watch-starts.ps1'), '-Out', file, '-DurationSec', String(Math.ceil(seconds))], 'starts', { killAfterMs: (seconds + 60) * 1000 })
   record.harnessPids.push(watcher.pid)
-  for (let k = 0; k < 60; k++) {
+  for (let k = 0; k < ARM_WAIT_SEC * 2; k++) {
     if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('"kind":"header"')) return watcher
     await sleep(500)
   }
@@ -790,7 +793,7 @@ async function doStarts(run, stage) {
       record.harnessPids.push(watcher.pid)
       // Armed once its header is written; the app is started only then.
       let armed = false
-      for (let k = 0; k < 60 && !armed; k++) {
+      for (let k = 0; k < ARM_WAIT_SEC * 2 && !armed; k++) {
         armed = fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('"kind":"header"')
         if (!armed) await sleep(500)
       }

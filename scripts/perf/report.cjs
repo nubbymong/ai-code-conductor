@@ -880,6 +880,7 @@ const EXTRA_ROWS = Object.freeze([
   { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncCallsPerHour : null) },
   { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncMsPerHour : null) },
   { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (j.day ? j.day.messagesPerSec : null) },
+  { key: 'hookEvents', label: 'Hook events that reached the window a second', digits: 1, from: 'day', get: (j) => (j.day ? j.day.hookEventsPerSec : null) },
   { key: 'started', label: 'Processes the app started an hour', digits: 1, from: 'day', get: (j) => (j.day && j.day.processesStarted ? j.day.processesStarted.perHour : null) },
   { key: 'memRest', label: 'Memory after 10 minutes at rest (private MB, the app)', digits: 0, from: 'day', get: (j) => (j.day ? j.day.restMb : null) },
   { key: 'rendererHeapStart', label: "The window's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day)[0]; return r ? r.rendererHeapMb : null } },
@@ -931,6 +932,13 @@ function renderStable(builds, { quick = false } = {}) {
   ], t.rows))
   const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
   if (noisy.length) md.push('', '* The spread of the runs is a quarter of the mean or more: not a figure to quote. ' + noisy.join('; ') + '.')
+  // The hook events that reached the window: a build that got under half of what the busiest did had a
+  // lighter day, so its log, file and memory figures do not compare with theirs.
+  const hookRow = t.extras.find((r) => r.key === 'hookEvents')
+  const hookRates = hookRow ? hookRow.cells.map((c) => (c ? c.mean : null)) : []
+  const hookMost = Math.max(0, ...hookRates.filter((v) => v !== null))
+  const hookLight = t.builds.filter((b, i) => hookRates[i] !== null && hookRates[i] < hookMost / 2).map((b) => b.label)
+  if (hookMost > 0 && hookLight.length) md.push('', `The day's figures are not like for like: ${hookLight.join(', ')} got fewer than half the hook events a second that the busiest build did ("Hook events that reached the window a second" below), so its log, file and memory figures carry a lighter load. The stand-in sends its hook events by http to the address in its settings file, and a build that runs a held session's hooks through the session helper gives it none.`)
   md.push('', 'Each processor cell is the mean of the build\'s two probe runs (10 tabs at rest, 10 and 25 tabs working), with the spread between them (largest minus smallest), in % of one core, the app\'s own processes. Memory and the hourly counts come from the day: one run of 10 tabs working for two hours, each at 30 pieces of output, 2 status updates and 2 hook events a second. Memory is the private memory of the app\'s own processes in a one-minute reading; the MB an hour and the hourly counts are from the end of the reading at minute 30 to the end of the last reading, counted from outside the app, the same way for every build. The stand-in CLI posts its hook events to the address in its own settings file, so a build that gives it none gets none.')
   md.push('', 'The runner draws terminals without a graphics card, so the window\'s figures compare builds and are not those of a desktop; Windows only.')
   md.push('', '## Also counted by the day', '')
@@ -972,6 +980,7 @@ function buildsCli(argv) {
   const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
   const builds = dirs.map((d) => readBuild(path.resolve(d), serviceMap))
   const md = renderStable(builds, { quick: argv.includes('--quick') })
+  fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
   fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, folders: b.folders })) }, null, 1))
   console.log(md.join('\n'))

@@ -293,7 +293,7 @@ never by anything the build keeps itself:
 | Figure | How |
 | --- | --- |
 | Main's file calls an hour, by file name, and how many held its thread | Every `fs` function in its synchronous, callback and promise forms (a call inside another counts once). The synchronous ones hold main's thread: their count and their time are kept. A file's name, not its path. At most 3000 names. A call from a worker thread, or through a function taken from `fs` before the probe was put in, is not seen. |
-| Messages to the window a second, by kind | `webContents.send`, by channel, session ids folded into `<id>`. |
+| Messages to the window a second, by kind, and the hook events among them | `webContents.send`, by channel, session ids folded into `<id>`; `hooks:event` is the hook gateway's. |
 | Lines added to `app.log` an hour, and the five commonest shapes | The new bytes of `<data>/debug/app.log`, read every minute in the day (`lib/applog.cjs`): the time, paths, ids and numbers taken out of each line. A log that rotated (10 MB) between two reads, or a build with no `app.log`, is **not measured**, never 0. |
 | Processes the app started an hour, by name | `watch-starts.ps1` for the whole day; only the app's own children count. |
 | The window's and main's heap after a forced collection | `HeapProfiler.collectGarbage` then `Runtime.getHeapUsage`, at each of the day's readings. |
@@ -333,9 +333,12 @@ are not those of a desktop; Windows only.
   count (the sampler's per-process I/O operations cover the whole process). A function taken from
   `fs` before the probe was put in (a destructured import at start-up) is not seen.
 - The day is one run: its figures have no spread. The probes' processor cells have two.
-- Hook events reach the app only where the build hands the stand-in a settings file with an http hook;
-  a build that does not (a held session uses a command hook) gets none, and the table does not say how
-  many arrived.
+- Hook events reach the app only where the build hands the stand-in a settings file with an http hook.
+  2.1.2 does (20 a second at 10 tabs); 2.1.3-beta.39 runs a held session's hooks through the session
+  helper (a command hook), so the stand-in sends it none. The table says how many reached the window
+  (the "Hook events that reached the window a second" row) and, when a build got under half of what
+  the busiest did, that its day's log, file and memory figures are not like for like. Two builds that
+  both use the helper compare; 2.1.2 against them does not, until the stand-in runs command hooks.
 - The measure installs the build for the runner's user and starts it on a staging root; it does not
   measure a first start after an install, an update, or the app on a real account's data.
 

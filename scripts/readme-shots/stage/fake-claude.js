@@ -280,6 +280,13 @@ function writeStatus() {
   } catch { /* the capture must not die on a status write */ }
 }
 
+function ownTranscriptPath() {
+  if (!session.status) return ''
+  const p = C.statusFor(session, Date.now(), HOME, { seconds: 0, ctxPlus: 0 }).transcriptPath
+  if (typeof p !== 'string') return ''
+  return isCopy ? p.split(session.resumeUuid).join(resumeUuid) : p
+}
+
 // ── main ───────────────────────────────────────────────────────────────────
 ;(async () => {
   try { if (process.stdin.isTTY) process.stdin.setRawMode(true) } catch { /* not a tty */ }
@@ -304,11 +311,14 @@ function writeStatus() {
       const http = require('http')
       let target = null
       let n = 0
+      // The transcript this CLI's status file names (a copy's own), as Claude Code's events carry it: an
+      // empty one is dropped by a build that checks it, with a warning line on every event.
+      const transcriptPath = ownTranscriptPath()
       setInterval(() => {
         if (mode !== 'busy') return
         if (!target) { try { target = M.hookTarget(fs.readFileSync(SETTINGS_FILE, 'utf8')) } catch { target = null } }
         if (!target) return
-        const ev = M.hookEvent(n++, { sessionId: CCC_SESSION || '', cwd: scenario.cwd, transcriptPath: typeof session.status?.transcriptPath === 'string' ? session.status.transcriptPath : '' })
+        const ev = M.hookEvent(n++, { sessionId: CCC_SESSION || '', cwd: scenario.cwd, transcriptPath })
         const u = new URL(target.url)
         const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', agent: false, timeout: 5000, headers: { ...target.headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(ev.body) } }, (res) => res.resume())
         req.on('error', () => {})

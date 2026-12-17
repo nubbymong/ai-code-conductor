@@ -185,6 +185,9 @@ function fileCallRates(a, b) {
 }
 
 /** The messages main sent the window between two snapshots (OPT40 PR 1): a second, and the commonest kinds. */
+/** The channel the app sends a hook event to the window on (IPC.HOOKS_EVENT). */
+const HOOK_CHANNEL = 'hooks:event'
+
 function messageRates(a, b) {
   const A = a && a.probe && a.probe.messages
   const B = b && b.probe && b.probe.messages
@@ -192,7 +195,10 @@ function messageRates(a, b) {
   const seconds = (b.t - a.t) / 1000
   const total = grew(A.total, B.total)
   if (!(seconds > 0) || total === null) return null
-  return { seconds, perSec: total / seconds, top: topGrown(A.byChannel, B.byChannel, seconds, 'kind', 'perSec') }
+  // The hook events among them (the channel a build's hook gateway sends): 0 when the counters ran and
+  // none came, which is a count, not a missing one.
+  const hooks = grew((A.byChannel || {})[HOOK_CHANNEL] || 0, (B.byChannel || {})[HOOK_CHANNEL] || 0)
+  return { seconds, perSec: total / seconds, hookPerSec: hooks === null ? null : hooks / seconds, top: topGrown(A.byChannel, B.byChannel, seconds, 'kind', 'perSec') }
 }
 
 /**
@@ -257,6 +263,7 @@ function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = nul
     fileSyncCallsPerHour: files ? files.syncPerHour : null,
     fileSyncMsPerHour: files ? files.syncMsPerHour : null,
     messagesPerSec: messages ? messages.perSec : null,
+    hookEventsPerSec: messages ? messages.hookPerSec : null,
     processesStarted,
     tops: { files: files ? files.top : [], messages: messages ? messages.top : [], logShapes: logs ? logs.top : [] },
   }
