@@ -719,6 +719,24 @@ describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof ma
     expect(h.calls).toEqual([])
   })
 
+  it('a proof made again inside the ten minutes that fails leaves nothing remembered: the next write, still inside them, hardens as today', async () => {
+    const { f } = provenConfig()
+    f.unreadable = true
+    f.refuseWrites = true
+    vi.advanceTimersByTime(EIGHT_MINUTES + 60_000)
+    ensureConfigDir()
+    expect(onMainThread(), 'the write is not held').toBe(0)
+    await settle()
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
+
+    f.unreadable = false
+    f.refuseWrites = false
+    resetCounts()
+    // Nine minutes in: the first proof would still have been good for another one.
+    expect(started(() => ensureConfigDir()), 'the next write reads the folder here').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls, 'and does not leave it to a proof made beside it').toBe(0)
+  })
+
   it('a proof that fails is said once and the next write hardens as today', async () => {
     const { f } = provenConfig()
     f.unreadable = true

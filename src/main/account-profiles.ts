@@ -1499,10 +1499,10 @@ export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterW
     try {
       const hardened = running ? await running.run : await runAclStepsOffThread(readThenHardenDirAcl(dir, spellings))
       if (readBack && hardened && !isProvenOwnerOnly(dir)) await runAclStepsOffThread(readAndProve(dir))
-      if (again && !hardened) noteReproofFailed(key)
+      if (again && !hardened) noteReproofFailed()
       return hardened
     } catch {
-      if (again) noteReproofFailed(key)
+      if (again) noteReproofFailed()
       return false
     }
   })()
@@ -1521,10 +1521,10 @@ export const REPROOF_FAILED_LOG =
   "[acl] a folder that was owner-only earlier could not be shown to be so again; the next write to it checks it first"
 
 /** A proof made again (hardenCredentialDirOffThread with `again`) that did not
- *  end true: the folder is no longer remembered, so the next write hardens it
- *  as it always did, and the line is written once. */
-function noteReproofFailed(key: string): void {
-  provenOwnerOnlyDirs.delete(key)
+ *  end true: the line is written once. The folder is no longer remembered, so
+ *  the next write hardens it as it always did: the read that did not show the
+ *  owner-only list (a read that failed shows none) forgot it (readAndProve). */
+function noteReproofFailed(): void {
   if (reproofFailedLogged) return
   reproofFailedLogged = true
   logWarn(REPROOF_FAILED_LOG)
