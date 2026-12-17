@@ -68,6 +68,9 @@ let root: Root
 /** What the page pane told App: true while the page holds unfinished work. Every call, in order. */
 let told: boolean[]
 const onKept = (on: boolean): void => { told.push(on) }
+/** What the page pane lets App ask: does the page hold work right now. Null while no page is mounted. */
+let reader: (() => boolean) | null
+const onKeptReader = (read: (() => boolean) | null): void => { reader = read }
 
 beforeEach(() => {
   ;(window as any).electronPlatform = 'win32'
@@ -80,6 +83,7 @@ beforeEach(() => {
   pa.abandonSetup.mockImplementation(ok)
   pa.setEnabled.mockImplementation(ok)
   told = []
+  reader = null
   vi.spyOn(console, 'error').mockImplementation(() => {})
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -93,7 +97,7 @@ afterEach(() => {
 })
 
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve() }) }
-const show = (el: ReactElement | null, shown: boolean) => act(async () => { root.render(el ? <PageHost shown={shown} onKept={onKept}>{el}</PageHost> : null) })
+const show = (el: ReactElement | null, shown: boolean) => act(async () => { root.render(el ? <PageHost shown={shown} onKept={onKept} onKeptReader={onKeptReader}>{el}</PageHost> : null) })
 const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const press = async (id: string) => { await act(async () => { q(id)!.dispatchEvent(new MouseEvent('click', { bubbles: true })) }); await settle() }
 const type = async (id: string, value: string) => {
@@ -182,6 +186,108 @@ describe('usePageKeep', () => {
     await show(<span />, true)
     await settle()
     expect(holds(), 'nothing is left to keep').toBe(false)
+  })
+
+  // Review round 3: a hide takes two steps, and work that ends in the first
+  // (the page leaves and the field is cleared, the bar closes, the part goes)
+  // is work that ENDED, not work the hide interrupted.
+  it('work that ends in the same step the page leaves is let go: nothing is parked', async () => {
+    await show(<Part on />, true)
+    await settle()
+    expect(holds()).toBe(true)
+    await show(<Part on={false} />, false)
+    await settle()
+    expect(holds()).toBe(false)
+    expect(reader!()).toBe(false)
+    await show(<Part on={false} />, true)
+    await settle()
+    expect(holds()).toBe(false)
+  })
+
+  it('a part that goes in the same step the page leaves is let go: nothing is parked', async () => {
+    await show(<Part on />, true)
+    await settle()
+    await show(<span />, false)
+    await settle()
+    expect(holds()).toBe(false)
+    expect(reader!()).toBe(false)
+  })
+
+  it('the page is told it is hidden when React hides it, not a step before: a cleanup in between is a real one', async () => {
+    await show(<Part on />, true)
+    await settle()
+    // The page leaves, and in the same step its part goes. Then the part is back (the page is hidden by now).
+    await show(<span />, false)
+    await settle()
+    await show(<Part on />, false)
+    await settle()
+    expect(reader!()).toBe(true)
+    // Shown with it back: the page holds it, and tells so.
+    await show(<Part on />, true)
+    await settle()
+    expect(holds()).toBe(true)
+  })
+
+  // What App asks when another page opens (usePageTabs): the work as it is NOW.
+  // A hidden page runs no effect, so work that ends while it is hidden is never
+  // told; each part keeps what it holds as it renders, and the page answers from that.
+  describe('what the page holds now, for App to ask when another page opens', () => {
+    it('work still going while the page is hidden: held', async () => {
+      await show(<Part on />, true)
+      await settle()
+      await show(<Part on />, false)
+      await settle()
+      expect(told).toEqual([true])
+      expect(reader!()).toBe(true)
+    })
+
+    it('work that ends while the page is hidden: not held, though nothing was told', async () => {
+      await show(<Part on />, true)
+      await settle()
+      await show(<Part on />, false)
+      await settle()
+      await show(<Part on={false} />, false)
+      await settle()
+      expect(told, 'a hidden page tells nothing').toEqual([true])
+      expect(reader!()).toBe(false)
+      // Shown again, it tells what is so: it holds nothing.
+      await show(<Part on={false} />, true)
+      await settle()
+      expect(holds()).toBe(false)
+      expect(reader!()).toBe(false)
+    })
+
+    it('two parts: one ends while hidden, the other goes on: held; both end: not held', async () => {
+      const both = (a: boolean, b: boolean) => <><Part on={a} tag="a" /><Part on={b} tag="b" /></>
+      await show(both(true, true), true)
+      await settle()
+      await show(both(true, true), false)
+      await settle()
+      await show(both(false, true), false)
+      await settle()
+      expect(reader!()).toBe(true)
+      await show(both(false, false), false)
+      await settle()
+      expect(reader!()).toBe(false)
+    })
+
+    it('a page that is shown answers from its parts as they are', async () => {
+      await show(<Part on />, true)
+      await settle()
+      expect(reader!()).toBe(true)
+      await show(<Part on={false} />, true)
+      await settle()
+      expect(reader!()).toBe(false)
+    })
+
+    it('given while the page is mounted, and taken back when it closes', async () => {
+      await show(<Part on />, true)
+      await settle()
+      expect(reader).not.toBeNull()
+      await show(null, true)
+      await settle()
+      expect(reader).toBeNull()
+    })
   })
 
   it('outside a page it does nothing and throws nothing', async () => {

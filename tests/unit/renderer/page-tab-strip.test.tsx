@@ -16,7 +16,7 @@
  * by tests/e2e/sidebar-refresh.spec.ts; here the rule is pinned as text.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
-import React, { act, useSyncExternalStore } from 'react'
+import React, { act, useState, useSyncExternalStore } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
@@ -96,15 +96,32 @@ const setKeeping = (name: string, on: boolean): void => {
   keepListeners.forEach((l) => l())
 }
 
+/**
+ * What a probe holds in its own state, by the page's name: a field typed (set),
+ * and a bar with a sign-in under way that can leave (bar). These change from
+ * inside the page, as the Feature Guide's question and the Accounts bar do, so
+ * they can end in the very step the page leaves, or while it is hidden.
+ */
+const own: Record<string, { set: (on: boolean) => void; bar: (on: boolean) => void }> = {}
+
+/** A part that holds work for as long as it is there (the Accounts bar's add). */
+function BarProbe() {
+  usePageKeep(true)
+  return <span data-testid="bar-probe" />
+}
+
 function PageProbe({ name }: { name: string }) {
   usePageCloseEffect(() => { probe.closed.push(name) })
   const holds = useSyncExternalStore((l) => { keepListeners.add(l); return () => { keepListeners.delete(l) } }, () => keeping.has(name))
-  usePageKeep(holds)
-  return <div data-testid={`probe-${name}`} />
+  const [typed, setTyped] = useState(false)
+  const [bar, setBar] = useState(false)
+  own[name] = { set: setTyped, bar: setBar }
+  usePageKeep(holds || typed)
+  return <div data-testid={`probe-${name}`}>{bar ? <BarProbe /> : null}</div>
 }
 
 function Harness() {
-  const { view, pages, openPageTabs, panes, show, close, pin, keep } = usePageTabs()
+  const { view, pages, openPageTabs, panes, show, close, pin, keep, keepReader } = usePageTabs()
   probe.view = view
   probe.pages = pages
   probe.setView = show
@@ -121,7 +138,7 @@ function Harness() {
       />
       <div data-testid="panes">
         {panes.map((v) => (
-          <PageHost key={`page-pane:${v}`} shown={view === v} onKept={(on) => keep(v, on)}><PageProbe name={v} /></PageHost>
+          <PageHost key={`page-pane:${v}`} shown={view === v} onKept={(on) => keep(v, on)} onKeptReader={(read) => keepReader(v, read)}><PageProbe name={v} /></PageHost>
         ))}
       </div>
     </>
@@ -515,6 +532,73 @@ describe('a page that holds unfinished work is kept as a tab of its own when ano
     open('logs'); await settle()
     expect(pageNames()).toEqual(['machines', 'settings', 'logs'])
     expect([isPinned(0), isPinned(1), isPinned(2)]).toEqual([true, true, false])
+  })
+})
+
+// Review round 3 (the recheck's finding): a page whose work is already finished
+// was still pinned when the next page opened. A hide takes two steps (the tab
+// leaves the screen, then React hides the page), and work that ended in the
+// FIRST step, in the same step as the page left, was taken for work the hide
+// had interrupted and parked; and work that ended while the page was hidden was
+// never heard, because nothing of a hidden page runs. Nothing is lost by either,
+// but a tab the user did not ask for is left behind, and there is no Unpin.
+describe('a page whose work has ended is replaced, not pinned, by the next page', () => {
+  const run = async (fn: () => void) => { await act(async () => { fn() }); await settle() }
+  const toSessions = async () => { await act(async () => { (document.querySelector('[data-testid="session-tab"]') as HTMLElement).click() }); await settle() }
+
+  it('a question sent by Ask: the field is cleared and the session shows in one step; Logs then replaces the Feature Guide', async () => {
+    mount(2)
+    open('help'); await settle()
+    await run(() => own.help.set(true))
+    await run(() => { own.help.set(false); probe.setView('sessions') })
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['logs'])
+    expect(probe.pages).toEqual({ page: 'logs', pinned: [] })
+    expect(probe.closed).toEqual(['help'])
+  })
+
+  it('an account added: its bar closes and the session shows in one step; Logs then replaces Accounts', async () => {
+    mount(2)
+    open('accounts'); await settle()
+    await run(() => own.accounts.bar(true))
+    await run(() => { own.accounts.bar(false); probe.setView('sessions') })
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['logs'])
+    expect(probe.pages).toEqual({ page: 'logs', pinned: [] })
+    expect(probe.closed).toEqual(['accounts'])
+  })
+
+  it('work that ends while the page is hidden (a sign-in that finishes while a session shows): the next page replaces it', async () => {
+    mount(2)
+    open('settings'); await settle()
+    await run(() => own.settings.set(true))
+    await toSessions()
+    await run(() => own.settings.set(false))
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['logs'])
+    expect(probe.pages).toEqual({ page: 'logs', pinned: [] })
+    expect(probe.closed).toEqual(['settings'])
+  })
+
+  it('work still running while the page is hidden: the next page pins it, as before', async () => {
+    mount(2)
+    open('settings'); await settle()
+    await run(() => own.settings.set(true))
+    await toSessions()
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['settings', 'logs'])
+    expect(probe.pages).toEqual({ page: 'logs', pinned: ['settings'] })
+    expect(probe.closed).toEqual([])
+  })
+
+  it('work that ended in the step the page left and began again while it was hidden is still pinned', async () => {
+    mount(2)
+    open('settings'); await settle()
+    await run(() => own.settings.set(true))
+    await run(() => { own.settings.set(false); probe.setView('sessions') })
+    await run(() => own.settings.set(true))
+    open('logs'); await settle()
+    expect(probe.pages).toEqual({ page: 'logs', pinned: ['settings'] })
   })
 })
 

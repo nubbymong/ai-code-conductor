@@ -125,6 +125,60 @@ describe('usePageTabs', () => {
     h.unmount()
   })
 
+  // A hidden page runs no effect, so work that ends while it is hidden is never
+  // told. Each page hands the hook a way to ask what it holds NOW, and the hook
+  // asks it when another page opens (review round 3).
+  it('a page that says it holds work but answers, when another page opens, that it holds none, is replaced', () => {
+    const h = mountHook()
+    act(() => h.api().show('settings'))
+    act(() => h.api().keep('settings', true))
+    act(() => h.api().keepReader('settings', () => false))
+    act(() => h.api().show('logs'))
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: [] })
+    h.unmount()
+  })
+
+  it('a page that holds work and answers that it still does is pinned; it is asked each time another page opens', () => {
+    const h = mountHook()
+    let holds = true
+    act(() => h.api().show('settings'))
+    act(() => h.api().keep('settings', true))
+    act(() => h.api().keepReader('settings', () => holds))
+    act(() => h.api().show('sessions'))
+    holds = false
+    act(() => h.api().show('logs'))
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: [] })
+    h.unmount()
+  })
+
+  it('the answer is the page\'s: it holds work that began while it was hidden, though nothing was told', () => {
+    const h = mountHook()
+    act(() => h.api().show('settings'))
+    act(() => h.api().keepReader('settings', () => true))
+    act(() => h.api().show('logs'))
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: ['settings'] })
+    h.unmount()
+  })
+
+  it('a page that handed nothing over is trusted as it said (keep alone)', () => {
+    const h = mountHook()
+    act(() => h.api().show('settings'))
+    act(() => h.api().keep('settings', true))
+    act(() => h.api().show('logs'))
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: ['settings'] })
+    h.unmount()
+  })
+
+  it('a reader taken back (the page closed) is no longer asked', () => {
+    const h = mountHook()
+    act(() => h.api().show('settings'))
+    act(() => h.api().keepReader('settings', () => true))
+    act(() => h.api().keepReader('settings', null))
+    act(() => h.api().show('logs'))
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: [] })
+    h.unmount()
+  })
+
   it('a page closed by its tab is closed, kept or not, and opens plain the next time', () => {
     const h = mountHook()
     act(() => h.api().show('machines'))
@@ -163,7 +217,7 @@ describe('usePageTabs', () => {
     expect(h.renders()).toBeGreaterThan(3)
     const [first, ...rest] = h.seen
     for (const later of rest) {
-      for (const fn of ['show', 'close', 'pin', 'keep'] as const) expect(later[fn], fn).toBe(first[fn])
+      for (const fn of ['show', 'close', 'pin', 'keep', 'keepReader'] as const) expect(later[fn], fn).toBe(first[fn])
     }
     h.unmount()
   })
