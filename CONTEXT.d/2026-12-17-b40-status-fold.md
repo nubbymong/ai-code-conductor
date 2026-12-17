@@ -52,8 +52,8 @@ PR 3.
 
 ### Behaviour changes, each with its own red commit
 
-The four findings of the merge check, before the fold, each red then green (and a fifth, found
-by the first run of the built-app check):
+The four findings of the merge check, before the fold, each red then green (and a fifth and a sixth,
+found by the first run of the built-app check):
 
 1. **A link that was answered is not retried again** (`helper-pty.ts` `connectAnswered`,
    `attachRefused`, `lost(why, answered)`; `remote-helper/session.ts` `FinalError.answered`,
@@ -75,6 +75,12 @@ by the first run of the built-app check):
    is what it was while its overlay was closed; it goes back when the overlay closes, and a
    part that was shut when its overlay opened (from the fly-out, or an assistant's mark) is not
    pulled out.
+
+6. **A fly-out row shows its group's parts that are inside** (`statuses/ProviderCap.tsx`
+   `ProviderParts`, red in `statuses-flyout.test.tsx`). In the fly-out each part was shut in its
+   row exactly when it was not on the bar, the wrong way round, so the assistants' rows showed a
+   logo and a pin and no parts. The shots of the built-app check showed it. A part that is on the
+   bar is shut in its row; the others show as they are.
 
 Also, with no change in behaviour: the live region's test now watches the region's parent,
 so a region rebuilt on every render is caught (the mutant fails it); the provider ids are

@@ -41,8 +41,9 @@ export function ProviderLogo({ spec, mark = true, testId }: { spec: ProviderSpec
 
 const slug = (label: string): string => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
-/** The provider's parts. `onBar` says, for each part, whether it is on the bar; a part that is not is shut in its place.
- *  `inFlyout`: the fly-out's copy, with test ids of its own (each part is in one place, but both are in the page). */
+/** The provider's parts. `onBar` says, for each part, whether it is on the bar. On the bar a part that is not is shut in its
+ *  place; in the fly-out (`inFlyout`, with test ids of its own: each part is in one place, but both are in the page) it is the
+ *  other way round: the part that is on the bar is shut in its row. */
 export function ProviderParts({ spec, onBar, inFlyout = false }: { spec: ProviderSpec; onBar: (label: string) => boolean; inFlyout?: boolean }) {
   return (
     <>
@@ -53,7 +54,7 @@ export function ProviderParts({ spec, onBar, inFlyout = false }: { spec: Provide
           word={p.word}
           status={p.status}
           onlyWhenNotWell={p.onlyWhenNotWell}
-          gone={!onBar(p.label)}
+          gone={inFlyout ? onBar(p.label) : !onBar(p.label)}
           testId={inFlyout ? `status-${spec.id}-${slug(p.label)}` : undefined}
         />
       ))}
