@@ -130,7 +130,7 @@ left under tmux moved to `src/main/upgrade/end-left-tmux.ts` earlier (beta.38) a
 
 ### Baseline-pinned tests EDITED so that test names are gone, renamed or added
 
-The inventory pins `namesSha256` for each of these, so the gate will report each until the WP1 owner settles it; this PR does not edit the ledger, the manifest or the inventory. The counts are test declarations, derived in review round 2 by parsing each file at the base (2b98d50bd) and at the tip (`it.each` over a table of literals expanded). The build's counts had counted a removed `describe` block as a name, so eight were one or two too high; they are corrected here. Where each rule lives now:
+The inventory pins `namesSha256` for each of these; the WP1 ledger, settled after the second review round, carries a mapping for each, and the inventory is not edited. The counts are test declarations, derived in review round 2 by parsing each file at the base (2b98d50bd) and at the tip (`it.each` over a table of literals expanded). The build's counts had counted a removed `describe` block as a name, so eight were one or two too high; they are corrected here. Where each rule lives now:
 
 - `tests/unit/container-command.test.ts`: 6 gone, 0 added: the `composeContainerEntryCommand` sentinel tests. The typed container entry is deleted; the entry is a helper step, pinned by `tests/unit/remote-helper/container-entries.test.ts`, `container-exec.test.ts` and `container-script-sh.test.ts`.
 - `tests/unit/credential-file-mode-hardening.test.ts`: 5 gone, 0 added: the "ssh-shim remote setup script" modes (the remote `~/.claude` folder, `~/.claude.json`, the trust mark, the mcp token file, the per-session settings). The shim that wrote them is deleted; the app writes none of those files on a host now.
@@ -172,7 +172,7 @@ Several of these are HOST QUARANTINE files, edited without being run here (CI ru
 - `tests/unit/main/pty-ssh-color-query-passthrough.test.ts` (80 lines)
 - `tests/unit/main/pty-ssh-continue-order.test.ts` (182 lines)
 - `tests/unit/main/pty-ssh-credential-form.test.ts` (80 lines)
-- `tests/unit/main/pty-ssh-io-guard.test.ts` (120 lines)
+- `tests/unit/main/pty-ssh-io-guard.test.ts` (120 lines; one of its two groups is kept, below)
 - `tests/unit/main/pty-ssh-partner-folder.test.ts` (847 lines)
 - `tests/unit/main/pty-ssh-terminal-only.test.ts` (708 lines)
 - `tests/unit/main/pty-ssh-tools-switch-checked.test.ts` (135 lines)
@@ -186,7 +186,6 @@ Several of these are HOST QUARANTINE files, edited without being run here (CI ru
 - `tests/unit/main/ssh-restart-end-marks-restart.test.ts` (189 lines)
 - `tests/unit/main/ssh-sentinel-chunking.test.ts` (399 lines)
 - `tests/unit/main/ssh-start-refusal-mcp-record.test.ts` (146 lines)
-- `tests/unit/main/windows-powershell-module-qualified.test.ts` (258 lines)
 - `tests/unit/providers/claude/ssh-attention-remote.test.ts` (977 lines)
 - `tests/unit/providers/claude/ssh-end-sudo-probe.test.ts` (191 lines)
 - `tests/unit/providers/claude/ssh-shim-session-name.test.ts` (240 lines)
@@ -204,11 +203,20 @@ New test files: `tests/unit/main/attention-vocabulary.test.ts` (the merged vocab
 (what stays of the clipboard file reader), `tests/unit/main/e2e-data-dir-isolation.test.ts` (the data-dir mechanism that the live harness shared).
 The end-left-tmux parity test was rewritten around one sha256 of the matrix it used to walk against the deleted builders.
 
+### Two checks of live code that went with the old path, put back
+
+Found while the WP1 ledger was settled, after the second review round: two deleted test files also held code that stays.
+
+- `tests/unit/main/windows-powershell-module-qualified.test.ts`: the Claude Code launch line on Windows, a terminal tab's folder change, the owner-only scripts, the profile lookup, the Codex process table query, the Vision browser's three scripts and the registry PATH script each name every cmdlet with its module, so Windows PowerShell 5.1 does not search every module first (21.6 to 27.4 s in the beta.20 runs). It is back, without its cases on the old path's Windows setup lines.
+- `tests/unit/main/deferred-spawn-failure-line.test.ts`: the reason a deferred start failed reaches the window and is neither counted nor fed to the Watchdog. Kept from `pty-ssh-io-guard.test.ts`.
+
+Each fails against its mutant: `Set-Location` named bare turns 22 of 33 cases red; the reason line sent without `MAIN_LINE` turns the other one red. How the rest was checked: for each of the 69 deleted test files, the source it imported that still exists; and every exported name a test used at the base, that still exists, and that no test uses at the tip. Four names besides these two's are left on that list, each reached through code other tests run (`CONTAINER_NAME_RE`, `windowsOpensShell`, `postCommandOpensOn`, `SSH_PERSISTENCE_PROBE_NONE`).
+
 ### First CI run (tip d9517b654): two quarantined test files edited blind were red, and the WP1 gate
 
 - `tests/unit/providers/provider-entry-routing.test.ts`: the per-session settings writer test pinned the old four-argument call of `statusPostUrl`; it now pins `[sessionId, port, true]`.
 - `tests/unit/ssh-spawn-records-mcp-credential.test.ts`: deleted (above).
-- `tests/wp1/legacy-codex-gate.test.ts` (3 tests) is red on both Windows part 4 legs, as on this PC: manifest drift, evidence paths of deleted files, and 22 baseline test files removed without a mapping. The orchestrator settles WP1.
+- `tests/wp1/legacy-codex-gate.test.ts` (3 tests) is red on both Windows part 4 legs, as on this PC: manifest drift, evidence paths of deleted files, and 22 baseline test files removed without a mapping. The orchestrator settled WP1 after the second review round.
 
 ### CI workflow
 
