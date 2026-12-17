@@ -176,7 +176,7 @@ and off when its value is out of range (never clamped); with no `load`, a CLI ru
 | `status=2` | `statusPerSec` (0.1 to 20) | Writes the status file this many times a second, its duration and output tokens moving on every write. |
 | `chunks=30` | `chunksPerSec` (1 to 240) | This many output chunks a second, one write each: an in-place spinner update (about 120 B), a reply line above the bottom block (about 1 KB), or a tool call with 12 result lines (about 2.3 KB), 20, 9 and 1 in every 30; about 14 KB a second at 30. |
 | `profile-mb=2.5,profile-every=10` | `profileJsonBytes`, `profileJsonEverySec` | Rewrites the profile home's `.claude.json` (USERPROFILE) at that size once every that many seconds, keeping its keys and adding synthetic history, through a temporary file and a rename. Every session on a profile shares that profile's file: the first of their CLIs to reach each period of the clock writes it and the rest leave it, so each profile's file changes once a period whatever N is (and as many files change as there are profiles in use). Only inside the staging root and only over a JSON object; the two go together. |
-| `hooks=2` | `hooksPerSec` (0.1 to 20) | POSTs this many hook events a second (`PreToolUse`, then `PostToolUse` of the same tool call), 6 KB each, to the http hook in the settings file the app passed (`--settings`), with that hook's headers. Loopback addresses only; nothing when the file names no http hook. |
+| `hooks=2` | `hooksPerSec` (0.1 to 20) | Sends this many hook events a second (`PreToolUse`, then `PostToolUse` of the same tool call), 6 KB each, as the settings file the app passed (`--settings`) says: a POST to its http hook, with that hook's headers (loopback addresses only), or, for a session the session helper holds, one start of the helper's hook command with the event on its stdin. Nothing when the file names neither. |
 | `fill=10000` | `fillLines` | In `fill` mode (`--mode fill`): prints that many numbered, coloured lines once each time the mode begins, 500 to a write, then the prompt at rest. 10,000 without the key. |
 
 ### The counters
@@ -280,7 +280,10 @@ gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true   
 own releases and **refused, and deleted, unless its SHA-256 is the one in `builds.json`**; the sum is
 checked again as the last thing before the installer runs, silently, for the runner's user. Nothing is
 run from a file whose sum is not the pinned one. The harness opens its own
-debug ports on the runner (9333 and 9229, loopback) for the app it started, and `lib/guard.cjs` lets it
+debug ports on the runner (9333 and 9229, loopback) for the app it started. `ci-measure.cjs install` and
+`measure`, the two steps that change a machine (an installer run silently, for the user), ask the guard
+first and refuse any machine but a GitHub-hosted Windows runner before anything is hashed, run or
+restored; and `lib/guard.cjs` lets the harness itself
 run only where `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted` and `CCC_PERF_TEST_VM=1` are
 all set (a desktop that sets `GITHUB_ACTIONS` alone, or the opt-in alone, is still refused; a
 self-hosted runner is refused). Each run's report says which kind of machine it was.
@@ -292,16 +295,23 @@ never by anything the build keeps itself:
 
 | Figure | How |
 | --- | --- |
-| Main's file calls an hour, by file name, and how many held its thread | Every `fs` function in its synchronous, callback and promise forms (a call inside another counts once). The synchronous ones hold main's thread: their count and their time are kept. A file's name, not its path. At most 3000 names. A call from a worker thread, or through a function taken from `fs` before the probe was put in, is not seen. |
+| Main's file calls an hour, by file name, and how many held its thread | The 31 synchronous `fs` functions the app times itself (`FS_SYNC` in `main-thread-timing.ts`; a test holds the two lists together) and their callback and promise forms (a call inside another counts once). The synchronous ones hold main's thread: their count and their time are kept, the calls on an open file (read, write, flush, close) included. Those calls are counted in a row of their own, one file call staying one per open, and named by the file their open gave the descriptor to. A file's name, not its path. At most 3000 names. A call from a worker thread, through a function taken from `fs` before the probe was put in, a `FileHandle`'s own method, or `fs.watch`, is not seen. |
 | Messages to the window a second, by kind, and the hook events among them | `webContents.send`, by channel, session ids folded into `<id>`; `hooks:event` is the hook gateway's. |
 | Lines added to `app.log` an hour, and the five commonest shapes | The new bytes of `<data>/debug/app.log`, read every minute in the day (`lib/applog.cjs`): the time, paths, ids and numbers taken out of each line. A log that rotated (10 MB) between two reads, or a build with no `app.log`, is **not measured**, never 0. |
-| Processes the app started an hour, by name | `watch-starts.ps1` for the whole day; only the app's own children count. |
+| Processes started an hour under the app, by name | `watch-starts.ps1` for the whole day (a tick every 10 s says it is still listening). The trace is walked from its beginning, seeded with the app's processes the samples knew (holders, the helper, the terminals), so what a long-lived child starts counts, the helper process each hook event starts included; a start ends its pid's old process, so a reused pid does not carry a stranger in. Given only when the watcher armed by minute 30 and was heard to the end of the stretch: else **not measured**, with the reason under the table. |
 | The window's and main's heap after a forced collection | `HeapProfiler.collectGarbage` then `Runtime.getHeapUsage`, at each of the day's readings. |
 
 The fake CLI also sends hook events when `--load hooks=2` asks (`fake-claude.js`, `fake-mode.js`):
-twice a second while busy, a 6 KB `PreToolUse` / `PostToolUse` body each, to the address and with the
-headers of the http hook in the settings file the app passed (`--settings`), and only to a loopback
-address. Off by default; off when the file names no http hook.
+twice a second while busy, a 6 KB `PreToolUse` / `PostToolUse` body each, as the settings file the app
+passed (`--settings`) says. A session the app holds through its http gateway has an http hook: one POST
+each, to the address and with the headers of that hook, loopback addresses only. A session the session
+helper holds has the helper's hook command in its place (`switchHooksToHelper`): one start of that command
+each, with the event as JSON on its stdin, as Claude Code starts a command hook but directly, without the
+Git Bash it goes through. Only that command is started: the program called `aicc-helper` inside the staging
+root, in `hook` mode, with a store inside the root and a session id of the helper's pattern, read from the
+command the way a shell reads it, and anything a shell would act on is refused. At most eight of its
+processes run at once, an event that finds eight is dropped, and a start that fails is dropped. Off by
+default; off when the file names neither.
 
 ### The day (`run-matrix.cjs --day`)
 
@@ -333,12 +343,20 @@ are not those of a desktop; Windows only.
   count (the sampler's per-process I/O operations cover the whole process). A function taken from
   `fs` before the probe was put in (a destructured import at start-up) is not seen.
 - The day is one run: its figures have no spread. The probes' processor cells have two.
-- Hook events reach the app only where the build hands the stand-in a settings file with an http hook.
-  2.1.2 does (20 a second at 10 tabs); 2.1.3-beta.39 runs a held session's hooks through the session
-  helper (a command hook), so the stand-in sends it none. The table says how many reached the window
-  (the "Hook events that reached the window a second" row) and, when a build got under half of what
-  the busiest did, that its day's log, file and memory figures are not like for like. Two builds that
-  both use the helper compare; 2.1.2 against them does not, until the stand-in runs command hooks.
+- Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, 2.1.3-beta.39
+  and the candidate, which hold a session through the session helper, as one start of the helper's hook
+  command each. The same 20 events a second at 10 tabs reach both, but the second route costs a process
+  start for each (counted under "Processes started an hour"), as it does for Claude Code, which also goes
+  through Git Bash there: the stand-in starts the helper directly, so its processor cost is a little lower
+  than the real one. The table says how many reached the window (the "Hook events that reached the window a
+  second" row) and, when a build got under half of what the busiest did, that its day's log, file and
+  memory figures are not like for like.
+- A window with fewer CLIs running than tabs, or with no CLI row to count, gives no processor cell; a day in
+  which any reading lost a tab gives no day figure; the table names which. A holder is started detached,
+  so what it runs is found by its own tree, under the staging root's holders only.
+- The candidate leg (this run's own installer, `windows_installer` and `perf_builds` with `candidate` in
+  one dispatch) is built and tested against stand-ins but has not been dispatched; its first use is the
+  measure PRs 4 to 6 are judged by.
 - The measure installs the build for the runner's user and starts it on a staging root; it does not
   measure a first start after an install, an update, or the app on a real account's data.
 
