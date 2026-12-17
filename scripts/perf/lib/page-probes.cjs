@@ -5,9 +5,11 @@
 // over CDP (Runtime.evaluate, Page.addScriptToEvaluateOnNewDocument) or to main over its inspector,
 // so it must use nothing from this file's scope. The unit suite runs the same functions against
 // stand-ins (tests/unit/scripts/perf-probes.test.ts). They count and never change what the app
-// does, with two costs the README names: one more listener per counted stream on the preload
+// does, with the costs the README names: one more listener per counted stream on the preload
 // bridge (each counted message crosses the bridge once more, and a Services push is turned into
-// JSON once to be measured), and a wrapper round main's fs.readFileSync.
+// JSON once to be measured), and wrappers round main's fs functions and webContents.send (2.1.3-beta.40,
+// OPT40 PR 1: every file call by file name, every message to the window by kind; they count from
+// outside, so a build that keeps no counters of its own, 2.1.2, gives the same figures).
 'use strict'
 
 /**
@@ -113,25 +115,116 @@ function readPageProbes(win) {
 }
 
 /**
- * Main, over its inspector: a wrapper round fs.readFileSync that counts the reads of any
- * `.claude.json` (the account identity poll reads a profile's whole file there when it moved),
- * their bytes and the time the read took (not the parse after it: the CPU profile has that).
- * Every other read passes straight through. g.__cccPerfMain holds the counts; installed once.
+ * Main, over its inspector: what it does, counted from outside. g.__cccPerfMain holds the counts;
+ * installed once. Three counters, none of which changes what a call does, returns or throws:
+ *  - `.claude.json` reads: a wrapper round fs.readFileSync that counts the reads of any
+ *    `.claude.json` (the account identity poll reads a profile's whole file there when it moved),
+ *    their bytes and the time the read took (not the parse after it: the CPU profile has that).
+ *  - every file call, by file name (OPT40 PR 1): the synchronous forms (they hold main's thread:
+ *    their time is kept), the callback forms and the promises' forms of the fs functions below.
+ *    A call made inside another counted call (fs.writeFile opening through fs.open) counts once,
+ *    as the outer one. A call through a function taken from fs before this ran is not seen. The
+ *    names are the file's own name, at most FILE_NAMES of them, the rest in "(other names)".
+ *  - every message main sends the window (OPT40 PR 1): webContents.send, by channel, with the ids
+ *    of sessions and the like folded into "<id>" (at most MESSAGE_KINDS kinds). Only when `electron`
+ *    is given: the prototype that holds `send` is wrapped, so a window made later is counted too.
+ * Every other call passes straight through.
  */
-function installMainProbe(fsMod, g, clock) {
+function installMainProbe(fsMod, g, clock, electron) {
   if (g.__cccPerfMain) return g.__cccPerfMain.installedAt
   const now = clock || (() => Number(process.hrtime.bigint()) / 1e6)
-  const c = { installedAt: Date.now(), claudeJson: { reads: 0, bytes: 0, ms: 0 } }
-  const orig = fsMod.readFileSync
+  const FILE_NAMES = 3000
+  const MESSAGE_KINDS = 300
+  const c = {
+    installedAt: Date.now(),
+    claudeJson: { reads: 0, bytes: 0, ms: 0 },
+    files: { calls: 0, sync: 0, async: 0, promise: 0, syncMs: 0, byName: {} },
+    messages: { total: 0, byChannel: {} },
+  }
   const IDENTITY = /[\\/]\.claude\.json$/i
+  const base = (s) => { const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')); return i >= 0 ? s.slice(i + 1) : s }
+  const nameOf = (f) => {
+    try {
+      if (typeof f === 'string') return base(f) || '(other)'
+      if (typeof f === 'number') return '(fd)'
+      if (f && typeof f === 'object' && typeof f.pathname === 'string') return base(decodeURIComponent(f.pathname)) || '(other)'
+      if (f && typeof f === 'object' && typeof f.byteLength === 'number') return base(Buffer.from(f).toString()) || '(other)'
+    } catch { /* an odd argument is named (other) */ }
+    return '(other)'
+  }
+  const bump = (table, key, cap) => {
+    if (table[key] === undefined && Object.keys(table).length >= cap) key = key.startsWith('(') ? key : '(other names)'
+    table[key] = (table[key] || 0) + 1
+  }
+  let depth = 0
+  const count = (file, kind) => {
+    try {
+      c.files.calls++
+      c.files[kind]++
+      bump(c.files.byName, nameOf(file), FILE_NAMES)
+    } catch { /* counting never breaks a call */ }
+  }
+  const keep = (wrapper, orig) => {
+    for (const k of Reflect.ownKeys(orig)) { if (k !== 'length' && k !== 'name' && k !== 'prototype') { try { wrapper[k] = orig[k] } catch { /* read-only */ } } }
+    try { Object.defineProperty(wrapper, 'name', { value: orig.name }) } catch { /* not renamed */ }
+    return wrapper
+  }
+  const wrapSync = (obj, name) => {
+    const orig = obj[name]
+    obj[name] = keep(function (...args) {
+      if (depth > 0) return orig.apply(this, args)
+      depth++
+      const t = now()
+      try { return orig.apply(this, args) } finally { c.files.syncMs += now() - t; depth--; count(args[0], 'sync') }
+    }, orig)
+  }
+  const wrapAsync = (obj, name, kind) => {
+    const orig = obj[name]
+    obj[name] = keep(function (...args) {
+      if (depth > 0) return orig.apply(this, args)
+      depth++
+      try { return orig.apply(this, args) } finally { depth--; count(args[0], kind) }
+    }, orig)
+  }
+  // The .claude.json reads first, so the file-call wrapper sits outside it and counts that read too.
+  const readOrig = fsMod.readFileSync
   fsMod.readFileSync = function readFileSyncCounted(file, ...rest) {
-    if (typeof file !== 'string' || !IDENTITY.test(file)) return orig.call(this, file, ...rest)
+    if (typeof file !== 'string' || !IDENTITY.test(file)) return readOrig.call(this, file, ...rest)
     const t = now()
-    const out = orig.call(this, file, ...rest)
+    const out = readOrig.call(this, file, ...rest)
     c.claudeJson.reads++
     c.claudeJson.ms += now() - t
     c.claudeJson.bytes += (out && out.length) || 0
     return out
+  }
+  const SYNC = ['readFileSync', 'writeFileSync', 'appendFileSync', 'statSync', 'lstatSync', 'existsSync', 'openSync', 'readdirSync', 'accessSync', 'mkdirSync', 'unlinkSync', 'renameSync', 'copyFileSync', 'rmSync', 'readlinkSync', 'realpathSync', 'opendirSync', 'truncateSync', 'utimesSync']
+  const ASYNC = ['readFile', 'writeFile', 'appendFile', 'stat', 'lstat', 'access', 'open', 'readdir', 'mkdir', 'unlink', 'rename', 'copyFile', 'rm', 'readlink', 'realpath', 'opendir', 'truncate', 'utimes']
+  for (const n of SYNC) if (typeof fsMod[n] === 'function') wrapSync(fsMod, n)
+  for (const n of ASYNC) if (typeof fsMod[n] === 'function') wrapAsync(fsMod, n, 'async')
+  // realpath has a native form of its own; it is a function property of the one just wrapped.
+  if (typeof fsMod.realpathSync === 'function' && typeof fsMod.realpathSync.native === 'function') wrapSync(fsMod.realpathSync, 'native')
+  if (typeof fsMod.realpath === 'function' && typeof fsMod.realpath.native === 'function') wrapAsync(fsMod.realpath, 'native', 'async')
+  const promises = fsMod.promises
+  if (promises && typeof promises === 'object') for (const n of ASYNC) if (typeof promises[n] === 'function') wrapAsync(promises, n, 'promise')
+  if (electron && electron.webContents && typeof electron.webContents.getAllWebContents === 'function') {
+    const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{12,}/gi
+    const seen = new Set()
+    for (const wc of electron.webContents.getAllWebContents()) {
+      let o = wc
+      while (o && !Object.prototype.hasOwnProperty.call(o, 'send')) o = Object.getPrototypeOf(o)
+      if (!o || seen.has(o) || typeof o.send !== 'function') continue
+      seen.add(o)
+      const send = o.send
+      try {
+        Object.defineProperty(o, 'send', {
+          configurable: true, writable: true, enumerable: false,
+          value: keep(function (channel, ...rest) {
+            try { c.messages.total++; bump(c.messages.byChannel, String(channel).replace(ID, '<id>'), MESSAGE_KINDS) } catch { /* counting never breaks a send */ }
+            return send.call(this, channel, ...rest)
+          }, send),
+        })
+      } catch { /* a send that cannot be wrapped is not counted */ }
+    }
   }
   g.__cccPerfMain = c
   return c.installedAt
@@ -140,7 +233,7 @@ function installMainProbe(fsMod, g, clock) {
 /** Main's counters now (null when not installed). */
 function readMainProbe(g) {
   const c = g.__cccPerfMain
-  return c ? { installedAt: c.installedAt, claudeJson: { ...c.claudeJson } } : null
+  return c ? { installedAt: c.installedAt, claudeJson: { ...c.claudeJson }, files: { ...c.files, byName: { ...c.files.byName } }, messages: { total: c.messages.total, byChannel: { ...c.messages.byChannel } } } : null
 }
 
 /** The expression that runs `fn` where it is sent: `raw` are expressions there (`window`,

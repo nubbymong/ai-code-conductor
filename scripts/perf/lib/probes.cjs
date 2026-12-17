@@ -145,6 +145,69 @@ function identityReadRates(a, b) {
   }
 }
 
+/** The hours in `seconds`, as a divisor: null with no time. */
+const perHour = (count, seconds) => (count === null || !(seconds > 0) ? null : (count / seconds) * 3600)
+
+/** The names in `b` that grew since `a`, biggest first, as { <key>: name, perHour | perSec }, the first `n`. */
+function topGrown(a, b, seconds, key, unit, n = 5) {
+  const rows = []
+  for (const [name, count] of Object.entries(b || {})) {
+    const d = grew((a || {})[name] || 0, count)
+    if (d !== null && d > 0) rows.push({ [key]: name, [unit]: unit === 'perHour' ? perHour(d, seconds) : d / seconds })
+  }
+  return rows.sort((x, y) => y[unit] - x[unit] || String(x[key]).localeCompare(String(y[key]))).slice(0, n)
+}
+
+/**
+ * Main's file calls between two snapshots (their `probe` is readMainProbe's; OPT40 PR 1): calls an
+ * hour, the part that were synchronous (held main's thread), the callback and promise forms, the time
+ * the synchronous ones took (ms an hour), and the commonest file names. Null without both counters,
+ * across a reinstall of the probe, with no time between, or when a counter went back.
+ */
+function fileCallRates(a, b) {
+  const A = a && a.probe && a.probe.files
+  const B = b && b.probe && b.probe.files
+  if (!A || !B || a.probe.installedAt !== b.probe.installedAt) return null
+  const seconds = (b.t - a.t) / 1000
+  if (!(seconds > 0)) return null
+  const calls = grew(A.calls, B.calls)
+  const sync = grew(A.sync, B.sync)
+  const syncMs = grew(A.syncMs, B.syncMs)
+  if (calls === null || sync === null) return null
+  return {
+    seconds,
+    callsPerHour: perHour(calls, seconds),
+    syncPerHour: perHour(sync, seconds),
+    asyncPerHour: perHour(calls - sync, seconds),
+    syncMsPerHour: perHour(syncMs, seconds),
+    top: topGrown(A.byName, B.byName, seconds, 'name', 'perHour'),
+  }
+}
+
+/** The messages main sent the window between two snapshots (OPT40 PR 1): a second, and the commonest kinds. */
+function messageRates(a, b) {
+  const A = a && a.probe && a.probe.messages
+  const B = b && b.probe && b.probe.messages
+  if (!A || !B || a.probe.installedAt !== b.probe.installedAt) return null
+  const seconds = (b.t - a.t) / 1000
+  const total = grew(A.total, B.total)
+  if (!(seconds > 0) || total === null) return null
+  return { seconds, perSec: total / seconds, top: topGrown(A.byChannel, B.byChannel, seconds, 'kind', 'perSec') }
+}
+
+/**
+ * The lines added to app.log between two tally snapshots (lib/applog.cjs): lines an hour and the
+ * commonest shapes. Null (not measured) when either snapshot has no app.log, when the log rotated
+ * between them (the lines that crossed are not known), or with no time.
+ */
+function logRates(a, b) {
+  if (!a || !b || a.missing || b.missing || !finite(a.lines) || !finite(b.lines) || a.rotations !== b.rotations) return null
+  const seconds = (b.t - a.t) / 1000
+  const lines = grew(a.lines, b.lines)
+  if (!(seconds > 0) || lines === null) return null
+  return { seconds, linesPerHour: perHour(lines, seconds), top: topGrown(a.shapes, b.shapes, seconds, 'shape', 'perHour') }
+}
+
 /** The frames a renderer drew in a trace (Chromium's JSON trace: an array, or { traceEvents }):
  *  DrawFrame, BeginFrame and Commit events of process `pid`, as window-motion.spec.ts counts them. */
 function countFrames(trace, pid) {
@@ -249,6 +312,9 @@ function windowFigures(w, extra = {}) {
   const main = mainChunkRates(pty(start), pty(end), seconds)
   const react = start && end ? reactRates(start.probes, end.probes) : null
   const ident = identityReadRates(w && w.mainStart, w && w.mainEnd)
+  const files = fileCallRates(w && w.mainStart, w && w.mainEnd)
+  const messages = messageRates(w && w.mainStart, w && w.mainEnd)
+  const logs = logRates(w && w.log && w.log.start, w && w.log && w.log.end)
   const perf = extra.perf || null
   const cpu = extra.cpu || {}
   const prof = extra.profile || {}
@@ -291,7 +357,21 @@ function windowFigures(w, extra = {}) {
     identityMsPerRead: pick(ident, 'msPerRead'),
     identityKbPerRead: pick(ident, 'kbPerRead'),
     framesIn5s: w && w.frames && finite(w.frames.drawn) ? w.frames.drawn : null,
+    fileCallsPerHour: pick(files, 'callsPerHour'),
+    fileSyncCallsPerHour: pick(files, 'syncPerHour'),
+    fileSyncMsPerHour: pick(files, 'syncMsPerHour'),
+    messagesPerSec: pick(messages, 'perSec'),
+    logLinesPerHour: pick(logs, 'linesPerHour'),
   }
+}
+
+/** The commonest names behind a window's file call, message and log figures (up to five each; empty where
+ *  there is no reading): { files: [{ name, perHour }], messages: [{ kind, perSec }], logShapes: [{ shape, perHour }] }. */
+function windowTops(w) {
+  const files = fileCallRates(w && w.mainStart, w && w.mainEnd)
+  const messages = messageRates(w && w.mainStart, w && w.mainEnd)
+  const logs = logRates(w && w.log && w.log.start, w && w.log && w.log.end)
+  return { files: files ? files.top : [], messages: messages ? messages.top : [], logShapes: logs ? logs.top : [] }
 }
 
 /**
@@ -366,6 +446,11 @@ const FIGURES = Object.freeze([
   ['layoutsPerSec', 'Layouts per second (LayoutCount)', 1],
   ['heapMb', 'Renderer JS heap, MB', 0],
   ['rendererPrivateMb', 'Renderer private MB', 0],
+  ['fileCallsPerHour', 'Main: file calls an hour, by any form (counted from outside)', 0],
+  ['fileSyncCallsPerHour', 'Main: file calls an hour that held its thread (synchronous forms)', 0],
+  ['fileSyncMsPerHour', 'Main: ms an hour its thread was held by file calls', 0],
+  ['messagesPerSec', 'Main: messages to the window per second', 1],
+  ['logLinesPerHour', 'app.log: lines added an hour', 0],
 ])
 
 /** before -> after as a change: the difference and the percent of before (null where either is
@@ -396,4 +481,4 @@ function compareRows(before, after) {
   return { rows, onlyBefore: [...A.keys()].filter((t) => !B.has(t)), onlyAfter: [...B.keys()].filter((t) => !A.has(t)) }
 }
 
-module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowPageFocus, focusWord, holdWord, FIGURES, change, compareRows }
+module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, fileCallRates, messageRates, logRates, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowTops, windowPageFocus, focusWord, holdWord, FIGURES, change, compareRows }
