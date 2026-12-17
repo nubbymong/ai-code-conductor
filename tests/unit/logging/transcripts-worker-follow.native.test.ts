@@ -75,8 +75,9 @@ describe('transcripts-worker follow (LG1)', () => {
     const send = (m: ToTranscriptsWorker | { type: 'follow'; on: boolean }): void => fake.post(m as ToTranscriptsWorker)
     /** The posts that stored lines (a tail that starts posts one too, with count 0). */
     const stored = (): number => out.filter((m) => m.type === 'new-messages' && m.count > 0).length
+    /** The tails that started: the one-time build's `built` notice is a count 0 post too (it starts at ready now), and is not one. */
     const starts = (): Extract<FromTranscriptsWorker, { type: 'new-messages' }>[] =>
-      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0)
+      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0 && !m.built)
     return { worker, out, beats, send, stored, starts }
   }
   type H = ReturnType<typeof makeWorker>
@@ -284,7 +285,7 @@ describe('transcripts-worker follow (LG1)', () => {
       seed.appendMessages(run, [{ idx: 0, ts: 10, role: 'user', kind: 'message', content: 'one' }, { idx: 1, ts: 11, role: 'assistant', kind: 'message', content: 'two' }])
       seed.closeRun('d1', 12, 'exited')
       for (let i = 0; i < 20 && seed.buildStep(5, { classify: () => 'message', fileKey: (p) => p }).state !== 'done'; i++) { /* step */ }
-      const convId = seed.conversationForSession('d1')!
+      const convId = seed.conversationForSession('d1')!.conversationId
       seed.close()
       const query = queryOf(convId)
       const h = makeWorker()
