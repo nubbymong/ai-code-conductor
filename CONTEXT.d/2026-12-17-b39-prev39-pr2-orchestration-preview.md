@@ -89,15 +89,17 @@ pattern, and NOTICE naming three.js 0.187.0 beside the splash's r160). dependenc
 holds three at 0.187.0, top-level copy. three and @types/three are exact versions; the
 lock was regenerated with --package-lock-only.
 
-Measured on a local build of this tip (electron-vite build): the entry script
+Measured on a local build of the build's tip, before the review fixes (electron-vite build): the entry script
 index-Y317sLVR.js (8,397,274 B raw, 1,981,901 B gzip -9) holds no isWebGLRenderer, and
 exactly one chunk does, OrchestrationPreview-CTmXFqf5.js (1,167,507 B raw, 214,361 B
 gzip -9), with its stylesheet OrchestrationPreview-qbTth_EK.css (30,972 B raw, 6,714 B
 gzip -9). index.html names neither. The CI build, which installs the lock's versions,
 makes slightly different files, and its numbers are the ones to quote (below).
 
-CI readings. One dispatch of ci.yml on 6d84e4f81 with windows_tests, snap_e2e and
-windows_installer (run 49953767545); this note is the only commit after it.
+CI readings. The build's run: one dispatch of ci.yml on 6d84e4f81, the build's tip and
+before the review fixes (the fix round's commits that change source follow it), with
+windows_tests, snap_e2e and windows_installer (run 49953767545). The first four bullets
+below are that run's; the last is the run on the real tip.
 - Snap e2e, the page check, retries off: 3 of 3 passed (2.2 s, 1.6 s, 10.5 s). The
   runner gave WebGL2, so the WebGL path ran (the spec logged it); the window was
   1280 by 720. Over the whole spec 69 WebGL contexts were made, 45 of them the
@@ -120,6 +122,11 @@ windows_installer (run 49953767545); this note is the only commit after it.
   on both for the WP1 gate's two cases only (11,662 tests passed in it).
 - Not run, and not needed: remote_helper_e2e (no remote path), helper (no helper
   source), codex_rc_version (no Codex launch line), snap_e2e_paste (no paste code).
+- The run on the real tip, 49963503832 at 8e33eb3e6 (the same three inputs, after the review
+  fixes): the page check 3 of 3 passed; the pane's WebGL contexts made rose from 3 to 23 over
+  the twenty visits (one per return); the test installer is 416,980,139 B; red for the WP1
+  gate (Test part 4 of 4 on both runners, settled by the two ledger rows of 44e5d9330, below)
+  and for the fifth case of the hang record spec (the known launch stall, not this lane's).
 
 The page check (tests/e2e/cloud-agents.spec.ts, same file, same CI step) is three
 tests: (1) the tab opens on the preview, ArrowRight and Home walk the eight chapters,
@@ -141,16 +148,20 @@ the retirement words) is not in the spec any more: cloud-agent-dispatch-ipc.test
 holds both refusals on the handlers, and the bridge methods it called go in PR 3. The
 job's minutes are 150, 183 and 197 (the page check is 6 minutes, from 2.5).
 
-WP1 legacy Codex gate. Red by this PR's own move, to be settled by the merge as in
-beta.37 and beta.38: MANIFEST DRIFT, and two UNMATCHED paths, src/renderer/components/
-orchestration-preview/scenario.ts [P11] (seven lines with the word, the accounts' and
-models' harness ids as data) and tests/unit/renderer/orchestration-preview/
-scenario.test.ts [P13] (three lines). The ledger and the manifest are not edited here. Read on this tree after the review fixes (scripts/wp1/legacy-codex-manifest.mjs --write, to a
-scratch file outside the repo): 1277 paths matched of 4560 scanned (5588 tracked), and
+WP1 legacy Codex gate. Red by this PR's own move, as in beta.37 and beta.38: MANIFEST DRIFT,
+and two UNMATCHED paths, src/renderer/components/orchestration-preview/scenario.ts [P11]
+(seven lines with the word, the accounts' and models' harness ids as data, and one line of
+sample text) and tests/unit/renderer/orchestration-preview/scenario.test.ts [P13] (three
+lines). Settled on the lane by commit 44e5d9330, after the review fixes: the two ledger rows
+(both 'added', each naming its tests) and the rewritten manifest, read on that tree with
+scripts/wp1/legacy-codex-manifest.mjs --write to a scratch file outside the repo: 1277 paths
+matched of 4560 scanned (5588 tracked), and
   pathDigest      063f2eb43c8f39254995a86bfd11158e23bf988062c07832d446cede22d0574d
   predicateDigest 100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153
-The ledger is bound to manifestPathDigest 815f6fe32bef62ee13944d3c3f5814550a3c8f5ca176574322a7d83df8334f67.
-The review fixes added no matched path (none of the new files holds the word) and removed none.
+The ledger was bound to manifestPathDigest 815f6fe32bef62ee13944d3c3f5814550a3c8f5ca176574322a7d83df8334f67
+and is now bound to the pathDigest above. The gate and the traceability test, 46 of 46, are
+green on the lane's branch and on the merged tree of the merge into beta.39. The review fixes
+added no matched path (none of the new files holds the word) and removed none.
 
 Review round 1 (an independent review of 9d43f9807; each finding fixed as a red test, then
 its fix, in new commits on top).
@@ -239,5 +250,24 @@ AgentHubOnboarding.tsx still holds the cloud glyph path); cloudAgentStore.ts; th
 seven bridge methods; the five write handlers; seven channel constants;
 cloud-agents-retired.ts; fifteen stale store mocks; the provider-name ceilings.
 
-Review owed. The round 1 fixes need a re-review (spec compliance and code quality, by separate
-reviewers) before this is called complete.
+Review. Round 1 (Opus review and Fable UX review: 4 MAJOR, MINORs, NITs), a Sonnet fix round, then
+an Opus recheck: PASS, with three NITs, folded at the merge into beta.39.
+- The CI readings above said run 49953767545 was on the tip and that this note was the only commit
+  after it. That was false: the fix round's commits that change source follow it. The run was the
+  build's, before the review fixes, and the run on the real tip is the last reading. 'A local build
+  of this tip' now says the build's tip.
+- The lifecycle case 'makes none at a show when the pane is not in view then, and one when it comes
+  into view' hid and showed the pane while it was in view, and only then reported it out of view.
+  A mutant that set the remembered in-view flag (Paths.tsx) to true at every hide left the preview's
+  unit tests green. The case now reports the box out of view first, hides the page, shows it with the box still
+  out of view and expects no new stage, then reports it in view and expects one; on that mutant it
+  fails (a stage made at a show for a pane out of view: 2 where 1) and the file's other 20 cases pass.
+  Its fake observer's first report is now what the box is then, as the browser's is.
+- Known limit, not fixed: in the one-row header (a pane under 710 px of height and 790 px or more
+  wide) the Tab order does not follow the picture. Measured at 1024 by 614, focus goes Guide, Earlier
+  agents, Close, then back to 1 Plan and along the chapters, because the actions are before the
+  chapter strip in the DOM and the stylesheet's order only moves them after it. The two-row header is
+  right. The fix the review named (the actions slot after the chapter nav in the DOM, placed at the top
+  right of the title bar in the two-row layout) is not a small move: it needs the actions positioned
+  over the title bar at each of its heights (43, 38 and 35 px) and cannot be measured here, with no
+  browser, so it is left for the preview's next round.
