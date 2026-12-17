@@ -263,10 +263,9 @@ describe('a terminal that says nothing', () => {
     const said = listen()
     const r = rig({ local, partner: true })
     await attached(r)
-    r.h.fallBehind()
-    await until(() => r.h.attaches === 2 && r.p.isAttached, 'the attach again')
     await dropUntilSpent(r)
     await tick(60)
+    expect(r.h.attaches).toBe(4)
     expect(said).toEqual([])
   })
 
