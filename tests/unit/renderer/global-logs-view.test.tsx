@@ -142,9 +142,10 @@ vi.mock('../../../src/renderer/hooks/useWindowedTurns', async () => {
 })
 
 let loggingEnabled = true
-vi.mock('../../../src/renderer/stores/settingsStore', () => ({
-  useSettingsStore: (sel: any) => sel({ settings: { loggingEnabled, accountAliases: {}, sentinelEnabled: true }, updateSettings }),
-}))
+vi.mock('../../../src/renderer/stores/settingsStore', () => {
+  const state = () => ({ settings: { loggingEnabled, accountAliases: {}, sentinelEnabled: true, theme: 'dark' }, updateSettings })
+  return { useSettingsStore: Object.assign((sel: any) => sel(state()), { getState: state }) }
+})
 vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
 }))
@@ -153,6 +154,7 @@ import GlobalLogsView from '../../../src/renderer/components/GlobalLogsView'
 import { LIST_REFRESH_MS } from '../../../src/renderer/components/logs/list-words'
 import { useSentinelStore } from '../../../src/renderer/stores/sentinelStore'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
+import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../src/shared/logs-conversations'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const roots: Array<() => void> = []
@@ -191,7 +193,7 @@ beforeEach(() => {
   jumpToSpy.mockResolvedValue(undefined)
   groupsFn.mockImplementation(async ({ by }: { by: string }) => ({ recent: recentGroups, projects: projectGroups, machines: machineGroups, accounts: accountGroups, dates: recentGroups }[by]!()))
   conversationsFn.mockImplementation(async ({ by, key }: { by: string; key: string }) => rowsOf(by, key))
-  outlineFn.mockResolvedValue([])
+  outlineFn.mockResolvedValue({ prompts: [], resumes: [] })
   conversationForSession.mockResolvedValue(null)
   search.mockResolvedValue([])
   deleteConversation.mockResolvedValue({ deleted: true, deletedRuns: 1, deletedMessages: 8 })
@@ -407,15 +409,16 @@ describe('GlobalLogsView: states', () => {
 describe('GlobalLogsView: search', () => {
   const hit = (over: Record<string, unknown> = {}) => ({
     runId: 7, idx: 4, conversationId: 3, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null,
-    snippet: 'a [needle] here', ...over,
+    title: 'Finished yesterday', live: false,
+    snippet: `a ${O}needle${C} here`, ...over,
   })
 
   it('typing reads the search once the typing stops, and the matches replace the list: the line with the word marked, the time, the project', async () => {
-    search.mockResolvedValue([hit(), hit({ idx: 9, machineId: 'pi', snippet: 'second [needle]' })])
+    search.mockResolvedValue([hit(), hit({ idx: 9, machineId: 'pi', snippet: `second ${O}needle${C}` })])
     const { container } = await mount(<GlobalLogsView />)
     await typeInto(searchBox(container), 'needle')
     expect(search).toHaveBeenCalledTimes(1)
-    expect(search).toHaveBeenCalledWith({ query: 'needle', limit: expect.any(Number) })
+    expect(search).toHaveBeenCalledWith({ query: 'needle', limit: 101 }) // one more than is shown, so "100+" is true
     const hits = allById(container, 'log-hit')
     expect(hits).toHaveLength(2)
     expect(hits[0].querySelector('mark')?.textContent).toBe('needle')
@@ -425,7 +428,7 @@ describe('GlobalLogsView: search', () => {
   })
 
   it('picking a match opens its conversation at that line, and the matches stay until the field is cleared', async () => {
-    search.mockResolvedValue([hit(), hit({ runId: 8, idx: 2, conversationId: 2, snippet: 'other [needle]' })])
+    search.mockResolvedValue([hit(), hit({ runId: 8, idx: 2, conversationId: 2, title: 'Finished today', snippet: `other ${O}needle${C}` })])
     const { container } = await mount(<GlobalLogsView />)
     await typeInto(searchBox(container), 'needle')
     await click(allById(container, 'log-hit')[0])
@@ -440,7 +443,7 @@ describe('GlobalLogsView: search', () => {
   })
 
   it('a second match in the open conversation jumps within it, without reading it again', async () => {
-    search.mockResolvedValue([hit(), hit({ idx: 9, snippet: 'again [needle]' })])
+    search.mockResolvedValue([hit(), hit({ idx: 9, snippet: `again ${O}needle${C}` })])
     const { container } = await mount(<GlobalLogsView />)
     await typeInto(searchBox(container), 'needle')
     await click(allById(container, 'log-hit')[0])
@@ -535,6 +538,8 @@ describe('GlobalLogsView: delete', () => {
     expect((globalThis as any).confirm).not.toHaveBeenCalled()
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement
     expect(dialog.textContent).toContain('Delete conversation')
+    // it names the conversation it deletes
+    expect(byId(dialog, 'logs-delete-name')?.textContent).toBe('Finished today')
     expect(deleteConversation).not.toHaveBeenCalled()
     await click(button(dialog, 'Cancel')!)
     expect(document.querySelector('[role="dialog"]')).toBeFalsy()
@@ -572,6 +577,7 @@ describe('GlobalLogsView: delete', () => {
     expect((globalThis as any).confirm).not.toHaveBeenCalled()
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement
     expect(dialog.textContent).toContain('Delete all conversations')
+    expect(byId(dialog, 'logs-delete-name')?.textContent).toBe('4 conversations')
     expect(clearAll).not.toHaveBeenCalled()
     groupsFn.mockResolvedValue({ building: false, groups: [] })
     await click(button(dialog, 'Delete all')!)
@@ -610,11 +616,12 @@ describe('GlobalLogsView: live and links', () => {
   }, 15_000)
 
   it('the Memory link: a session\'s own conversation opens, and the link is taken', async () => {
-    conversationForSession.mockResolvedValue(3)
+    conversationForSession.mockResolvedValue({ conversationId: 3, title: 'Finished yesterday', live: false })
     const consumed = vi.fn()
     const { container } = await mount(<GlobalLogsView initialSessionId="s3" onInitialSessionConsumed={consumed} />)
     expect(conversationForSession).toHaveBeenCalledWith({ sessionId: 's3' })
     expect(hook.scopes.at(-1)).toEqual({ conversationId: 3 })
+    expect(openTitle(container)).toBe('Finished yesterday')
     expect(consumed).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-testid="logs-conversation"]')).toBeTruthy()
   })
@@ -629,11 +636,13 @@ describe('GlobalLogsView: live and links', () => {
 })
 
 describe('GlobalLogsView: the outline', () => {
-  const items = [
-    { kind: 'prompt', runId: 7, idx: 0, ts: TODAY_TS - 2 * HOUR },
-    { kind: 'resume', runId: 8, idx: 5, ts: TODAY_TS - HOUR },
-    { kind: 'prompt', runId: 8, idx: 5, ts: TODAY_TS - HOUR + 1 },
-  ]
+  const items = {
+    prompts: [
+      { runId: 7, idx: 0, ts: TODAY_TS - 2 * HOUR },
+      { runId: 8, idx: 5, ts: TODAY_TS - HOUR + 1 },
+    ],
+    resumes: [{ runId: 8, idx: 5, ts: TODAY_TS - HOUR }],
+  }
 
   it('LOG1: no outline read while the first page is loading; with the page in, one for that conversation', async () => {
     hook.state = { loading: true, messages: [] }
@@ -665,8 +674,8 @@ describe('GlobalLogsView: the outline', () => {
   it('a tick for each prompt, a longer one for a resume; a tick jumps to its place; matches in this conversation are marked', async () => {
     outlineFn.mockResolvedValue(items)
     search.mockResolvedValue([
-      { runId: 8, idx: 6, conversationId: 2, ts: TODAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, snippet: 'x [needle]' },
-      { runId: 9, idx: 1, conversationId: 3, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, snippet: 'y [needle]' },
+      { runId: 8, idx: 6, conversationId: 2, ts: TODAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, title: 'Finished today', live: false, snippet: `x ${O}needle${C}` },
+      { runId: 9, idx: 1, conversationId: 3, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, title: 'Finished yesterday', live: false, snippet: `y ${O}needle${C}` },
     ])
     const { container } = await mount(<GlobalLogsView />)
     const rail = container.querySelector('.lg-rail') as HTMLElement
@@ -677,6 +686,341 @@ describe('GlobalLogsView: the outline', () => {
     expect(container.querySelector('.lg-rail')!.querySelectorAll('[data-k="hit"]')).toHaveLength(1)
     await act(async () => { (container.querySelector('.lg-rail i[data-k="resume"]') as HTMLElement).click(); await wait(10) })
     expect(jumpToSpy).toHaveBeenCalledWith({ runId: 8, idx: 5 })
+  })
+})
+
+// The LOGS40 review round: what the page does about a build that is running or stopped, what a
+// match and a link carry, a delete that is refused, the keys, the groups' names, the clock and a join.
+describe('GlobalLogsView: while the one-time build runs, and when it fails', () => {
+  const hit = (over: Record<string, unknown> = {}) => ({
+    runId: 7, idx: 4, conversationId: 3, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null,
+    title: 'Finished yesterday', live: false, snippet: `a ${O}needle${C} here`, ...over,
+  })
+
+  it('a search typed while the build runs is not read: grey bars, never "No matches"; it is read when the build ends', async () => {
+    groupsFn.mockResolvedValueOnce({ building: true, groups: [] })
+    search.mockResolvedValue([hit()])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    expect(search).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeTruthy()
+    expect(container.textContent).not.toContain('No matches')
+    // the build ends: the list is read again, and the search with it
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
+    await act(async () => { await wait(400) })
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(allById(container, 'log-hit')).toHaveLength(1)
+    expect(container.textContent).not.toContain('No matches')
+  })
+
+  it('a search typed before the groups are read waits for them the same way', async () => {
+    let release: (v: unknown) => void = () => {}
+    groupsFn.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    search.mockResolvedValue([])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    expect(search).not.toHaveBeenCalled()
+    await act(async () => { release(recentGroups()); await wait(40) })
+    await act(async () => { await wait(400) })
+    expect(search).toHaveBeenCalledTimes(1)
+    expect(container.textContent).toContain('No matches')
+  })
+
+  it('a build that stopped on an error is "Could not load" with Retry, not grey bars for good; Retry builds again', async () => {
+    groupsFn.mockResolvedValueOnce({ building: true, failed: true, groups: [] })
+    const { container } = await mount(<GlobalLogsView />)
+    expect(groupsFn).toHaveBeenLastCalledWith({ by: 'recent' }) // a plain read never asks for a new build
+    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeFalsy()
+    expect(container.querySelector('[data-testid="logs-state"]')?.textContent).toContain('Could not load')
+    await click(button(container, 'Retry')!)
+    expect(groupsFn).toHaveBeenLastCalledWith({ by: 'recent', retry: true })
+    expect(container.textContent).not.toContain('Could not load')
+    expect(openTitle(container)).toBe('Finished today')
+    // and the Retry is spent: the next read is a plain one again
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
+    expect(groupsFn).toHaveBeenLastCalledWith({ by: 'recent' })
+  })
+
+  it('while the build is stopped, a search says the same, and reads nothing', async () => {
+    groupsFn.mockResolvedValue({ building: true, failed: true, groups: [] })
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    expect(search).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-testid="logs-state"]')?.textContent).toContain('Could not load')
+    expect(container.textContent).not.toContain('No matches')
+  })
+})
+
+describe('GlobalLogsView: what a match and a link carry', () => {
+  const hit = (over: Record<string, unknown> = {}) => ({
+    runId: 7, idx: 4, conversationId: 31, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null,
+    title: 'Fix the login form', live: false, snippet: `a ${O}needle${C} here`, ...over,
+  })
+
+  it('a conversation opened from a match is headed with its own title, not the project or a word', async () => {
+    search.mockResolvedValue([hit()])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    await click(allById(container, 'log-hit')[0])
+    expect(openTitle(container)).toBe('Fix the login form')
+    expect(container.querySelector('[data-testid="logs-conversation"] h2')?.getAttribute('title')).toBe('Fix the login form')
+  })
+
+  it('a match in a conversation that is live opens it live: Delete is off', async () => {
+    search.mockResolvedValue([hit({ title: 'Working now', live: true })])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    await click(allById(container, 'log-hit')[0])
+    expect(openTitle(container)).toBe('Working now')
+    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    expect(menuItem('Delete')!.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('the Memory link opens the session\'s conversation with its title, and live when it is live', async () => {
+    conversationForSession.mockResolvedValue({ conversationId: 77, title: 'Running session', live: true })
+    const { container } = await mount(<GlobalLogsView initialSessionId="s77" />)
+    expect(hook.scopes.at(-1)).toEqual({ conversationId: 77 })
+    expect(openTitle(container)).toBe('Running session')
+    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    expect(menuItem('Delete')!.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('only the match the reader picked is current, not every match in its conversation', async () => {
+    search.mockResolvedValue([hit({ conversationId: 3, idx: 4 }), hit({ conversationId: 3, idx: 9, snippet: `again ${O}needle${C}` }), hit({ conversationId: 2, runId: 8, idx: 1, snippet: `other ${O}needle${C}` })])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    expect(allById(container, 'log-hit').map((h) => h.getAttribute('aria-current'))).toEqual(['false', 'false', 'false'])
+    await click(allById(container, 'log-hit')[1])
+    expect(allById(container, 'log-hit').map((h) => h.getAttribute('aria-current'))).toEqual(['false', 'true', 'false'])
+    await click(allById(container, 'log-hit')[0])
+    expect(allById(container, 'log-hit').map((h) => h.getAttribute('aria-current'))).toEqual(['true', 'false', 'false'])
+  })
+
+  it('the picked match is the same match for the transcript: its place goes down to the view', async () => {
+    search.mockResolvedValue([hit({ conversationId: 3 })])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    await click(allById(container, 'log-hit')[0])
+    expect(jumpToSpy).toHaveBeenCalledWith({ runId: 7, idx: 4 })
+  })
+
+  it('more matches than are shown say so: 100+ matches, and no more than 100 are drawn', async () => {
+    search.mockResolvedValue(Array.from({ length: 101 }, (_, i) => hit({ idx: i, snippet: `m ${i} ${O}needle${C}` })))
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    expect(allById(container, 'log-hit')).toHaveLength(100)
+    expect(byId(container, 'log-match-count')?.textContent).toBe('100+ matches')
+    search.mockResolvedValue(Array.from({ length: 100 }, (_, i) => hit({ idx: i, snippet: `m ${i} ${O}needle${C}` })))
+    await typeInto(searchBox(container), 'needles')
+    expect(byId(container, 'log-match-count')?.textContent).toBe('100 matches')
+  })
+})
+
+describe('GlobalLogsView: a delete that is refused', () => {
+  const openDialog = async (container: HTMLElement) => {
+    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(menuItem('Delete')!)
+    return document.querySelector('[role="dialog"]') as HTMLElement
+  }
+
+  it('a conversation that went live is not deleted: the dialog stays open and says it is live; the list is not read again', async () => {
+    deleteConversation.mockResolvedValue({ deleted: false, live: true })
+    const { container } = await mount(<GlobalLogsView />)
+    const dialog = await openDialog(container)
+    const reads = groupsFn.mock.calls.length
+    await click(button(dialog, 'Delete')!)
+    expect(deleteConversation).toHaveBeenCalledWith({ conversationId: 2 })
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(byId(document.body, 'logs-delete-failed')?.textContent).toBe('Still live')
+    expect(groupsFn.mock.calls.length).toBe(reads)
+    expect(openTitle(container)).toBe('Finished today')
+  })
+
+  it('a deletion that did not happen for another reason says "Could not delete", and a second try goes through', async () => {
+    deleteConversation.mockResolvedValueOnce({ deleted: false })
+    const { container } = await mount(<GlobalLogsView />)
+    const dialog = await openDialog(container)
+    await click(button(dialog, 'Delete')!)
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(byId(document.body, 'logs-delete-failed')?.textContent).toBe('Could not delete')
+    groupsFn.mockResolvedValue({ building: false, groups: [recentGroups().groups[0], recentGroups().groups[2]] })
+    await click(button(document.querySelector('[role="dialog"]') as HTMLElement, 'Delete')!)
+    expect(document.querySelector('[role="dialog"]')).toBeFalsy()
+    expect(openTitle(container)).toBe('Finished yesterday')
+  })
+
+  it('a deletion that throws says "Could not delete" too', async () => {
+    deleteConversation.mockRejectedValueOnce(new Error('worker down'))
+    const { container } = await mount(<GlobalLogsView />)
+    const dialog = await openDialog(container)
+    await click(button(dialog, 'Delete')!)
+    expect(byId(document.body, 'logs-delete-failed')?.textContent).toBe('Could not delete')
+  })
+})
+
+describe('GlobalLogsView: keys', () => {
+  const hit = (idx: number) => ({
+    runId: 7, idx, conversationId: 3, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null,
+    title: 'Finished yesterday', live: false, snippet: `m ${idx} ${O}needle${C}`,
+  })
+
+  it('Down from the search field goes to the first match, Up to the last', async () => {
+    search.mockResolvedValue([hit(1), hit(2), hit(3)])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    const hits = allById(container, 'log-hit')
+    searchBox(container).focus()
+    await act(async () => { searchBox(container).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(hits[0])
+    searchBox(container).focus()
+    await act(async () => { searchBox(container).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(hits[2])
+  })
+
+  it('Down from the search field with nothing typed goes to the first row, and with nothing to go to it does nothing', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    searchBox(container).focus()
+    await act(async () => { searchBox(container).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(allById(container, 'log-conversation')[0])
+    search.mockResolvedValue([])
+    await typeInto(searchBox(container), 'zzz')
+    searchBox(container).focus()
+    await act(async () => { searchBox(container).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(searchBox(container))
+  })
+})
+
+describe('GlobalLogsView: the groups\' words and marks', () => {
+  it('Recent ends in one Earlier fold, which is the Dates grouping', async () => {
+    groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'recent'
+      ? { building: false, groups: [recentGroups().groups[1], { key: 'earlier', name: null, count: 41, live: 0, lastTs: OLD_TS }] }
+      : { building: false, groups: [{ key: dayKey(TODAY_TS), name: null, count: 1, live: 0, lastTs: TODAY_TS }] }))
+    const { container } = await mount(<GlobalLogsView />)
+    const earlier = byId(container, 'log-group-earlier')!
+    expect(earlier.textContent).toContain('Earlier')
+    expect(earlier.textContent).toContain('41')
+    expect(conversationsFn.mock.calls.some(([a]: any[]) => a.key === 'earlier')).toBe(false) // it reads nothing: it is a way to Dates
+    await click(earlier)
+    expect(groupsFn).toHaveBeenLastCalledWith({ by: 'dates' })
+    expect(button(container, 'Dates')!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('Dates names a month where it folds the days of one', async () => {
+    const d = new Date()
+    const ago = new Date(d.getFullYear(), d.getMonth() - 3, 10, 12)
+    const key = `${ago.getFullYear()}-${String(ago.getMonth() + 1).padStart(2, '0')}`
+    groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'dates'
+      ? { building: false, groups: [{ key: dayKey(TODAY_TS), name: null, count: 1, live: 0, lastTs: TODAY_TS }, { key, name: null, count: 9, live: 0, lastTs: ago.getTime() }] }
+      : recentGroups()))
+    const { container } = await mount(<GlobalLogsView />)
+    await click(button(container, 'Dates')!)
+    const names = allById(container, 'log-group').map((g) => g.querySelector('[data-testid="log-group-name"]')?.textContent)
+    const month = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][ago.getMonth()]
+    expect(names).toEqual(['Today', ago.getFullYear() === d.getFullYear() ? month : `${month} ${ago.getFullYear()}`])
+    // a month is a name and a count until it is pressed, and then reads its newest rows by its key
+    await click(byId(container, 'log-group-fold')!)
+    expect(conversationsFn).toHaveBeenCalledWith({ by: 'dates', key, limit: 5 })
+  })
+
+  it('a group head draws its mark: the account\'s own colour dot, this computer\'s system, the Live dot; a project is in the mono face', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    const live = allById(container, 'log-group')[0]
+    expect(live.querySelector('.lg-h .lg-dot[data-tone="green"]')).toBeTruthy()
+    await click(button(container, 'Machines')!)
+    expect(allById(container, 'log-group')[0].querySelector('.lg-h .lg-mk svg')).toBeTruthy()
+    await click(button(container, 'Accounts')!)
+    expect(allById(container, 'log-group')[0].querySelector('.lg-h [data-chip]')).toBeTruthy()
+    expect(allById(container, 'log-group')[1].querySelector('.lg-h [data-chip]')).toBeFalsy() // No account has no colour
+    await click(button(container, 'Projects')!)
+    expect(allById(container, 'log-group')[0].querySelector('.lg-h')?.getAttribute('data-by')).toBe('projects')
+  })
+
+  it('a screen reader hears a group by its name, a row\'s harness by its name, and a state and the match count as a status', async () => {
+    groupsFn.mockResolvedValueOnce({ building: false, groups: [] })
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.querySelector('[data-testid="logs-state"]')?.getAttribute('role')).toBe('status')
+    groupsFn.mockImplementation(async () => recentGroups())
+    await click(container.querySelector('[data-testid="logs-more"]')!) // (a re-read follows a delete; here just a render)
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
+    expect(allById(container, 'log-group').map((g) => g.getAttribute('aria-label'))).toEqual(['Live', 'Today', 'Yesterday', expect.any(String)])
+    const row = allById(container, 'log-conversation')[0]
+    const mark = row.querySelector('[data-harness]') as HTMLElement
+    expect(mark.getAttribute('aria-hidden')).toBeNull()
+    expect(mark.getAttribute('aria-label')).toBe('Claude')
+    search.mockResolvedValue([{ runId: 7, idx: 4, conversationId: 3, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, title: 'T', live: false, snippet: `a ${O}needle${C}` }])
+    await typeInto(searchBox(container), 'needle')
+    expect(byId(container, 'log-match-count')?.getAttribute('role')).toBe('status')
+  })
+})
+
+describe('GlobalLogsView: the list keeps what it shows, and the page keeps its clock', () => {
+  it('a group opened past 200 rows with More keeps every row it showed when the list is read again', async () => {
+    const many = Array.from({ length: 260 }, (_, i) => conv(1000 + i, { title: `Row ${i}`, lastTs: TODAY_TS - i * 1000 }))
+    groupsFn.mockResolvedValue({ building: false, groups: [{ key: dayKey(TODAY_TS), name: null, count: 260, live: 0, lastTs: TODAY_TS }] })
+    conversationsFn.mockImplementation(async ({ before, limit }: { before?: { lastTs: number; conversationId: number }; limit: number }) => {
+      expect(limit).toBeLessThanOrEqual(200)
+      const from = before ? many.findIndex((m) => m.conversationId === before.conversationId) + 1 : 0
+      return many.slice(from, from + limit)
+    })
+    const { container } = await mount(<GlobalLogsView />)
+    for (let i = 0; i < 5; i++) await click(byId(container, 'log-group-more')!)
+    expect(allById(container, 'log-conversation')).toHaveLength(255) // 5 + 5 x 50
+    // a push: the list is read again, and nothing the reader brought in is taken away
+    await act(async () => { push({ sessionId: 's', configId: null, count: 1, conversationId: 1000 }); await wait(LIST_REFRESH_MS + 400) })
+    expect(allById(container, 'log-conversation')).toHaveLength(255)
+    expect(allById(container, 'log-conversation')[254].textContent).toContain('Row 254')
+    expect(conversationsFn.mock.calls.every(([a]: any[]) => a.limit <= 200)).toBe(true)
+  }, 20_000)
+
+  it('the count beside the title stays while the list is read again', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations')
+    let release: (v: unknown) => void = () => {}
+    groupsFn.mockImplementationOnce(() => new Promise((r) => { release = r }))
+    await click(button(container, 'Projects')!)
+    expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations') // while it is read
+    await act(async () => { release(projectGroups()); await wait(20) })
+    expect(byId(container, 'logs-count')?.textContent).toBe('6 conversations')
+  })
+
+  it('a join that merged the open conversation away is followed: the page goes on in the conversation that took it', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(hook.scopes.at(-1)).toEqual({ conversationId: 2 })
+    await act(async () => { push({ sessionId: 's9', configId: null, count: 3, conversationId: 1, mergedFrom: 2 }); await wait(40) })
+    expect(hook.scopes.at(-1)).toEqual({ conversationId: 1 })
+    expect(container.querySelector('[data-testid="logs-conversation"]')).toBeTruthy()
+    // a push that merged another conversation leaves the open one where it is
+    await act(async () => { push({ sessionId: 's9', configId: null, count: 1, conversationId: 3, mergedFrom: 4 }); await wait(40) })
+    expect(hook.scopes.at(-1)).toEqual({ conversationId: 1 })
+  })
+
+  it('the age of a live row and Today move on once a minute while the page is on screen', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      vi.setSystemTime(LIVE.lastTs + 30_000)
+      const { container } = await mount(<GlobalLogsView />)
+      const live = () => allById(container, 'log-conversation').find((r) => r.textContent?.includes('Live one'))!
+      expect(live().textContent).toContain('now')
+      await act(async () => { vi.advanceTimersByTime(60_000) })
+      expect(live().textContent).toContain('1 min')
+      await act(async () => { vi.advanceTimersByTime(120_000) })
+      expect(live().textContent).toContain('3 min')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('the clock does not run while the page\'s tab is not on screen', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      vi.setSystemTime(LIVE.lastTs + 30_000)
+      const { container } = await mount(<TabOnScreen shown={false}><GlobalLogsView /></TabOnScreen>)
+      await act(async () => { vi.advanceTimersByTime(180_000) })
+      const live = allById(container, 'log-conversation').find((r) => r.textContent?.includes('Live one'))!
+      expect(live.textContent).toContain('now')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

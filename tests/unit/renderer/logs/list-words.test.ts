@@ -3,8 +3,9 @@
 // fixed "now" (noon on Wednesday 16 December 2026, local time) and made-up folders.
 import { describe, it, expect } from 'vitest'
 import {
-  ageOf, countOf, dayName, FIRST_ROWS, groupLabel, isFresh, LIST_REFRESH_MS, MORE_ROWS, projectName, RECENT_DAYS, shortDate, splitMarks, timeOf,
+  ageOf, CLOCK_TICK_MS, countOf, dayName, FIRST_ROWS, groupLabel, isFresh, LIST_REFRESH_MS, monthName, MORE_ROWS, projectName, RECENT_DAYS, SEARCH_LIMIT, shortDate, splitMarks, timeOf,
 } from '../../../../src/renderer/components/logs/list-words'
+import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../../src/shared/logs-conversations'
 
 const NOW = new Date(2026, 11, 16, 12, 0, 0).getTime()
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m - 1, d, h, min, 0).getTime()
@@ -17,6 +18,19 @@ describe('the numbers the list keeps', () => {
     expect(MORE_ROWS).toBeLessThanOrEqual(200)
     expect(RECENT_DAYS).toBe(7)
     expect(LIST_REFRESH_MS).toBe(2000)
+    expect(CLOCK_TICK_MS).toBe(60_000)
+    expect(SEARCH_LIMIT).toBe(100)
+  })
+})
+
+describe('monthName', () => {
+  it('the month in full, with the year only for another year; a key that is not a month is given back', () => {
+    expect(monthName('2026-11', NOW)).toBe('November')
+    expect(monthName('2026-12', NOW)).toBe('December')
+    expect(monthName('2025-12', NOW)).toBe('December 2025')
+    expect(monthName('2026-13', NOW)).toBe('2026-13')
+    expect(monthName('2026-12-01', NOW)).toBe('2026-12-01')
+    expect(monthName('live', NOW)).toBe('live')
   })
 })
 
@@ -90,6 +104,12 @@ describe('groupLabel', () => {
     expect(groupLabel('dates', group({ key: '2026-12-14' }), NOW)).toBe('Mon 14 Dec')
   })
 
+  it('Recent ends in Earlier; Dates names a month where it has folded the days of one', () => {
+    expect(groupLabel('recent', group({ key: 'earlier' }), NOW)).toBe('Earlier')
+    expect(groupLabel('dates', group({ key: '2026-11' }), NOW)).toBe('November')
+    expect(groupLabel('dates', group({ key: '2025-06' }), NOW)).toBe('June 2025')
+  })
+
   it('Projects: the folder\'s own name, Home folder for the home folder, No project for none', () => {
     expect(groupLabel('projects', group({ key: 'a', name: '/work/alpha' }), NOW)).toBe('alpha')
     expect(groupLabel('projects', group({ key: 'h', name: '/home/someone', isHome: true }), NOW)).toBe('Home folder')
@@ -110,14 +130,23 @@ describe('groupLabel', () => {
 
 describe('splitMarks', () => {
   it('cuts a match\'s line at the words the search marked', () => {
-    expect(splitMarks('a [needle] here')).toEqual([{ text: 'a ', mark: false }, { text: 'needle', mark: true }, { text: ' here', mark: false }])
-    expect(splitMarks('[one] and [two]')).toEqual([{ text: 'one', mark: true }, { text: ' and ', mark: false }, { text: 'two', mark: true }])
+    expect(splitMarks(`a ${O}needle${C} here`)).toEqual([{ text: 'a ', mark: false }, { text: 'needle', mark: true }, { text: ' here', mark: false }])
+    expect(splitMarks(`${O}one${C} and ${O}two${C}`)).toEqual([{ text: 'one', mark: true }, { text: ' and ', mark: false }, { text: 'two', mark: true }])
   })
 
-  it('a line with nothing marked, an open bracket or an empty pair is one plain part', () => {
+  it('brackets in the text are the text\'s own: they are never a mark, with or without a mark beside them', () => {
+    expect(splitMarks('set arr[0] and [config] now')).toEqual([{ text: 'set arr[0] and [config] now', mark: false }])
+    expect(splitMarks(`set arr[0] then fix the ${O}needle${C} in [config]`)).toEqual([
+      { text: 'set arr[0] then fix the ', mark: false }, { text: 'needle', mark: true }, { text: ' in [config]', mark: false },
+    ])
+    expect(splitMarks(`${O}[x]${C}`)).toEqual([{ text: '[x]', mark: true }])
+  })
+
+  it('a line with nothing marked, a mark left open or an empty pair is plain, and no control character is drawn', () => {
     expect(splitMarks('plain')).toEqual([{ text: 'plain', mark: false }])
-    expect(splitMarks('a [b')).toEqual([{ text: 'a [b', mark: false }])
-    expect(splitMarks('x [] y')).toEqual([{ text: 'x [] y', mark: false }])
+    expect(splitMarks(`a ${O}b`)).toEqual([{ text: 'a b', mark: false }])
+    expect(splitMarks(`x ${O}${C} y`).filter((p) => p.mark)).toEqual([])
+    expect(splitMarks(`x ${O}${C} y`).map((p) => p.text).join('')).toBe('x  y')
     expect(splitMarks('')).toEqual([])
   })
 })

@@ -8,7 +8,7 @@ export default function LogState({ words, action, onAction, className }: {
   className?: string
 }) {
   return (
-    <div className={`lg-state${className ? ` ${className}` : ''}`} data-testid="logs-state">
+    <div className={`lg-state${className ? ` ${className}` : ''}`} role="status" data-testid="logs-state">
       <span>{words}</span>
       {action && onAction && <button type="button" className="lg-retry" onClick={onAction}>{action}</button>}
     </div>

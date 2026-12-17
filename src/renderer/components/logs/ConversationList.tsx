@@ -3,29 +3,42 @@
 // Dates) regroups the same rows and hides none of them. A group is a name and a count,
 // then its newest five rows and a More fold; a group with nothing in the last seven days
 // is only the name and the count until it is pressed. Each group reads its own rows, and
-// only while it is open: the list holds nothing it is not showing.
+// only while it is open: the list holds nothing it is not showing. Recent ends in one
+// Earlier fold, which is the Dates grouping (a day, then a month, at a press).
 //
 // While the reader searches, the same list shows the matches in place of the groups.
 // Every state is a few words in its own place (LogState) or grey bars (Skeleton).
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Chip } from '../accounts/Contexts'
-import { HarnessPill } from '../sidebar/Badges'
+import { ColourChip } from '../rows/RowParts'
+import { HarnessPill, harnessName } from '../sidebar/Badges'
+import { MachineGlyph } from '../MachineMark'
 import LogState from './LogState'
 import Skeleton from './Skeleton'
 import {
   ageOf, countOf, FIRST_ROWS, groupLabel, isFresh, MORE_ROWS, projectName, shortDate, splitMarks, timeOf,
 } from './list-words'
+import { useEmailChipColourKey } from '../../hooks/useAccountChip'
+import { useResolvedTheme } from '../../hooks/useThemeController'
+import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
+import { useSettingsStore } from '../../stores/settingsStore'
+import { resolveIdentityColor } from '../../../shared/identity-colors'
+import { thisComputerKind } from '../../../shared/machine-kinds'
 import { CONVERSATION_BY, CONVERSATIONS_PAGE_MAX } from '../../../shared/logs-conversations'
 import type { ConversationBy, ConversationGroup, ConversationRow, PlacedHit } from '../../../shared/logs-conversations'
 
-/** What the page knows of the list: being read, not readable, or read (and whether the one-time build is still running). */
+/** What the page knows of the list: being read, not readable (`build`: the one-time build stopped on an error), or read (and whether the build is still running). */
 export type ListState =
   | { kind: 'loading' }
-  | { kind: 'failed' }
+  | { kind: 'failed'; build?: boolean }
   | { kind: 'ready'; by: ConversationBy; building: boolean; groups: ConversationGroup[] }
 
-/** What the search shows: its matches, a failure, or nothing yet (the typing has not stopped). */
-export interface SearchView { hits: PlacedHit[] | 'failed' | null }
+/** What the search shows: its matches (`more`: there are more than it shows), a failure, or grey bars (the typing has not stopped, or the one-time build has not ended). */
+export interface SearchView { hits: PlacedHit[] | 'failed' | null; more?: boolean }
+
+/** The place of a match the reader picked. */
+export interface PickedHit { runId: number; idx: number }
 
 const BY_LABEL: Readonly<Record<ConversationBy, string>> = {
   recent: 'Recent', projects: 'Projects', machines: 'Machines', accounts: 'Accounts', dates: 'Dates',
@@ -42,7 +55,7 @@ function Row({ row, by, now, current, onOpen }: { row: ConversationRow; by: Conv
   const dayView = by === 'recent' || by === 'dates'
   return (
     <button type="button" className="lg-row" aria-current={current} data-testid="log-conversation" data-conversation={row.conversationId} onClick={() => onOpen(row)}>
-      <HarnessPill harness={row.provider} mark decorative />
+      <HarnessPill harness={row.provider} mark label={harnessName(row.provider)} />
       <span className="lg-t">{row.title}</span>
       <span className="lg-age">
         {row.live
@@ -62,7 +75,7 @@ function Hit({ hit, current, onOpen }: { hit: PlacedHit; current: boolean; onOpe
   const project = projectName(hit.projectCwd)
   return (
     <button type="button" className="lg-row lg-hit" aria-current={current} data-testid="log-hit" onClick={() => onOpen(hit)}>
-      <HarnessPill harness={hit.provider} mark decorative />
+      <HarnessPill harness={hit.provider} mark label={harnessName(hit.provider)} />
       <span className="lg-t">{splitMarks(hit.snippet).map((p, i) => (p.mark ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</span>
       <span className="lg-m">
         <span className="lg-n">{shortDate(hit.ts)} {timeOf(hit.ts)}</span>
@@ -73,7 +86,30 @@ function Hit({ hit, current, onOpen }: { hit: PlacedHit; current: boolean; onOpe
   )
 }
 
-function GroupSection({ by, group, label, now, version, openId, onOpen, onRows }: {
+/** The dot of an account's own colour, as the Accounts page draws it. */
+function AccountDot({ email }: { email: string }) {
+  const profiles = useAccountProfilesStore((s) => s.profiles)
+  const overrides = useSettingsStore((s) => s.settings.accountColourOverrides)
+  const key = useEmailChipColourKey(email, { profiles, overrides }, undefined)
+  const theme = useResolvedTheme()
+  return <ColourChip colour={resolveIdentityColor(key, theme)} className="shrink-0 lg-mk" aria-hidden />
+}
+
+/** The system of a machine, drawn small before its name: this computer's own, or a machine the app holds. */
+function MachineHeadMark({ id }: { id: string }) {
+  const machines = useHostAccountsStore((s) => s.machines)
+  const kind = id === '' ? thisComputerKind(undefined, window.electronPlatform) : machines.find((m) => m.did === id || m.name === id)?.kind
+  return kind ? <span className="lg-mk" aria-hidden="true"><MachineGlyph kind={kind} size={12} /></span> : null
+}
+
+function GroupMark({ by, group }: { by: ConversationBy; group: ConversationGroup }) {
+  if (by === 'accounts' && group.key !== '') return <AccountDot email={group.key} />
+  if (by === 'machines') return <MachineHeadMark id={group.key} />
+  if (by === 'recent' && group.key === 'live') return <span className="lg-dot lg-mk" data-tone="green" aria-hidden="true" />
+  return null
+}
+
+function GroupSection({ by, group, label, now, version, openId, onOpen, onRows, onEarlier }: {
   by: ConversationBy
   group: ConversationGroup
   label: string
@@ -82,34 +118,49 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows }
   openId: number | null
   onOpen: (r: ConversationRow) => void
   onRows: (rows: ConversationRow[]) => void
+  onEarlier: () => void
 }) {
-  const fresh = (by === 'recent' && group.key === 'live') || isFresh(group.lastTs, now)
+  const earlier = by === 'recent' && group.key === 'earlier'
+  const fresh = (by === 'recent' && group.key === 'live') || (!earlier && isFresh(group.lastTs, now))
   // The reader's own choice wins; until there is one, a group is open when it has something recent.
   const [toggled, setToggled] = useState<boolean | null>(null)
-  const open = toggled ?? fresh
+  const open = !earlier && (toggled ?? fresh)
   const [rows, setRows] = useState<ConversationRow[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [again, setAgain] = useState(0)
   const [moreBusy, setMoreBusy] = useState(false)
   const shown = useRef(0)
 
-  // A read, not a reset: the first screen of the group (or as many rows as the reader
-  // has brought in, so a refresh does not take them away), again at a show, a refresh
-  // of the list and a Retry.
+  // A read, not a reset: the first screen of the group, or as many rows as the reader has
+  // brought in (in pages, as the channel gives 200 at the most), so a refresh does not take
+  // them away; again at a show, a refresh of the list and a Retry.
   useEffect(() => {
     if (!open) return
     let live = true
-    window.electronAPI.logs2.conversations({ by, key: group.key, limit: Math.min(CONVERSATIONS_PAGE_MAX, Math.max(FIRST_ROWS, shown.current)) }).then(
-      (r) => {
-        if (!live) return
-        const got = Array.isArray(r) ? r : []
+    const want = Math.max(FIRST_ROWS, shown.current)
+    void (async () => {
+      try {
+        const got: ConversationRow[] = []
+        let limit = Math.min(CONVERSATIONS_PAGE_MAX, want)
+        let before: { lastTs: number; conversationId: number } | undefined
+        for (;;) {
+          const page = await window.electronAPI.logs2.conversations({ by, key: group.key, ...(before ? { before } : {}), limit })
+          if (!live) return
+          const rows = Array.isArray(page) ? page : []
+          got.push(...rows)
+          if (rows.length < limit || got.length >= want) break
+          const last = rows[rows.length - 1]
+          before = { lastTs: last.lastTs, conversationId: last.conversationId }
+          limit = Math.min(CONVERSATIONS_PAGE_MAX, want - got.length)
+        }
         shown.current = got.length
         setRows(got)
         setFailed(false)
         onRows(got)
-      },
-      () => { if (live) setFailed(true) },
-    )
+      } catch {
+        if (live) setFailed(true)
+      }
+    })()
     return () => { live = false }
   }, [open, version, again]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -137,6 +188,7 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows }
 
   const name = <span className="lg-nm" data-testid="log-group-name">{label}</span>
   const count = <span className="lg-c">{group.count.toLocaleString('en-US')}</span>
+  const head = <><GroupMark by={by} group={group} />{name}{count}</>
   const left = rows ? group.count - rows.length : 0
   const body: ReactNode = !open ? null
     : failed ? <LogState words="Could not load" action="Retry" onAction={() => setAgain((n) => n + 1)} />
@@ -155,24 +207,38 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows }
     )
 
   return (
-    <section className="lg-day" data-testid="log-group" data-group={group.key}>
-      {fresh
-        ? <div className="lg-h">{name}{count}</div>
-        : <button type="button" className="lg-fold lg-h" aria-expanded={open} data-testid="log-group-fold" onClick={() => setToggled(!open)}>{CHEVRON}{name}{count}</button>}
+    <section className="lg-day" aria-label={label} data-testid="log-group" data-group={group.key}>
+      {earlier
+        ? <button type="button" className="lg-fold lg-h" data-testid="log-group-earlier" onClick={onEarlier}>{CHEVRON}{name}{count}</button>
+        : fresh
+          ? <div className="lg-h" data-by={by}>{head}</div>
+          : <button type="button" className="lg-fold lg-h" data-by={by} aria-expanded={open} data-testid="log-group-fold" onClick={() => setToggled(!open)}>{CHEVRON}{head}</button>}
       {body}
     </section>
   )
 }
 
-export function ConversationList({ by, onBy, list, search, version, openId, onOpen, onOpenHit, onRows, onRetry, onRetrySearch, accountName, listRef }: {
+/** Puts the cursor on the first row or match of the list (or the last): the way in from the search field. */
+export function focusListItem(list: HTMLElement | null, which: 'first' | 'last'): boolean {
+  const items = list ? Array.from(list.querySelectorAll<HTMLElement>('[data-testid="log-conversation"], [data-testid="log-hit"]')) : []
+  if (items.length === 0) return false
+  items[which === 'first' ? 0 : items.length - 1].focus()
+  return true
+}
+
+export function ConversationList({ by, onBy, list, search, now, version, openId, picked, onOpen, onOpenHit, onRows, onRetry, onRetrySearch, accountName, listRef }: {
   by: ConversationBy
   onBy: (by: ConversationBy) => void
   list: ListState
   /** The matches in place of the groups while the reader searches; null when not. */
   search: SearchView | null
+  /** The page's clock: the age of a live row, Today and Yesterday. */
+  now: number
   /** Changes when the list moved on: every open group reads again. */
   version: number
   openId: number | null
+  /** The match the reader picked: the only one that is current. */
+  picked: PickedHit | null
   onOpen: (row: ConversationRow) => void
   onOpenHit: (hit: PlacedHit) => void
   /** Rows a group read, so the page knows the title of what is open. */
@@ -182,8 +248,6 @@ export function ConversationList({ by, onBy, list, search, version, openId, onOp
   accountName: (email: string) => string | null
   listRef?: Ref<HTMLElement>
 }) {
-  const now = Date.now()
-
   // Up and Down move through the rows (and the matches); Enter presses the focused one, as a button does.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -203,9 +267,11 @@ export function ConversationList({ by, onBy, list, search, version, openId, onOp
       : hits === 'failed' ? <LogState words="Search failed" action="Retry" onAction={onRetrySearch} />
       : hits.length === 0 ? <LogState words="No matches" />
       : (
-        <section className="lg-day">
-          <div className="lg-h"><span className="lg-nm">{hits.length === 1 ? '1 match' : `${hits.length.toLocaleString('en-US')} matches`}</span></div>
-          {hits.map((h) => <Hit key={`${h.runId}:${h.idx}`} hit={h} current={openId === h.conversationId} onOpen={onOpenHit} />)}
+        <section className="lg-day" aria-label="Matches">
+          <div className="lg-h" role="status" data-testid="log-match-count">
+            <span className="lg-nm">{search.more ? `${hits.length.toLocaleString('en-US')}+ matches` : hits.length === 1 ? '1 match' : `${hits.length.toLocaleString('en-US')} matches`}</span>
+          </div>
+          {hits.map((h) => <Hit key={`${h.runId}:${h.idx}`} hit={h} current={!!picked && picked.runId === h.runId && picked.idx === h.idx} onOpen={onOpenHit} />)}
         </section>
       )
   } else if (list.kind === 'loading' || (list.kind === 'ready' && list.building)) {
@@ -226,6 +292,7 @@ export function ConversationList({ by, onBy, list, search, version, openId, onOp
         openId={openId}
         onOpen={onOpen}
         onRows={onRows}
+        onEarlier={() => onBy('dates')}
       />
     ))
   }

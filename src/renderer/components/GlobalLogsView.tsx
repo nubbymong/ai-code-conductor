@@ -14,11 +14,11 @@
 // effect asks afresh, which is right; a resetting one would put things back).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
-import { ConversationList, type ListState } from './logs/ConversationList'
+import { ConversationList, focusListItem, type ListState } from './logs/ConversationList'
 import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
 import LogState from './logs/LogState'
 import Skeleton from './logs/Skeleton'
-import { countOf, LIST_REFRESH_MS, projectName } from './logs/list-words'
+import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
 import { DotsButton, ItemMenu, type MenuEntry } from './ui/ItemMenu'
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -26,7 +26,7 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { acquireLogsFollow } from '../lib/logs-follow'
 import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
-import type { ConversationBy, ConversationGroups, ConversationRow, PlacedHit } from '../../shared/logs-conversations'
+import type { ConversationBy, ConversationGroups, ConversationRow, DeleteConversationResult, PlacedHit } from '../../shared/logs-conversations'
 
 const logsIcon = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -36,8 +36,6 @@ const logsIcon = (
 
 /** The wait after the last key before the search is read. */
 const SEARCH_WAIT_MS = 300
-/** Matches the search brings back at most. */
-const SEARCH_LIMIT = 100
 const NO_HITS: PlacedHit[] = []
 
 /** Menu 43: the page's More. */
@@ -46,19 +44,24 @@ export function logsMenu(act: { deleteAll: () => void }): MenuEntry[] {
 }
 
 /** What the page knows of a conversation it has been shown: its title, and whether it is live now. */
-type Known = Record<number, { title: string; live: boolean; provisional?: true }>
+type Known = Record<number, { title: string; live: boolean }>
 
-/** The rows added to what is known; the same object when nothing changed (no render for a read that found nothing new). */
-function withRows(cur: Known, rows: readonly ConversationRow[]): Known {
+/** The conversations added to what is known (a row of a group, a match, the session's own); the same object when nothing changed (no render for a read that found nothing new). */
+function withKnown(cur: Known, items: ReadonlyArray<{ conversationId: number; title: string; live: boolean }>): Known {
   let next: Known | null = null
-  for (const r of rows) {
+  for (const r of items) {
     const had = cur[r.conversationId]
-    if (had && !had.provisional && had.title === r.title && had.live === r.live) continue
+    if (had && had.title === r.title && had.live === r.live) continue
     next ??= { ...cur }
     next[r.conversationId] = { title: r.title, live: r.live }
   }
   return next ?? cur
 }
+
+/** Why a Delete came back without a deletion: it is live, or it could not be done. */
+type DeleteRefusal = 'live' | 'failed'
+const refusalOf = (res: DeleteConversationResult | null | undefined): DeleteRefusal | null =>
+  res && res.deleted === true ? null : res && res.deleted === false && 'live' in res && res.live ? 'live' : 'failed'
 
 interface Props {
   initialSessionId?: string | null
@@ -84,11 +87,16 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const [moreAt, setMoreAt] = useState<HTMLElement | null>(null)
   const [ask, setAsk] = useState<'one' | 'all' | null>(null)
   const [busy, setBusy] = useState(false)
-  const [askFailed, setAskFailed] = useState(false)
+  const [askFailed, setAskFailed] = useState<DeleteRefusal | null>(null)
   const [linkTaken, setLinkTaken] = useState<string | null>(null)
+  // The page's clock moves once a minute while it is on screen (the age of a live row, Today and Yesterday).
+  const [, setTick] = useState(0)
   const seq = useRef(0)
   const instantSearch = useRef(false)
+  const retryNext = useRef(false)
+  const lastTotal = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLElement>(null)
   const onScreen = useSurfaceOnScreen()
 
   // The page follows live while it is on screen, and only then: the page host lets
@@ -102,11 +110,14 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   useEffect(() => {
     if (loggingEnabled === false) return
     let live = true
-    window.electronAPI.logs2.conversationGroups({ by }).then(
+    // A Retry asks the worker to build again too (one that stopped on an error); a plain read never does.
+    const retry = retryNext.current
+    retryNext.current = false
+    window.electronAPI.logs2.conversationGroups({ by, ...(retry ? { retry: true } : {}) }).then(
       (res) => {
         if (!live) return
         const ok = !!res && Array.isArray(res.groups)
-        setRead({ by, res: ok ? { building: !!res.building, groups: res.groups } : { building: false, groups: [] } })
+        setRead({ by, res: ok ? { building: !!res.building, ...(res.failed ? { failed: true } : {}), groups: res.groups } : { building: false, groups: [] } })
       },
       () => { if (live) setRead({ by, res: 'failed' }) },
     )
@@ -120,6 +131,12 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     let timer: ReturnType<typeof setTimeout> | null = null
     const off = window.electronAPI.logs2.onNewMessages((e) => {
       if (e.built) { setVersion((v) => v + 1); return }
+      // Rows joined this conversation into an older one: the one that was open is gone, and the page goes on in the one that took it.
+      if (typeof e.mergedFrom === 'number' && typeof e.conversationId === 'number') {
+        const from = e.mergedFrom
+        const into = e.conversationId
+        setOpenId((cur) => (cur === from ? into : cur))
+      }
       if (timer) return
       timer = setTimeout(() => { timer = null; setVersion((v) => v + 1) }, LIST_REFRESH_MS)
     })
@@ -133,13 +150,18 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     if (!initialSessionId || linkTaken === initialSessionId) return
     let live = true
     void (async () => {
-      let id: number | null = null
+      let ref: { conversationId: number; title: string; live: boolean } | null = null
       try {
         const res = await window.electronAPI.logs2.conversationForSession({ sessionId: initialSessionId })
-        id = typeof res === 'number' ? res : null
+        ref = res && typeof res.conversationId === 'number' ? res : null
       } catch { /* the page stays on the latest */ }
       if (!live) return
-      if (id !== null) { setOpenId(id); setJump(null) }
+      if (ref !== null) {
+        const named = ref
+        setKnown((k) => withKnown(k, [named]))
+        setOpenId(named.conversationId)
+        setJump(null)
+      }
       setLinkTaken(initialSessionId)
       onInitialSessionConsumed?.()
     })()
@@ -149,6 +171,8 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const list: ListState = useMemo(() => {
     if (read === null || read.by !== by) return { kind: 'loading' }
     if (read.res === 'failed') return { kind: 'failed' }
+    // The one-time build stopped on an error: the list says so, with a Retry that builds again.
+    if (read.res.building && read.res.failed) return { kind: 'failed', build: true }
     return { kind: 'ready', by: read.by, building: read.res.building, groups: read.res.groups }
   }, [read, by])
   const groups = list.kind === 'ready' && !list.building ? list.groups : null
@@ -162,7 +186,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     window.electronAPI.logs2.conversations({ by, key: g.key, limit: 1 }).then(
       (rows) => {
         if (!live || !Array.isArray(rows) || !rows[0]) return
-        setKnown((k) => withRows(k, rows))
+        setKnown((k) => withKnown(k, rows))
         setOpenId((cur) => cur ?? rows[0].conversationId)
       },
       () => { /* the list says it could not load; nothing is open */ },
@@ -170,21 +194,33 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     return () => { live = false }
   }, [openId, linkPending, groups, by])
 
-  // The search: read once the typing stops, tagged with the words it was read for.
+  // The search: read once the typing stops, tagged with the words it was read for. Not while the
+  // one-time build is running (or has stopped on an error): the worker has not placed every row yet,
+  // so what it found would be too little and "No matches" would be wrong. The page shows grey bars
+  // for it, and the search is read when the build has ended (the list reads again at its notice).
   const q = query.trim()
+  const buildWait = list.kind === 'loading' || (list.kind === 'ready' && list.building) || (list.kind === 'failed' && !!list.build)
   useEffect(() => {
-    if (!q || loggingEnabled === false) return
+    if (!q || loggingEnabled === false || buildWait) return
     let live = true
     const wait = instantSearch.current ? 0 : SEARCH_WAIT_MS
     instantSearch.current = false
     const t = setTimeout(() => {
-      window.electronAPI.logs2.search({ query: q, limit: SEARCH_LIMIT }).then(
+      // one more than is shown is asked for, so "100+ matches" is true
+      window.electronAPI.logs2.search({ query: q, limit: SEARCH_LIMIT + 1 }).then(
         (rows) => { if (live) setFound({ q, hits: Array.isArray(rows) ? rows : [] }) },
         () => { if (live) setFound({ q, hits: 'failed' }) },
       )
     }, wait)
     return () => { live = false; clearTimeout(t) }
-  }, [q, loggingEnabled, searchAgain])
+  }, [q, loggingEnabled, searchAgain, buildWait])
+
+  // The clock: the age of a live row and Today and Yesterday are read again once a minute while the page is on screen.
+  useEffect(() => {
+    if (!onScreen) return
+    const t = setInterval(() => setTick((n) => n + 1), CLOCK_TICK_MS)
+    return () => clearInterval(t)
+  }, [onScreen])
 
   // '/' puts the cursor in the search field, unless the reader is typing somewhere or a dialog is up,
   // and only while this page's tab is on screen.
@@ -203,7 +239,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   }, [onScreen])
 
   const searching = q !== ''
-  const shownHits = searching && found && found.q === q ? found.hits : null
+  const answered = searching && !buildWait && found && found.q === q ? found : null
+  const shownHits = answered && Array.isArray(answered.hits) ? answered.hits.slice(0, SEARCH_LIMIT) : answered ? ('failed' as const) : null
+  const moreHits = !!answered && Array.isArray(answered.hits) && answered.hits.length > SEARCH_LIMIT
+  // The one match the reader picked: the only one that is current, in the list and in the transcript.
+  const picked = jump ? { runId: jump.runId, idx: jump.idx } : null
   // The matches that are in the open conversation: marked on its outline.
   const here = useMemo(
     () => (Array.isArray(shownHits) && openId !== null ? shownHits.filter((h) => h.conversationId === openId) : NO_HITS),
@@ -215,33 +255,35 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     [profiles, accountAliases],
   )
 
-  const onRows = useCallback((rows: ConversationRow[]) => setKnown((k) => withRows(k, rows)), [])
+  const onRows = useCallback((rows: ConversationRow[]) => setKnown((k) => withKnown(k, rows)), [])
   const onOpen = useCallback((row: ConversationRow) => {
-    setKnown((k) => withRows(k, [row]))
+    setKnown((k) => withKnown(k, [row]))
     setOpenId(row.conversationId)
     setJump(null)
   }, [])
   const onOpenHit = useCallback((h: PlacedHit) => {
-    // A match carries no title: the project stands in until a read of its group knows it.
-    setKnown((k) => (k[h.conversationId] ? k : { ...k, [h.conversationId]: { title: projectName(h.projectCwd) ?? 'Conversation', live: false, provisional: true } }))
+    // A match carries its conversation's title and whether it is live: the header is right from the first frame.
+    setKnown((k) => withKnown(k, [h]))
     setOpenId(h.conversationId)
     setJump({ runId: h.runId, idx: h.idx, seq: ++seq.current })
   }, [])
 
-  const clearQuery = () => { setQuery(''); setFound(null) }
-  const retryList = () => { setRead(null); setVersion((v) => v + 1) }
+  const clearQuery = () => { setQuery(''); setFound(null); setJump(null) }
+  const retryList = () => { retryNext.current = true; setRead(null); setVersion((v) => v + 1) }
   const retrySearch = () => { instantSearch.current = true; setFound(null); setSearchAgain((n) => n + 1) }
 
   const confirmDelete = async () => {
     if (busy || !ask) return
     setBusy(true)
-    setAskFailed(false)
+    setAskFailed(null)
     try {
       if (ask === 'all') {
         await window.electronAPI.logs2.clearAll()
         clearQuery()
       } else if (openId !== null) {
-        await window.electronAPI.logs2.deleteConversation({ conversationId: openId })
+        // A refusal (the conversation went live, or it could not be done) is not a deletion: the dialog stays and says why.
+        const refused = refusalOf(await window.electronAPI.logs2.deleteConversation({ conversationId: openId }))
+        if (refused) { setAskFailed(refused); return }
       }
       setOpenId(null)
       setJump(null)
@@ -251,12 +293,12 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
       setVersion((v) => v + 1)
     } catch (err) {
       console.error('[GlobalLogsView] delete failed', err)
-      setAskFailed(true)
+      setAskFailed('failed')
     } finally {
       setBusy(false)
     }
   }
-  const closeAsk = () => { if (!busy) { setAsk(null); setAskFailed(false) } }
+  const closeAsk = () => { if (!busy) { setAsk(null); setAskFailed(null) } }
 
   if (loggingEnabled === false) {
     return (
@@ -266,8 +308,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     )
   }
 
-  const total = groups ? groups.reduce((n, g) => n + g.count, 0) : 0
+  // The count beside the title keeps its last value while the list is read again (a chip, a Retry).
+  if (groups) lastTotal.current = groups.reduce((n, g) => n + g.count, 0)
+  const total = lastTotal.current
   const open = openId !== null ? known[openId] : undefined
+  const now = Date.now()
   const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
 
   const head = (
@@ -283,7 +328,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           aria-label="Search conversations"
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); clearQuery() } }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && query) { e.stopPropagation(); clearQuery() }
+            // Down goes to the first match (or row), Up to the last
+            else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && focusListItem(listRef.current, e.key === 'ArrowDown' ? 'first' : 'last')) e.preventDefault()
+          }}
         />
         {query && (
           <button type="button" className="x" aria-label="Clear search" title="Clear search" onClick={clearQuery}>
@@ -312,9 +361,12 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           by={by}
           onBy={setBy}
           list={list}
-          search={searching ? { hits: shownHits } : null}
+          search={searching && !(list.kind === 'failed' && list.build) ? { hits: shownHits, more: moreHits } : null}
+          now={now}
           version={version}
           openId={openId}
+          picked={picked}
+          listRef={listRef}
           onOpen={onOpen}
           onOpenHit={onOpenHit}
           onRows={onRows}
@@ -337,19 +389,34 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           <div className="lg-conv">{pending && <Skeleton className="lg-rskel" />}</div>
         )}
       </div>
-      {ask && <DeleteDialog all={ask === 'all'} busy={busy} failed={askFailed} onConfirm={() => void confirmDelete()} onCancel={closeAsk} />}
+      {ask && (
+        <DeleteDialog
+          all={ask === 'all'}
+          name={ask === 'all' ? countOf(total, 'conversation') : open?.title ?? 'Conversation'}
+          busy={busy}
+          failed={askFailed}
+          onConfirm={() => void confirmDelete()}
+          onCancel={closeAsk}
+        />
+      )}
     </PageFrame>
   )
 }
 
-/** The page's own dialog for Delete and Delete all: a title, a failure if there was one, Cancel and the red button. */
-function DeleteDialog({ all, busy, failed, onConfirm, onCancel }: { all: boolean; busy: boolean; failed: boolean; onConfirm: () => void; onCancel: () => void }) {
+/** The words of a Delete that came back without a deletion. */
+const REFUSED_WORDS: Readonly<Record<DeleteRefusal, string>> = { live: 'Still live', failed: 'Could not delete' }
+
+/** The page's own dialog for Delete and Delete all: a title, what it is about (the conversation's own name), a failure if there was one, Cancel and the red button. */
+function DeleteDialog({ all, name, busy, failed, onConfirm, onCancel }: { all: boolean; name: string; busy: boolean; failed: DeleteRefusal | null; onConfirm: () => void; onCancel: () => void }) {
   useDialogEscape(onCancel)
   return (
     <DialogOverlay testId="logs-delete-dialog">
       <DialogPanel labelledBy="logs-delete-title">
         <DialogHeader title={all ? 'Delete all conversations' : 'Delete conversation'} titleId="logs-delete-title" onClose={onCancel} />
-        {failed && <DialogBody><span role="alert" className="lg-state">Could not delete</span></DialogBody>}
+        <DialogBody>
+          <div className="lg-dname" data-testid="logs-delete-name" title={name}>{name}</div>
+          {failed && <span role="alert" className="lg-state" data-testid="logs-delete-failed">{REFUSED_WORDS[failed]}</span>}
+        </DialogBody>
         <DialogFooter>
           <DialogButton onClick={onCancel} disabled={busy}>Cancel</DialogButton>
           <DialogButton variant="danger-solid" onClick={onConfirm} disabled={busy} testId="logs-delete-confirm">{all ? 'Delete all' : 'Delete'}</DialogButton>
