@@ -1048,14 +1048,15 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
         return;
     };
     assert!(drawn, "the notice is not drawn in {:06x} over {:06x}: its surface {:02x?}, its band {:02x?}. {}", set.surface, set.band, p[0], p[1], describe(window));
-    // The title bar: only where the screen shows this window (its surface and band are what the window drew).
+    // The title bar: only where the screen shows this window (its surface and band are what the window drew), waited for a while.
     let on_screen = |s: &[[u8; 3]]| is_colour(s[0], set.surface) && is_colour(s[1], set.band);
     let mut bar = None;
     let bar_right = until(Duration::from_secs(10), || {
         bar = pixels_at(window, &[(4, 4), (4, 150), (300, -6)]);
         match &bar {
             None => true,
-            Some(s) if !on_screen(s) => true,
+            // Not on the screen (yet): wait for it, and skip once the wait is over.
+            Some(s) if !on_screen(s) => false,
             Some(s) => s[2].iter().all(|c| *c < 0x70) == dark_bar,
         }
     });

@@ -172,10 +172,17 @@ statusline-watcher.ts are untouched), so the live SSH matrix does not apply.
   failed both times. The Rust tests (`helper/tests/notice.rs`: scheme choice and a change
   while open, the 4.5:1 ratios, the light set unchanged, 11 s versus 20 s for the window,
   the sessions and the page, the sleep and wake rules; `helper/tests/notice_window.rs`: the
-  real tray, the 11 s and 20 s waits, and a dark and a light read of the real window from the
-  screen, title bar included, with `notice-stall-dark.png` and `notice-closed-dark.png`
-  beside the Windows helper build) run in the Helper job: the first file on all four legs,
-  the second on the two Windows legs. Not compiled or run on the author's PC.
+  real tray, the 11 s and 20 s waits, and a dark and a light read of the real window) run in
+  the Helper job: the first file on all four legs, the second on the two Windows legs. The
+  colour read takes the surface and band from the window's own device context, and the title
+  bar (which is not in that area) from the screen, waiting for the screen to show the notice.
+  On the windows-11-arm runner the screen shows a Windows setup page over the desktop (its
+  picture of the notice is that page: the first colour check read the page and failed), so
+  there the title bar is not read and the test says so; the dark title bar is read on
+  windows-2025. Each run writes `notice-colours.txt` (what each check read) and the pictures
+  (`notice-stall-dark.png`, `notice-closed-dark.png`, the light one, and a `-own.png` of the
+  window's own area for each) beside the Windows helper build in the job's upload. Not compiled
+  or run on the author's PC.
 - Not run on the author's PC because they are HOST QUARANTINE files: config-dir-follows-
   resources, config-manager-read-failures, persist-latch and eight more that reach the real
   config manager or settings. They need `windows_tests` on the aggregate.
