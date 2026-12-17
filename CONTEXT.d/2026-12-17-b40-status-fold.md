@@ -62,7 +62,8 @@ found by the first run of the built-app check):
 2. **A fall back that starts nothing says it gave up, unless the machine answered**
    (`helper-pty.ts` `fallBack`): the word `gaveup` is sent when nothing started and the
    machine did not answer, so the part is not left reading Reconnecting. A retry the machine
-   answered closes with `back`, never `gaveup`, and a retry nothing answered closes with `gaveup`,
+   answered closes with `back`, never `gaveup` (except the two named limits below, the only ones left),
+   and a retry nothing answered closes with `gaveup`,
    never `back`: which one is decided where each error is THROWN (the third review round below), not
    by the class of the error.
 3. **A lost link needs a tab of the user's that ended there** (`servicesModel.ts` `linkLost`).
@@ -156,7 +157,9 @@ after) and `helper-pty-link-retry.test.ts`.
 How the class was searched: every `new FinalError`, `new NothingStartedError`, `failWith` and
 `refuseContainer` call in `remote-helper/session.ts`, every `fallBack` call in `helper-pty.ts`
 (grep, then read the line above each), and each thrower they call (`prepareAccountFolder`,
-`readHostForStart`, `launchFailure`, `readMachineAccounts`). The rule each site follows: `answered`
+`readHostForStart`, `launchFailure`, `readMachineAccounts`); the recheck of the third round then read every
+`giveUp` and every catch of `attach` as well, and found the two sites below that the first pass of `fallBack`
+calls missed. The rule each site follows: `answered`
 is true only where an exec of THIS start reached the machine and got its answer (a refusal of its
 own, a result the app declines), or where the app decided AFTER such an answer; false where
 nothing reached it (no route, no read, no answer) and where the app decided before it asked.
@@ -179,9 +182,18 @@ nothing reached it (no route, no read, no answer) and where the app decided befo
 | `refuseContainer` | true; false for a step that ended with `LOST_EXIT_CODE` (the link dropped) |
 | `openContainerTab`: `c.open()` returned a reason | true (it answers a reason by contract); a throw is a plain error, false |
 | `HelperPty.runLaunch`: the holder refused the launch | `attachRefused(err)`: a code of the holder's own |
+| `HelperPty.attach`, mode `adopt` (a Persistent tab's Restart taking the kept session over): the attach failed | `attachRefused(err)`, passed with the error (it passed none before, so a holder's refusal, its session ended, read as unanswered): a code of the holder's own says `back`; a dropped link or no reply says `gaveup` |
+| `HelperPty.attach`, mode `launch` (the first attach of a started terminal): the attach failed on a live connection | `endOpenRetry(attachRefused(err))` (it said no word before, and the retry an earlier terminal opened stayed open with no button): `back` for a code of the holder's own, `gaveup` for a drop or no reply; nothing while no retry is open for the tab |
 | `StepNotRun` (a step that never ran) | said nothing; now `gaveup` while a retry is open for the tab (`sayRetryGaveUp`, a number of its own) |
 
-**Two named limits** (each says `gaveup`, as before the second round, which is the safe word):
+**The rule for a terminal that ends with no attach** (`endOpenRetry`, used by `fallBack` and by the launch's first
+attach): while a retry is still open for its tab, it says `back` where the machine ANSWERED (and the terminal is not
+closing), `gaveup` where nothing answered, with its own number; no word while no retry is open. Mode `again` already
+had its own (`lost(why, attachRefused(err))`, and `waitForReconnect` for a holder that did not answer).
+
+**Two named limits** (each says `gaveup`, as before the second round, which is the safe word; they are the only cases
+left that this fragment names where a machine that answered can read Unreachable; a terminal another connection took
+also says `gaveup`, by design: nothing attaches it again on its own):
 an accounts read the machine ANSWERED with a refusal of its own (`host-accounts.ts`
 `runAccountsRead`'s `did not read its accounts`) has no flag to carry: `HostMachineAccounts` holds
 `ok` and `why` only, and the flag would widen a shared type; and a step that never ran because the
