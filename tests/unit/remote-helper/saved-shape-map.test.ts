@@ -96,7 +96,6 @@ const MACHINES = {
   zsh: { record: { ...LINUX, shell: '/usr/bin/zsh' } },
   /** Linux, ksh as the login shell. */
   ksh: { record: { ...LINUX, shell: '/usr/bin/ksh' } },
-  /** A login shell outside the sh family. */
   /** Linux, fish as the login shell (2.1.3-beta.39, lane LEG39 PR 2: a post-connect command runs in it through the helper). */
   fish: { record: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false } },
   /** Linux, tcsh as the login shell (the csh family: its own wrapper). */
@@ -363,7 +362,7 @@ const ROWS: Row[] = [
   // A container Runtime beside a command of its own (2.1.2's prep, which ran on the machine before the container step): 2.1.3-beta.39 (lane CPC39) runs it on the machine as a
   // step of its own, in the machine's login shell, and the tab enters the container when it succeeds; the other assistant's tab takes the same route; a partner terminal and
   // a sign-in tab are the machine's. Where logind ends processes at logout the step is anchored; the container's own holder never is. A machine with another helper file
-  // is updated first (the step runs through the machine's helper); a login shell outside the sh family has no step to run in.
+  // is updated first (the step runs through the machine's helper); a login shell outside the sh family runs the step in itself (fish; csh and tcsh) or in the machine's own sh (any other, as nu).
   r('runtimeCmd', 'cli', 'linuxOff', STEP('web', 'sh')),
   r('runtimeCmd', 'cli', 'linuxOn', STEP('web', 'sh+anchored')),
   r('runtimeCmd', 'cli', 'zsh', STEP('web', 'sh')),

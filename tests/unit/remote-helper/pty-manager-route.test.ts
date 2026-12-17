@@ -2,9 +2,10 @@
  * Remote step 1's one entry in the PTY manager (plan 2.1.3-beta.17, section
  * A2): the real spawnPty SSH branch, with node-pty's spawn
  * captured (it throws once it has the argv, as ssh-spawn-callsite.test.ts
- * does). Every SSH tab whose route is on the NOT-YET list (a container on a
- * Windows machine, a post-connect command on a login shell outside the sh family, a password
- * sign-in the app cannot run, and the rest) reaches node-pty with exactly
+ * does). Every SSH tab whose route is on the NOT-YET list (from 2.1.3-beta.39
+ * the one shape left: a password sign-in the app cannot run; a container, a post-connect
+ * command on a login shell outside the sh family and a command that opens a shell
+ * have all left it) reaches node-pty with exactly
  * the file, argv and options it gets with no remote helper at all, and one
  * log line says why; a tab that goes through the helper starts no node-pty
  * and asks its machine for a holder; any other tab starts nothing

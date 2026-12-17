@@ -6,8 +6,10 @@
  * ends with its tab, as its plain connection does on the usual path, whatever
  * its config's Connection says), so no tmux standing or logind read holds it
  * back. A Terminal only tab's post-connect command (the attach to a session
- * started elsewhere, D20) goes too, run first in its login shell, except
- * where its machine's login shell is not of the sh family.
+ * started elsewhere, D20) goes too, run first in its login shell, whatever
+ * that is (2.1.3-beta.39, lane LEG39 PR 2: fish, csh, tcsh and any other login
+ * shell outside the sh family run it too, each in its own form; until then
+ * such a machine kept the usual path for it).
  * A sudo password saved for it goes too (the helper answers its sudo),
  * and so does a container (2.1.3-beta.39): a Terminal only tab in a container is
  * its login shell there, through the session helper placed in the container,

@@ -4,12 +4,12 @@
  * its login shell before the CLI starts.
  *
  * - Route: such a tab goes through the helper on the checks a tab without
- *   one goes on (its SSH or SSH Persistent kind kept), but for the reason a
- *   Terminal only tab's command keeps the usual path for: a
- *   login shell outside the sh family. A Codex tab has no usual path: for it
- *   it starts nothing and says the step. A sudo password
- *   saved for the command no longer keeps the usual path: the helper answers
- *   the command's sudo with it (SUDO_STEP).
+ *   one goes on (its SSH or SSH Persistent kind kept), whatever its machine's
+ *   login shell is (2.1.3-beta.39, lane LEG39 PR 2: fish, csh, tcsh and any
+ *   other login shell outside the sh family run it too; until then such a
+ *   machine kept the usual path for it, and a Codex tab started nothing).
+ *   A sudo password saved for the command no longer keeps the usual path: the
+ *   helper answers the command's sudo with it (SUDO_STEP).
  * - Launch (remoteLaunchSpec with `preLaunch`, from remoteLaunchOf): the
  *   login shell with POST_CONNECT_CLI_WRAPPER, in the home folder, its
  *   arguments the shell, the session's folder, the stand-in's folder or
