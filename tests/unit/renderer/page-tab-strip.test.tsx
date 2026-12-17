@@ -3,8 +3,9 @@
  * The page tabs in the strip (2.1.3-beta.40, One page tab, PR 2): the pages
  * share ONE tab at the right end of the strip, in a block of their own after
  * More tabs, never in the scrolling row; the pinned pages are tabs of their own
- * left of it; a right-click on a page tab opens menu 43, Page tab: Pin tab (or
- * Unpin tab), then Close.
+ * left of it; a right-click on a page tab opens menu 43, Page tab: Pin tab then
+ * Close on the page tab, and Close alone on a pinned one (there is no Unpin). A
+ * page that holds unfinished work is kept as a pin when another page opens.
  *
  * jsdom lays nothing out, so the strip is laid out as tab-overflow.test.tsx lays
  * it out: each tab 150px wide in a 400px row. The harness below wires TabBar and
@@ -15,7 +16,7 @@
  * by tests/e2e/sidebar-refresh.spec.ts; here the rule is pinned as text.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
-import React, { act } from 'react'
+import React, { act, useSyncExternalStore } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
@@ -29,7 +30,7 @@ vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypograph
 
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { PageHost } = await import('../../../src/renderer/components/PageHost')
-const { usePageCloseEffect } = await import('../../../src/renderer/stores/paneOcclusionStore')
+const { usePageCloseEffect, usePageKeep } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { NO_PAGE_TABS } = await import('../../../src/renderer/page-tabs')
@@ -87,13 +88,23 @@ const probe = {
   closed: [] as string[],
 }
 
+/** The pages the test says hold unfinished work (a part-filled form, a running sign-in): each probe keeps its page while it is told to. */
+const keeping = new Set<string>()
+const keepListeners = new Set<() => void>()
+const setKeeping = (name: string, on: boolean): void => {
+  if (on) keeping.add(name); else keeping.delete(name)
+  keepListeners.forEach((l) => l())
+}
+
 function PageProbe({ name }: { name: string }) {
   usePageCloseEffect(() => { probe.closed.push(name) })
+  const holds = useSyncExternalStore((l) => { keepListeners.add(l); return () => { keepListeners.delete(l) } }, () => keeping.has(name))
+  usePageKeep(holds)
   return <div data-testid={`probe-${name}`} />
 }
 
 function Harness() {
-  const { view, pages, openPageTabs, panes, show, close, pin, unpin } = usePageTabs()
+  const { view, pages, openPageTabs, panes, show, close, pin, keep } = usePageTabs()
   probe.view = view
   probe.pages = pages
   probe.setView = show
@@ -107,11 +118,10 @@ function Harness() {
         onActivatePage={show}
         onClosePage={close}
         onPinPage={pin}
-        onUnpinPage={unpin}
       />
       <div data-testid="panes">
         {panes.map((v) => (
-          <PageHost key={`page-pane:${v}`} shown={view === v}><PageProbe name={v} /></PageHost>
+          <PageHost key={`page-pane:${v}`} shown={view === v} onKept={(on) => keep(v, on)}><PageProbe name={v} /></PageHost>
         ))}
       </div>
     </>
@@ -128,6 +138,7 @@ beforeEach(() => {
   ;(window as any).electronAPI = new Proxy({}, { get: () => new Proxy(() => Promise.resolve(undefined), { get: () => () => Promise.resolve(undefined) }) })
   usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
   probe.closed = []
+  keeping.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -286,13 +297,14 @@ describe('menu 43, Page tab', () => {
     expect($('tab-menu')).toBeNull()
   })
 
-  it('on a pinned tab: Unpin tab, then Close', async () => {
+  it('on a pinned tab: Close alone (a pinned page leaves by Close; there is no Unpin)', async () => {
     mount(2)
     open('tokenomics')
     await rightClick(pageTabs()[0]); await press('page-tab-menu-pin')
     expect($('page-tab-menu')).toBeNull()
     await rightClick(pageTabs()[0])
-    expect(menuLines('page-tab-menu')).toEqual(['Unpin tab', 'Close'])
+    expect(menuLines('page-tab-menu')).toEqual(['Close'])
+    expect($('page-tab-menu-unpin')).toBeNull()
   })
 
   it('a session tab keeps its own menu (10): Rename, Close session', async () => {
@@ -326,40 +338,6 @@ describe('menu 43, Page tab', () => {
     expect(pageNames()).toEqual(['tokenomics', 'memory'])
     expect(probe.pages).toEqual({ page: 'memory', pinned: ['tokenomics'] })
     expect(probe.closed).toEqual(['insights', 'logs'])
-  })
-
-  // One result for the word: the page goes into the page tab and is shown, and
-  // the page that tab held closes, whether or not the pinned page was on screen
-  // (a right-click chooses nothing, so it usually was not).
-  it('Unpin tab on the page on screen: it moves into the page tab, and the page that tab held closes', async () => {
-    mount(2)
-    open('tokenomics')
-    await rightClick(pageTabs()[0]); await press('page-tab-menu-pin')
-    open('logs')
-    await settle()
-    // The pinned page is on screen; unpin it.
-    open('tokenomics')
-    await rightClick(pageTabs()[0]); await press('page-tab-menu-unpin')
-    await settle()
-    expect(pageNames()).toEqual(['tokenomics'])
-    expect(pageTabs()[0].parentElement!.hasAttribute('data-pinned')).toBe(false)
-    expect(probe.view).toBe('tokenomics')
-    expect(probe.closed).toEqual(['logs'])
-  })
-
-  it('Unpin tab on a pinned page that is not on screen: the same, and it is shown', async () => {
-    mount(2)
-    open('tokenomics')
-    await rightClick(pageTabs()[0]); await press('page-tab-menu-pin')
-    open('logs')
-    await settle()
-    expect(probe.view).toBe('logs')
-    await rightClick(pageTabs()[0]); await press('page-tab-menu-unpin')
-    await settle()
-    expect(pageNames()).toEqual(['tokenomics'])
-    expect(pageTabs()[0].parentElement!.hasAttribute('data-pinned')).toBe(false)
-    expect(probe.view).toBe('tokenomics')
-    expect(probe.closed).toEqual(['logs'])
   })
 
   it('Close closes the page, and the sessions show when it was on screen', async () => {
@@ -409,29 +387,30 @@ describe('a pinned tab says so, and the block has a name', () => {
 
 describe('the panes of the pages stay where they are in the page', () => {
   // A pane taken out of the DOM and put back has its scroll set to the top by the browser.
-  it('an unpin with two pins does not move the pane on screen', async () => {
+  it('pinning a page, and a page kept by another opening, move no pane: not one is taken out of the page', async () => {
     mount(2)
     open('tokenomics')
     await rightClick(pageTabs()[0]); await press('page-tab-menu-pin')
     open('logs')
-    await rightClick(pageTabs()[1]); await press('page-tab-menu-pin')
-    open('tokenomics')
     await settle()
-    const panes = () => Array.from($('panes')!.children)
     const probeOf = (name: string) => $(`probe-${name}`)!.parentElement!
-    const pane = probeOf('tokenomics')
-    const order = panes().map((p) => p.querySelector('[data-testid^="probe-"]')?.getAttribute('data-testid'))
-    // A mark on the node, and a record of every time it is taken out of the document.
+    const tokenomics = probeOf('tokenomics')
+    const logs = probeOf('logs')
+    // A record of every time a pane is taken out of the page.
     const removed: Node[] = []
     const watch = new MutationObserver((records) => { for (const r of records) r.removedNodes.forEach((n) => removed.push(n)) })
     watch.observe($('panes')!, { childList: true })
-    await rightClick(pageTabs()[0]); await press('page-tab-menu-unpin')
+    await rightClick(pageTabs()[1]); await press('page-tab-menu-pin')
+    setKeeping('memory', true)
+    open('memory')
+    await settle()
+    open('insights')
     await settle()
     watch.disconnect()
-    // The strip's order changed (Logs is pinned first now); the panes' did not.
-    expect(pageNames()).toEqual(['logs', 'tokenomics'])
-    expect(panes().map((p) => p.querySelector('[data-testid^="probe-"]')?.getAttribute('data-testid'))).toEqual(order)
-    expect(probeOf('tokenomics')).toBe(pane)
+    // Memory held work, so it is a pin now; the strip's order is the pins' order, the panes' the pages' own.
+    expect(pageNames()).toEqual(['tokenomics', 'logs', 'memory', 'insights'])
+    expect(probeOf('tokenomics')).toBe(tokenomics)
+    expect(probeOf('logs')).toBe(logs)
     expect(removed).toEqual([])
   })
 
@@ -439,7 +418,103 @@ describe('the panes of the pages stay where they are in the page', () => {
     const app = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
     expect(app).toMatch(/\{panes\.map\(\(v\) => \{/)
     expect(app).not.toMatch(/openPageTabs\.map\(\(v\) => \{/)
-    expect(app).toMatch(/const \{ view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, unpin: unpinPageTab \} = usePageTabs\(\)/)
+    expect(app).toMatch(/const \{ view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, keep: keepPage \} = usePageTabs\(\)/)
+    // The strip is handed the hook's own functions, and each page pane says whether it holds unfinished work.
+    expect(app).toMatch(/onClosePage=\{closePageTab\}/)
+    expect(app).toMatch(/onPinPage=\{pinPageTab\}/)
+    expect(app).toMatch(/onActivatePage=\{\(v\) => setView\(v\)\}/)
+    expect(app).toMatch(/<PageHost key=\{`page-pane:\$\{v\}`\} shown=\{pageShown\} onKept=\{\(on\) => keepPage\(v, on\)\}>/)
+    expect(app).not.toMatch(/unpin/i)
+  })
+})
+
+// A page with unfinished work (a part-filled form, a running sign-in) is not
+// replaced and closed by the next page: it is kept as a tab of its own, through
+// the pin, with no dialog. Review round 2, finding 1: replacing it lost the
+// form and cancelled the sign-in, which on several tabs it never did.
+describe('a page that holds unfinished work is kept as a tab of its own when another page opens', () => {
+  const tell = async (name: string, on: boolean) => { await act(async () => { setKeeping(name, on) }); await settle() }
+  const isPinned = (i: number) => pageTabs()[i].parentElement!.hasAttribute('data-pinned')
+
+  it('it is pinned, the new page takes the page tab and is shown, and nothing of the kept page closes', async () => {
+    mount(2)
+    open('machines'); await settle()
+    await tell('machines', true)
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['machines', 'logs'])
+    expect([isPinned(0), isPinned(1)]).toEqual([true, false])
+    expect(probe.view).toBe('logs')
+    expect(probe.pages).toEqual({ page: 'logs', pinned: ['machines'] })
+    expect($('probe-machines'), 'its pane is still there, with its state').not.toBeNull()
+    expect(probe.closed).toEqual([])
+  })
+
+  it('a page that holds nothing is replaced and closed, as before', async () => {
+    mount(2)
+    open('machines'); await settle()
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['logs'])
+    expect(probe.closed).toEqual(['machines'])
+  })
+
+  it('a page that stopped holding work while it was shown is replaced', async () => {
+    mount(2)
+    open('machines'); await settle()
+    await tell('machines', true)
+    await tell('machines', false)
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['logs'])
+    expect(probe.closed).toEqual(['machines'])
+  })
+
+  it('a hide does not let go of it: switched to a session, then another page opened, it is still kept', async () => {
+    mount(2)
+    open('settings'); await settle()
+    await tell('settings', true)
+    await act(async () => { (document.querySelector('[data-testid="session-tab"]') as HTMLElement).click() })
+    await settle()
+    expect(probe.view).toBe('sessions')
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['settings', 'logs'])
+    expect(isPinned(0)).toBe(true)
+    expect(probe.closed).toEqual([])
+  })
+
+  it('a pinned tab, kept or pinned by the user, has one menu entry: Close', async () => {
+    mount(2)
+    open('machines'); await settle()
+    await tell('machines', true)
+    open('logs'); await settle()
+    await rightClick(pageTabs()[0])
+    expect(menuLines('page-tab-menu')).toEqual(['Close'])
+  })
+
+  it('the user closing a kept page closes it: its close effects run, and the next opening is plain', async () => {
+    mount(2)
+    open('machines'); await settle()
+    await tell('machines', true)
+    open('logs'); await settle()
+    await rightClick(pageTabs()[0]); await press('page-tab-menu-close')
+    await settle()
+    expect(pageNames()).toEqual(['logs'])
+    expect(probe.closed).toEqual(['machines'])
+    // It opens again with nothing to keep: the hold was not remembered, so the next page replaces it.
+    await tell('machines', false)
+    open('machines'); await settle()
+    open('insights'); await settle()
+    expect(pageNames()).toEqual(['insights'])
+    expect(probe.pages).toEqual({ page: 'insights', pinned: [] })
+  })
+
+  it('two kept pages in turn: both are tabs, in the order they were kept, the newest page in the page tab', async () => {
+    mount(2)
+    open('machines'); await settle()
+    await tell('machines', true)
+    open('settings'); await settle()
+    await tell('settings', true)
+    open('logs'); await settle()
+    expect(pageNames()).toEqual(['machines', 'settings', 'logs'])
+    expect([isPinned(0), isPinned(1), isPinned(2)]).toEqual([true, true, false])
   })
 })
 

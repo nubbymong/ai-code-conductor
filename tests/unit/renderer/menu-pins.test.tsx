@@ -1045,7 +1045,7 @@ const PINS: Pin[] = [
         state: 'the page tab: Pin tab, then Close (none of it red: closing a page ends nothing)',
         open: async () => {
           useSessionStore.setState({ sessions: [tabSession('s1')], activeSessionId: 's1', renamingSessionId: null } as never)
-          await draw(<TabBar activeView="sessions" openPageTabs={['insights']} pinnedPages={[]} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} onUnpinPage={() => {}} />)
+          await draw(<TabBar activeView="sessions" openPageTabs={['insights']} pinnedPages={[]} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} />)
           await rightClick(byTest('page-tab'))
           return byTest('page-tab-menu')
         },
@@ -1053,15 +1053,15 @@ const PINS: Pin[] = [
         lines: ['Pin tab', 'Close'],
       },
       {
-        state: 'a pinned tab: Unpin tab, then Close',
+        state: 'a pinned tab: Close alone (a pinned page leaves by Close; there is no Unpin)',
         open: async () => {
           useSessionStore.setState({ sessions: [tabSession('s1')], activeSessionId: 's1', renamingSessionId: null } as never)
-          await draw(<TabBar activeView="sessions" openPageTabs={['insights', 'logs']} pinnedPages={['insights']} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} onUnpinPage={() => {}} />)
+          await draw(<TabBar activeView="sessions" openPageTabs={['insights', 'logs']} pinnedPages={['insights']} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} />)
           await rightClick(document.querySelectorAll('[data-testid="page-tab"]')[0])
           return byTest('page-tab-menu')
         },
         read: menuLines,
-        lines: ['Unpin tab', 'Close'],
+        lines: ['Close'],
       },
     ],
   },

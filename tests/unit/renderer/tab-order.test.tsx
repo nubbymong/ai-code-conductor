@@ -90,7 +90,7 @@ describe('the tab bar in the sidebar\'s order', () => {
     useConfigStore.setState({ sections: [], groups: [], configs: [] } as never)
   })
   // `pages` as App hands them (tabs() of page-tabs.ts: the pinned pages, then the page tab), `pinned` the first of them.
-  const render = (pages: ViewType[] = [], pinned: ViewType[] = []) => act(() => { root.render(<TabBar activeView="sessions" openPageTabs={pages as never} pinnedPages={pinned as never} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} onUnpinPage={() => {}} />) })
+  const render = (pages: ViewType[] = [], pinned: ViewType[] = []) => act(() => { root.render(<TabBar activeView="sessions" openPageTabs={pages as never} pinnedPages={pinned as never} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} />) })
   const tabs = () => Array.from(container.querySelectorAll('[data-testid="session-tab"], [data-testid="page-tab"]')).map((b) => (b.getAttribute('data-testid') === 'page-tab' ? `page:${b.getAttribute('data-page')}` : b.getAttribute('aria-label')))
 
   it('draws the tabs left to right as the sidebar lists them top to bottom, grouped, then ungrouped; then the pinned pages, then the page tab', () => {

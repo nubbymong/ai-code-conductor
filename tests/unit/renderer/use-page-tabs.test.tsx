@@ -2,7 +2,8 @@
 /**
  * The page tabs' one hook (2.1.3-beta.40, One page tab): what is on screen
  * (`view`), the page tab and its pins (the reducer of page-tabs.ts), and the
- * five things App does with them: show a view, close a page tab, pin, unpin.
+ * things App does with them: show a view, close a page tab, pin, and keep (the
+ * page that holds unfinished work is pinned when another page opens).
  * App and the strip's test harness use this hook, so what is tested here and in
  * page-tab-strip.test.tsx is the code that ships. Every function it returns is
  * made once for the life of the window: App hands them to the page body, which
@@ -88,42 +89,68 @@ describe('usePageTabs', () => {
     h.unmount()
   })
 
-  it('unpin puts the page in the page tab and on screen, from anywhere: one result for the word', () => {
+  // A page with unfinished work (a part-filled form, a running sign-in) says so
+  // through keep(page, true); opening another page then pins it instead of
+  // closing it. Not a dialog, and nothing chosen by the user at the moment.
+  it('a page that holds unfinished work is pinned when another page opens; the new page takes the page tab', () => {
     const h = mountHook()
-    act(() => h.api().show('tokenomics'))
-    act(() => h.api().pin('tokenomics'))
+    act(() => h.api().show('machines'))
+    act(() => h.api().keep('machines', true))
     act(() => h.api().show('logs'))
-    // Not on screen: it moves into the page tab (Logs closes) and is shown.
-    act(() => h.api().unpin('tokenomics'))
-    expect(h.api().pages).toEqual({ page: 'tokenomics', pinned: [] })
-    expect(h.api().view).toBe('tokenomics')
-    // On screen: the same.
-    act(() => h.api().pin('tokenomics'))
-    act(() => h.api().unpin('tokenomics'))
-    expect(h.api().pages).toEqual({ page: 'tokenomics', pinned: [] })
-    expect(h.api().view).toBe('tokenomics')
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: ['machines'] })
+    expect(h.api().view).toBe('logs')
+    expect(h.api().panes).toEqual(['logs', 'machines'])
     h.unmount()
   })
 
-  it('unpin of a page that is not pinned changes nothing, and does not move the view', () => {
+  it('a page that holds nothing, or that stopped holding it, is replaced', () => {
     const h = mountHook()
+    act(() => h.api().show('machines'))
     act(() => h.api().show('logs'))
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: [] })
+    act(() => h.api().keep('logs', true))
+    act(() => h.api().keep('logs', false))
+    act(() => h.api().show('insights'))
+    expect(h.api().pages).toEqual({ page: 'insights', pinned: [] })
+    h.unmount()
+  })
+
+  it('a page left for a session (a hide) is still kept: the next page that opens pins it', () => {
+    const h = mountHook()
+    act(() => h.api().show('settings'))
+    act(() => h.api().keep('settings', true))
     act(() => h.api().show('sessions'))
-    act(() => h.api().unpin('logs'))
-    expect(h.api().view).toBe('sessions')
+    act(() => h.api().show('logs'))
+    expect(h.api().pages).toEqual({ page: 'logs', pinned: ['settings'] })
+    h.unmount()
+  })
+
+  it('a page closed by its tab is closed, kept or not, and opens plain the next time', () => {
+    const h = mountHook()
+    act(() => h.api().show('machines'))
+    act(() => h.api().keep('machines', true))
+    act(() => h.api().close('machines'))
+    expect(h.api().pages).toEqual({ page: null, pinned: [] })
+    act(() => h.api().show('machines'))
+    act(() => h.api().show('logs'))
+    // The hold died with the page: nothing is told again, so Machines is replaced.
     expect(h.api().pages).toEqual({ page: 'logs', pinned: [] })
     h.unmount()
   })
 
-  it('the panes keep their own order when the strip\'s order changes', () => {
+  it('there is no unpin: a pinned page leaves by close alone', () => {
+    const h = mountHook()
+    expect('unpin' in h.api()).toBe(false)
+    h.unmount()
+  })
+
+  it('the panes keep their own order when the strip\'s order differs', () => {
     const h = mountHook()
     act(() => h.api().show('tokenomics')); act(() => h.api().pin('tokenomics'))
     act(() => h.api().show('logs')); act(() => h.api().pin('logs'))
-    const before = h.api().panes
+    // The strip lists the pins in the order they were pinned; the panes are in the pages' own order.
     expect(h.api().openPageTabs).toEqual(['tokenomics', 'logs'])
-    act(() => h.api().unpin('tokenomics'))
-    expect(h.api().openPageTabs).toEqual(['logs', 'tokenomics'])
-    expect(h.api().panes).toEqual(before)
+    expect(h.api().panes).toEqual(['logs', 'tokenomics'])
     h.unmount()
   })
 
@@ -136,7 +163,7 @@ describe('usePageTabs', () => {
     expect(h.renders()).toBeGreaterThan(3)
     const [first, ...rest] = h.seen
     for (const later of rest) {
-      for (const fn of ['show', 'close', 'pin', 'unpin'] as const) expect(later[fn], fn).toBe(first[fn])
+      for (const fn of ['show', 'close', 'pin', 'keep'] as const) expect(later[fn], fn).toBe(first[fn])
     }
     h.unmount()
   })

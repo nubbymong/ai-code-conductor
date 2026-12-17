@@ -10,7 +10,7 @@ import { PAGE_TAB_META } from '../../../src/renderer/page-tab-meta'
 
 /** Apply actions in order, from nothing open. */
 const run = (...actions: PageTabsAction[]): PageTabs => actions.reduce(pageTabsReducer, NO_PAGE_TABS)
-const open = (page: PageView): PageTabsAction => ({ type: 'open', page })
+const open = (page: PageView, kept?: readonly PageView[]): PageTabsAction => ({ type: 'open', page, ...(kept ? { kept } : {}) })
 
 describe('open', () => {
   it('with none open, the page is the page tab', () => {
@@ -68,35 +68,70 @@ describe('pin', () => {
   })
 })
 
-describe('unpin', () => {
-  const base = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' }, open('logs'))
-
-  // One result for the word, wherever the pinned tab was pressed: the page goes
-  // into the page tab, and the page that tab held closes. (An unpin that closed
-  // a page not on screen did what Close does, under another name.)
-  it('a pinned page moves into the page tab; the page that tab held closes', () => {
-    const s = pageTabsReducer(base, { type: 'unpin', page: 'tokenomics' })
-    expect(s).toEqual({ page: 'tokenomics', pinned: [] })
-    expect(tabs(s)).toEqual(['tokenomics'])
+// A page with unfinished work (a part-filled form, a running sign-in) is not
+// replaced when another page opens: it is kept as a tab of its own, through the
+// pin. The model stays pure: the hook hands it which pages hold such work, as
+// they are when the page opens (page-keep.test.tsx).
+describe('open with a page that holds unfinished work', () => {
+  it('the page the page tab held is pinned, and the new page takes the page tab', () => {
+    const s = run(open('machines'), open('logs', ['machines']))
+    expect(s).toEqual({ page: 'logs', pinned: ['machines'] })
+    expect(tabs(s)).toEqual(['machines', 'logs'])
+    expect(paneOrder(s)).toEqual(PAGE_ORDER.filter((p) => p === 'logs' || p === 'machines'))
   })
 
-  it('the same when the page tab is empty: the page moves into it', () => {
-    const only = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' })
-    expect(pageTabsReducer(only, { type: 'unpin', page: 'tokenomics' })).toEqual({ page: 'tokenomics', pinned: [] })
+  it('the same page opened with nothing kept is replaced, as before', () => {
+    expect(run(open('machines'), open('logs', []))).toEqual({ page: 'logs', pinned: [] })
+    expect(run(open('machines'), open('logs'))).toEqual({ page: 'logs', pinned: [] })
   })
 
-  it('a page that is not pinned is not unpinned', () => {
-    expect(pageTabsReducer(base, { type: 'unpin', page: 'logs' })).toBe(base)
-    expect(pageTabsReducer(base, { type: 'unpin', page: 'memory' })).toBe(base)
+  it('a page that holds nothing is replaced even when another page is said to hold work', () => {
+    // Only the page the page tab shows can be replaced; the rest of the list is about pages that are not in it.
+    expect(run(open('machines'), open('logs', ['settings']))).toEqual({ page: 'logs', pinned: [] })
   })
 
-  it('the other pins keep their order', () => {
-    const three = run(
+  it('the kept page goes at the right end of the pins, in the order they were kept', () => {
+    const s = run(
       open('tokenomics'), { type: 'pin', page: 'tokenomics' },
-      open('memory'), { type: 'pin', page: 'memory' },
-      open('insights'), { type: 'pin', page: 'insights' },
+      open('machines'), open('logs', ['machines']),
+      open('settings', ['logs']),
     )
-    expect(pageTabsReducer(three, { type: 'unpin', page: 'memory' }).pinned).toEqual(['tokenomics', 'insights'])
+    expect(s).toEqual({ page: 'settings', pinned: ['tokenomics', 'machines', 'logs'] })
+  })
+
+  it('the page tab empty: the page just opens', () => {
+    expect(run(open('logs', ['machines']))).toEqual({ page: 'logs', pinned: [] })
+  })
+
+  it('the page already shown, or one that is pinned, changes nothing even when the page tab holds work', () => {
+    const s = run(open('machines'))
+    expect(pageTabsReducer(s, open('machines', ['machines']))).toBe(s)
+    const pinned = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' }, open('machines'))
+    expect(pageTabsReducer(pinned, open('tokenomics', ['machines']))).toBe(pinned)
+  })
+
+  it('a kept page is never both the page tab and a pin', () => {
+    // Opening it again shows its own tab; the page tab (Logs, which holds work) is left as it is.
+    const s = run(open('machines'), open('logs', ['machines']), open('machines', ['logs']))
+    expect(s).toEqual({ page: 'logs', pinned: ['machines'] })
+    expect(tabs(s).filter((p) => p === 'machines')).toHaveLength(1)
+  })
+})
+
+// A pinned page leaves by Close alone: there is no Unpin (it could close a page
+// the user did not press, or put a page in the page tab that held unfinished work).
+describe('a pinned page leaves by Close alone', () => {
+  it('a pinned page closes and the page tab stays', () => {
+    const s = pageTabsReducer(run(open('tokenomics'), { type: 'pin', page: 'tokenomics' }, open('logs')), { type: 'close', page: 'tokenomics' })
+    expect(s).toEqual({ page: 'logs', pinned: [] })
+  })
+
+  it('the model, the hook, the strip and the menu words have no Unpin', () => {
+    const read = (f: string) => readFileSync(resolve(__dirname, '../../../src/renderer', f), 'utf8')
+    for (const f of ['page-tabs.ts', 'hooks/usePageTabs.ts', 'components/TabBar.tsx', 'components/ui/menuWords.ts']) {
+      expect(read(f), f).not.toMatch(/unpin/i)
+    }
+    expect(read('App.tsx')).not.toMatch(/unpinPageTab|onUnpinPage/)
   })
 })
 
@@ -144,13 +179,15 @@ describe('the panes are drawn in one fixed order', () => {
     expect(tabs(s)).toEqual(['logs', 'insights', 'memory'])
   })
 
-  it('a pin, an unpin and a swap of the page tab never change the order of the panes that stay', () => {
+  it('a pin, a swap and a kept page never change the order of the panes that stay', () => {
     const two = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' }, open('logs'), { type: 'pin', page: 'logs' })
     const before = paneOrder(two)
-    // Unpin the first of the two pins: the strip's order changes, the panes' does not.
-    const after = pageTabsReducer(two, { type: 'unpin', page: 'tokenomics' })
-    expect(tabs(after)).toEqual(['logs', 'tokenomics'])
-    expect(paneOrder(after)).toEqual(before)
+    // The strip lists them in pin order (tokenomics, logs); the panes keep the pages' own order (logs, tokenomics).
+    expect(tabs(two)).toEqual(['tokenomics', 'logs'])
+    expect(before).toEqual(['logs', 'tokenomics'])
+    const after = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' }, open('logs'), { type: 'pin', page: 'logs' }, open('memory'), open('insights', ['memory']))
+    expect(tabs(after)).toEqual(['tokenomics', 'logs', 'memory', 'insights'])
+    expect(paneOrder(after)).toEqual(PAGE_ORDER.filter((p) => ['tokenomics', 'logs', 'memory', 'insights'].includes(p)))
     expect(paneOrder(NO_PAGE_TABS)).toEqual([])
   })
 })
@@ -175,10 +212,9 @@ describe('Machines leaving', () => {
     expect(holdsMachines(pageTabsReducer(shown, { type: 'close', page: 'machines' }))).toBe(false)
     const pinned = run(open('machines'), { type: 'pin', page: 'machines' }, open('logs'))
     expect(holdsMachines(pinned)).toBe(true)
-    // An unpin moves it into the page tab, so it stays; opening a page then replaces it.
-    const unpinned = pageTabsReducer(pinned, { type: 'unpin', page: 'machines' })
-    expect(holdsMachines(unpinned)).toBe(true)
-    expect(holdsMachines(pageTabsReducer(unpinned, open('logs')))).toBe(false)
+    // A kept page leaves no tab either: Machines with a form half filled stays as a pin when another page opens.
+    expect(holdsMachines(run(open('machines'), open('logs', ['machines'])))).toBe(true)
+    expect(holdsMachines(run(open('machines'), open('logs', [])))).toBe(false)
     // A pin keeps it: its request is kept too.
     expect(holdsMachines(run(open('machines'), { type: 'pin', page: 'machines' }, open('logs'), open('memory')))).toBe(true)
   })
