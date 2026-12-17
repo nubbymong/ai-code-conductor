@@ -101,7 +101,8 @@ export function SshBadge() {
 export const PERSISTENT_TITLE: Record<PersistentKeeper, string> = {
   helper: 'Persistent SSH session, kept by the session helper on its machine until you end it; a dropped connection or a quit reattaches',
   tmux: 'Persistent SSH session — kept alive in tmux; a dropped connection reattaches',
-  either: 'Persistent SSH session, kept on its machine by the session helper or in tmux, as its machine on the Machines page decides at its start; a dropped connection reattaches',
+  // A config nothing has started or left running: its next start goes through the session helper (a tmux session is only ever one an earlier version left).
+  either: 'Persistent SSH session, kept on its machine by the session helper where that machine keeps sessions (its card on the Machines page says); a dropped connection reattaches',
   // Its sessions go through the helper on a machine that does not keep them.
   notKept: 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a session ends when you close its tab or quit, and its next start carries on with its conversation',
 }

@@ -92,9 +92,10 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
     expect(title()).toBe(TMUX_TITLE)
   })
 
-  it('a config whose path nothing has decided (no session of it) names both, never only tmux', () => {
+  it('a config with no session of it names the session helper, never tmux (a new start is the helper\'s)', () => {
     const t = title()
-    expect(t).toContain('by the session helper or in tmux')
+    expect(t).toContain('by the session helper where that machine keeps sessions')
+    expect(t).not.toContain('tmux')
     expect(t).not.toBe(TMUX_TITLE)
     expect(t).not.toContain('—')
   })
@@ -104,12 +105,12 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
   it('another config\'s kept session, open or left running on another machine, does not name the helper on this row', () => {
     useSessionStore.setState({ sessions: [{ ...tab('helper'), id: 'tab-other', configId: 'cfg-other' }] })
     expect(title()).not.toBe(HELPER_TITLE)
-    expect(title()).toContain('by the session helper or in tmux')
+    expect(title()).toContain('by the session helper where that machine keeps sessions')
     useSessionStore.setState({ sessions: [] })
     // Another host too: the matcher falls back to the destination by design.
     useDetachedRemotesStore.setState({ entries: [{ ...entry('helper'), sessionId: 'left-other', configId: 'cfg-other', host: 'other.lan' }] })
     expect(title()).not.toBe(HELPER_TITLE)
-    expect(title()).toContain('by the session helper or in tmux')
+    expect(title()).toContain('by the session helper where that machine keeps sessions')
   })
 
   // An open tab of it that goes through the
