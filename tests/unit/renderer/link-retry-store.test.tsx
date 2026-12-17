@@ -204,7 +204,7 @@ describe('the machine part of an incident', () => {
   it('an incident of a tab that is not open, or on no added machine, is no part', () => {
     linkRetryWord(word('gone', 'gaveup'))
     linkRetryWord(word('t9', 'gaveup'))
-    expect(shown([tab('t9', 'nowhere', { did: 'did-other' })])).toEqual([])
+    expect(shown([{ ...tab('t9', 'nowhere', { did: 'did-other' }), sshConfig: { host: 'other-box', port: 22, username: 'dev' } }])).toEqual([])
   })
 })
 
