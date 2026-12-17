@@ -678,6 +678,28 @@ describe('transcripts-worker', () => {
     expect(ask(12, 'conversations', { by: 'recent', key: 'live', limit: 10 })).toEqual([])
   })
 
+  it('serves the facts and lists of an open conversation: its counts, and nothing for one that is not there', () => {
+    const h = makeWorker()
+    bootWithRun(h)
+    const tPath = join(dir, 'd1.jsonl')
+    writeFileSync(tPath, jl('user', 'please summarise the open questions in the notes') + jl('assistant', 'two remain'))
+    h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+    h.worker.tickNow()
+    const ask = (id: number, kind: string, args: Record<string, unknown>): unknown[] => {
+      h.send({ type: 'query', id, kind, args })
+      return (h.out.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] }).rows
+    }
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    const convId = (ask(1, 'conversations', { by: 'recent', key: 'live', limit: 10 }) as Array<{ conversationId: number }>)[0].conversationId
+    const rows = ask(2, 'conversation-detail', { conversationId: convId }) as Array<{ facts: Record<string, unknown>; tools: unknown[]; files: unknown[] }>
+    expect(rows).toHaveLength(1)
+    expect(rows[0].facts).toMatchObject({ conversationId: convId, provider: 'claude', nPrompt: 1, nReply: 1, nTool: 0, nFile: 0, runs: 1, live: true, sessionId: 's1' })
+    expect(rows[0].tools).toEqual([])
+    expect(rows[0].files).toEqual([])
+    expect(ask(3, 'conversation-detail', { conversationId: convId + 1000 })).toEqual([])
+    expect(ask(4, 'conversation-detail', { conversationId: 'x' })).toEqual([])
+  })
+
   it('the project groups mark the home folder, and a question that names no grouping is answered with an error', () => {
     const h = makeWorker()
     h.send({ type: 'open', dbPath })

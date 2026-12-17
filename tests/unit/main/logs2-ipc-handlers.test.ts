@@ -130,6 +130,15 @@ describe('logs2 IPC handlers', () => {
     expect(await invoke(IPC.LOGS2_OUTLINE, { conversationId: 7 })).toEqual({ prompts: [], resumes: [] })
   })
 
+  it('conversation routes to query(conversation-detail) and answers its facts and lists, or null when there is no such conversation', async () => {
+    const detail = { facts: { conversationId: 7, nPrompt: 2 }, tools: [{ name: 'Bash', count: 3 }], files: [{ path: '/work/a.ts', count: 1 }] }
+    querySpy.mockResolvedValue([detail])
+    expect(await invoke(IPC.LOGS2_CONVERSATION, { conversationId: 7 })).toEqual(detail)
+    expect(querySpy).toHaveBeenCalledWith('conversation-detail', { conversationId: 7 })
+    querySpy.mockResolvedValue([])
+    expect(await invoke(IPC.LOGS2_CONVERSATION, { conversationId: 7 })).toBeNull()
+  })
+
   it('conversationForSession answers the conversation with its title and whether it is live, or null when the session has none', async () => {
     querySpy.mockResolvedValue([{ conversationId: 7, title: 'Add a login form', live: true }])
     expect(await invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, { sessionId: 'sess' })).toEqual({ conversationId: 7, title: 'Add a login form', live: true })
@@ -282,7 +291,7 @@ describe('logs2 IPC handlers', () => {
   })
 
   it('outline, conversationForSession and deleteConversation reject a bad id', async () => {
-    for (const ch of [IPC.LOGS2_OUTLINE, IPC.LOGS2_DELETE_CONVERSATION]) {
+    for (const ch of [IPC.LOGS2_OUTLINE, IPC.LOGS2_DELETE_CONVERSATION, IPC.LOGS2_CONVERSATION]) {
       for (const args of [{}, { conversationId: 0 }, { conversationId: -1 }, { conversationId: 2.5 }, { conversationId: '4' }, { conversationId: 4, extra: 1 }]) {
         await expect(invoke(ch, args), ch).rejects.toThrow()
       }
@@ -438,6 +447,7 @@ describe('logs2 IPC handlers: the sender (P3.12 round 1)', () => {
     [IPC.LOGS2_CONVERSATION_GROUPS, [{ by: 'recent' }]],
     [IPC.LOGS2_CONVERSATIONS, [{ by: 'recent', key: 'live', limit: 10 }]],
     [IPC.LOGS2_OUTLINE, [{ conversationId: 7 }]],
+    [IPC.LOGS2_CONVERSATION, [{ conversationId: 7 }]],
     [IPC.LOGS2_CONVERSATION_FOR_SESSION, [{ sessionId: 's' }]],
     [IPC.LOGS2_READ_MESSAGES, [{ scope: { conversationId: 7 } }]],
     [IPC.LOGS2_SEARCH, [{ query: 'needle' }]],
