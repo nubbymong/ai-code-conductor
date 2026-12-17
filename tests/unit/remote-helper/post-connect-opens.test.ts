@@ -26,7 +26,7 @@ import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY, routeSshTab,
 import { CSH_POST_CONNECT, FISH_POST_CONNECT, OTHER_POST_CONNECT_CLI_WRAPPER, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_HAND_ENV, POST_CONNECT_OPENS_WRAPPER, POST_CONNECT_TAIL_ENV, SUDO_STEP, SUDO_ENV, newSudoToken, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, sudoLaunchEnv } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
-import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { claudeRemoteEnv, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
 import { REMOTE_NOT_YET, REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -131,9 +131,15 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   const q = (s: string): string => `'${s.split("'").join("'\\''")}'`
   /** The CLI's start as the launch writes it: the folder, the stand-in's folder if any, the program and its arguments, each quoted. */
   /** The launch's own variables the start sets inside the shell (a shell that clears its environment, nix-shell --pure, would lose them): the
-   *  account's LANG, TERM and COLORTERM, then the provider's, then the terminal's. Not HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor
-   *  the command's variable or the sudo answer's (the wrapper takes them off). */
-  const carried = (c: { env: Readonly<Record<string, string>> }): string => 'export ' + Object.entries({ LANG: 'en_GB.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', ...c.env, ...env }).map(([k, v]) => `${k}=${q(v)}`).join(' ')
+   *  account's LANG, TERM and COLORTERM only where the shell has none (what the user's own command exported is the one the CLI gets), then the
+   *  provider's and the terminal's outright. Not HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's variable or the sudo
+   *  answer's (the wrapper takes them off). */
+  const DEFAULTS: Array<[string, string]> = [['LANG', 'en_GB.UTF-8'], ['TERM', 'xterm-256color'], ['COLORTERM', 'truecolor']]
+  const carried = (c: { env: Readonly<Record<string, string>> }): string => [
+    ...DEFAULTS.map(([k, v]) => `[ -n "\${${k}-}" ] || ${k}=${q(v)}`),
+    'export LANG TERM COLORTERM',
+    'export ' + Object.entries({ ...c.env, ...env }).map(([k, v]) => `${k}=${q(v)}`).join(' '),
+  ].join('; ')
   const startOf = (c: { program: string; args: readonly string[]; env: Readonly<Record<string, string>> }, folder: string, bin?: string): string => [
     `cd -- ${q(folder)} || exit 1`,
     carried(c),
@@ -152,6 +158,9 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
     ['cd app && pipenv shell', 'cd app && pipenv run sh -c'],
     // scl takes the command as ONE word: a lone word is run as written, several are joined by rules of its own that quote nothing.
     ['scl enable rh-python38 bash', 'scl enable rh-python38'],
+    // The user's own `--` goes: with it, scl joins the words after it by three rules (bare, the first bare and the rest in double quotes, every word in double quotes), none of which runs a lone word as written.
+    ['scl enable rh-python38 -- bash', 'scl enable rh-python38'],
+    ['scl enable devtoolset-9 rh-git218 --   zsh', 'scl enable devtoolset-9 rh-git218'],
     ['cd /srv && bash', 'cd /srv && bash -lc'],
     ['zsh', 'zsh -lc'],
     ['sh', 'sh -lc'],
@@ -210,10 +219,37 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
     const text = spec.env[POST_CONNECT_ENV]
     // The start's own text: the command's last word, in single quotes (a quote in it written '\'').
     const inner = text.slice(text.indexOf('--run ') + 6).slice(1, -1).split("'\\''").join("'")
-    expect(inner).toContain("export LANG='en_GB.UTF-8' TERM='xterm-256color' COLORTERM='truecolor' CLAUDE_CONFIG_DIR='/home/dev/.claude-b' PROVIDER_HOME='/home/dev/it'\\''s' COLORFGBG='15;0'; exec ")
+    expect(inner).toContain(`[ -n "\${LANG-}" ] || LANG='en_GB.UTF-8'; [ -n "\${TERM-}" ] || TERM='xterm-256color'; [ -n "\${COLORTERM-}" ] || COLORTERM='truecolor'; export LANG TERM COLORTERM; export CLAUDE_CONFIG_DIR='/home/dev/.claude-b' PROVIDER_HOME='/home/dev/it'\\''s' COLORFGBG='15;0'; exec `)
     // Not the identity, the PATH, the command's variable or the sudo answer's.
     expect(inner).not.toMatch(/(^|[\s;])(HOME|USER|LOGNAME|SHELL|PATH)=/)
     for (const never of [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)]) expect(inner, never).not.toContain(never)
+  })
+
+  it('the account\'s LANG, TERM and COLORTERM are set only where the shell has none, never outright; the provider\'s and the terminal\'s are exported outright', () => {
+    const inner = (c: typeof cli, extra: Record<string, string> = {}): string => {
+      const spec = remoteLaunchSpec(MACHINE, c, { ...env, ...extra }, '~/work', 100, 30, undefined, { command: 'nix-shell --pure', name: 'Claude Code' })
+      const text = spec.env[POST_CONNECT_ENV]
+      return text.slice(text.indexOf('--run ') + 6).slice(1, -1).split("'\\''").join("'")
+    }
+    const text = inner(cli)
+    for (const name of ['LANG', 'TERM', 'COLORTERM']) {
+      expect(text, name).toContain(`[ -n "\${${name}-}" ] || ${name}=`)
+      expect(text, name).not.toMatch(new RegExp(`export [^;]*\\b${name}=`))
+    }
+    expect(text).toContain('export LANG TERM COLORTERM')
+    // A name the provider or the terminal sets is exported outright and is not also a default (the later wins, and says so once).
+    const own = inner({ ...cli, env: { ...cli.env, TERM: 'screen-256color' } })
+    expect(own).toContain("export CLAUDE_CODE_DISABLE_MOUSE='1' TERM='screen-256color' COLORFGBG='15;0'")
+    expect(own).not.toContain('[ -n "${TERM-}" ]')
+    expect(own).toContain('export LANG COLORTERM')
+  })
+
+  it('the start is an argument of the opened shell\'s process: the provider\'s variable names today are paths, switches and ids (a pin: a name added here is read for a secret first)', () => {
+    const all = Object.keys(claudeRemoteEnv({ disableAutoMemory: true, settings: { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }, configDir: '/home/dev/.claude-b' } as never)).sort()
+    expect(all).toEqual([
+      'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_DISABLE_MOUSE', 'CLAUDE_CODE_DISABLE_MOUSE_CLICKS', 'CLAUDE_CONFIG_DIR',
+    ])
+    for (const n of all) expect(n, n).not.toMatch(/TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|PRIVATE_?KEY|AUTH/i)
   })
 
   it('a variable name a shell cannot set is refused at the launch, not dropped', () => {

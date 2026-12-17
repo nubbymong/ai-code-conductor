@@ -66,10 +66,13 @@ describe('the closed table: the CLI becomes the opened shell\'s own command', ()
     ['cd app && pipenv shell', "cd app && pipenv run sh -c 'exec claude'"],
     // scl enable <collections> bash: the shell word becomes the command as ONE word (scl takes a lone word as the command text and
     // runs it as written; it joins several by rules of its own that quote nothing: the 1.x line with bare spaces, 2.0.x with each
-    // later word in double quotes), after the `--` where the user wrote one.
+    // later word in double quotes, 20130529 to 20140815 with EVERY word after a `--` in double quotes, the first too), and the `--` the user
+    // wrote goes: with it, those three joins change or never run the start, and with none the last word is the command in every version.
     ['scl enable rh-python38 bash', "scl enable rh-python38 'exec claude'"],
     ['scl enable devtoolset-9 rh-git218 zsh', "scl enable devtoolset-9 rh-git218 'exec claude'"],
-    ['scl enable devtoolset-9 -- bash', "scl enable devtoolset-9 -- 'exec claude'"],
+    ['scl enable devtoolset-9 -- bash', "scl enable devtoolset-9 'exec claude'"],
+    ['scl enable devtoolset-9 rh-git218  --   zsh', "scl enable devtoolset-9 rh-git218  'exec claude'"],
+    ['cd /srv && scl enable devtoolset-9 -- sh # shell', "cd /srv && scl enable devtoolset-9 'exec claude' # shell"],
     // A plain bash, zsh or sh: its own -lc command.
     ['bash', "bash -lc 'exec claude'"],
     ['zsh', "zsh -lc 'exec claude'"],
@@ -99,6 +102,19 @@ describe('the closed table: the CLI becomes the opened shell\'s own command', ()
     ['cd "$HOME/my proj" && nix develop', "cd \"$HOME/my proj\" && nix develop -c sh -c 'exec claude'"],
     ["cd '/srv/it s' && nix-shell shell.nix", "cd '/srv/it s' && nix-shell shell.nix --run 'exec claude'"],
   ])('%s', (command, want) => {
+    expect(read(command)).toBe(want)
+  })
+
+  // Not a test: what looks like one in the text but is not, so the shell is rewritten and the CLI starts. (The skip check fails closed on a test it
+  // cannot read; it does not refuse what is plainly a step or a value.)
+  it.each([
+    ['an arithmetic EXPANSION is no test', 'echo $((1 + 2)) && bash', "echo $((1 + 2)) && bash -lc 'exec claude'"],
+    ['a step with a substitution is no test', 'cd "$(dirname $0)" && bash', "cd \"$(dirname $0)\" && bash -lc 'exec claude'"],
+    ['a ; inside a substitution ends no list that holds a test before it', '[ -f x ]; y=$(a; b) && bash', "[ -f x ]; y=$(a; b) && bash -lc 'exec claude'"],
+    ['a ; after a brace group ends the list', '{ [ -f x ]; }; bash', "{ [ -f x ]; }; bash -lc 'exec claude'"],
+    ['&& after cd and source with a redirection of their own', 'source .env &>/dev/null; cd app && bash', "source .env &>/dev/null; cd app && bash -lc 'exec claude'"],
+    ['a lone & after a test ends the list', '[ -f x ] & cd app && bash', "[ -f x ] & cd app && bash -lc 'exec claude'"],
+  ])('%s: %s', (_why, command, want) => {
     expect(read(command)).toBe(want)
   })
 
@@ -173,6 +189,25 @@ describe('any other command that opens a shell is refused', () => {
     ['after command -v', 'command -v nix && nix develop'],
     ['after a negated test', '! [ -f x ] && bash'],
     ['after which', 'which nix && nix develop'],
+    // The same tests with the text the pieces are split at inside them: a redirection (`&>`, `&>>`, `|&`), a substitution, a backquote,
+    // an arithmetic test, a group, a pipeline.
+    ['command -v with &>', 'command -v nix &>/dev/null && nix develop'],
+    ['which with &> and a space', 'which nix &> /dev/null && nix develop'],
+    ['[ test with &>', '[ -f flake.nix ] &>/dev/null && nix develop'],
+    ['command -v with &>>', 'command -v nix &>>log && nix develop'],
+    ['command -v with >/dev/null 2>&1', 'command -v nix >/dev/null 2>&1 && nix develop'],
+    ['a substitution inside [', '[ $(uname) = Linux ] && bash'],
+    ['a backquote inside test', 'test `hostname` = a && nix develop'],
+    ['a substitution with a ; inside [[', '[[ $(a; b) = x ]] && bash'],
+    ['a group inside [[', '[[ ( -f x ) ]] && bash'],
+    ['an arithmetic test', '(( x > 1 )) && bash'],
+    ['an arithmetic test after a step', 'cd /srv && (( n > 1 )) && bash'],
+    ['a test in a subshell', '( [ -f x ] ) && bash'],
+    ['a test in a brace group', '{ [ -f x ]; } && bash'],
+    ['a test through a pipe', 'command -v nix | grep -q . && nix develop'],
+    ['a test with |&', 'command -v nix |& cat && nix develop'],
+    ['a test, a step and || before', 'a || b && c && bash'],
+    ['a test, then a step with &&', '[ -f x ] && cd y && bash'],
     // Not the last thing the command does.
     ['a shell and then more', 'nix develop; echo done'],
     ['a shell and then a shell', 'nix develop && nix-shell'],

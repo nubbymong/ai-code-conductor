@@ -7,14 +7,16 @@
  * shells of the CI runners, in a temporary home with empty start-up files. The programs the command names are stand-ins that
  * do what the real ones do with their command (run it, from the folder the command started in; nix and nix-shell with --pure or
  * -i clear the environment but for HOME, TERM and PATH, as the real ones do; scl hands a lone word on as the command text and
- * joins several as its own two lines do, quoting nothing: the 1.x line with bare spaces, 2.0.x with each later word in double
- * quotes); the CLI is a stand-in that prints what it was started with. For each login shell present (sh, dash, bash, ksh, zsh) and each tool of the table:
+ * joins several after a `--` as its own three joins do: the 1.x line with bare spaces, 2.0.x with the first bare and each later
+ * word in double quotes, and 20130529 to 20140815 (RHEL 7's package) with EVERY word in double quotes, the first too); the CLI is a stand-in
+ * that prints what it was started with. For each login shell present (sh, dash, bash, ksh, zsh) and each tool of the table:
  *
  * - the CLI runs INSIDE the shell the command opened: in the session's folder, with its program and every argument whole
  *   (spaces, quotes, a dollar sign, a backtick, a newline), the clipboard stand-in's folder first on PATH, and
  *   AICC_POST_CONNECT and every AICC_SUDO_ name unset;
  * - a shell that clears its environment (nix-shell --pure, nix develop -i) still gives the CLI the launch's own variables (the
- *   account's folder, the terminal's colours, TERM, COLORTERM), which the start sets inside it;
+ *   account's folder, the terminal's colours, TERM, COLORTERM), which the start sets inside it; and a LANG, TERM or COLORTERM the
+ *   user's own command exported before the shell is the one the CLI gets (the start sets the account's only where the shell has none);
  * - the CLI's status is the tab's (0, 3), a SIGINT to the process group ends the tab with 130, and a folder that cannot be
  *   opened ends it with 1 before the CLI starts;
  * - on bash under an rc file's `set -a` no function of the wrapper is exported into the CLI (BASH_FUNC_ in its environment).
@@ -26,9 +28,10 @@
  * machine's own /bin/sh run the same wrapper (rows run on the real /bin/sh, the login shell being a name in the record: the opens wrapper never
  * starts it); fish and the csh family refuse every command that opens a shell, the table's included (rows that run on every system).
  *
- * MUTANTS (each turns the row named): scl given the start as `sh -c <start>` in several words (the scl rows, on both joins: the
- * 1.x join runs a bare `cd` and starts the CLI in the home folder, the 2.0.x join changes the arguments); the start without its
- * variables (the --pure rows); the CLI start not quoted (the argument row); the start run after the command, not in it
+ * MUTANTS (each turns the row named): scl given the start as `sh -c <start>` in several words (the scl rows, on the joins: the
+ * 1.x join runs a bare `cd` and starts the CLI in the home folder, the 2.0.x join changes the arguments); scl given the user's `--`
+ * (the third join quotes the whole start as one command name, so nothing starts); the account's LANG, TERM and COLORTERM exported
+ * outright (the "user's own command exported" row); the start without its variables (the --pure rows); the CLI start not quoted (the argument row); the start run after the command, not in it
  * (the "inside the shell" row: the stand-in tool's own marker is missing); `exit $aicc_status` as `exit 0` (the status rows);
  * the stop guard dropped (the SIGINT row on bash); the `set +a` guard dropped (the BASH_FUNC row); the folder not entered
  * (the folder row).
@@ -110,15 +113,16 @@ beforeAll(() => {
   write('pipenv', '[ "$1" = run ] || exit 9\nshift\necho "TOOL=pipenv"\nexec "$@"')
   // scl's own reading of the words after the collections (scl-utils args.c, extract_command): with a `--`, the command is the words after it
   // joined into ONE text, the first bare and each later one wrapped in double quotes with nothing escaped (2.0.x), or all joined with bare spaces
-  // (1.x); with none, the last word. That text is run by a shell. The join is the one the row names, in the file scl-join.
+  // (1.x), or EVERY word wrapped in double quotes, the first too (20130529 to 20140815, RHEL 7's package); with none, the last word. That text
+  // is run by a shell. The join is the one the row names, in the file scl-join.
   write('scl', [
     '[ "$1" = enable ] || exit 9', 'shift', 'dashed=0',
     'for a in "$@"; do [ "$a" = -- ] && dashed=1; done',
     'if [ $dashed = 1 ]; then',
     '  while [ "$1" != -- ]; do shift; done',
-    '  shift; cmd=$1; shift',
-    '  join=$(cat "$(dirname "$0")/scl-join")',
-    '  for a in "$@"; do if [ "$join" = bare ]; then cmd="$cmd $a"; else cmd="$cmd \"$a\""; fi; done',
+    '  shift; join=$(cat "$(dirname "$0")/scl-join")',
+    '  if [ "$join" = all-quoted ]; then cmd="\\"$1\\""; else cmd=$1; fi; shift',
+    '  for a in "$@"; do if [ "$join" = bare ]; then cmd="$cmd $a"; else cmd="$cmd \\"$a\\""; fi; done',
     'else',
     '  for a in "$@"; do cmd=$a; done',
     'fi',
@@ -133,7 +137,7 @@ beforeAll(() => {
     `echo "PC=\${${POST_CONNECT_ENV}-unset}"`,
     ...Object.values(SUDO_ENV).map((n) => `echo "${n}=\${${n}-unset}"`),
     'echo "PATH0=${PATH%%:*}"',
-    'echo "CONFIG_DIR=${CLAUDE_CONFIG_DIR-unset}"', 'echo "FGBG=${COLORFGBG-unset}"', 'echo "TERMV=${TERM-unset}"', 'echo "CTERM=${COLORTERM-unset}"',
+    'echo "CONFIG_DIR=${CLAUDE_CONFIG_DIR-unset}"', 'echo "FGBG=${COLORFGBG-unset}"', 'echo "TERMV=${TERM-unset}"', 'echo "CTERM=${COLORTERM-unset}"', 'echo "LANGV=${LANG-unset}"',
     'echo "FUNCS=$(env | grep -c "^BASH_FUNC_")"',
     'if [ -f "$HOME/cli-wait" ]; then echo ready; exec sleep 30; fi',
     'if [ -f "$HOME/cli-status" ]; then exit "$(cat "$HOME/cli-status")"; fi',
@@ -169,7 +173,7 @@ interface Run {
   env?: Record<string, string>
   terminal?: Record<string, string>
   /** How the stand-in scl joins several words after a `--`. */
-  scl?: 'bare' | 'quoted'
+  scl?: 'bare' | 'quoted' | 'all-quoted'
   during?: (pid: number) => void
 }
 
@@ -213,7 +217,7 @@ function runOpens(o: Run): Promise<Ended & { argv: string[] }> {
 const lineOf = (out: string, name: string): string | undefined => out.split('\n').find((l) => l.startsWith(`${name}=`))?.slice(name.length + 1).replace(/\r$/, '')
 
 /** The table's tools, each with the command a config saves for it, and the stand-in's marker line. */
-const TOOLS: Array<[string, string, string, ('bare' | 'quoted')?]> = [
+const TOOLS: Array<[string, string, string, ('bare' | 'quoted' | 'all-quoted')?]> = [
   ['nix develop', 'nix develop', 'TOOL=nix'],
   ['nix develop with a flake and a step before it', 'cd work && nix develop .#dev', 'TOOL=nix'],
   ['nix-shell', 'nix-shell -p git', 'TOOL=nix-shell'],
@@ -222,6 +226,7 @@ const TOOLS: Array<[string, string, string, ('bare' | 'quoted')?]> = [
   ['scl enable', 'scl enable rh-python38 bash', 'TOOL=scl'],
   ['scl enable with its -- (1.x join)', 'scl enable devtoolset-9 rh-python38 -- bash', 'TOOL=scl', 'bare'],
   ['scl enable with its -- (2.0 join)', 'scl enable devtoolset-9 rh-python38 -- bash', 'TOOL=scl', 'quoted'],
+  ['scl enable with its -- (20130529 to 20140815 join)', 'scl enable devtoolset-9 rh-python38 -- bash', 'TOOL=scl', 'all-quoted'],
 ]
 
 if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the real sh family (LEG39 PR 4: POST_CONNECT_OPENS_WRAPPER)', () => {
@@ -261,7 +266,25 @@ if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the 
         expect(lineOf(r.out, 'FGBG'), command).toBe('15;0')
         expect(lineOf(r.out, 'TERMV'), command).toBe('xterm-256color')
         expect(lineOf(r.out, 'CTERM'), command).toBe('truecolor')
+        expect(lineOf(r.out, 'LANGV'), command).toBe('C.UTF-8')
       }
+    }, 120_000)
+
+    it(`${name}: a LANG, TERM or COLORTERM the user's own command exported is the one the CLI gets, the account's only where the shell has none`, async () => {
+      // Kept by the opened shell's environment (nix develop, nix-shell, a plain bash): the command's own value, not the account's.
+      for (const command of ['export LANG=de_DE.UTF-8 COLORTERM=24bit TERM=screen && nix develop', 'export LANG=de_DE.UTF-8 COLORTERM=24bit TERM=screen && nix-shell -p git']) {
+        const r = await runOpens({ sh, command })
+        expect(r.code, r.out).toBe(0)
+        expect(lineOf(r.out, 'LANGV'), `${command}: ${r.out}`).toBe('de_DE.UTF-8')
+        expect(lineOf(r.out, 'CTERM'), command).toBe('24bit')
+        expect(lineOf(r.out, 'TERMV'), command).toBe('screen')
+      }
+      // A shell that clears what the command exported (HOME, TERM and PATH kept): TERM is the command's, the other two are the account's.
+      const cleared = await runOpens({ sh, command: 'export LANG=de_DE.UTF-8 COLORTERM=24bit TERM=screen && nix develop -i' })
+      expect(cleared.code, cleared.out).toBe(0)
+      expect(lineOf(cleared.out, 'TERMV'), cleared.out).toBe('screen')
+      expect(lineOf(cleared.out, 'LANGV'), cleared.out).toBe('C.UTF-8')
+      expect(lineOf(cleared.out, 'CTERM'), cleared.out).toBe('truecolor')
     }, 120_000)
 
     it(`${name}: the CLI's status is the tab's: 0, 3 and 1`, async () => {
