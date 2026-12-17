@@ -592,7 +592,7 @@ export const trainingSteps: TrainingStep[] = [
       'Run the assistant and a regular shell side-by-side in the same session. Useful when you want to watch logs, run quick git commands, or babysit a long-running build without spawning a second session.',
     highlights: [
       'Every session has a partner terminal — no setup, any config type',
-      'Opens in the working directory locally; on an SSH session it runs on the host, in the config\'s remote folder once it recognises the host\'s shell prompt, if you have not typed in it first',
+      'Opens in the working directory locally; on an SSH session it runs on the host, in the config\'s remote folder',
       'A session on another machine has two: its machine\'s and **This computer**\'s. **Partner** opens a menu of the two, each stays open once opened, and the header above them (**PARTNER**, where it runs, its folder) switches between them; the assistant\'s name on the right goes back',
       'Command buttons run in a partner: on a session on another machine, the machine\'s or **This computer**\'s, as the button\'s **Where it runs** says',
       'Resize the split bar to favour whichever pane is active',

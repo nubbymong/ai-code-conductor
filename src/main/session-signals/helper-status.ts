@@ -288,7 +288,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     if (!now || now.gen !== gen) return
     now.held = profiles
     // 2.1.3-beta.25 plan phase 5: a source that names the tab's account (a
-    // provider whose accounts here carry no email: Codex) is that account,
+    // provider whose accounts here carry no email) is that account,
     // while this computer still lists it; else the profile with that email.
     const named = typeof source.account === 'string' && source.account !== '' ? source.account : undefined
     const id = named !== undefined ? (profiles.some((p) => p.id === named) ? named : undefined) : heldProfileFor(email, profiles)

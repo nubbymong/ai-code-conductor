@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.40] - 2026-12-17
+
+### Warnings
+- The Host screenshots switch in Agent tools is gone, with the tool it turned on: a session on another machine can no longer ask this computer for a picture from there. A choice saved in your settings stays in the file and does nothing. Alt+V and Snap are unchanged: they put the picture on the machine through the session helper.
+
+> The older way of starting a tab on another machine is removed. Every tab there runs through the session helper on its machine, so the app no longer types setup into a host's terminal or opens a reverse tunnel. Your saved configs are read as before and nothing in them is rewritten.
+
+### Changed
+- The ssh and tmux way of starting a tab on another machine is removed from the app. A tab there starts through its machine's session helper, or starts nothing and says why on the tab. The update still reads every field of an older config, and a session an older version left running under tmux is still ended from the update's Machines page.
+- A session on another machine reaches the Conductor's tools, its status line and its attention signal through the session helper only. The older shim, hook and key file the app wrote into a host's Claude folder, and the reverse tunnel, are gone. What an older version left on a host is not touched.
+- The Feature Guide, the tips, the tour and the user guide no longer describe the older start: the partner shell's typed cd, a Terminal only tab's command typed at a first prompt, a tmux the app fetched or pushed, and the tmux scrollback view.
+
 ## [2.1.3-beta.39] - 2026-12-15
 
 ### Warnings
@@ -3033,6 +3045,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40
 [2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37

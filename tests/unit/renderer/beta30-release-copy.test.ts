@@ -264,8 +264,8 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       expect(tip(id).variants.primary.body, id).not.toMatch(/\(Windows, a preview|\*\*off by default\*\* \(Windows\)|a preview in the app on Windows/)
     }
     const attention = tip('tip.remote-attention').variants.primary.body
-    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about it is gone.
-    expect(attention).toContain('On a Windows host, a Claude Code tab through the session helper on a Windows machine you added (a preview) lights it, through its hooks.')
+    // 2.1.3-beta.40 (lane LEG39, PR 6): one sentence for every machine class, since the signal comes through the session helper on each.
+    expect(attention).toContain('on a Linux, macOS or Windows machine you added.')
     expect(attention).not.toContain('the usual SSH path')
     expect(attention).not.toContain('Windows hosts are not covered yet.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
@@ -474,7 +474,7 @@ describe('README: a Windows machine, the preview on every system, and one Window
 
   it('names the attention indicator, reviews and account sign-in on a Windows machine as they are', () => {
     const r = readme()
-    expect(r).toContain('On a Windows host, a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
+    expect(r).toContain('through the session helper on its machine: on a Linux, macOS or Windows machine you added, SSH Persistent and container sessions included.')
     expect(r).not.toContain('but not on Windows hosts yet')
     expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is refused.')
     expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in')

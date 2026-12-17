@@ -757,9 +757,8 @@ written to the app log.
 everything else in your settings still run, and a session can read and write
 whatever you can. A hook you configure runs under whichever account the session
 uses, so treat it as shared across accounts. Isolation also stops at this
-machine: a usual SSH session uses the remote's own login, and a Claude Code tab
-through the session helper (preview) uses its account's own sign-in on that
-machine. CCC does not sign an account in for you: Claude Code signs in from the
+machine: a session on another machine, through the session helper, uses its
+account's own sign-in on that machine. CCC does not sign an account in for you: Claude Code signs in from the
 account's own stored login exactly as it does in a normal terminal. The app
 never renews a sign-in itself either: Claude Code renews an account's sign-in
 when a session opens on it.

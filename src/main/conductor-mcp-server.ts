@@ -5,9 +5,7 @@
  * Tool categories:
  *   1. Vision (browser automation via CDP) -- requires a connected VisionManager.
  *      Tools return "vision not connected" if the manager is unavailable.
- *   2. Host file access (image pastes and Snap captures) -- always available.
- *      Used for cross-session image transfer (works for local AND SSH sessions).
- *   3. Codex review (P6) -- always advertised; ACL'd per-CCC-session via the
+ *   2. Codex review (P6) -- always advertised; ACL'd per-CCC-session via the
  *      codexReviewOptedIn set, populated by pty-manager on Claude spawn when
  *      the user has toggled "Enable Codex code review" in the session config.
  *
@@ -15,7 +13,8 @@
  * Claude CLI discovers it via mcpServers in ~/.claude.json (the canonical
  * registry; --settings mcpServers is ignored). CCC-spawned sessions also get
  * per-session `--mcp-config` overrides written to ~/.claude/mcp-<sid>.json by
- * writeLocalSessionMcpConfig. SSH sessions reach it via reverse tunnel.
+ * writeLocalSessionMcpConfig. A session on another machine reaches it through that
+ * machine's session helper (its `mcp` forward), never a tunnel of the app's own.
  *
  * Naming: the server identifier is `conductor` as of P7.7.5 (was
  * `conductor-vision` through v1.4). Both removeMcpSettings (the boot heal) and
@@ -666,7 +665,7 @@ export function authorizeMessagePost(
 
 /** POST /status body cap. Real payloads are 1–2 KB of statusline JSON; 64 KB
  *  leaves headroom for future fields without letting a hostile remote stream
- *  megabytes into memory through its tunnel. */
+ *  megabytes into memory through the helper's forward. */
 export const STATUS_BODY_MAX_BYTES = 64 * 1024
 
 /**
@@ -1507,7 +1506,7 @@ export async function startMcpServer(
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
       // R-DEC-3: allow Authorization so a browser-origin caller could present
       // the Bearer token across a preflight. Non-browser MCP clients (Claude
-      // CLI, Codex rmcp, SSH tunnel) use the ?token= query param and skip CORS.
+      // CLI, Codex rmcp, the helper's forward) use the ?token= query param and skip CORS.
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 
       if (req.method === 'OPTIONS') {
@@ -1786,7 +1785,7 @@ export async function startMcpServer(
     // apply to a loopback-only, token-gated server.
     httpServer.requestTimeout = 0
 
-    // Listen on localhost only — SSH reverse tunnels connect to localhost on the remote end
+    // Listen on localhost only — the helper's forward connects to localhost on this computer
     httpServer.listen(port, '127.0.0.1', () => {
       mcpPort = port
       logInfo(`[vision-mcp] MCP SSE server listening on 127.0.0.1:${port}`)

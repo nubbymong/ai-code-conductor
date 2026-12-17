@@ -1302,8 +1302,6 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
   it('these known issues ship with their workarounds', () => {
     const k = body('known-issues')
     expect(k).toMatch(/With session-log indexing turned off, a restored tab can come back to the resume picker instead of its own conversation\. Pick the conversation there, or run \/resume in the tab\./)
-    expect(k).toMatch(/On a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners, partner command buttons type nothing/)
-    expect(k).toMatch(/where partner buttons type nothing, type the command in the partner view/)
     expect(k).toMatch(/After a crash, the app's Something went wrong page has no minimize, maximize or close buttons on Windows and Linux/)
     expect(k).toMatch(/Press Try to recover to go back to the app, or close the window with Alt\+F4 or from the taskbar\./)
   })
@@ -1359,9 +1357,10 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
   })
   it('the remote attention tip names the host classes it covers, as the changelog and the known issues do', () => {
     const b = tip('tip.remote-attention').body
-    expect(b).toMatch(/An SSH session to a Linux or macOS host lights the attention indicator when Claude is waiting on you, just like a local one\./)
-    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about it is gone.
-    expect(b).toMatch(/On a Windows host, a Claude Code tab through the session helper on a Windows machine you added \(a preview\) lights it, through its hooks\./)
+    // 2.1.3-beta.40 (lane LEG39, PR 6): the signal comes through the session helper on every machine class, so one sentence names them.
+    expect(b).toMatch(/An SSH session lights the attention indicator when Claude is waiting on you, just like a local one, on a Linux, macOS or Windows machine you added\./)
+    expect(b).toMatch(/The signal comes back through the session helper on that machine/)
+    expect(b).not.toMatch(/session's own terminal/)
     expect(b).not.toContain('the usual SSH path')
     expect(b).not.toMatch(/Windows hosts are not covered yet\./)
   })
@@ -1474,13 +1473,6 @@ describe('surfaces after the 2.1.1-beta.3 text pass', () => {
   // tmux's scrollback view keeps an offset from the bottom,
   // not a place in the history, so it drifts while output arrives. A local
   // session holds still, so "exactly as local" was not true.
-  it('the SSH Persistent wheel entry no longer says exactly as local, and scrolling back during output is a known issue with its workaround', () => {
-    expect(all).not.toMatch(/exactly as it scrolls local history/)
-    expect(all).toContain('the wheel scrolls back through remote history, and no arrow key is sent. Unlike local history, that view does not hold your place while output is still arriving (see the entry on scrolling back during output, below).')
-    expect(all).toContain('Scrolling back in an SSH Persistent session while output is still arriving does not hold your place.')
-    expect(all).toContain('Nothing is lost: it is still in the history, further up. Workaround: let the output finish before you scroll back, or scroll further up to find your place again.')
-  })
-
   // The dialogs check the command and each argument field on their own, but
   // the launch fills in the joined line, so a backslash in one field leaves a
   // {secret} in another unfilled with no warning at save.
@@ -1586,26 +1578,6 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(at(/fall back to the GitHub command-line tool/)).toBe(rows().length - 1)
   })
 
-  it("the SSH partner: the Feature Guide says when it opens in the remote folder, and Known issues has the cases and their workarounds, with no Skip", () => {
-    expect(body('sessions')).toContain("opening in the config's remote folder there once it recognises the host's first shell prompt: one that ends in $, #, >, ~, or a % on its own or after a space, as long as you have not typed anything in the partner before then (a password typed by hand counts). Otherwise it opens in your home folder there, and you can type cd and the folder (see Known issues and workarounds, which also covers a Mac host whose shell is zsh).")
-    const k = body('known-issues')
-    for (const said of [
-      "It opens in the config's remote folder only when it recognises the host's first shell prompt as that prompt appears: a prompt that ends in $, #, >, ~, or a % on its own or after a space",
-      'a zsh prompt whose % follows other text directly (such as box% or [user@box]~%) included',
-      'when the first prompt, or the line just above it, names a sign-in word (password, passphrase, passcode, a one-time, verification or authenticator code, OTP, TOTP, token, PIN, 2FA or MFA)',
-      'when the app typed a saved password and the shell prompt that follows is only $, #, > or %, or a two-line prompt whose last line is only one of them',
-      'or a two-line prompt whose last line is only one of them. With a bare prompt like that after a saved password, the partner can take up to about 13 seconds to settle;',
-      'It types that folder line (cd and the folder) only before you type anything in the partner: the first key you type there (a letter, Enter, an arrow key or a paste), or a password you type there by hand, gives the line up for that connection, so it never lands in a command you are typing.',
-      'the partner can take that prompt for its shell and type its folder line into it; answer the prompt again, then type cd and the folder at the shell.',
-      'if the prompt then says the password was wrong, that line was taken as the password, which counts as one attempt.',
-      "where it did not type the saved password, type the password at the partner's prompt yourself, then type cd and the folder;",
-    ]) expect(k).toContain(said)
-    // The UI offers no Skip while a partner connects.
-    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/After Skip|press(es|ed)? Skip during connect/)
-    const partner = k.slice(k.indexOf("An SSH session's partner shell is a connection of its own"))
-    expect(partner.slice(0, partner.indexOf('\n'))).not.toMatch(/\bSkip\b/)
-  })
-
   // Live run at 3ecc8230: on a macOS host whose shell is zsh, reached from the
   // app on Windows, the partner opened in the home folder at 80 and 200
   // columns. The prompt arrives redrawn with cleared rows after it, so the
@@ -1616,32 +1588,21 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
   // says it may happen on another host whose shell is zsh (only the Mac was
   // seen; lane review NIT). Pinned whole, so a later change to the paragraph
   // is made here on purpose too.
-  it('the SSH partner on a Mac host whose shell is zsh: no surface says its prompt opens in the folder, and Known issues lists it with the cases that open at home', () => {
-    const PARTNER_PARA = "An SSH session's partner shell is a connection of its own to the host. It does not survive a dropped connection the way an SSH Persistent session does. It opens in the config's remote folder only when it recognises the host's first shell prompt as that prompt appears: a prompt that ends in $, #, >, ~, or a % on its own or after a space. It types that folder line (cd and the folder) only before you type anything in the partner: the first key you type there (a letter, Enter, an arrow key or a paste), or a password you type there by hand, gives the line up for that connection, so it never lands in a command you are typing. The terminal's own automatic replies to the host do not count as typing. Otherwise it opens in your home folder. That happens on a Windows host; on a Mac host whose shell is zsh (the Mac's default), and possibly on another host whose shell is zsh, at least when the app runs on Windows: that prompt ends in a % after a space, but it arrives redrawn with empty lines after it, which the partner does not read as a prompt; on a host whose prompt ends in anything else (some prompt themes end in an arrow or another symbol, or draw on the right of the line), a zsh prompt whose % follows other text directly (such as box% or [user@box]~%) included; on a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners; when the host is slow to show its first prompt (a slow link, or an extra sign-in step such as a verification code); when the first prompt, or the line just above it, names a sign-in word (password, passphrase, passcode, a one-time, verification or authenticator code, OTP, TOTP, token, PIN, 2FA or MFA), which also covers a shell prompt that contains one, such as a host named pin, and a notice just above the prompt that your password expires soon; when the app typed a saved password and the shell prompt that follows is only $, #, > or %, or a two-line prompt whose last line is only one of them. With a bare prompt like that after a saved password, the partner can take up to about 13 seconds to settle; typing in it meanwhile is fine, and nothing is typed for you. On a host whose first prompt is not a shell but ends in one of those marks and names none of those words, such as a jump-host menu ending in > or a code prompt worded differently, the partner can take that prompt for its shell and type its folder line into it; answer the prompt again, then type cd and the folder at the shell. With a saved password, a sign-in banner whose last line ends in one of those marks (a row of # signs, or a percentage written after a space, such as 45 %), with no line break before the password prompt, is taken for the shell prompt too: the partner does not type the saved password, and its folder line (cd and the folder) can arrive ahead of the password prompt; if the prompt then says the password was wrong, that line was taken as the password, which counts as one attempt. On a host that asks for a verification code or a key passphrase, or when you type the password by hand and take more than about 13 seconds, a partner command button pressed while that sign-in prompt is waiting types its command into the prompt. On a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners, partner command buttons type nothing, and the note says the partner has not reported its shell prompt. Workaround: after a drop, show the partner on the machine (Partner, then the machine's name) and press Restart to open it again; where it opened in your home folder, type cd and the folder; where it did not type the saved password, type the password at the partner's prompt yourself, then type cd and the folder; sign in to the partner first, and press partner buttons only once its shell prompt shows; where partner buttons type nothing, type the command in the partner view."
-    const paras = body('known-issues').split('\n')
-    expect(paras.filter((p) => p.startsWith("An SSH session's partner shell is a connection of its own"))).toEqual([PARTNER_PARA])
-    expect(PARTNER_PARA).toMatch(/^[\x20-\x7E]+$/)
-    expect(rows()).toContainEqual(expect.stringContaining("It opens in the config's remote folder once it recognises the host's first shell prompt, such as bash's, as long as you have not typed anything in the partner before then (a password typed by hand counts), and in your home folder there otherwise (see Known issues in the Feature Guide, which also covers a Mac host whose shell is zsh)."))
-    const claim = /zsh prompt on a Mac|as in the default zsh prompt/i
-    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(claim)
-    for (const e of changelog) for (const c of e.changes) expect(c.description, e.version).not.toMatch(claim)
-    expect(JSON.stringify(TIPS_LIBRARY)).not.toMatch(claim)
-    expect(JSON.stringify(trainingSteps)).not.toMatch(claim)
-  })
-
-  it('remote project hooks: the lookup is described as it is, and a file the app does not add is never said not to run', () => {
+  it('project hooks: the lookup is described as it is, a file the app does not add is never said not to run, and nothing describes an SSH host merging them', () => {
     const r = body('remote-sessions')
     expect(r).not.toMatch(/found walking up from the session's folder/)
     expect(r).not.toMatch(/one-time value/)
-    expect(r).toContain('ccc-attn-<session>.key (a key for this connection only, readable by you alone)')
-    expect(r).toContain("an SSH session to a Linux or macOS host also gets the remote project's own Claude Code hooks added to its settings file")
-    expect(r).toContain('which the app finds by asking git on the host; a .git folder or file nearer the session\'s folder than the checkout git names marks the checkout instead, as it does for Claude Code.')
-    expect(r).toContain("What an SSH session's setup does to your user settings (~/.claude/settings.json) and to Claude Code's config file (~/.claude.json) on the host.")
-    expect(r).toContain('user-settings-left for settings.json, claude-json-left for .claude.json')
+    // 2.1.3-beta.40 (lane LEG39, PR 6): the old path's remote setup is gone with its hook, its key files, its settings tidy and its project-hooks merge.
+    for (const gone of ['ccc-attn-', 'conductor-ssh-attention', 'conductor-shim.log', 'claude-json-left', 'user-settings-left', 'attn-fail', 'project-hooks-skipped', "What an SSH session's setup does"]) {
+      for (const sec of APP_KNOWLEDGE_SECTIONS) expect(sec.body, `${sec.id}: ${gone}`).not.toContain(gone)
+    }
+    expect(r).not.toContain("an SSH session to a Linux or macOS host also gets the remote project's own Claude Code hooks added to its settings file")
     expect(body('settings-scope')).toContain('Which Claude Code hooks the app adds to a session. While the HTTP Hooks Gateway switch is on,')
     expect(body('settings-scope')).toContain("In every case Claude Code still reads the project's own settings files itself")
+    expect(body('settings-scope')).not.toMatch(/SSH host|SSH session/)
     const k = body('known-issues')
     expect(k).toContain("the app does not add a project's hooks to the session's settings file when its .claude folder or settings file")
+    expect(k).not.toContain('on an SSH host where git is not installed')
     // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the entry about a Windows host on it is gone.
     expect(k).not.toContain('An SSH session to a Windows host on the usual SSH path')
     // The same entry also said a session on THIS computer gets no merge while the switch is off or the gateway is not running, and that
@@ -1649,8 +1610,7 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     // gateway listens), so it stays as its own entry, and the settings-scope text's pointer to the known issues about project hooks lands on it.
     expect(k).toContain("A session on this computer does not get the project's hooks added to its settings file by the app while the HTTP Hooks Gateway switch is off or the gateway is not running. When your user settings (~/.claude/settings.json) have hooks of their own, the session's settings file carries them.")
     expect(k).toContain("Workaround, if the project's own hooks (its .claude/settings.json and settings.local.json) then do not run in that session: turn the HTTP Hooks Gateway switch on, or copy them into your user settings (~/.claude/settings.json), where they run for every session.")
-    expect(body('settings-scope')).toContain('a session on this computer while the switch is off or the gateway is not running do not get this merge')
-    expect(k).toContain('on an SSH host where git is not installed, a session started in a subfolder of a git checkout')
+    expect(body('settings-scope')).toContain('A session on this computer while the switch is off or the gateway is not running does not get this merge')
     for (const s of APP_KNOWLEDGE_SECTIONS) {
       expect(s.body, s.id).not.toMatch(/project's hooks are skipped when/i)
       expect(s.body, s.id).not.toMatch(/project's own hooks \([^)]*\) do not run there/i)
@@ -1667,13 +1627,6 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     for (const sec of APP_KNOWLEDGE_SECTIONS) expect(sec.body, sec.id).not.toMatch(/conductor-shim\.log in the remote's Claude folder/)
     expect(rows().some((d) => d.includes('~/.claude/conductor-shim.log on the host'))).toBe(false)
     expect(rows().find((d) => d.startsWith('An SSH session now reads your ~/.claude/settings.json'))).toContain("noted in conductor-shim.log in the host's Claude folder (~/.claude; inside the container for a container session).")
-  })
-
-  it("the partner tip and the Combined Mode card say an SSH partner opens in the remote folder once it recognises the host's prompt", () => {
-    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.partner-terminal')!.variants.primary.body
-    expect(tip).toContain("If it does not recognise the host's shell prompt, or you type in it before that prompt shows (a password typed by hand counts), it opens in your home folder there instead (see Known issues in the Feature Guide).")
-    const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
-    expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt")
   })
 
   // 2.1.3-beta.31 (plan D9): a decision is never dropped.
@@ -1824,28 +1777,6 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(body('settings-scope')).toContain('see the known issues about project hooks if one does not run in an app session.')
   })
 
-  it("conductor-shim.log is placed inside the container for a container session, wherever the host's Claude folder is named", () => {
-    const texts = [...APP_KNOWLEDGE_SECTIONS.map((s) => s.body), ...rows()]
-    let named = 0
-    for (const t of texts) {
-      let i = t.indexOf("conductor-shim.log in the host's Claude folder (~/.claude")
-      while (i >= 0) {
-        named++
-        const after = t.slice(i + "conductor-shim.log in the host's Claude folder (~/.claude".length)
-        expect(after.startsWith('; inside the container for a container session)'), t.slice(i, i + 120)).toBe(true)
-        i = t.indexOf("conductor-shim.log in the host's Claude folder (~/.claude", i + 1)
-      }
-    }
-    expect(named).toBeGreaterThanOrEqual(9)
-  })
-
-  it('the remote settings entry says which files the setup leaves as they are, and why', () => {
-    const r = body('remote-sessions')
-    expect(r).toContain('Both changes are made only when you could change the file in place: it must open for writing (not read-only, not append-only, and writing not denied to you, for example by a Windows ACL), must have no second name (a hard link), and on a Linux or macOS host must belong to the user the session runs as.')
-    expect(r).toContain('On a Linux or macOS host it also marks the session\'s folder as trusted in .claude.json, so Claude Code does not ask about it; only that flag is added, and a missing .claude.json is created 0600, as Claude Code creates it.')
-    expect(r).toContain('each with the reason (for example readonly, hardlink, owner or group). The session still starts.')
-  })
-
   it('the folder step is described for every platform, with no example path that could be one machine\'s', () => {
     expect(body('providers')).toContain("Each must be a full path, for example one with a drive letter or a network share (\\\\server\\share) on Windows, or one starting with / on macOS and Linux.")
     expect(body('providers')).toContain("Windows saves the folders in the registry; macOS and Linux save them in the app's settings file in your home folder.")
@@ -1860,26 +1791,6 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     ]) expect(entries, exact.slice(0, 60)).toContain(exact)
     expect(body('code-review')).toContain("Choose it with Make reviewer in the account's menu, for a Codex or a Claude account, on the Accounts page.")
     expect(all).not.toMatch(/on a Claude account's row/)
-  })
-
-  it('the SSH settings and config files the app leaves as they are, the npm launcher resume through a link to a share, and a slow share at start, each with its workaround', () => {
-    for (const exact of [
-      "If your user settings on an SSH host (~/.claude/settings.json) still hold entries an older version of the app put there (a statusLine that runs conductor-ssh-statusline.js, or conductor or conductor-vision MCP server entries), and the app could not change the file in place (for example it is read-only, has a second name (a hard link), or belongs to another user), the app leaves those entries in place and notes why in conductor-shim.log in the host's Claude folder (~/.claude; inside the container for a container session). Workaround: remove those entries from the file yourself.",
-      "On a Linux or macOS SSH host where the app could not change Claude Code's config file (~/.claude.json) in place (for example it is read-only, has a second name (a hard link), or belongs to another user), the app leaves that file as it is and does not mark the session's folder as trusted; a claude-json-left line in conductor-shim.log in the host's Claude folder (~/.claude; inside the container for a container session) says why. Claude Code then asks once whether you trust the folder: answer yes. If two sessions to that folder start at the same time, answer in one of them first, then reconnect the other.",
-      'On Windows, when the app manages your Claude accounts (see Multiple Claude accounts) and Claude Code is installed through npm (claude.cmd) or as claude.bat, the resume picker cannot resume a conversation from a worktree reached through a folder link (a symbolic link or a junction) to a network share: it starts nothing and says it cannot start Claude Code in a network folder through its npm launcher. Workaround: start the session again and begin a new conversation, reach the worktree through a mapped drive letter rather than a folder link, or install the native Claude Code.',
-    ]) expect(entries, exact.slice(0, 60)).toContain(exact)
-    expect(body('known-issues')).toContain('A worktree folder on a network share that answers too slowly while the session starts can be treated the same way: resuming there is refused and the session says to start it again, which works once the share answers in time.')
-  })
-
-  it('the SSH partner: typing in it before its first prompt keeps it at home, a hand-typed password included, as its own known issue with the workaround', () => {
-    const partnerHomeIssue = "An SSH session's partner shell opens in your home folder there, not in the config's remote folder, whenever you type the password into it by hand: the partner types its folder line only before you type anything in it, and a password typed by hand counts as typing. Workaround: save the password in the SSH config, so the app types it for you, or type cd and the folder in the partner yourself."
-    expect(entries).toContain(partnerHomeIssue)
-    const k = body('known-issues')
-    expect(k.indexOf(partnerHomeIssue)).toBeGreaterThan(k.indexOf("An SSH session's partner shell is a connection of its own"))
-    expect(k).toContain('The terminal\'s own automatic replies to the host do not count as typing.')
-    expect(all).not.toMatch(/when you type the password by hand, either taking more than about 13 seconds or on a host that shows nothing/)
-    expect(all).not.toMatch(/and when you type anything in the partner before its first prompt is recognised/)
-    expect(all).not.toMatch(/With such a bare prompt after a saved password/)
   })
 
   // A share that keeps file permissions works as a resources folder, so the
@@ -1910,13 +1821,6 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
   // which need not be your own; and the attention hook's log is in the
   // container for a container session, as every other conductor-shim.log
   // mention says.
-  it('the remote settings entry names the group a rewritten file gets, and the attention log place for a container session', () => {
-    const r = body('remote-sessions')
-    expect(r).toContain("a file in a group you are not in is written in the group a new file in that folder gets when the file's own group has the same access to it as everyone else, and is left as it is when it has more or less (0640, 0664 or 0604, for example).")
-    expect(r).toContain('writes one claude-json-mode line in conductor-shim.log with the mode the file had')
-    expect(r).not.toMatch(/takes your own group when that group has no more access/)
-    expect(r).toContain('The hook writes a trace line to conductor-shim.log in that same folder on the remote host (inside the container for a container session) when it cannot reach the terminal')
-  })
 })
 
 // The Codex reviewer is sent the change itself and runs no commands; the
@@ -1960,10 +1864,6 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
     expect(cr).not.toMatch(/gpt/i)
   })
 
-  it("the Combined Mode card says the partner opens in the remote folder only if you have not typed in it first", () => {
-    const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
-    expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt, if you have not typed in it first")
-  })
 })
 
 // VM row 4.10 (2.1.1-beta.3 qualification): on Windows, a data or resources
@@ -2276,13 +2176,13 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(k.indexOf('After an in-app update on Windows (from 2.1.0')).toBeGreaterThan(k.indexOf('Vision works in one copy of the app at a time'))
   })
 
-  it('the SSH lines carry the limits the Feature Guide gives: an SSH Persistent session from before the update, and the zsh partner on Windows', () => {
+  // 2.1.3-beta.40 (lane LEG39, PR 6): the 2.1.1 What's New rows keep what they said; the Feature Guide paragraphs they pointed at (the remote
+  // attention hook, the zsh partner) described the old SSH path and are gone, so the guide no longer carries those limits.
+  it('the 2.1.1 SSH rows are still there, and the Feature Guide no longer carries the old path\'s limits', () => {
     const ssh = rows().find((d) => d.startsWith('SSH: '))
     expect(ssh).toContain('(Linux and macOS hosts; an SSH Persistent session started before the update gets it once you End it and start it again)')
-    expect(paraStarting('Remote attention needs the Claude that is running to have started from 2.1.1-beta.3 or later.')).toContain('End the session (not just close it) and start it again')
-    const zsh = rows().find((d) => d.startsWith('Known issue: on an SSH host whose shell is zsh'))
-    expect(zsh).toContain('and possibly on another host whose shell is zsh, at least when the app runs on Windows, the SSH session')
-    expect(paraStarting("An SSH session's partner shell is a connection of its own to the host.")).toContain('possibly on another host whose shell is zsh, at least when the app runs on Windows')
+    expect(paraStarting('Remote attention needs the Claude that is running to have started from 2.1.1-beta.3 or later.')).toBeUndefined()
+    expect(paraStarting("An SSH session's partner shell is a connection of its own to the host.")).toBeUndefined()
   })
 
   it('the Codex lines say Codex is local only, and that a Claude session could already ask for a Codex review in 2.1.0', () => {
@@ -2295,17 +2195,19 @@ describe('2.1.1: the stable entry and its known issues', () => {
   })
 })
 
-// 2.1.3-beta.5: tmux persistence has no copy for 32-bit ARM or FreeBSD hosts, so
-// the entry says what happens and the workaround (B16).
-describe('2.1.3-beta.5: hosts with no tmux copy to fetch', () => {
-  const k = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body
-  it('says 32-bit ARM and FreeBSD hosts run an SSH Persistent session without tmux persistence, and how to get it', () => {
-    expect(k).toContain('A 32-bit ARM host (an older Raspberry Pi, for example) or a FreeBSD host runs an SSH Persistent session without tmux persistence.')
-    expect(k).toContain('starting it again picks the conversation up with --continue')
-    expect(k).toContain("Workaround: install tmux from the host's own packages")
+// 2.1.3-beta.40 (lane LEG39, PR 6): the app no longer fetches or pushes a tmux of its own, and an SSH Persistent session is kept by the
+// session helper, so the entries about tmux's scrollback view and about hosts with no tmux copy are gone with the code they described.
+describe('2.1.3-beta.40: nothing in the Feature Guide describes the app installing or driving a tmux on a host', () => {
+  const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+  it('has no entry on tmux scrollback, on a host with no tmux copy, or on a tmux the app fetches or pushes', () => {
+    expect(all).not.toContain("tmux's scrollback view")
+    expect(all).not.toContain('without tmux persistence')
+    expect(all).not.toContain('fetch or push a tmux')
+    expect(all).not.toContain('fetch a verified copy')
+    expect(all).not.toContain('Mouse wheel scrolling inside an SSH Persistent session')
   })
-  it('says a host that already has tmux installed is unaffected', () => {
-    expect(k).toContain('A host that already has tmux installed works as any other.')
+  it('says an SSH Persistent session is kept by the session helper, not by tmux', () => {
+    expect(APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'remote-sessions')!.body).toContain('SSH Persistent to have the session helper keep the remote Claude running on its machine')
   })
 })
 
@@ -4669,16 +4571,19 @@ describe('a Terminal only tab on another machine opens in its config\'s remote f
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain("the machine's login shell, in your home folder (a partner opens in the session's folder")
     expect(all).not.toContain("read with your rc files, in your home folder (a partner: in the session's folder")
-    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens in the config's remote folder: the app types cd and that folder at the first shell prompt, as in the partner terminal and on the same rules (see Known issues and workarounds), unless the config has an After connecting command, which opens it in your home folder, or runs in a container, which the tab enters at the container's working directory.")
-    expect(body('sessions')).toContain("opens through the session helper there instead, in the config's remote folder (in your home folder when that folder is not on the machine; a tab whose config runs in a container is that container's login shell, at the container's working directory, through the session helper placed in the container): nothing is typed into it, and its After connecting command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
+    // 2.1.3-beta.40 (lane LEG39, PR 6): the paragraph describes the session helper's start only; the typed cd and the typed After connecting command went with the old path.
+    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It goes through the session helper on a Linux machine, a Mac or a Windows machine you added and checked (see The Machines page), in the config's remote folder (in your home folder when that folder is not on the machine; a tab whose config runs in a container is that container's login shell, at the container's working directory, through the session helper placed in the container): nothing is typed into it, and its After connecting command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
+    expect(body('sessions')).not.toContain('types cd and that folder')
+    expect(body('sessions')).not.toContain('Run post-connect command?')
     expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's remote folder with no cd line typed into it (in your home folder when that folder is not on the machine, and for a Terminal only tab whose config runs in a container), ended when you close the tab. A Claude Code tab's After connecting command goes with it: it runs first, in its login shell in your home folder,")
-    expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine, as on the usual SSH path; a Terminal only tab whose config runs in a container is that container's login shell, in the config's folder there or the container's home), and it ends when you close it or quit.")
+    expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine; a Terminal only tab whose config runs in a container is that container's login shell, in the config's folder there or the container's home), and it ends when you close it or quit.")
   })
 
-  it('Known issues: the partner\'s rules, a host whose first prompt is not a shell, and an After connecting command, each with its workaround', () => {
+  it('Known issues: no entry says a partner or a Terminal only tab types a folder line, or asks Run post-connect command? first', () => {
     const k = body('known-issues')
     expect(k).not.toContain(GONE)
-    expect(k).toContain("An SSH session's partner shell opens in your home folder there, not in the config's remote folder")
+    expect(k).not.toContain("An SSH session's partner shell opens in your home folder there, not in the config's remote folder")
+    expect(k).not.toContain('A Terminal only SSH config with an After connecting command is asked first')
   })
 })
 

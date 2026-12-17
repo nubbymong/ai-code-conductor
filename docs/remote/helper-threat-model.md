@@ -369,8 +369,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the app's window only (`machines:remote:sessions`; `endSession` with a device
   id and an `rm` plus 30 hex helper session id; `endTab` with an app session id
   and an optional device id), each input pattern-checked before any exec. The
-  renderer's session mark (`remoteVia`) keeps a tab off the usual SSH path, and
-  lets it skip the two checks made for a new session only (logind, and its
+  renderer's session mark (`remoteVia`) (the usual SSH path it once kept a tab
+  off is deleted from 2.1.3-beta.40) lets it skip the two checks made for a new session only (logind, and its
   config under tmux), because its session is held already
   (remote-helper/route.ts); every other check of the route still applies to it.
   The start-up list removes no session folder and no helper copy (from
@@ -549,6 +549,20 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   filtering proxy and the remote session's own browser context (below); the
   canvas's egress-confined policy (below); and the adversarial pass a new
   row needs. Each is for the security round before stable.
+- **As built in 2.1.3-beta.40 (ADR-058, the old path deleted): what left the
+  surface.** The old SSH path's code is gone, so a remote tab reaches the
+  Conductor's server by one route only, the helper's `mcp` forward (the
+  side channel above). Four things that path put on a host or in the app are
+  gone with it: the reverse port forward and the per-session key file the
+  host's hook read (`ccc-attn-<session>.key`), the shell shim and the
+  attention hook the app wrote into the host's Claude folder, the edits it
+  made to the host's user settings and `~/.claude.json`, and the
+  `fetch_host_screenshot` tool, which asked a host for a picture and wrote it
+  to a temporary file here (its switch, `hostTransfer`, is read by nothing;
+  a saved value stays in the file). The status line and the attention signal
+  come from the helper, bounded as protocol section 11 says. The app types
+  no tmux command, sudo answer or setup line into a host's terminal any more.
+  Nothing was added to the surface: no IPC channel, no tool, no argument.
 - **Default deny, from R2.** The Conductor server marks every SSH session
   remote, and a remote session gets only the tools on the remote allow-list,
   one list on every route (before R8 and on the side channel). The list is a

@@ -159,6 +159,10 @@ program where the app's folder has a letter outside plain ASCII; Update ssh, wit
 SSH path. The table above and the row counts in Consequences are as built in beta.38. The old path's code and its tests go
 with PR 6.
 
+Note of 2026-12-17 (2.1.3-beta.40, lane LEG39, PR 6; the decision above is not rewritten): item 6 is done. The old path's code
+(ssh-tmux*.ts, the PTY manager's SSH branch, the old statusline parsers, the shim and the reverse tunnel) is deleted, and the
+update keeps reading every old field. What went and what was not chosen: ADR-058.
+
 ## Consequences
 
 - Every saved SSH shape is mapped in one table and tested
