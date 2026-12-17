@@ -12,6 +12,14 @@
  * one window's figures (no fiber figure while a walk threw), the page's focus through each window,
  * and the before and after builds side by side.
  *
+ * Then the figures OPT40 PR 1 adds, counted from outside so a build that has no log of
+ * its own gives them too (2.1.2 has none): every file call of main by file name (the
+ * synchronous forms that hold its thread, the callback forms, the promises' forms; a
+ * call that throws counts and throws; each wrapped once; a call inside another counts
+ * once), the messages main sends the window by kind, the lines added to app.log an
+ * hour and their commonest shapes, and the hourly rates they become. A build that
+ * gives no reading gives "not measured", never 0.
+ *
  * Pure functions and stand-ins only: nothing is started, read from or written to disk.
  */
 import { describe, it, expect } from 'vitest'
@@ -30,6 +38,13 @@ const P = req('./lib/page-probes.cjs') as {
   call: (fn: (...a: any[]) => unknown, raw?: string[], json?: unknown[]) => string
 }
 const Q = req('./lib/probes.cjs') as Record<string, any>
+const AL = req('./lib/applog.cjs') as {
+  shapeOf: (line: string) => string
+  createLogTally: (dir: string, fsx?: unknown, clock?: () => number) => { snapshot: () => Record<string, any> }
+}
+type Files = { calls: number; sync: number; async: number; promise: number; syncMs: number; byName: Record<string, number> }
+type MainReading = { installedAt: number; claudeJson: { reads: number; bytes: number; ms: number }; files: Files; messages: { total: number; byChannel: Record<string, number> } }
+const readMain = (g: Record<string, any>) => P.readMainProbe(g) as unknown as MainReading
 
 /** A stand-in for window.electronAPI: each onUpdate / onData keeps its listener, so a case can emit. */
 function bridgeStub() {
@@ -399,5 +414,243 @@ describe("a window's figures, and the before and after builds side by side", () 
     const order = Q.FIGURES.map((x: [string]) => x[0])
     expect(c.rows.map((r: { key: string }) => order.indexOf(r.key))).toEqual([...c.rows.map((r: { key: string }) => order.indexOf(r.key))].sort((x: number, y: number) => x - y))
     expect(Q.change(0, 5)).toEqual({ diff: 5, pct: null })
+  })
+})
+
+describe("main's counted file calls, by file name, on the thread or not", () => {
+  /** A stand-in for fs: every function records what it was called with and returns something of its own. */
+  function fsStub() {
+    const seen: Array<{ fn: string; self: unknown; args: unknown[] }> = []
+    const rec = (fn: string, ret: unknown = fn + ':ret') => function (this: unknown, ...args: unknown[]) { seen.push({ fn, self: this, args }); return ret }
+    const fsMod: Record<string, any> = {}
+    for (const n of ['readFileSync', 'writeFileSync', 'appendFileSync', 'statSync', 'existsSync', 'openSync', 'readdirSync', 'lstatSync', 'accessSync', 'mkdirSync', 'unlinkSync', 'renameSync', 'copyFileSync', 'rmSync']) fsMod[n] = rec(n)
+    for (const n of ['readFile', 'writeFile', 'stat', 'lstat', 'open', 'readdir', 'access', 'mkdir', 'unlink', 'rename', 'copyFile', 'rm']) fsMod[n] = rec(n, undefined)
+    fsMod.promises = {}
+    for (const n of ['readFile', 'writeFile', 'stat', 'open', 'readdir', 'access', 'mkdir', 'rename']) fsMod.promises[n] = rec('promises.' + n, Promise.resolve('p'))
+    fsMod.realpathSync = Object.assign(rec('realpathSync'), { native: rec('realpathSync.native') })
+    return { fsMod, seen }
+  }
+  const install = (fsMod: Record<string, any>, g: Record<string, any> = {}, now = () => 0) => { P.installMainProbe(fsMod, g, now); return g }
+
+  it('counts the synchronous forms, the callback forms and the promises\' forms apart, each by the file name', () => {
+    const { fsMod } = fsStub()
+    const g = install(fsMod)
+    fsMod.readFileSync('C:\\data\\settings.json', 'utf8')
+    fsMod.readFileSync('/home/a/settings.json')
+    fsMod.statSync('C:\\data\\debug\\app.log')
+    fsMod.existsSync('C:\\data\\sessions')
+    fsMod.openSync('C:\\data\\debug\\app.log', 'a')
+    fsMod.readFile('C:\\data\\settings.json', () => undefined)
+    fsMod.stat('C:\\data\\debug\\app.log', () => undefined)
+    fsMod.promises.readFile('C:\\data\\transcripts.db')
+    fsMod.promises.stat('C:\\data\\settings.json')
+    fsMod.realpathSync('C:\\data\\x')
+    fsMod.realpathSync.native('C:\\data\\x')
+    const f = readMain(g).files
+    expect(f).toMatchObject({ calls: 11, sync: 7, async: 2, promise: 2 })
+    expect(f.byName).toEqual({ 'settings.json': 4, 'app.log': 3, sessions: 1, 'transcripts.db': 1, x: 2 })
+  })
+
+  it('counts a call that throws, and throws what it threw; keeps what each call returns, its arguments and its this', () => {
+    const { fsMod, seen } = fsStub()
+    const boom = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    fsMod.statSync = function () { throw boom }
+    const g = install(fsMod)
+    expect(() => fsMod.statSync('C:\\gone.json', { throwIfNoEntry: true })).toThrow(boom)
+    expect(fsMod.readFileSync('C:\\a\\b.json', 'utf8')).toBe('readFileSync:ret')
+    expect(seen.at(-1)).toMatchObject({ fn: 'readFileSync', args: ['C:\\a\\b.json', 'utf8'] })
+    expect(seen.at(-1)!.self).toBe(fsMod)
+    expect(fsMod.promises.readFile('C:\\a\\c.json')).toBeInstanceOf(Promise)
+    expect(fsMod.realpathSync.native).toBeTypeOf('function')
+    const f = readMain(g).files
+    expect(f.byName['gone.json']).toBe(1)
+    expect(f.sync).toBe(2)
+    expect(f.promise).toBe(1)
+  })
+
+  it('names a file given as a Buffer, a URL, or a descriptor, and keeps the table bounded', () => {
+    const { fsMod } = fsStub()
+    const g = install(fsMod)
+    fsMod.readFileSync(Buffer.from('C:\\a\\buf.json'))
+    fsMod.readFileSync(new URL('file:///C:/a/url%20file.json'))
+    fsMod.readFileSync(7)
+    fsMod.readFileSync(undefined)
+    for (let i = 0; i < 3500; i++) fsMod.statSync('C:\\many\\file-' + i + '.json')
+    const f = readMain(g).files
+    expect(f.byName['buf.json']).toBe(1)
+    expect(f.byName['url file.json']).toBe(1)
+    expect(f.byName['(fd)']).toBe(1)
+    expect(f.byName['(other)']).toBe(1)
+    expect(Object.keys(f.byName).length).toBeLessThanOrEqual(3001)
+    expect(f.calls).toBe(3504)
+    // Past the bound the name is "(other names)", and the total still counts every call.
+    expect(f.byName['(other names)']).toBeGreaterThan(0)
+  })
+
+  it('counts a call made inside another counted call once, and wraps once however often it is installed', () => {
+    const { fsMod } = fsStub()
+    // fs.writeFile opens the file through fs.open, as Node does.
+    fsMod.writeFile = function (file: string, _d: unknown, cb: () => void) { fsMod.open(file, 'w', () => undefined); cb() }
+    const g = install(fsMod)
+    const wrapped = fsMod.readFileSync
+    install(fsMod, g)
+    expect(fsMod.readFileSync).toBe(wrapped)
+    fsMod.writeFile('C:\\a\\out.json', 'x', () => undefined)
+    expect(readMain(g).files).toMatchObject({ calls: 1, async: 1 })
+    fsMod.readFileSync('C:\\a\\out.json')
+    expect(readMain(g).files.calls).toBe(2)
+  })
+
+  it('times the synchronous calls, the time the thread was held, and not the callback or promise forms', () => {
+    const { fsMod } = fsStub()
+    let t = 0
+    const g = install(fsMod, {}, () => (t += 4))
+    fsMod.readFileSync('C:\\a\\b.json')
+    fsMod.readFileSync('C:\\a\\b.json')
+    fsMod.readFile('C:\\a\\b.json', () => undefined)
+    expect(readMain(g).files.syncMs).toBe(8)
+  })
+
+  it('leaves a function the stand-in does not have alone, and still counts the .claude.json reads as before', () => {
+    const fsMod: Record<string, any> = { readFileSync: () => 'x'.repeat(10) }
+    const g = install(fsMod)
+    expect(fsMod.promises).toBeUndefined()
+    fsMod.readFileSync('C:\\p\\.claude.json')
+    expect(readMain(g).claudeJson).toMatchObject({ reads: 1, bytes: 10 })
+    expect(readMain(g).files.byName['.claude.json']).toBe(1)
+  })
+})
+
+describe('the messages main sends the window, by kind', () => {
+  function electronStub() {
+    const sent: Array<{ channel: string; args: unknown[]; self: unknown }> = []
+    class WebContents { send(channel: string, ...args: unknown[]) { sent.push({ channel, args, self: this }); return 'sent' } }
+    const wcs = [new WebContents(), new WebContents()]
+    return { sent, wcs, electron: { webContents: { getAllWebContents: () => wcs } } }
+  }
+  const SID = 'a1b2c3d4e5f60718293a4b5c'
+  const install = (electron: unknown, g: Record<string, any> = {}) => { P.installMainProbe({ readFileSync: () => '' }, g, () => 0, electron); return g }
+
+  it('counts every send by its channel, with the ids of sessions folded into one kind, and sends it on unchanged', () => {
+    const { electron, wcs, sent } = electronStub()
+    const g = install(electron)
+    expect(wcs[0].send('pty:data:' + SID, 'abc', 1)).toBe('sent')
+    wcs[1].send('pty:data:' + 'f'.repeat(24), 'def')
+    wcs[0].send('serviceHealth:update', { a: 1 })
+    wcs[0].send('statusline:update', {})
+    wcs[1].send('statusline:update', {})
+    wcs[0].send('x:6d3f2a41-8c9e-4b17-9f52-0a1b2c3d4e5f:y')
+    const m = readMain(g).messages
+    expect(m.total).toBe(6)
+    expect(m.byChannel).toEqual({ 'pty:data:<id>': 2, 'serviceHealth:update': 1, 'statusline:update': 2, 'x:<id>:y': 1 })
+    expect(sent[0]).toMatchObject({ channel: 'pty:data:' + SID, args: ['abc', 1] })
+    expect(sent[0].self).toBe(wcs[0])
+  })
+
+  it('wraps once however often it is installed, and counts nothing where there is no electron to look at', () => {
+    const { electron, wcs } = electronStub()
+    const g = install(electron)
+    install(electron, g)
+    wcs[0].send('a')
+    expect(readMain(g).messages.total).toBe(1)
+    const g2 = install(undefined)
+    expect(readMain(g2).messages).toEqual({ total: 0, byChannel: {} })
+  })
+})
+
+describe('the lines added to app.log, and their commonest shapes', () => {
+  /** A stand-in for fs over one folder of files held in memory. */
+  function logFs(files: Record<string, string>) {
+    const f = { ...files }
+    const key = (p: string) => p.replace(/\\/g, '/').split('/').pop() as string
+    return {
+      files: f,
+      statSync: (p: string) => { if (!(key(p) in f)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return { size: Buffer.byteLength(f[key(p)]) } },
+      openSync: (p: string) => { if (!(key(p) in f)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return key(p) },
+      readSync: (fd: string, buf: Buffer, off: number, len: number, pos: number) => { const b = Buffer.from(f[fd]).subarray(pos, pos + len); b.copy(buf, off); return b.length },
+      closeSync: () => undefined,
+    }
+  }
+  const line = (n: number, msg: string) => `[2026-12-17T10:00:${String(n % 60).padStart(2, '0')}.123Z] [INFO] ${msg}\n`
+
+  it('turns a line into the shape that says what it is: no time, no numbers, no ids, no paths', () => {
+    expect(AL.shapeOf('[2026-12-17T10:00:01.123Z] [INFO] [hooks] feed ok sid=a1b2c3d4e5f60718293a4b5c took 12 ms path=C:\\Users\\x\\data\\app.log')).toBe('[INFO] [hooks] feed ok sid=<id> took # ms path=<path>')
+    expect(AL.shapeOf('2026-12-17 10:00:01 WARN the agent turn 7 reads open again')).toBe('WARN the agent turn # reads open again')
+    expect(AL.shapeOf('x'.repeat(300)).length).toBeLessThanOrEqual(120)
+  })
+
+  it('counts the lines added since it began, and ranks the commonest shapes', () => {
+    const fsx = logFs({ 'app.log': line(0, 'old line before the run') })
+    const tally = AL.createLogTally('C:\\data\\debug', fsx, () => 1000)
+    const a = tally.snapshot()
+    expect(a).toMatchObject({ lines: 0, rotations: 0, missing: false })
+    for (let i = 0; i < 6; i++) fsx.files['app.log'] += line(i, `the agent turn ${i} reads open again`)
+    for (let i = 0; i < 3; i++) fsx.files['app.log'] += line(i, `sign-in check ${i} for acct-${i}`)
+    fsx.files['app.log'] += '[2026-12-17T10:00:09.000Z] [INFO] half a li'
+    const b = tally.snapshot()
+    expect(b.lines).toBe(9)
+    expect(b.shapes).toMatchObject({ '[INFO] the agent turn # reads open again': 6, '[INFO] sign-in check # for acct-#': 3 })
+    // The unfinished line is counted when it is finished, once.
+    fsx.files['app.log'] += 'ne\n'
+    expect(tally.snapshot().lines).toBe(10)
+  })
+
+  it('says not measured, never zero, for a build with no app.log or a log that rotated through the window', () => {
+    const none = AL.createLogTally('C:\\data\\debug', logFs({}), () => 1).snapshot()
+    expect(none).toMatchObject({ missing: true })
+    expect(Q.logRates(none, none)).toBeNull()
+    const fsx = logFs({ 'app.log': line(0, 'a') + line(1, 'b') + line(2, 'c') })
+    const tally = AL.createLogTally('C:\\data\\debug', fsx, () => 1)
+    const a = tally.snapshot()
+    fsx.files['app.log'] = line(5, 'fresh')
+    const b = tally.snapshot()
+    expect(b.rotations).toBe(1)
+    expect(Q.logRates(a, b)).toBeNull()
+  })
+})
+
+describe('the hourly rates of the new counters', () => {
+  const files = (calls: number, sync: number, syncMs: number, byName: Record<string, number>) => ({ calls, sync, async: calls - sync, promise: 0, syncMs, byName })
+  const main = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>, installedAt = 5) => ({ t, probe: { installedAt, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel } } })
+
+  it('turns two readings of main into file calls an hour, the part that held its thread, its time, and the commonest names', () => {
+    const a = main(0, files(100, 60, 10, { 'settings.json': 40, 'app.log': 10 }), 0, {})
+    const b = main(60_000, files(160, 90, 40, { 'settings.json': 90, 'app.log': 20, 'sessions.json': 5 }), 0, {})
+    const r = Q.fileCallRates(a, b)
+    expect(r).toMatchObject({ callsPerHour: 3600, syncPerHour: 1800, asyncPerHour: 1800, syncMsPerHour: 1800 })
+    expect(r.top.map((x: { name: string }) => x.name)).toEqual(['settings.json', 'app.log', 'sessions.json'])
+    expect(r.top[0]).toEqual({ name: 'settings.json', perHour: 3000 })
+  })
+
+  it('turns two readings into messages a second and by kind', () => {
+    const a = main(0, files(0, 0, 0, {}), 100, { 'pty:data:<id>': 90, 'serviceHealth:update': 10 })
+    const b = main(10_000, files(0, 0, 0, {}), 700, { 'pty:data:<id>': 640, 'serviceHealth:update': 60 })
+    const r = Q.messageRates(a, b)
+    expect(r.perSec).toBe(60)
+    expect(r.top[0]).toEqual({ kind: 'pty:data:<id>', perSec: 55 })
+  })
+
+  it('gives no rate across a reinstall, with no time between, or from a build with no counter', () => {
+    const a = main(0, files(1, 1, 1, {}), 1, {}, 5)
+    expect(Q.fileCallRates(a, main(1000, files(2, 1, 1, {}), 1, {}, 6))).toBeNull()
+    expect(Q.fileCallRates(a, main(0, files(2, 1, 1, {}), 1, {}, 5))).toBeNull()
+    expect(Q.fileCallRates(a, { t: 1000, probe: { installedAt: 5, claudeJson: { reads: 0, bytes: 0, ms: 0 } } })).toBeNull()
+    expect(Q.messageRates(a, { t: 1000, probe: null })).toBeNull()
+  })
+
+  it('puts them in a window\'s flat figures, null where nothing was read, and never a zero for a missing log', () => {
+    const w = {
+      mainStart: main(0, files(0, 0, 0, {}), 0, {}),
+      mainEnd: main(60_000, files(60, 30, 6, { 'a.json': 60 }), 60, { x: 60 }),
+      log: { start: { t: 0, lines: 10, shapes: {}, rotations: 0, missing: false }, end: { t: 60_000, lines: 70, shapes: { 'a b #': 60 }, rotations: 0, missing: false } },
+    }
+    const f = Q.windowFigures(w, {})
+    expect(f).toMatchObject({ fileCallsPerHour: 3600, fileSyncCallsPerHour: 1800, fileSyncMsPerHour: 360, messagesPerSec: 1, logLinesPerHour: 3600 })
+    const tops = Q.windowTops(w)
+    expect(tops.files[0]).toEqual({ name: 'a.json', perHour: 3600 })
+    expect(tops.logShapes[0]).toEqual({ shape: 'a b #', perHour: 3600 })
+    const bare = Q.windowFigures({ mainStart: w.mainStart, mainEnd: w.mainEnd, log: { start: { missing: true }, end: { missing: true } } }, {})
+    expect(bare.logLinesPerHour).toBeNull()
+    expect(Q.windowFigures({}, {}).fileCallsPerHour).toBeNull()
   })
 })
