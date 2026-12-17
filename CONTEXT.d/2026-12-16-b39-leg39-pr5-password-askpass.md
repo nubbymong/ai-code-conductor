@@ -339,6 +339,16 @@ a password sign-in among the shapes that start on the usual SSH path; it now say
 and says why; pinned in `app-knowledge-password-sign-in.test.ts`, red first. The released beta.38
 entry of the changelog says the same of beta.38 and stays as history.
 
+The first dispatch of round 2 (run 49962722221, head `7bef2f1a6`) went red on Test part 3 of 4 on both
+Windows runners, one file: `remote-os-windows-machine.test.ts`, its Linux control reached the usual path
+through a login shell outside the sh family, the shape LEG39 PR 2 lifted (this lane's round 1 had
+relied on it). The control now uses `su -`, the one shape left on the usual path; no expected value
+changed. Found by running every test that plugs the remote helper's deps (45 files): it was the only
+one red. Windows-only, so the local guards run does not reach it; the second dispatch is the one
+recorded. The same merge also made `teardown-ledger-helpers.test.ts` match the WP1 legacy Codex gate
+through one word in a comment (a file with no such word until then); the word is gone, the gate is
+green, and no ledger, manifest or inventory file was touched.
+
 Two commit headers are over commitlint's 120 characters, because a lint and a commit were chained
 with a `;` that did not stop on the failure: `9ac58a391` (122, round 1) and `8c49553de` (126,
 round 2). They cannot be amended here; CI lints the PR title only, so the squash title is the fix.
