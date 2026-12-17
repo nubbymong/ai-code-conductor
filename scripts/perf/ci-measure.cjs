@@ -10,8 +10,9 @@
 //             pinned in builds.json; the candidate's is the one installer in the artifact the same run built
 //   install   --build <name> --installer <file>: the pinned sum checked AGAIN, as the last thing before the
 //             installer runs (silently, for this user), then the installed app found and written out
-//   measure   --part probes|day --build <name> --exe <exe> --version <v> --root <root> --out <dir> [--quick]:
-//             run-matrix.cjs for one run, on a staging root of its own, then the seed's project folders put back
+//   measure   --part probes|day --build <name> --exe <exe> --version <v> --root <root> --out <dir> --keep <dir> [--quick]:
+//             run-matrix.cjs for one run, on a staging root of its own, then the seed's project folders put back,
+//             the run's own report written beside its readings and the readings copied into --keep
 //   report    --in <dir> --out <file> --order <names>: report.cjs --builds in the order given
 //
 // The builds it downloads are the ones in builds.json, by SHA-256: a wrong sum stops the leg before
@@ -244,6 +245,12 @@ async function main(argv) {
     const r = spawnSync(process.execPath, [path.join(HERE, 'run-matrix.cjs'), ...args], { env, stdio: 'inherit', windowsHide: true })
     // The project folders the seed made outside the root are put back, whatever the run did.
     spawnSync(process.execPath, [path.join(REPO, 'scripts', 'readme-shots', 'stage', 'seed.js'), '--restore'], { env, stdio: 'inherit', windowsHide: true })
+    const out = argOf(argv, '--out')
+    // This run's own report beside its readings, for whoever opens the folder (best effort: the table does not need it).
+    if (fs.existsSync(path.join(out, 'run.json'))) spawnSync(process.execPath, [path.join(HERE, 'report.cjs'), out], { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true })
+    // The readings are kept, for the upload, whatever the run ended with.
+    const keep = argOf(argv, '--keep', false)
+    if (keep && fs.existsSync(out)) fs.cpSync(out, path.join(keep, path.basename(out)), { recursive: true })
     if (r.status !== 0) throw new Error(`run-matrix.cjs exited ${r.status}`)
   } else if (cmd === 'report') {
     const inDir = argOf(argv, '--in')

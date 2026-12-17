@@ -125,6 +125,28 @@ on:
         type: boolean
         required: false
         default: false
+      # 2.1.3-beta.40, OPT40 PR 1: the performance harness on GitHub-hosted
+      # Windows runners (the perf-plan, perf-measure and perf-report jobs).
+      perf_measure:
+        description: 'Run the performance measure (perf-plan, perf-measure, perf-report) on windows-2025 runners: each build in perf_builds installed and driven by the harness (scripts/perf), the probes twice (1, 10 and 25 tabs) and the day once (10 tabs for two hours), then one table side by side, printed in the job summary and uploaded; nothing is published'
+        type: boolean
+        required: false
+        default: false
+      perf_builds:
+        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39 and candidate (this run''s own installer: needs windows_installer too)'
+        type: string
+        required: false
+        default: '2.1.2,2.1.3-beta.39'
+      perf_parts:
+        description: 'With perf_measure: the parts to run, probes (about 41 minutes a run, twice) and day (about 2 h 45, once)'
+        type: string
+        required: false
+        default: 'probes,day'
+      perf_quick:
+        description: 'With perf_measure: shorten both parts to see that the harness runs (about 20 minutes a leg); the table says it is not to be quoted'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -2579,6 +2601,207 @@ jobs:
             ${{ runner.temp }}/escape-stress/stress-results.json
             ${{ runner.temp }}/escape-stress/summary.md
             ${{ runner.temp }}/escape-stress/results/**/launch-stall-*.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  # 2.1.3-beta.40 (OPT40 PR 1, the proof in CI): the performance harness
+  # (scripts/perf) on GitHub-hosted Windows runners, side by side for the
+  # published 2.1.2, the published 2.1.3-beta.39 and this run's own installer
+  # (`candidate`, only with `windows_installer` in the same dispatch). Three
+  # jobs, all on a dispatch that names `perf_measure` and on nothing else:
+  #   - perf-plan: which legs (scripts/perf/ci-measure.cjs plan), one per
+  #     build and part, from the dispatch's `perf_builds` and `perf_parts`;
+  #   - perf-measure: each leg on its own windows-2025 runner. The published
+  #     installers are downloaded from this repository's own releases and
+  #     refused, with nothing run, unless their SHA-256 is the one pinned in
+  #     scripts/perf/builds.json (checked after the download and again just
+  #     before the installer runs). The probes leg runs 1, 10 and 25 tabs twice
+  #     (about 41 minutes a run); the day leg runs ten tabs for two hours once
+  #     (about 2 h 45). `perf_quick` shortens both so the harness can be seen
+  #     to run; its table is marked as not to be quoted;
+  #   - perf-report: the table, one column per build in the order given
+  #     (scripts/perf/report.cjs --builds): the app's processor at rest and
+  #     with 10 and 25 working tabs, its memory after the start and after the
+  #     day, the MB an hour from minute 30 to the end, the log lines and file
+  #     calls an hour. Printed in the job summary and uploaded.
+  # The runner draws terminals without a graphics card (the harness stages the
+  # app with its DOM terminal), so the window's figures compare builds and are
+  # not a desktop's. Section evidence only: not one of the checks a PR waits
+  # for, not in release.yml, not read by scripts/release-gate.mjs. It only
+  # reads: read-only permissions, no secret, the actions pinned by commit, and
+  # nothing is published. The harness opens its own debug ports on the runner
+  # (9333 and 9229, on loopback) for the app it started, and runs only where
+  # scripts/perf/lib/guard.cjs allows it (a GitHub-hosted runner, with the
+  # opt-in the harness sets). tests/unit/scripts/perf-measure-job.test.ts
+  # evaluates the conditions.
+  perf-plan:
+    if: github.event_name == 'workflow_dispatch' && inputs.perf_measure == true
+    name: Perf measure plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      order: ${{ steps.plan.outputs.order }}
+      quick: ${{ steps.plan.outputs.quick }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      - name: Plan the legs
+        id: plan
+        env:
+          PERF_BUILDS: ${{ inputs.perf_builds }}
+          PERF_PARTS: ${{ inputs.perf_parts }}
+          PERF_QUICK: ${{ inputs.perf_quick }}
+          WINDOWS_INSTALLER: ${{ inputs.windows_installer }}
+        run: node scripts/perf/ci-measure.cjs plan
+
+  perf-measure:
+    needs: [perf-plan, release-windows-installer]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.perf_measure == true && needs.perf-plan.result == 'success' && (needs.release-windows-installer.result == 'success' || needs.release-windows-installer.result == 'skipped') }}
+    name: Perf measure (${{ matrix.build }}, ${{ matrix.part }})
+    runs-on: windows-2025
+    timeout-minutes: ${{ matrix.timeoutMinutes }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.perf-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # The staging reads the checkout's own esbuild (no native rebuild: the
+      # installed app is what is measured, not this checkout's build).
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download the candidate installer
+        if: ${{ matrix.source == 'installer' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-installer-${{ github.sha }}
+          path: installer
+
+      - name: Get the installer
+        id: get
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+        run: node scripts/perf/ci-measure.cjs get --build "$BUILD" --dir "$RUNNER_TEMP/perf-installer" --artifact-dir installer
+
+      - name: Install the build
+        id: install
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+          INSTALLER: ${{ steps.get.outputs.installer }}
+        run: node scripts/perf/ci-measure.cjs install --build "$BUILD" --installer "$INSTALLER"
+
+      - name: Measure the probes, run 1
+        if: ${{ matrix.part == 'probes' }}
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+          EXE: ${{ steps.install.outputs.exe }}
+          VERSION: ${{ steps.install.outputs.version }}
+          ROOT: ${{ runner.temp }}\perf-stage-probes-1
+          OUT: ${{ runner.temp }}\perf-stage-probes-1\perf-out\probes-1
+          KEEP: perf-results/${{ matrix.build }}
+          QUICK: ${{ matrix.quick && '--quick' || '' }}
+        run: node scripts/perf/ci-measure.cjs measure --part probes --build "$BUILD" --label "$BUILD" --exe "$EXE" --version "$VERSION" --root "$ROOT" --out "$OUT" --keep "$KEEP" $QUICK
+
+      - name: Measure the probes, run 2
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'probes' }}
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+          EXE: ${{ steps.install.outputs.exe }}
+          VERSION: ${{ steps.install.outputs.version }}
+          ROOT: ${{ runner.temp }}\perf-stage-probes-2
+          OUT: ${{ runner.temp }}\perf-stage-probes-2\perf-out\probes-2
+          KEEP: perf-results/${{ matrix.build }}
+          QUICK: ${{ matrix.quick && '--quick' || '' }}
+        run: node scripts/perf/ci-measure.cjs measure --part probes --build "$BUILD" --label "$BUILD" --exe "$EXE" --version "$VERSION" --root "$ROOT" --out "$OUT" --keep "$KEEP" $QUICK
+
+      - name: Measure the day
+        if: ${{ matrix.part == 'day' }}
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+          EXE: ${{ steps.install.outputs.exe }}
+          VERSION: ${{ steps.install.outputs.version }}
+          ROOT: ${{ runner.temp }}\perf-stage-day
+          OUT: ${{ runner.temp }}\perf-stage-day\perf-out\day
+          KEEP: perf-results/${{ matrix.build }}
+          QUICK: ${{ matrix.quick && '--quick' || '' }}
+        run: node scripts/perf/ci-measure.cjs measure --part day --build "$BUILD" --label "$BUILD" --exe "$EXE" --version "$VERSION" --root "$ROOT" --out "$OUT" --keep "$KEEP" $QUICK
+
+      - name: Upload the readings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: perf-${{ matrix.build }}-${{ matrix.part }}
+          path: perf-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  perf-report:
+    needs: [perf-plan, perf-measure]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.perf_measure == true && needs.perf-plan.result == 'success' }}
+    name: Perf measure table
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      # A leg that failed before it uploaded leaves its build's cells "not
+      # measured" in the table, never zero.
+      - name: Download the readings
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: perf-*
+          merge-multiple: true
+          path: perf-in
+
+      - name: Write the table
+        env:
+          ORDER: ${{ needs.perf-plan.outputs.order }}
+          QUICK: ${{ needs.perf-plan.outputs.quick == 'true' && '--quick' || '' }}
+        run: node scripts/perf/ci-measure.cjs report --in perf-in --out perf-report/stable-notes.md --order "$ORDER" $QUICK
+
+      - name: Print the table
+        if: ${{ !cancelled() }}
+        run: cat perf-report/stable-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the table
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: stable-notes
+          path: perf-report
           if-no-files-found: warn
           retention-days: 30
 

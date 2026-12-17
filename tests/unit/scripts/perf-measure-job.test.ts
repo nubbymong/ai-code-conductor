@@ -34,8 +34,9 @@ const LEG = { build: '2.1.2', part: 'probes', runs: 2, label: '2.1.2', quick: fa
 const pr = (action: string, label?: string): GhaContext => ({
   github: { event_name: 'pull_request', event: { action, ...(label ? { label: { name: label } } : {}), pull_request: { number: 12, labels: [{ name: 'ci-run' }] } } },
   inputs: {},
+  needs: {},
 })
-const push = (): GhaContext => ({ github: { event_name: 'push', event: {} }, inputs: {} })
+const push = (): GhaContext => ({ github: { event_name: 'push', event: {} }, inputs: {}, needs: {} })
 const dispatch = (inputs: Record<string, unknown>, needs: Record<string, unknown> = {}): GhaContext => ({
   github: { event_name: 'workflow_dispatch', event: { inputs: Object.fromEntries(Object.entries(inputs).map(([k, v]) => [k, String(v)])) } },
   inputs,
@@ -165,7 +166,7 @@ describe('ci.yml: the perf measure legs', () => {
     const runs = ['Measure the probes, run 1', 'Measure the probes, run 2', 'Measure the day'].map((n) => step(measure, n))
     expect(runs.map((s) => s.if)).toEqual([
       "${{ matrix.part == 'probes' }}",
-      "${{ !cancelled() && matrix.part == 'probes' }}",
+      "${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'probes' }}",
       "${{ matrix.part == 'day' }}",
     ])
     const roots = runs.map((s) => String(s.env?.ROOT))
