@@ -108,9 +108,9 @@ describe('route: a CLI tab with a post-connect command goes through the session 
     expect(ROUTE_WHY.sudoNotByName).not.toContain(String.fromCharCode(0x2014))
   })
 
-  it('a login shell outside the sh family: the usual path for Claude Code, nothing and its step for Codex; a command of spaces only is none', () => {
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
-    expect(codexTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'nothing', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })
+  it('a login shell outside the sh family: through the helper for Claude Code and for Codex (2.1.3-beta.39, lane LEG39 PR 2); a command of spaces only is none', () => {
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
+    expect(codexTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: ' \t ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
     expect(codexTab({ ssh: { ...PLAIN, postCommand: ' \t ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
   })
@@ -184,8 +184,7 @@ describe('the launch of a CLI tab with a post-connect command (remoteLaunchSpec)
     expect(remoteLaunchSpec(MACHINE, cli, env, '~/work', 100, 30, undefined, undefined)).toEqual(without)
   })
 
-  it('refused on a login shell outside the sh family (the route never sends one), and when the provider\'s launch names the command\'s variable', () => {
-    expect(() => remoteLaunchSpec(FISH, cli, env, '~', 100, 30, undefined, preLaunch)).toThrow(/not of the sh family/)
+  it('refused when the provider\'s launch names the command\'s variable (a login shell outside the sh family has its own forms: post-connect-login-shells.test.ts)', () => {
     expect(() => remoteLaunchSpec(MACHINE, { ...cli, env: { [POST_CONNECT_ENV]: 'x' } }, env, '~', 100, 30, undefined, preLaunch)).toThrow(/sets AICC_POST_CONNECT/)
   })
 

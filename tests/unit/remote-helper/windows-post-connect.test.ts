@@ -87,7 +87,8 @@ const ONE_LINE_PLAIN = `"${CMD}" /s /k "set "AICC_POST_CONNECT=" & %AICC_POST_CO
 describe('route.ts postConnectShell: the shell that runs a post-connect command', () => {
   it('the sh family\'s login shell; a Windows machine\'s ssh shell when it is cmd.exe or Windows PowerShell; none otherwise', () => {
     expect(postConnectShell(POSIX)).toBe('sh')
-    expect(postConnectShell({ ...POSIX, shell: '/usr/bin/fish', shellIsSh: false })).toBeUndefined()
+    // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family has its own kind (route-login-shells.test.ts).
+    expect(postConnectShell({ ...POSIX, shell: '/usr/bin/fish', shellIsSh: false })).toBe('fish')
     expect(postConnectShell(WINDOWS)).toBe('cmd')
     expect(postConnectShell(WINDOWS_PS)).toBe('powershell')
     for (const outerShell of ['pwsh', 'git-bash', undefined] as const) expect(postConnectShell({ ...WINDOWS, outerShell }), String(outerShell)).toBeUndefined()
@@ -627,8 +628,8 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
         // No command: nothing to run, nothing to read.
         expect(route({ shellOnly, machine, ssh: PLAIN }), String(outerShell)).toEqual(helper(machine))
       }
-      // A POSIX machine is never read: its login shell is in its record.
-      expect(route({ shellOnly, machine: { ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
+      // A POSIX machine is never read: its login shell is in its record, and fish runs the command itself (LEG39 PR 2).
+      expect(route({ shellOnly, machine: { ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual(helper({ ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }))
     }
   })
 
@@ -642,12 +643,12 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
 
   // Lane L6's fix round (review MINOR): the POSIX words are as before the
   // lane, and each Windows case says what is true on a Windows machine.
-  it('a POSIX machine outside the sh family keeps its words; the Windows reasons that remain are pinned, plain ASCII, each with its step', () => {
+  it('a POSIX machine outside the sh family has no reason of its own (LEG39 PR 2); the Windows reasons that remain are pinned, plain ASCII, each with its step', () => {
     const FISH = { ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }
-    expect(route({ machine: FISH, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
+    expect(route({ machine: FISH, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual(helper(FISH))
     // A container's login shell is the container's: a machine whose own is not of the sh family still takes the tab there.
     expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ ...helper(FISH), container: expect.objectContaining({ entry: expect.objectContaining({ name: 'dev' }) }) })
-    expect(ROUTE_WHY.postCommandShell).toBe('its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command only in one of those in this preview')
+    expect(Object.keys(ROUTE_WHY)).not.toContain('postCommandShell')
     expect(ROUTE_WHY.windowsShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through in this preview')
     expect(HELPER_ONLY_STEP.windowsShell).toBe('set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart')
     // PR 4 lifted the Windows machine's container: it has no words of its own any more.

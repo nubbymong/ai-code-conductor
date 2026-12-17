@@ -74,7 +74,7 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type ContainerRun, type ContainerStepRoute, type PersistentStanding, type Route, type RouteReason } from './route'
+import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, postConnectShell, routeSshTab, type ContainerRun, type ContainerStepRoute, type PersistentStanding, type Route, type RouteReason } from './route'
 import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
@@ -945,6 +945,18 @@ export function sudoAnswerOf(ssh: Pick<SSHOptions, 'sudoPassword'> | undefined, 
   return { token: token(), secret }
 }
 
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2, review fix): sudoAnswerOf, for a launch on `m`, only where the machine's post-connect command runs in
+ * sh text (the sh family, and any login shell the machine's own sh runs it for): that is where the launch carries the answer's variables
+ * (SUDO_STEP is sh text). On fish, csh and tcsh and on the Windows shells it carries none, so no token is made and no secret is kept
+ * for that start: a sudo in the command asks in the terminal.
+ */
+export function sudoAnswerFor(m: Parameters<typeof postConnectShell>[0], ssh: Pick<SSHOptions, 'sudoPassword'> | undefined, command: string | undefined, token?: () => string): { token: string; secret: string } | undefined {
+  const runsIn = postConnectShell(m)
+  if (runsIn !== 'sh' && runsIn !== 'other') return undefined
+  return sudoAnswerOf(ssh, command, token)
+}
+
 /** The launch's side of a sudo answer: its token, and the helper's path, the
  *  store and the session on the machine (remoteHelperCommands). */
 export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | 'store' | 'sid'>, token: string): SudoLaunch {
@@ -1259,7 +1271,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
-    const sudo = apart ? undefined : sudoAnswerOf(ssh, ssh.postCommand)
+    const sudo = apart ? undefined : sudoAnswerFor(mm, ssh, ssh.postCommand)
     const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
       remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
@@ -1591,7 +1603,7 @@ export interface PlainTerminalLaunch {
  */
 export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
   const plain = plainTerminalOf(sessionId, ssh)
-  const sudo = sudoAnswerOf(ssh, plain.postCommand)
+  const sudo = sudoAnswerFor(m, ssh, plain.postCommand)
   const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
   const folder = remoteHelperCommands(m, remoteSessionId(sessionId)).folder
   const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch, folder)

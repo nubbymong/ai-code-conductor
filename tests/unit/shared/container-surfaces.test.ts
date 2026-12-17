@@ -268,7 +268,8 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(issue).not.toContain('set its Runs on to Host')
     expect(ALL).not.toContain('a container config with a command of its own beside its Runs on; and a post-connect command that opens a shell')
     expect(ALL).toContain('): a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts')
-    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a post-connect command on a login shell outside the sh family or one that opens a shell of its own,')
+    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a post-connect command that opens a shell of its own,')
+    expect(ALL).not.toContain('a post-connect command on a login shell outside the sh family or one that opens a shell of its own')
     expect(ALL).not.toContain('a container beside a post-connect command of its own,')
   })
 

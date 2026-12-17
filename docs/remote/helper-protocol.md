@@ -1004,9 +1004,10 @@ launch that the holder answers `io` (its folder is not there, say) is sent
 once more with `cwd` the home folder, and the tab says so in one line, as the
 usual path's failed `cd` left it at home; any other launch that fails is the
 tab's end. A Terminal only tab's saved post-connect command runs first, as a
-pre-launch step in that same terminal, only on an sh-family login shell:
+pre-launch step in that same terminal. On an sh-family login shell
 `argv` is `[<shell>, '-il', '-c', <wrapper>, <shell>]`, where the wrapper is
-the app's fixed text (`POST_CONNECT_WRAPPER`):
+the app's fixed text (`POST_CONNECT_WRAPPER`; for a login shell outside the sh
+family, from 2.1.3-beta.39, see below):
 
 ```
 aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@" ;; esac; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap '[ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap '[ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' INT; fi; eval "$aicc_post_connect"; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i
@@ -1028,9 +1029,62 @@ functions (`exit` and `logout`) are forgotten before the shell takes its
 place (`forgetOnBash`): bash exports a function under an rc file's `set -a`
 (in its POSIX mode too), and they would reach the shell after the command
 and every bash started from it. A command on a
-login shell outside the sh family keeps the usual SSH path. From
+login shell outside the sh family (2.1.3-beta.39, lane LEG39, PR 2; until then it
+kept the usual SSH path, the reason `postCommandShell`) goes through the helper
+too, by the kind of that shell, read from its own file name
+(`loginShellKind`, `src/main/remote-helper/route.ts`): `fish`, `csh` and `tcsh`
+have a wrapper each, and any other (nu, xonsh, a PowerShell on Linux, rc) runs
+the command through the machine's `/bin/sh`. A fish or csh login shell runs only
+the command, in its own syntax, and hands its status to the machine's sh; the
+launch is `[<shell>, '-il', '-c', FISH_POST_CONNECT]` for fish and
+`[<shell>, '-ic', CSH_POST_CONNECT]` for csh and tcsh (the csh family takes `-l`
+only alone), in the folder the launch gives it (the session's folder for a Terminal
+only tab, the home folder for a CLI tab):
+
+```
+function aicc_stop --on-signal INT; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh 130; end; eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
+```
+
+```
+set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
+```
+
+The wrapper's text is the same for every command and holds nothing of it. The
+command is in `AICC_POST_CONNECT` as for every shell, erased before it runs (by
+the same `eval` in fish; csh takes it into a shell variable of its own by `:q`,
+one word with its newlines kept, because csh refuses a newline from a variable
+inside double quotes, and unsets the environment variable before the `eval`); the text the machine's sh runs next (`AICC_POST_CONNECT_TAIL`,
+`LOGIN_PLAIN_TAIL` here) and what it starts from (`AICC_POST_CONNECT_HAND`: the
+login shell, in single-quoted words as the CLI wrapper keeps its arguments) are
+in the launch's environment too, so no fish or csh quoting is ever in play:
+
+```
+aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; exec "$1" -i
+```
+
+It starts the login shell again, interactive, in the folder and with the
+environment the command left (`set -gx` in fish, `setenv` in csh), whatever the
+command's status was, as the sh family's wrapper does. `exit` in the command ends
+the terminal with its status. A Ctrl-C while the command runs, as measured on a
+pseudo-terminal in CI (the holder starts every tab on one, so the login shell has job
+control; run 49935139599): fish would end its whole `-c` text (status 130, the tab
+ends with no line and no shell), so its text begins with a function on the signal,
+`function aicc_stop --on-signal INT`, which hands the tail status 130 (a handler on the
+`fish_exit` event did not run on that stop); tcsh and a Mac's csh end the command only,
+so the tail runs with status 1 and its line says the command failed (exit status 1);
+Debian's own csh package (the Berkeley csh) ends the whole `-c` text, as it does for any
+builtin of the shell that fails in the command (a `cd` to a missing folder, an
+undefined variable): its own message, status 1, and no line and no
+shell. That last case is named in the known issues, with the way through (the command
+as a call to `sh`, or tcsh or fish as the login shell). Any other login shell outside the sh family is
+`['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_WRAPPER, <shell>]`: the sh family's
+wrapper text with the one change that the shell is started again with `-l`, the
+flag a plain terminal starts it with (`-i` is the sh family's), and the command
+is read as sh text. A sudo password saved for the command is answered for that
+kind only, not for fish or csh (their command does not run in sh: its sudo asks
+in the terminal). From
 2.1.3-beta.26 a sudo password saved for the command no longer
-does: its sudo is answered through the helper (below), and a Terminal only tab whose
+keeps the usual path: its sudo is answered through the helper (below), and a Terminal only tab whose
 config runs in a container entered the container after the command until
 2.1.3-beta.39; it is now the container's login shell, with the helper placed in
 the container (section 14). Not built yet: change 10's
@@ -1071,13 +1125,43 @@ plain shell" after the error; there is no button to press). A failed
 command's line also says to end the command with `; true` when it can fail
 for a harmless reason, because Restart runs it again, where the usual path
 asks whether to launch anyway. `exit` in the command ends the tab with its
-status. A command on a login shell outside the sh family, and one the app
+status. A command the app
 reads as opening
 a shell or a session of its own (`src/shared/post-connect-shape.ts`: su,
 sudo -i, ssh on, a tmux attach, a container's or a development environment's
-shell, `exec`), which the CLI would wait behind until that shell ends, keep
+shell, `exec`), which the CLI would wait behind until that shell ends, keeps
 the usual SSH path for a Claude Code tab (it starts the CLI inside that
-shell), and start nothing for a Codex tab, which says what to change. Two
+shell), and starts nothing for a Codex tab, which says what to change.
+
+A command on a login shell outside the sh family (2.1.3-beta.39, lane LEG39, PR 2)
+runs through the helper too, with the forms of a Terminal only tab above: fish
+`[<shell>, '-il', '-c', FISH_POST_CONNECT]`, csh and tcsh
+`[<shell>, '-ic', CSH_POST_CONNECT]`, in the home folder, the command in
+`AICC_POST_CONNECT`, and in the environment the tail the machine's sh runs after it
+(`AICC_POST_CONNECT_TAIL`, `LOGIN_CLI_TAIL`) and the hand-over it starts from
+(`AICC_POST_CONNECT_HAND`: the login shell, the session's folder, the stand-in's
+folder or empty, the CLI's name, its program and its arguments, each in single quotes, a
+`'` in one written `'\''`). The tail is the sh wrapper's own ending, with the command's
+status as its first argument:
+
+```
+aicc_status=$1; aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; aicc_sh=$1; aicc_dir=$2; aicc_bin=$3; aicc_cli=$4; shift 4; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
+```
+
+On status 0 it goes to the session's folder, puts the stand-in first on `PATH`
+after anything the command put there, and starts the CLI in its place with what
+the command exported and none of its shell-only variables; otherwise it says why
+in one line and starts the login shell interactive (`-i`), as the sh wrapper
+does. Any other login shell outside the sh family is
+`['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, <shell>, ...]`: the CLI
+wrapper above with the fallback shell started by `-l`. A tab that is attached
+under tmux runs none of these (the re-attach is its step, section 15's tmux
+form). The known issues name what is not as the sh family has it: a fish or csh
+command's sudo asks in the terminal (no saved password is answered there, and no
+token is made or secret kept for that start), and on Debian's own csh package a
+failing builtin or a Ctrl-C ends the tab. One more is recorded here only: the
+command's own children see the tail's two variables for as long as it runs (the
+tail's fixed text and the CLI's program and arguments, never a secret). Two
 deviations from D8's text: "the folder carries over" holds for the variables the
 command exports, not for its folder, because the usual path's setup line
 also goes to the session's folder after the command; and the plain shell is
@@ -1169,8 +1253,22 @@ command is the way in and is not run. A partner terminal never enters one. A Run
 container name or folder it refuses, a Runtime of a kind it does not know) is
 refused with its state. A container on a Windows machine takes the same route (2.1.3-beta.39, CON39 PR
 4): the `windowsContainer` reason is gone, and (CPC39) the reason
-`containerPostCommand` is gone with it, the NOT-YET list holding three reasons
-(`password`, `postCommandOpens`, `postCommandShell`). The Windows step forms
+`containerPostCommand` is gone with it, the NOT-YET list held three reasons
+(`password`, `postCommandOpens`, `postCommandShell`), and holds two since LEG39 PR 2
+(`password`, `postCommandOpens`). A step on a login shell outside the sh family is
+`[<shell>, '-il', '-c', FISH_STEP]` for fish and `[<shell>, '-ic', CSH_STEP]` for csh
+and tcsh, the command read in that shell's syntax and the step ended with its
+status, and `['/bin/sh', '-il', '-c', MACHINE_STEP_WRAPPER, <shell>]` for any other:
+
+```
+eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exit $status
+```
+
+```
+set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exit $status
+```
+
+The Windows step forms
 are the post-connect command's own, started as a one-shot session that ends
 with the command's status: cmd.exe's one line (`(call )` first, so a command
 that sets no status ends 0), its file for a command that holds a percent sign

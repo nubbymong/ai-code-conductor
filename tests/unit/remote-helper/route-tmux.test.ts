@@ -109,7 +109,9 @@ describe('every other rule still comes first', () => {
   })
 
   it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
-    expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'today', reason: 'postCommandShell' })
+    // 2.1.3-beta.39 (lane LEG39, PR 2): a post-connect command on a login shell outside the sh family is no reason: such a tab under tmux is attached to, the step first (the command never runs).
+    expect(route({ machine: FISH, standing: NEW, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'helper', machine: FISH, kind: 'until-ended' })
+    expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'helper', machine: FISH, kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux' } })
     expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
   })
 
