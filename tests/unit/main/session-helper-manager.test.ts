@@ -3177,6 +3177,25 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     expect(logs.filter((l) => l.includes(id) && l.includes('hook'))).toEqual([`[session-helper] ${id}: its hook events go through its holder, PreToolUse included`])
   })
 
+  // CLIC40 (2.1.3-beta.40): only a route that took a session over with no count
+  // to go on from lets its first event set the count (session-helper-take-over.test.ts).
+  // A launch this app made counts from 0, so a gap before its first event is
+  // still said. Mutant: every first event sets the count (this fails).
+  it('a launch this app made counts from 0: a first event that is not #1 still says what is missing', async () => {
+    const m = await startedWith(hooksManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const id = 'abcdef0123456789abcdef9f'
+    spawnedSettings(id)
+    spawnAgentPty(claudeTab(id), SHELL, [], agentOpts())
+    const sid = heldAgentSessionId(id, 'claude')
+    await until(() => !!helper.holders.get(sid)?.attached, 'the session to attach')
+    const h = helper.holders.get(sid)!
+    h.seq = 2 // two events the app never took
+    h.hookEvent('Stop', { hook_event_name: 'Stop' })
+    await until(() => events.length === 1, 'the event')
+    expect(logs.filter((l) => l.includes('hook event(s) missing'))).toEqual([`[session-helper] ${id}: 2 hook event(s) missing before Stop #3: 0 dropped here while its hook route was off, 0 lost by its holder, 2 not accounted for`])
+  })
+
   it("an event frame reaches the signals module under the app's session id, once each, PreToolUse too (2.1.3-beta.14); the end is told", async () => {
     const m = await startedWith(hooksManager(), ON_AGENTS)
     setSessionHelper(m)

@@ -2074,6 +2074,15 @@ export class SessionHelperManager implements MachinesSource {
     const appId = ctx.sessionId
     let on = takenOver
     let lastSeq = after?.lastSeq() ?? 0
+    // 2.1.3-beta.40 (CLIC40): whether the count of events taken is known. A
+    // route that takes over a session the app did not run from its start
+    // (an attach after the app restarted, with no keeper's count to go on
+    // from) has none: the holder's numbering went on while the app was away,
+    // and the first event it takes sets the count. Read as a gap from 0 it
+    // said "16734 hook event(s) missing ... 16734 not accounted for" for a
+    // session at #16735 after an update. A launch this app made counts from
+    // 0, as before, and a gap there is still said.
+    let counting = !(takenOver && lastSeq === 0)
     const stays = (why: string): void => this.deps.log(`[session-helper] ${appId}: its hooks stay on the hooks gateway, because ${why}`)
     const feed = new HookFeedLog(appId, (m) => this.deps.log(m), () => this.deps.now())
     // 2.1.3-beta.31: the session's canvas decisions through
@@ -2192,6 +2201,8 @@ export class SessionHelperManager implements MachinesSource {
           return
         }
         if (e.seq <= lastSeq) return
+        // The first event after an attach with no count sets it: no gap.
+        if (!counting) { counting = true; lastSeq = e.seq - 1 }
         feed.taken(e, lastSeq)
         lastSeq = e.seq
         deps.event(appId, e)
