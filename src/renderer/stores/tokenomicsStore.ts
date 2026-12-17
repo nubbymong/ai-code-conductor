@@ -84,12 +84,22 @@ function rangeToWindow(range: TkRange, now: number): { from?: number } {
  *  off, or another init began), and subscribes to nothing. */
 let generation = 0
 
-/** Which refresh is the newest: every refresh takes the next number. A refresh
- *  that is not the newest when its answers come has been overtaken (a newer
- *  filter, a newer pass) and shows nothing, so an older answer never replaces
- *  a newer one. A list read in turn (past 200 rows) takes several answers, so
- *  it can be overtaken between two of them. */
-let refreshSeq = 0
+/** The read that is running now (the newest one). One read at a time per filter
+ *  and per start of the page: a pass that ends, or any other ask for the same
+ *  filter, while it runs does not start a second read on main; it marks ONE more
+ *  to run when this one ends (`again`). An answer is dropped only when it is
+ *  wrong to show: the filter changed since it was asked (the newer read owns the
+ *  flags), or the page left (nothing to show it on). So passes that end faster
+ *  than a read still move the figures, and main is never asked for two at once. */
+interface Reading {
+  filter: TkUiFilter
+  startedIn: number
+  /** An ask for the same filter that came while this read ran. `keepList`: every asker wanted the rows the reader loaded kept. */
+  again: { keepList: boolean } | null
+  /** Settles when this read, and the one more it asked for, are over. */
+  done: Promise<void>
+}
+let reading: Reading | null = null
 
 /** TK1 (2.1.3-beta.39): tell main the page is on screen, or is not. Main
  *  keeps the usage worker watching only while it is, and lets it sleep
@@ -100,6 +110,78 @@ function tellMain(onScreen: boolean): void {
   try {
     void Promise.resolve(window.electronAPI.tokenomics.setOnScreen?.(onScreen)).catch(() => {})
   } catch { /* no bridge, or one that threw: nothing to tell */ }
+}
+
+/** One read of the figures and the list for `me.filter`, shown when it ends unless it is to be dropped. */
+async function readOnce(me: Reading, opts: { keepList?: boolean } | undefined): Promise<void> {
+  const { filter, startedIn } = me
+  const { getState: get, setState: set } = useTokenomicsStore
+  const tk = window.electronAPI.tokenomics
+
+  const base = tkQueryFilter(filter, Date.now())
+  /** The filter changed since this read was asked: its newer read owns the flags and the answer to show. */
+  const changed = (): boolean => get().filter !== filter
+  /** The page went off screen (dispose moved `generation`): a hidden page asks main for nothing more. */
+  const left = (): boolean => startedIn !== generation
+  // As many rows as the reader had loaded (Load more), up to what one answer
+  // holds (200) at a time; the first page otherwise.
+  const want = opts?.keepList ? get().sessions.length : 0
+  const readRows = async (): Promise<TkSessionsPage> => {
+    const rows: TkSessionRow[] = []
+    let cursor: TkSessionsPage['nextCursor'] = null
+    do {
+      const page: TkSessionsPage = await tk.sessions({ ...base, search: filter.search, ...(cursor ? { cursor } : {}), limit: Math.min(200, Math.max(50, want - rows.length)) })
+      rows.push(...page.rows)
+      cursor = page.nextCursor
+      if (page.rows.length === 0) break
+    } while (cursor && rows.length < want && !changed() && !left())
+    return { rows, nextCursor: cursor }
+  }
+  /** An answer that is not to be shown. A page that left has nothing to show it on, so it lets go of the spinner (unless a newer read owns it). */
+  const dropped = (): boolean => {
+    if (changed()) return true
+    if (!left()) return false
+    if (reading === me) set({ loadingSummary: false, loadingSessions: false })
+    return true
+  }
+
+  set({ loadingSummary: true, loadingSessions: true, error: null })
+
+  try {
+    const [summary, page, accounts] = await Promise.all([
+      tk.summary(base),
+      readRows(),
+      // The filters' choices; an answer lost keeps the last ones.
+      (tk.accounts ? tk.accounts() : Promise.resolve([] as TkAccountPresent[])).catch(() => get().accounts),
+    ])
+
+    if (dropped()) return
+    const present = Array.isArray(accounts) ? accounts : []
+    set({
+      summary,
+      accounts: present,
+      sessions: page.rows,
+      nextCursor: page.nextCursor,
+      loadingSummary: false,
+      loadingSessions: false,
+    })
+    // The Provider control shows only while both providers have usage; a
+    // choice made there does not outlive it (MP12 round 1).
+    if (get().filter.provider !== undefined && new Set(present.map((a) => a.provider)).size < 2) {
+      get().setProvider(undefined)
+    }
+  } catch (err) {
+    // Worker crash / restart-backoff / 15s timeout: clear the loading flags so
+    // the page leaves its spinner and surfaces a retryable error instead of
+    // hanging forever (and never raising an unhandled rejection).
+    if (dropped()) return
+    console.error('[tokenomicsStore] refresh failed', err)
+    set({
+      loadingSummary: false,
+      loadingSessions: false,
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
 }
 
 export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
@@ -217,76 +299,26 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     }
   },
 
-  refresh: async (opts) => {
+  refresh: (opts) => {
     const { filter } = get()
-    const tk = window.electronAPI.tokenomics
-
-    const base = tkQueryFilter(filter, Date.now())
-    const mine = ++refreshSeq
-    const startedIn = generation
-    /** A newer refresh has begun: its answer is the one to show. */
-    const overtaken = (): boolean => mine !== refreshSeq
-    /** The page went off screen (dispose moved `generation`): a hidden page asks main for nothing more. */
-    const left = (): boolean => startedIn !== generation
-    // As many rows as the reader had loaded (Load more), up to what one answer
-    // holds (200) at a time; the first page otherwise.
-    const want = opts?.keepList ? get().sessions.length : 0
-    const readRows = async (): Promise<TkSessionsPage> => {
-      const rows: TkSessionRow[] = []
-      let cursor: TkSessionsPage['nextCursor'] = null
-      do {
-        const page: TkSessionsPage = await tk.sessions({ ...base, search: filter.search, ...(cursor ? { cursor } : {}), limit: Math.min(200, Math.max(50, want - rows.length)) })
-        rows.push(...page.rows)
-        cursor = page.nextCursor
-        if (page.rows.length === 0) break
-      } while (cursor && rows.length < want && !overtaken() && !left())
-      return { rows, nextCursor: cursor }
+    const cur = reading
+    if (cur && cur.filter === filter && cur.startedIn === generation) {
+      // The same question is being read: not a second read at once. One more when it ends.
+      cur.again = { keepList: (cur.again?.keepList ?? true) && opts?.keepList === true }
+      return cur.done
     }
-    /** An answer that is not to be shown: overtaken (the newer refresh owns the flags), or the page left (nothing to show it on, so the spinner is let go). */
-    const dropped = (): boolean => {
-      if (overtaken()) return true
-      if (!left()) return false
-      set({ loadingSummary: false, loadingSessions: false })
-      return true
-    }
-
-    set({ loadingSummary: true, loadingSessions: true, error: null })
-
-    try {
-      const [summary, page, accounts] = await Promise.all([
-        tk.summary(base),
-        readRows(),
-        // The filters' choices; an answer lost keeps the last ones.
-        (tk.accounts ? tk.accounts() : Promise.resolve([] as TkAccountPresent[])).catch(() => get().accounts),
-      ])
-
-      if (dropped()) return
-      const present = Array.isArray(accounts) ? accounts : []
-      set({
-        summary,
-        accounts: present,
-        sessions: page.rows,
-        nextCursor: page.nextCursor,
-        loadingSummary: false,
-        loadingSessions: false,
-      })
-      // The Provider control shows only while both providers have usage; a
-      // choice made there does not outlive it (MP12 round 1).
-      if (get().filter.provider !== undefined && new Set(present.map((a) => a.provider)).size < 2) {
-        get().setProvider(undefined)
-      }
-    } catch (err) {
-      // Worker crash / restart-backoff / 15s timeout: clear the loading flags so
-      // the page leaves its spinner and surfaces a retryable error instead of
-      // hanging forever (and never raising an unhandled rejection).
-      if (dropped()) return
-      console.error('[tokenomicsStore] refresh failed', err)
-      set({
-        loadingSummary: false,
-        loadingSessions: false,
-        error: err instanceof Error ? err.message : String(err),
-      })
-    }
+    const me: Reading = { filter, startedIn: generation, again: null, done: Promise.resolve() }
+    reading = me
+    me.done = (async () => {
+      await readOnce(me, opts)
+      // A newer filter's read owns it now (and the one more it asked for is that one's to ask).
+      if (reading !== me) return
+      reading = null
+      const next = me.again
+      // The page left meanwhile: nothing more is asked for it.
+      if (next && me.startedIn === generation) await get().refresh({ keepList: next.keepList })
+    })()
+    return me.done
   },
 
   setConfig: (configId) => {
@@ -336,6 +368,8 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
         limit: 50,
       })
 
+      // Asked for another filter's list: its rows are not added to this one's.
+      if (get().filter !== filter) return
       set((s) => ({
         sessions: [...s.sessions, ...page.rows],
         nextCursor: page.nextCursor,
