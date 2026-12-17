@@ -4,6 +4,7 @@ import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
 import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
 import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
+import { readLinkRetryWord, type LinkRetryWord } from '../shared/link-retry'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
@@ -371,6 +372,11 @@ export interface ElectronAPI {
      *  (utils/heldLink.ts). One channel for every tab; only a word
      *  readHeldLinkWord reads reaches the callback. */
     onHeldLink: (callback: (word: HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.40 (Title bar statuses): a tab's own terminal, here or on
+     *  another machine, starts to attach again, is attached again, or gave up
+     *  (lib/linkRetry.ts). One channel for every tab; only a word
+     *  readLinkRetryWord reads reaches the callback. */
+    onLinkRetry: (callback: (word: LinkRetryWord) => void) => () => void
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off. Only the tab's id goes; its terminal
      *  attaches again to the session its holder kept, and nothing is ended
@@ -1338,6 +1344,10 @@ const electronAPI: ElectronAPI = {
     }),
     onHeldLink: (callback) => onChannel(IPC.PTY_HELD_LINK, (raw: unknown) => {
       const word = readHeldLinkWord(raw)
+      if (word) callback(word)
+    }),
+    onLinkRetry: (callback) => onChannel(IPC.PTY_LINK_RETRY, (raw: unknown) => {
+      const word = readLinkRetryWord(raw)
       if (word) callback(word)
     }),
     reconnectHeld: async (sessionId) => readHeldReconnectAnswer(await ipcRenderer.invoke(IPC.PTY_RECONNECT_HELD, sessionId)),

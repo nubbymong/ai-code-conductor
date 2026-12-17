@@ -403,6 +403,10 @@ export interface ElectronAPI {
      *  computer that the session helper holds says its link to its holder
      *  (utils/heldLink.ts). One channel for every tab. */
     onHeldLink: (callback: (word: import('../../shared/held-link').HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.40 (Title bar statuses): a tab's own terminal, here or on
+     *  another machine, starts to attach again, is attached again, or gave up
+     *  (lib/linkRetry.ts). One channel for every tab. */
+    onLinkRetry: (callback: (word: import('../../shared/link-retry').LinkRetryWord) => void) => () => void
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off: its terminal attaches again to the
      *  session its holder kept; nothing is ended or started. */
