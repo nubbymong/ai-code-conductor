@@ -60,7 +60,8 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
       // changed, in the SAME save. A legitimate edit re-prompts; a silent rewrite
       // is left with nothing to send. See config-save-guard.ts and the audit
       // comments at each loadCredential-then-connect site in pty-handlers.ts.
-      const toDrop = sshCredentialKeysToInvalidate(readConfig('configs'), data)
+      // `fresh`: this guard compares the new list with the file itself, never with a copy kept in memory.
+      const toDrop = sshCredentialKeysToInvalidate(readConfig('configs', { fresh: true }), data)
       if (toDrop.length > 0) {
         let allDropped = true
         for (const credKey of toDrop) {

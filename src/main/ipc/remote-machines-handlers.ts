@@ -55,6 +55,7 @@ import { registerUpgradeMoveHandlers } from './upgrade-move-handlers'
 import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/container-save'
 import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
+import { keptFileIo } from '../kept-file-io'
 
 /**
  * The Machines page's doors for remote machines (2.1.3-beta.17, plan section
@@ -325,7 +326,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // this returns, and never able to fail the doors' registration.
     void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     machines = new RemoteMachines({
-      runner, store: fileStore(recordsFile), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
+      runner, store: fileStore(recordsFile, keptFileIo('remote-machines')), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
       // A machine off the list goes with what the app keeps of it: its

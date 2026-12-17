@@ -289,8 +289,14 @@ function pruneOldBackups(backupRoot: string): void {
  * change made outside the app (until something reads again after a check has run:
  * config-kept.ts (d) says how far behind, and that there is no bound when nothing
  * reads) is fine.
+ *
+ * 'configs' (FRZ40 pull request 2, about 51 reads an hour): configs.json has ONE writer,
+ * writeConfig (the renderer saves it through config:save, the migrations through writeConfig;
+ * tests/unit/main/kept-stores.test.ts checks that no other file of src/main names it as a
+ * string), and the save guard that compares the new list with the saved one reads it with
+ * `fresh` (ipc/config-handlers.ts).
  */
-const KEPT_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['settings'])
+const KEPT_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['settings', 'configs'])
 
 /**
  * What the check of a kept file asks of the file system: asynchronous calls only,

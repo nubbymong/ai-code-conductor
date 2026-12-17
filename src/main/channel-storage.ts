@@ -5,6 +5,8 @@ import { getResourcesDirectory } from './ipc/setup-handlers'
 import { logInfo, logError } from './debug-logger'
 import { randomId } from '../shared/id'
 import { atomicWriteFileSync } from './atomic-write'
+import { dropKept, keepText, keptText, type KeptIo } from './config-kept'
+import { keptFileIo } from './kept-file-io'
 
 const SUBDIR = 'conductor-channels'
 
@@ -19,12 +21,28 @@ function filePath(name: string): string {
   return join(channelsDir(), name)
 }
 
+/**
+ * The channel files the main process answers from memory (config-kept.ts), because the window
+ * asks for them per account on a timer: account-web-sessions.json was read about 223 times an
+ * hour on the main thread (FRZ40 pull request 2). A file is added here only when every writer of
+ * it is writeJsonFile (it keeps what it wrote) and a read that is behind a change made outside
+ * this process (until a read after a check: config-kept.ts (d) says how far) is fine. A caller
+ * that decides a WRITE from what it read passes `fresh`, which reads the disk.
+ */
+const KEPT_CHANNEL_FILES: ReadonlySet<string> = new Set(['account-web-sessions.json'])
+let keptIo: KeptIo | null = null
+const keptKey = (name: string): string => name.replace(/\.json$/, '')
+const io = (): KeptIo => (keptIo ??= keptFileIo('channels'))
+
 // Atomic write -- temp + replace. Mirrors config-manager.ts:147-167.
 export function writeJsonFile(name: string, data: unknown): boolean {
   ensureDir()
   const fp = filePath(name)
   try {
-    atomicWriteFileSync(fp, JSON.stringify(data, null, 2))
+    const text = JSON.stringify(data, null, 2)
+    atomicWriteFileSync(fp, text)
+    // The text just written replaces what is kept, and only because the write did not throw.
+    if (KEPT_CHANNEL_FILES.has(name)) keepText(keptKey(name), fp, text, io())
     return true
   } catch (err) {
     logError(`[channels] write ${name} failed: ${String(err)}`)
@@ -35,12 +53,30 @@ export function writeJsonFile(name: string, data: unknown): boolean {
 // Read with corruption recovery. On parse error / read error the bad file is
 // renamed to <name>.corrupt-<ts> (evidence preserved) and seedDefaults() is returned.
 // A missing file silently returns seedDefaults() (no write).
-export function readJsonFile<T>(name: string, seedDefaults: () => T): T {
+export function readJsonFile<T>(name: string, seedDefaults: () => T, opts: { fresh?: boolean } = {}): T {
   const fp = filePath(name)
-  if (!existsSync(fp)) return seedDefaults()
+  const isKept = KEPT_CHANNEL_FILES.has(name)
+  if (isKept && !opts.fresh) {
+    const kept = keptText(keptKey(name), fp, io())
+    if (kept !== null) {
+      try {
+        return JSON.parse(kept) as T
+      } catch {
+        dropKept(keptKey(name)) // only text that parsed is ever kept: read the file as a first read does
+      }
+    }
+  }
+  if (!existsSync(fp)) {
+    if (isKept) dropKept(keptKey(name))
+    return seedDefaults()
+  }
   try {
-    return JSON.parse(readFileSync(fp, 'utf-8')) as T
+    const text = readFileSync(fp, 'utf-8')
+    const parsed = JSON.parse(text) as T
+    if (isKept) keepText(keptKey(name), fp, text, io())
+    return parsed
   } catch (err) {
+    if (isKept) dropKept(keptKey(name))
     // A collision-breaker on an already-timestamped name, not an identifier --
     // 8 hex chars is plenty, and the full 24 would push an already-long
     // quarantine path 16 chars closer to Windows MAX_PATH for no benefit.
