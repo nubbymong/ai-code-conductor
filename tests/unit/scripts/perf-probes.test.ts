@@ -785,7 +785,7 @@ describe("the day's figures: what grew from the reading at minute 30 to the end"
     reading('day-2h', 'busy', 119, 1500),
     reading('day-rest', 'idle', 140, 1400),
   ]
-  const starts = (mainPid: number, rows: Array<[number, number, number, string]>) => ({ header: { source: 'Win32_ProcessStartTrace' }, starts: rows.map(([t, pid, ppid, name]) => ({ t, pid, ppid, name })) })
+  const starts = (mainPid: number, rows: Array<[number, number, number, string]>, o: { armedAt?: number; lastSeen?: number | null } = {}) => ({ header: { source: 'Win32_ProcessStartTrace', armedAt: o.armedAt ?? T0 }, lastSeen: o.lastSeen === undefined ? T0 + 130 * MIN : o.lastSeen, starts: rows.map(([t, pid, ppid, name]) => ({ t, pid, ppid, name })) })
 
   it('is the MB an hour from the reading at minute 30 to the end, from the app\'s private memory, with the memory after the start and after the day', () => {
     const f = Q.dayFigures(day(), { starts: null, mainPid: 1 })
@@ -829,6 +829,61 @@ describe("the day's figures: what grew from the reading at minute 30 to the end"
     ])
     const f = Q.dayFigures(day(), { starts: trace, mainPid: 10 })
     expect(f.processesStarted).toEqual({ total: 3, perHour: 3 / (89 / 60), names: { 'reg.exe': 1, 'conhost.exe': 1, 'powershell.exe': 1 } })
+  })
+
+  // Review finding: the figure was unreliable over 90 minutes. A pid stays in the tree after its process ended, so a reused pid pulled
+  // in strangers (cvtres.exe under a foreign csc.exe, in the quick day); the tree began at main alone, so what a long-lived child
+  // (a holder, the helper) started was never counted; and a watcher that stopped early gave a lower figure, not not measured.
+  it('does not count a stranger whose parent pid an ended process of the tree once had', () => {
+    const base = T0 + 31 * MIN
+    const trace = starts(10, [
+      [base + 1000, 4688, 10, 'conhost.exe'],
+      [base + 2000, 4688, 77, 'csc.exe'],
+      [base + 3000, 5000, 4688, 'cvtres.exe'],
+      [base + 4000, 5001, 10, 'reg.exe'],
+    ])
+    expect(Q.dayFigures(day(), { starts: trace, mainPid: 10 }).processesStarted).toMatchObject({ total: 2, names: { 'conhost.exe': 1, 'reg.exe': 1 } })
+    expect(Q.appChildren(trace.starts, 10, base, base + MIN)).toEqual({ total: 2, names: { 'conhost.exe': 1, 'reg.exe': 1 } })
+  })
+
+  it('counts what a long-lived child of the app starts: from the processes the samples knew, and from the starts before the stretch', () => {
+    const rows: Array<[number, number, number, string]> = [
+      [500, 301, 300, 'conhost.exe'],
+      [2000, 302, 301, 'pwsh.exe'],
+      [2100, 303, 300, 'aicc-helper.exe'],
+      [2200, 304, 77, 'reg.exe'],
+    ]
+    const trace = starts(10, rows)
+    // 300 is a holder that was running before the watcher: the samples know it.
+    expect(Q.appChildren(trace.starts, 10, 1000, 5000, [300])).toEqual({ total: 2, names: { 'pwsh.exe': 1, 'aicc-helper.exe': 1 } })
+    expect(Q.appChildren(trace.starts, 10, 1000, 5000)).toEqual({ total: 0, names: {} })
+    const f = Q.dayFigures([{ ...reading('day-5m', 'busy', 5, 1000), appPids: [300] }, reading('day-30m', 'busy', 30, 1200), reading('day-2h', 'busy', 119, 1500)], { starts: starts(10, [[T0 + 40 * MIN, 400, 300, 'aicc-helper.exe'], [T0 + 41 * MIN, 401, 400, 'conhost.exe']]), mainPid: 10 })
+    expect(f.processesStarted).toMatchObject({ total: 2, names: { 'aicc-helper.exe': 1, 'conhost.exe': 1 } })
+  })
+
+  it('reads the last time the watcher was heard, from its ticks and its starts', () => {
+    const t = Q.parseStartTrace(['{"kind":"header","source":"Win32_ProcessStartTrace","armedAt":999}', '{"kind":"tick","t":5000}', '{"kind":"start","t":7000,"pid":1,"ppid":2,"name":"a.exe"}', '{"kind":"tick","t":6000}'].join('\n'))
+    expect(t.lastSeen).toBe(7000)
+    expect(Q.parseStartTrace('').lastSeen).toBeNull()
+    expect(Q.parseStartTrace('{"kind":"header","armedAt":1}').lastSeen).toBeNull()
+  })
+
+  it('says not measured, with the reason, when the watcher stopped before the end of the stretch or armed after its start', () => {
+    const rows: Array<[number, number, number, string]> = [[T0 + 40 * MIN, 12, 10, 'reg.exe']]
+    const early = Q.dayFigures(day(), { starts: starts(10, rows, { lastSeen: T0 + 60 * MIN }), mainPid: 10 })
+    expect(early.processesStarted).toBeNull()
+    expect(early.startsNote).toMatch(/stopped|ended/i)
+    const late = Q.dayFigures(day(), { starts: starts(10, rows, { armedAt: T0 + 45 * MIN }), mainPid: 10 })
+    expect(late.processesStarted).toBeNull()
+    expect(late.startsNote).toMatch(/armed after/i)
+    const none = Q.dayFigures(day(), { starts: starts(10, rows, { lastSeen: null }), mainPid: 10 })
+    expect(none.processesStarted).toBeNull()
+    // A watcher heard to the end of the day gives the figure and no note.
+    const whole = Q.dayFigures(day(), { starts: starts(10, rows), mainPid: 10 })
+    expect(whole.processesStarted).toMatchObject({ total: 1 })
+    expect(whole.startsNote).toBeNull()
+    // No trace at all is not a note: it was not asked for.
+    expect(Q.dayFigures(day(), { starts: null, mainPid: 10 }).startsNote).toBeNull()
   })
 
   it('says not measured, never zero, where a reading or a counter is missing', () => {

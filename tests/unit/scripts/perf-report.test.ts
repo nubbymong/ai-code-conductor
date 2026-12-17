@@ -603,6 +603,15 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(table(three())).not.toContain('lost tabs in its day')
   })
 
+  it('says why the processes started are not measured for a build whose watcher stopped, or did not arm', () => {
+    const noted = (o: Record<string, unknown>): Run => ({ day: { ...day().day!, processesStarted: null, ...o } })
+    const md = table([build('2.1.2', '2.1.2', [probes(10, 20, 40)], [noted({ startsNote: 'the watcher stopped 41 minutes before the end of the day' })]), build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30)], [noted({ startsError: 'the process-start watcher did not start listening' })]), build('candidate', 'c', [probes(6, 12, 20)], [day()])])
+    expect(rowOf(md, 'Processes started an hour under the app')).toContain('| not measured | not measured | 8.0 (one run) |')
+    expect(md).toContain('2.1.2: processes started not measured: the watcher stopped 41 minutes before the end of the day.')
+    expect(md).toContain('2.1.3-beta.39: processes started not measured: the process-start watcher did not start listening.')
+    expect(md).not.toContain('candidate: processes started not measured')
+  })
+
   it('is the mean of the runs with their spread, from the values it has', () => {
     expect(S.summarise([10, 11])).toEqual({ runs: 2, mean: 10.5, spread: 1 })
     expect(S.summarise([7])).toEqual({ runs: 1, mean: 7, spread: null })
@@ -684,7 +693,7 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(md).toMatch(/File calls an hour that held main's thread/)
     expect(rowOf(md, 'Messages to the window a second')).toContain('80.0 (one run)')
     expect(rowOf(md, 'Hook events that reached the window a second')).toContain('20.0 (one run)')
-    expect(rowOf(md, 'Processes the app started an hour')).toContain('8.0 (one run)')
+    expect(rowOf(md, 'Processes started an hour under the app')).toContain('8.0 (one run)')
     expect(rowOf(md, 'Memory after 10 minutes at rest')).toContain('1400 (one run)')
   })
 
