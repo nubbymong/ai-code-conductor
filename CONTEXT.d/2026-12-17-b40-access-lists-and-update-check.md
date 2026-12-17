@@ -73,9 +73,11 @@ and nothing shown here says the 22.9 s stop would not have happened.
   more ago and still the same folder (one lstat), the write goes on and the proof is made again
   beside it, off the thread; a folder never proved in this run, or another folder at the path,
   is hardened on the main thread first, exactly as before. A proof made again that fails is
-  said once. What the next write does depends on why. A read that shows ANOTHER list ends the
-  proof at once, so the next write hardens as today. A read that gets NO list back (the drive did
-  not answer, the 5 s limit) says nothing about the folder's rights: the folder stays remembered
+  said once. What the next write does depends on why. A read that ends with a list, whatever it
+  shows (another list, or none at all: `D:NO_ACCESS_CONTROL` gives everyone full access, and a
+  list that cannot be parsed reads the same), ends the proof at once, so the next write hardens
+  as today. A read that gets NO list back because the run did not end on its own with success
+  (the drive did not answer, the 5 s limit) says nothing about the folder's rights: the folder stays remembered
   as due and counted, and the next write asks again beside itself, three times in all
   (`REPROOF_TRIES`); only then does a write fall to today's path (inside the ten minutes the
   memo still answers, as it always did). Before this round both were taken for a loosened list,
@@ -179,10 +181,16 @@ stable merge is recommended, not run here (the author does not attack the change
   `proveAccountIdentityFolder` answers "go on" and the backup is decided by the separate
   owner-only check (`guardCredentialFolder`) alone, as before this change. It is not a proof
   and is named so in the code.
-- A re-proof whose read gets no list back keeps the memo's entry as due (counted, three tries)
-  instead of forgetting the folder. Inside the ten minutes that is what the memo already
-  answered; past them the write goes on beside a proof asked again, at most three times in a
-  row, before the old path returns.
+- A re-proof whose read gets no list back, because the run did not end on its own with success,
+  keeps the memo's entry as due (counted, three tries) instead of forgetting the folder. Inside
+  the ten minutes that is what the memo already answered; past them the write goes on beside a
+  proof asked again, at most three times in a row, before the old path returns. A read that
+  SUCCEEDED and gave no usable list (`D:NO_ACCESS_CONTROL`, or one that cannot be parsed) is not
+  that: it ends the entry at once, as any other list does (taken in the merge into beta.40, see
+  "Recheck round"). Before that change it was counted as a stall, so the loosest list there is
+  (a folder everyone may write) kept the entry until the next proof; the same proof went straight
+  on to write the owner-only grants, which normally repaired the folder. Loosening a list takes
+  the owner's or an administrator's right, as above.
 - The updater. Two sources are removed from the check and both downloads (a token read from
   the GitHub CLI and the programs it started). No source, header or parser is added, and the
   verification path (the CHECKSUMS.txt digest rule, the size caps, the staging directory and the
@@ -248,6 +256,22 @@ error-line count of a body cut off twice (6, three of them hang on the old code)
 not counted; the lapse look removed; the second read's failure not said; a read that shows
 another list not ending the proof; the no-name case not let on; a new caller of
 `hardenDirAclWindows`; the early-close rule removed; the deadline removed.
+
+### Recheck round (an independent recheck, PASS with 1 NIT; the NIT taken at the merge into beta.40)
+
+The recheck passed. Its one NIT: `readAndProve` took an EMPTY answer for "no list came back at
+all", and an empty answer is not only that: `aclEntriesFromSddl` also gives none for a read that
+succeeded and showed `D:NO_ACCESS_CONTROL`, or a list it cannot parse. So the loosest list there is
+counted as a stalled drive and the entry stayed. The read step now says which it was (null for a
+run that did not end on its own with success, [] for a read that did and gave no usable list;
+`windowsAclRead`, `readAclStepOrNull`), and only the null is a miss. It moved no work between
+threads. Held by one case, red on the merged tree before the change and green after
+(harden-dir-acl-proven-memo.test.ts: a remembered folder whose list becomes `D:NO_ACCESS_CONTROL`
+and cannot be repaired; the next write hardens on the main thread, with no proof asked beside it).
+The unreadable-folder cases are unchanged and still green. At the merge a second, test-only
+fix: config-checked-kept.test.ts (from the settings-from-memory lane, built after this one)
+stands in for account-profiles and had no `hardenCredentialDirForWrite`, which `ensureConfigDir`
+calls now; it names it, as this lane's own six did.
 
 ### Left for the later PRs
 
