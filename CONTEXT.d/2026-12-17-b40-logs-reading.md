@@ -165,6 +165,10 @@ points; each is fixed, or said not to be a problem, here. Every fix is a red com
   hidden, not gone), the day line test (Continued is drawn only where the window does not hold the end), the
   empty-state case for logging off, and the fold-row test (the scroll position is now exact, and was a range
   from 0 to 300 that a wrong answer also met; a mutant of the scroll's offset turns it red).
+- The first CI run of the review round (50159570202, on ebfe32ba8) failed the Snap e2e at one line of the Logs spec:
+  it still read the facts row's hours as `2.5hours` (now `2.5h`); the steps of the same test after that line had not
+  run. The other failures of that run were the two Test part 4 jobs, both only the legacy Codex gate above. The
+  spec line was fixed in the next commit and the run dispatched again.
 - Mutants run on this pull request, each turning a named test red: no `loadNewer` (5 hook tests); a jump
   anchored at the line (3); pages of 100 (4); Plain drawing Markdown (1); the switch not saved (2); a switch that
   resets the scroll (1); background results counted as tools (1); cost shown as 0 (2); tools counted over copies
