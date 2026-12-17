@@ -1695,8 +1695,8 @@ export function watchAndClaimRollout(
   //
   // A picker launch has no deadline (it waits for the user), so its search is bounded by pace instead
   // (2.1.3-beta.40, FRZ40 pull request 2): 250 ms for the first CLAIM_FAST_MS, the time a person takes
-  // to choose, and then every CLAIM_SLOW_MS. A choice made later is still claimed, at most
-  // CLAIM_SLOW_MS after it is made; the search ends with stop(), at either pace. Starting again after a
+  // to choose, and then every CLAIM_SLOW_POLL_MS. A choice made later is still claimed, at most
+  // CLAIM_SLOW_POLL_MS after it is made; the search ends with stop(), at either pace. Starting again after a
   // claim is let go starts the fast pace again: the picker is being used.
   function startClaimPolling(): void {
     if (intervalHandle) clearInterval(intervalHandle)

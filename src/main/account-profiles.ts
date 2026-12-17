@@ -1212,6 +1212,7 @@ function noteProvenOwnerOnly(dir: string, idBefore: string | null): void {
  */
 export function forgetHardenedDir(dir: string): void {
   forgetsSoFar++
+  posixHardenedDirs.delete(dir)
   try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
 }
 
@@ -1521,13 +1522,26 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
 export function hardenCredentialDir(dir: string): boolean {
   if (!IS_POSIX) return hardenDirAclWindows(dir)
   try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ posixHardenedDirs.delete(dir); return false }
+  // Newest last; one folder takes one place, and a full set lets its oldest go (that folder is simply
+  // hardened again at its next use: the answer for a folder not here is "not proved", the main-thread path).
+  posixHardenedDirs.delete(dir)
+  while (posixHardenedDirs.size >= POSIX_HARDENED_DIRS_MAX) {
+    const oldest = posixHardenedDirs.values().next()
+    if (oldest.done) break
+    posixHardenedDirs.delete(oldest.value)
+  }
   posixHardenedDirs.add(dir)
   return true
 }
 
 /** The folders this run has made owner-only by chmod (POSIX), by path: what a save on the file
- *  thread needs before it may write there (provenFolderForOffThreadSave). Small by nature (CONFIG). */
+ *  thread needs before it may write there (provenFolderForOffThreadSave). Every hardenCredentialDir
+ *  call adds one (each profile's .claude folder, each identity folder), so it is capped at
+ *  POSIX_HARDENED_DIRS_MAX, and forgetHardenedDir deletes a folder from it as it does from the
+ *  Windows proofs. */
 const posixHardenedDirs = new Set<string>()
+/** The most folders posixHardenedDirs holds: far more than a person has accounts and machines. */
+export const POSIX_HARDENED_DIRS_MAX = 256
 
 /** The folders being hardened off the main thread now, by key (`folderKey`),
  *  and whether that run ends with the read that proves a folder it wrote: a

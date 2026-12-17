@@ -13,8 +13,14 @@ export const configSaves = createOffThreadSaver({
   proof: (dir) => provenFolderForOffThreadSave(dir),
 })
 
-/** The quit: what waits for the file thread is written now, on this thread (index.ts, hard-exit.ts).
- *  The account identity backups a rotation made (account-profiles.ts) are saved the same way and are flushed here too. */
+/** The quit: what waits for the file thread is written now, on this thread. Called by the normal quit
+ *  (index.ts quitTeardown) and, through the step index.ts registers with hard-exit.ts (onHardExit), by the
+ *  update install and SIGTERM exits, which skip that teardown.
+ *  The account identity saver (account-profiles.ts) is flushed here too: a rotation backup's saves are
+ *  readings (offthread-save.ts `keep: false`), which the quit drops rather than writes: a text read some
+ *  moments ago must not be written over what a sign-in or sign-out did since. The profile's own home still
+ *  holds the newest credentials; the backup of that rotation is made at the next one. So what the quit
+ *  writes is a kept text only. */
 export function flushConfigSavesAtQuit(): number {
   let written = configSaves.quit()
   try { written += flushIdentitySavesAtQuit() } catch { /* a mock of account-profiles with no such export */ }

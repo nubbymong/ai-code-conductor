@@ -453,7 +453,8 @@ describe('where it is wired', () => {
     expect(read('src/main/usage/usage-history.ts')).toMatch(/new UsageHistoryStore\(\(\) => path\.join\(getConfigDir\(\), USAGE_HISTORY_FILE\), Date\.now, \(\) => \{\}, configSaves\)/)
     const index = read('src/main/index.ts')
     const stop = index.indexOf('stopAccountUsageChecker() }')
-    const flush = index.indexOf('flushConfigSavesAtQuit() }')
+    // The flush of the normal quit (the one after the checker stops); the hard exits' own is in hard-exit.test.ts.
+    const flush = index.indexOf('flushConfigSavesAtQuit() }', stop)
     expect(stop).toBeGreaterThan(0)
     expect(flush).toBeGreaterThan(stop)
   })
