@@ -758,6 +758,14 @@ export const PICK_FOLDER_TOUCH_MS = 3_600_000
 /** How far before a New conversation decision a new rollout may say it began
  *  (the decision is dated by the pick file, or by its reading if earlier). */
 const FRESH_DECISION_TOLERANCE_MS = 1_000
+
+/** How often a launch asks for its rollout (or, for a picker launch, the pick file). */
+const CLAIM_FAST_POLL_MS = 250
+/** A picker launch's pace after CLAIM_FAST_MS (2.1.3-beta.40): 8 times slower. A choice made then is
+ *  claimed at most this long after it is made. */
+const CLAIM_SLOW_POLL_MS = 2_000
+/** How long a picker launch is asked at the fast pace: the time a person takes to choose. */
+const CLAIM_FAST_MS = 5 * 60_000
 /** Open for reading without following a link where the platform can say so;
  *  elsewhere the opened file is compared with what lstat saw. */
 const READ_NO_FOLLOW = fsConstants.O_RDONLY | (typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0)
@@ -874,7 +882,9 @@ export function withoutVerbatimPrefix(p: string, platform: NodeJS.Platform = pro
  *    cap accounts for cold-start delay -- on Windows, Codex 0.128.0 typically
  *    writes the first rollout event ~8s after spawn but a cold launch through
  *    the cmd.exe wrapper can run noticeably longer. A picker launch waits for
- *    the user instead: nothing runs until they pick, however long that takes.
+ *    the user instead: nothing runs until they pick, however long that takes;
+ *    it is asked every 250 ms for its first 5 minutes and every 2 seconds
+ *    after that (2.1.3-beta.40), and stop() ends the search at either pace.
  * 4. stop() clears both timeouts, the claim-poll interval, and the tail-poll
  *    interval, removes the path from the claimed set and the pick file with
  *    its folder (kept when an app update keeps the session running).
@@ -944,6 +954,8 @@ export function watchAndClaimRollout(
 
   let claimedPath: string | null = null
   let intervalHandle: ReturnType<typeof setInterval> | null = null
+  /** The timer that moves a picker launch's search to the slow pace (startClaimPolling). */
+  let pacingHandle: ReturnType<typeof setTimeout> | null = null
   let tailIntervalHandle: ReturnType<typeof setInterval> | null = null
   let stopped = false
   let contextWindow: number | null = null
@@ -1068,6 +1080,7 @@ export function watchAndClaimRollout(
     }
 
     // Claimed -- the interval can stop polling
+    if (pacingHandle) { clearTimeout(pacingHandle); pacingHandle = null }
     if (intervalHandle) {
       clearInterval(intervalHandle)
       intervalHandle = null
@@ -1672,9 +1685,16 @@ export function watchAndClaimRollout(
   // Set up the 250ms polling interval before the initial tryClaim() call so
   // that if tryClaim() claims synchronously, it can clear intervalHandle
   // correctly. Started again when a claim is let go.
+  //
+  // A picker launch has no deadline (it waits for the user), so its search is bounded by pace instead
+  // (2.1.3-beta.40, FRZ40 pull request 2): 250 ms for the first CLAIM_FAST_MS, the time a person takes
+  // to choose, and then every CLAIM_SLOW_MS. A choice made later is still claimed, at most
+  // CLAIM_SLOW_MS after it is made; the search ends with stop(), at either pace. Starting again after a
+  // claim is let go starts the fast pace again: the picker is being used.
   function startClaimPolling(): void {
     if (intervalHandle) clearInterval(intervalHandle)
-    intervalHandle = setInterval(() => {
+    if (pacingHandle) { clearTimeout(pacingHandle); pacingHandle = null }
+    const tick = (): void => {
       if (claimedPath || stopped) {
         if (intervalHandle) {
           clearInterval(intervalHandle)
@@ -1683,7 +1703,17 @@ export function watchAndClaimRollout(
         return
       }
       tryClaim()
-    }, 250)
+    }
+    intervalHandle = setInterval(tick, CLAIM_FAST_POLL_MS)
+    if (waitsForUser) {
+      pacingHandle = setTimeout(() => {
+        pacingHandle = null
+        if (claimedPath || stopped || !intervalHandle) return
+        clearInterval(intervalHandle)
+        intervalHandle = setInterval(tick, CLAIM_SLOW_POLL_MS)
+      }, CLAIM_FAST_MS)
+      pacingHandle.unref?.()
+    }
 
     // Initial attempt -- avoids waiting 250ms before the first probe.
     tryClaim()
@@ -1810,6 +1840,7 @@ export function watchAndClaimRollout(
       if (pending) pendingNewClaims.delete(pending)
       if (warnHandle) clearTimeout(warnHandle)
       if (timeoutHandle) clearTimeout(timeoutHandle)
+      if (pacingHandle) { clearTimeout(pacingHandle); pacingHandle = null }
       if (intervalHandle) {
         clearInterval(intervalHandle)
         intervalHandle = null

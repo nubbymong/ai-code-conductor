@@ -665,3 +665,97 @@ describe('the pick file is looked at by a peek, and read only when it is there',
     src.stop()
   })
 })
+
+describe('a picker launch\'s claim search is bounded (FRZ40 pull request 2, 2.1.3-beta.40)', () => {
+  // A picker launch has no deadline: it waits for the user, however long that takes. Until now it
+  // asked the pick file every 250 ms for as long as the tab lived (14,400 looks an hour, each one a
+  // job on the file thread, a tab left on the picker overnight included). Now: full pace for the
+  // first 5 minutes (the time a person takes to choose; the claim follows a choice within a quarter
+  // of a second), then every 2 seconds (8 times slower; an hour is 1,200 + 1,650 looks, 80 percent
+  // fewer than 14,400). A choice made late is still claimed, at most 2 seconds after it is made.
+  // The search ends with the program: stop() clears it, whichever pace it is at.
+  const FAST_MS = 5 * 60_000
+  function pickFolder(): { dir: string; file: string; made: NonNullable<ReturnType<typeof codexFolderIdentity>> } {
+    const dir = mkdtempSync(join(tmpdir(), 'ccc-codex-pick-'))
+    pickDirs.push(dir)
+    const made = codexFolderIdentity(dir)
+    if (!made) throw new Error('the pick folder was not made')
+    return { dir, file: join(dir, 'pick.json'), made }
+  }
+  /** A reader that answers in the same turn from the real file, counting the looks it is asked for. */
+  function counting(): FileThreads & { looks: number } {
+    const t = {
+      looks: 0,
+      submit(job: FileJob, done: (a: FileAnswer) => void): boolean {
+        if (job.kind === 'peek') t.looks++
+        done(runFileJob(job))
+        return true
+      },
+      shutdown(): void { /* nothing runs */ },
+    }
+    return t
+  }
+
+  it('250 ms for the first 5 minutes, then every 2 seconds', async () => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    mkdirSync(sessions, { recursive: true })
+    const { file, made } = pickFolder()
+    const threads = counting()
+    const { src } = watch(sessions, undefined, threads, { pickFile: file, pickFolder: made })
+    await vi.advanceTimersByTimeAsync(FAST_MS)
+    const fast = threads.looks
+    expect(fast).toBeGreaterThanOrEqual(1195)
+    expect(fast).toBeLessThanOrEqual(1205)
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    const slow = threads.looks - fast
+    expect(slow).toBeGreaterThanOrEqual(298)
+    expect(slow).toBeLessThanOrEqual(302)
+    src.stop()
+  })
+
+  it('a choice made after the slow pace began is still claimed, within 2 seconds of being made', async () => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    mkdirSync(sessions, { recursive: true })
+    const { file, made } = pickFolder()
+    const threads = counting()
+    const { claims, src } = watch(sessions, undefined, threads, { pickFile: file, pickFolder: made })
+    await vi.advanceTimersByTimeAsync(FAST_MS + 20 * 60_000)
+    expect(claims).toEqual([])
+    rollout(sessions, ID, metaLine(ID, '/p/demo'), tokenLine(7))
+    writeFileSync(file, JSON.stringify({ id: ID }))
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect(claims).toEqual([ID])
+    src.stop()
+  })
+
+  it('stop() ends the search at either pace: nothing is asked afterwards', async () => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    mkdirSync(sessions, { recursive: true })
+    for (const stopAt of [60_000, FAST_MS + 60_000]) {
+      const { file, made } = pickFolder()
+      const threads = counting()
+      const { src } = watch(sessions, undefined, threads, { pickFile: file, pickFolder: made })
+      await vi.advanceTimersByTimeAsync(stopAt)
+      src.stop()
+      const at = threads.looks
+      await vi.advanceTimersByTimeAsync(30 * 60_000)
+      expect(threads.looks).toBe(at)
+    }
+  })
+
+  it('a launch with no picker is not slowed: its deadline is 30 seconds, as before', async () => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    mkdirSync(sessions, { recursive: true })
+    const threads = counting()
+    const { updates, src } = watch(sessions, undefined, threads)
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(updates).toEqual([])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(updates.some((u) => u.usageUnavailable === 'no-reading')).toBe(true)
+    src.stop()
+  })
+})
