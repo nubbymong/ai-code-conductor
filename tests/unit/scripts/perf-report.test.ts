@@ -633,11 +633,27 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(md).not.toMatch(/a little lower/)
   })
 
-  it('lists the commonest processes started beside the commonest file names, log lines and messages, and says not measured when there are none', () => {
-    const withStarted = (started: unknown): Build => ({ label: 'a', version: 'a', machines: ['GitHub-hosted runner'], probes: [], day: [{ day: { ...day().day!, tops: { files: [], messages: [], logShapes: [], started } } }] })
-    const md = table([withStarted([{ name: 'aicc-helper.exe', perHour: 70500 }, { name: 'conhost.exe', perHour: 70400 }])])
+  // Review finding (the recheck's): for 2.1.2 the table said "Processes started not measured." beside its own row, "0.0 an hour". The
+  // process-start watcher was heard to the end and the answer was none; "not measured" is for a day whose watcher was not.
+  it('lists the commonest processes started beside the commonest file names, log lines and messages', () => {
+    const withStarted = (started: unknown, processesStarted: unknown): Build => ({ label: 'a', version: 'a', machines: ['GitHub-hosted runner'], probes: [], day: [{ day: { ...day().day!, processesStarted, tops: { files: [], messages: [], logShapes: [], started } } }] })
+    const md = table([withStarted([{ name: 'aicc-helper.exe', perHour: 70500 }, { name: 'conhost.exe', perHour: 70400 }], { total: 141, perHour: 140900, names: {} })])
     expect(md).toContain('Processes started aicc-helper.exe 70500 an hour; conhost.exe 70400 an hour.')
-    expect(table([withStarted([])])).toContain('Processes started not measured.')
+  })
+
+  it('says none for the processes started when the day was watched to its end and the build started none, and not measured when it was not watched', () => {
+    const withStarted = (processesStarted: unknown): Build => ({ label: 'a', version: 'a', machines: ['GitHub-hosted runner'], probes: [], day: [{ day: { ...day().day!, processesStarted, tops: { files: [], messages: [], logShapes: [], started: [] } } }] })
+    // Measured, and none: the row above says 0.0 an hour, so the line below must not say it was not measured.
+    const none = table([withStarted({ total: 0, perHour: 0, names: {} })])
+    expect(none).toContain('Processes started none.')
+    expect(none).not.toContain('Processes started not measured.')
+    expect(rowOf(none, 'Processes started an hour under the app')).toContain('0.0 (one run)')
+    // Not measured: the watcher stopped or did not arm, so there is no figure; a build in that state is never read as none.
+    for (const missing of [null, undefined]) {
+      const md = table([withStarted(missing)])
+      expect(md).toContain('Processes started not measured.')
+      expect(md).not.toContain('Processes started none.')
+    }
   })
 
   it('is the mean of the runs with their spread, from the values it has', () => {
@@ -707,58 +723,100 @@ describe('the stable-notes table: three builds side by side', () => {
   })
 
   // Review finding (escalated): each build's probes ran on a runner of their own, the table said only "GitHub-hosted runner", and
-  // the spread beside a cell is two runs on ONE runner, so a processor cell moved by up to a fifth with the runner drawn and
-  // nothing showed it. The table names the processor of each build's probes and days, and stars the processor cells when the
-  // probes did not all run on the same one.
+  // the spread beside a cell is two runs on ONE runner, so a processor cell moved with the runner drawn and nothing showed it. The
+  // table names the processor of each build's probes and days, and stars the processor cells when the probes did not all run on the
+  // same one. Review finding (the recheck's): a clock does not name a processor (an EPYC 9V74 and an EPYC 9V45 both report 2,596
+  // MHz, and the same build read 132.0 and 171.1 on 2,596 MHz in two dispatches), so where only the clock is known the table says
+  // "name not recorded" and does not take equal clocks as one processor.
   describe('the processor each build ran on', () => {
     const on = (probesOn: Array<{ name?: string | null; mhz?: number | null }>, dayOn: Array<{ name?: string | null; mhz?: number | null }> = probesOn) => ({ probes: probesOn.map((p) => ({ name: null, mhz: null, ...p })), day: dayOn.map((p) => ({ name: null, mhz: null, ...p })) })
     const withProc = (b: Build, processors: ReturnType<typeof on>): Build => ({ ...b, processors } as Build)
     const two = (a: ReturnType<typeof on>, b: ReturnType<typeof on>) => [withProc(build('2.1.2', '2.1.2', [probes(10, 20, 40), probes(11, 22, 44)], [day()]), a), withProc(build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(8.5, 16.4, 30.5)], [day()]), b)]
+    const NOT_REC = ' (name not recorded)'
 
     it("names each build's processor for the probes and for the day, beside the kind of machine", () => {
-      const md = table(two(on([{ mhz: 2445 }], [{ mhz: 2445 }]), on([{ mhz: 2596 }], [{ mhz: 2300 }])))
-      expect(md).toContain('Processors of the probes: 2.1.2 2445 MHz; 2.1.3-beta.39 2596 MHz.')
-      expect(md).toContain('Processors of the days: 2.1.2 2445 MHz; 2.1.3-beta.39 2300 MHz.')
+      const md = table(two(on([{ name: 'Test CPU A', mhz: 2445 }], [{ name: 'Test CPU A', mhz: 2445 }]), on([{ name: 'Test CPU B', mhz: 2596 }], [{ name: 'Test CPU C', mhz: 2300 }])))
+      expect(md).toContain('Processors of the probes: 2.1.2 Test CPU A (2445 MHz); 2.1.3-beta.39 Test CPU B (2596 MHz).')
+      expect(md).toContain('Processors of the days: 2.1.2 Test CPU A (2445 MHz); 2.1.3-beta.39 Test CPU C (2300 MHz).')
       expect(md).toContain('Measured on: GitHub-hosted runner.')
     })
 
+    it('prints "name not recorded" beside a clock whose processor has no name, for the probes and for the day', () => {
+      const md = table(two(on([{ mhz: 2445 }], [{ mhz: 2445 }]), on([{ mhz: 2596 }], [{ mhz: 2300 }])))
+      expect(md).toContain(`Processors of the probes: 2.1.2 2445 MHz${NOT_REC}; 2.1.3-beta.39 2596 MHz${NOT_REC}.`)
+      expect(md).toContain(`Processors of the days: 2.1.2 2445 MHz${NOT_REC}; 2.1.3-beta.39 2300 MHz${NOT_REC}.`)
+    })
+
     it("stars the processor cells, and says why, when the builds' probes did not run on the same processor", () => {
-      const md = table(two(on([{ mhz: 2445 }]), on([{ mhz: 2596 }])))
+      const md = table(two(on([{ name: 'Test CPU A', mhz: 2445 }]), on([{ name: 'Test CPU B', mhz: 2596 }])))
       for (const start of ['Processor at rest', 'Processor with 10 working tabs', 'Processor with 25 working tabs']) {
         const cells = rowOf(md, start).split('|').slice(2, 4)
         expect(cells.every((c) => c.includes(' (!)')), start).toBe(true)
       }
       // The memory and the counts of the day are not processor cells.
       for (const start of ['Memory after start', 'MB an hour', 'Lines added to app.log an hour', 'File calls an hour']) expect(rowOf(md, start), start).not.toContain('(!)')
-      expect(md).toMatch(/\(!\) The builds' probes did not all run on the same processor \(2\.1\.2 2445 MHz; 2\.1\.3-beta\.39 2596 MHz\), so their processor cells do not compare/)
+      expect(md).toMatch(/\(!\) The builds' probes did not all run on the same processor \(2\.1\.2 Test CPU A \(2445 MHz\); 2\.1\.3-beta\.39 Test CPU B \(2596 MHz\)\), so their processor cells do not compare/)
     })
 
     it('stars nothing when the probes ran on one processor, whatever the days ran on', () => {
-      const md = table(two(on([{ mhz: 2596 }], [{ mhz: 2445 }]), on([{ mhz: 2596 }], [{ mhz: 2300 }])))
+      const a = { name: 'Test CPU A', mhz: 2596 }
+      const md = table(two(on([a], [{ name: 'Test CPU A', mhz: 2445 }]), on([a], [{ name: 'Test CPU C', mhz: 2300 }])))
       expect(md).not.toContain('(!)')
-      expect(md).toContain('Processors of the days: 2.1.2 2445 MHz; 2.1.3-beta.39 2300 MHz.')
+      expect(md).toContain('Processors of the days: 2.1.2 Test CPU A (2445 MHz); 2.1.3-beta.39 Test CPU C (2300 MHz).')
     })
 
-    it("tells processors apart by their name when they have one, and by their MHz when they do not", () => {
+    it('tells processors apart by their name only: two builds with the same clock and no name are not shown to share a processor', () => {
       const a = (name: string) => on([{ name, mhz: 2445 }])
       expect(table(two(a('Test CPU A'), a('Test CPU B')))).toContain('(!) The builds')
       expect(table(two(a('Test CPU A'), a('Test CPU A')))).not.toContain('(!)')
       expect(table(two(a('Test CPU A'), on([{ name: '  Test  CPU A ', mhz: 2445 }])))).not.toContain('(!)')
       expect(table(two(a('Test CPU A'), a('Test CPU A')))).toContain('Processors of the probes: 2.1.2 Test CPU A (2445 MHz); 2.1.3-beta.39 Test CPU A (2445 MHz).')
+      // The finding's case: both folders hold only 2,596 MHz, which an EPYC 9V74 and an EPYC 9V45 both report. The same clock
+      // is no proof of one processor: the cells are starred, and the line says the name was not recorded.
+      const md = table(two(on([{ mhz: 2596 }]), on([{ mhz: 2596 }])))
+      expect(rowOf(md, 'Processor with 10 working tabs').split('|').slice(2, 4).every((c) => c.includes(' (!)'))).toBe(true)
+      expect(md).toMatch(/\(!\) The builds' probes cannot be shown to have run on the same processor/)
+      expect(md).toContain('a processor whose name was not recorded is known by its clock only, and two processors can report the same clock')
+      expect(md).not.toContain('did not all run on the same processor')
+      // A named processor beside one known by its clock only: the clock may be another processor's, so it is not shown either.
+      const mixed = table(two(on([{ name: 'Test CPU A', mhz: 2596 }]), on([{ mhz: 2596 }])))
+      expect(mixed).toMatch(/\(!\) The builds' probes cannot be shown to have run on the same processor \(2\.1\.2 Test CPU A \(2596 MHz\); 2\.1\.3-beta\.39 2596 MHz \(name not recorded\)\)/)
+      // Two names are two processors, whatever else is missing: that is the plainer line.
+      expect(table(two(on([{ name: 'Test CPU A', mhz: 2596 }, { mhz: 2596 }]), a('Test CPU B')))).toContain('did not all run on the same processor')
+      // One probes folder, known by its clock only, has nothing to be compared with.
+      expect(table([withProc(build('2.1.2', '2.1.2', [probes(10, 20, 40)], [day()]), on([{ mhz: 2596 }]))])).not.toContain('(!)')
     })
 
     it('stars them when one build\'s own two probe runs were on two processors', () => {
-      const md = table(two(on([{ mhz: 2445 }, { mhz: 2596 }]), on([{ mhz: 2596 }])))
+      const md = table(two(on([{ name: 'Test CPU A', mhz: 2445 }, { name: 'Test CPU B', mhz: 2596 }]), on([{ name: 'Test CPU B', mhz: 2596 }])))
       expect(rowOf(md, 'Processor with 10 working tabs')).toContain('(!)')
-      expect(md).toContain('2.1.2 2445 MHz and 2596 MHz')
+      expect(md).toContain('2.1.2 Test CPU A (2445 MHz) and Test CPU B (2596 MHz)')
+      // The same, known by the clock only: two clocks, two processors, each said to have no name.
+      const bare = table(two(on([{ mhz: 2445 }, { mhz: 2596 }]), on([{ mhz: 2596 }])))
+      expect(rowOf(bare, 'Processor with 10 working tabs')).toContain('(!)')
+      expect(bare).toContain(`2.1.2 2445 MHz${NOT_REC} and 2596 MHz${NOT_REC}`)
     })
 
     it('does not star what it cannot compare: a build whose processor was not recorded is named so', () => {
       const md = table(two(on([]), on([{ mhz: 2596 }])))
       expect(md).not.toContain('(!)')
-      expect(md).toContain('Processors of the probes: 2.1.2 not recorded; 2.1.3-beta.39 2596 MHz.')
+      expect(md).toContain(`Processors of the probes: 2.1.2 not recorded; 2.1.3-beta.39 2596 MHz${NOT_REC}.`)
       // Nothing recorded anywhere: no line at all, as before.
       expect(table(three())).not.toContain('Processors of the probes')
+    })
+
+    // Review finding (the recheck's): the README, the table's note and the fragment said the same build read "up to a fifth apart on
+    // two processors", and gave beta.39 on 2,596 MHz twice as 134 and 132. The recheck's own run read 132.0 and 171.1 at 2,596 MHz
+    // (2.1.2: 79.0 and 97.6), 30 % apart between two dispatches at one clock. A processor figure compares only with the other
+    // builds of the same probes leg.
+    it("says the same build has read up to 30 % apart between dispatches, even at the same clock, and that a processor figure compares only within one probes leg", () => {
+      const md = table(two(on([{ name: 'Test CPU A', mhz: 2445 }]), on([{ name: 'Test CPU B', mhz: 2596 }])))
+      expect(md).toContain('has read up to 30 % apart between dispatches, even at the same clock')
+      expect(md).not.toMatch(/a fifth/)
+      for (const m of [md, table(three())]) {
+        expect(m).toContain('A processor figure compares only with the other builds of the same probes leg')
+        expect(m).toContain("never with a table from another dispatch")
+      }
     })
   })
 
@@ -946,6 +1004,35 @@ describe('one cycle rate for a whole results folder', () => {
     expect(parts[0].mainCpu).toEqual({ value: expect.closeTo(10, 6), source: 'cycles' })
     // Without the folder's rate the file's own header is read, as before.
     expect(R.abParts(ab, { header: { cyclesPerSec: 1814e6 }, rows }, C.contextFrom({}), { stageRoot: 'C:\\x' }, { appPid: 100 })[0].mainCpu.value).toBeCloseTo(14.27, 1)
+  })
+
+  // Review finding (the recheck's): the test above calls abParts with a rate it was handed. Where analyseFolder calls abParts it passes
+  // the folder's rate; drop that argument and the A/B/A reads its own file's header, and no test failed. The table does not quote an
+  // A/B/A (this part runs on the test VM), so this reads one out of a folder whose headers differ, through analyseFolder itself.
+  it("reads an A/B/A out of a folder whose headers differ with the folder's rate, not the header of the A/B/A's own sample file", () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      // The window was read on a quiet machine (HZ); the A/B/A's own samples were read under load (1814e6 a second).
+      const dir = folder(root, 'ab', [{ tag: 'abw', header: { cyclesPerSec: HZ, mhz: 2596 } }])
+      const lines = [JSON.stringify({ kind: 'header', tag: 'ab-abw', t: 0, samplerPid: 9001, intervalSec: 5, durationSec: 20, logicalCpus: 4, memMb: 8192, cyclesPerSec: 1814e6, mhz: 2596 })]
+      for (let k = 0; k <= 4; k++) {
+        lines.push(JSON.stringify({ kind: 'tick', t: k * 5000, k, n: 1, queryMs: 5, cycleMs: 1 }))
+        lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid: 100, ppid: 4, name: 'AI Code Conductor.exe', created: 1000, user: 0, kernel: 0, priv: 100e6, ws: 100e6, handles: 10, threads: 10, rops: 0, wops: 0, cyc: k * 0.1 * 5 * HZ, tc: k * 5000, ...(k === 0 ? { cmd: APP } : {}) }))
+      }
+      writeFileSync(join(dir, 'samples-ab.jsonl'), lines.join('\n') + '\n')
+      const empty = { start: { metrics: [] }, end: { metrics: [] } }
+      writeFileSync(join(dir, 'ab-abw.json'), JSON.stringify({ tag: 'abw', samples: 'samples-ab.jsonl', from: 0, switchAt: 10000, to: 20000, result: { reduceMatched: true, asIs: empty, reduced: empty, marks: {} } }))
+      const rec = JSON.parse(readFileSync(join(dir, 'run.json'), 'utf8'))
+      rec.runs[0].ab = [{ file: 'ab-abw.json' }]
+      writeFileSync(join(dir, 'run.json'), JSON.stringify(rec))
+      const { json } = F.analyseFolder(dir, { services: [] })
+      expect(json.cycleRate).toMatchObject({ perSec: HZ, source: 'highest', lowest: 1814e6, windows: 2 })
+      expect(json.ab).toHaveLength(1)
+      const parts = json.ab[0].parts as Array<{ name: string; mainCpu: Cpu }>
+      expect(parts.map((p) => p.name)).toEqual(['as is', 'reduced'])
+      // The same cycle counts in each part: 10 % of the folder's rate. Read with the file's own header they would say 14.27.
+      for (const p of parts) expect(p.mainCpu).toEqual({ value: expect.closeTo(10, 6), source: 'cycles' })
+    } finally { rmSync(root, { recursive: true, force: true }) }
   })
 })
 
