@@ -37,7 +37,7 @@ export type ToTranscriptsWorker =
     }
   | { type: 'run-end'; sessionId: string; ts: number; status: string }
   | { type: 'run-account'; sessionId: string; accountEmail: string }
-  | { type: 'run-rename'; sessionId: string; configLabel: string }
+  | { type: 'run-rename'; sessionId: string; configLabel: string; /** LOGS40: the name the user gave, kept as the live conversation's name. */ customName?: string }
   | {
       type: 'transcript-bind'
       sessionId: string
@@ -92,7 +92,16 @@ export type FromTranscriptsWorker =
   | { type: 'query-result'; id: number; rows: unknown[] }
   /** `count` is the rows stored by one batch. A count of 0 says a tail started for
    *  the session (its transcript is bound) with nothing stored: no row arrived. */
-  | { type: 'new-messages'; sessionId: string; configId: string | null; count: number }
+  | {
+      type: 'new-messages'
+      sessionId: string
+      configId: string | null
+      count: number
+      /** LOGS40: the conversation the rows went into (absent when none was placed). */
+      conversationId?: number | null
+      /** LOGS40: the one-time conversation build has finished (sessionId '', count 0). */
+      built?: true
+    }
   | { type: 'error'; id?: number; message: string }
 
 /** Main-side handle to the transcripts worker.

@@ -91,11 +91,11 @@ describe('transcripts-worker follow (LG1)', () => {
   const pass = (ms: number): void => { vi.advanceTimersByTime(ms) }
 
   describe('no live session, no work', () => {
-    it('opened with no open runs it has no timer once its one-time clean-up has run, and posts no health in 30 minutes', () => {
+    it('opened with no open runs it has no timer once its one-time clean-up and build have run, and posts no health in 30 minutes', () => {
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
       expect(h.out.at(-1)).toEqual({ type: 'ready' })
-      pass(11_000) // the clean-up step (10 s after ready) runs and ends on a new file
+      pass(13_000) // the clean-up step (10 s after ready) and the conversation build (12 s) run and end on a new file
       expect(vi.getTimerCount()).toBe(0)
       const atStart = h.beats.length
       pass(30 * 60_000)
@@ -106,7 +106,7 @@ describe('transcripts-worker follow (LG1)', () => {
     it('follow on with no tail arms no timer either, and turning it off changes nothing', () => {
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
-      pass(11_000)
+      pass(13_000)
       h.send({ type: 'follow', on: true })
       expect(vi.getTimerCount()).toBe(0)
       pass(5 * 60_000)

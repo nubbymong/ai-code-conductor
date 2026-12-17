@@ -52,8 +52,8 @@ import { CODEX_FOLDER_KEY_PREFIX, codexFolderKey, codexSessionMetaCwd } from './
 import { readBoundedFirstLine } from './bounded-first-line'
 import { openTranscriptsDb } from './transcripts-db'
 import type { TranscriptsDb, NewMessage, TranscriptScope } from './transcripts-db'
-import { makeNormalizer, PARSER_VERSION } from './transcript-normalizer'
-import { makeCodexRolloutNormalizer, CODEX_PARSER_VERSION } from './codex-rollout-normalizer'
+import { makeNormalizer, classifyUserText, PARSER_VERSION } from './transcript-normalizer'
+import { makeCodexRolloutNormalizer, classifyCodexUserText, CODEX_PARSER_VERSION } from './codex-rollout-normalizer'
 import { mangleCwdToProjectDir } from '../../shared/project-key'
 import { codexConversationKey } from '../../shared/codex-conversation-key'
 import type { Normalizer } from './transcript-normalizer'
@@ -98,6 +98,14 @@ const UNKNOWN_TYPES_LOGGED_MAX = 64
 const CLEANUP_START_MS = 10_000
 const CLEANUP_PAUSE_MS = 10
 const CLEANUP_CHUNK_IDS = 2048
+/** LOGS40: the one-time build of the conversation model, from what older
+ *  builds stored. It starts a little after the clean-up (12 s after ready, never
+ *  at open), each step is one transaction over at most BUILD_CHUNK_RUNS runs
+ *  (oldest first), and the next is armed BUILD_PAUSE_MS after the last, so a
+ *  query posted meanwhile is answered between two steps. */
+const BUILD_START_MS = 12_000
+const BUILD_PAUSE_MS = 10
+const BUILD_CHUNK_RUNS = 4
 const MIB = 1024 * 1024
 
 // ---------------------------------------------------------------------------
@@ -126,6 +134,17 @@ export const NOT_INDEXED_DIVIDER = 'Not indexed while logging was off'
 
 
 
+/**
+ * LOGS40: the kind a stored user row has, from its text alone, by the harness
+ * that wrote it (each harness's rules live with its normalizer). A harness this
+ * does not know reads every row as the user's own words.
+ */
+export function classifyUserRow(provider: string, text: string): string {
+  if (provider === 'claude') return classifyUserText(text)
+  if (provider === 'codex') return classifyCodexUserText(text)
+  return 'message'
+}
+
 // ---------------------------------------------------------------------------
 // Worker factory
 // ---------------------------------------------------------------------------
@@ -136,6 +155,9 @@ interface TailState {
   sessionId: string
   configId: string | null
   path: string
+  /** LOGS40: the key of the file (its name's conversation id), the one the
+   *  conversation model is kept under. */
+  fileKey: string
   /** Byte offset of the consumed prefix (always just past a '\n'). */
   cursor: number
   normalizer: Normalizer
@@ -179,6 +201,9 @@ export interface TranscriptsWorker {
    *  tests call it directly). Puts a pending timer out first, so there is one
    *  chain of steps, never two. */
   cleanupStepNow(): void
+  /** LOGS40: run one step of the one-time conversation build now (the timer
+   *  calls this; tests call it directly). Puts a pending timer out first. */
+  buildStepNow(): void
   /** Stop timers + close the DB (the shutdown path; also used by tests). */
   stop(): void
 }
@@ -264,6 +289,9 @@ export function createTranscriptsWorker(
   let cleanupTimer: ReturnType<typeof setTimeout> | null = null
   let cleanupEnded = false
   let cleanupRemoved = 0
+  /** LOGS40: the same for the conversation build. */
+  let buildTimer: ReturnType<typeof setTimeout> | null = null
+  let buildEnded = false
 
   const post = (m: FromTranscriptsWorker): void => host.post(m)
   const log = (level: 'info' | 'warn' | 'error', message: string): void =>
@@ -278,12 +306,19 @@ export function createTranscriptsWorker(
     // P3.12, P3.16 (M1): a tail stores the digest of what it read with its
     // cursor (none when it cannot vouch for it), a Claude tail as a Codex one.
     const readDigest = !tail.vouches ? undefined : tail.digest ? tail.digest.copy().digest('hex') : null
-    db!.appendBatch(tail.runId, tail.transcriptId, msgs, newCursor, readDigest)
+    // LOGS40: the conversation model is kept in the same transaction.
+    const placed = db!.appendBatch(tail.runId, tail.transcriptId, msgs, newCursor, readDigest, { fileKey: tail.fileKey, facts: tail.normalizer.takeFacts() })
     tail.cursor = newCursor
     if (msgs.length > 0) {
       messagesTotal += msgs.length
       healthOwed = true
-      post({ type: 'new-messages', sessionId: tail.sessionId, configId: tail.configId, count: msgs.length })
+      post({
+        type: 'new-messages',
+        sessionId: tail.sessionId,
+        configId: tail.configId,
+        count: msgs.length,
+        ...(placed.conversationId !== null ? { conversationId: placed.conversationId } : {}),
+      })
     }
   }
 
@@ -659,6 +694,7 @@ export function createTranscriptsWorker(
     const vouches = codex ? !!identity : true
     tails.set(meta.transcriptId, {
       ...state,
+      fileKey: conversation,
       // P3.12 (Y1), P3.16 (M1): a tail leaves out the records written while
       // its conversation was not indexed, by record time, whatever its offset.
       normalizer: codex
@@ -830,6 +866,39 @@ export function createTranscriptsWorker(
   }
 
   // -------------------------------------------------------------------------
+  // LOGS40: the one-time conversation build
+  // -------------------------------------------------------------------------
+
+  function armBuild(ms: number): void {
+    if (buildTimer) clearTimeout(buildTimer)
+    buildTimer = setTimeout(buildStepNow, ms)
+    ;(buildTimer as { unref?: () => void }).unref?.()
+  }
+
+  function buildStepNow(): void {
+    if (buildTimer) {
+      clearTimeout(buildTimer)
+      buildTimer = null
+    }
+    if (!db || buildEnded) return
+    try {
+      const step = db.buildStep(BUILD_CHUNK_RUNS, { classify: classifyUserRow, fileKey: codexConversationKey })
+      if (step.state !== 'done') {
+        armBuild(BUILD_PAUSE_MS)
+        return
+      }
+      buildEnded = true
+      if (step.totals === undefined) return // it was done already: nothing to say
+      log('info', `[conversations] built ${step.totals.conversations} conversations from ${step.totals.runs} runs; ${step.totals.defaulted} parts paired by default`)
+      // The page that is open lists again: nothing else tells it the list was empty while it was built.
+      post({ type: 'new-messages', sessionId: '', configId: null, count: 0, conversationId: null, built: true })
+    } catch (err) {
+      buildEnded = true
+      log('warn', `[conversations] stopped: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Lifecycle
   // -------------------------------------------------------------------------
 
@@ -880,6 +949,10 @@ export function createTranscriptsWorker(
       }))
     }
 
+    // 2b. LOGS40: a span is open only while its run writes it: the runs that
+    //     ended (a crash, and a resumed run's reopen is already done) close theirs.
+    db.closeEndedSpans()
+
     // 3. LG1: no interval is set here. The tail timer is armed by settle() for as
     //    long as a tail exists (the resumed ones above), and health goes out once
     //    now, so the Services row has the file's size and the tail count, and
@@ -892,6 +965,9 @@ export function createTranscriptsWorker(
     cleanupEnded = false
     cleanupRemoved = 0
     armCleanup(CLEANUP_START_MS)
+    // LOGS40: the conversation build starts a little later, never at open.
+    buildEnded = false
+    armBuild(BUILD_START_MS)
 
     post({ type: 'ready' })
     // LG1: the resumed tails say so after ready, not before it: main forwards the post at
@@ -915,6 +991,7 @@ export function createTranscriptsWorker(
     try {
       for (const runId of db.closeAllOpenRuns(Date.now(), 'exited')) {
         stopTailsForRun(runId, 'complete')
+        db.closeRunSpans(runId)
       }
     } catch {
       /* best-effort — never block shutdown */
@@ -935,6 +1012,10 @@ export function createTranscriptsWorker(
     if (cleanupTimer) {
       clearTimeout(cleanupTimer)
       cleanupTimer = null
+    }
+    if (buildTimer) {
+      clearTimeout(buildTimer)
+      buildTimer = null
     }
     try {
       db?.close()
@@ -1105,6 +1186,7 @@ export function createTranscriptsWorker(
         if (priorRunId !== undefined && priorRunId !== null) {
           stopTailsForRun(priorRunId, 'complete')
           db.closeRun(msg.meta.sessionId, msg.meta.startedAt, 'exited')
+          db.closeRunSpans(priorRunId)
           sessionToRun.delete(msg.meta.sessionId)
         }
         const runId = db.insertRun(msg.meta)
@@ -1114,6 +1196,7 @@ export function createTranscriptsWorker(
 
       case 'run-end': {
         const runId = sessionToRun.get(msg.sessionId)
+        const endingRunId = runId ?? db.getOpenRunId(msg.sessionId)
         // Final-drain + complete this run's tails BEFORE closing the run so
         // endedAt-adjacent lines are ingested and the transcripts retire cleanly.
         if (runId !== undefined) {
@@ -1121,6 +1204,7 @@ export function createTranscriptsWorker(
           sessionToRun.delete(msg.sessionId)
         }
         db.closeRun(msg.sessionId, msg.ts, msg.status)
+        if (endingRunId !== null) db.closeRunSpans(endingRunId)
         return
       }
 
@@ -1130,6 +1214,8 @@ export function createTranscriptsWorker(
 
       case 'run-rename':
         db.renameRun(msg.sessionId, msg.configLabel)
+        // LOGS40: the name the user gave is the live conversation's name
+        if (typeof msg.customName === 'string' && msg.customName.trim() !== '') db.nameLiveConversation(msg.sessionId, msg.customName)
         return
 
       case 'transcript-bind': {
@@ -1187,9 +1273,12 @@ export function createTranscriptsWorker(
           if (backToEarlier) tails.delete(bound.transcriptId)
         }
         if (rotation) {
+          const dividerIdx = db.nextIdx(runId)
           db.appendMessages(runId, [
-            { idx: db.nextIdx(runId), ts: Date.now(), role: 'system', kind: 'clear', content: '' },
+            { idx: dividerIdx, ts: Date.now(), role: 'system', kind: 'clear', content: '' },
           ])
+          // LOGS40: the divider is the old file's last row; the new file's span opens after it.
+          db.closeRunSpans(runId, dividerIdx)
         }
         db.setTranscriptStatus(bound.transcriptId, 'tailing')
         if (!tails.has(bound.transcriptId)) {
@@ -1243,6 +1332,8 @@ export function createTranscriptsWorker(
           tails.delete(found.transcriptId)
         }
         db.setTranscriptStatus(found.transcriptId, 'complete')
+        // LOGS40: with no tail left on the run its span ends at its last row.
+        if (![...tails.values()].some((t) => t.runId === runId)) db.closeRunSpans(runId)
         return
       }
 
@@ -1295,7 +1386,7 @@ export function createTranscriptsWorker(
     }
   })
 
-  return { tickNow, healthNow, cleanupStepNow, stop }
+  return { tickNow, healthNow, cleanupStepNow, buildStepNow, stop }
 }
 
 // ---------------------------------------------------------------------------

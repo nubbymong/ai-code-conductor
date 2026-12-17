@@ -124,6 +124,16 @@ export interface ConversationFacts {
   harnessSummary?: string
 }
 
+/**
+ * LOGS40: what the tail loop passes with a batch so the conversation model is
+ * kept in the same transaction as the rows and the cursor: the key of the file
+ * the rows came from, and the facts its normalizer collected.
+ */
+export interface LiveUpkeep {
+  fileKey: string
+  facts?: ConversationFacts
+}
+
 /** LOGS40: what the one-time build needs from the harnesses, which own both
  *  (the build itself names none). */
 export interface BuildDeps {
@@ -282,7 +292,23 @@ export interface TranscriptsDb {
    * messages on resume (the cursor always reflects exactly what was stored).
    * msgs may be empty (cursor-only advance past lines that produced no rows).
    */
-  appendBatch(runId: number, transcriptId: number, msgs: NewMessage[], newCursor: number, readDigest?: string | null): void
+  appendBatch(runId: number, transcriptId: number, msgs: NewMessage[], newCursor: number, readDigest?: string | null, upkeep?: LiveUpkeep): { conversationId: number | null }
+
+  /**
+   * LOGS40: close the span the run is writing, at `toIdx` (default: the run's
+   * last row). A span with no row in it is removed, and with it a conversation
+   * left with no span. Called when a run ends, is retired, or leaves its file
+   * (the divider is the old part's last row). No-op when no span is open.
+   */
+  closeRunSpans(runId: number, toIdx?: number): void
+
+  /** LOGS40: close the open span of every run that is not running (at open, after
+   *  the tails left by a worker restart have been taken up again). */
+  closeEndedSpans(): void
+
+  /** LOGS40: the user named the session: its live conversation takes the name
+   *  (the title rule's first choice). No-op without a live conversation. */
+  nameLiveConversation(sessionId: string, name: string): void
 
   /** max(idx)+1 for the run, or 0 when it has no messages. */
   nextIdx(runId: number): number
@@ -537,7 +563,8 @@ CREATE TABLE IF NOT EXISTS session_conversation (
 -- (runId, idx)); spans say which of them are the conversation's. lastTs and
 -- firstTs are -1 while it has no shown row. machineId is NULL for this computer.
 -- titleIsCustom: harnessTitle holds the harness's custom title (the user's own),
--- which an automatic one does not replace.
+-- which an automatic one does not replace. joinChecked: the join rule has looked
+-- at this file's first rows (it looks on each flush until it has fifty).
 CREATE TABLE IF NOT EXISTS conversations (
   convId         INTEGER PRIMARY KEY,
   provider       TEXT NOT NULL,
@@ -554,7 +581,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   nPrompt        INTEGER NOT NULL DEFAULT 0,
   nReply         INTEGER NOT NULL DEFAULT 0,
   nTool          INTEGER NOT NULL DEFAULT 0,
-  lastRunId      INTEGER
+  lastRunId      INTEGER,
+  joinChecked    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_conversations_last ON conversations(lastTs);
 CREATE INDEX IF NOT EXISTS idx_conversations_project ON conversations(projectKey, lastTs);
@@ -911,10 +939,13 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // The tail loop's combined write: rows + cursor in ONE transaction so a crash
   // window between "messages stored" and "cursor advanced" cannot exist.
   const runAppendBatchWithCursor = sqlite.transaction(
-    (runId: number, transcriptId: number, msgs: NewMessage[], newCursor: number, readDigest?: string | null) => {
+    (runId: number, transcriptId: number, msgs: NewMessage[], newCursor: number, readDigest?: string | null, upkeep?: LiveUpkeep): { conversationId: number | null } => {
       for (const m of msgs) insertMessageRow(runId, m)
       if (readDigest === undefined) stmtAdvanceCursor.run({ id: transcriptId, cursor: newCursor })
       else stmtAdvanceCursorDigest.run({ id: transcriptId, cursor: newCursor, digest: readDigest })
+      // LOGS40: the conversation model follows, in the same transaction: a crash
+      // leaves the rows, the cursor and the model all as they were, or all moved.
+      return { conversationId: upkeep ? runLiveUpkeep(runId, msgs, upkeep) : null }
     },
   )
 
@@ -1150,6 +1181,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     nReply: number
     nTool: number
     lastRunId: number | null
+    joinChecked: number
   }
   interface SpanRow { runId: number; fromIdx: number; toIdx: number | null; convId: number; shown: number; startTs: number }
   /** The span a run is writing now. */
@@ -1284,7 +1316,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   `)
   const stmtJoinCandidates: Statement = sqlite.prepare(`
     SELECT convId FROM conversations
-    WHERE provider = @provider AND projectKey = @projectKey AND convId <> @convId
+    WHERE provider = @provider AND projectKey = @projectKey AND convId < @convId
       AND firstTs >= 0 AND lastTs >= @minTs AND firstTs <= @maxTs
     ORDER BY lastTs DESC, convId LIMIT 20
   `)
@@ -1315,12 +1347,13 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const JOIN_WINDOW_MARGIN = 256
   const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
-  /** The existing conversation `convId` has to join, or null. */
-  const findJoin = (convId: number): number | null => {
+  /** The older conversation `convId` has to join, or null; and how many of its
+   *  first rows the rule had to look at. A file with no project folder joins nothing. */
+  const findJoin = (convId: number): { into: number | null; scanned: number } => {
     const conv = stmtConvGet.get(convId) as ConvRow | undefined
-    if (!conv || !conv.projectKey) return null
+    if (!conv) return { into: null, scanned: 0 }
     const mine = stmtJoinRows.all(convId) as Array<{ ts: number; role: string; kind: string; content: string }>
-    if (mine.length < 3) return null
+    if (!conv.projectKey || mine.length < 3) return { into: null, scanned: mine.length }
     const want = new Map<string, Array<{ hash: string; isText: boolean; used: boolean }>>()
     let minTs = Infinity
     let maxTs = -Infinity
@@ -1355,7 +1388,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       }
       if (decideJoin(matches) && (best === null || matches.length > best.matches)) best = { convId: cand.convId, matches: matches.length }
     }
-    return best?.convId ?? null
+    return { into: best?.convId ?? null, scanned: mine.length }
   }
 
   /** Move conversation `fromId` (a newer file) into `intoId`: its files and
@@ -1399,6 +1432,112 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     recountConversation(intoId)
   }
 
+  const stmtJoinDone: Statement = sqlite.prepare('UPDATE conversations SET joinChecked = 1 WHERE convId = ?')
+  /** Look for the conversation a file continues, once its first rows are in: on
+   *  each call until it has JOIN_SCAN_ROWS rows or has joined. Returns the
+   *  conversation the rows now belong to. */
+  const maybeJoin = (convId: number): number => {
+    const conv = stmtConvGet.get(convId) as ConvRow | undefined
+    if (!conv || conv.joinChecked === 1) return convId
+    const { into, scanned } = findJoin(convId)
+    if (into !== null) {
+      mergeConversation(convId, into)
+      return into
+    }
+    if (scanned >= JOIN_SCAN_ROWS) stmtJoinDone.run(convId)
+    return convId
+  }
+
+  // ---- the facts a transcript gave about the conversation itself ----
+  const stmtTitleSet: Statement = sqlite.prepare('UPDATE conversations SET harnessTitle = @title, titleIsCustom = @custom WHERE convId = @convId')
+  const stmtSummarySet: Statement = sqlite.prepare('UPDATE conversations SET harnessSummary = @summary WHERE convId = @convId')
+  const applyFacts = (convId: number, facts: ConversationFacts): void => {
+    const conv = stmtConvGet.get(convId) as ConvRow | undefined
+    if (!conv) return
+    if (typeof facts.harnessTitle === 'string' && facts.harnessTitle !== '') {
+      // a custom title is the user's own: an automatic one never replaces it
+      if (facts.titleIsCustom === true) stmtTitleSet.run({ convId, title: facts.harnessTitle, custom: 1 })
+      else if (conv.titleIsCustom === 0) stmtTitleSet.run({ convId, title: facts.harnessTitle, custom: 0 })
+    }
+    if (typeof facts.harnessSummary === 'string' && facts.harnessSummary !== '') stmtSummarySet.run({ convId, summary: facts.harnessSummary })
+  }
+
+  const stmtRunInfo: Statement = sqlite.prepare('SELECT provider, projectCwd FROM runs WHERE runId = ?')
+  /** The conversation of a file, made when it has none. */
+  const convForFile = (runId: number, fileKey: string): { convId: number; created: boolean } => {
+    const known = stmtConvByFile.get(fileKey) as { convId: number } | undefined
+    if (known) return { convId: known.convId, created: false }
+    const run = stmtRunInfo.get(runId) as { provider: string; projectCwd: string | null }
+    const convId = Number(stmtConvInsert.run({ provider: run.provider, projectCwd: run.projectCwd, projectKey: configSafeKey(run.projectCwd), lastRunId: runId }).lastInsertRowid)
+    stmtFileInsert.run(fileKey, convId)
+    return { convId, created: true }
+  }
+
+  // ---- the model kept as the rows come in ----
+  const stmtOpenSpan: Statement = sqlite.prepare(
+    'SELECT runId, fromIdx, shown, startTs, convId FROM conversation_spans WHERE runId = ? AND toIdx IS NULL ORDER BY fromIdx DESC LIMIT 1',
+  )
+  const stmtRunKey: Statement = sqlite.prepare('SELECT startedAt, runId FROM runs WHERE runId = ?')
+  /** Whether the one-time build has been over this run (it is done, or its
+   *  cursor is at or past the run). A run it has not reached is built with all
+   *  its rows, those stored now among them. */
+  const buildPassed = (runId: number): boolean => {
+    const state = metaValue('conversations')
+    if (state === 'done' || state === 'index') return true
+    const cursor = metaValue('conversationsCursor')
+    if (!cursor) return false
+    const [cs, cr] = cursor.split(':').map(Number)
+    const run = stmtRunKey.get(runId) as { startedAt: number; runId: number } | undefined
+    return run !== undefined && (run.startedAt < cs || (run.startedAt === cs && run.runId <= cr))
+  }
+  const hasFacts = (f: ConversationFacts | undefined): f is ConversationFacts => f !== undefined && (f.harnessTitle !== undefined || f.harnessSummary !== undefined)
+
+  /** The conversation model for one batch the tail loop has just stored: the rows
+   *  placed (copy rule, counts, join rule), the facts applied. */
+  const runLiveUpkeep = (runId: number, msgs: NewMessage[], upkeep: LiveUpkeep): number | null => {
+    let span = stmtOpenSpan.get(runId) as (SpanState & { convId: number }) | undefined
+    let placedIn: number | null = null
+    if (msgs.length > 0 && (span !== undefined || buildPassed(runId))) {
+      if (!span) {
+        const { convId } = convForFile(runId, upkeep.fileKey)
+        const conv = stmtConvGet.get(convId) as ConvRow
+        const shown = conv.lastTs >= 0 ? 0 : 1
+        const startTs = shown === 1 ? msgs[0].ts : conv.lastTs
+        stmtSpanInsert.run({ runId, fromIdx: msgs[0].idx, toIdx: null, convId, shown, startTs })
+        span = { runId, fromIdx: msgs[0].idx, shown, startTs, convId }
+      }
+      placeRows(span.convId, span, msgs)
+      placedIn = maybeJoin(span.convId)
+    }
+    if (hasFacts(upkeep.facts)) applyFacts(convForFile(runId, upkeep.fileKey).convId, upkeep.facts)
+    return placedIn
+  }
+
+  const stmtMaxIdxOfRun: Statement = sqlite.prepare('SELECT MAX(idx) AS m FROM messages WHERE runId = ?')
+  const stmtSpanDelete: Statement = sqlite.prepare('DELETE FROM conversation_spans WHERE runId = ? AND fromIdx = ?')
+  const stmtSpanCountOf: Statement = sqlite.prepare('SELECT COUNT(*) AS c FROM conversation_spans WHERE convId = ?')
+  const closeRunSpansNow = (runId: number, toIdx?: number): void => {
+    const span = stmtOpenSpan.get(runId) as (SpanState & { convId: number }) | undefined
+    if (!span) return
+    const last = toIdx ?? (stmtMaxIdxOfRun.get(runId) as { m: number | null }).m ?? -1
+    if (last >= span.fromIdx) {
+      stmtSpanClose.run({ runId, fromIdx: span.fromIdx, toIdx: last })
+      return
+    }
+    stmtSpanDelete.run(runId, span.fromIdx)
+    if ((stmtSpanCountOf.get(span.convId) as { c: number }).c === 0) stmtConvDelete.run(span.convId)
+  }
+  const stmtEndedOpenSpans: Statement = sqlite.prepare(
+    "SELECT DISTINCT s.runId AS runId FROM conversation_spans s JOIN runs r ON r.runId = s.runId WHERE s.toIdx IS NULL AND r.status <> 'running'",
+  )
+  const runCloseEndedSpans = sqlite.transaction(() => {
+    for (const r of stmtEndedOpenSpans.all() as Array<{ runId: number }>) closeRunSpansNow(r.runId)
+  })
+  const stmtLiveConvOfSession: Statement = sqlite.prepare(
+    "SELECT s.convId AS convId FROM conversation_spans s JOIN runs r ON r.runId = s.runId WHERE r.sessionId = ? AND r.status = 'running' AND s.toIdx IS NULL ORDER BY r.runId DESC LIMIT 1",
+  )
+  const stmtNameSet: Statement = sqlite.prepare('UPDATE conversations SET name = ? WHERE convId = ?')
+
   // ---- the one-time build ----
   const stmtRunsAfter: Statement = sqlite.prepare(`
     SELECT runId, provider, projectCwd, status FROM runs
@@ -1440,17 +1579,11 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         }
       }
       const fromIdx = part.length > 0 ? part[0].idx : nextFrom
-      let convId: number
-      let created = false
-      const known = stmtConvByFile.get(key) as { convId: number } | undefined
-      if (known) convId = known.convId
-      else {
-        convId = Number(stmtConvInsert.run({ provider: run.provider, projectCwd: run.projectCwd, projectKey: configSafeKey(run.projectCwd), lastRunId: run.runId }).lastInsertRowid)
-        stmtFileInsert.run(key, convId)
-        created = true
-      }
+      const { convId } = convForFile(run.runId, key)
       const conv = stmtConvGet.get(convId) as ConvRow
-      const shown = conv.lastTs >= 0 ? 0 : 1
+      // a file with no shown row yet is new: the join rule looks at its first rows
+      const fresh = conv.lastTs < 0
+      const shown = fresh ? 1 : 0
       stmtSpanInsert.run({ runId: run.runId, fromIdx, toIdx: null, convId, shown, startTs: shown === 1 ? (part[0]?.ts ?? -1) : conv.lastTs })
       const state = placeRows(convId, { runId: run.runId, fromIdx, shown, startTs: shown === 1 ? (part[0]?.ts ?? -1) : conv.lastTs }, part)
       // A part that ended with a divider, or the last of a run that has ended, is closed at its last row.
@@ -1460,10 +1593,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         stmtSpanClose.run({ runId: run.runId, fromIdx: state.fromIdx, toIdx: fromIdx - 1 })
       }
       if (part.length > 0) nextFrom = part[part.length - 1].idx + 1
-      if (created) {
-        const into = findJoin(convId)
-        if (into !== null) mergeConversation(convId, into)
-      }
+      if (fresh) maybeJoin(convId)
     }
   }
 
@@ -1597,8 +1727,22 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       runAppendMessages(runId, msgs)
     },
 
-    appendBatch(runId, transcriptId, msgs, newCursor, readDigest) {
-      runAppendBatchWithCursor(runId, transcriptId, msgs, newCursor, readDigest)
+    appendBatch(runId, transcriptId, msgs, newCursor, readDigest, upkeep) {
+      return runAppendBatchWithCursor(runId, transcriptId, msgs, newCursor, readDigest, upkeep)
+    },
+
+    closeRunSpans(runId, toIdx) {
+      sqlite.transaction(() => closeRunSpansNow(runId, toIdx))()
+    },
+
+    closeEndedSpans() {
+      runCloseEndedSpans()
+    },
+
+    nameLiveConversation(sessionId, name) {
+      const row = stmtLiveConvOfSession.get(sessionId) as { convId: number } | undefined
+      const text = labelText(name)
+      if (row && text) stmtNameSet.run(text, row.convId)
     },
 
     nextIdx(runId) {
