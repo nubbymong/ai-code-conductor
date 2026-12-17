@@ -83,13 +83,13 @@ afterEach(async () => {
 
 /** A terminal through one fake holder. `local`: a tab's own terminal on this
  *  computer (the driver restarts it when lost); not `local`: a tab's on another machine. */
-function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; startsNothing?: boolean } = {}): Rig {
+function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; attachThrows?: Error; adopt?: boolean; startsNothing?: boolean } = {}): Rig {
   const store = mkdtempSync(join(tmpdir(), 'aicc-link-retry-'))
   folders.push(store)
   const app = `abcdef0123456789abcdef${String(n++ % 100).padStart(2, '0')}`
   const h = new FakeHolder(heldSessionId(app), app, store)
   const clock = { now: 1_000_000 }
-  const fail: Rig['fail'] = { with: null, attach: null, launch: o.launchThrows ?? null }
+  const fail: Rig['fail'] = { with: null, attach: o.attachThrows ?? null, launch: o.launchThrows ?? null }
   const gate: Rig['gate'] = { wait: null }
   const open = (record: HolderRecord) => HolderConnection.open({
     record,
@@ -134,6 +134,8 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows
     label: o.partner ? `${app}-partner` : (o.label ?? app),
     spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\work', env: { Path: 'C:\\Windows' }, cols: 80, rows: 24 },
     driver,
+    // A tab restarted over the session its machine kept (Persistent): the terminal takes the holder over.
+    ...(o.adopt ? { adopt: (h.writeRecord(), h.record()) } : {}),
   })
   const exits: number[] = []
   p.onData(() => {})
@@ -446,7 +448,7 @@ describe('a tab started again while its machine is down', () => {
   // still down. The old terminal is ending (it says nothing), and the new start starts nothing. Its retry is
   // still open for the tab: the new terminal says gaveup, so the bar reads Unreachable with Reconnect instead of
   // Reconnecting with no button until the tab is closed.
-  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; startsNothing?: boolean }): Promise<{ said: Said[] }> {
+  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; attachThrows?: Error; adopt?: boolean; startsNothing?: boolean }): Promise<{ said: Said[] }> {
     const said = listen()
     const first = rig({ local: false })
     await attached(first)
@@ -513,6 +515,54 @@ describe('a tab started again while its machine is down', () => {
   it('control: a failed hold the machine did NOT answer (no route to it) still says gaveup', async () => {
     const { said } = await restarted({ holdThrows: Object.assign(new Error('ssh: connect to host build-box port 22: no route to host'), { answered: false }), startsNothing: true })
     expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  // Recheck of the third round: the two other ways a restarted tab's start ends with no attach. A Persistent tab's
+  // Restart takes over the session its machine kept (adopt); any other launches. In both, the ATTACH itself can fail on
+  // a live connection while the earlier terminal's retry is still open, and the holder either answered (it refused
+  // with a code of its own: the machine is there, so `back`) or did not (the connection dropped, or no reply in time:
+  // `gaveup`). Neither may leave the bar on Reconnecting with no button, or on Unreachable for a machine that answered.
+  it('an adopt attach the holder refused with a code of its own (its session ended) closes the retry with back, not gaveup', async () => {
+    const { said } = await restarted({ adopt: true, attachThrows: new HolderError('not-found', 'no such terminal: its session ended'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+    expect(said[1].id).toBe(said[0].id)
+  })
+
+  it('control: an adopt attach that failed on the connection itself (an io drop) still says gaveup', async () => {
+    const { said } = await restarted({ adopt: true, attachThrows: new HolderError('io', 'the connection closed'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('control: an adopt attach the holder did not answer in time still says gaveup', async () => {
+    const { said } = await restarted({ adopt: true, attachThrows: new HolderError('timeout', 'no reply to the attach'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('a launch whose first attach the holder refused with a code of its own closes the retry with back, not no word at all', async () => {
+    const { said } = await restarted({ attachThrows: new HolderError('denied', 'the holder refused the attach'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+    expect(said[1].id).toBe(said[0].id)
+  })
+
+  it('control: a launch whose first attach failed on the connection (io) says gaveup, so the bar offers Reconnect', async () => {
+    const { said } = await restarted({ attachThrows: new HolderError('io', 'the connection reset'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('control: a launch whose first attach got no reply in time says gaveup', async () => {
+    const { said } = await restarted({ attachThrows: new HolderError('timeout', 'no reply to the attach'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('control: a first start whose attach fails, with no retry open for the tab, says nothing (neither word opens one)', async () => {
+    const said = listen()
+    const refused = rig({ local: false, attachThrows: new HolderError('denied', 'the holder refused the attach'), startsNothing: true })
+    const dropped = rig({ local: false, adopt: true, attachThrows: new HolderError('io', 'the connection closed'), startsNothing: true })
+    await tick(80)
+    expect(refused.p.isAttached || dropped.p.isAttached).toBe(false)
+    expect(said).toEqual([])
   })
 
   it('control: a start that ends with nothing started, with no retry open for the tab, says nothing', async () => {
