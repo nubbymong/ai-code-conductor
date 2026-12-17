@@ -259,8 +259,13 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await expect(list().locator('button[data-testid="log-conversation"]')).toHaveCount(5)
     await expect(list().locator('[data-testid="log-conversation"][aria-current="true"]')).toContainText('Fix the flaky retry test')
     await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
-    // The transcript is drawn, the command as one quiet line, and the outline beside it.
+    // The transcript is drawn, and the outline beside it.
     await expect(page().locator('[data-testid="chat-transcript"]')).toBeVisible()
+    // Everything between two messages is one folded line, here the command that took the conversation up again; it opens to its
+    // one quiet line, and is closed again before the shots.
+    const commandFold = open().locator('[data-fold] .lg-run', { hasText: '1 command' })
+    await expect(commandFold).toHaveCount(1)
+    await commandFold.click()
     await expect(open().locator('[data-quiet="command"]')).toHaveCount(1)
     await expect(page().locator('.lg-rail')).toHaveAttribute('aria-hidden', 'true')
     // The page's own CSS must not take the padding off a row, the border off a chip, or the padding off the transcript's
@@ -280,8 +285,10 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     expect(chip.border).toBeGreaterThanOrEqual(1)
     expect(chip.left).toBeGreaterThanOrEqual(8)
     expect(chip.height).toBeGreaterThanOrEqual(26)
-    const tool = await page().locator('[data-testid="chat-transcript"] button[aria-expanded]').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
+    const tool = await page().locator('[data-testid="chat-transcript"] .lg-qline').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
     expect(tool.left).toBeGreaterThanOrEqual(8)
+    await commandFold.click()
+    await expect(commandFold).toHaveAttribute('aria-expanded', 'false')
     const fold = await list().locator('[data-testid="log-group-earlier"]').evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
     expect(fold.left).toBeGreaterThanOrEqual(8)
     await atRest()
