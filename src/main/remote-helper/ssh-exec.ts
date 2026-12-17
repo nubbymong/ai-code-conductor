@@ -478,8 +478,8 @@ export function signInSpawnOptions(env: Record<string, string>, lease?: Pick<Sig
 /**
  * The local ssh's version, read once and kept for the run, except a version
  * the app cannot sign in with by itself (older than 8.4 where the older
- * askpass rule does not run, `signsInOld` false: Update ssh on its tab, mended
- * by Check): that one, and a version not read (null, or a read that failed), is
+ * askpass rule is not used, a Windows ssh, not probed, `signsInOld` false:
+ * Update ssh on its tab, mended by Check): that one, and a version not read (null, or a read that failed), is
  * read again at the next ask, so an ssh the user has just updated is seen
  * without restarting the app (2.1.3-beta.39, lane LEG39, PR 5). Where the older
  * rule signs in with an ssh older than 8.4 (macOS and Linux, `signsInOld`
