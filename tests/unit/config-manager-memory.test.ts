@@ -6,8 +6,9 @@
  * The REAL config-manager runs over a real temp folder. `fs` is wrapped: every
  * synchronous call is counted, and while `h.stalled` is set each one THROWS, as
  * the drive that did not answer on 17 Dec 2026 would have held it (here, at once).
- * The asynchronous side (`fs/promises`, which the outside-change check uses) is
- * counted and can be made to fail. The rules are (a) to (g) of the brief, each its
+ * The asynchronous side (`fs/promises` stat, and the worker-thread read of
+ * config-read-offthread.ts, stood in for by a plain asynchronous read because the
+ * test isolation guard refuses a worker thread) is counted and can be made to fail. The rules are (a) to (g) of the brief, each its
  * own case; the pure timing rules of the check are in config-kept.test.ts.
  *
  * The one reset between tests is tests/unit/setup.ts (resetKeptConfig, before each).
@@ -26,6 +27,8 @@ const h = vi.hoisted(() => ({
   asyncStats: 0,
   asyncReads: 0,
   asyncFail: false,
+  /** Every stat answers ENOENT, the root's too: a mapped drive that has not reconnected. */
+  volumeDown: false,
   pending: 0,
   /** The write stand-in throws while true (a save that did not land). */
   failWrite: false,
@@ -46,21 +49,35 @@ vi.mock('fs', async (importOriginal) => {
   return { ...wrapped, default: wrapped }
 })
 
+// Function declarations, so the mock factories below can use them whenever they run.
+function track<T>(p: Promise<T>): Promise<T> {
+  h.pending++
+  return p.finally(() => { h.pending-- })
+}
+function didNotAnswer(): Error {
+  return Object.assign(new Error('the drive did not answer'), { code: 'EIO' })
+}
+
 vi.mock('fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('fs/promises')>()
-  const track = <T,>(p: Promise<T>): Promise<T> => {
-    h.pending++
-    return p.finally(() => { h.pending-- })
-  }
   const stat = (...a: Parameters<typeof real.stat>) => {
     h.asyncStats++
-    return track(h.asyncFail ? Promise.reject(Object.assign(new Error('the drive did not answer'), { code: 'EIO' })) : real.stat(...a))
+    if (h.volumeDown) return track(Promise.reject(Object.assign(new Error('no such file or directory'), { code: 'ENOENT' })))
+    return track(h.asyncFail ? Promise.reject(didNotAnswer()) : real.stat(...a))
   }
-  const readFile = (...a: Parameters<typeof real.readFile>) => {
-    h.asyncReads++
-    return track(h.asyncFail ? Promise.reject(Object.assign(new Error('the drive did not answer'), { code: 'EIO' })) : real.readFile(...a))
+  return { ...real, default: { ...real, stat }, stat }
+})
+
+// The check's read runs on a worker thread in the app (config-read-offthread.ts), which the
+// test isolation guard refuses: here it is a plain asynchronous read of the same file.
+vi.mock('../../src/main/config-read-offthread', async () => {
+  const real = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+  return {
+    readTextOffThread: (file: string) => {
+      h.asyncReads++
+      return track(h.asyncFail ? Promise.reject(didNotAnswer()) : real.readFile(file, 'utf-8'))
+    },
   }
-  return { ...real, default: { ...real, stat, readFile }, stat, readFile }
 })
 
 // account-profiles' write helpers stand in with what they do for these paths: stage,
@@ -188,6 +205,7 @@ describe('a drive that does not answer (17 Dec 2026)', () => {
     const root = makeRoot({ n: 1 })
     use(root)
     readConfig('settings')
+    await settle() // the first read's stat of the file's time and size
     h.stalled = true
     later()
     h.watch = true
@@ -256,10 +274,44 @@ describe('(b) the app\'s own write replaces it, in the same step, once it succee
     readConfig('settings')
     editOutside(root, { n: 'outside' })
     writeConfig('settings', { n: 'app' })
+    await settle() // the write's stat of the file's time and size
     later()
     readConfig('settings') // a check starts; the file (the app's own write) matches what is kept
     await settle()
     expect(readConfig('settings')).toEqual({ n: 'app' })
+    expect(h.asyncReads).toBe(0) // the app's own write is not read back
+  })
+
+  it('and the first check after it is a stat: the file\'s time and size were named at the write, so nothing is read again', async () => {
+    const root = makeRoot({ n: 1 })
+    use(root)
+    expect(writeConfig('settings', { n: 2 })).toBe(true)
+    await settle()
+    const statsAfterWrite = h.asyncStats
+    expect(statsAfterWrite).toBe(1)
+    later()
+    readConfig('settings')
+    await settle()
+    expect(h.asyncStats).toBe(statsAfterWrite + 1) // the check's stat
+    expect(h.asyncReads).toBe(0)
+    // A change made outside after that is read, once.
+    editOutside(root, { n: 3, longer: 'than before' })
+    later()
+    readConfig('settings')
+    await settle()
+    expect(h.asyncReads).toBe(1)
+    expect(readConfig('settings')).toEqual({ n: 3, longer: 'than before' })
+  })
+
+  it('and so is the first check after a first read: one stat names the time and size, and nothing is read', async () => {
+    use(makeRoot({ n: 1 }))
+    readConfig('settings')
+    await settle()
+    later()
+    readConfig('settings')
+    await settle()
+    expect(h.asyncStats).toBe(2) // the first read's stat, and the check's
+    expect(h.asyncReads).toBe(0)
   })
 })
 
@@ -312,9 +364,11 @@ describe('(d) an outside change is noticed without holding the main thread', () 
     const root = makeRoot({ n: 1 })
     use(root)
     readConfig('settings')
+    await settle() // the first read's stat names the file's time and size
     later()
-    readConfig('settings') // the check's first pass sets its baseline
+    readConfig('settings') // the check's first pass: a stat, unmoved
     await settle()
+    expect(h.asyncReads).toBe(0)
     editOutside(root, { n: 2, longer: true })
     later()
     h.watch = true
@@ -322,18 +376,21 @@ describe('(d) an outside change is noticed without holding the main thread', () 
     await settle()
     expect(readConfig('settings')).toEqual({ n: 2, longer: true })
     expect(h.calls).toEqual([])
-    expect(h.asyncStats).toBeGreaterThanOrEqual(2)
+    expect(h.asyncStats).toBe(3)
+    expect(h.asyncReads).toBe(1) // the one change, read once
   })
 
   it('starts no check before the interval has passed', async () => {
     const root = makeRoot({ n: 1 })
     use(root)
     readConfig('settings')
+    await settle() // the first read's stat of the file's time and size
+    const statsAfterFirstRead = h.asyncStats
     editOutside(root, { n: 2 })
     vi.setSystemTime(T0 + KEPT_CHECK_EVERY_MS - 1)
     for (let i = 0; i < 100; i++) readConfig('settings')
     await settle()
-    expect(h.asyncStats).toBe(0)
+    expect(h.asyncStats).toBe(statsAfterFirstRead) // no check
     expect(readConfig('settings')).toEqual({ n: 1 })
   })
 
@@ -341,6 +398,7 @@ describe('(d) an outside change is noticed without holding the main thread', () 
     const root = makeRoot({ n: 1 })
     use(root)
     readConfig('settings')
+    await settle()
     later()
     readConfig('settings')
     await settle()
@@ -356,12 +414,21 @@ describe('(d) an outside change is noticed without holding the main thread', () 
     const root = makeRoot({ n: 1 })
     use(root)
     readConfig('settings')
+    await settle()
     editOutside(root, { n: 2 })
     h.asyncFail = true
     later()
     readConfig('settings')
     await settle()
     expect(readConfig('settings')).toEqual({ n: 1 })
+    expect(vi.mocked(logWarn)).toHaveBeenCalledTimes(1) // said once ...
+    later()
+    readConfig('settings')
+    await settle()
+    later()
+    readConfig('settings')
+    await settle()
+    expect(vi.mocked(logWarn)).toHaveBeenCalledTimes(1) // ... not at every check
     h.asyncFail = false
     later()
     readConfig('settings')
@@ -369,13 +436,50 @@ describe('(d) an outside change is noticed without holding the main thread', () 
     expect(readConfig('settings')).toEqual({ n: 2 })
   })
 
+  it('a file deleted while the app runs is not answered from memory for the rest of the run', async () => {
+    const root = makeRoot({ n: 1 })
+    use(root)
+    expect(readConfig('settings')).toEqual({ n: 1 })
+    await settle()
+    realFs.rmSync(join(root, 'CONFIG', 'settings.json'))
+    later()
+    expect(readConfig('settings')).toEqual({ n: 1 }) // this read answers from memory and starts the check
+    await settle()
+    expect(readConfig('settings')).toBeNull() // the file is gone: so is the answer, as it was before the text was kept
+    expect(readConfigChecked('settings')).toEqual({ value: null, outcome: 'absent' }) // and the two now agree
+    editOutside(root, { n: 5 }) // and when it comes back it is read as a first read
+    expect(readConfig('settings')).toEqual({ n: 5 })
+  })
+
+  it('an ENOENT because the whole drive is not there keeps the last copy, and says so once', async () => {
+    const root = makeRoot({ n: 1 })
+    use(root)
+    expect(readConfig('settings')).toEqual({ n: 1 })
+    await settle()
+    h.volumeDown = true // every path answers ENOENT, the root too
+    for (let i = 0; i < 4; i++) {
+      later()
+      expect(readConfig('settings')).toEqual({ n: 1 })
+      await settle()
+    }
+    expect(vi.mocked(logWarn)).toHaveBeenCalledTimes(1)
+    h.volumeDown = false
+    later()
+    readConfig('settings')
+    await settle()
+    expect(readConfig('settings')).toEqual({ n: 1 }) // back: the file is as it was, still answered
+    expect(h.asyncReads).toBe(0)
+  })
+
   it('at most one check is in flight, and one in an interval, over a thousand reads', async () => {
     use(makeRoot({ n: 1 }))
     readConfig('settings')
+    await settle()
+    const statsAfterFirstRead = h.asyncStats
     later()
     for (let i = 0; i < 1000; i++) readConfig('settings')
     await settle()
-    expect(h.asyncStats).toBe(1)
+    expect(h.asyncStats).toBe(statsAfterFirstRead + 1)
   })
 })
 

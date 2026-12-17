@@ -32,7 +32,12 @@ function fake() {
     notes: [] as string[],
     holdStat: null as null | Held[],
     failStat: false,
+    /** The errno the failed stat carries. */
+    statCode: 'EIO',
     failRead: false,
+    /** Is the volume there (asked after an ENOENT)? */
+    volumeUp: true,
+    volumeCalls: 0,
   }
   const enter = () => { f.inFlight++; f.maxInFlight = Math.max(f.maxInFlight, f.inFlight) }
   const io: KeptIo = {
@@ -41,8 +46,8 @@ function fake() {
       enter()
       try {
         if (f.holdStat) await new Promise((resolve, reject) => f.holdStat!.push({ resolve, reject }))
-        if (f.failStat) throw Object.assign(new Error('the drive did not answer'), { code: 'EIO' })
-        return { mtimeMs: f.mtimeMs, size: f.text.length }
+        if (f.failStat) throw Object.assign(new Error('the stat failed'), { code: f.statCode })
+        return { mtimeMs: f.mtimeMs, size: Buffer.byteLength(f.text) }
       } finally { f.inFlight-- }
     },
     readFile: async () => {
@@ -50,6 +55,7 @@ function fake() {
       if (f.failRead) throw Object.assign(new Error('read failed'), { code: 'EIO' })
       return f.text
     },
+    volumeThere: async () => { f.volumeCalls++; return f.volumeUp },
     note: (message, level) => { f.notes.push(`${level}: ${message}`) },
   }
   return { f, io }
@@ -111,9 +117,9 @@ describe('an outside change is noticed, off the main thread (d)', () => {
     expect(f.statCalls).toBe(0)
   })
 
-  it('a first check of a kept text reads once to set the baseline, and replaces nothing that is equal', async () => {
+  it('a text kept with no stamp is read once at its first check to set the baseline, and replaces nothing that is equal', async () => {
     const { f, io } = fake()
-    keepText('settings', FILE, '{"a":1}')
+    keepText('settings', FILE, '{"a":1}') // no io: nothing named its time and size
     vi.setSystemTime(1_000_000 + KEPT_CHECK_EVERY_MS)
     expect(keptText('settings', FILE, io)).toBe('{"a":1}')
     await settle()
@@ -126,6 +132,59 @@ describe('an outside change is noticed, off the main thread (d)', () => {
     await settle()
     expect(f.statCalls).toBe(2)
     expect(f.readCalls).toBe(1)
+  })
+
+  it('a text kept WITH io has its time and size named by one stat at once, so its first check reads nothing', async () => {
+    const { f, io } = fake()
+    keepText('settings', FILE, '{"a":1}', io) // the app\'s own write, or a first read
+    await settle()
+    expect(f.statCalls).toBe(1) // the adopting stat
+    vi.setSystemTime(1_000_000 + KEPT_CHECK_EVERY_MS)
+    keptText('settings', FILE, io)
+    await settle()
+    expect(f.statCalls).toBe(2) // the first check: a stat
+    expect(f.readCalls).toBe(0) // and no read
+    // A change after that is seen all the same.
+    f.mtimeMs = 2000
+    f.text = '{"a":2}'
+    vi.setSystemTime(1_000_000 + 2 * KEPT_CHECK_EVERY_MS)
+    keptText('settings', FILE, io)
+    await settle()
+    expect(keptText('settings', FILE, io)).toBe('{"a":2}')
+    expect(f.readCalls).toBe(1)
+  })
+
+  it('a stat whose size is not the text\'s own is not taken for the baseline: the first check reads the file', async () => {
+    const { f, io } = fake()
+    f.text = '{"a":1,"somebody":"else wrote this"}' // not what the app kept
+    keepText('settings', FILE, '{"a":1}', io)
+    await settle()
+    vi.setSystemTime(1_000_000 + KEPT_CHECK_EVERY_MS)
+    keptText('settings', FILE, io)
+    await settle()
+    expect(f.readCalls).toBe(1)
+    expect(keptText('settings', FILE, io)).toBe('{"a":1,"somebody":"else wrote this"}')
+  })
+
+  it('an adopting stat that fails leaves no stamp: the first check settles it, and no second check starts while it runs', async () => {
+    const { f, io } = fake()
+    f.holdStat = []
+    keepText('settings', FILE, '{"a":1}', io)
+    await settle()
+    vi.setSystemTime(1_000_000 + KEPT_CHECK_EVERY_MS)
+    keptText('settings', FILE, io) // the adopting stat is still held: no check starts on top of it
+    await settle()
+    expect(f.statCalls).toBe(1)
+    expect(f.maxInFlight).toBe(1)
+    f.failStat = true
+    f.holdStat.forEach((h) => h.resolve(undefined))
+    f.holdStat = null
+    await settle()
+    f.failStat = false
+    vi.setSystemTime(1_000_000 + 2 * KEPT_CHECK_EVERY_MS)
+    keptText('settings', FILE, io)
+    await settle()
+    expect(f.readCalls).toBe(1) // no stamp: read once
   })
 
   it('a moved time replaces the kept text with the read one, which a later read answers', async () => {
@@ -210,6 +269,82 @@ describe('an outside change is noticed, off the main thread (d)', () => {
     keptText('settings', FILE, io)
     await settle()
     expect(keptText('settings', FILE, io)).toBe('{"a":9}')
+  })
+
+  it('a file that is GONE while its volume answers is dropped: the next read finds nothing kept, and it is said', async () => {
+    const { f, io } = fake()
+    keepText('settings', FILE, '{"a":1}', io)
+    await settle()
+    f.failStat = true
+    f.statCode = 'ENOENT'
+    f.volumeUp = true
+    vi.setSystemTime(1_000_000 + KEPT_CHECK_EVERY_MS)
+    expect(keptText('settings', FILE, io)).toBe('{"a":1}') // this read still answers from memory
+    await settle()
+    expect(f.volumeCalls).toBe(1)
+    expect(keptText('settings', FILE, io)).toBeNull() // the next one has nothing: the caller asks the file
+    expect(f.notes.some((n) => n.startsWith('info: settings is gone from its folder'))).toBe(true)
+  })
+
+  it('an ENOENT while the volume itself is not there keeps the last copy and says so once, however many checks', async () => {
+    const { f, io } = fake()
+    keepText('settings', FILE, '{"a":1}', io)
+    await settle()
+    f.failStat = true
+    f.statCode = 'ENOENT'
+    f.volumeUp = false // a mapped drive that has not reconnected answers ENOENT for every path
+    for (let i = 1; i <= 6; i++) {
+      vi.setSystemTime(1_000_000 + i * KEPT_CHECK_EVERY_MS)
+      expect(keptText('settings', FILE, io)).toBe('{"a":1}')
+      await settle()
+    }
+    expect(f.volumeCalls).toBe(6)
+    expect(keptText('settings', FILE, io)).toBe('{"a":1}')
+    expect(f.notes.filter((n) => n.startsWith('warn: settings could not be checked')).length).toBe(1)
+    expect(f.notes.some((n) => n.includes('(ENOENT)'))).toBe(true)
+  })
+
+  it('an error that is not ENOENT (a drive that blinked) keeps the last copy, asks no volume, says so once, and says it again after a good check in between', async () => {
+    const { f, io } = fake()
+    keepText('settings', FILE, '{"a":1}', io)
+    await settle()
+    f.failStat = true
+    f.statCode = 'EIO'
+    for (let i = 1; i <= 4; i++) {
+      vi.setSystemTime(1_000_000 + i * KEPT_CHECK_EVERY_MS)
+      keptText('settings', FILE, io)
+      await settle()
+    }
+    expect(f.volumeCalls).toBe(0)
+    expect(keptText('settings', FILE, io)).toBe('{"a":1}')
+    expect(f.notes.filter((n) => n.startsWith('warn: settings could not be checked')).length).toBe(1)
+    // The drive answers: a stat with the stamp unmoved is a good check, and what failed before is over.
+    f.failStat = false
+    vi.setSystemTime(1_000_000 + 5 * KEPT_CHECK_EVERY_MS)
+    keptText('settings', FILE, io)
+    await settle()
+    f.failStat = true
+    vi.setSystemTime(1_000_000 + 6 * KEPT_CHECK_EVERY_MS)
+    keptText('settings', FILE, io)
+    await settle()
+    expect(f.notes.filter((n) => n.startsWith('warn: settings could not be checked')).length).toBe(2)
+  })
+
+  it('a read that fails after a good stat is said once too, and keeps the last copy', async () => {
+    const { f, io } = fake()
+    keepText('settings', FILE, '{"a":1}', io)
+    await settle()
+    f.failRead = true
+    f.mtimeMs = 2000
+    f.text = '{"a":2}'
+    for (let i = 1; i <= 3; i++) {
+      vi.setSystemTime(1_000_000 + i * KEPT_CHECK_EVERY_MS)
+      keptText('settings', FILE, io)
+      await settle()
+    }
+    expect(keptText('settings', FILE, io)).toBe('{"a":1}')
+    expect(f.readCalls).toBe(3) // asked at every check
+    expect(f.notes.filter((n) => n.startsWith('warn: settings could not be checked')).length).toBe(1)
   })
 
   it('has one check in flight at most: a hung stat is not asked again while it hangs', async () => {

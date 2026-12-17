@@ -6,9 +6,10 @@
 
 import { join, parse } from 'path'
 import { readFileSync, existsSync, readdirSync, copyFileSync, rmSync, statSync, renameSync } from 'fs'
-import { stat as statAsync, readFile as readFileAsync } from 'fs/promises'
+import { stat as statAsync } from 'fs/promises'
 import { getResourcesDirectory } from './ipc/setup-handlers'
 import { dropKept, keepText, keptText, type KeptIo } from './config-kept'
+import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialFile } from './account-profiles'
 
@@ -255,15 +256,24 @@ function pruneOldBackups(backupRoot: string): void {
  * timers read them: settings.json was read about 1,300 times an hour, and on 17
  * Dec 2026 a drive that did not answer held the main thread 11.5 s in one of those
  * reads (FRZ39). A key is added here only when readConfig's rules suit it as they
- * are: the app's own writes all go through writeConfig, and a read a few seconds
- * behind a change made outside the app is fine.
+ * are: the app's own writes all go through writeConfig, and a read that is behind a
+ * change made outside the app (until something reads again after a check has run:
+ * config-kept.ts (d) says how far behind, and that there is no bound when nothing
+ * reads) is fine.
  */
 const KEPT_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['settings'])
 
-/** What the check of a kept file asks of the file system: asynchronous calls only. */
+/**
+ * What the check of a kept file asks of the file system: asynchronous calls only,
+ * and the read on a worker thread, never fs.promises.readFile. That call leaves
+ * the main thread's own handle on the file open between loop turns, and a save
+ * (a synchronous stage-then-rename that waits for the rename) landing then cannot
+ * replace the file on Windows: EPERM on every retry, the save lost.
+ */
 const keptIo: KeptIo = {
   stat: (filePath) => statAsync(filePath),
-  readFile: (filePath) => readFileAsync(filePath, 'utf-8'),
+  readFile: (filePath) => readTextOffThread(filePath),
+  volumeThere: (filePath) => statAsync(parse(filePath).root).then(() => true, () => false),
   note: (message, level) => (level === 'warn' ? logWarn : logInfo)(`[config-manager] ${message}`),
 }
 
@@ -309,7 +319,7 @@ export function readConfig<T = unknown>(key: ConfigKey, opts: { fresh?: boolean 
     }
     const data = readFileSync(filePath, 'utf-8')
     const parsed = JSON.parse(data) as T
-    if (inMemory) keepText(key, filePath, data)
+    if (inMemory) keepText(key, filePath, data, keptIo)
     return parsed
   } catch (err) {
     logError(`[config-manager] Failed to read ${key}: ${err}`)
@@ -482,7 +492,7 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     // and now, and only because the write above did not throw. A save followed at
     // once by a read (the watchdog's applySettings after the Settings page saves)
     // sees the new value, not the one before it.
-    if (KEPT_CONFIG_KEYS.has(key) && typeof text === 'string') keepText(key, filePath, text)
+    if (KEPT_CONFIG_KEYS.has(key) && typeof text === 'string') keepText(key, filePath, text, keptIo)
     // Re-assert for the case the file already existed at 0644 from an older
     // build; the rename above replaces the inode, so this is belt and braces.
     if (SECRET_CONFIG_KEYS.has(key)) hardenCredentialFile(filePath)
