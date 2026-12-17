@@ -588,6 +588,250 @@ describe('ChatTranscriptView — jump-to-result scroll + highlight', () => {
   })
 })
 
+// ---- LOGS40 PR 2, the review round: the view's own states ------------------
+describe('ChatTranscriptView — the review round', () => {
+  const proto = Element.prototype as any
+  const hproto = HTMLElement.prototype as any
+  const origRect = proto.getBoundingClientRect
+  const rect = (t: number, h: number) => ({ top: t, bottom: t + h, height: h, left: 0, right: 100, width: 100, x: 0, y: t, toJSON: () => ({}) })
+  // a row is 100 px tall, in the order it is given; the scroller is 300 px tall and scrolled to `top`
+  let top = 0
+  beforeEach(() => {
+    top = 0
+    proto.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.getAttribute('data-testid') === 'chat-transcript') return rect(0, 300)
+      const sq = this.getAttribute('data-seq')
+      return sq === null ? rect(0, 0) : rect(Number(sq) * 100 - top, 100)
+    }
+  })
+  afterEach(() => { proto.getBoundingClientRect = origRect })
+
+  const rowsOf = (from: number, to: number): Logs2Message[] =>
+    Array.from({ length: to - from }, (_, i) => msg({ idx: from + i, kind: 'message', role: (from + i) % 2 ? 'assistant' : 'user', content: `m${from + i}`, ts: at(9, from + i) }))
+  const toolsOf = (from: number, to: number): Logs2Message[] =>
+    Array.from({ length: to - from }, (_, i) => msg({ idx: from + i, kind: 'tool_call', role: 'assistant', toolName: 'Bash', ts: at(9, from + i) }))
+  const scrollerOf = () => container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+  const track = (scroller: HTMLElement) => Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v }, configurable: true })
+  const draw = (props: Record<string, unknown>) => act(async () => { root.render(React.createElement(ChatTranscriptView, props as any)) })
+
+  it('an older page that lets the newest page go keeps the line at the top at the top (the place is not lost on the fourth page)', async () => {
+    const loadOlder = vi.fn(async () => {})
+    const base = { atStart: false, atEnd: false, loadOlder, loadNewer: vi.fn(async () => {}) }
+    await draw({ ...viewProps(rowsOf(10, 22)), ...base, prependToken: 0 })
+    track(scrollerOf())
+    top = 450 // idx 14 is the first line in view, 50 px of it above the view
+    await press(container.querySelector('[data-sentinel="top"] button'))
+    expect(loadOlder).toHaveBeenCalledTimes(1)
+    // the hook's answer: three older rows in, the three newest let go, its token moved
+    await draw({ ...viewProps(rowsOf(7, 19)), ...base, prependToken: 1 })
+    expect(container.querySelector('[data-seq="7"]')!.getAttribute('data-msgkey')).toBe('1:14')
+    expect(top).toBe(750) // idx 14 keeps its 50 px above the view
+  })
+
+  it('the line kept is the one at the top when the page is drawn, not when it was asked for: a reader who scrolled meanwhile is not taken back', async () => {
+    const base = { atStart: false, atEnd: false, loadOlder: vi.fn(async () => {}), loadNewer: vi.fn(async () => {}) }
+    await draw({ ...viewProps(rowsOf(10, 22)), ...base, prependToken: 0 })
+    track(scrollerOf())
+    top = 450
+    await press(container.querySelector('[data-sentinel="top"] button'))
+    top = 650 // while the page was on its way the reader went on: idx 16 is first in view, 50 px above
+    await draw({ ...viewProps(rowsOf(7, 19)), ...base, prependToken: 1 })
+    expect(top).toBe(950) // idx 16 is now seq 9: 900 + its 50 px
+  })
+
+  it('pressing Plain while following the end pins the view to the bottom, and does not end the follow', async () => {
+    const setFollow = vi.fn()
+    const base = { atStart: true, atEnd: true, follow: true, setFollow }
+    await draw({ ...viewProps(rowsOf(0, 12)), ...base, view: 'chat' })
+    const scroller = scrollerOf()
+    track(scroller)
+    Object.defineProperty(scroller, 'scrollHeight', { value: 5000, configurable: true })
+    Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true })
+    scroller.scrollTo = vi.fn() as any
+    top = 4700 // at the bottom
+    await draw({ ...viewProps(rowsOf(0, 12)), ...base, view: 'plain' })
+    expect(top).toBe(5000)
+    await act(async () => { scroller.dispatchEvent(new Event('scroll', { bubbles: true })) })
+    expect(setFollow).not.toHaveBeenCalledWith(false)
+  })
+
+  describe('a fold at the edge of what is loaded', () => {
+    const reply = () => msg({ idx: 20, kind: 'message', role: 'assistant', content: 'done', ts: at(9, 20) })
+
+    it('says "at least" until the older rows are held, and is still open when older calls join it', async () => {
+      await draw({ ...viewProps([...toolsOf(11, 16), reply()]), atStart: false, atEnd: true })
+      expect(fold().textContent).toContain('5+ tools')
+      await press(foldButton())
+      expect(foldButton().getAttribute('aria-expanded')).toBe('true')
+      // an older page puts three more calls in the same fold; its first row is another row now
+      await draw({ ...viewProps([...toolsOf(8, 16), reply()]), atStart: false, atEnd: true })
+      expect(fold().textContent).toContain('8+ tools')
+      expect(foldButton().getAttribute('aria-expanded')).toBe('true') // a fold the reader opened stays open
+      await draw({ ...viewProps([...toolsOf(8, 16), reply()]), atStart: true, atEnd: true })
+      expect(fold().textContent).toContain('8 tools')
+      expect(fold().textContent).not.toContain('+')
+      await press(foldButton())
+      expect(foldButton().getAttribute('aria-expanded')).toBe('false') // the latest press is the one that counts
+    })
+
+    it('a fold that the reader closed stays closed when the older rows join it', async () => {
+      await draw({ ...viewProps([...toolsOf(11, 16), reply()]), atStart: false, atEnd: true, jumpTarget: { runId: 1, idx: 12, nonce: 1 } })
+      expect(foldButton().getAttribute('aria-expanded')).toBe('true') // the jumped-to line opened it
+      await press(foldButton())
+      expect(foldButton().getAttribute('aria-expanded')).toBe('false')
+      await draw({ ...viewProps([...toolsOf(8, 16), reply()]), atStart: false, atEnd: true, jumpTarget: { runId: 1, idx: 12, nonce: 1 } })
+      expect(foldButton().getAttribute('aria-expanded')).toBe('false')
+    })
+  })
+
+  describe('Older and Newer load themselves as they come into view', () => {
+    let geo = { scrollHeight: 300, clientHeight: 300 }
+    const origClient = Object.getOwnPropertyDescriptor(hproto, 'clientHeight')
+    const origScroll = Object.getOwnPropertyDescriptor(hproto, 'scrollHeight')
+    beforeEach(() => {
+      geo = { scrollHeight: 300, clientHeight: 300 }
+      const ofScroller = function (this: HTMLElement) { return this.getAttribute('data-testid') === 'chat-transcript' }
+      Object.defineProperty(hproto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return ofScroller.call(this) ? geo.clientHeight : 0 } })
+      Object.defineProperty(hproto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return ofScroller.call(this) ? geo.scrollHeight : 0 } })
+    })
+    afterEach(() => {
+      if (origClient) Object.defineProperty(hproto, 'clientHeight', origClient); else delete hproto.clientHeight
+      if (origScroll) Object.defineProperty(hproto, 'scrollHeight', origScroll); else delete hproto.scrollHeight
+    })
+
+    it('what is loaded does not fill the view: the Older page is read without a scroll', async () => {
+      const loadOlder = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: true, loadOlder })
+      expect(loadOlder).toHaveBeenCalledTimes(1)
+    })
+
+    it('what is loaded does not fill the view and stops short of the end: the Newer page is read too, and a reader at the bottom is asked for as one', async () => {
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: true, atEnd: false, loadNewer })
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      const arg = (loadNewer.mock.calls[0] as unknown[])[0] as { stillAtBottom: () => boolean }
+      expect(arg.stillAtBottom()).toBe(true)
+    })
+
+    it('nothing is read at the start or the end of the conversation, for a page that failed, or in a box with no size (hidden)', async () => {
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: true, atEnd: true, loadOlder, loadNewer })
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: false, pageError: 'older', loadOlder, loadNewer })
+      expect(loadOlder).not.toHaveBeenCalled()
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: false, pageError: 'newer', loadOlder: vi.fn(async () => {}), loadNewer })
+      expect(loadNewer).not.toHaveBeenCalled()
+      geo = { scrollHeight: 0, clientHeight: 0 }
+      await draw({ ...viewProps(rowsOf(10, 14)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      expect(loadOlder).not.toHaveBeenCalled()
+      expect(loadNewer).not.toHaveBeenCalled()
+    })
+
+    it('a view that is filled is left to the reader\'s scroll (control)', async () => {
+      geo = { scrollHeight: 5000, clientHeight: 300 }
+      const loadOlder = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, loadOlder, loadNewer: vi.fn(async () => {}) })
+      // the first draw lands at the bottom, far from the top
+      expect(loadOlder).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('a live line is announced, and nothing else is', () => {
+    const status = () => container.querySelector('[data-testid="logs-announce"]') as HTMLElement
+    const live = (rows: Logs2Message[], extra: Record<string, unknown> = {}) => ({ ...viewProps(rows), atStart: true, atEnd: true, follow: true, ...extra })
+
+    it('the log region does not read whole windows out; a status line says the newest line while following', async () => {
+      await draw(live(rowsOf(0, 5)))
+      expect(scrollerOf().getAttribute('aria-live')).toBe('off')
+      expect(status().getAttribute('role')).toBe('status')
+      expect(status().getAttribute('aria-live')).toBe('polite')
+      expect(status().className).toContain('sr-only')
+      expect(status().textContent).toBe('') // opening a conversation announces nothing
+      await draw(live([...rowsOf(0, 5), msg({ idx: 5, kind: 'message', role: 'assistant', content: 'the tests pass now', ts: at(9, 5) })]))
+      expect(status().textContent).toBe('Claude: the tests pass now')
+    })
+
+    it('a switch of view, an older page and a line that arrives to a reader who scrolled up announce nothing', async () => {
+      await draw(live(rowsOf(2, 7)))
+      await draw(live(rowsOf(2, 7), { view: 'plain' }))
+      expect(status().textContent).toBe('')
+      await draw(live(rowsOf(0, 7), { view: 'plain', prependToken: 1 }))
+      expect(status().textContent).toBe('')
+      await draw(live(rowsOf(0, 8), { view: 'plain', prependToken: 1, follow: false }))
+      expect(status().textContent).toBe('')
+    })
+  })
+
+  describe('the focus stays where the reader pressed', () => {
+    const base = (extra: Record<string, unknown> = {}) => ({ ...viewProps(rowsOf(10, 14)), atStart: false, atEnd: true, loadOlder: vi.fn(async () => {}), ...extra })
+
+    it('Older, pressed from the keyboard, is still where the focus is when its page has landed', async () => {
+      await draw(base())
+      const older = container.querySelector('[data-sentinel="top"] button') as HTMLElement
+      older.focus()
+      expect(document.activeElement).toBe(older)
+      await press(older)
+      await draw(base({ loadingOlder: true }))
+      expect(container.querySelector('[data-sentinel="top"] button')).toBeNull() // grey bars: the button is not there
+      await draw(base({ loadingOlder: false, messages: rowsOf(6, 14), prependToken: 1 }))
+      const again = container.querySelector('[data-sentinel="top"] button') as HTMLElement
+      expect(again).toBeTruthy()
+      expect(document.activeElement).toBe(again)
+    })
+
+    it('when that page was the first there is no Older to focus, and the log region takes the focus', async () => {
+      await draw(base())
+      const older = container.querySelector('[data-sentinel="top"] button') as HTMLElement
+      older.focus()
+      await press(older)
+      await draw(base({ loadingOlder: true }))
+      await draw(base({ loadingOlder: false, atStart: true, messages: rowsOf(6, 14), prependToken: 1 }))
+      expect(container.querySelector('[data-sentinel="top"] button')).toBeNull()
+      expect(document.activeElement).toBe(scrollerOf())
+    })
+
+    it('a reader who has put the focus elsewhere in the meantime keeps it there', async () => {
+      await draw(base())
+      const older = container.querySelector('[data-sentinel="top"] button') as HTMLElement
+      older.focus()
+      await press(older)
+      const other = document.createElement('input')
+      document.body.appendChild(other)
+      await draw(base({ loadingOlder: true }))
+      other.focus()
+      await draw(base({ loadingOlder: false, messages: rowsOf(6, 14), prependToken: 1 }))
+      expect(document.activeElement).toBe(other)
+      other.remove()
+    })
+  })
+
+  it('a jump that could not be read says so in place, with Retry, over the rows held', async () => {
+    const retry = vi.fn()
+    await draw({ ...viewProps(rowsOf(10, 14)), atStart: true, atEnd: true, pageError: 'jump', retry })
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.textContent).toBe('Could not loadRetry')
+    expect(container.querySelector('[data-seq="0"]')).toBeTruthy() // the rows are still there
+    await press(state.querySelector('button'))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Newer page asked for from the bottom tells the hook whether the reader is still there', async () => {
+    const loadNewer = vi.fn(async () => {})
+    await draw({ ...viewProps(rowsOf(10, 13)), atStart: true, atEnd: false, loadNewer })
+    const scroller = scrollerOf()
+    track(scroller)
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(scroller, 'clientHeight', { value: 200, configurable: true })
+    top = 790
+    await act(async () => { scroller.dispatchEvent(new Event('scroll', { bubbles: true })) })
+    expect(loadNewer).toHaveBeenCalledTimes(1)
+    const arg = (loadNewer.mock.calls[0] as unknown[])[0] as { stillAtBottom: () => boolean }
+    expect(arg.stillAtBottom()).toBe(true)
+    top = 100 // the reader has gone up since
+    expect(arg.stillAtBottom()).toBe(false)
+  })
+})
+
 describe('ChatTranscript (container)', () => {
   it('instantiates EXACTLY ONE windowing hook (one tail read, one subscription)', async () => {
     const readMessages = vi.fn(async () => WINDOW)
