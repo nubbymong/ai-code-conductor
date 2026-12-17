@@ -440,8 +440,8 @@ describe('an askpass program in a folder whose name has a letter outside ASCII: 
       b.noteVersion([8, 1])
       expect(b.problem(), platform).toBeNull()
       expect(b.sshTooOld(), platform).toBe(false)
-      // The words that blame Windows are never the reason there.
-      expect(await b.lease(T, [8, 1]), platform).toHaveProperty('env')
+      // The words that blame Windows are never the reason there. (Its lease is the older-rule tests' below: this host's own endpoint kind.)
+      expect(b.problem(T), platform).toBeNull()
     }
   })
 
@@ -476,27 +476,26 @@ describe('an ssh older than 8.4: the older askpass rule (macOS and Linux)', () =
   const OLD: [number, number] = [8, 2]
 
   it('its lease adds DISPLAY and says it needs no terminal; the variables are the same as a newer ssh\'s', async () => {
-    for (const platform of ['darwin', 'linux'] as const) {
-      const { b } = broker({ platform })
-      const l = await leaseOf(b, T, OLD)
-      expect(l.env, platform).toMatchObject({ SSH_ASKPASS: PROGRAM, SSH_ASKPASS_REQUIRE: 'force', DISPLAY: ASKPASS_DISPLAY })
-      expect(l.env[ASKPASS_ENDPOINT_ENV], platform).toBeTruthy()
-      expect(l.env[ASKPASS_TOKEN_ENV], platform).toMatch(/^[0-9a-f]{64}$/)
-      expect(l.noTerminal, platform).toBe(true)
-    }
+    // The rule is switched on here (olderRule), whatever host runs this, with that host's own endpoint kind for the lease.
+    const { b } = broker({ olderRule: true })
+    const l = await leaseOf(b, T, OLD)
+    expect(l.env).toMatchObject({ SSH_ASKPASS: PROGRAM, SSH_ASKPASS_REQUIRE: 'force', DISPLAY: ASKPASS_DISPLAY })
+    expect(l.env[ASKPASS_ENDPOINT_ENV]).toBeTruthy()
+    expect(l.env[ASKPASS_TOKEN_ENV]).toMatch(/^[0-9a-f]{64}$/)
+    expect(l.noTerminal).toBe(true)
     expect(ASKPASS_DISPLAY).toMatch(/^[a-z-]+:0$/)
   })
 
   it('8.4 and newer, and a version not read: no DISPLAY, no noTerminal (SSH_ASKPASS_REQUIRE does it there)', async () => {
     for (const version of [[8, 4], [9, 5], null] as Array<[number, number] | null>) {
-      const l = await leaseOf(broker({ platform: 'linux' }).b, T, version)
+      const l = await leaseOf(broker({ olderRule: true }).b, T, version)
       expect(l.env, String(version)).not.toHaveProperty('DISPLAY')
       expect(l.noTerminal, String(version)).toBeUndefined()
     }
   })
 
   it('the answer is the same: the password at ssh\'s own prompt, once; nothing secret goes in the lease', async () => {
-    const { b } = broker({ platform: 'linux' })
+    const { b } = broker({ olderRule: true })
     const l = await leaseOf(b, T, OLD)
     expect(JSON.stringify({ ...l, end: undefined })).not.toContain(SECRET)
     expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
@@ -504,7 +503,7 @@ describe('an ssh older than 8.4: the older askpass rule (macOS and Linux)', () =
   })
 
   it('a key-only machine (no saved password, the user at it) gets the same: its passphrase prompt is answered by the older rule too', async () => {
-    const { b } = broker({ platform: 'linux', ask: async () => ({ answer: 'a phrase', keep: false }) }, { none: true })
+    const { b } = broker({ olderRule: true, ask: async () => ({ answer: 'a phrase', keep: false }) }, { none: true })
     b.retry(T)
     const l = await leaseOf(b, T, OLD)
     expect(l.env.DISPLAY).toBe(ASKPASS_DISPLAY)

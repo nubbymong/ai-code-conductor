@@ -31,7 +31,7 @@ import { CONTAINER_NAME_RE, ENTRY_NONCE_RE, containerSessionStopScript, manualCo
 import { quoteArgForShell } from '../../shared/shell-quote'
 import type { SshRuntime } from '../../shared/types'
 import type { OldConfig, OldLeftRunning } from '../../shared/upgrade/old-data'
-import { EXEC_TIMEOUT_MS, execArgv, keyFileOf, sshFailure, type SshRunner, type SshTarget } from '../remote-helper/ssh-exec'
+import { EXEC_TIMEOUT_MS, execArgv, keyFileOf, signInSpawnOptions, sshFailure, type SshRunner, type SshTarget } from '../remote-helper/ssh-exec'
 import { leftDestinationAgrees } from './move-plan'
 
 // ── The frozen builders (copies of the old session code's) ─────────────────
@@ -188,7 +188,7 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
     }
     let child: ReturnType<SshRunner['spawn']>
     try {
-      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(signIn?.env ?? {}) } })
+      child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), signIn))
     } catch (e) {
       settled = true
       resolve({ ran: false, why: (e as Error).message })
