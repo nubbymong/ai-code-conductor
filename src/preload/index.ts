@@ -1081,8 +1081,9 @@ export interface ElectronAPI {
   }
   cli: {
     /** true: found; false: asked and not there; null: could not tell (the
-     *  PowerShell profile or the login shell gave no answer), which is not a
-     *  not-found: keep what is shown and ask again. */
+     *  PowerShell profile gave no answer and a retry is still to come, or the
+     *  login shell gave none), which is not a not-found: keep what is shown and
+     *  ask again. */
     check: () => Promise<boolean | null>
     path: () => Promise<string | null>
     version: () => Promise<string | null | import('../shared/providers').ProviderLaunchRefused>

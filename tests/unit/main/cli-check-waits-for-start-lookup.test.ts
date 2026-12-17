@@ -230,13 +230,15 @@ describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
   it('the retry of the profile question failed too: false from then on, the dot goes red; before that, null', async () => {
     setClaudeProfileLookupAllowed(() => true)
     h.profile = 'failed'
-    const ask = async (waitMs: number): Promise<unknown> => {
+    /** The check, asked `afterMs` later than the last. */
+    const ask = async (afterMs: number): Promise<unknown> => {
+      await vi.advanceTimersByTimeAsync(afterMs)
       let answer: unknown = 'not answered yet'
       void cliCheck().then((a) => { answer = a })
-      await vi.advanceTimersByTimeAsync(waitMs)
+      await vi.advanceTimersByTimeAsync(1)
       return answer
     }
-    expect(await ask(1), 'the first failure: a retry is still to come').toBe(null)
+    expect(await ask(0), 'the first failure: a retry is still to come').toBe(null)
     expect(await ask(PROFILE_RETRY_AFTER_FAILURE_MS - 1000), 'just before the retry is due').toBe(null)
     expect(await ask(2000), 'the retry was asked and failed too: nothing is left to ask').toBe(false)
     expect(await ask(30_000), 'and the next poll').toBe(false)

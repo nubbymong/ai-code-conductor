@@ -298,13 +298,18 @@ export async function findClaudeOnWindowsAsync(
  *  PATH, else the PowerShell profile), false when it was asked for and is not
  *  there, null when it could not be told: the walk found none and the
  *  question to the user's PowerShell profile got no answer (it did not start
- *  or timed out) with no path an earlier question named. A kept failure is
- *  read as it stands, so the bar's confirm 2 s later gets null too, and the
- *  next ask after the retry (PROFILE_RETRY_AFTER_FAILURE_MS) asks the profile
- *  again. Null is not "not found": a PC that has Claude Code must not read as
- *  one that has not for the minutes a slow profile takes. Not while Claude
- *  Code is switched off or before main has set that rule (nothing is asked,
- *  so the answer is false, as before). Never rejects. */
+ *  or timed out) with no path an earlier question named, and a retry of that
+ *  question is still to come. A kept failure is read as it stands, so the
+ *  bar's confirm 2 s later gets null too, and the next ask after the retry
+ *  (PROFILE_RETRY_AFTER_FAILURE_MS) asks the profile again. Null is not "not
+ *  found": a PC that has Claude Code must not read as one that has not for
+ *  the minutes a slow profile takes. It does not last: once the retry has
+ *  failed too (the second failure at the same PATH refresh count, kept like an
+ *  answer, retryAt null) nothing is asked again until a check the user asks
+ *  for, so the answer is false, the dot goes red, reads Not found and opens
+ *  the install help. Not while Claude Code is switched off or before main has
+ *  set that rule (nothing is asked, so the answer is false, as before). Never
+ *  rejects. */
 export async function checkClaudeOnWindowsAsync(
   env: NodeJS.ProcessEnv,
   stat?: (p: string) => Promise<boolean>,
@@ -314,7 +319,8 @@ export async function checkClaudeOnWindowsAsync(
   if (found !== null) return true
   if (!profileConsulted) return false
   const kept = profileKept
-  return kept !== null && kept.failed && kept.found === null && kept.refreshes === windowsPathRefreshCount() ? null : false
+  // A retry still to come: null. None left (the second failure was kept like an answer): false.
+  return kept !== null && kept.failed && kept.found === null && kept.refreshes === windowsPathRefreshCount() && kept.retryAt !== null ? null : false
 }
 
 /** Claude Code in the folders PATH names (`env`): the walk alone, in a
