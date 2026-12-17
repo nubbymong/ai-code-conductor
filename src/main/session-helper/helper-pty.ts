@@ -1167,7 +1167,9 @@ export class HelperPty implements IPty {
       const why = (err as Error).message
       if (this.exited || this.released) return
       if (this.ending) { if (!this.endStarted) void this.endHolder(null); return }
-      if (mode === 'adopt') { this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn); return }
+      // The holder's refusal of the take-over's attach (its session ended, a code of its own) is an answer: no lost link
+      // (attachRefused); a dropped connection or no reply is not one, so a retry still open for the tab says gaveup.
+      if (mode === 'adopt') { this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn, false, err, attachRefused(err)); return }
       // The connection dropped under the attach: tried again (within the budget).
       if (conn.isClosed && !this.replaced) { void this.reconnect('the connection closed while it attached'); return }
       // 2.1.3-beta.34 (recheck RSr4): an attach again whose holder said hello
@@ -1188,6 +1190,10 @@ export class HelperPty implements IPty {
       }
       // An attach again its holder refused (it is ending by its away clock): lost, as a holder gone is.
       if (mode === 'again') { this.lost(`the terminal could not be attached again: ${why}`, attachRefused(err)); return }
+      // A launch whose first attach failed on a live connection ends with no attach, as a start that starts nothing does: a retry
+      // still open for the tab (an earlier terminal said `retrying` or `gaveup`, and this restart's launch went through) would
+      // stay open with no button. The holder's refusal says `back` (the machine answered), no reply or a dropped link `gaveup`.
+      this.endOpenRetry(attachRefused(err))
       this.giveUp(`the terminal could not be attached: ${why}`)
       return
     }
@@ -1745,6 +1751,18 @@ export class HelperPty implements IPty {
   }
 
   /**
+   * 2.1.3-beta.40: this terminal ends with no attach (its start started nothing, or its first attach failed) while a retry is
+   * still open for its tab (an earlier terminal said `retrying` or `gaveup`, and nothing after): no attach will close it, so it
+   * says the word the machine's answer earns, with this terminal's number. `answered`: the machine ANSWERED (a refusal of its
+   * own: no lost link), so `back`, unless this terminal is closing (its tab ends the incident); else `gaveup`, and the bar reads
+   * Unreachable with Reconnect. Nothing is said while no retry is open for the tab.
+   */
+  private endOpenRetry(answered: boolean): void {
+    if (!retryOpen.has(this.label)) return
+    if (answered) { if (!this.ending) this.sayRetry('back') } else this.sayRetry('gaveup')
+  }
+
+  /**
    * 2.1.3-beta.34 (the approved "Restart session" mockup v2, its
    * Disconnected: "The session helper did not answer."): the connection kept
    * dropping (REATTACH_TRIES within REATTACH_WINDOW_MS), or its holder did
@@ -1949,10 +1967,7 @@ export class HelperPty implements IPty {
    */
   private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false, err?: unknown, answered: boolean = connectAnswered(err)): void {
     if (this.exited) return
-    if ((nothing || this.driver.startsNothing === true) && retryOpen.has(this.label)) {
-      // Answered: no lost link (a terminal that is closing says nothing: its tab ends the incident).
-      if (answered) { if (!this.ending) this.sayRetry('back') } else this.sayRetry('gaveup')
-    }
+    if (nothing || this.driver.startsNothing === true) this.endOpenRetry(answered)
     this.driver.log(nothing || this.ending || this.driver.startsNothing
       ? `[session-helper] ${this.sid}: nothing is started for this terminal, because ${why}`
       : `[session-helper] ${this.sid}: starting it the usual way, because ${why}`)
