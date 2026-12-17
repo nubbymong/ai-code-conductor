@@ -152,6 +152,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
 import GlobalLogsView from '../../../src/renderer/components/GlobalLogsView'
 import { LIST_REFRESH_MS } from '../../../src/renderer/components/logs/list-words'
 import { useSentinelStore } from '../../../src/renderer/stores/sentinelStore'
+import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const roots: Array<() => void> = []
@@ -488,6 +489,15 @@ describe('GlobalLogsView: search', () => {
     await typeInto(searchBox(container), 'needle')
     await act(async () => { searchBox(container).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(20) })
     expect(searchBox(container).value).toBe('')
+  })
+
+  it('/ is not taken while the page is in a tab that is not on screen, and is once it is', async () => {
+    const hidden = await mount(<TabOnScreen shown={false}><GlobalLogsView /></TabOnScreen>)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })) })
+    expect(document.activeElement).not.toBe(searchBox(hidden.container))
+    const shown = await mount(<TabOnScreen shown><GlobalLogsView /></TabOnScreen>)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true })) })
+    expect(document.activeElement).toBe(searchBox(shown.container))
   })
 
   it('/ typed into another field is not taken from it', async () => {

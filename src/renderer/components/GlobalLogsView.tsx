@@ -25,6 +25,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { acquireLogsFollow } from '../lib/logs-follow'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import type { ConversationBy, ConversationGroups, ConversationRow, PlacedHit } from '../../shared/logs-conversations'
 
 const logsIcon = (
@@ -88,6 +89,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const seq = useRef(0)
   const instantSearch = useRef(false)
   const searchRef = useRef<HTMLInputElement>(null)
+  const onScreen = useSurfaceOnScreen()
 
   // The page follows live while it is on screen, and only then: the page host lets
   // this effect go at a hide and sets it up again at a show (LG1). Declared BEFORE the
@@ -184,8 +186,10 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     return () => { live = false; clearTimeout(t) }
   }, [q, loggingEnabled, searchAgain])
 
-  // '/' puts the cursor in the search field, unless the reader is typing somewhere or a dialog is up.
+  // '/' puts the cursor in the search field, unless the reader is typing somewhere or a dialog is up,
+  // and only while this page's tab is on screen.
   useEffect(() => {
+    if (!onScreen) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target
@@ -196,7 +200,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [onScreen])
 
   const searching = q !== ''
   const shownHits = searching && found && found.q === q ? found.hits : null
