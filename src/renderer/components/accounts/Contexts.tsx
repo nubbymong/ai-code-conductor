@@ -9,7 +9,7 @@ import React from 'react'
 import type { AccountContext, AccountView as SavedView } from '../../../shared/account-views'
 import { PROVIDER_NAMES } from '../../provider-names'
 
-function Chip({ pressed, onClick, children, testId, title }: { pressed: boolean; onClick: () => void; children: React.ReactNode; testId: string; title?: string }) {
+export function Chip({ pressed, onClick, children, testId, title }: { pressed: boolean; onClick: () => void; children: React.ReactNode; testId: string; title?: string }) {
   return (
     <button
       type="button"

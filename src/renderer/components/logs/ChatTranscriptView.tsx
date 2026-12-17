@@ -25,6 +25,9 @@ import ToolCallRow from './ToolCallRow'
 import { CodexGlyph } from '../sidebar/Badges'
 import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import type { Logs2Message } from '../../hooks/useWindowedTurns'
+import Skeleton from './Skeleton'
+import LogState from './LogState'
+import { timeOf } from './list-words'
 
 // esbuild rejects `\u{...}` escapes in JSX (CLAUDE.md) — build the glyphs here.
 const YOU_GLYPH = String.fromCodePoint(0x276f) // ❯ HEAVY RIGHT-POINTING ANGLE
@@ -44,6 +47,8 @@ export interface ChatTranscriptViewProps {
   loadingOlder: boolean
   error: Error | null
   loadOlder: () => Promise<void>
+  /** Read the first page again after it failed; with none, the failure is only said. */
+  retry?: () => void
   prependToken: number
   /**
    * A search-hit / timeline-rail jump target surfaced by useWindowedTurns. When
@@ -89,6 +94,24 @@ function DividerRow({ kind, content }: { kind: 'clear' | 'relaunch'; content: st
   )
 }
 
+/** The rows the reader did not type, each one quiet line: its kind and its time. The text is not drawn. */
+const QUIET: Readonly<Record<string, string>> = {
+  command: 'Command',
+  background: 'Background',
+  interrupt: 'Interrupted',
+  compaction: 'Compacted',
+  context: 'Context',
+}
+
+function QuietLine({ kind, ts }: { kind: string; ts: number }) {
+  return (
+    <div data-quiet={kind} className="lg-quiet">
+      <span>{QUIET[kind]}</span>
+      <time>{timeOf(ts)}</time>
+    </div>
+  )
+}
+
 function MessageRow({ m }: { m: Logs2Message }) {
   const r = roleLabel(m.role, m.provider)
   return (
@@ -116,6 +139,12 @@ function TranscriptRow({ m }: { m: Logs2Message }) {
       return <DividerRow kind="clear" content={m.content} />
     case 'relaunch':
       return <DividerRow kind="relaunch" content={m.content} />
+    case 'command':
+    case 'background':
+    case 'interrupt':
+    case 'compaction':
+    case 'context':
+      return <QuietLine kind={m.kind} ts={m.ts} />
     default:
       return null
   }
@@ -129,6 +158,7 @@ export function ChatTranscriptView({
   loadingOlder,
   error,
   loadOlder,
+  retry,
   prependToken,
   jumpTarget,
   className,
@@ -278,20 +308,14 @@ export function ChatTranscriptView({
       data-testid="chat-transcript"
       className={`relative h-full overflow-y-auto overflow-x-hidden ${className ?? ''}`}
     >
-      {/* Top sentinel — also surfaces the older-load spinner. */}
-      <div data-sentinel="top" className="h-2 w-full">
-        {loadingOlder && (
-          <div className="py-1 text-center text-[11px] text-[var(--text-muted)]">loading earlier…</div>
-        )}
+      {/* Top sentinel: grey bars stand in the place of an older page on its way. */}
+      <div data-sentinel="top" className="min-h-2 w-full">
+        {loadingOlder && <Skeleton />}
       </div>
 
-      {loading && messages.length === 0 && (
-        <div className="py-6 text-center text-sm text-[var(--text-muted)]">loading…</div>
-      )}
+      {loading && messages.length === 0 && <Skeleton className="px-2" />}
       {error && !loading && messages.length === 0 && (
-        <div className="py-6 text-center text-sm text-[var(--text-muted)]">
-          couldn’t load this transcript
-        </div>
+        <LogState words="Could not load" action="Retry" onAction={retry} />
       )}
 
       <div className="flex flex-col gap-0.5 pb-4">

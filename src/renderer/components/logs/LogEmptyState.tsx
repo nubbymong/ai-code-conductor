@@ -18,7 +18,6 @@ export type LogEmptyReason =
   | 'ssh'
   | 'logging-off'
   | 'no-transcript'
-  | 'select' // global view, nothing selected yet
 
 export interface LogEmptyStateProps {
   reason: LogEmptyReason
@@ -51,17 +50,12 @@ function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName =
         body: 'Turn indexing on in Settings (or for this session) to record and browse the conversation.',
       }
     case 'no-transcript':
+    default:
       return {
         title: 'No conversation detected yet',
         body: watchedCwd
           ? `Watching ${watchedCwd} for ${agentName}'s transcript — turns appear here as the conversation starts.`
           : `Watching for ${agentName}'s transcript — turns appear here as the conversation starts.`,
-      }
-    case 'select':
-    default:
-      return {
-        title: 'Select a slot',
-        body: 'Choose a session slot on the left to view its conversation, or search across everything above.',
       }
   }
 }

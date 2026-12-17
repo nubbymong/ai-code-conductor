@@ -326,9 +326,9 @@ describe('a session\'s Logs pane', () => {
     })
 
     describe('what the transcript view says is what its latest read found', () => {
-      // The transcript view draws "couldn't load this transcript" only for a read that failed,
+      // The transcript view says "Could not load" only for a read that failed,
       // so a later read that succeeds, with no rows, must take the line away.
-      const COULDNT = /couldn.t load this transcript/
+      const COULDNT = /Could not load/
       let down = true
       const rejectedAtFirst = async (): Promise<void> => {
         down = true

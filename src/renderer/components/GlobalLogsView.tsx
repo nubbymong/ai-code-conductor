@@ -1,16 +1,31 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// The Logs page (LOGS40): a list of conversations on the left, grouped the way the
+// reader chooses (Recent, Projects, Machines, Accounts, Dates), one conversation open
+// on the right with an outline beside it, and one search over all of it. A conversation
+// is the unit: it is what the worker keeps (conversations, in main/logging/
+// conversations.ts), not a config's slot. The page opens on Recent with the latest
+// finished conversation open, never on an empty pane.
+//
+// The page reads what it shows and nothing else: the groups' names and counts, the
+// rows of each open group, one conversation's messages (through the windowed hook),
+// its outline once its first page is in. Every state is a few words or grey bars.
+//
+// Effects: each READS and sets what it read when the answer lands, never in the
+// effect's own body (the page host sets every effect up again at a show; a reading
+// effect asks afresh, which is right; a resetting one would put things back).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
-import LogTree, { type SlotRow } from './LogTree'
-import LogEmptyState from './logs/LogEmptyState'
-import ChatTranscriptView from './logs/ChatTranscriptView'
-import TimelineRail, { type ViewportRange, type SearchHit } from './logs/TimelineRail'
-import { useWindowedTurns, type Logs2Scope } from '../hooks/useWindowedTurns'
-import { useConfigStore } from '../stores/configStore'
+import { ConversationList, type ListState } from './logs/ConversationList'
+import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
+import LogState from './logs/LogState'
+import Skeleton from './logs/Skeleton'
+import { countOf, LIST_REFRESH_MS, projectName } from './logs/list-words'
+import { DotsButton, ItemMenu, type MenuEntry } from './ui/ItemMenu'
+import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
-import { orphanSessionId, slotKeyForSession } from './logs/slot-key'
 import { acquireLogsFollow } from '../lib/logs-follow'
+import type { ConversationBy, ConversationGroups, ConversationRow, PlacedHit } from '../../shared/logs-conversations'
 
 const logsIcon = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -18,84 +33,30 @@ const logsIcon = (
   </svg>
 )
 
-/** One FTS hit from logs2.search. */
-interface SearchHitRow {
-  runId: number
-  idx: number
-  configId: string | null
-  sessionId: string
-  snippet: string
+/** The wait after the last key before the search is read. */
+const SEARCH_WAIT_MS = 300
+/** Matches the search brings back at most. */
+const SEARCH_LIMIT = 100
+const NO_HITS: PlacedHit[] = []
+
+/** Menu 43: the page's More. */
+export function logsMenu(act: { deleteAll: () => void }): MenuEntry[] {
+  return [{ id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true }]
 }
 
-/**
- * Right pane for a selected slot. Owns the SINGLE useWindowedTurns instance and
- * shares it across the transcript view + the timeline rail (so they drive one
- * window — never a double subscription). The rail's onJump is win.jumpTo; the
- * viewportRange is derived from the first/last mounted message; searchHits feed
- * the rail's markers. The rail reads its summary only once the first page is in
- * (or has failed: loading is over), so the page's read is posted first.
- */
-function SlotTranscriptPanel({
-  scope,
-  searchHits,
-  jumpRequest,
-}: {
-  scope: Logs2Scope
-  searchHits: SearchHit[]
-  /** A search-hit click; the panel forwards it to the shared hook's jumpTo. */
-  jumpRequest: { runId: number; idx: number; seq: number } | null
-}) {
-  const win = useWindowedTurns(scope)
+/** What the page knows of a conversation it has been shown: its title, and whether it is live now. */
+type Known = Record<number, { title: string; live: boolean; provisional?: true }>
 
-  // Forward a search-hit jump to the shared hook. The `seq` makes repeated jumps
-  // to the same (runId,idx) re-fire.
-  // Taken once: a page that was hidden has this effect set up again when it is
-  // shown (PageHost), and the reader is not taken back to a hit they have left.
-  const takenSeq = useRef<number | null>(null)
-  useEffect(() => {
-    if (!jumpRequest || takenSeq.current === jumpRequest.seq) return
-    takenSeq.current = jumpRequest.seq
-    void win.jumpTo({ runId: jumpRequest.runId, idx: jumpRequest.idx })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jumpRequest?.seq])
-
-  // Derive the viewportRange from SCALAR deps (the first/last message's
-  // runId+idx and the array length) rather than `win.messages` identity. During
-  // live-follow the parent hook hands back a NEW messages array on every tail
-  // push, so depending on its identity would churn this object ~1×/sec and force
-  // the TimelineRail to re-decimate the whole transcript each second.
-  const first = win.messages[0]
-  const last = win.messages[win.messages.length - 1]
-  const viewportRange: ViewportRange | undefined = useMemo(() => {
-    if (!first || !last) return undefined
-    return { startRunId: first.runId, startIdx: first.idx, endRunId: last.runId, endIdx: last.idx }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [first?.runId, first?.idx, last?.runId, last?.idx, win.messages.length])
-
-  return (
-    <div className="flex-1 flex min-w-0 bg-[var(--surface-stage)]">
-      <ChatTranscriptView
-        messages={win.messages}
-        follow={win.follow}
-        setFollow={win.setFollow}
-        loading={win.loading}
-        loadingOlder={win.loadingOlder}
-        error={win.error}
-        loadOlder={win.loadOlder}
-        prependToken={win.prependToken}
-        jumpTarget={win.jumpTarget}
-        className="flex-1 min-w-0 px-2"
-      />
-      <TimelineRail
-        scope={scope}
-        enabled={!win.loading || win.messages.length > 0}
-        onJump={win.jumpTo}
-        searchHits={searchHits}
-        viewportRange={viewportRange}
-        className="my-2 mr-1.5"
-      />
-    </div>
-  )
+/** The rows added to what is known; the same object when nothing changed (no render for a read that found nothing new). */
+function withRows(cur: Known, rows: readonly ConversationRow[]): Known {
+  let next: Known | null = null
+  for (const r of rows) {
+    const had = cur[r.conversationId]
+    if (had && !had.provisional && had.title === r.title && had.live === r.live) continue
+    next ??= { ...cur }
+    next[r.conversationId] = { title: r.title, live: r.live }
+  }
+  return next ?? cur
 }
 
 interface Props {
@@ -106,242 +67,290 @@ interface Props {
 export default function GlobalLogsView({ initialSessionId, onInitialSessionConsumed }: Props = {}) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   const accountAliases = useSettingsStore((s) => s.settings.accountAliases)
+  const updateSettings = useSettingsStore((s) => s.updateSettings)
   const profiles = useAccountProfilesStore((s) => s.profiles)
-  const configs = useConfigStore((s) => s.configs)
 
-  const [slots, setSlots] = useState<SlotRow[]>([])
-  const [selected, setSelected] = useState<SlotRow | null>(null)
+  const [by, setBy] = useState<ConversationBy>('recent')
+  const [read, setRead] = useState<{ by: ConversationBy; res: ConversationGroups | 'failed' } | null>(null)
+  // Moves when the list is to be read again: a push, the end of the build, a delete, a Retry.
+  const [version, setVersion] = useState(0)
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [known, setKnown] = useState<Known>({})
+  const [jump, setJump] = useState<JumpRequest | null>(null)
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<SearchHitRow[]>([])
-  const [jumpRequest, setJumpRequest] = useState<{ runId: number; idx: number; seq: number } | null>(null)
-  const [accountFilter, setAccountFilter] = useState('all')
+  const [found, setFound] = useState<{ q: string; hits: PlacedHit[] | 'failed' } | null>(null)
+  const [searchAgain, setSearchAgain] = useState(0)
+  const [moreAt, setMoreAt] = useState<HTMLElement | null>(null)
+  const [ask, setAsk] = useState<'one' | 'all' | null>(null)
   const [busy, setBusy] = useState(false)
-  const seqRef = useRef(0)
-
-  const refresh = useCallback(async () => {
-    // The logs worker can crash / be in restart-backoff; an uncaught reject here
-    // raised an unhandled rejection and could wedge the view. Catch, log, and
-    // leave the existing slots in place (the empty state already covers no-data).
-    try {
-      const rows = (await window.electronAPI.logs2.listSlots()) as SlotRow[]
-      setSlots(rows)
-    } catch (err) {
-      console.error('[GlobalLogsView] listSlots failed', err)
-    }
-  }, [])
+  const [askFailed, setAskFailed] = useState(false)
+  const [linkTaken, setLinkTaken] = useState<string | null>(null)
+  const seq = useRef(0)
+  const instantSearch = useRef(false)
+  const searchRef = useRef<HTMLInputElement>(null)
 
   // The page follows live while it is on screen, and only then: the page host lets
   // this effect go at a hide and sets it up again at a show (LG1). Declared BEFORE the
   // read below: effects run in order and main hands both to the log worker in the
   // order sent, so the catch-up pass that follow ON starts has stored what the tails
-  // left before the slots' counts are read.
+  // left before the groups' counts are read.
   useEffect(() => acquireLogsFollow(), [])
 
-  useEffect(() => { if (loggingEnabled !== false) void refresh() }, [loggingEnabled, refresh])
+  // The groups: their names and counts, read for the way they are grouped.
+  useEffect(() => {
+    if (loggingEnabled === false) return
+    let live = true
+    window.electronAPI.logs2.conversationGroups({ by }).then(
+      (res) => {
+        if (!live) return
+        const ok = !!res && Array.isArray(res.groups)
+        setRead({ by, res: ok ? { building: !!res.building, groups: res.groups } : { building: false, groups: [] } })
+      },
+      () => { if (live) setRead({ by, res: 'failed' }) },
+    )
+    return () => { live = false }
+  }, [loggingEnabled, by, version])
 
-  const nameForAccount = useCallback(
-    (email: string | null) => (email ? resolveAccountNameByEmail(email, profiles, accountAliases) : null),
+  // What the worker pushes: the end of its one-time build says so at once; a message
+  // stored says so soon, and once for a burst of them.
+  useEffect(() => {
+    if (loggingEnabled === false) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const off = window.electronAPI.logs2.onNewMessages((e) => {
+      if (e.built) { setVersion((v) => v + 1); return }
+      if (timer) return
+      timer = setTimeout(() => { timer = null; setVersion((v) => v + 1) }, LIST_REFRESH_MS)
+    })
+    return () => { off(); if (timer) clearTimeout(timer) }
+  }, [loggingEnabled])
+
+  // The Memory link: the session's own conversation opens, and the link is taken. A
+  // session nothing is stored for leaves the page on the latest.
+  const linkPending = !!initialSessionId && linkTaken !== initialSessionId
+  useEffect(() => {
+    if (!initialSessionId || linkTaken === initialSessionId) return
+    let live = true
+    void (async () => {
+      let id: number | null = null
+      try {
+        const res = await window.electronAPI.logs2.conversationForSession({ sessionId: initialSessionId })
+        id = typeof res === 'number' ? res : null
+      } catch { /* the page stays on the latest */ }
+      if (!live) return
+      if (id !== null) { setOpenId(id); setJump(null) }
+      setLinkTaken(initialSessionId)
+      onInitialSessionConsumed?.()
+    })()
+    return () => { live = false }
+  }, [initialSessionId, linkTaken]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const list: ListState = useMemo(() => {
+    if (read === null || read.by !== by) return { kind: 'loading' }
+    if (read.res === 'failed') return { kind: 'failed' }
+    return { kind: 'ready', by: read.by, building: read.res.building, groups: read.res.groups }
+  }, [read, by])
+  const groups = list.kind === 'ready' && !list.building ? list.groups : null
+
+  // Nothing open and a list to open from: the latest finished conversation (Recent's
+  // first day; the first group of any other grouping), else the live one.
+  useEffect(() => {
+    if (openId !== null || linkPending || !groups || groups.length === 0) return
+    const g = (by === 'recent' ? groups.find((x) => x.key !== 'live') : undefined) ?? groups[0]
+    let live = true
+    window.electronAPI.logs2.conversations({ by, key: g.key, limit: 1 }).then(
+      (rows) => {
+        if (!live || !Array.isArray(rows) || !rows[0]) return
+        setKnown((k) => withRows(k, rows))
+        setOpenId((cur) => cur ?? rows[0].conversationId)
+      },
+      () => { /* the list says it could not load; nothing is open */ },
+    )
+    return () => { live = false }
+  }, [openId, linkPending, groups, by])
+
+  // The search: read once the typing stops, tagged with the words it was read for.
+  const q = query.trim()
+  useEffect(() => {
+    if (!q || loggingEnabled === false) return
+    let live = true
+    const wait = instantSearch.current ? 0 : SEARCH_WAIT_MS
+    instantSearch.current = false
+    const t = setTimeout(() => {
+      window.electronAPI.logs2.search({ query: q, limit: SEARCH_LIMIT }).then(
+        (rows) => { if (live) setFound({ q, hits: Array.isArray(rows) ? rows : [] }) },
+        () => { if (live) setFound({ q, hits: 'failed' }) },
+      )
+    }, wait)
+    return () => { live = false; clearTimeout(t) }
+  }, [q, loggingEnabled, searchAgain])
+
+  // '/' puts the cursor in the search field, unless the reader is typing somewhere or a dialog is up.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+      const t = e.target
+      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      if (document.querySelector('[data-dialog-overlay]')) return
+      e.preventDefault()
+      searchRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const searching = q !== ''
+  const shownHits = searching && found && found.q === q ? found.hits : null
+  // The matches that are in the open conversation: marked on its outline.
+  const here = useMemo(
+    () => (Array.isArray(shownHits) && openId !== null ? shownHits.filter((h) => h.conversationId === openId) : NO_HITS),
+    [shownHits, openId],
+  )
+
+  const accountName = useCallback(
+    (email: string) => resolveAccountNameByEmail(email, profiles, accountAliases) || null,
     [profiles, accountAliases],
   )
 
-  const liveConfigIds = useMemo(() => new Set(configs.map((c) => c.id)), [configs])
-
-  const filteredSlots = useMemo(
-    () => (accountFilter === 'all' ? slots : slots.filter((s) => s.accountEmail === accountFilter)),
-    [slots, accountFilter],
-  )
-
-  // Deselect the current slot if it is no longer visible after an accountFilter change.
-  useEffect(() => {
-    if (selected && !filteredSlots.some((s) => s.slotKey === selected.slotKey)) {
-      setSelected(null)
-    }
-  }, [filteredSlots, selected])
-
-  const accounts = useMemo(() => {
-    const seen = new Map<string, string>()
-    for (const s of slots) if (s.accountEmail && !seen.has(s.accountEmail)) seen.set(s.accountEmail, nameForAccount(s.accountEmail) || s.accountEmail)
-    return Array.from(seen, ([email, name]) => ({ email, name }))
-  }, [slots, nameForAccount])
-
-  // Map a slot to a transcript scope. Prefer the configId; fall back to the
-  // BARE sessionId for an orphan slot with no configId. listSlots synthesizes an
-  // orphan slotKey as "orphan:<sessionId>", but the DB matches the bare
-  // runs.sessionId column — so the "orphan:" prefix must be stripped before it is
-  // used as a sessionId scope (and at the hit↔slot comparison sites below).
-  const scopeFor = useCallback((s: SlotRow): Logs2Scope => {
-    return s.configId ? { configId: s.configId } : { sessionId: orphanSessionId(s.slotKey) }
+  const onRows = useCallback((rows: ConversationRow[]) => setKnown((k) => withRows(k, rows)), [])
+  const onOpen = useCallback((row: ConversationRow) => {
+    setKnown((k) => withRows(k, [row]))
+    setOpenId(row.conversationId)
+    setJump(null)
+  }, [])
+  const onOpenHit = useCallback((h: PlacedHit) => {
+    // A match carries no title: the project stands in until a read of its group knows it.
+    setKnown((k) => (k[h.conversationId] ? k : { ...k, [h.conversationId]: { title: projectName(h.projectCwd) ?? 'Conversation', live: false, provisional: true } }))
+    setOpenId(h.conversationId)
+    setJump({ runId: h.runId, idx: h.idx, seq: ++seq.current })
   }, [])
 
-  // Debounced FTS search.
-  useEffect(() => {
-    const q = query.trim()
-    if (!q) { setHits([]); return }
-    let active = true
-    const t = setTimeout(async () => {
-      try {
-        const rows = (await window.electronAPI.logs2.search({ query: q, limit: 100 })) as SearchHitRow[]
-        if (active) setHits(rows)
-      } catch (err) {
-        console.error('[GlobalLogsView] search failed', err)
-        if (active) setHits([])
+  const clearQuery = () => { setQuery(''); setFound(null) }
+  const retryList = () => { setRead(null); setVersion((v) => v + 1) }
+  const retrySearch = () => { instantSearch.current = true; setFound(null); setSearchAgain((n) => n + 1) }
+
+  const confirmDelete = async () => {
+    if (busy || !ask) return
+    setBusy(true)
+    setAskFailed(false)
+    try {
+      if (ask === 'all') {
+        await window.electronAPI.logs2.clearAll()
+        clearQuery()
+      } else if (openId !== null) {
+        await window.electronAPI.logs2.deleteConversation({ conversationId: openId })
       }
-    }, 300)
-    return () => { active = false; clearTimeout(t) }
-  }, [query])
-
-  // Search hits that belong to the SELECTED slot's scope — used as rail markers.
-  const scopedHits = useMemo<SearchHit[]>(() => {
-    if (!selected) return []
-    if (selected.configId) return hits.filter((h) => h.configId === selected.configId).map((h) => ({ runId: h.runId, idx: h.idx }))
-    const bare = orphanSessionId(selected.slotKey)
-    return hits.filter((h) => h.sessionId === bare).map((h) => ({ runId: h.runId, idx: h.idx }))
-  }, [hits, selected])
-
-  // Clicking a search hit: select the owning slot (if not already), clear the
-  // query so the transcript surface replaces the hit list, then jump to the hit.
-  const onSelectHit = useCallback((h: SearchHitRow) => {
-    const slot = slots.find((s) => (h.configId ? s.configId === h.configId : orphanSessionId(s.slotKey) === h.sessionId))
-    if (slot && slot.slotKey !== selected?.slotKey) setSelected(slot)
-    setQuery('')
-    setJumpRequest({ runId: h.runId, idx: h.idx, seq: ++seqRef.current })
-  }, [slots, selected])
-
-  const onSelectSlot = useCallback((s: SlotRow) => {
-    setQuery('')
-    setSelected(s)
-    setJumpRequest(null)
-  }, [])
-
-  // Deep-link from the Memory page: resolve the owning slot for a bare
-  // sessionId (the search-hit resolution can't be reused — SlotRow hides member
-  // sessionIds) via the logs2 session-config query, then select it. Fail-open:
-  // unknown/unindexed id -> stay unselected (spec §3.4).
-  useEffect(() => {
-    if (!initialSessionId || slots.length === 0) return
-    let active = true
-    void (async () => {
-      try {
-        const res = await window.electronAPI.logs2.sessionConfig({ sessionId: initialSessionId })
-        if (!active) return
-        const key = slotKeyForSession(initialSessionId, res?.configId ?? null)
-        const slot = slots.find((s) => s.slotKey === key)
-        if (slot) onSelectSlot(slot)
-      } catch { /* fail-open */ }
-      onInitialSessionConsumed?.()
-    })()
-    return () => { active = false }
-  }, [initialSessionId, slots]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const deleteSlot = useCallback(async (s: SlotRow) => {
-    if (busy) return
-    // deleteSlot does NOT protect a currently-running run — the worker marks the
-    // live tail failed if its slot is deleted mid-run. Honest copy: this removes
-    // INDEXED history; the conversation itself (Claude Code's in ~/.claude/projects,
-    // a Codex session's in its account's sessions folder) remains.
-    if (!window.confirm(`Delete indexed history for "${s.configLabel}"? This removes the app's index for this slot (the conversation itself, in ~/.claude/projects or a Codex account's sessions folder, is not affected) and cannot be undone.`)) return
-    setBusy(true)
-    try {
-      await window.electronAPI.logs2.deleteSlot({ scope: scopeFor(s) })
-      if (selected?.slotKey === s.slotKey) setSelected(null)
-      await refresh()
+      setOpenId(null)
+      setJump(null)
+      setAsk(null)
+      // The list goes: the next one is read afresh, and the latest of it opens.
+      setRead(null)
+      setVersion((v) => v + 1)
+    } catch (err) {
+      console.error('[GlobalLogsView] delete failed', err)
+      setAskFailed(true)
     } finally {
       setBusy(false)
     }
-  }, [busy, scopeFor, selected, refresh])
-
-  const clearAll = useCallback(async () => {
-    if (busy) return
-    if (!window.confirm('Delete ALL indexed conversation history? This removes the app\'s index for every slot (your conversations in ~/.claude/projects and in the Codex accounts\' sessions folders are not affected) and cannot be undone.')) return
-    setBusy(true)
-    try {
-      await window.electronAPI.logs2.clearAll()
-      setSelected(null)
-      setQuery('')
-      setHits([])
-      await refresh()
-    } finally {
-      setBusy(false)
-    }
-  }, [busy, refresh])
+  }
+  const closeAsk = () => { if (!busy) { setAsk(null); setAskFailed(false) } }
 
   if (loggingEnabled === false) {
     return (
       <PageFrame icon={logsIcon} iconAccent="mauve" title="Logs" scrollable={false}>
-        <div className="flex-1 flex items-center justify-center">
-          <div className="text-center max-w-[260px]">
-            <h3 className="text-sm font-medium text-subtext1 mb-1">Conversation indexing is off</h3>
-            <p className="text-xs text-overlay0">Enable session logging in Settings to record and browse your conversations.</p>
-          </div>
-        </div>
+        <LogState className="lg-off" words="Logging is off" action="Turn on" onAction={() => void updateSettings({ loggingEnabled: true })} />
       </PageFrame>
     )
   }
 
-  const headerActions = (
-    <div className="flex items-center gap-2">
-      <div className="flex items-center gap-2 bg-surface0/40 rounded-lg border border-surface0/80 px-2.5 py-1 focus-within:border-blue/40 transition-all">
-        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" className="text-overlay0 shrink-0"><circle cx="6" cy="6" r="4.5" stroke="currentColor" strokeWidth="1.2" /><line x1="9.5" y1="9.5" x2="12.5" y2="12.5" stroke="currentColor" strokeWidth="1.2" /></svg>
-        <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search all conversations" className="bg-transparent text-text text-xs outline-none border-none placeholder:text-overlay0 font-mono w-48" />
+  const total = groups ? groups.reduce((n, g) => n + g.count, 0) : 0
+  const open = openId !== null ? known[openId] : undefined
+  const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
+
+  const head = (
+    <div className="lg-acts">
+      <div className="lg-find" onClick={() => searchRef.current?.focus()}>
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4.2" /><path d="M9.2 9.2L12.5 12.5" /></svg>
+        <input
+          ref={searchRef}
+          type="text"
+          role="searchbox"
+          value={query}
+          placeholder="Search"
+          aria-label="Search conversations"
+          spellCheck={false}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); clearQuery() } }}
+        />
+        {query && (
+          <button type="button" className="x" aria-label="Clear search" title="Clear search" onClick={clearQuery}>
+            <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+          </button>
+        )}
       </div>
-      <button onClick={() => void clearAll()} disabled={busy} className="px-2.5 py-0.5 text-xs rounded border border-surface1 bg-surface0 text-overlay1 hover:bg-red/10 hover:text-red hover:border-red/40 transition-colors disabled:opacity-50" title="Delete all indexed history (your conversations in Claude Code's and Codex's own files are not affected)">
-        Clear all
-      </button>
+      <DotsButton label="More" expanded={moreAt !== null} onOpen={(el) => setMoreAt((x) => (x ? null : el))} testId="logs-more" className="lg-ib" />
+      {moreAt && (
+        <ItemMenu label="Logs" items={logsMenu({ deleteAll: () => setAsk('all') })} at={moreAt} onClose={() => setMoreAt(null)} testId="logs-menu" />
+      )}
     </div>
   )
 
   return (
-    <PageFrame icon={logsIcon} iconAccent="mauve" title="Logs" context={`${slots.length} slot${slots.length !== 1 ? 's' : ''} indexed`} actions={headerActions} scrollable={false}>
-      <div className="flex-1 flex overflow-hidden">
-        <LogTree
-          slots={filteredSlots}
-          liveConfigIds={liveConfigIds}
-          selectedKey={selected?.slotKey ?? null}
-          onSelect={onSelectSlot}
-          onDeleteSlot={(s) => void deleteSlot(s)}
-          nameForAccount={nameForAccount}
-          accounts={accounts}
-          accountFilter={accountFilter}
-          onAccountFilter={setAccountFilter}
+    <PageFrame
+      icon={logsIcon}
+      iconAccent="mauve"
+      title="Logs"
+      context={total > 0 ? <span data-testid="logs-count">{countOf(total, 'conversation')}</span> : undefined}
+      actions={head}
+      scrollable={false}
+    >
+      <div className="lg-body">
+        <ConversationList
+          by={by}
+          onBy={setBy}
+          list={list}
+          search={searching ? { hits: shownHits } : null}
+          version={version}
+          openId={openId}
+          onOpen={onOpen}
+          onOpenHit={onOpenHit}
+          onRows={onRows}
+          onRetry={retryList}
+          onRetrySearch={retrySearch}
+          accountName={accountName}
         />
-        <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-          {query.trim() ? (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              {hits.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center bg-[var(--surface-stage)]">
-                  <p className="text-xs text-overlay0">No matches.</p>
-                </div>
-              ) : (
-                <div className="flex-1 overflow-y-auto bg-[var(--surface-stage)] p-2 space-y-1">
-                  {hits.map((h, i) => (
-                    <button
-                      key={`${h.sessionId}:${h.runId}:${h.idx}:${i}`}
-                      onClick={() => onSelectHit(h)}
-                      className="w-full text-left rounded-md px-3 py-2 bg-surface0/40 hover:bg-surface0/70 border border-transparent hover:border-surface1 transition-colors"
-                    >
-                      <div className="flex items-center gap-2 text-[10px] text-overlay0">
-                        <span className="text-text font-medium truncate">
-                          {slots.find((s) => (h.configId ? s.configId === h.configId : orphanSessionId(s.slotKey) === h.sessionId))?.configLabel ?? h.sessionId.slice(0, 8)}
-                        </span>
-                      </div>
-                      {h.snippet && <div className="text-[11px] text-subtext0 font-mono truncate mt-0.5">{h.snippet}</div>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : selected ? (
-            <SlotTranscriptPanel
-              key={selected.slotKey}
-              scope={scopeFor(selected)}
-              searchHits={scopedHits}
-              jumpRequest={jumpRequest}
-            />
-          ) : (
-            <LogEmptyState reason="select" />
-          )}
-        </div>
+        {openId !== null ? (
+          <OpenConversation
+            key={openId}
+            conversationId={openId}
+            title={open?.title ?? 'Conversation'}
+            live={open?.live ?? false}
+            version={version}
+            hits={here}
+            jumpRequest={jump}
+            onDelete={() => setAsk('one')}
+          />
+        ) : (
+          <div className="lg-conv">{pending && <Skeleton className="lg-rskel" />}</div>
+        )}
       </div>
+      {ask && <DeleteDialog all={ask === 'all'} busy={busy} failed={askFailed} onConfirm={() => void confirmDelete()} onCancel={closeAsk} />}
     </PageFrame>
+  )
+}
+
+/** The page's own dialog for Delete and Delete all: a title, a failure if there was one, Cancel and the red button. */
+function DeleteDialog({ all, busy, failed, onConfirm, onCancel }: { all: boolean; busy: boolean; failed: boolean; onConfirm: () => void; onCancel: () => void }) {
+  useDialogEscape(onCancel)
+  return (
+    <DialogOverlay testId="logs-delete-dialog">
+      <DialogPanel labelledBy="logs-delete-title">
+        <DialogHeader title={all ? 'Delete all conversations' : 'Delete conversation'} titleId="logs-delete-title" onClose={onCancel} />
+        {failed && <DialogBody><span role="alert" className="lg-state">Could not delete</span></DialogBody>}
+        <DialogFooter>
+          <DialogButton onClick={onCancel} disabled={busy}>Cancel</DialogButton>
+          <DialogButton variant="danger-solid" onClick={onConfirm} disabled={busy} testId="logs-delete-confirm">{all ? 'Delete all' : 'Delete'}</DialogButton>
+        </DialogFooter>
+      </DialogPanel>
+    </DialogOverlay>
   )
 }

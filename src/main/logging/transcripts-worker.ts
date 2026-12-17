@@ -140,9 +140,12 @@ export const NOT_INDEXED_DIVIDER = 'Not indexed while logging was off'
  * does not know reads every row as the user's own words.
  */
 export function classifyUserRow(provider: string, text: string): string {
-  if (provider === 'claude') return classifyUserText(text)
-  if (provider === 'codex') return classifyCodexUserText(text)
-  return 'message'
+  return (USER_ROW_RULES[provider] ?? ((): string => 'message'))(text)
+}
+/** Each harness's rule for a user row's kind, found by the run's provider (no name is compared). */
+const USER_ROW_RULES: Readonly<Record<string, (text: string) => string>> = {
+  claude: classifyUserText,
+  codex: classifyCodexUserText,
 }
 
 // ---------------------------------------------------------------------------

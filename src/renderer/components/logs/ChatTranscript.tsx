@@ -30,6 +30,7 @@ export function ChatTranscript({ scope, className }: ChatTranscriptProps) {
       loadingOlder={win.loadingOlder}
       error={win.error}
       loadOlder={win.loadOlder}
+      retry={win.retry}
       prependToken={win.prependToken}
       jumpTarget={win.jumpTarget}
       className={className}

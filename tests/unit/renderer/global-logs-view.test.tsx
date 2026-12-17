@@ -538,6 +538,7 @@ describe('GlobalLogsView: delete', () => {
     groupsFn.mockResolvedValue({ building: false, groups: [recentGroups().groups[0], recentGroups().groups[2]] })
     await click(button(document.querySelector('[role="dialog"]') as HTMLElement, 'Delete')!)
     expect(deleteConversation).toHaveBeenCalledWith({ conversationId: 2 })
+    expect((globalThis as any).confirm, 'not asked a second time, in the browser\'s way').not.toHaveBeenCalled()
     expect(groupsFn.mock.calls.length).toBeGreaterThan(1)
     expect(document.querySelector('[role="dialog"]')).toBeFalsy()
     expect(openTitle(container)).toBe('Finished yesterday')
@@ -565,6 +566,7 @@ describe('GlobalLogsView: delete', () => {
     groupsFn.mockResolvedValue({ building: false, groups: [] })
     await click(button(dialog, 'Delete all')!)
     expect(clearAll).toHaveBeenCalledTimes(1)
+    expect((globalThis as any).confirm, 'not asked a second time, in the browser\'s way').not.toHaveBeenCalled()
     expect(container.textContent).toContain('No conversations yet')
     expect(container.querySelector('[data-testid="logs-conversation"]')).toBeFalsy()
   })
@@ -581,14 +583,21 @@ describe('GlobalLogsView: live and links', () => {
   it('a push for a conversation makes the list read again, soon and once', async () => {
     const { container } = await mount(<GlobalLogsView />)
     const before = groupsFn.mock.calls.length
+    // A second push inside the wait is taken by the same read, not a read of its own.
+    // Three acts, so a read made by a timer of its own would land in an act of its own
+    // (inside one act React batches every update into a single render).
     await act(async () => {
       push({ sessionId: 'live-session', configId: null, count: 2, conversationId: 1 })
-      push({ sessionId: 'live-session', configId: null, count: 2, conversationId: 1 })
-      await wait(LIST_REFRESH_MS + 400)
+      await wait(1000)
     })
+    await act(async () => {
+      push({ sessionId: 'live-session', configId: null, count: 2, conversationId: 1 })
+      await wait(LIST_REFRESH_MS - 800)
+    })
+    await act(async () => { await wait(LIST_REFRESH_MS - 800) })
     expect(groupsFn.mock.calls.length).toBe(before + 1)
     expect(container.textContent).toContain('Live one')
-  }, 10_000)
+  }, 15_000)
 
   it('the Memory link: a session\'s own conversation opens, and the link is taken', async () => {
     conversationForSession.mockResolvedValue(3)
