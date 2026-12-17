@@ -195,6 +195,38 @@ export function sessionHelperRow(h: SessionHelperRowState): ServiceHealth {
   return row
 }
 
+/** The services that changed state since `previous`, one line each, and the states now (2.1.3-beta.40).
+ *  The line is the id and the two state words and nothing else: never a row's reason, host, path or
+ *  port. A service seen for the first time says it came from `unknown`. A row that cannot be read
+ *  is skipped. `previous` is not changed. */
+export function serviceStateChanges(
+  previous: ReadonlyMap<string, string>,
+  services: ReadonlyArray<{ id: string; state: string }>,
+): { lines: string[]; next: Map<string, string> } {
+  const lines: string[] = []
+  const next = new Map<string, string>()
+  for (const s of services) {
+    if (!s || typeof s.id !== 'string' || typeof s.state !== 'string') continue
+    const from = previous.get(s.id) ?? 'unknown'
+    if (from !== s.state) lines.push(`[services] ${s.id}: ${from} -> ${s.state}`)
+    next.set(s.id, s.state)
+  }
+  return { lines, next }
+}
+
+/** The one that is kept between pushes: `write` gets each line of a change (app.log, from main's
+ *  push). A writer that throws never stops the push, and a change is said once. */
+export function createServiceStateLog(write: (line: string) => void): (services: ReadonlyArray<{ id: string; state: string }>) => void {
+  let known: ReadonlyMap<string, string> = new Map()
+  return (services) => {
+    const { lines, next } = serviceStateChanges(known, services)
+    known = next
+    for (const line of lines) {
+      try { write(line) } catch { /* the log is not the push's to stop */ }
+    }
+  }
+}
+
 export function createServiceRegistry(sources: ServiceRegistrySources): ServiceRegistry {
   const now = sources.now ?? (() => Date.now())
 

@@ -113,7 +113,7 @@ import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-hand
 import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
 import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
-import { createServiceRegistry } from './services/service-registry'
+import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
@@ -1169,7 +1169,14 @@ if (!gotTheLock) {
       // The week's causes (2.1.3-beta.40): betas only (freeze-week.ts).
       week: () => freezeWeekNow(),
     })
-    const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
+    // The one push: every supervisor's own push of its row comes here (emitWithMerge below). app.log
+    // says each service's change of state, once (2.1.3-beta.40): id and the two state words only.
+    const logServiceStates = createServiceStateLog((line) => logInfo(line))
+    const pushDiagnostics = () => {
+      const snap = serviceRegistry.snapshot()
+      try { logServiceStates(snap.services) } catch { /* the push goes on */ }
+      emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
+    }
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
