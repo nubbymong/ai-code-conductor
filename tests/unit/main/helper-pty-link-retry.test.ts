@@ -83,7 +83,7 @@ afterEach(async () => {
 
 /** A terminal through one fake holder. `local`: a tab's own terminal on this
  *  computer (the driver restarts it when lost); not `local`: a tab's on another machine. */
-function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; startsNothing?: boolean } = {}): Rig {
+function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; startsNothing?: boolean } = {}): Rig {
   const store = mkdtempSync(join(tmpdir(), 'aicc-link-retry-'))
   folders.push(store)
   const app = `abcdef0123456789abcdef${String(n++ % 100).padStart(2, '0')}`
@@ -109,6 +109,7 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows
     },
     connect: async (record) => {
       if (gate.wait) await gate.wait
+      if (o.connectThrows) throw o.connectThrows
       if (fail.with) throw fail.with
       const conn = await open(record)
       // A holder that answers the attach again with a refusal (its own code).
@@ -443,7 +444,7 @@ describe('a tab started again while its machine is down', () => {
   // still down. The old terminal is ending (it says nothing), and the new start starts nothing. Its retry is
   // still open for the tab: the new terminal says gaveup, so the bar reads Unreachable with Reconnect instead of
   // Reconnecting with no button until the tab is closed.
-  async function restarted(second: { holdThrows: Error; startsNothing?: boolean }): Promise<{ said: Said[] }> {
+  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; startsNothing?: boolean }): Promise<{ said: Said[] }> {
     const said = listen()
     const first = rig({ local: false })
     await attached(first)
@@ -470,6 +471,32 @@ describe('a tab started again while its machine is down', () => {
 
   it('a driver that starts nothing says it for any failed hold, not only the one that names it', async () => {
     const { said } = await restarted({ holdThrows: new Error('ssh: connect to host build-box port 22: no route to host'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  // 2.1.3-beta.40, the review of the fold: the fix above must not draw the false red the answered cases removed. A tab
+  // restarted AFTER its machine is back, whose start the machine refuses with an answer (its account is signed out
+  // there, its launcher refuses, its container is stopped), has no lost link: the retry closes with `back`, and the bar
+  // does not go red Unreachable with Reconnect for a machine that answered.
+  it('a start the machine ANSWERED with a refusal (an account signed out there) closes the retry with back, not gaveup', async () => {
+    const { said } = await restarted({ holdThrows: answered('the account is signed out there'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+    expect(said[1].id).toBe(said[0].id)
+  })
+
+  it('a start the container refused (a NothingStartedError that carries the answer) closes the retry with back too', async () => {
+    const { said } = await restarted({ holdThrows: new NothingStartedError('the container is stopped', true), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('a connect to the holder the machine answered with a final no closes the retry with back', async () => {
+    const { said } = await restarted({ holdThrows: undefined, connectThrows: answered('the launcher refused it'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('control: a failed hold the machine did NOT answer (no route to it) still says gaveup', async () => {
+    const { said } = await restarted({ holdThrows: Object.assign(new Error('ssh: connect to host build-box port 22: no route to host'), { answered: false }), startsNothing: true })
     expect(words(said)).toEqual(['retrying', 'gaveup'])
   })
 
