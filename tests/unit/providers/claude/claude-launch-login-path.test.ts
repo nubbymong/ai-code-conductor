@@ -69,7 +69,9 @@ function childProcessMock(real: typeof import('child_process')): Record<string, 
     if (file === 'which') return { err: new Error('exit 1'), out: '' }
     if (args[2] === 'which claude' || args[1] === 'command -v claude') {
       const w = h.which.get(file)
-      return w ? { err: null, out: `${w}\n` } : { err: new Error('exit 1'), out: '' }
+      // `which` that finds nothing exits with status 1: node reports it as an error whose code is that number (the CLI check
+      // reads it as the shell's answer, "not there"; an error with no status is a shell that gave none, which it reads as null).
+      return w ? { err: null, out: `${w}\n` } : { err: Object.assign(new Error('exit 1'), { code: 1 }), out: '' }
     }
     return h.loginShellOut instanceof Error ? { err: h.loginShellOut, out: '' } : { err: null, out: h.loginShellOut }
   }
