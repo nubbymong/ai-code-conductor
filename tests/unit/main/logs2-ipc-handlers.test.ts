@@ -169,6 +169,22 @@ describe('logs2 IPC handlers', () => {
     })
   })
 
+  it('readMessages (conversationId scope, pair anchor, newer) routes correctly', async () => {
+    querySpy.mockResolvedValue([])
+    await invoke(IPC.LOGS2_READ_MESSAGES, {
+      scope: { conversationId: 7 },
+      anchor: { runId: 3, idx: 12 },
+      dir: 'newer',
+      limit: 50,
+    })
+    expect(querySpy).toHaveBeenCalledWith('read-messages', {
+      conversationId: 7,
+      anchor: { runId: 3, idx: 12 },
+      dir: 'newer',
+      limit: 50,
+    })
+  })
+
   it('readMessages defaults anchor/dir/limit when omitted', async () => {
     querySpy.mockResolvedValue([])
     await invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 7 } })
@@ -234,6 +250,14 @@ describe('logs2 IPC handlers', () => {
     await expect(
       invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 3, sessionId: 's' }, anchor: 'tail', dir: 'older', limit: 10 }),
     ).rejects.toThrow()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  // LOGS40 PR 2: the pane reads the tab's conversation by its conversation, so nothing asks by session any more.
+  it('readMessages rejects a scope by session, alone or with a conversation, and never reaches the worker', async () => {
+    for (const scope of [{ sessionId: 'sess' }, { sessionId: 'sess', conversationId: 7 }]) {
+      await expect(invoke(IPC.LOGS2_READ_MESSAGES, { scope, anchor: 'tail', dir: 'older', limit: 10 })).rejects.toThrow()
+    }
     expect(querySpy).not.toHaveBeenCalled()
   })
 
