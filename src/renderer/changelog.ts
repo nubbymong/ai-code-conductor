@@ -56,6 +56,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The hour\'s line in freeze-counts.jsonl (betas) also counts the programs the app started, the CPU seconds and memory of each of its processes by kind (never a path or a title), and the minutes the window was hidden, unfocused and in front, so a background process that is quietly busy shows in the records.' },
       { type: 'fix', description: 'The usage index no longer counts all its stored events again on every pass with nothing new: it keeps the number and moves it as events are added or removed. With a large index that count was the steady cost of the worker while the page sat open.' },
       { type: 'fix', description: 'A page load that another navigation replaced, in a signed-in account view, is no longer written to the log as an error each time the view is sent back to its start page.' },
+      { type: 'fix', description: 'The CLI dot at the bottom left no longer starts red. At a start with tabs to bring back it showed red, Claude CLI not found, for up to 30 seconds although Claude Code was installed, because the first check ran before the app had read your PATH from Windows. The check now waits for that, and the dot is a small grey dot that breathes while it checks, then green when Claude Code is found. It turns red only when a second check about two seconds later says the same, and a later check that finds Claude Code gone is confirmed the same way before the dot changes.' },
     ],
   },
   {

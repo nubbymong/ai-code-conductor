@@ -88,10 +88,13 @@ function isRateLimitError(err: unknown): err is RateLimitErrorLike {
 export class SyncOrchestrator {
   private sessions = new Map<string, SessionState>()
   private paused = false
+  /** The app is leaving (stop()): nothing is armed and nothing is started. */
+  private stopped = false
 
   constructor(private deps: SyncOrchestratorDeps) {}
 
   registerSession(input: RegisterSessionInput): void {
+    if (this.stopped) return
     // Clear any existing timer for this id — re-registering an already-
     // registered session (e.g. after the user edits the slug) must not leak
     // the previous timer, which still holds a closure on the old state.
@@ -157,6 +160,20 @@ export class SyncOrchestrator {
     })
   }
 
+  /** The app is leaving (the quit teardown, the update install and SIGTERM
+   *  exits): every timer is cleared and none is armed again, so none fires
+   *  into a window that is going. Unlike pause() it is for good, and it
+   *  drops the sessions. A sync already out ends on its own, and what it
+   *  sends goes through the guarded send (sync-lifecycle.ts). Safe twice. */
+  stop(): void {
+    this.stopped = true
+    this.sessions.forEach((s) => {
+      if (s.timer) clearTimeout(s.timer)
+      s.timer = undefined
+    })
+    this.sessions.clear()
+  }
+
   resume(): void {
     this.paused = false
     this.sessions.forEach((_, id) => void this.scheduleNext(id))
@@ -171,7 +188,7 @@ export class SyncOrchestrator {
   }
 
   private async scheduleNext(id: string): Promise<void> {
-    if (this.paused) return
+    if (this.paused || this.stopped) return
     const s = this.sessions.get(id)
     if (!s) return
     if (s.timer) clearTimeout(s.timer)
@@ -190,7 +207,7 @@ export class SyncOrchestrator {
       // would fire against a stale SessionState and the orchestrator would
       // keep doing background work for a session that no longer exists.
       const current = this.sessions.get(id)
-      if (!current || current !== s) return
+      if (!current || current !== s || this.stopped) return
       const intervalSec = s.focused
         ? cfg?.syncIntervals.activeSessionSec ?? 60
         : cfg?.syncIntervals.backgroundSec ?? 300

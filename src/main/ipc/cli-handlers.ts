@@ -16,8 +16,14 @@ import { loginShellWithOwnPath, shFamilyLoginShell } from '../login-shell'
 import { claudeInLoginShellPathAsync, findClaudeOnWindowsAsync } from '../claude-cli-probe'
 import { warmPickerNodeOnWindows } from '../spawn-claude-command'
 import { awaitClaudeLaunchWalk } from '../claude-launch-walk'
+import { claudeStartLookupSettled, CLAUDE_START_LOOKUP_WAIT_MS } from '../claude-start-lookup'
+import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
 import { providerProbeRefusal } from '../provider-launch-gate'
+
+/** The check's wait for the start's look for Claude Code ended at its bound:
+ *  said once for the run, not once per check. */
+let startWaitBoundLogged = false
 
 export function registerCliHandlers(): void {
   // Off Windows, a login shell outside the sh family is asked once at start
@@ -36,6 +42,25 @@ export function registerCliHandlers(): void {
     const execFileAsync = promisify(execFile)
     try {
       if (process.platform === 'win32') {
+        // First, at start: the bar asks as soon as it mounts, before this
+        // process's PATH has been brought up to date from the registry, and
+        // the folder that holds claude.exe is often only there. Walking the
+        // PATH main was started with answered "not found" for a Claude Code
+        // that was installed, and the bar held that answer for 30 s. So the
+        // check waits for the start's own look for Claude Code
+        // (claude-start-lookup.ts: its walk and, when that finds none, the PATH
+        // refresh and the first lookup), at most that wait's own bound, and
+        // walks after it. At once when it has ended, when its deadline has
+        // passed, when Claude Code was found by the start's first walk, and
+        // when nothing started it; a refresh that fails or never ends never
+        // holds the answer past the bound. Off Windows this is not needed:
+        // the launcher's login shell builds its own PATH on every ask, and
+        // nothing is refreshed from the registry.
+        await claudeStartLookupSettled(CLAUDE_START_LOOKUP_WAIT_MS, (waitMs) => {
+          if (startWaitBoundLogged) return
+          startWaitBoundLogged = true
+          logInfo(`[cli] The check waited ${waitMs / 1000} s for the start's look for Claude Code (PATH from the registry) and walks the PATH there is`)
+        })
         // The same PATH walk the launch uses (claude-cli-probe.ts
         // CLAUDE_WINDOWS_NAMES, in that order), one stat at a time off the
         // event loop. Its answer is what the next launch uses while it is

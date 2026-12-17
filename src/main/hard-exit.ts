@@ -13,8 +13,11 @@
  * once the session helper has answered (session-helper/app-wiring.ts,
  * holdQuitForSessionHelper), which comes after the quit teardown has run.
  *
- * Today it has two steps, each in its own guard so one failing never skips
- * the other or the exit: end the vision browser the app started
+ * Today it has three steps, each in its own guard so one failing never skips
+ * the others or the exit: stop the GitHub sync's timers (stopGitHubSync,
+ * 2.1.3-beta.40), so none fires into the window the exit is destroying (the
+ * owner's log of an update showed "Object has been destroyed" from a sync
+ * timer there); end the vision browser the app started
  * (killSpawnedBrowser), which would otherwise outlive the app; and delete the
  * fetch pictures still waiting for their 60 s rule
  * (removePendingFetchPictures, 2.1.3-beta.32, #554): the fetch tool's
@@ -23,10 +26,12 @@
 
 import { killSpawnedBrowser } from './vision-manager'
 import { removePendingFetchPictures } from './pictures-sweep'
+import { stopGitHubSync } from './github/sync-lifecycle'
 import { logError } from './debug-logger'
 
 /** The steps the update install and SIGTERM exits run before `app.exit`. */
 export function hardExitTeardown(): void {
+  try { stopGitHubSync() } catch { /* the exit goes ahead */ }
   try { killSpawnedBrowser() } catch { /* the exit goes ahead */ }
   try { removePendingFetchPictures() } catch { /* the exit goes ahead; the next start's sweep takes what is left */ }
 }

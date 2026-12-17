@@ -52,6 +52,7 @@ import { AiUsageScheduler } from '../github/copilot-usage'
 import { readConfig } from '../config-manager'
 import { logWarn } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
+import { sendToAppWindow, setGitHubSyncStopper } from '../github/sync-lifecycle'
 
 // Binds repo + branch into the session registry without touching the label
 // that pty-manager set at spawn time. updateSessionMeta's patch type makes
@@ -334,14 +335,20 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   // Profile-scoped notifications poller. Registered lazily as profiles with
   // the 'notifications' capability appear; unregistered on profile removal.
   // Hydrates the currently-configured profiles at handler-start time.
+  // Every send these handlers make to the window goes through this one
+  // guard (sync-lifecycle.ts): a sync, a poll or a meter refresh whose timer
+  // fires after the window is gone, as at the end of an update, sends
+  // nothing and throws nothing. A bare getWindow()?.webContents.send threw
+  // "Object has been destroyed" into an unhandled rejection there.
+  const send = (channel: string, payload: unknown): boolean => sendToAppWindow(deps.getWindow, channel, payload)
+
   const notificationsPoller = new NotificationsPoller({
     cacheStore,
     getConfig: getCachedConfig,
     getToken: (profileId) => profileStore.getToken(profileId),
     shield,
     etags,
-    emitNotifications: (p) =>
-      deps.getWindow()?.webContents.send(IPC.GITHUB_NOTIFICATIONS_UPDATE, p),
+    emitNotifications: (p) => { send(IPC.GITHUB_NOTIFICATIONS_UPDATE, p) },
   })
 
   async function syncNotificationsPollerToConfig(): Promise<void> {
@@ -359,9 +366,8 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   const orchestrator = new SyncOrchestrator({
     cacheStore,
     getConfig: getCachedConfig,
-    emitData: (p) => deps.getWindow()?.webContents.send(IPC.GITHUB_DATA_UPDATE, p),
-    emitSyncState: (p: SyncStateEvent) =>
-      deps.getWindow()?.webContents.send(IPC.GITHUB_SYNC_STATE_UPDATE, p),
+    emitData: (p) => { send(IPC.GITHUB_DATA_UPDATE, p) },
+    emitSyncState: (p: SyncStateEvent) => { send(IPC.GITHUB_SYNC_STATE_UPDATE, p) },
     getBranch: async (sessionId) => {
       const cwd = cwdBySession.get(sessionId)
       if (!cwd) return null
@@ -443,13 +449,22 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     getCycleStart: () =>
       readConfig<{ copilotCreditsCycleStart?: string | null }>('settings')
         ?.copilotCreditsCycleStart ?? null,
-    emit: (payload) =>
-      deps.getWindow()?.webContents.send(IPC.GITHUB_AI_USAGE_UPDATE, payload),
+    emit: (payload) => { send(IPC.GITHUB_AI_USAGE_UPDATE, payload) },
     logFn: (line) => logWarn(line),
   })
   // Arm the loop if the meter was already enabled at boot. start() is a no-op
   // (and clears any cache) when disabled, so this is safe unconditionally.
   aiUsageScheduler.start()
+
+  // What the app's exit paths stop (sync-lifecycle.ts stopGitHubSync): the
+  // quit teardown, and the update install and SIGTERM exits through
+  // hard-exit.ts. Each stop is its own guard, so one that fails skips none of
+  // the others.
+  setGitHubSyncStopper(() => {
+    try { orchestrator.stop() } catch { /* the exit goes ahead */ }
+    try { notificationsPoller.stop() } catch { /* the exit goes ahead */ }
+    try { aiUsageScheduler.dispose() } catch { /* the exit goes ahead */ }
+  })
 
   // Every channel below answers only the app's own window, its main frame
   // (trusted-sender.ts), checked before anything else runs. A refused request
