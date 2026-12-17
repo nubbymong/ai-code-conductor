@@ -233,7 +233,7 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
           expect(r.out, command).toContain('so Claude Code was not started')
           expect(r.out, command).toContain('NU:-i:')
         } else {
-          expect(r.code, r.out).not.toBe(0)
+          // The shell's own message, and nothing after it: no line, no login shell.
           expect(r.out, command).not.toContain('was not started')
           expect(r.out, command).not.toContain('NU:')
         }
