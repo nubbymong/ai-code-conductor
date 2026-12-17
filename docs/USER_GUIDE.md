@@ -443,8 +443,9 @@ is short, the sections scroll under the overlay's head.
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
   that needs you has **Reconnect**. While a tab is open on it, the title bar
-  also shows the machine (**Reconnecting**, **Unreachable** or **Not
-  reporting**) and the session, with **Reconnect** when it is unreachable;
+  also shows the machine (**Reconnecting**, **Unreachable**, **Disconnected** on This computer, or **Not
+  reporting**) and the session, with **Reconnect** when it is unreachable (it
+  leaves a tab whose link is up alone); with more than one machine lost, one part says how many (*2 machines*);
   with no tab open, only its card says so. Services in the title bar says
   **Down**, **Degraded** or **Fallback** only after 10 seconds. A session
   helper that keeps tabs for you after the app closes says **Kept** and their
@@ -478,7 +479,7 @@ is short, the sections scroll under the overlay's head.
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
   report**. On every build, Advanced lists today's under *Freezes today* (time,
   length, what was in flight; with nothing in flight, **App**, **PC busy** or
-  **Not tracked** says whose it was), and a freeze that is slow now (20 s or
+  **Not tracked** says whose it was; **Copy report** in its header copies the freezes listed), and a freeze that is slow now (20 s or
   more, or three of 5 s or more within 10 minutes) makes **Services** in the
   title bar say **Slow**, never a toast; press it to open *Freezes today*. On
   a beta, `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
