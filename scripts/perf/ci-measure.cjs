@@ -15,6 +15,8 @@
 //             the run's own report written beside its readings and the readings copied into --keep
 //   report    --in <dir> --out <file> --order <names>: report.cjs --builds in the order given
 //
+// install and measure change the machine they run on, so they run only on a GitHub-hosted Windows runner (guard.cjs
+// hostedRunnerRefusal) and refuse any other machine first, before anything is hashed, installed or run.
 // The builds it downloads are the ones in builds.json, by SHA-256: a wrong sum stops the leg before
 // anything is installed or run. The job has read-only permissions and no secret, and the harness it starts
 // is given none (runEnv). Nothing is published.
@@ -23,6 +25,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { hostedRunnerRefusal } = require('./lib/guard.cjs')
 const { spawnSync } = require('child_process')
 
 const HERE = __dirname
@@ -204,6 +207,11 @@ function candidateInstaller(dir) {
 
 async function main(argv) {
   const [cmd] = argv
+  // The two commands that change this machine for good ask first, before anything is hashed, run or restored.
+  if (cmd === 'install' || cmd === 'measure') {
+    const why = hostedRunnerRefusal({ platform: process.platform, env: process.env })
+    if (why) throw new Error(why)
+  }
   const pins = loadPins()
   if (cmd === 'plan') {
     const p = planLegs({ PERF_BUILDS: process.env.PERF_BUILDS, PERF_PARTS: process.env.PERF_PARTS, PERF_QUICK: process.env.PERF_QUICK, WINDOWS_INSTALLER: process.env.WINDOWS_INSTALLER }, pins)

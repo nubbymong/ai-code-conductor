@@ -26,6 +26,16 @@ function hostedRunner(env) {
 }
 
 /**
+ * Why a step that changes this machine for good may not run here, or null when it may: only a GitHub-hosted
+ * Windows runner (hostedRunner on win32). ci-measure.cjs asks it before its install (an installer run
+ * silently, for this user) and its measure; the test VM does not pass, as it installs builds by hand.
+ */
+function hostedRunnerRefusal({ platform, env }) {
+  if (platform === 'win32' && hostedRunner(env)) return null
+  return 'this step installs and starts builds, so it runs only on a GitHub-hosted Windows runner (GITHUB_ACTIONS=true and RUNNER_ENVIRONMENT=github-hosted); nothing was hashed, installed or run'
+}
+
+/**
  * Why the harness may not run here, or null when it may: Windows, the opt-in
  * set to 1, and either a GitHub-hosted runner (hostedRunner) or a Hyper-V
  * guest (Win32_ComputerSystem reports the model "Virtual Machine" by
@@ -102,4 +112,4 @@ function resultsDir(S, stage, given, stamp) {
   return p
 }
 
-module.exports = { OPT_IN, hostedRunner, testVmRefusal, machineKind, machineModel, checkStagedApp, resultsDir }
+module.exports = { OPT_IN, hostedRunner, hostedRunnerRefusal, testVmRefusal, machineKind, machineModel, checkStagedApp, resultsDir }
