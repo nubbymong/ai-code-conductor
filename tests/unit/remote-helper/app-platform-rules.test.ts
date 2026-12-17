@@ -118,10 +118,15 @@ describe('what is said of a Windows ssh older than 8.4', () => {
     new RegExp(['hidden console, (\\(?probe )?', 'P2'].join(''), 'i'),
     new RegExp(['waits? on its (hidden )?', 'console'].join(''), 'i'),
     new RegExp(['rule ', 'cannot run'].join(''), 'i'),
+    // Round 3 (the recheck's NIT 1): two comments said it in other words.
+    new RegExp(['too old for the ', 'older'].join(''), 'i'),
+    new RegExp(['rule does ', 'not run'].join(''), 'i'),
   ]
   /** Every file that speaks of the older rule on Windows: the broker, the protocol, the tests of the route, the shape map and the update's table, and this lane's log. */
   const SAYS = [
     'src/main/remote-helper/askpass.ts',
+    'src/main/remote-helper/ssh-exec.ts',
+    'src/shared/remote-machines.ts',
     'docs/remote/helper-protocol.md',
     'tests/unit/remote-helper/askpass.test.ts',
     'tests/unit/remote-helper/route-password.test.ts',
