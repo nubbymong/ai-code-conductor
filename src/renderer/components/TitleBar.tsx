@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useIsDev } from '../hooks/useIsDev'
 import ThemeToggle from './ThemeToggle'
@@ -140,6 +140,15 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   // part when that is the button that opened it (2.1.3-beta.40).
   const servicesRef = useRef<HTMLButtonElement | null>(null)
   const servicesOpener = useRef<HTMLElement | null>(null)
+  // Where Escape gives focus back to: the button that opened Services while it is still on the bar, else the
+  // Services part, which always is. The machine part comes and goes (its link comes back, or a second machine is
+  // lost and its key becomes the folded one), and focus on a removed element does nothing.
+  const servicesReturn = useMemo<React.RefObject<HTMLElement | null>>(() => ({
+    get current() {
+      const opener = servicesOpener.current
+      return opener && opener.isConnected ? opener : servicesRef.current
+    },
+  }), [])
 
   // 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4): Sentinel's
   // overlay opens here too, under the same group, from its part or from an
@@ -296,7 +305,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             <ConductorHealthPill open={panelOpen} onOpen={() => toggleServices()} buttonRef={servicesRef} />
             <SentinelDot buttonRef={sentinelRef} />
           </span>
-          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesOpener} />}
+          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesReturn} />}
           {sentinelMounted && <SentinelPanel open={sentinelOpen} onClose={closeSentinel} returnFocusTo={sentinelRef} inUse={sentinelInUse} />}
         </div>
         {/* Claude service status, while Claude Code is on: one cap, its
