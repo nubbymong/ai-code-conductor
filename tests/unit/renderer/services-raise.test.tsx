@@ -77,6 +77,7 @@ afterEach(async () => {
   container?.remove()
   root = null
   container = null
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -184,12 +185,18 @@ describe('the Services part of the title bar', () => {
     expect(nextSeen(full, snap({ raise: ['new'] }), true)).toEqual([...full.slice(1), 'new'])
   })
 
+  // A service that is down or degraded is said after 10 s of it (2.1.3-beta.40, the news rule): these wait for it.
+  const WRONG_FOR = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(10_000) }) }
+
   it('a worse state of its own decides it: Degraded and Down are not hidden by Slow', async () => {
+    vi.useFakeTimers()
     const degraded = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }, 'degraded'))
+    await WRONG_FOR()
     expect(said(degraded.btn())).toBe('Degraded')
     act(() => root!.unmount())
     container!.remove()
     const down = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }, 'crashed'))
+    await WRONG_FOR()
     expect(said(down.btn())).toBe('Down')
     expect(down.btn().getAttribute('data-tone')).toBe('down')
   })
@@ -216,8 +223,10 @@ describe('the Services part of the title bar', () => {
   })
 
   it('a press while a worse state decides the part asks nothing of Services: it opens as it always did', async () => {
+    vi.useFakeTimers()
     const onOpen = vi.fn()
     const down = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }, 'crashed'), onOpen)
+    await WRONG_FOR()
     expect(said(down.btn())).toBe('Down')
     await act(async () => { down.btn().click() })
     expect(onOpen).toHaveBeenCalledTimes(1)
@@ -258,6 +267,8 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
     act(() => root!.unmount())
     container!.remove()
     const degraded = await mountPill(slowSnap({}, 'degraded'))
+    expect(said(degraded.btn())).toBe('Slow')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(said(degraded.btn())).toBe('Degraded')
   })
 
@@ -329,6 +340,8 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
 
   it('a press while Degraded decides the part asks nothing of Services', async () => {
     const p = await mountPill(slowSnap({}, 'degraded'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(said(p.btn())).toBe('Degraded')
     await act(async () => { p.btn().click() })
     expect(takeFreezesFocus()).toBe(false)
     expect(takeWeekFocus()).toBe(false)

@@ -6,7 +6,7 @@ import { CapWord } from './ui/Cap'
 import { sayLastHang } from '../lib/hang-notice'
 import { SLOW_WORD, nextSeen, requestFreezesFocus, requestWeekFocus, seenOf } from '../lib/week-raise'
 import { slowReason } from '../lib/services-slow'
-import { worstService, type Tone } from '../lib/services-reading'
+import { WRONG_HOLD_MS, holdWrong, isWrongRow, worstService, type Tone } from '../lib/services-reading'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
@@ -94,7 +94,19 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
     if (next) void updateSettings({ servicesWeekSeen: next })
   }, [settingsLoaded, seen, snap, open, updateSettings])
   const reason = slowReason(snap, settingsLoaded ? new Set(seen) : null, clock)
-  const w = worstService(snap?.services ?? [], !open && reason !== null)
+
+  // 2.1.3-beta.40 (the title bar's news rule, T2): a service that is down, degraded or on fallback
+  // is said only after 10 s of it, with one timeout armed on entering it and cleared on leaving it.
+  // A service that comes back by itself is not news. Starting and Restarting never wait.
+  const services = snap?.services ?? []
+  const wrong = services.some(isWrongRow)
+  const [wrongLong, setWrongLong] = useState(false)
+  useEffect(() => {
+    if (!wrong) { setWrongLong(false); return }
+    const t = setTimeout(() => setWrongLong(true), WRONG_HOLD_MS)
+    return () => clearTimeout(t)
+  }, [wrong])
+  const w = worstService(wrong && !wrongLong ? holdWrong(services) : services, !open && reason !== null)
   const slow = !open && reason !== null && w.word === SLOW_WORD
   // The one timeout of slow now: at its end, and only while it is slow (open or shut: it is judged
   // again then, so the word is right when Services is shut). It judges again then.

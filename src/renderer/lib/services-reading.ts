@@ -36,6 +36,21 @@ export const SERVICES_TIP = {
   state: (word: string) => `Services: ${word}`,
 } as const
 
+/** How long a service is down, degraded or on fallback before the part says so (2.1.3-beta.40, the
+ *  title bar's "news" rule: a service that comes back by itself is not news). Starting and
+ *  Restarting are not that: they never wait, and say what they always said. */
+export const WRONG_HOLD_MS = 10_000
+
+/** A row that is wrong: down, or degraded (which includes on fallback). */
+export function isWrongRow(r: Pick<ServiceHealth, 'state'>): boolean {
+  return r.state === 'crashed' || r.state === 'degraded'
+}
+
+/** The rows as they read while the wrong ones have not been wrong for WRONG_HOLD_MS: each as if it were running. */
+export function holdWrong(services: ServiceHealth[]): ServiceHealth[] {
+  return services.map((r) => (isWrongRow(r) ? { ...r, state: 'listening' } : r))
+}
+
 /** What the part says: the services' worst row, or Slow (`slow`: lib/services-slow.ts) where
  *  that ranks above it. Slow ranks below Down, Degraded and Fallback, which decide first, and
  *  above Starting, Restarting, running and off. Before the rows are read it says nothing. A

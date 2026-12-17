@@ -85,11 +85,22 @@ async function renderPill(props: { open: boolean; onOpen: () => void }): Promise
   }
 }
 
+/** A pill whose wrong service has been wrong for 10 s (2.1.3-beta.40, the title bar's news rule: down, degraded or
+ *  on fallback is said only after that; Starting and Restarting are said at once). Fake timers; each describe puts
+ *  the real ones back. */
+async function renderPillHeld(props: { open: boolean; onOpen: () => void }): ReturnType<typeof renderPill> {
+  vi.useFakeTimers()
+  const r = await renderPill(props)
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+  return r
+}
+
 describe('ConductorHealthPill', () => {
   let unmount: () => void
 
   afterEach(() => {
     unmount?.()
+    vi.useRealTimers()
     vi.clearAllMocks()
   })
 
@@ -118,7 +129,7 @@ describe('ConductorHealthPill', () => {
 
   it('shows amber + "Fallback" when in in-process fallback', async () => {
     mockApi(mkSnap('degraded', 'in-process-fallback'))
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-yellow')
@@ -130,7 +141,7 @@ describe('ConductorHealthPill', () => {
 
   it('shows amber + "Degraded" for a degraded row on its own host', async () => {
     mockApi(mkSnap('degraded'))
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-yellow')
@@ -160,7 +171,7 @@ describe('ConductorHealthPill', () => {
 
   it('shows red + "Down" when crashed', async () => {
     mockApi(mkSnap('crashed'))
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-red')
@@ -182,16 +193,16 @@ describe('ConductorHealthPill', () => {
 
   it('a switched-off row listed first does not hide one that is starting, degraded or down', async () => {
     mockApi(mkRows(['hooks', 'stopped'], ['tokenomics', 'starting']))
-    let r = await renderPill({ open: false, onOpen: () => {} })
+    let r = await renderPillHeld({ open: false, onOpen: () => {} })
     expect((r.container.querySelector('span.rounded-full') as HTMLElement).className).toContain('bg-yellow')
     expect(r.container.textContent).toContain('Starting')
     r.unmount()
     mockApi(mkRows(['hooks', 'stopped'], ['logging', 'degraded'], ['tokenomics', 'starting']))
-    r = await renderPill({ open: false, onOpen: () => {} })
+    r = await renderPillHeld({ open: false, onOpen: () => {} })
     expect(r.container.textContent).toContain('Degraded')
     r.unmount()
     mockApi(mkRows(['hooks', 'stopped'], ['logging', 'degraded'], ['mcp', 'crashed']))
-    r = await renderPill({ open: false, onOpen: () => {} })
+    r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect((r.container.querySelector('span.rounded-full') as HTMLElement).className).toContain('bg-red')
     expect(r.container.textContent).toContain('Down')
@@ -238,7 +249,7 @@ describe('ConductorHealthPill', () => {
         onUpdate: vi.fn().mockReturnValue(() => {}),
       },
     }
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-red')
@@ -454,7 +465,7 @@ describe('ConductorHealthPill: a helper card that needs the user is not Services
 
   it('red still wins: a service that is down decides it, with its word and its tip', async () => {
     mockHelperApi(mkRows(['hooks', 'crashed'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], [])
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-red')
     expect(r.container.textContent).toContain('Down')
@@ -463,7 +474,7 @@ describe('ConductorHealthPill: a helper card that needs the user is not Services
 
   it('a service that is amber on its own keeps its word and its tip', async () => {
     mockHelperApi(mkRows(['hooks', 'degraded'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], [])
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-yellow')
     expect(r.container.textContent).toContain('Degraded')
@@ -550,7 +561,7 @@ describe('ConductorHealthPill: a helper card that needs the user is not Services
 // never names a process, a host or a machine.
 describe('ConductorHealthPill: its hover is the state in words (finding 21)', () => {
   let unmount: () => void
-  afterEach(() => { unmount?.(); vi.clearAllMocks(); useSessionStore.setState({ sessions: [] }) })
+  afterEach(() => { unmount?.(); vi.useRealTimers(); vi.clearAllMocks(); useSessionStore.setState({ sessions: [] }) })
 
   const WORDS = /^Services: (all running|off|unknown|starting|restarting|degraded|fallback|down)$/i
   const cases: Array<[string, () => void, string]> = [
@@ -564,7 +575,7 @@ describe('ConductorHealthPill: its hover is the state in words (finding 21)', ()
   for (const [name, arrange, want] of cases) {
     it(`${name}: "${want}"`, async () => {
       arrange()
-      const r = await renderPill({ open: false, onOpen: () => {} })
+      const r = await renderPillHeld({ open: false, onOpen: () => {} })
       unmount = r.unmount
       const tip = titleOf(r.container) ?? ''
       expect(tip).toBe(want)

@@ -4,6 +4,7 @@ import { useIsDev } from '../hooks/useIsDev'
 import ThemeToggle from './ThemeToggle'
 import { BrandMark } from './BrandMark'
 import ConductorHealthPill from './ConductorHealthPill'
+import MachineOutPart from './MachineOutPart'
 import ConductorServicesPanel from './ConductorServicesPanel'
 import SentinelDot, { useSentinelInUse } from './sentinel/SentinelDot'
 import SentinelPanel from './sentinel/SentinelPanel'
@@ -14,6 +15,7 @@ import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
 import { HarnessGlyph } from './sidebar/Badges'
 import { CapWord } from './ui/Cap'
+import { listenForLinkRetry } from '../lib/linkRetry'
 
 interface Props {
   sidebarOpen: boolean
@@ -174,6 +176,10 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   }, [sentinelOpen])
   useEffect(() => () => { if (panelCloseTimer.current) clearTimeout(panelCloseTimer.current) }, [])
 
+  // Main's words on a tab's retry (a link on its way back, or given up), heard once for as long as
+  // the bar is: the machine part says them (2.1.3-beta.40).
+  useEffect(() => listenForLinkRetry(), [])
+
   useEffect(() => {
     let active = true
     // Seed from the cached payload so the pills appear immediately on mount,
@@ -279,6 +285,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             <span className="cap-logo" data-brand="aicc" aria-hidden data-testid="status-group-aicc-logo">
               <BrandMark />
             </span>
+            <MachineOutPart onOpenServices={() => (panelOpen ? closePanel() : openPanel())} />
             <ConductorHealthPill open={panelOpen} onOpen={() => (panelOpen ? closePanel() : openPanel())} buttonRef={servicesRef} />
             <SentinelDot buttonRef={sentinelRef} />
           </span>

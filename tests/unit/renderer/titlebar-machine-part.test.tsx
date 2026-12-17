@@ -52,6 +52,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useHeldLinkStore } = await import('../../../src/renderer/utils/heldLink')
 const { useLinkRetryStore, _resetLinkRetryForTest } = await import('../../../src/renderer/lib/linkRetry')
+const { listenGoToSession } = await import('../../../src/renderer/lib/goToSession')
 const { useLatestHelperCards } = await import('../../../src/renderer/components/services/latestHelperCards')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 
@@ -74,6 +75,9 @@ const shown = (word: 'retrying' | 'gaveup') => ({ word, terminal: 1, since: NOW,
 
 let container: HTMLDivElement
 let root: Root
+/** What App does when a part asks to go to a session: it selects the tab and shows the sessions view. */
+let wentTo: string[] = []
+let stopListening: () => void = () => {}
 const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 
 async function settle(): Promise<void> {
@@ -98,6 +102,8 @@ beforeEach(() => {
   door.reconnectHeldTab.mockClear()
   door.routeActionRun.mockClear()
   door.routeRun.mockClear()
+  wentTo = []
+  stopListening = listenGoToSession((id) => { wentTo.push(id) })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -105,6 +111,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => { root.unmount() })
   container.remove()
+  stopListening()
   _resetLinkRetryForTest()
   useSessionStore.setState({ sessions: [], activeSessionId: null })
   useHeldLinkStore.setState({ tabs: {} })
@@ -151,6 +158,7 @@ describe('the machine part', () => {
     expect(go.title).toBe('Open demo-session')
     await act(async () => { go.click() })
     expect(useSessionStore.getState().activeSessionId).toBe('t1')
+    expect(wentTo).toEqual(['t1'])
   })
 
   it('Reconnect asks for the check of each tab the part names, and only then', async () => {
@@ -195,6 +203,7 @@ describe('the machine part', () => {
     expect(go.title).toBe('Open 2 sessions')
     await act(async () => { go.click() })
     expect(useSessionStore.getState().activeSessionId).toBe('t1')
+    expect(wentTo).toEqual(['t1'])
     await act(async () => { (q('status-out-reconnect') as HTMLButtonElement).click() })
     expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', { tag: 'app-deps' })
     expect(door.routeActionRun).toHaveBeenCalledWith('check', 't2', { tag: 'app-deps' })
