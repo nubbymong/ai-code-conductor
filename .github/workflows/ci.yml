@@ -138,7 +138,7 @@ on:
         required: false
         default: '2.1.2,2.1.3-beta.39'
       perf_parts:
-        description: 'With perf_measure: the parts to run, probes (one leg for all the builds: each run about 30 minutes, every build twice, about 3 hours for three) and day (a leg for each build, about 2 h 15)'
+        description: 'With perf_measure: the parts to run, probes (one leg for all the builds: each run about 30 minutes, every build twice, about 3 hours for three), day (a leg for each build, about 2 h 15) and drawing (what draws the window: one leg for all the builds, each about an hour, once)'
         type: string
         required: false
         default: 'probes,day'
@@ -2656,9 +2656,12 @@ jobs:
   #     (A B C A B C): each run installs the build, measures it on a staging
   #     root of its own and uninstalls it (about 30 minutes a run, about 3
   #     hours for three builds, limited to 255 minutes); the day legs run ten
-  #     tabs for two hours once each (about 2 h 15). `perf_quick` shortens
-  #     both so the harness can be seen to run; its table is marked as not to
-  #     be quoted;
+  #     tabs for two hours once each (about 2 h 15). The drawing part, only
+  #     when `perf_parts` names it, is one leg for every build like the
+  #     probes: what draws the window at 1 and 10 working tabs, as it is and
+  #     with one suspect taken away at a time (about an hour a build).
+  #     `perf_quick` shortens each part so the harness can be seen to run;
+  #     its table is marked as not to be quoted;
   #   - perf-report: the table, one column per build in the order given
   #     (scripts/perf/report.cjs --builds): the app's processor at rest and
   #     with 10 and 25 working tabs, its memory after the start and after the
@@ -2760,15 +2763,19 @@ jobs:
       # sum checked), installs it, measures it on a staging root of its own and
       # uninstalls it. The readings of each run are kept as it ends:
       # perf-results/<build>/probes-<round>.
-      - name: Measure the probes, every build in turn
-        if: ${{ matrix.part == 'probes' }}
+      # The drawing part takes the same turns, once: what draws the window, with
+      # one suspect taken away at a time in the running app
+      # (scripts/perf/README.md, "What draws the window").
+      - name: Measure every build in turn (the probes, or what draws the window)
+        if: ${{ matrix.part == 'probes' || matrix.part == 'drawing' }}
         shell: bash
         env:
+          PART: ${{ matrix.part }}
           ORDER: ${{ matrix.builds }}
           ROUNDS: ${{ matrix.rounds }}
           KEEP: perf-results
           QUICK: ${{ matrix.quick && '--quick' || '' }}
-        run: node scripts/perf/ci-measure.cjs probes --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK
+        run: node scripts/perf/ci-measure.cjs probes --part "$PART" --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK
 
       - name: Measure the day
         if: ${{ matrix.part == 'day' }}

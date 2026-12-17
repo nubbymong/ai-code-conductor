@@ -31,6 +31,7 @@ const fs = require('fs')
 const http = require('http')
 const path = require('path')
 const PP = require('./lib/page-probes.cjs')
+const D = require('./lib/drawing.cjs')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -310,6 +311,119 @@ async function reducedMotionAB(seconds, marks = {}, p = port()) {
   }, p)
 }
 
+/** What a trace of the window records (traceWindow). `counts`: the frames, the main thread's work and the
+ *  threads' tasks. `full`: the scripts' stacks and the animations too. `causes`: and every node that asked
+ *  for a style or a layout, which costs enough of its own that it is never the trace a time is read from. */
+const TRACE_COUNTS = Object.freeze(['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame'])
+const TRACE_CATEGORIES = Object.freeze({
+  counts: TRACE_COUNTS,
+  full: Object.freeze([...TRACE_COUNTS, 'disabled-by-default-devtools.timeline.stack', 'blink.animations']),
+  causes: Object.freeze([...TRACE_COUNTS, 'blink.animations', 'disabled-by-default-devtools.timeline.invalidationTracking']),
+})
+
+/** A stream CDP gave (Tracing's), read to its end. */
+async function readStream(cdp, handle) {
+  const parts = []
+  for (;;) {
+    const r = await cdp.send('IO.read', { handle, size: 4 << 20 })
+    parts.push(r.base64Encoded ? Buffer.from(r.data, 'base64') : Buffer.from(r.data, 'utf8'))
+    if (r.eof) break
+  }
+  await cdp.send('IO.close', { handle }).catch(() => {})
+  return Buffer.concat(parts)
+}
+
+/**
+ * A trace of the app window for `seconds`, over the browser's own debug target (Tracing is the
+ * browser's: it sees the window's process and the GPU process), turned into counts and milliseconds a
+ * second (lib/drawing.cjs summariseTrace). The trace itself stays in this process's memory and is
+ * dropped: only the summary is returned. `pid` is the window's renderer. `kind`: one of
+ * TRACE_CATEGORIES. With animations or causes in it the nodes are named over the page's session, by
+ * tag, class and data-ux-id or data-testid only. deps: the unit suite's stand-ins.
+ */
+async function traceWindow(seconds, pid, kind = 'counts', p = port(), { open = null, openBrowser = null } = {}) {
+  const categories = TRACE_CATEGORIES[kind]
+  if (!categories) throw new Error(`traceWindow: ${kind} is not one of ${Object.keys(TRACE_CATEGORIES).join(', ')}`)
+  const browser = openBrowser ? await openBrowser() : await Cdp.connect((await getJson(`http://127.0.0.1:${p}/json/version`)).webSocketDebuggerUrl)
+  let events
+  try {
+    const complete = new Promise((resolve) => browser.on('Tracing.tracingComplete', resolve))
+    await browser.send('Tracing.start', { transferMode: 'ReturnAsStream', streamFormat: 'json', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: [...categories] } })
+    await sleep(seconds * 1000)
+    await browser.send('Tracing.end')
+    const done = await complete
+    if (!done || !done.stream) throw new Error('the browser gave no trace')
+    const raw = JSON.parse((await readStream(browser, done.stream)).toString('utf8'))
+    events = Array.isArray(raw) ? raw : raw.traceEvents
+  } finally {
+    browser.close()
+  }
+  const nodes = kind === 'counts' ? {} : await withPage((cdp) => nameNodes(cdp, D.nodeIdsOf(events, pid)), p, open).catch(() => ({}))
+  return { kind, events: events.length, ...D.summariseTrace(events, { pid, seconds, nodes }) }
+}
+
+/** lib/drawing.cjs describeNode for each of a trace's node ids that is still in the page. */
+async function nameNodes(cdp, ids) {
+  const out = {}
+  await cdp.send('DOM.enable')
+  for (const id of ids) {
+    try {
+      const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: id, objectGroup: 'ccc-perf' })
+      const r = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: String(D.describeNode), returnByValue: true })
+      if (r.result && r.result.value) out[id] = r.result.value
+    } catch { /* the node is gone: the trace's own name stands */ }
+  }
+  await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'ccc-perf' }).catch(() => {})
+  await cdp.send('DOM.disable').catch(() => {})
+  return out
+}
+
+/** The layers the window is drawn in: how many draw something, and how many million pixels they hold. */
+async function layersOf(p = port(), { open = null, waitMs = 1500 } = {}) {
+  return withPage(async (cdp) => {
+    let last = null
+    cdp.on('LayerTree.layerTreeDidChange', (e) => { if (e && Array.isArray(e.layers)) last = e.layers })
+    await cdp.send('DOM.enable')
+    await cdp.send('LayerTree.enable')
+    await sleep(waitMs)
+    const drawn = (last || []).filter((l) => l.drawsContent)
+    const out = { count: last ? last.length : null, drawn: last ? drawn.length : null, megapixels: last ? Math.round(drawn.reduce((s, l) => s + l.width * l.height, 0) / 1e4) / 100 : null }
+    await cdp.send('LayerTree.disable').catch(() => {})
+    await cdp.send('DOM.disable').catch(() => {})
+    return out
+  }, p, open)
+}
+
+/**
+ * One suspect taken away in the running window (lib/drawing.cjs SWITCHES), for as long as the hold lasts:
+ * the reduced-motion setting is the session's, so the hold keeps one open. Returns how many nodes the
+ * switch is about (`nodes`: 0 when this build has none of them, and then nothing was changed) and
+ * release(), which puts everything back as it was and closes the session.
+ */
+async function holdSwitch(id, p = port(), { open = null } = {}) {
+  const s = D.switchOf(id)
+  const cdp = await openPage(p, open)
+  try {
+    const on = await evaluate(cdp, PP.call(D.markParts, ['document'], [s.needs, s.hide || '', D.cssOf(s), D.STYLE_ID, D.HIDDEN_ATTR]))
+    if (!on || !on.nodes) { cdp.close(); return { id, nodes: 0, release: async () => null } }
+    if (s.reduce) await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    let released = null
+    const release = () => {
+      released = released || (async () => {
+        if (s.reduce) await cdp.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {})
+        const off = await evaluate(cdp, PP.call(D.unmarkParts, ['document'], [D.STYLE_ID, D.HIDDEN_ATTR])).catch((e) => ({ error: e.message }))
+        cdp.close()
+        return off
+      })()
+      return released
+    }
+    return { id, nodes: on.nodes, hidden: on.hidden, release }
+  } catch (e) {
+    cdp.close()
+    throw e
+  }
+}
+
 /** Press Resume on the start-up prompt; waits for it up to timeoutSec. */
 async function resume(timeoutSec = 90, p = port()) {
   const deadline = Date.now() + timeoutSec * 1000
@@ -404,7 +518,7 @@ async function pageOpen(view, selector, { timeoutSec = 30, press = undefined } =
   }, p, open)
 }
 
-module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, heapAfterGc, pageHeapAfterGc, profile, reducedMotionAB, pageOpen, resume, openAllSessions, state, installReactHook, installBridge, sleep }
+module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, heapAfterGc, pageHeapAfterGc, profile, reducedMotionAB, pageOpen, resume, openAllSessions, state, installReactHook, installBridge, traceWindow, layersOf, holdSwitch, TRACE_CATEGORIES, sleep }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

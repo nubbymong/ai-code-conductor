@@ -47,6 +47,7 @@ const path = require('path')
 const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
+const D = require('./lib/drawing.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
 
 /** A processor's name with its whitespace squeezed. */
@@ -87,10 +88,10 @@ function probesProcessorsState(builds) {
   return all.length > named.size && all.length > 1 ? 'unproven' : null
 }
 
-/** What kind of run a run.json is: the day (--day), the probes grid (--probes) or the B1 grid. */
+/** What kind of run a run.json is: the day (--day), what draws the window (--drawing), the probes grid (--probes) or the B1 grid. */
 function runKind(record) {
   const o = (record && record.options) || {}
-  return o.day ? 'day' : o.probes ? 'probes' : 'grid'
+  return o.day ? 'day' : o.drawing ? 'drawing' : o.probes ? 'probes' : 'grid'
 }
 
 /** The main-profile functions the probes read in every profile (inclusive ms per second): the
@@ -510,7 +511,36 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     cell.probes = cellProbeFigures(w, cell, json.profiles.find((p) => p.tag === cell.tag), serviceIds)
   }
   if (json.kind === 'day') json.day = analyseDay(dir, record, json, raw)
+  if (json.kind === 'drawing') json.drawing = analyseDrawing(record, json, raw)
   return { record, json }
+}
+
+/** A drawing run's readings (lib/drawing.cjs), one entry for each count of tabs. A window some of whose tabs had
+ *  no live terminal gives no processor figure, as in the table for stable. */
+function analyseDrawing(record, json, raw) {
+  return (record.runs || []).filter((r) => r.kind === 'drawing').map((runRec) => {
+    const cells = json.windows.filter((c) => c.kind === 'drawing' && c.n === runRec.n)
+    const drawOf = (c) => (raw.get(c.tag) || {}).draw || {}
+    const first = cells.length ? drawOf(cells[0]) : {}
+    return {
+      build: json.label || json.appVersion || 'this build', n: runRec.n,
+      readings: cells.map((c) => {
+        const cpu = (role) => (tabsAllLive(c) ? cpuOf(c, role).value : null)
+        const [renderer, gpu] = [cpu('renderer'), cpu('gpu')]
+        const counts = drawOf(c).counts
+        return {
+          tag: c.tag, switch: drawOf(c).switch || null,
+          figures: {
+            draw: Number.isFinite(renderer) && Number.isFinite(gpu) ? renderer + gpu : null, renderer, gpu, main: cpu('main'), app: appCpuValue(c),
+            layouts: c.renderer ? c.renderer.layoutsPerSec : null, styles: c.renderer ? c.renderer.recalcStylesPerSec : null,
+            commits: counts && counts.kinds ? counts.kinds.commit.perSec : null, frames: counts && counts.kinds ? counts.kinds.frames.perSec : null,
+          },
+        }
+      }),
+      notApplied: runRec.notApplied || [], trace: first.trace || null, causes: first.causes || null, layers: first.layers || null,
+      errors: [...(runRec.errors || []), ...cells.map((c) => drawOf(c).error).filter(Boolean)],
+    }
+  })
 }
 
 /** The day's figures (lib/probes.cjs dayFigures) from its analysed windows and their records, with the
@@ -1099,6 +1129,7 @@ function readBuild(dir, serviceMap) {
     processors: { probes: distinctProcessors(analysed.filter((j) => j.kind === 'probes').map((j) => j.processor)), day: distinctProcessors(analysed.filter((j) => j.kind === 'day').map((j) => j.processor)) },
     probes: analysed.filter((j) => j.kind === 'probes'),
     day: analysed.filter((j) => j.kind === 'day'),
+    drawing: analysed.filter((j) => j.kind === 'drawing').flatMap((j) => j.drawing.map((r) => ({ ...r, build: first.label || path.basename(dir) }))),
     folders: subs,
   }
 }
@@ -1110,10 +1141,14 @@ function buildsCli(argv) {
   if (dirs.length < 1 || dirs.length > 3 || dirs[0] !== argv[argv.indexOf('--builds') + 1]) throw new Error('usage: report.cjs --builds <build folder> [<build folder> [<build folder>]] [--out stable-notes.md] [--quick]')
   const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
   const builds = dirs.map((d) => readBuild(path.resolve(d), serviceMap))
-  const md = renderStable(builds, { quick: argv.includes('--quick') })
+  const drawing = builds.flatMap((b) => b.drawing)
+  // A dispatch of the drawing part alone has no cell of the table for stable: its own tables stand alone.
+  const drawingOnly = drawing.length > 0 && builds.every((b) => !b.probes.length && !b.day.length)
+  const md = drawingOnly ? [`# What draws the window: ${builds.map((b) => b.label).join(', ')}`, '', ...(argv.includes('--quick') ? ['A quick check: the harness runs. Not to be quoted.', ''] : [])] : renderStable(builds, { quick: argv.includes('--quick') })
+  if (drawing.length) md.push('', ...D.renderDrawing(drawing))
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
-  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })) }, null, 1))
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...D.compareSwitches(r.readings) })) } : {}) }, null, 1))
   console.log(md.join('\n'))
 }
 
@@ -1140,6 +1175,7 @@ function main() {
   const pooledWith = folders.length > 1 ? { runs: folders.length, first: path.basename(folders[0].json.dir) } : null
   folders.forEach((f, i) => {
     const md = renderFolder(f.record, f.json, serviceMap, { functions, pooledWith })
+    if (f.json.drawing) md.push('', ...D.renderDrawing(f.json.drawing))
     if (i === 0 && folders.length > 1) md.push(...renderSpread(folders))
     fs.writeFileSync(path.join(f.json.dir, 'report.json'), JSON.stringify(f.json, null, 1))
     fs.writeFileSync(path.join(f.json.dir, 'report.md'), md.join('\n') + '\n')

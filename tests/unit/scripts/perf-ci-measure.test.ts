@@ -42,7 +42,7 @@ const M = req('./ci-measure.cjs') as {
   findInstalledApp: (env: Record<string, string | undefined>, fsx: { readdirSync: (p: string, o: unknown) => Array<{ name: string; isDirectory: () => boolean }>; existsSync: (p: string) => boolean }) => string
   matrixArgs: (o: { part: string; quick?: boolean; version: string; exe: string; label: string; out: string }) => string[]
   probesSchedule: (order: string[], rounds: number) => Array<{ round: number; build: string }>
-  runProbesLeg: (o: { order: string[]; rounds: number; quick?: boolean; temp: string; keep: string; artifactDir?: string; env?: Record<string, string | undefined> }, deps?: ProbesDeps) => Promise<{ failures: string[]; stopped: string | null }>
+  runProbesLeg: (o: { part?: string; order: string[]; rounds: number; quick?: boolean; temp: string; keep: string; artifactDir?: string; env?: Record<string, string | undefined> }, deps?: ProbesDeps) => Promise<{ failures: string[]; stopped: string | null }>
   uninstallBuild: (exe: string, env: Record<string, string | undefined>, deps?: UninstallDeps) => Promise<void> | void
   MAX_LEG_MINUTES: number
   runEnv: (root: string, env: Record<string, string | undefined>) => Record<string, string | undefined>
@@ -245,6 +245,16 @@ describe('the legs a dispatch plans', () => {
     expect(plan({ PERF_PARTS: 'day,probes' }).legs.map((l) => l.id)).toEqual(['2.1.2-day', '2.1.3-beta.39-day', 'probes'])
   })
 
+  // 2.1.3-beta.40, DRAW40: what draws the window, asked for by name and never by default.
+  it('plans the drawing part as ONE leg for all the builds, one round, only when it is named, and keeps three builds under 5 hours', () => {
+    expect(plan(THREE).legs.some((l) => l.part === 'drawing')).toBe(false)
+    const [leg, ...rest] = plan({ ...THREE, PERF_PARTS: 'drawing' }).legs
+    expect(rest).toEqual([])
+    expect([leg.id, leg.name, leg.builds, leg.rounds, leg.runs, leg.source]).toEqual(['drawing', 'drawing: 2.1.2, 2.1.3-beta.39, candidate', '2.1.2 2.1.3-beta.39 candidate', 1, 3, 'installer'])
+    expect(leg.timeoutMinutes).toBe(3 * 80 + 15)
+    expect(plan({ PERF_BUILDS: '2.1.2', PERF_PARTS: 'drawing', PERF_QUICK: 'true' }).legs[0].timeoutMinutes).toBe(20 + 15)
+  })
+
   it('takes the candidate as the third build, only when the same dispatch builds the installer, in the probes leg and its own day leg', () => {
     const p = plan(THREE)
     expect(p.order).toEqual(['2.1.2', '2.1.3-beta.39', 'candidate'])
@@ -262,7 +272,7 @@ describe('the legs a dispatch plans', () => {
     [{ PERF_BUILDS: '2.1.2,2.1.3-beta.39,candidate,x', WINDOWS_INSTALLER: 'true' }, /at most 3 builds/],
     [{ PERF_BUILDS: '2.1.2; rm -rf /' }, /unknown build/],
     [{ PERF_BUILDS: '$(whoami)' }, /unknown build/],
-    [{ PERF_PARTS: 'weekly' }, /unknown part weekly: one of probes, day/],
+    [{ PERF_PARTS: 'weekly' }, /unknown part weekly: one of probes, day, drawing/],
     [{ PERF_PARTS: '' }, /names no part/],
     [{ PERF_PARTS: 'day,day' }, /day twice/],
     [{ PERF_QUICK: 'maybe' }, /PERF_QUICK/],
@@ -363,6 +373,16 @@ describe('the probes leg: every build in turn on one runner, each from a clean p
     await M.runProbesLeg(leg({ order: ['A'] }), s.deps)
     expect(s.outs.map((o) => o.split('\\').pop())).toEqual(['probes-1', 'probes-2'])
   })
+
+  it('takes the same turns for the drawing part, on roots and in folders of its own name', async () => {
+    const parts: string[] = []
+    const s = stand()
+    await M.runProbesLeg(leg({ part: 'drawing', order: ['A', 'B'], rounds: 1 }), { ...s.deps, measureRun: (o) => { parts.push(String((o as { part?: string }).part)); s.deps.measureRun!(o) } })
+    expect(parts).toEqual(['drawing', 'drawing'])
+    expect(s.outs.map((o) => o.split('\\').pop())).toEqual(['drawing-1', 'drawing-1'])
+    expect(s.roots.map((r) => r.split('\\').pop())).toEqual(['perf-stage-drawing-1-A', 'perf-stage-drawing-1-B'])
+    expect(s.calls.filter((c) => c.startsWith('uninstall'))).toHaveLength(2)
+  })
 })
 
 describe('uninstalling a build cleanly, so the next one finds none', () => {
@@ -448,6 +468,14 @@ describe("what each leg gives the harness", () => {
     const day = MR.parseOptions(M.matrixArgs({ part: 'day', quick: true, ...common }))
     expect(day.dayMinutes).toBeLessThanOrEqual(15)
     expect(MR.planMatrix(day)[0].phases.map((p: { mode: string }) => p.mode)).toEqual(['busy', 'busy', 'busy', 'idle'])
+  })
+
+  it('has the drawing part read 1 and 10 busy tabs with every switch, and a quick check fewer, all accepted by the harness', () => {
+    const full = MR.parseOptions(M.matrixArgs({ part: 'drawing', ...common }))
+    expect([full.drawing, full.day, full.ns, full.window]).toEqual([true, false, [1, 10], 60])
+    const quick = MR.parseOptions(M.matrixArgs({ part: 'drawing', quick: true, ...common }))
+    expect([quick.ns, quick.drawSwitches]).toEqual([[1, 10], ['still-meters', 'no-sidebar']])
+    expect(quick.settle + quick.window).toBeLessThan(60)
   })
 
   it('refuses a part it does not know', () => {

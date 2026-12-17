@@ -1085,6 +1085,50 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
+  // 2.1.3-beta.40, DRAW40: a dispatch of the drawing part alone.
+  it('puts the builds side by side for what draws the window, frames and layouts a second, with no table for stable when only that part ran', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-draw-'))
+    const metrics = (t: number, layouts: number) => ({ t: t * 1000, metrics: [{ name: 'Timestamp', value: t }, { name: 'LayoutCount', value: layouts }, { name: 'RecalcStyleCount', value: layouts }] })
+    const drawing = (name: string, layoutsPerSec: number) => {
+      const build = join(root, name)
+      const dir = folder(build, 'drawing-1', ['n1-as-is-1', 'n1-still-meters', 'n1-as-is-2'].map((tag) => ({ tag, header: { cyclesPerSec: HZ, mhz: 2596 } })), { probes: true, drawing: true }, name)
+      const rec = JSON.parse(readFileSync(join(dir, 'run.json'), 'utf8'))
+      Object.assign(rec.runs[0], { kind: 'drawing', n: 1, notApplied: ['no-sidebar'] })
+      writeFileSync(join(dir, 'run.json'), JSON.stringify(rec))
+      for (const { file } of rec.runs[0].windows) {
+        const w = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+        const sw = w.tag.includes('as-is') ? null : 'still-meters'
+        const rate = sw ? 12 : layoutsPerSec
+        writeFileSync(join(dir, file), JSON.stringify({ ...w, kind: 'drawing', n: 1, renderer: { start: metrics(0, 0), end: metrics(10, rate * 10) }, draw: { switch: sw, counts: { kinds: { commit: { perSec: rate }, frames: { perSec: 18 } } }, ...(w.tag.endsWith('-1') ? { layers: { count: 9, drawn: 4, megapixels: 1.5 } } : {}) } }))
+      }
+      return build
+    }
+    try {
+      const out = join(root, 'out', 'stable-notes.md')
+      const r = run(['--builds', drawing('2.1.2', 31), drawing('candidate', 72), '--out', out])
+      expect(r.status, r.stderr).toBe(0)
+      const md = readFileSync(out, 'utf8')
+      expect(md).toMatch(/^# What draws the window: 2\.1\.2, candidate/)
+      expect(md).toContain('| layouts/s | 31.0 (31.0 to 31.0) | 72.0 (72.0 to 72.0) |')
+      expect(md).toContain('| frames made/s | 31.0 (31.0 to 31.0) | 72.0 (72.0 to 72.0) |')
+      expect(md).toContain('| frames drawn/s | 18.0 (18.0 to 18.0) | 18.0 (18.0 to 18.0) |')
+      expect(md).toContain('Not read, this build has nothing for it to take away: sidebar hidden.')
+      expect(md).toContain('Layers drawn: 4 of 9, 1.5 million pixels.')
+      expect(md).not.toContain('Processor with 10 working tabs')
+      const json = JSON.parse(readFileSync(out.replace(/\.md$/, '.json'), 'utf8'))
+      expect(json.drawing.map((d: { build: string; n: number; asIs: { layouts: { mean: number } } }) => [d.build, d.n, d.asIs.layouts.mean])).toEqual([['2.1.2', 1, 31], ['candidate', 1, 72]])
+      expect(json.drawing[1].rows[0].figures.layouts).toMatchObject({ asIs: 72, off: 12, taken: 60, spread: 0 })
+      // A drawing run beside the probes adds its tables under the one for stable and never counts as a probes run.
+      const both = drawing('both', 72)
+      folder(both, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596 } }], { probes: true }, 'both')
+      const out2 = join(root, 'out2', 'stable-notes.md')
+      expect(run(['--builds', both, '--out', out2]).status).toBe(0)
+      const md2 = readFileSync(out2, 'utf8')
+      expect(md2.split('\n').find((l) => l.startsWith('| Processor with 10 working tabs'))).toContain('(one run)')
+      expect(md2).toContain('## What draws the window')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
   it('refuses no build folder and more than three', () => {
     expect(run(['--builds']).status).not.toBe(0)
     expect(run(['--builds', 'a', 'b', 'c', 'd']).status).not.toBe(0)
