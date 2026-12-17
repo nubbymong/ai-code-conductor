@@ -349,7 +349,7 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(await b.lease(T, [9, 5], { ownPassword: false })).toHaveProperty('env')
   })
 
-  it('the same reasons for the route, at once, with an ssh version not read yet not counted; with a target, also its configs\' own', () => {
+  it('the same reasons for the route, at once, with an ssh version not read yet and a program\'s lookup still running not counted; with a target, also its configs\' own', async () => {
     expect(broker().b.problem()).toBeNull()
     expect(broker().b.problem(T)).toBeNull()
     expect(broker({}, { problem: ASKPASS_TEXT.differ }).b.problem()).toBeNull()
@@ -358,7 +358,11 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     expect(broker({}, { password: 'x'.repeat(1025) }).b.problem(T)).toBe(ASKPASS_TEXT.tooLong)
     expect(broker({}, { none: true }).b.problem(T)).toBeNull()
     expect(broker({ exists: () => false }).b.problem()).toBe(ASKPASS_TEXT.noProgram)
-    expect(broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe`, needsAsciiProgram: true }).b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the folder's name is what is said once the program's lookup ended with none, not while it runs.
+    const folder = broker({ program: () => `C:\\${String.fromCodePoint(0x4e2d)}\\aicc-helper.exe`, needsAsciiProgram: true })
+    expect(folder.b.problem()).toBeNull()
+    await folder.b.warm()
+    expect(folder.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     const { b } = broker({ olderRule: false })
     b.noteVersion([8, 1])
     expect(b.problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
@@ -445,13 +449,17 @@ describe('an askpass program in a folder whose name has a letter outside ASCII: 
     }
   })
 
-  it('on Windows the same kind of path is refused until its short name is looked up (the default follows the system)', async () => {
+  it('on Windows the same kind of path is looked up first, and refused only if that gave none (the default follows the system)', async () => {
     const looked: string[] = []
     const { b } = broker({ platform: 'win32', program: () => WIN_PROGRAM, shortPath: async (f) => { looked.push(f); return 'C:\\Users\\JRGEN~1\\x\\AICC-H~1.EXE' } })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    // While the lookup runs nothing is said (a tab that starts then goes through the helper); its lease waits for it.
+    expect(b.problem()).toBeNull()
     await b.warm()
     expect(looked).toEqual([WIN_PROGRAM])
     expect(b.problem()).toBeNull()
+    const none = broker({ platform: 'win32', program: () => WIN_PROGRAM, shortPath: async () => null })
+    await none.b.warm()
+    expect(none.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
   })
 
   it('needsAsciiProgram overrides the system: off on Windows asks for nothing, on on macOS looks the name up', async () => {
@@ -462,9 +470,10 @@ describe('an askpass program in a folder whose name has a letter outside ASCII: 
     expect(lookedOff).toEqual([])
     const lookedOn: string[] = []
     const on = broker({ platform: 'darwin', program: () => UNIX_PROGRAM, needsAsciiProgram: true, shortPath: async (f) => { lookedOn.push(f); return null } })
-    expect(on.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(on.b.problem()).toBeNull()
     await on.b.warm()
     expect(lookedOn).toEqual([UNIX_PROGRAM])
+    expect(on.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
   })
 })
 
@@ -554,7 +563,8 @@ describe('an askpass program in a folder whose name has a letter outside ASCII, 
   it('is what ssh is given when the short name is none: no problem once looked up, and SSH_ASKPASS is the copy, never the program\'s own path', async () => {
     const asked: string[] = []
     const { b } = broker({ ...base, copyProgram: async (p) => { asked.push(p); return copyOf() } })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    // None while it is looked for (below: a tab that starts then goes through the helper), and none once it is there.
+    expect(b.problem()).toBeNull()
     await b.warm()
     expect(b.problem()).toBeNull()
     expect(b.sshTooOld()).toBe(false)

@@ -453,10 +453,10 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
   const LONG = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
   const SHORT = 'C:\\Users\\JRGEN~1\\AppData\\Local\\Programs\\AICODE~1\\RESOUR~1\\helper\\AICC-H~1.EXE'
 
-  it('is given to ssh by its short name, looked up once; until then, and where there is none, password sign-in is off and says why', async () => {
+  it('is given to ssh by its short name, looked up once (nothing is said while it runs); where there is none, password sign-in is off and says why', async () => {
     const looked: string[] = []
     const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: async (f) => { looked.push(f); return SHORT } })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(b.problem()).toBeNull()
     await b.warm()
     expect(b.problem()).toBeNull()
     b.retry(T)
@@ -478,7 +478,7 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
   it('a lease waits for the lookup the start-up began', async () => {
     let done: (s: string) => void = () => {}
     const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: () => new Promise<string>((r) => { done = r }) })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(b.problem()).toBeNull()
     b.retry(T)
     const p = b.lease(T, [9, 5])
     done(SHORT)

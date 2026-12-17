@@ -178,6 +178,9 @@ const LINE_WAIT_MS = 10_000
 const NAMES_WAIT_MS = 5_000
 /** How long the short-name lookup of the askpass program has. */
 const SHORT_PATH_WAIT_MS = 5_000
+/** 2.1.3-beta.39 (lane LEG39, PR 5, fix round): how long after an owner-only copy of the program failed to be made the next ask tries it again
+ *  (a press of Check or Add tries it at once). One try runs at a time. */
+export const ASKPASS_COPY_RETRY_MS = 30_000
 
 /** What the configs of one target keep: a password, none (key sign-in), or a
  *  reason none is released. */
@@ -470,9 +473,10 @@ export class AskpassBroker implements SshSignIn {
   /** 2.1.3-beta.32 (step L5.5): how the last ssh to a target that its machine
    *  let in signed in, by target (signedInBy). Holds no secret. */
   private readonly lastSignIn = new Map<string, 'key' | 'password'>()
-  /** The askpass program's short name, once looked up: for which program, and the name (null: none). */
-  /** What the askpass program is as ssh is given it (askpassProgram): its short name, or (2.1.3-beta.39) an owner-only copy, whose `check` runs before each lease. */
-  private short: { from: string; use: string | null; check?: () => Promise<boolean> } | null = null
+  /** What the askpass program is as ssh is given it (askpassProgram), once looked up, for which program: its short name, or (2.1.3-beta.39)
+   *  an owner-only copy, whose `check` runs before each lease (use null: none). `retryAt`: a copy was tried and failed, and may be tried
+   *  again from then (a short name found, or a run with no way to make a copy, is final). */
+  private short: { from: string; use: string | null; check?: () => Promise<boolean>; retryAt?: number } | null = null
   private shortLookup: Promise<void> | null = null
 
   constructor(private readonly d: AskpassDeps) {}
@@ -503,7 +507,14 @@ export class AskpassBroker implements SshSignIn {
     // that is looked up (warm) it counts as none. Only on Windows: elsewhere
     // the program goes to ssh as it is (askpassProgram).
     if (this.askpassProgram(program) === null) {
+      // The first look, or the next try of a copy that failed once its time is
+      // come (lookUpShort), starts here. While it runs nothing is reported, as an
+      // ssh version not read yet counts for none: the folder's name is what is
+      // said once a look ended with none, not while one runs (a tab that starts
+      // in that window goes through the helper, and lease() waits for the look
+      // and judges again).
       this.lookUpShort(program)
+      if (this.shortLookup) return null
       return { text: ASKPASS_TEXT.nonAscii }
     }
     const v = this.version
@@ -524,12 +535,17 @@ export class AskpassBroker implements SshSignIn {
     return this.appProblem()?.oldSsh === true
   }
 
-  /** Look up the askpass program's short name now, where it needs one (start-up): never off Windows. */
+  /** Look up the askpass program's short name now, where it needs one (start-up, and each lease): never off Windows. A copy that failed is
+   *  tried again here once ASKPASS_COPY_RETRY_MS has passed; the look runs one at a time, and this waits for the one that runs. */
   async warm(): Promise<void> {
+    await this.look()
+  }
+
+  /** Start the look at the program where it needs one (see warm), and give the one that runs, or null: no await when there is none to wait for. */
+  private look(): Promise<void> | null {
     const program = this.d.program()
-    if (!program || !this.asciiProgramOnly() || plainAscii(program)) return
-    this.lookUpShort(program)
-    await this.shortLookup
+    if (program && this.asciiProgramOnly() && !plainAscii(program)) this.lookUpShort(program)
+    return this.shortLookup
   }
 
   private exists(): (f: string) => boolean {
@@ -550,18 +566,21 @@ export class AskpassBroker implements SshSignIn {
     return this.short && this.short.from === program ? this.short.use : null
   }
 
-  /** The program's short name; where there is none, 2.1.3-beta.39 (lane LEG39, PR 5), an owner-only copy of it (deps.copyProgram); else none. */
+  /** The program's short name; where there is none, 2.1.3-beta.39 (lane LEG39, PR 5), an owner-only copy of it (deps.copyProgram); else none.
+   *  Once per program, but a copy that failed is tried again at the first ask after ASKPASS_COPY_RETRY_MS (retry() brings that time forward). */
   private lookUpShort(program: string): void {
-    if (this.short?.from === program || this.shortLookup) return
+    if (this.shortLookup) return
+    if (this.short?.from === program && (this.short.retryAt === undefined || this.now() < this.short.retryAt)) return
     const exists = this.exists()
-    const found = (use: string | null, check?: () => Promise<boolean>) => { this.short = { from: program, use, ...(check ? { check } : {}) } }
+    const found = (use: string | null, check?: () => Promise<boolean>, retryAt?: number) => { this.short = { from: program, use, ...(check ? { check } : {}), ...(retryAt !== undefined ? { retryAt } : {}) } }
     const shortName: Promise<string | null> = this.d.shortPath ? this.d.shortPath(program).catch(() => null) : Promise.resolve(null)
     this.shortLookup = shortName.then(async (use) => {
       if (use !== null && plainAscii(use) && exists(use)) return found(use)
       let copy: Awaited<ReturnType<NonNullable<AskpassDeps['copyProgram']>>> = null
       try { copy = this.d.copyProgram ? await this.d.copyProgram(program) : null } catch { copy = null }
       if (copy !== null && plainAscii(copy.path)) return found(copy.path, copy.check)
-      found(null)
+      // No way to make a copy: none, for good. One that failed: none for now, and tried again later.
+      found(null, undefined, this.d.copyProgram ? this.now() + ASKPASS_COPY_RETRY_MS : undefined)
     }).finally(() => { this.shortLookup = null })
   }
 
@@ -606,7 +625,10 @@ export class AskpassBroker implements SshSignIn {
     // starts no server of its own then.
     const generation = this.generation
     if (version) this.version = version
-    if (this.shortLookup) await this.shortLookup
+    // The look at the program (its short name or owner-only copy) ends before this judges anything: a lease may be the first to ask, and a
+    // tab that started while a look ran was told no problem (problem()).
+    const looking = this.look()
+    if (looking) await looking
     const key = targetKey(target)
     const first = o.firstConnection === true
     // A machine's first connection from a config that keeps no password (an
@@ -746,6 +768,8 @@ export class AskpassBroker implements SshSignIn {
   }
 
   retry(target: SshTarget): void {
+    // The user's press (Check, Add): a copy that failed is tried again at once, not after its wait.
+    if (this.short?.retryAt !== undefined) this.short.retryAt = 0
     this.failed.delete(targetKey(target))
     // 2.1.3-beta.32 (step L5.5): signedInBy then reads what this press's ssh did.
     this.lastSignIn.delete(targetKey(target))

@@ -339,7 +339,8 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     try {
       registerRemoteMachinesHandlers(() => win, 'win32')
       const signIn = signInOf()
-      await vi.waitFor(() => expect(signIn.problem()).toBeNull())
+      await signIn.warm()
+      expect(signIn.problem()).toBeNull()
       expect(h.copyAsked).toEqual([h.WIN_HELPER])
       expect(h.copyDeps).toHaveLength(1)
       const l = (await signIn.lease(PI, [9, 5])) as SignInLease

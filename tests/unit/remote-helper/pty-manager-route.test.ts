@@ -581,10 +581,10 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
   it('a tab started while the askpass program\'s lookup still runs goes through the helper, and is not told it has no password sign-in', async () => {
     forgetRemoteHelperTab('route-password-looking')
     plugIn(true)
-    let found: (c: { path: string; check: () => Promise<boolean> } | null) => void = () => {}
+    const look: { end?: (c: { path: string; check: () => Promise<boolean> } | null) => void } = {}
     const broker = new AskpassBroker({
       platform: 'win32', program: () => `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\resources\\helper\\aicc-helper.exe`, exists: () => true, needsAsciiProgram: true,
-      password: () => ({ password: 'pw' }), shortPath: async () => null, copyProgram: () => new Promise((resolve) => { found = resolve }), log: () => {},
+      password: () => ({ password: 'pw' }), shortPath: async () => null, copyProgram: () => new Promise((resolve) => { look.end = resolve }), log: () => {},
     })
     ssh.signIn = broker
     void broker.warm()
@@ -592,7 +592,9 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     expect(logs.some((l) => l.includes('route-password-looking: nothing started'))).toBe(false)
     expect(isRemoteHelperTab('route-password-looking')).toBe(true)
     expect(logs.some((l) => l.startsWith('[remote-helper] route-password-looking: through the session helper on ops@rocky.lan:22'))).toBe(true)
-    found(null)
+    // The lookup ends with none: the start that waited for it goes on, and its sign-in judges again.
+    await until(() => look.end !== undefined)
+    look.end?.(null)
     await until(() => ssh.calls.length > 0)
     killPty('route-password-looking')
     await broker.close()
