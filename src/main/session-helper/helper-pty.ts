@@ -232,9 +232,13 @@ export interface HelperPtyDriver {
  * starts the usual way.
  */
 export class NothingStartedError extends Error {
-  constructor(why: string) {
+  /** 2.1.3-beta.40 (the title bar's lost-link words): the machine ANSWERED the start with a refusal of its own (a
+   *  container that is stopped, an account that is signed out there): nothing started, but the link is not lost. */
+  readonly answered: boolean
+  constructor(why: string, answered = false) {
     super(why)
     this.name = 'NothingStartedError'
+    this.answered = answered
   }
 }
 
@@ -880,8 +884,8 @@ export class HelperPty implements IPty {
     try {
       record = await this.driver.hold(this.sid, this.label, () => this.ending || this.exited)
     } catch (err) {
-      if (err instanceof NothingStartedError) this.fallBack(err.message, undefined, undefined, true)
-      else this.fallBack(`the helper could not hold it: ${(err as Error).message}`)
+      if (err instanceof NothingStartedError) this.fallBack(err.message, undefined, undefined, true, err)
+      else this.fallBack(`the helper could not hold it: ${(err as Error).message}`, undefined, undefined, false, err)
       return
     }
     this.record = record
@@ -889,7 +893,7 @@ export class HelperPty implements IPty {
     try {
       conn = await this.driver.connect(record)
     } catch (err) {
-      this.fallBack(`the holder could not be reached: ${(err as Error).message}`, record)
+      this.fallBack(`the holder could not be reached: ${(err as Error).message}`, record, undefined, false, err)
       return
     }
     this.useConnection(conn)
@@ -994,7 +998,7 @@ export class HelperPty implements IPty {
     try {
       conn = await this.driver.connect(record)
     } catch (err) {
-      this.fallBack(`the held terminal could not be reached: ${(err as Error).message}`)
+      this.fallBack(`the held terminal could not be reached: ${(err as Error).message}`, undefined, undefined, false, err)
       return
     }
     this.useConnection(conn)
@@ -1925,10 +1929,18 @@ export class HelperPty implements IPty {
    * terminal's number: the tab was restarted while its machine is down, the old terminal said no word as it
    * ended, and no attach will ever close the retry. The title bar then reads Unreachable with Reconnect, not
    * Reconnecting with no button.
+   *
+   * `err` is the failure that brought it here, when there is one: a start the machine ANSWERED with a
+   * refusal of its own (connectAnswered: its account is signed out there, its launcher or container
+   * refuses) is no lost link, so the open retry closes with `back`, and the bar does not go red
+   * Unreachable for a machine that answered. `gaveup` is for the failures that did not reach it.
    */
-  private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false): void {
+  private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false, err?: unknown): void {
     if (this.exited) return
-    if ((nothing || this.driver.startsNothing === true) && retryOpen.has(this.label)) this.sayRetry('gaveup')
+    if ((nothing || this.driver.startsNothing === true) && retryOpen.has(this.label)) {
+      // Answered: no lost link (a terminal that is closing says nothing: its tab ends the incident).
+      if (connectAnswered(err)) { if (!this.ending) this.sayRetry('back') } else this.sayRetry('gaveup')
+    }
     this.driver.log(nothing || this.ending || this.driver.startsNothing
       ? `[session-helper] ${this.sid}: nothing is started for this terminal, because ${why}`
       : `[session-helper] ${this.sid}: starting it the usual way, because ${why}`)

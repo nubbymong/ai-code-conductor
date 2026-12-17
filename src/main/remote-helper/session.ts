@@ -2446,7 +2446,8 @@ export class RemoteDriver implements HelperPtyDriver {
     this.containerRefused = routeStateLine(reason)
     this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because ${why}`)
     try { c.refused(reason, why) } catch { /* the toast is the app's own */ }
-    throw new NothingStartedError(why)
+    // The machine answered the start with a refusal of its own: nothing started, and no link is lost (helper-pty.ts fallBack).
+    throw new NothingStartedError(why, true)
   }
 
   /** This tab lets go of its container (once). */
