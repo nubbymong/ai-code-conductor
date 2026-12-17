@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts python3 on a pseudo-terminal, which starts the real login shells a launch names (helper of the real-shell rows). [CI] only -- never run on the owner's machine.
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2, review fix): a launch run on a PSEUDO-TERMINAL, for the rows that press Ctrl-C. The helper's holder
  * starts every tab on a pty, so the login shell has job control there and a Ctrl-C reaches the foreground job alone, not the shell:
