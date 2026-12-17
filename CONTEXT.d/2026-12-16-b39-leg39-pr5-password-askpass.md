@@ -112,6 +112,20 @@ naming OpenSSH 8.4) stays only where the rule cannot run: the Windows ssh.
   terminal, which the broker gives off Windows alone; the rule's default is off on
   Windows). The spawn audit's one exception became a list of two, each still narrow and
   live. Their test titles are unchanged.
+- The first dispatch on this branch (run 49940292282, head `200e566e5`) went red on
+  three Windows files this lane's local runs had not shown (the guards runner prints
+  only the tail of each batch, which hid them): `app-knowledge.test.ts` ("leaks no
+  absolute or personal paths": the known issue named a Windows folder, now it does not),
+  `app-knowledge-password-sign-in.test.ts` (pins the old known-issue, user-guide and
+  not-yet wording: now the new wording, and a check that the old "keeps the usual SSH
+  path where the app cannot do that" sentence is gone), and
+  `remote-os-windows-machine.test.ts`, whose fixture was a saved password with no
+  sign-in plugged in, so the usual path it tests came from the `password` shape. It
+  now gets the usual path from a post-connect command that opens a shell (a Windows
+  machine, `cmd /k`) and, in its control, a Linux machine whose login shell is not
+  known to be of the sh family; both machine records now carry a passed Check and
+  this build's helper, which the route reads before a post-connect command. Fixed in
+  the commit after the push; the second dispatch is the one recorded for the lane.
 - The existing Windows-rule tests now switch the older rule off by name (`olderRule:
   false`), so they hold on every host, not only on the host that happened to be Windows.
 - Mutants this suite fails: run the copy with no SHA-256 check (`askpass-copy.test.ts` "a
@@ -127,7 +141,8 @@ naming OpenSSH 8.4) stays only where the rule cannot run: the Windows ssh.
 
 Done: `src/renderer/changelog.ts` and `CHANGELOG.md` (a feature entry and a warning),
 `src/shared/app-knowledge.ts` (the feature text and the known issue, now naming the
-two states and their workarounds), `docs/USER_GUIDE.md`, `docs/remote/helper-protocol.md`
+two states and their workarounds), `src/shared/remote-machines.ts` (the "Not through the
+helper yet" point, which the Settings text and How remote tabs work show), `docs/USER_GUIDE.md`, `docs/remote/helper-protocol.md`
 section 3, `tests/live/remote-password.live.ts` header. Need nothing: the tips library (the
 state is on the tab, not a feature to discover), the guided tour and Feature Guide cards,
 README.
