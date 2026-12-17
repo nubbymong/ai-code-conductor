@@ -101,6 +101,9 @@ interface Reading {
 }
 let reading: Reading | null = null
 
+/** How many times Load more has added rows to the list. A read that was started to keep the rows the reader loaded checks it when it answers: rows added meanwhile are newer than what it read. */
+let rowsAddedByLoadMore = 0
+
 /** TK1 (2.1.3-beta.39): tell main the page is on screen, or is not. Main
  *  keeps the usage worker watching only while it is, and lets it sleep
  *  after. Never waited for and never a failure: a main that refuses or has
@@ -126,6 +129,13 @@ async function readOnce(me: Reading, opts: { keepList?: boolean } | undefined): 
   // As many rows as the reader had loaded (Load more), up to what one answer
   // holds (200) at a time; the first page otherwise.
   const want = opts?.keepList ? get().sessions.length : 0
+  // A read that keeps rows already shown (a pass ended, the page came back) is a
+  // refresh behind them: the list is there, so it does not read Loading and
+  // Load more stays usable. If every read took longer than the gap between
+  // passes, the next would start the moment the last ended and the button would
+  // be disabled for as long as passes kept coming.
+  const quiet = opts?.keepList === true && get().sessions.length > 0
+  const addedAtStart = rowsAddedByLoadMore
   const readRows = async (): Promise<TkSessionsPage> => {
     const rows: TkSessionRow[] = []
     let cursor: TkSessionsPage['nextCursor'] = null
@@ -145,7 +155,7 @@ async function readOnce(me: Reading, opts: { keepList?: boolean } | undefined): 
     return true
   }
 
-  set({ loadingSummary: true, loadingSessions: true, error: null })
+  set({ loadingSummary: true, ...(quiet ? {} : { loadingSessions: true }), error: null })
 
   try {
     const [summary, page, accounts] = await Promise.all([
@@ -157,11 +167,13 @@ async function readOnce(me: Reading, opts: { keepList?: boolean } | undefined): 
 
     if (dropped()) return
     const present = Array.isArray(accounts) ? accounts : []
+    // Rows the reader added with Load more while this read ran are newer than the
+    // list it read: the figures are shown, the list is the reader's and stays.
+    const keepRows = quiet && rowsAddedByLoadMore !== addedAtStart
     set({
       summary,
       accounts: present,
-      sessions: page.rows,
-      nextCursor: page.nextCursor,
+      ...(keepRows ? {} : { sessions: page.rows, nextCursor: page.nextCursor }),
       loadingSummary: false,
       loadingSessions: false,
     })
@@ -370,6 +382,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
 
       // Asked for another filter's list: its rows are not added to this one's.
       if (get().filter !== filter) return
+      rowsAddedByLoadMore++
       set((s) => ({
         sessions: [...s.sessions, ...page.rows],
         nextCursor: page.nextCursor,
