@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState, useRef } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import TitleBar from './components/TitleBar'
 import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
@@ -121,58 +121,46 @@ import { loggingConsentDue } from './utils/logging-consent'
 import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
-import { NO_PAGE_TABS, pageTabsReducer, tabs as pageTabList, viewAfterClose, type PageView } from './page-tabs'
+import { usePageTabs } from './hooks/usePageTabs'
 
 declare const __APP_VERSION__: string
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [view, setViewRaw] = useState<ViewType>('sessions')
+  // The pages (Tokenomics, Logs, Feature Guide, …) share ONE tab at the right
+  // end of the strip, and a pin keeps a page as a tab of its own (page-tabs.ts,
+  // through the one hook). `view` is what is on screen: 'sessions' means a
+  // session tab is active, any other value means that page's tab is. In
+  // memory only, never saved.
+  const { view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, unpin: unpinPageTab } = usePageTabs()
   // The native panes (browser, claude.ai account) are painted by main above all
   // HTML, so they have to be TOLD when a page tab is on top of the session
   // area; this is the one publication of the active tab they read. A LAYOUT
   // effect, so the store update is flushed before the browser paints the new
   // tab -- a passive effect would let one frame show the pane over the page.
   useLayoutEffect(() => { usePaneOcclusionStore.getState().setActiveView(view) }, [view])
-  // The pages (Tokenomics, Logs, Feature Guide, …) share ONE tab at the right
-  // end of the strip, and a pin keeps a page as a tab of its own (page-tabs.ts).
-  // `view` is what is on screen: 'sessions' means a session tab is active, any
-  // other value means that page's tab is. In memory only, never saved.
-  const [pages, dispatchPages] = useReducer(pageTabsReducer, NO_PAGE_TABS)
-  const openPageTabs = useMemo(() => pageTabList(pages), [pages])
   // One function for the life of the window: the page pane hands it to pages
-  // that must not be given a new callback on every render (PageBody).
+  // that must not be given a new callback on every render (PageBody). A page
+  // opens in its own tab if it is pinned, else in the page tab, which then
+  // shows it.
   const setView = useCallback((v: ViewType) => {
-    setViewRaw(v)
-    // Opens the page: its tab if it is pinned, else the page tab, which then shows it.
-    if (v !== 'sessions') dispatchPages({ type: 'open', page: v })
+    show(v)
     // Track view usage for the tips system. The map lives in the tips store
     // beside the prune that has to know which ids are still live -- a copy here
     // would drift, and a drifted id gets its usage row deleted on next launch.
     const featureId = VIEW_FEATURE_IDS[v]
     if (featureId) trackUsage(featureId)
-  }, [])
+  }, [show])
   // A machine the Accounts page's Machines row asked the Machines page to
-  // show (null: This computer). Forgotten when that tab leaves (closed,
-  // replaced in the page tab, or unpinned off screen), so a tab opened later
-  // opens on its default.
+  // show (null: This computer). Forgotten when that tab leaves (closed, or
+  // replaced in the page tab), so a tab opened later opens on its default.
   const machineFocus = useMachineFocus(() => setView('machines'))
   const machinesOpen = openPageTabs.includes('machines')
   useEffect(() => { if (!machinesOpen) machineFocus.clear() }, [machinesOpen, machineFocus.clear])
-  // Close a page tab (the page tab, or a pinned one). Closing the page on
-  // screen shows the sessions; closing another leaves the view as it is.
-  const closePageTab = (v: PageView) => {
-    dispatchPages({ type: 'close', page: v })
-    setViewRaw((cur) => viewAfterClose(cur, v))
-  }
-  // Pin the page tab's page as a tab of its own; unpin one: on screen it moves
-  // into the page tab, off screen it closes.
-  const pinPageTab = (v: PageView) => dispatchPages({ type: 'pin', page: v })
-  const unpinPageTab = (v: PageView) => dispatchPages({ type: 'unpin', page: v, shown: view === v })
   // Activate a session tab: switch the pane back to sessions and select it.
   const activateSessionTab = (id: string) => {
     useSessionStore.getState().setActiveSession(id)
-    setViewRaw('sessions')
+    show('sessions')
   }
   const [setupComplete, setSetupComplete] = useState<boolean | null>(null)
   const [configLoaded, setConfigLoaded] = useState(false)
@@ -1105,6 +1093,7 @@ export default function App() {
   // so a page that is not on screen is not rendered again when App is.
   const pageActions = useMemo<PageActions>(() => ({
     onNavigateToSessions: () => setView('sessions'),
+    onClosePage: closePageTab,
     onOpenTokenomics: () => setView('tokenomics'),
     onOpenMachine: machineFocus.open,
     onJumpToSession: (sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') },
@@ -1112,7 +1101,7 @@ export default function App() {
     onUpdateRequested: handleUpdateRequested,
     onGuideCardShown: () => setGuideCard(null),
     onStartTour: () => { setShowTrainingAll(true); setShowTraining(true) },
-  }), [setView, machineFocus.open, handleUpdateRequested])
+  }), [setView, closePageTab, machineFocus.open, handleUpdateRequested])
 
   // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
   // active. The same condition tells TabOnScreen whether the session area is
@@ -1822,7 +1811,7 @@ export default function App() {
                     tells TabOnScreen it is on screen: a drawer or popover left
                     open on a page the user switched away from holds no flag over
                     a session's pane. */}
-                {openPageTabs.map((v) => {
+                {panes.map((v) => {
                   const pageShown = view === v
                   return (
                     <PageHost key={`page-pane:${v}`} shown={pageShown}>

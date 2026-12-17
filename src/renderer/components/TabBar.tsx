@@ -377,7 +377,7 @@ interface TabBarProps {
   onClosePage: (v: PageView) => void
   /** Keep the page tab's page as a tab of its own. */
   onPinPage: (v: PageView) => void
-  /** Let a pinned page go: on screen it moves into the page tab, off screen it closes. */
+  /** Let a pinned page go: it moves into the page tab and shows (the page that tab held closes). */
   onUnpinPage: (v: PageView) => void
 }
 
@@ -655,26 +655,28 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
           rather than a per-session identity colour, and carries the same
           close affordance. Its right-click opens its menu (43). */}
       {openPageTabs.length > 0 && (
-        <div className="tab-pages" data-testid="tab-pages">
+        <div className="tab-pages" data-testid="tab-pages" role="group" aria-label="Pages">
           {openPageTabs.map((v) => {
             const meta = PAGE_TAB_META[v]
             if (!meta) return null
             const isActive = activeView === v
+            const isPinned = pinnedPages.includes(v)
+            // What a screen reader and the tooltip say: a pinned tab says so (it is upright, the page tab is italic).
+            const say = isPinned ? `${meta.label}, pinned` : meta.label
             return (
-              <div key={`page:${v}`} className="tab" data-page={v} data-pinned={pinnedPages.includes(v) ? '' : undefined} data-open={isActive ? 'true' : undefined}>
+              <div key={`page:${v}`} className="tab" data-page={v} data-pinned={isPinned ? '' : undefined} data-open={isActive ? 'true' : undefined}>
                 <button
                   data-testid="page-tab"
                   data-page={v}
                   onClick={() => onActivatePage(v)}
-                  // A right-click chooses nothing: the page stays where it was, and Unpin
-                  // on a page that is not on screen closes it.
+                  // A right-click chooses nothing: the page stays where it was.
                   onContextMenu={(e) => {
                     e.preventDefault()
                     setMenu({ id: `page:${v}`, page: v, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
                   }}
-                  aria-label={meta.label}
+                  aria-label={say}
                   aria-current={isActive ? 'page' : undefined}
-                  title={meta.label}
+                  title={say}
                   className="tab-main focus-ring"
                 >
                   <span className="tab-ico">{meta.icon}</span>

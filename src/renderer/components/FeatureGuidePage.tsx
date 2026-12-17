@@ -65,8 +65,10 @@ function shortVersion(v: string): string {
 }
 
 interface Props {
-  /** Return to the sessions grid (the X in the header and after an Ask launch). */
+  /** Return to the sessions grid (after an Ask launch, and the header's X where nothing closes the page's tab). */
   onNavigateToSessions: () => void
+  /** The header's X: closes the page's tab (and shows the sessions). */
+  onClose?: () => void
   /** Launch the classic step-by-step feature tour (TrainingWalkthrough help mode). */
   onStartTour: () => void
   /** A card to show (utils/openGuide.ts; the Machines page's How it works):
@@ -86,7 +88,7 @@ function scrollCardIntoView(id: string): void {
   el?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
 }
 
-export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, openCard = null, onCardShown }: Props) {
+export default function FeatureGuidePage({ onNavigateToSessions, onClose, onStartTour, openCard = null, onCardShown }: Props) {
   const [active, setActive] = useState<GuideSectionId>('overview')
   const [query, setQuery] = useState('')
   const [question, setQuestion] = useState('')
@@ -247,7 +249,7 @@ export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, op
       title="Feature Guide"
       context={q ? `Search: ${query}` : explainedOpen ? 'Canvas Explained' : railItems.find((r) => r.id === active)?.label}
       actions={actions}
-      onClose={onNavigateToSessions}
+      onClose={onClose ?? onNavigateToSessions}
       leftRail={leftRail}
     >
       {/* Search outranks the embedded Explained page, exactly as it outranks

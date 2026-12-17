@@ -1,5 +1,6 @@
 import { Activity, memo, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import type { ViewType } from '../types/views'
+import type { PageView } from '../page-tabs'
 import { PageCloseScope, TabOnScreen } from '../stores/paneOcclusionStore'
 import SettingsPage, { type SettingsTabRequest } from './SettingsPage'
 import GlobalLogsView from './GlobalLogsView'
@@ -71,8 +72,10 @@ export function PageHost({ shown, children }: { shown: boolean; children?: React
 
 /** What App hands every page: one object, made once, every member stable. */
 export interface PageActions {
-  /** Close the page and show the sessions. */
+  /** Show the sessions; the page stays open in its tab. */
   onNavigateToSessions: () => void
+  /** Close a page's tab and show the sessions: a page's own close button, which the tab above it also carries. */
+  onClosePage: (page: PageView) => void
   onOpenTokenomics: () => void
   /** Show a machine (null: This computer) on the Machines page. */
   onOpenMachine: (did: string | null) => void
@@ -108,18 +111,22 @@ export interface PageBodyProps {
  * this a hidden page would repaint on every App render.
  */
 export const PageBody = memo(function PageBody({ page, shown, actions, logsSession, settingsTab, updateBusy, machineFocus, guideCard }: PageBodyProps): ReactElement | null {
+  // A page's own close button closes its tab, as the tab's own does (it used to
+  // show the sessions and leave the tab open, so two buttons both named Close
+  // sat one above the other and did different things).
+  const closeThis = (): void => { if (page !== 'sessions') actions.onClosePage(page) }
   switch (page) {
     case 'logs': return <GlobalLogsView initialSessionId={logsSession} onInitialSessionConsumed={actions.onLogsSessionConsumed} />
     case 'settings': return <SettingsPage initialTab={settingsTab?.tab} tabRequest={settingsTab?.n} onNavigateToSessions={actions.onNavigateToSessions} onUpdateRequested={actions.onUpdateRequested} updateBusy={updateBusy} />
     case 'insights': return <InsightsPage onNavigateToSessions={actions.onNavigateToSessions} />
-    case 'cloud-agents': return <CloudAgentsPage onClose={actions.onNavigateToSessions} />
+    case 'cloud-agents': return <CloudAgentsPage onClose={closeThis} />
     case 'tokenomics': return <TokenomicsPage />
     // `active` is kept as it was: it costs nothing beside the host.
-    case 'machines': return <MachinesPage active={shown} focusMachine={machineFocus} onClose={actions.onNavigateToSessions} />
-    case 'vision': return <AgentToolsPage active={shown} onClose={actions.onNavigateToSessions} />
-    case 'memory': return <MemoryPage onClose={actions.onNavigateToSessions} onJumpToSession={actions.onJumpToSession} />
-    case 'accounts': return <AccountsRoute onClose={actions.onNavigateToSessions} onNavigateToSessions={actions.onNavigateToSessions} onOpenTokenomics={actions.onOpenTokenomics} onOpenMachine={actions.onOpenMachine} />
-    case 'help': return <FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown} onNavigateToSessions={actions.onNavigateToSessions} onStartTour={actions.onStartTour} />
+    case 'machines': return <MachinesPage active={shown} focusMachine={machineFocus} onClose={closeThis} />
+    case 'vision': return <AgentToolsPage active={shown} onClose={closeThis} />
+    case 'memory': return <MemoryPage onClose={closeThis} onJumpToSession={actions.onJumpToSession} />
+    case 'accounts': return <AccountsRoute onClose={closeThis} onNavigateToSessions={actions.onNavigateToSessions} onOpenTokenomics={actions.onOpenTokenomics} onOpenMachine={actions.onOpenMachine} />
+    case 'help': return <FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown} onClose={closeThis} onNavigateToSessions={actions.onNavigateToSessions} onStartTour={actions.onStartTour} />
     case 'sessions': return null
     // A view added to ViewType with no page here fails the typecheck.
     default: { const unreachable: never = page; return unreachable }
