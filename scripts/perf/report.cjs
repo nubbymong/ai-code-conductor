@@ -968,7 +968,7 @@ function buildsCli(argv) {
   const valueOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
   const out = path.resolve(valueOf('--out') || 'stable-notes.md')
   const dirs = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--out' && argv[i - 1] !== '--service-map')
-  if (dirs.length < 2 || dirs.length > 3 || dirs[0] !== argv[argv.indexOf('--builds') + 1]) throw new Error('usage: report.cjs --builds <build folder> <build folder> [<build folder>] [--out stable-notes.md] [--quick]')
+  if (dirs.length < 1 || dirs.length > 3 || dirs[0] !== argv[argv.indexOf('--builds') + 1]) throw new Error('usage: report.cjs --builds <build folder> [<build folder> [<build folder>]] [--out stable-notes.md] [--quick]')
   const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
   const builds = dirs.map((d) => readBuild(path.resolve(d), serviceMap))
   const md = renderStable(builds, { quick: argv.includes('--quick') })

@@ -24,6 +24,7 @@ const M = req('./ci-measure.cjs') as {
   verifyInstaller: (file: string, pin: Pin, deps?: Deps) => Promise<void>
   fetchPinned: (pin: Pin, dir: string, env: Record<string, string | undefined>, deps?: Deps) => Promise<string>
   installPinned: (file: string, pin: Pin, deps?: Deps) => Promise<void>
+  findInstalledApp: (env: Record<string, string | undefined>, fsx: { readdirSync: (p: string, o: unknown) => Array<{ name: string; isDirectory: () => boolean }>; existsSync: (p: string) => boolean }) => string
   matrixArgs: (o: { part: string; quick?: boolean; version: string; exe: string; label: string; out: string }) => string[]
   runEnv: (root: string, env: Record<string, string | undefined>) => Record<string, string | undefined>
 }
@@ -201,5 +202,25 @@ describe('the pins file', () => {
   it('is plain JSON of one object, with nothing but the builds in it', () => {
     const raw = JSON.parse(readFileSync(join(PERF, 'builds.json'), 'utf8'))
     expect(Object.keys(raw)).toEqual(['builds'])
+  })
+})
+
+describe('finding the app the installer put in this user\'s Programs folder', () => {
+  const LOCAL = 'C:\\Users\\runner\\AppData\\Local'
+  const fsx = (folders: string[], withExe: string[]) => ({
+    readdirSync: () => folders.map((name) => ({ name, isDirectory: () => true })),
+    existsSync: (p: string) => withExe.some((f) => p === `${LOCAL}\\Programs\\${f}\\AI Code Conductor.exe`),
+  })
+
+  it('returns the one folder that holds the app, whatever the installer named it', () => {
+    expect(M.findInstalledApp({ LOCALAPPDATA: LOCAL }, fsx(['Microsoft VS Code', 'AI Code Conductor'], ['AI Code Conductor']))).toBe(`${LOCAL}\\Programs\\AI Code Conductor\\AI Code Conductor.exe`)
+    expect(M.findInstalledApp({ LOCALAPPDATA: LOCAL }, fsx(['ai-code-conductor'], ['ai-code-conductor']))).toBe(`${LOCAL}\\Programs\\ai-code-conductor\\AI Code Conductor.exe`)
+  })
+
+  it('refuses none and two, and a LOCALAPPDATA that is not a full path', () => {
+    expect(() => M.findInstalledApp({ LOCALAPPDATA: LOCAL }, fsx(['x'], []))).toThrow(/found 0/)
+    expect(() => M.findInstalledApp({ LOCALAPPDATA: LOCAL }, fsx(['a', 'b'], ['a', 'b']))).toThrow(/found 2/)
+    expect(() => M.findInstalledApp({ LOCALAPPDATA: 'AppData' }, fsx([], []))).toThrow(/LOCALAPPDATA/)
+    expect(() => M.findInstalledApp({}, fsx([], []))).toThrow(/LOCALAPPDATA/)
   })
 })
