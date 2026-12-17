@@ -475,7 +475,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   ]
 
   test('Slow for a cause the week raised: a press opens Services in Advanced at This week, and keeps the view', async () => {
-    test.setTimeout(90_000)
+    test.setTimeout(60_000)
     await shut()
     await answer({ 'machines:status': status('ready') })
     await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true })
@@ -502,7 +502,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   })
 
   test('Slow now, a freeze of 24 s: the part says Slow on every build, and a press opens Services at Freezes today', async () => {
-    test.setTimeout(90_000)
+    test.setTimeout(60_000)
     await shut()
     const now = Date.now()
     const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
