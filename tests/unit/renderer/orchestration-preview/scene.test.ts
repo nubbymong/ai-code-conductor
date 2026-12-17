@@ -152,3 +152,25 @@ describe('the colours follow the tokens', () => {
     near(lineColour(), new Color(TOKENS_DARK.brand))
   })
 })
+
+describe('P4: one token for an inactive wire, the one the SVG fallback draws', () => {
+  const hex = (colours: number[]) => {
+    const found = new Set<number>()
+    for (let i = 0; i < colours.length; i += 3) found.add(new Color().fromArray(colours, i).getHex())
+    return found
+  }
+
+  it('draws an inactive wire, and its ends, in --text-muted alone, and the ring round each end in the surface', () => {
+    const stage = createStage(makeCanvas())!
+    stage.draw(one(false))
+    expect([...hex(three.last!.colours)].sort()).toEqual([new Color(TOKENS_DARK['text-muted']).getHex(), new Color(TOKENS_DARK['surface-base']).getHex()].sort())
+  })
+
+  it('reads the same token in the light theme, from the document\'s tokens at that draw', () => {
+    const stage = createStage(makeCanvas())!
+    tokens = { ...TOKENS_LIGHT }
+    stage.draw(one(false))
+    expect(hex(three.last!.colours).has(new Color(TOKENS_LIGHT['text-muted']).getHex())).toBe(true)
+    expect(hex(three.last!.colours).has(new Color(TOKENS_LIGHT['text-secondary']).getHex())).toBe(false)
+  })
+})

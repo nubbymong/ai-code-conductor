@@ -5,7 +5,8 @@
  * ported as they were: pure functions, no document needed.
  */
 import { expect, test } from 'vitest'
-import { accounts, chapters, hosts, people, sessions, snapshot, taskIds, tasks } from '../../../../src/renderer/components/orchestration-preview/scenario'
+import * as scenario from '../../../../src/renderer/components/orchestration-preview/scenario'
+import { accounts, chapters, duties, hosts, models, people, roles, sessions, snapshot, states, taskIds, tasks } from '../../../../src/renderer/components/orchestration-preview/scenario'
 
 test('preparation is visible before execution. Navigation restores every state', () => {
   expect(chapters.map((c) => c.label)).toEqual([
@@ -16,7 +17,7 @@ test('preparation is visible before execution. Navigation restores every state',
     'Parallel work',
     'Handoffs',
     'Verification',
-    'Mission control',
+    'Status',
   ])
   const states = chapters.map((_, i) => snapshot(i))
   expect(
@@ -139,4 +140,53 @@ test('compact walkthrough, consistent ownership and a single piece of shared fee
       .reverse(),
   ).toEqual(['Acknowledged', '1 finding', 'Fixed', 'No findings', 'Requested'])
   expect(snapshot(7).activity.coordinator).toBe('Holding 3.1 · waiting on 2.1')
+})
+
+// ---------------------------------------------------------------------------
+// What the app build changes in the round 5 data (2.1.3-beta.39).
+
+test('the data holds harness ids, and no band: the app\'s one rule draws the band from the share', () => {
+  for (const a of Object.values(accounts)) {
+    expect(['claude', 'codex']).toContain(a.harness)
+    expect(a).not.toHaveProperty('band')
+    expect(Number.isInteger(a.usage) && Number.isInteger(a.reset)).toBe(true)
+  }
+  expect(Object.keys(models).sort()).toEqual(['claude', 'codex'])
+  expect(Object.values(hosts).map((h) => h.kind)).toEqual(['windows', 'linux', 'macos', 'linux'])
+  for (const h of Object.values(hosts)) expect(h).not.toHaveProperty('mark')
+})
+
+test('the Reviewer is independent of the Builder it checks, and the one label in the data says so', () => {
+  expect(accounts[sessions.reviewer.account].harness).not.toBe(accounts[sessions.web.account].harness)
+  expect(roles.Reviewer).toBe('Review · other harness')
+})
+
+test('role lines and the runner\'s are states, not sentences: the owner\'s rule for the app\'s screens', () => {
+  for (const line of [...Object.values(roles), states.runnerRole]) {
+    expect(line, line).toMatch(/ · /)
+    expect(line, line).not.toMatch(/[.!?]$/)
+  }
+  expect(roles.Coordinator).toBe('Routes work · holds blocked work')
+  expect(states.runnerRole).toBe('Runs checks · reports to Verifier')
+})
+
+test('a task carries no purpose sentence', () => {
+  for (const key of taskIds) expect(tasks[key]).not.toHaveProperty('purpose')
+})
+
+test('owner duty cards carry no scope line; the approver\'s keeps hers, which nothing beside it repeats', () => {
+  expect(duties.maya).not.toHaveProperty('scope')
+  expect(duties.leo).not.toHaveProperty('scope')
+  expect(duties.jess.scope).toBe('Independent review · passing checks')
+})
+
+test('the holder\'s weekly usage is a pill with its figure, never a sentence about the holder', () => {
+  expect(scenario).not.toHaveProperty('holderInfo')
+  expect(scenario.resetLabel('leoCodex')).toBe('Resets in 94 h')
+})
+
+test('the one pinned line of the approval rule comes from its own event, not a second typing of its time', () => {
+  const rule = scenario.events.find((m) => m.kind === 'Decision')!
+  expect(scenario.pinCaption(rule.from as 'maya', rule.time)).toBe('Pinned by Maya · 09:00')
+  expect(scenario.rulePin).toBe(scenario.pinCaption(rule.from as 'maya', rule.time))
 })

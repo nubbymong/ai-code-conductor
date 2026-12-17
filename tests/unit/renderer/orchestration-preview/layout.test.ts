@@ -29,7 +29,7 @@ function board() {
 }
 
 test('the decision travels from Jess to the Coordinator, in the same direction as the approval message', () => {
-  const step = chapters.findIndex((c) => c.label === 'Mission control')
+  const step = chapters.findIndex((c) => c.label === 'Status')
   expect(snapshot(step).latest).toMatchObject({ from: 'jess', to: 'coordinator', state: 'Approved' })
   const packet = layout(board(), step).wires.find((w) => w.active && w.points.some((p) => p.y === 40))!
   expect(packet.points[0]).toEqual({ x: 250, y: 60 })
@@ -45,10 +45,23 @@ test('verification routes the review below the team and shows the runner as a se
   for (const wire of diagram.wires) {
     expect(wire.points.every(({ x, y }) => x >= 0 && x <= diagram.w && y >= 0 && y <= diagram.h)).toBe(true)
   }
-  expect(lines.map((l) => l.id)).toEqual(['review-verifier', 'request-checks', 'evidence-approval'])
-  const [review, request, evidence] = lines
+  // The chapter is the evidence for Jess: Verifier, then runner, then Jess, in blue. The review loop is drawn, in the neutral line.
+  expect(lines.map((l) => l.id)).toEqual(['request-checks', 'evidence-approval'])
+  const review = diagram.wires.find((w) => w.id === 'review-verifier')!
+  expect(review.active).toBe(false)
+  const [request, evidence] = lines
   expect(review.points.some((p) => p.y > 274)).toBe(true)
   expect(request.points.at(-1)).toEqual({ x: 50, y: 234 })
   expect(evidence.points[0].y).toBe(274)
   expect(evidence.points.at(-1)).toEqual({ x: 250, y: 220 })
+})
+
+test('the review loop is in the chapter\'s own list of active wires or it is not blue, and it is drawn in Verification alone', () => {
+  const verification = chapters.findIndex((chapter) => chapter.label === 'Verification')
+  for (const [i, chapter] of chapters.entries()) {
+    const wires = layout(board(), i).wires
+    expect(wires.some((w) => w.id === 'review-verifier'), chapter.label).toBe(i === verification)
+    // Every wire's active flag is what its chapter lists, as for every other wire.
+    for (const wire of wires) expect(wire.active, `${chapter.label}: ${wire.id}`).toBe((chapter.wires as readonly string[]).includes(wire.id))
+  }
 })
