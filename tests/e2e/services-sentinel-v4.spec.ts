@@ -585,14 +585,20 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   }
   /** One state, dark and light, at 1600 and at 1280: the capsule shot, and the measure that nothing in it is cut.
    *  `only` names the parts that must be whole where the state is not one the app draws (two unfolded machines:
-   *  the lost parts give way there, ellipsis first and then the word, so only Services and Sentinel are held). */
-  async function lostShots(name: string, only?: readonly string[]): Promise<void> {
+   *  the lost parts give way there, ellipsis first and then the word, so only Services and Sentinel are held);
+   *  `reconnects` is how many Reconnect buttons the state draws (Unreachable draws one). */
+  async function lostShots(name: string, reconnects: number, only?: readonly string[]): Promise<void> {
     for (const width of [1600, 1280]) {
       await size(width, width === 1600 ? 1000 : 720)
       await away()
       await page().waitForTimeout(400)
       const f = await fits()
       record(`lost-${name}-${width}`, f)
+      // A measure of nothing is no measure: the part drawn, its state word and its Reconnect are in what was read.
+      if (!only) {
+        expect(f.items.filter((i) => i.id.startsWith('state-')), `${name} at ${width}: a state word was measured`).toHaveLength(1)
+        expect(f.items.filter((i) => i.id.startsWith('reconnect-')), `${name} at ${width}: the Reconnect buttons measured`).toHaveLength(reconnects)
+      }
       for (const it of f.items.filter((i) => !only || only.includes(i.id))) {
         expect(Number.isFinite(it.fromRight), `${name} at ${width}: ${it.id} is in the capsule`).toBe(true)
         expect(it.fromRight, `${name} at ${width}: ${it.id} is not pushed out of the capsule`).toBeGreaterThanOrEqual(-0.5)
@@ -626,13 +632,13 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Disconnected')
     await expect(bar().locator('[data-testid="status-out-session-name"]')).toHaveText(TABS[0].label)
     await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveAttribute('aria-label', 'Reconnect This computer')
-    await lostShots('disconnected')
+    await lostShots('disconnected', 1)
 
     // On its way back: Reconnecting, and no button to press.
     await retry('retrying')
     await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Reconnecting')
     await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveCount(0)
-    await lostShots('reconnecting')
+    await lostShots('reconnecting', 0)
 
     // Back: gone.
     await retry('back')
@@ -647,7 +653,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await shut()
     await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Not reporting')
     await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveCount(0)
-    await lostShots('not-reporting')
+    await lostShots('not-reporting', 0)
     await answer({ 'serviceHealth:helpers': helpers() })
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
@@ -670,6 +676,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
         const make = (name: string, word: string, sess: string, mark: boolean): void => {
           const m = machine.cloneNode(true) as HTMLElement
           const s = session.cloneNode(true) as HTMLElement
+          // The real part may be hidden for this stand-in; its clone is not.
+          m.style.display = ''; s.style.display = ''
           m.setAttribute('data-stand-in', ''); s.setAttribute('data-stand-in', '')
           m.querySelector('[data-testid="status-out-machine-name"]')!.textContent = name
           m.querySelector('[data-testid="status-out-machine-state"]')!.textContent = word
@@ -693,7 +701,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     }
     for (const what of ['long', 'two', 'folded'] as const) {
       await stand(what)
-      await lostShots(what === 'long' ? 'long-names' : what === 'two' ? 'two-machines' : 'two-machines-folded', what === 'two' ? ['services', 'sentinel'] : undefined)
+      await lostShots(what === 'long' ? 'long-names' : what === 'two' ? 'two-machines' : 'two-machines-folded', 1, what === 'two' ? ['services', 'sentinel'] : undefined)
     }
     await page().evaluate(() => {
       document.querySelectorAll('[data-stand-in]').forEach((n) => n.remove())
