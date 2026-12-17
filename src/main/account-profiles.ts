@@ -4571,12 +4571,14 @@ const BACKUP_READ_MAX_BYTES = 8 * 1024 * 1024
 const BACKUP_READ_TIMEOUT_MS = 30_000
 
 /**
- * One read of the backup: its text; absent (the drive ANSWERED and the file is not there, not a file, or
- * not ours to read: what readFileSync's throw was); too long (the drive answered and the file is bigger
- * than the backup takes); or unknown (the thread did not take the job, an I/O error, no answer in time:
- * the drive or the thread did not answer, which says nothing about the file).
+ * One read of the backup: its text; absent (the drive ANSWERED and the file cannot be given: not there,
+ * not a file, not ours to read, a name that is none; `name` is the errno it said); too long (the drive
+ * answered and the file is bigger than the backup takes); or unknown (the thread did not take the job, an
+ * I/O error, no answer in time: the drive or the thread did not answer, which says nothing about the file).
+ * Only a missing file (ENOENT) says the file is not there: any other absent says something is there that
+ * this app cannot read, and a caller that needs the file asks again rather than go on without it.
  */
-type BackupRead = { kind: 'text'; text: string } | { kind: 'absent' } | { kind: 'toolong' } | { kind: 'unknown' }
+type BackupRead = { kind: 'text'; text: string } | { kind: 'absent'; name: string } | { kind: 'toolong' } | { kind: 'unknown' }
 
 /** One whole small file read on the file thread (see BackupRead). Never rejects. */
 function readOnFileThread(file: string, threads: () => FileThreads): Promise<BackupRead> {
@@ -4589,7 +4591,7 @@ function readOnFileThread(file: string, threads: () => FileThreads): Promise<Bac
       const sent = threads().submit({ kind: 'read', file, max: BACKUP_READ_MAX_BYTES }, (a) => {
         if (a.kind === 'text') finish({ kind: 'text', text: a.bytes.toString('utf8') })
         else if (a.kind === 'toolong') finish({ kind: 'toolong' })
-        else if (a.kind === 'error' && !driveDidNotAnswer(a.name)) finish({ kind: 'absent' })
+        else if (a.kind === 'error' && !driveDidNotAnswer(a.name)) finish({ kind: 'absent', name: a.name })
         else finish({ kind: 'unknown' })
       })
       if (!sent) finish({ kind: 'unknown' })
@@ -4625,15 +4627,18 @@ export interface RotationBackupDeps {
  * written), 'nothing' (the home has no identity, or names another account than the profile's: the email
  * guard; or a file the backup will not take), 'later' (the credential moved while the files were read, or
  * the identity folder's proof lapsed: nothing was written and the caller asks again at its next poll) or
- * 'unanswered' (the drive or the thread did not answer a read: nothing was written, and NOTHING was done
- * the old way on this thread, which would only have waited for the drive: the caller asks again, not at
- * the poll's own pace).
+ * 'unanswered' (the drive or the thread did not answer a read, or answered that the accounts list or the
+ * credentials could not be read: nothing was written, and NOTHING was done the old way on this thread,
+ * which would only have waited for the drive: the caller asks again, not at the poll's own pace).
  *
  * The email guard is the one of backupProfileHomeToCanonical: a home that names another account than the
  * profile's is never backed up, an identity-less home never overwrites a profile that has an account, a
  * profile with no account yet is a first capture. The identity file is read ONCE, and its text and its
- * email are the same read. An accounts list that is not there, or does not read, names no profile
- * (listProfiles reads it so).
+ * email are the same read. An accounts list that is not there (ENOENT), or whose text does not parse,
+ * names no profile (listProfiles reads it so). One that is there and cannot be read (denied, a folder, a
+ * loop) is not that: the guard cannot be applied, so the answer is 'unanswered'. A credentials file that
+ * cannot be read (denied) when the stamp has just shown it is there is 'unanswered' too, and is not
+ * left out: the account would be saved without its credential and the follower would disarm.
  *
  * The three reads are separate jobs and can be a stall apart, so the settled rule (a /login rewrites the
  * credential and the identity as two writes, and a picture taken between them is the one state the email
@@ -4669,6 +4674,10 @@ export async function backupProfileHomeToCanonicalOffThread(id: string, deps: Ro
   const listRead = await readOnFileThread(profilesMetaFile(), threads)
   if (listRead.kind === 'unknown') return 'unanswered'
   if (listRead.kind === 'toolong') return tooLong()
+  // Only a list that is not there names no profile. One the drive answered about with anything else
+  // (EACCES, EPERM, a loop, a folder) leaves the email guard with nothing to go on: a home that was
+  // switched to another account would be saved into this profile's identity folder. Asked again.
+  if (listRead.kind === 'absent' && listRead.name !== 'ENOENT') return 'unanswered'
   let profile: AccountProfile | undefined
   if (listRead.kind === 'text') {
     try {
@@ -4682,6 +4691,9 @@ export async function backupProfileHomeToCanonicalOffThread(id: string, deps: Ro
   const credentialsRead = await readOnFileThread(path.join(home, '.claude', '.credentials.json'), threads)
   if (credentialsRead.kind === 'unknown') return 'unanswered'
   if (credentialsRead.kind === 'toolong') return tooLong()
+  // The stamp the follower took shows the file is there: a denied read of it is no "no credentials", and
+  // saving only .claude.json would answer 'done' and disarm the follower with the credential not copied.
+  if (credentialsRead.kind === 'absent' && (credentialsRead.name === 'EACCES' || credentialsRead.name === 'EPERM')) return 'unanswered'
   const credentials = credentialsRead.kind === 'text' ? credentialsRead.text : undefined
   // The three files were read a stall apart: a /login that landed between them gives one account's email
   // beside the other's token. The credential's stamp is looked at again, and the watch is checked.

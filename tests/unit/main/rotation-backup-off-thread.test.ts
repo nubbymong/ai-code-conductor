@@ -22,7 +22,9 @@
  *  - a drive or thread that did not answer a read (not taken, an I/O error, no answer in 30 s) is
  *    'unanswered': nothing is saved and NOTHING is done the old way on this thread, which would only
  *    wait for the same drive (review round, finding 3); a file that the drive answered about but this
- *    app may not read is absent, as readFileSync's throw was; one too long for the backup is 'nothing',
+ *    app may not read is absent as to .claude.json (nothing to back up, as readFileSync's throw was) but
+ *    unanswered as to the accounts list (unless it is not there) and the credentials (denied while the
+ *    stamp shows them there): the guard is not skipped and no credential is left out; one too long is 'nothing',
  *    said once;
  *  - the saves are readings, not kept (offthread-save.ts `keep: false`), and carry the owner's `lost`.
  *
