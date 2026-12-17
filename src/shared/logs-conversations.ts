@@ -18,12 +18,15 @@ export type ConversationBy = (typeof CONVERSATION_BY)[number]
 export const CONVERSATIONS_PAGE_MAX = 200
 
 /**
- * One group of the list. key: 'live' or a day (YYYY-MM-DD, local time) for recent
- * and dates, the project folder's key, the machine id ('' is this computer), the
- * account ('' is none). name: the project folder, the machine id or the account;
+ * One group of the list. key: for recent, 'live', a day (YYYY-MM-DD, local time) of
+ * the last seven days, or 'earlier' for everything older; for dates, a day (the last
+ * seven days and the rest of this month) or a month (YYYY-MM) for the older ones;
+ * else the project folder's key, the machine id ('' is this computer), the account
+ * ('' is none). name: the project folder, the machine id or the account;
  * null where the key says it all. count: conversations in it (those with a reply
  * only); live: how many of them are being written. isHome: the project group is the
- * home folder (only the worker knows which folder that is).
+ * home folder (only the worker knows which folder that is). The groups of one
+ * grouping never share a conversation, so their counts add up to the list's total.
  */
 export interface ConversationGroup {
   key: string
@@ -34,9 +37,14 @@ export interface ConversationGroup {
   isHome?: boolean
 }
 
-/** The groups, and whether the one-time build of the conversations is still running (then there are none). */
+/**
+ * The groups, and whether the one-time build of the conversations is still running
+ * (then there are none). failed: the build stopped on an error and is not running;
+ * asking again with retry (see logs2 conversationGroups) starts it again.
+ */
 export interface ConversationGroups {
   building: boolean
+  failed?: boolean
   groups: ConversationGroup[]
 }
 
@@ -63,17 +71,40 @@ export interface ConversationRow {
   live: boolean
 }
 
-/** A place in a conversation the outline marks: a prompt, or where a run took it up again. */
-export interface OutlineItem {
-  kind: 'prompt' | 'resume'
+/** A place in a conversation the outline marks. */
+export interface OutlinePlace {
   runId: number
   idx: number
   ts: number
 }
 
+/** The outline of a conversation: where each of the reader's prompts stands, and where a run took it up again. */
+export interface ConversationOutline {
+  prompts: OutlinePlace[]
+  resumes: OutlinePlace[]
+}
+
+/** One mark of the outline strip, in reading order (the two lists of the answer, merged by time). */
+export interface OutlineItem extends OutlinePlace {
+  kind: 'prompt' | 'resume'
+}
+
+/** What names a conversation the page has not read a group row of: its id, its title, whether it is live. */
+export interface ConversationRef {
+  conversationId: number
+  title: string
+  live: boolean
+}
+
+/** The two characters that mark the matched words of a snippet. Control characters, so
+ *  the brackets, quotes and tags a transcript holds are never read as marks. */
+export const SNIPPET_MARK_OPEN = '\u0001'
+export const SNIPPET_MARK_CLOSE = '\u0002'
+
 /**
  * A search hit, placed in the conversation it is read in. A row that was only read
- * again (a copy) is never a hit.
+ * again (a copy) is never a hit. title and live are the conversation's, so the page
+ * can head it at once.
  */
 export interface PlacedHit {
   runId: number
@@ -84,25 +115,33 @@ export interface PlacedHit {
   provider: string
   projectCwd: string | null
   machineId: string | null
+  /** The line, with the matched words between SNIPPET_MARK_OPEN and SNIPPET_MARK_CLOSE. */
   snippet: string
-}
-
-/** The answer to deleting a conversation: refused (deleted false) while it is live. */
-export interface DeleteConversationResult {
-  deleted: boolean
-  deletedRuns: number
-  deletedMessages: number
+  title: string
+  live: boolean
 }
 
 /**
+ * The answer to deleting a conversation: it went (deleted), or it was refused because
+ * it is being written (live), or there was none.
+ */
+export type DeleteConversationResult =
+  | { deleted: true; deletedRuns: number; deletedMessages: number }
+  | { deleted: false; live: true }
+  | { deleted: false }
+
+/**
  * The push when a tailed transcript appends rows (count), when a session's file is
- * bound with nothing stored yet (count 0), and once when the one-time build ends
- * (built). conversationId: the conversation the rows went into, when they were placed.
+ * bound with nothing stored yet (count 0), and once when the one-time build ends,
+ * with a list or with the failure to make it (built). conversationId: the conversation
+ * the rows went into, when they were placed. mergedFrom: the conversation that was
+ * joined into it by these rows (it no longer exists: a page that had it open follows).
  */
 export interface LogsNewMessages {
   sessionId: string
   configId: string | null
   count: number
   conversationId?: number | null
+  mergedFrom?: number | null
   built?: true
 }

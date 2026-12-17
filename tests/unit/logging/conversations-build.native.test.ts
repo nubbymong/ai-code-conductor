@@ -296,11 +296,25 @@ describe('the conversation build (LOGS40)', () => {
   })
 
   it('writes no FTS row when it reclassifies (the trigger follows content only)', () => {
-    const before = one<{ c: number }>(`SELECT COUNT(*) AS c FROM messages_fts WHERE messages_fts MATCH '"login"'`).c
     expect(inspect((raw) => (raw.prepare(`SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_au'`).get() as { sql: string }).sql)).toMatch(/AFTER UPDATE OF content ON messages/)
+    // A row the build reclassifies (a /clear command typed as a prompt), with a word of its own that
+    // the index holds. The index entry is taken out first: if the build wrote an FTS row when it
+    // changed the row's kind, the word would be found again afterwards.
+    const word = 'zzcommandword'
+    const id = inspect((raw) => {
+      const r = raw.prepare(`SELECT id, content FROM messages WHERE content LIKE '<command-name>/clear%' LIMIT 1`).get() as { id: number; content: string }
+      raw.prepare(`UPDATE messages SET content = ? WHERE id = ?`).run(`<command-name>/clear</command-name> ${word}`, r.id)
+      raw.prepare(`INSERT INTO messages_fts(messages_fts, rowid, content) VALUES('delete', ?, ?)`).run(r.id, `<command-name>/clear</command-name> ${word}`)
+      return r.id
+    })
+    const found = (): number => one<{ c: number }>(`SELECT COUNT(*) AS c FROM messages_fts WHERE messages_fts MATCH '"${word}"'`).c
+    const loginBefore = one<{ c: number }>(`SELECT COUNT(*) AS c FROM messages_fts WHERE messages_fts MATCH '"login"'`).c
+    expect(found()).toBe(0)
     buildAll()
-    expect(one<{ c: number }>(`SELECT COUNT(*) AS c FROM messages_fts WHERE messages_fts MATCH '"login"'`).c).toBe(before)
-    expect(before).toBeGreaterThan(0)
+    expect(one<{ kind: string }>(`SELECT kind FROM messages WHERE id = ?`, id).kind).toBe('command') // it was reclassified
+    expect(found()).toBe(0) // and no FTS row was written for it
+    expect(one<{ c: number }>(`SELECT COUNT(*) AS c FROM messages_fts WHERE messages_fts MATCH '"login"'`).c).toBe(loginBefore)
+    expect(loginBefore).toBeGreaterThan(0)
   })
 
   it('builds the prompt index, marks done once, and a second open runs no step', () => {

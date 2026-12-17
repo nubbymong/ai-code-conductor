@@ -513,7 +513,7 @@ describe('transcripts-db', () => {
 
     const hits = db.searchMessages('uniqueneedle')
     expect(hits.length).toBe(1)
-    expect(hits[0]).toMatchObject({ runId: r1, idx: 0, conversationId: db.conversationForSession('s1'), role: 'user' })
+    expect(hits[0]).toMatchObject({ runId: r1, idx: 0, conversationId: db.conversationForSession('s1')?.conversationId, role: 'user' })
     expect(hits[0].snippet).toContain('uniqueneedle')
 
     // bare FTS operator word matches literally (token double-quoting)
@@ -1064,6 +1064,8 @@ describe('transcripts-db', () => {
   describe('LOGS40: the conversation reads', () => {
     const D0 = Date.UTC(2026, 5, 6, 12, 0, 0)
     const DAY = 86_400_000
+    /** The clock the days are read by: the last of the runs below is five days after the first, so all are within a week. */
+    const NOW = D0 + 5 * DAY + 3_600_000
     const fileOf = (n: number): string => `/home/dev/.claude/projects/x/00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}.jsonl`
     const keyOf = (path: string): string => path.split('/').pop()!.replace(/\.jsonl$/, '')
     const deps = { classify: (_p: string, t: string): string => (t.startsWith('<command-name>') ? 'command' : 'message'), fileKey: keyOf }
@@ -1154,7 +1156,7 @@ describe('transcripts-db', () => {
       })
 
       it('recent: the live ones first as one group, then a group a day, newest first, each conversation once', () => {
-        const g = db.conversationGroups('recent')
+        const g = db.conversationGroups('recent', NOW)
         expect(g.map((x) => x.key)).toEqual(['live', dayKey(lastOf('r7')), dayKey(lastOf('r5')), dayKey(lastOf('r3')), dayKey(lastOf('r1'))])
         expect(g[0]).toMatchObject({ key: 'live', name: null, count: 1, live: 1 })
         expect(g.slice(1).map((x) => x.count)).toEqual([1, 2, 1, 1])
@@ -1163,7 +1165,7 @@ describe('transcripts-db', () => {
       })
 
       it('dates: a group a day with the live one in its own day, and how many of it are live', () => {
-        const g = db.conversationGroups('dates')
+        const g = db.conversationGroups('dates', NOW)
         expect(g.map((x) => [x.key, x.count, x.live])).toEqual([
           [dayKey(lastOf('r7')), 1, 0],
           [dayKey(lastOf('r5')), 2, 0],
@@ -1191,7 +1193,7 @@ describe('transcripts-db', () => {
     })
 
     describe('the list', () => {
-      const list = (by: string, key: string, extra: Record<string, unknown> = {}) => db.conversations({ by: by as 'recent', key, limit: 10, ...extra })
+      const list = (by: string, key: string, extra: Record<string, unknown> = {}) => db.conversations({ by: by as 'recent', key, limit: 10, now: NOW, ...extra })
 
       it('a project\'s conversations, newest first, with what a row shows', () => {
         const rows = list('projects', normaliseClaudeFolder('/work/alpha'))
@@ -1223,8 +1225,17 @@ describe('transcripts-db', () => {
         const id = conv('r5')
         const titleOf = (): string => list('projects', normaliseClaudeFolder('/work/gamma')).find((r) => r.conversationId === id)!.title
         expect(titleOf()).toBe('summarise the open questions in the notes')
-        inspect((raw) => raw.prepare('UPDATE conversations SET firstPrompt = NULL WHERE convId = ?').run(id))
+        // no prompt of six words: the first prompt of any length, then the label of the last run, then the folder, then a word
+        inspect((raw) => raw.prepare("UPDATE conversations SET firstPrompt = NULL, anyPrompt = 'hi' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('hi')
+        inspect((raw) => raw.prepare('UPDATE conversations SET anyPrompt = NULL WHERE convId = ?').run(id))
         expect(titleOf()).toBe('CFG_r5')
+        inspect((raw) => raw.prepare("UPDATE runs SET configLabel = '' WHERE runId = ?").run(runIds.r5))
+        expect(titleOf()).toBe('gamma')
+        inspect((raw) => raw.prepare("UPDATE conversations SET projectCwd = NULL WHERE convId = ?").run(id))
+        expect(list('machines', '').find((r) => r.conversationId === id)!.title).toBe('Conversation')
+        inspect((raw) => raw.prepare("UPDATE conversations SET projectCwd = '/work/gamma' WHERE convId = ?").run(id))
+        inspect((raw) => raw.prepare("UPDATE runs SET configLabel = 'CFG_r5' WHERE runId = ?").run(runIds.r5))
         inspect((raw) => raw.prepare("UPDATE conversations SET harnessTitle = 'Auto title' WHERE convId = ?").run(id))
         expect(titleOf()).toBe('Auto title')
         inspect((raw) => raw.prepare("UPDATE conversations SET name = 'My name' WHERE convId = ?").run(id))
@@ -1255,20 +1266,22 @@ describe('transcripts-db', () => {
 
     describe('the outline', () => {
       it('a tick for each of the user\'s own prompts, one for each resume, in reading order', () => {
-        const items = db.outline(conv('r1'))
-        expect(items.map((i) => [i.kind, i.runId, i.idx])).toEqual([
-          ['prompt', runIds.r1, 0],
-          ['prompt', runIds.r1, 4],
-          ['resume', runIds.r2, 6],
-          ['prompt', runIds.r2, 6],
+        const o = db.outline(conv('r1'))
+        expect(Object.keys(o).sort()).toEqual(['prompts', 'resumes'])
+        expect(o.prompts.map((i) => [i.runId, i.idx])).toEqual([
+          [runIds.r1, 0],
+          [runIds.r1, 4],
+          [runIds.r2, 6],
         ])
-        expect(items[0].ts).toBe(D0 + 100_010)
-        expect(items[2].ts).toBe(D0 + 2_000_010)
+        expect(o.resumes.map((i) => [i.runId, i.idx])).toEqual([[runIds.r2, 6]])
+        expect(o.prompts[0].ts).toBe(D0 + 100_010)
+        expect(o.resumes[0].ts).toBe(D0 + 2_000_010)
       })
 
       it('a conversation of one span has no resume, and an unknown one has no item', () => {
-        expect(db.outline(conv('r3')).map((i) => i.kind)).toEqual(['prompt'])
-        expect(db.outline(999_999)).toEqual([])
+        expect(db.outline(conv('r3')).resumes).toEqual([])
+        expect(db.outline(conv('r3')).prompts).toHaveLength(1)
+        expect(db.outline(999_999)).toEqual({ prompts: [], resumes: [] })
       })
     })
 
@@ -1317,8 +1330,9 @@ describe('transcripts-db', () => {
         const hits = db.searchMessages('login')
         expect(hits).toHaveLength(1) // the replay of the prompt in run 2 is a copy
         expect(hits[0]).toMatchObject({ runId: runIds.r1, idx: 0, conversationId: conv('r1'), ts: D0 + 100_010, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null })
-        expect(hits[0].snippet).toContain('[login]')
-        expect(Object.keys(hits[0]).sort()).toEqual(['conversationId', 'idx', 'machineId', 'projectCwd', 'provider', 'role', 'runId', 'snippet', 'ts'])
+        // the matched words sit between two control characters, never between brackets
+        expect(hits[0].snippet).toContain('\u0001login\u0002')
+        expect(Object.keys(hits[0]).sort()).toEqual(['conversationId', 'idx', 'live', 'machineId', 'projectCwd', 'provider', 'role', 'runId', 'snippet', 'title', 'ts'])
       })
 
       it('the limit counts hits that are placed, not the copies the index also holds', () => {
@@ -1361,8 +1375,8 @@ describe('transcripts-db', () => {
       it('a conversation that is live is not deleted, and an unknown one is not either', () => {
         const d = conv('r4')
         const before = count('SELECT COUNT(*) AS c FROM messages')
-        expect(db.deleteConversation(d)).toEqual({ deleted: false, deletedRuns: 0, deletedMessages: 0 })
-        expect(db.deleteConversation(999_999)).toEqual({ deleted: false, deletedRuns: 0, deletedMessages: 0 })
+        expect(db.deleteConversation(d)).toEqual({ deleted: false, live: true })
+        expect(db.deleteConversation(999_999)).toEqual({ deleted: false })
         expect(count('SELECT COUNT(*) AS c FROM messages')).toBe(before)
         expect(count('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', d)).toBe(1)
       })
@@ -1381,9 +1395,10 @@ describe('transcripts-db', () => {
 
     describe('a conversation for a session', () => {
       it('is the conversation of the session\'s latest run, and none for a session that has none', () => {
-        expect(db.conversationForSession('s2')).toBe(conv('r1'))
-        expect(db.conversationForSession('s1')).toBe(conv('r1'))
-        expect(db.conversationForSession('s4')).toBe(conv('r4'))
+        expect(db.conversationForSession('s2')).toEqual({ conversationId: conv('r1'), title: PROMPT0, live: false })
+        expect(db.conversationForSession('s1')?.conversationId).toBe(conv('r1'))
+        // a live conversation says so, and carries its title
+        expect(db.conversationForSession('s4')).toEqual({ conversationId: conv('r4'), title: 'start the database migration plan please', live: true })
         expect(db.conversationForSession('nope')).toBeNull()
       })
     })

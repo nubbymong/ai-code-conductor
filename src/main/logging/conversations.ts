@@ -7,11 +7,15 @@
  * live upkeep use the same ones.
  *
  * THE COPY RULE. Within one conversation a row whose time is at or before the
- * conversation's last time when its run begins to write it is a copy: a new tab
- * that resumes a conversation replays it, and the replay is the copy. Only the
- * start of a run's stretch of a file can be copies: the first row after them is
- * new, and every row after that is shown. So a continuation in the same session
- * makes none, and the shown spans of a conversation never overlap in time.
+ * conversation's last time is a copy when it comes from a run other than the one
+ * that wrote the last shown row: a new tab that resumes a conversation replays it,
+ * and the replay is the copy. A run that has just begun, or that is beside another
+ * run writing the same file, is in that case; a run that carries on after its own
+ * rows is not, whatever the times of its rows (one assistant message gives several
+ * rows at one time). So a continuation in the same session makes none, and the
+ * shown spans of a conversation never overlap in time. A divider (a row of role
+ * system, kind clear) says when a file changed, not when something was said: it
+ * takes no time of its own and is never a copy by itself.
  *
  * THE JOIN RULE. A new file joins an existing conversation of the same harness
  * and project folder when, among its first rows, at least JOIN_MIN_MATCHES equal
@@ -47,6 +51,19 @@ export function leadingCopies(rows: ReadonlyArray<{ ts: number }>, lastTs: numbe
   let n = 0
   while (n < rows.length && rows[n].ts <= lastTs) n++
   return n
+}
+
+/** A divider or a label (a row of role system, kind clear): it is not something said, so it
+ *  takes no time of its own. */
+export function isClearRow(row: { role: string; kind: string }): boolean {
+  return row.role === 'system' && row.kind === 'clear'
+}
+
+/** The last part of a folder path on either kind of separator; '' for none. */
+export function folderLabel(cwd: string | null | undefined): string {
+  if (!cwd) return ''
+  const parts = cwd.split(/[\\/]+/).filter(Boolean)
+  return parts.length ? parts[parts.length - 1] : ''
 }
 
 /** A row that ends a part of a run: the divider where its file changed (role
@@ -104,15 +121,26 @@ export function labelText(text: string, max = TITLE_MAX_CHARS): string {
   return t.slice(0, cut)
 }
 
+/** The title a conversation has when nothing names it. */
+export const UNTITLED = 'Conversation'
+
 /** What a conversation is called: the name given, else the harness's own
- *  title, else the first prompt that says something, else the last run's
- *  config label. */
-export function chooseTitle(f: { name?: string | null; harnessTitle?: string | null; firstPrompt?: string | null; configLabel?: string | null }): string {
-  for (const v of [f.name, f.harnessTitle, f.firstPrompt, f.configLabel]) {
+ *  title, else the first prompt that says something (six words or more), else
+ *  the first prompt of any length, else the last run's config label, else the
+ *  project's folder. Never empty. */
+export function chooseTitle(f: {
+  name?: string | null
+  harnessTitle?: string | null
+  firstPrompt?: string | null
+  anyPrompt?: string | null
+  configLabel?: string | null
+  projectCwd?: string | null
+}): string {
+  for (const v of [f.name, f.harnessTitle, f.firstPrompt, f.anyPrompt, f.configLabel, folderLabel(f.projectCwd)]) {
     const t = typeof v === 'string' ? v.trim() : ''
     if (t) return t
   }
-  return ''
+  return UNTITLED
 }
 
 /** Whether the rows a new file shares with a conversation make a join: enough
