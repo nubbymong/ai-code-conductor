@@ -46,9 +46,10 @@ import type { HostAccountSignIn, HostMachineAccounts } from '../../../src/shared
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import type { AccountView as RegistryAccount } from '../../../src/shared/providers'
 import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
+import { harnessName } from '../../../src/renderer/components/sidebar/Badges'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
-import { DAY, DEC, HOUR, MIN, NOW, REGISTRY, on, ownerSeed, pid, profileKey, registryKey, rid, session, troubleSeed, weekly, type Seed } from './fixtures/accounts-page-seeds'
+import { DAY, DEC, HOUR, MIN, NOW, PROFILES, REGISTRY, on, ownerSeed, pid, profileKey, registryKey, rid, session, troubleSeed, weekly, type Seed } from './fixtures/accounts-page-seeds'
 import { sentencesIn, wordsOf } from './no-sentence-harness'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -892,10 +893,70 @@ describe('the mockup\u2019s pieces: the week\u2019s pie, the role, the sign-in b
     await draw(seed())
     const role = (key: string) => one('accounts-card-role', card(key)!)?.textContent ?? null
     expect(role(WORK)).toBe('Primary')
-    expect(card(WORK)!.getAttribute('aria-label')).toBe('Work, Primary: open details')
+    expect(card(WORK)!.getAttribute('aria-label')).toBe('Claude, Work, Primary: open details')
     expect(role(BUILD)).toBe('Default')
+    expect(card(BUILD)!.getAttribute('aria-label')).toBe(`${PROVIDER_NAMES[REGISTRY]}, Build, Default: open details`)
     expect(role(RESEARCH)).toBeNull()
-    expect(card(RESEARCH)!.getAttribute('aria-label')).toBe('Research: open details')
+    expect(card(RESEARCH)!.getAttribute('aria-label')).toBe('Claude, Research: open details')
+  })
+
+  // 2.1.3-beta.40: the owner, 10 Dec 2026: "on accounts page its not super
+  // clear to differentiate between the two assistants, the icons are very
+  // small". A card's harness pill names its assistant, and the card's own
+  // name says it too (a screen reader reads the card's name in place of what
+  // is inside it).
+  it('every card\u2019s harness pill names its assistant: the logo, then its one-word name, a picture to a screen reader', async () => {
+    await draw(seed())
+    expect(cards().length).toBeGreaterThan(2)
+    const seen = new Set<string>()
+    for (const c of cards()) {
+      const key = c.dataset.accountKey!
+      const pills = all('accounts-harness', c)
+      expect(pills, key).toHaveLength(1)
+      const pill = pills[0]
+      expect(classes(pill), key).toEqual(expect.arrayContaining(['hpill', 'hpill--named']))
+      expect(classes(pill), key).not.toContain('hpill--mark')
+      expect(pill.getAttribute('aria-hidden'), key).toBe('true')
+      expect(pill.hasAttribute('title'), key).toBe(false)
+      expect(pill.querySelector('svg'), key).not.toBeNull()
+      const provider = pill.dataset.provider!
+      seen.add(provider)
+      expect(one('accounts-harness-name', pill)!.textContent, key).toBe(harnessName(provider))
+      expect(c.getAttribute('aria-label'), key).toMatch(new RegExp(`^${harnessName(provider)}, `))
+    }
+    // Not vacuous: both assistants are on the page.
+    expect(Array.from(seen).sort()).toEqual([PROFILES, REGISTRY].sort())
+  })
+
+  it('one address with a Claude Code account and a registry account: two cards that read as two, by the pill and by the card\u2019s name', async () => {
+    // Build, the registry's default, on Work's identity (a linked pair shares
+    // one name and one colour), under Work's masked address.
+    const s = seed()
+    const work = s.accounts!.accounts.find((a) => a.legacyId === pid('w0rk'))!
+    await draw(withBuild(s, { identityId: work.identityId, providerLabel: work.providerLabel }))
+    const claude = card(WORK)!
+    const second = card(BUILD)!
+    expect(claude).not.toBeNull()
+    expect(second).not.toBeNull()
+    // The same name and the same colour: the pair the owner read as one account twice.
+    expect(one('accounts-line-name', claude)!.textContent).toBe('Work')
+    expect(one('accounts-line-name', second)!.textContent).toBe('Work')
+    expect(second.dataset.colour).toBe(claude.dataset.colour)
+    // The pill is what tells them apart: each its own word and its own data-provider.
+    expect(one('accounts-harness-name', claude)!.textContent).toBe('Claude')
+    expect(one('accounts-harness', claude)!.dataset.provider).toBe('claude')
+    expect(one('accounts-harness-name', second)!.textContent).toBe(PROVIDER_NAMES[REGISTRY])
+    expect(one('accounts-harness', second)!.dataset.provider).toBe(REGISTRY)
+    // With the role taken out, the two heads still differ in their words.
+    const head = (c: HTMLElement) => {
+      const el = one('accounts-card-head', c)!.cloneNode(true) as HTMLElement
+      el.querySelector('[data-testid="accounts-card-role"]')?.remove()
+      return el.textContent
+    }
+    expect(head(claude)).not.toBe(head(second))
+    // A screen reader hears the assistant first.
+    expect(claude.getAttribute('aria-label')).toBe('Claude, Work, Primary: open details')
+    expect(second.getAttribute('aria-label')).toBe(`${PROVIDER_NAMES[REGISTRY]}, Work, Default: open details`)
   })
 
   it('a sign-in that has ended: a "sign in" button in place of the dot, which signs in without opening the card; one ending soon keeps its dot', async () => {

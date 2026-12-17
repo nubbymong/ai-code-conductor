@@ -14,6 +14,10 @@
 //    fits its floor, so Resets starts at one place on every card; the words
 //    in place of a figure fit it too; the widest reset and the sign-in fit
 //    beside it;
+//  - a card's head row (2.1.3-beta.40: its harness pill names its assistant):
+//    the named pill, the colour chip, the widest role, a "10 sessions" pill
+//    and the head's gaps leave the name room, read from the stylesheet's own
+//    rules for the pill;
 //  - two columns of cards, the list's padding, its scrollbar and the open
 //    bar are CARD_TWO_COLUMNS_PAGE_PX, the page width the grid splits at;
 //  - the card's height is its two rows, their gap, its padding and border;
@@ -29,6 +33,7 @@
 //
 // PURE: the page's real formatters and constants, and the font file.
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fontWidths } from '../../helpers/font-advance'
 import { usedText } from '../../../src/renderer/components/accounts/UsageCell'
@@ -36,9 +41,11 @@ import {
   BAR_WIDTH_PX, CARD_GAP_PX, CARD_GRID, CARD_HEIGHT_PX, CARD_TRACKS, CARD_TRACK_GAP_PX, CARD_TWO_COLUMNS_PAGE_PX, CARD_WEEK_MIN_PX, CARD_WIDTH_PX,
   FORM_LABEL_TRACK, LIST_PAD_PX, LIST_SCROLLBAR_PX, PIE_PX, WINDOW_COLS,
 } from '../../../src/renderer/components/accounts/layout'
-import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, DROPS_TO_FREE, FIVE_HOUR_MARK, HOURS_UNIT, MACHINES, NO_READING_SINCE_RESET, REFRESH, USED_PERCENT } from '../../../src/renderer/components/accounts/words'
+import { CARD_RESETS, CARD_ROLE_WORDS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, DROPS_TO_FREE, FIVE_HOUR_MARK, HOURS_UNIT, MACHINES, NO_READING_SINCE_RESET, REFRESH, USED_PERCENT, sessionsWord } from '../../../src/renderer/components/accounts/words'
 import { DOT_SIZE } from '../../../src/renderer/components/usage-dots'
 import { RIGHT_BAR_WIDTH } from '../../../src/renderer/components/RightBar'
+import { harnessName } from '../../../src/renderer/components/sidebar/Badges'
+import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 
 const INTER = path.resolve(__dirname, '../../../src/renderer/assets/fonts/Inter[wght].woff2')
 const font = fontWidths(INTER)
@@ -129,6 +136,56 @@ describe('a card\'s figures row, in the card\'s one width', () => {
 
   it('every card is its two rows, their gap, its padding and its border tall', () => {
     expect(CARD_HEIGHT_PX).toBe(20 + 10 + 30 + 2 * 14 + 2)
+  })
+})
+
+describe('a card\'s head row, with its harness pill naming its assistant', () => {
+  const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+  const rule = (sel: string): string => {
+    const at = CSS.indexOf(`\n${sel} {`)
+    if (at < 0) throw new Error(`no rule "${sel}"`)
+    return CSS.slice(CSS.indexOf('{', at) + 1, CSS.indexOf('}', at))
+  }
+  const px = (block: string, prop: string): number[] => {
+    const m = new RegExp(`(?:^|[\\s;])${prop}:\\s*([^;]+);`).exec(block)
+    if (!m) throw new Error(`no ${prop} in "${block.trim()}"`)
+    return m[1].trim().split(/\s+/).map((v) => Number.parseFloat(v))
+  }
+  /** The pill's width, from its own rules: the padding, the logo, the gap and
+   *  the word at its size, weight and letter spacing. */
+  function pillWidth(word: string): number {
+    const named = rule('.hpill--named')
+    const [, right, , left] = px(named, 'padding')
+    const [gap] = px(named, 'gap')
+    const [logo] = px(rule('.hpill--named .hpill-logo svg'), 'width')
+    const type = rule('.hpill-name')
+    const [size] = px(type, 'font-size')
+    const [weight] = px(type, 'font-weight')
+    const spacing = /letter-spacing:\s*(-?[\d.]+)em/.exec(type)
+    const tracking = spacing ? Number(spacing[1]) * size * word.length : 0
+    return left + logo + gap + font.width(word, size, false, weight) + tracking + right
+  }
+  const CHIP = 8
+  const HEAD_GAPS = 5 * 8
+  /** The room the name keeps: the card's content, less the pill, the chip, the
+   *  widest role, the widest sessions pill and the head's five gaps. */
+  function nameRoom(): number {
+    const widestPill = Math.max(...PROVIDER_IDS.map((id) => pillWidth(harnessName(id))))
+    const role = Math.max(...CARD_ROLE_WORDS.map((w) => font.width(w, 12, false, 400)))
+    const sessions = font.width(sessionsWord(10), 10, true, 600) + 16
+    return CONTENT - widestPill - CHIP - role - sessions - HEAD_GAPS
+  }
+
+  it('its words are all in the font', () => {
+    for (const id of PROVIDER_IDS) expect(font.missing(harnessName(id)), harnessName(id)).toEqual([])
+    for (const w of CARD_ROLE_WORDS) expect(font.missing(w), w).toEqual([])
+    expect(font.missing(sessionsWord(10))).toEqual([])
+  })
+
+  it('the named pill is wider than the mark, and the name keeps at least 88 px beside the widest of everything else', () => {
+    for (const id of PROVIDER_IDS) expect(pillWidth(harnessName(id)), id).toBeGreaterThan(18)
+    const room = nameRoom()
+    expect(room, `the name keeps ${room.toFixed(1)} px of ${CONTENT}`).toBeGreaterThanOrEqual(88)
   })
 })
 

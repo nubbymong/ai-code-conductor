@@ -7,8 +7,10 @@
 // eight changes), drawn from the owner's seed (ten Claude Code profiles and
 // a Codex registry account, tests/unit/renderer/fixtures/accounts-page-
 // seeds.ts) with fake actions:
-//  - the provider context a beta.31 tile press saved: a token names it and
-//    clears it;
+//  - the harness chips (2.1.3-beta.40), Claude and Codex, after the views,
+//    while the page holds accounts of both: one assistant's accounts at a
+//    time, a press on the pressed one lists both; the context a beta.31 tile
+//    press saved shows as the pressed chip;
 //  - the contexts: Availability (with Hide in use), All, a saved view;
 //  - an account whose only session has no tab here (kept on a machine): In
 //    use on the band and the pill, out under Hide in use, and its figure is
@@ -119,18 +121,89 @@ function merged(s: Seed, more: Record<string, AccountRunningSession[]> = {}): Ma
   return out
 }
 
-describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32)', () => {
-  it('a provider context saved by a beta.31 tile press: only its cards, a token names it, its x clears it', async () => {
+describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, its chips came in 2.1.3-beta.40)', () => {
+  it('a provider context saved by a beta.31 tile press: only its cards, its chip pressed and no token; a press on it clears it', async () => {
     const actions = fakeActions()
     await draw(seed({ context: { kind: 'availability', providerId: 'codex' } }), actions)
     expect(one('accounts-overview')).toBeNull()
-    expect(one('accounts-provider-token')?.textContent).toContain('Codex')
+    expect(one('accounts-provider-token')).toBeNull()
+    expect(one('accounts-harness-filter-codex')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
     expect(lines().length).toBeGreaterThan(0)
     expect(lines().every((l) => l.dataset.accountKey!.startsWith('codex:'))).toBe(true)
-    await click(one('accounts-provider-token-clear'))
+    await click(one('accounts-harness-filter-codex'))
     expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
-    expect(one('accounts-provider-token')).toBeNull()
+    expect(one('accounts-harness-filter-codex')?.getAttribute('aria-pressed')).toBe('false')
     expect(lines().some((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+  })
+
+  it('while the page holds both assistants: a Claude chip and a Codex chip in their own group, after the views and outside the scrolling row', async () => {
+    await draw(seed())
+    const group = document.querySelector<HTMLElement>('[role="group"][aria-label="Assistant"]')
+    expect(group).not.toBeNull()
+    const chips = all('accounts-harness-filter-claude').concat(all('accounts-harness-filter-codex'))
+    expect(chips).toHaveLength(2)
+    for (const chip of chips) {
+      expect(group!.contains(chip)).toBe(true)
+      expect(one('accounts-contexts-row')!.contains(chip)).toBe(false)
+      expect(chip.getAttribute('aria-pressed')).toBe('false')
+      // The logo, then the word: the chip is its assistant's name, no sentence.
+      expect(one('accounts-harness', chip)).not.toBeNull()
+      expect(chip.title).toBe('')
+    }
+    expect(chips.map((c) => c.textContent)).toEqual(['Claude', 'Codex'])
+    expect(lines().some((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+  })
+
+  it('the Claude chip lists only Claude Code\'s accounts and is saved with the context; All keeps it; Add account opens on the assistant chosen', async () => {
+    const actions = fakeActions()
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability', providerId: 'claude' })
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    expect(lines().length).toBeGreaterThan(0)
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    await click(one('accounts-context-all'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'all', providerId: 'claude' })
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    await click(one('accounts-add'))
+    expect(one('accounts-add-provider-claude')?.getAttribute('aria-checked')).toBe('true')
+    // Pressing the other chip moves the filter, and Add account follows it.
+    await click(one('accounts-harness-filter-codex'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'all', providerId: 'codex' })
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('codex:'))).toBe(true)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('Add account opens with the pressed assistant chosen', async () => {
+    await draw(seed())
+    await click(one('accounts-harness-filter-codex'))
+    await click(one('accounts-add'))
+    expect(one('accounts-add-provider-codex')?.getAttribute('aria-checked')).toBe('true')
+    expect(one('accounts-add-provider-claude')?.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('no chips while one assistant holds every account', async () => {
+    await draw({ ...firstSeed(), initialOpen: null })
+    expect(lines().length).toBeGreaterThan(0)
+    expect(one('accounts-harness-filter-claude')).toBeNull()
+    expect(one('accounts-harness-filter-codex')).toBeNull()
+    expect(document.querySelector('[role="group"][aria-label="Assistant"]')).toBeNull()
+  })
+
+  it('an assistant saved as the filter that holds no account keeps its chip, pressed, so it can be let go; the list says No account matches', async () => {
+    const actions = fakeActions()
+    const s = seed({ context: { kind: 'availability', providerId: 'codex' } })
+    // Build, the one registry account in use, archived: nothing of that assistant is left to list.
+    const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, lifecycle: 'archived' as const, archivedAt: NOW - DAY, isProviderDefault: false } : a))
+    await draw({ ...s, accounts: { ...s.accounts!, accounts } }, actions)
+    expect(lines()).toHaveLength(0)
+    expect(one('accounts-harness-filter-codex')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-harness-filter-claude')).not.toBeNull()
+    expect(one('accounts-context-empty')?.textContent).toBe('No account matches')
+    await click(one('accounts-harness-filter-codex'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
+    expect(lines().length).toBeGreaterThan(0)
   })
 })
 

@@ -13,7 +13,9 @@ import React from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { HarnessPill, CardHarnessPill } from '../../../src/renderer/components/sidebar/Badges'
+import { HarnessPill, CardHarnessPill, harnessName } from '../../../src/renderer/components/sidebar/Badges'
+import { AccountHarnessPill } from '../../../src/renderer/components/accounts/AccountCard'
+import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 const rule = (sel: string): string => {
@@ -101,5 +103,51 @@ describe('the one harness pill', () => {
       expect(dark, `${level}: dark`).toMatch(new RegExp(`\\n  --effort-${level}: #[0-9a-f]{6};`))
       expect(light, `${level}: light`).toMatch(new RegExp(`\\n  --effort-${level}: #[0-9a-f]{6};`))
     }
+  })
+})
+
+// 2.1.3-beta.40: an Accounts card's harness pill names its assistant. The same
+// one pill as the mark, with the word after the logo; the fill, the ring and
+// the colours stay .hpill's and [data-harness]'s, so both themes come from the
+// tokens.
+describe('the named pill, on every Accounts card', () => {
+  it('is the one pill with the assistant\'s name after its logo, a picture to a screen reader (the card\'s own name says it)', () => {
+    expect(PROVIDER_IDS.length).toBeGreaterThan(1)
+    for (const id of PROVIDER_IDS) {
+      const word = harnessName(id)
+      expect(word, id).not.toBe(id)
+      const html = renderToStaticMarkup(<AccountHarnessPill providerId={id} />)
+      expect(html, id).toContain('class="hpill hpill--named"')
+      expect(html, id).not.toContain('hpill--mark')
+      expect(html, id).toContain(`data-harness="${id}"`)
+      expect(html, id).toContain('aria-hidden="true"')
+      expect(html, id).not.toMatch(/role=|aria-label|title=/)
+      expect(html, id).toContain('data-testid="accounts-harness"')
+      expect(html, id).toContain(`data-provider="${id}"`)
+      expect(html, id).toContain('<svg')
+      expect(html, id).toContain(`<span class="hpill-name" data-testid="accounts-harness-name">${word}</span>`)
+      expect(html.indexOf('class="hpill-logo"'), id).toBeLessThan(html.indexOf('class="hpill-name"'))
+    }
+  })
+
+  it('adds room and type to .hpill and nothing else: no fill, ring or height, a 12px logo, 11px words, no light-theme rule', () => {
+    const named = rule('.hpill--named')
+    expect(named).toContain('gap: 5px;')
+    expect(named).toContain('padding: 0 8px 0 6px;')
+    expect(named).not.toMatch(/background|gradient|box-shadow|height|width/)
+    const logo = rule('.hpill--named .hpill-logo svg')
+    expect(logo).toContain('width: 12px;')
+    expect(logo).toContain('height: 12px;')
+    const word = rule('.hpill-name')
+    expect(word).toContain('font-size: 11px;')
+    expect(word).toContain('line-height: 18px;')
+    expect(word).toContain('font-weight: 600;')
+    expect(word).toContain('white-space: nowrap;')
+    expect(word).toContain('color: var(--text-secondary);')
+    expect(word).not.toMatch(/background|gradient|box-shadow/)
+    expect(CSS).not.toMatch(/\[data-theme="light"\][^{]*\.hpill--named/)
+    expect(CSS).not.toMatch(/\[data-theme="light"\][^{]*\.hpill-name/)
+    // The mark stays the logo alone, at its own size, for the Add panel and the chips.
+    expect(rule('.hpill--mark')).toContain('width: 18px')
   })
 })
