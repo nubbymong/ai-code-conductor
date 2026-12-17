@@ -44,7 +44,7 @@ const AL = req('./lib/applog.cjs') as {
   createLogTally: (dir: string, fsx?: unknown, clock?: () => number) => { snapshot: () => Record<string, any> }
 }
 type Files = { calls: number; sync: number; async: number; promise: number; syncMs: number; byName: Record<string, number>; fd: number; fdByName: Record<string, number> }
-type MainReading = { installedAt: number; claudeJson: { reads: number; bytes: number; ms: number }; files: Files; messages: { total: number; byChannel: Record<string, number> } }
+type MainReading = { installedAt: number; claudeJson: { reads: number; bytes: number; ms: number }; files: Files; messages: { total: number; byChannel: Record<string, number>; wrapped: number } }
 const readMain = (g: Record<string, any>) => P.readMainProbe(g) as unknown as MainReading
 
 /** A stand-in for window.electronAPI: each onUpdate / onData keeps its listener, so a case can emit. */
@@ -648,7 +648,26 @@ describe('the messages main sends the window, by kind', () => {
     wcs[0].send('a')
     expect(readMain(g).messages.total).toBe(1)
     const g2 = install(undefined)
-    expect(readMain(g2).messages).toEqual({ total: 0, byChannel: {} })
+    expect(readMain(g2).messages).toEqual({ total: 0, byChannel: {}, wrapped: 0 })
+  })
+
+  // Review finding: with no window wrapped (none listed yet, or a send that would not be wrapped) the counter stayed 0 and the
+  // table read 0.0 messages a second: a missing reading shown as an improvement.
+  it('keeps how many send functions it wrapped, and gives no message rate when it wrapped none', () => {
+    const { electron } = electronStub()
+    expect(readMain(install(electron)).messages.wrapped).toBe(1)
+    const none = install({ webContents: { getAllWebContents: () => [] } })
+    expect(readMain(none).messages.wrapped).toBe(0)
+    class Frozen { send() { return 1 } }
+    Object.freeze(Frozen.prototype)
+    const frozen = install({ webContents: { getAllWebContents: () => [new Frozen()] } })
+    expect(readMain(frozen).messages.wrapped).toBe(0)
+    const snap = (g: Record<string, any>, t: number) => ({ t, probe: readMain(g) })
+    expect(Q.messageRates(snap(none, 0), snap(none, 10_000))).toBeNull()
+    expect(Q.messageRates(snap(frozen, 0), snap(frozen, 10_000))).toBeNull()
+    // A wrapped window that was sent nothing is a count of 0, not a missing one.
+    const quiet = install(electronStub().electron)
+    expect(Q.messageRates(snap(quiet, 0), snap(quiet, 10_000))).toMatchObject({ perSec: 0, hookPerSec: 0 })
   })
 })
 
@@ -705,7 +724,7 @@ describe('the lines added to app.log, and their commonest shapes', () => {
 
 describe('the hourly rates of the new counters', () => {
   const files = (calls: number, sync: number, syncMs: number, byName: Record<string, number>) => ({ calls, sync, async: calls - sync, promise: 0, syncMs, byName })
-  const main = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>, installedAt = 5) => ({ t, probe: { installedAt, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel } } })
+  const main = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>, installedAt = 5) => ({ t, probe: { installedAt, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel, wrapped: 1 } } })
 
   it('turns two readings of main into file calls an hour, the part that held its thread, its time, and the commonest names', () => {
     const a = main(0, files(100, 60, 10, { 'settings.json': 40, 'app.log': 10 }), 0, {})
@@ -767,7 +786,7 @@ describe('the hourly rates of the new counters', () => {
 
 describe("the day's figures: what grew from the reading at minute 30 to the end", () => {
   const files = (calls: number, sync: number, syncMs: number, byName: Record<string, number>) => ({ calls, sync, async: calls - sync, promise: 0, syncMs, byName })
-  const snap = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>) => ({ t, probe: { installedAt: 5, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel } } })
+  const snap = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>) => ({ t, probe: { installedAt: 5, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel, wrapped: 1 } } })
   const T0 = 1_800_000_000_000
   const MIN = 60_000
   const log = (t: number, lines: number, shapes: Record<string, number> = {}) => ({ t, lines, bytes: lines * 100, shapes, rotations: 0, missing: false })
