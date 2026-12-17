@@ -210,7 +210,8 @@ export default function TokenomicsPage() {
       ...(opening ? { selected: null } : {}),
       ...(chosen && leftOutNow.includes(chosen.key) ? { filter: { ...s.filter, account: undefined } } : {}),
     })
-    s.init()
+    // A show after a hide keeps the rows the reader loaded; an open starts from the first page.
+    s.init({ keepList: !opening })
     return () => s.dispose()
   }, [enabled])
 

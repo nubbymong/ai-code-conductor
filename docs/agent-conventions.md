@@ -80,7 +80,7 @@ npm run test:e2e     # Playwright
   `menuWords.ts`: the scan
   (`tests/unit/architecture/one-menu.test.ts`) fails it, pins every
   `onContextMenu` and every mount of the part, and holds that every menu of
-  the inventory (1 to 42) is on the part: nothing is owed. The pins of what
+  the inventory (1 to 43) is on the part: nothing is owed. The pins of what
   each menu says are in `tests/unit/renderer/menu-pins.test.tsx`.
   An item can carry one layer to the side (`sub`: Switch account's accounts):
   a press or Right opens it beside the menu, inside the window

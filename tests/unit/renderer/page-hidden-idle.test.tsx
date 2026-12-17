@@ -119,8 +119,11 @@ const VIEWS = [...readFileSync(resolve(__dirname, '../../../src/renderer/types/v
 const PAGE_VIEWS = VIEWS.filter((v) => v !== 'sessions')
 const noop = () => {}
 // What App hands every page body: made once, as App makes it.
+/** The pages a page's own close button closed, and the times it only showed the sessions. */
+const closedPages: string[] = []
+let navigated = 0
 const ACTIONS: PageActions = {
-  onNavigateToSessions: noop, onOpenTokenomics: noop, onOpenMachine: noop, onJumpToSession: noop,
+  onNavigateToSessions: () => { navigated++ }, onClosePage: (p) => { closedPages.push(p) }, onOpenTokenomics: noop, onOpenMachine: noop, onJumpToSession: noop,
   onLogsSessionConsumed: noop, onUpdateRequested: noop, onGuideCardShown: noop, onStartTour: noop,
 }
 const BODY: Omit<PageBodyProps, 'page' | 'shown'> = { actions: ACTIONS, logsSession: null, settingsTab: null, updateBusy: false, machineFocus: undefined, guideCard: null }
@@ -346,6 +349,31 @@ describe('a hidden page does nothing', () => {
     expect(getContext.mock.calls.length - glFrom, `${c.label}: getContext calls`).toBe(0)
     expect(commits - commitsFrom, `${c.label}: React commits of the page`).toBe(0)
     expect(vi.getTimerCount(), `${c.label}: timers pending`).toBe(0)
+  })
+})
+
+// Two buttons named Close sat one above the other at the top right, the tab's
+// and the page's own, and only the tab's closed the page. The page's own now
+// closes its tab, the same (the six pages that have one; the others have none).
+describe('a page\'s own close button closes its tab', () => {
+  const WITH_CLOSE = ['cloud-agents', 'machines', 'vision', 'memory', 'accounts', 'help']
+  it.each(CASES.filter((c) => WITH_CLOSE.includes(c.page)).map((c) => [c.label, c] as const))('%s', async (_label, c) => {
+    closedPages.length = 0
+    navigated = 0
+    await mountShown(c)
+    const button = container.querySelector<HTMLElement>('[title="Close (back to sessions)"]')
+    expect(button, `${c.label} has its own close button`).not.toBeNull()
+    await click(button!)
+    expect(closedPages).toEqual([c.page])
+    expect(navigated).toBe(0)
+  })
+
+  it('the other pages have no close button of their own', async () => {
+    for (const c of CASES.filter((x) => !WITH_CLOSE.includes(x.page) && x.label !== 'settings, general')) {
+      await mountShown(c)
+      expect(container.querySelector('[title="Close (back to sessions)"]'), c.label).toBeNull()
+      await act(async () => { root.render(<div />) })
+    }
   })
 })
 
@@ -667,7 +695,7 @@ describe('App hands the page body props that do not change between App renders',
   it('every page is drawn inside the PageHost: the one place a page is on screen or not', () => {
     // A page drawn beside it would be hidden with a display toggle only, and run.
     expect(app.match(/<PageBody\b/g) ?? []).toHaveLength(1)
-    expect(app).toMatch(/<PageHost key=\{`page-pane:\$\{v\}`\} shown=\{pageShown\}>\s*<PageBody\b[\s\S]*?\/>\s*<\/PageHost>/)
+    expect(app).toMatch(/<PageHost key=\{`page-pane:\$\{v\}`\} shown=\{pageShown\} onKept=\{\(on\) => keepPage\(v, on\)\}>\s*<PageBody\b[\s\S]*?\/>\s*<\/PageHost>/)
     // And no page component is mounted by App itself.
     for (const name of ['SettingsPage', 'GlobalLogsView', 'InsightsPage', 'CloudAgentsPage', 'TokenomicsPage', 'MachinesPage', 'AgentToolsPage', 'MemoryPage', 'AccountsRoute', 'FeatureGuidePage']) {
       expect(app, `${name} is mounted by PageBody, not by App`).not.toMatch(new RegExp(`<${name}\\b`))
@@ -686,8 +714,9 @@ describe('App hands the page body props that do not change between App renders',
   })
 
   it('the callbacks the page body is given are stable: setView, the update request and the actions object are made once', () => {
-    expect(app).toMatch(/const setView = useCallback\(\(v: ViewType\) => \{[\s\S]*?\}, \[\]\)/)
+    // setView stands on the hook's show, which is made once (use-page-tabs.test.tsx); closePageTab likewise.
+    expect(app).toMatch(/const setView = useCallback\(\(v: ViewType\) => \{[\s\S]*?\}, \[show\]\)/)
     expect(app).toMatch(/const handleUpdateRequested = useCallback\(\(\) => \{[\s\S]*?\}, \[\]\)/)
-    expect(app).toMatch(/const pageActions = useMemo<PageActions>\(\(\) => \(\{[\s\S]*?\}\), \[setView, machineFocus\.open, handleUpdateRequested\]\)/)
+    expect(app).toMatch(/const pageActions = useMemo<PageActions>\(\(\) => \(\{[\s\S]*?\}\), \[setView, closePageTab, machineFocus\.open, handleUpdateRequested\]\)/)
   })
 })
