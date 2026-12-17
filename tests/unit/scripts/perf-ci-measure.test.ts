@@ -29,7 +29,7 @@ type ProbesDeps = {
   log?: (line: string) => void
 }
 type UninstallDeps = { run?: (file: string, args: string[]) => number | null; stopUnder?: (dir: string) => void; remove?: (dir: string) => void; list?: (dir: string) => string[]; exists?: (file: string) => boolean }
-type Deps = { hash?: (file: string) => Promise<string> | string; download?: (url: string, file: string) => Promise<void> | void; run?: (file: string, args: string[]) => unknown; remove?: (file: string) => void; exists?: (file: string) => boolean }
+type Deps = { wait?: (ms: number) => Promise<void> | void; hash?: (file: string) => Promise<string> | string; download?: (url: string, file: string) => Promise<void> | void; run?: (file: string, args: string[]) => unknown; remove?: (file: string) => void; exists?: (file: string) => boolean }
 const M = req('./ci-measure.cjs') as {
   loadPins: (file?: string) => Record<string, Pin>
   planLegs: (env: Record<string, string | undefined>, pins?: Record<string, Pin>) => { legs: Leg[]; order: string[]; quick: boolean }
@@ -114,6 +114,60 @@ describe('refusing an installer whose sum is not the pinned one, before anything
       await expect(M.installPinned('C:/x/old.exe', pin, s.deps)).rejects.toThrow(/SHA-256/)
       expect(s.calls.some((c) => c.startsWith('run '))).toBe(false)
     }
+  })
+
+  // Run 50076018327 (head 34f6dc16b, quick): the probes leg's first download of 2.1.3-beta.39 ended with "fetch failed" (the network, once),
+  // that build lost its first round, the leg failed. A download that fails is tried again, with a wait, before the turn is given up.
+  describe('a download that fails on the network', () => {
+    const env = { GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'owner/repo' }
+    const flaky = (failures: number, cause?: unknown) => {
+      const s = stand(pin.sha256)
+      const waits: number[] = []
+      let attempt = 0
+      s.deps.download = async (u, f) => {
+        attempt++
+        s.calls.push(`download ${attempt} ${f}`)
+        if (attempt <= failures) throw Object.assign(new TypeError('fetch failed'), cause === undefined ? {} : { cause })
+      }
+      s.deps.wait = (ms) => { waits.push(ms) }
+      return { s, waits }
+    }
+
+    it('is tried again, after a wait that grows, and the sum is checked once it came', async () => {
+      const { s, waits } = flaky(2)
+      const file = await M.fetchPinned(pin, 'C:/dl', env, s.deps)
+      expect(file.replace(/\\/g, '/')).toBe('C:/dl/AI-Code-Conductor-2.1.2.exe')
+      expect(s.calls.filter((c) => c.startsWith('download ')).length).toBe(3)
+      expect(waits).toEqual([5000, 20000])
+      expect(s.calls.filter((c) => c.startsWith('hash ')).length).toBe(1)
+    })
+
+    it('takes away what a failed attempt left, so no half file is hashed or kept', async () => {
+      const { s } = flaky(1)
+      await M.fetchPinned(pin, 'C:/dl', env, s.deps)
+      const order = s.calls.map((c) => c.replace(/\\/g, '/')).filter((c) => /^(download|remove|hash)/.test(c))
+      expect(order).toEqual(['download 1 C:/dl/AI-Code-Conductor-2.1.2.exe', 'remove C:/dl/AI-Code-Conductor-2.1.2.exe', 'download 2 C:/dl/AI-Code-Conductor-2.1.2.exe', 'hash C:/dl/AI-Code-Conductor-2.1.2.exe'])
+    })
+
+    it('gives up after three attempts, naming the address, the attempts and what the network said', async () => {
+      const { s, waits } = flaky(9, Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))
+      const err = await M.fetchPinned(pin, 'C:/dl', env, s.deps).catch((e: Error) => e)
+      expect(String((err as Error).message)).toContain('https://github.com/owner/repo/releases/download/v2.1.2/AI-Code-Conductor-2.1.2.exe')
+      expect(String((err as Error).message)).toMatch(/3 attempts/)
+      expect(String((err as Error).message)).toContain('ECONNRESET')
+      expect(s.calls.filter((c) => c.startsWith('download ')).length).toBe(3)
+      expect(waits).toEqual([5000, 20000])
+      expect(s.calls.some((c) => c.startsWith('hash ') || c.startsWith('run '))).toBe(false)
+    })
+
+    it('does not try again for a wrong sum: that is a refusal, not a network error', async () => {
+      const bad = stand('f'.repeat(64))
+      let downloads = 0
+      bad.deps.download = async () => { downloads++ }
+      bad.deps.wait = () => { throw new Error('waited') }
+      await expect(M.fetchPinned(pin, 'C:/dl', env, bad.deps)).rejects.toThrow(/SHA-256/)
+      expect(downloads).toBe(1)
+    })
   })
 
   it('removes a download whose sum is wrong, and names the file and both sums', async () => {
