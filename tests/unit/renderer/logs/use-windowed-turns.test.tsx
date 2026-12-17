@@ -730,3 +730,221 @@ describe('useWindowedTurns: pages both ways (LOGS40)', () => {
     expect(result.current.messages.length).toBe(2 * PAGE_SIZE)
   })
 })
+
+// ---- LOGS40 PR 2, the review round: the window's edge states ---------------
+describe('useWindowedTurns: the edges (LOGS40 review round)', () => {
+  const idxs = (r: { current: ReturnType<typeof useWindowedTurns> }) => r.current.messages.map((m) => m.idx)
+  /** A read that stays open until the test lets it answer. */
+  function held() {
+    let release: (rows: Logs2Message[]) => void = () => undefined
+    const answer = new Promise<Logs2Message[]>((res) => { release = res })
+    return { answer, release }
+  }
+
+  it('a jump made while an older page is on its way does not leave the older row waiting for good', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    const slow = held()
+    readMessages.mockImplementationOnce(() => slow.answer)
+    let older: Promise<void> = Promise.resolve()
+    act(() => { older = result.current.loadOlder() })
+    expect(result.current.loadingOlder).toBe(true)
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 300 }) })
+    await flush()
+    await act(async () => { slow.release(ALL.slice(0, 200)); await older })
+    await flush()
+    expect(result.current.loadingOlder).toBe(false)
+    // and the next older page is read (the window is the jump's)
+    const from = readMessages.mock.calls.length
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from + 1)
+    expect(result.current.loadingOlder).toBe(false)
+  })
+
+  it('a jump made while a newer page is on its way does not leave the newer row waiting for good', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 100 }) })
+    await flush()
+    const slow = held()
+    readMessages.mockImplementationOnce(() => slow.answer)
+    let newer: Promise<void> = Promise.resolve()
+    act(() => { newer = result.current.loadNewer() })
+    expect(result.current.loadingNewer).toBe(true)
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 350 }) })
+    await flush()
+    await act(async () => { slow.release(ALL.slice(202, 402)); await newer })
+    await flush()
+    expect(result.current.loadingNewer).toBe(false)
+    const from = readMessages.mock.calls.length
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from + 1)
+  })
+
+  it('a reader scrolled up who comes back to a page that was hidden is told there may be more below', async () => {
+    const t = (() => {
+      const container = document.createElement('div')
+      document.body.appendChild(container)
+      const root = createRoot(container)
+      const result = { current: undefined as unknown as ReturnType<typeof useWindowedTurns> }
+      const Probe: React.FC = () => { result.current = useWindowedTurns(SCOPE); return null }
+      const render = (shown: boolean) => act(() => { root.render(<TabOnScreen shown={shown}><Probe /></TabOnScreen>) })
+      render(true)
+      return { result, render, unmount: () => { act(() => root.unmount()); container.remove() } }
+    })()
+    await flush()
+    expect(t.result.current.atEnd).toBe(true)
+    act(() => t.result.current.setFollow(false)) // scrolled up
+    t.render(false)
+    await flush()
+    // while it was away the session wrote two more lines (nothing was heard)
+    DATA = [...ALL, makeMsg(TOTAL), makeMsg(TOTAL + 1)]
+    t.render(true)
+    await flush()
+    expect(t.result.current.atEnd).toBe(false) // the Newer row is there
+    await act(async () => { await t.result.current.loadNewer() })
+    await flush()
+    const ids = t.result.current.messages.map((m) => m.idx)
+    expect(ids[ids.length - 1]).toBe(TOTAL + 1)
+    expect(t.result.current.atEnd).toBe(true)
+    t.unmount()
+  })
+
+  it('a reader who was following still reads the tail on the way back (control)', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const result = { current: undefined as unknown as ReturnType<typeof useWindowedTurns> }
+    const Probe: React.FC = () => { result.current = useWindowedTurns(SCOPE); return null }
+    const render = (shown: boolean) => act(() => { root.render(<TabOnScreen shown={shown}><Probe /></TabOnScreen>) })
+    render(true)
+    await flush()
+    render(false)
+    await flush()
+    DATA = [...ALL, makeMsg(TOTAL)]
+    render(true)
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.messages[result.current.messages.length - 1].idx).toBe(TOTAL)
+    act(() => root.unmount())
+    container.remove()
+  })
+
+  it('a newer page that reaches the end, asked for by a reader still at the bottom, goes back to following', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    act(() => result.current.setFollow(false)) // scrolled up
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 2, conversationId: 1 }) }) // a push says there is more
+    await flush()
+    expect(result.current.atEnd).toBe(false)
+    DATA = [...ALL, makeMsg(TOTAL), makeMsg(TOTAL + 1)]
+    // the reader scrolls to the bottom: the Newer page is asked for, and they are still there when it lands
+    await act(async () => { await result.current.loadNewer({ stillAtBottom: () => true }) })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(true)
+  })
+
+  it('a newer page for a reader who has scrolled away since does not take them back to following', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    act(() => result.current.setFollow(false))
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 1 }) })
+    await flush()
+    DATA = [...ALL, makeMsg(TOTAL)]
+    await act(async () => { await result.current.loadNewer({ stillAtBottom: () => false }) })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(false)
+    // and asked for with no word on the reader, it never follows
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 1 }) })
+    await flush()
+    DATA = [...ALL, makeMsg(TOTAL), makeMsg(TOTAL + 1)]
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    expect(result.current.follow).toBe(false)
+  })
+
+  it('a jump that cannot be read over rows already held says so in place, and Retry repeats the jump', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    const held0 = result.current.messages.length
+    readMessages.mockImplementationOnce(async () => { throw new Error('worker busy') })
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 250 }) })
+    await flush()
+    expect(result.current.pageError).toBe('jump')
+    expect(result.current.messages.length).toBe(held0) // the window is as it was
+    expect(result.current.loading).toBe(false)
+    const from = readMessages.mock.calls.length
+    act(() => result.current.retry())
+    await flush()
+    const calls = readMessages.mock.calls.slice(from).map((c) => c[0])
+    expect(calls.some((a) => a.dir === 'newer' && a.anchor.idx === 249)).toBe(true) // the same jump
+    expect(calls.some((a) => a.anchor === 'tail')).toBe(false) // not the tail
+    expect(result.current.pageError).toBeNull()
+    expect(idxs(result)).toContain(250)
+  })
+
+  it('a jump that cannot be read with nothing held is a failed read, and Retry repeats the jump, not the tail', async () => {
+    readMessages.mockImplementation(async () => { throw new Error('worker busy') })
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    expect(result.current.error).toBeTruthy()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 250 }) })
+    await flush()
+    expect(result.current.error).toBeTruthy()
+    expect(result.current.messages.length).toBe(0)
+    readMessages.mockImplementation(async (args: any) => serve(args))
+    const from = readMessages.mock.calls.length
+    act(() => result.current.retry())
+    await flush()
+    const calls = readMessages.mock.calls.slice(from).map((c) => c[0])
+    expect(calls.some((a) => a.anchor === 'tail')).toBe(false)
+    expect(idxs(result)).toContain(250)
+    expect(result.current.error).toBeNull()
+  })
+
+  it('Newer reads on from the last real row held, not from a divider that ends the window', async () => {
+    const run2 = (idx: number): Logs2Message => ({ ...makeMsg(idx), runId: 2 })
+    const divider: Logs2Message = { runId: 2, idx: -1, ts: 5000, role: 'system', kind: 'relaunch', content: '', toolName: null, toolMeta: null }
+    readMessages.mockImplementation(async (a: any) => {
+      if (a.anchor === 'tail') return [makeMsg(10), makeMsg(11)]
+      if (a.dir === 'older' && a.limit === 100) return [makeMsg(8), makeMsg(9)]
+      if (a.dir === 'newer' && a.limit === 101) return [...Array.from({ length: 100 }, (_, i) => makeMsg(10 + i)), divider] // a full forward page that ends on the seam of a run
+      return [run2(5)]
+    })
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 10 }) })
+    await flush()
+    readMessages.mockClear()
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    const call = readMessages.mock.calls.map((c) => c[0]).find((a) => a.dir === 'newer')
+    expect(call.anchor).toEqual({ runId: RUN, idx: 109 })
+  })
+
+  it('Older reads on from the first real row held, not from a divider that opens the window', async () => {
+    const lead: Logs2Message = { runId: RUN, idx: -1, ts: 900, role: 'system', kind: 'relaunch', content: '', toolName: null, toolMeta: null }
+    readMessages.mockImplementation(async (a: any) => {
+      if (a.anchor === 'tail') return [makeMsg(500), makeMsg(501)]
+      // the older half of a jump: a full 100 rows, the first of them a divider
+      if (a.dir === 'older' && a.limit === 100) return [lead, ...Array.from({ length: 99 }, (_, i) => makeMsg(51 + i))]
+      if (a.dir === 'newer' && a.limit === 101) return [makeMsg(150), makeMsg(151)]
+      return [makeMsg(1)]
+    })
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 150 }) })
+    await flush()
+    expect(result.current.atStart).toBe(false)
+    expect(result.current.messages[0].idx).toBe(-1)
+    readMessages.mockClear()
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    const call = readMessages.mock.calls.map((c) => c[0]).find((a) => a.dir === 'older')
+    expect(call.anchor).toEqual({ runId: RUN, idx: 51 })
+  })
+})
