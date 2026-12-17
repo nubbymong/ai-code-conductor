@@ -38,7 +38,7 @@ const PRODUCT = 'AI Code Conductor'
 const DEFAULT_BUILDS = '2.1.2,2.1.3-beta.39'
 const DEFAULT_PARTS = 'probes,day'
 
-/** The pinned builds: { <version>: { tag, file, bytes, sha256 } }. */
+/** The pinned builds: { <version>: { tag, file, sha256 } }. */
 function loadPins(file = PIN_FILE) {
   const pins = JSON.parse(fs.readFileSync(file, 'utf8')).builds
   if (!pins || typeof pins !== 'object') throw new Error(`${file} has no builds`)
@@ -131,7 +131,7 @@ async function fetchPinned(pin, dir, env, deps = {}) {
 async function installPinned(file, pin, deps = {}) {
   await verifyInstaller(file, pin, deps)
   const r = (deps.run || runInstaller)(file, ['/S'])
-  if (r !== undefined && r !== null && r !== 0) throw new Error(`${path.basename(file)} /S exited ${r}`)
+  if (r !== 0) throw new Error(`${path.basename(file)} /S exited ${r}`)
 }
 
 function runInstaller(file, args) {

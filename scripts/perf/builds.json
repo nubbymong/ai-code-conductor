@@ -3,13 +3,11 @@
     "2.1.2": {
       "tag": "v2.1.2",
       "file": "AI-Code-Conductor-2.1.2.exe",
-      "bytes": 194107912,
       "sha256": "bde4e97c9282891ddae3d1070bcc0d6950207c6858c9d242ff14b9f68c2e2049"
     },
     "2.1.3-beta.39": {
       "tag": "v2.1.3-beta.39",
       "file": "AI-Code-Conductor-2.1.3-beta.39.exe",
-      "bytes": 416664496,
       "sha256": "a8b006d9c68c45c236eeae50dfce1c31e52130eec770489f88d796878a912ad1"
     }
   }

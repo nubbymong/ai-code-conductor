@@ -145,7 +145,7 @@ function identityReadRates(a, b) {
   }
 }
 
-/** The hours in `seconds`, as a divisor: null with no time. */
+/** A count over `seconds` as a count an hour: null for no count or no time. */
 const perHour = (count, seconds) => (count === null || !(seconds > 0) ? null : (count / seconds) * 3600)
 
 /** The names in `b` that grew since `a`, biggest first, as { <key>: name, perHour | perSec }, the first `n`. */
@@ -189,10 +189,14 @@ function fileCallRates(a, b) {
   }
 }
 
-/** The messages main sent the window between two snapshots (OPT40 PR 1): a second, and the commonest kinds. */
 /** The channel the app sends a hook event to the window on (IPC.HOOKS_EVENT). */
 const HOOK_CHANNEL = 'hooks:event'
 
+/**
+ * The messages main sent the window between two snapshots (OPT40 PR 1): a second, the hook events among
+ * them, and the commonest kinds. Null without both counters, across a reinstall of the probe, with no
+ * time between, when a counter went back, or when no send function was wrapped (nothing was counted).
+ */
 function messageRates(a, b) {
   const A = a && a.probe && a.probe.messages
   const B = b && b.probe && b.probe.messages
@@ -477,15 +481,6 @@ function windowFigures(w, extra = {}) {
   }
 }
 
-/** The commonest names behind a window's file call, message and log figures (up to five each; empty where
- *  there is no reading): { files: [{ name, perHour }], messages: [{ kind, perSec }], logShapes: [{ shape, perHour }] }. */
-function windowTops(w) {
-  const files = fileCallRates(w && w.mainStart, w && w.mainEnd)
-  const messages = messageRates(w && w.mainStart, w && w.mainEnd)
-  const logs = logRates(w && w.log && w.log.start, w && w.log && w.log.end)
-  return { files: files ? files.top : [], messages: messages ? messages.top : [], logShapes: logs ? logs.top : [] }
-}
-
 /**
  * The page's focus through one window, as its own code saw it (hasFocus and the motion mark,
  * lib/windowMotion.ts; { focus, motion } or null where there is no reading): at the window's start
@@ -593,4 +588,4 @@ function compareRows(before, after) {
   return { rows, onlyBefore: [...A.keys()].filter((t) => !B.has(t)), onlyAfter: [...B.keys()].filter((t) => !A.has(t)) }
 }
 
-module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, fileCallRates, messageRates, logRates, dayFigures, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowTops, windowPageFocus, focusWord, holdWord, FIGURES, change, compareRows }
+module.exports = { KB, grew, median, bridgeRates, mainChunkRates, callsPerChunk, reactRates, identityReadRates, fileCallRates, messageRates, logRates, dayFigures, countFrames, parseStartTrace, appChildren, startFigures, startSummary, windowFigures, windowPageFocus, focusWord, holdWord, FIGURES, change, compareRows }
