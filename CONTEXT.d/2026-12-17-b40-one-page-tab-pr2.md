@@ -23,13 +23,13 @@ existing beta.40 entry.
   `page-tabs-model.test.ts`); no page field in `buildSessionState`, the settings or the model's imports
   (`page-tabs-not-saved.test.ts`).
 - **The strip** (`TabBar.tsx`): `[session tabs, scrolling] [More tabs] [pinned page tabs] [the page tab]`.
-  The block is `div.tab-pages[data-testid=tab-pages]` (`TabBar.tsx:658`), after the More tabs button, one CSS
-  rule beside `.tab-strip` (`styles.css:844`). A page tab is never in the row, never in More tabs and never
+  The block is `div.tab-pages[data-testid=tab-pages]` (`TabBar.tsx:655`), after the More tabs button, one CSS
+  rule beside `.tab-strip` (`styles.css:845`). A page tab is never in the row, never in More tabs and never
   measured (so it cannot make the row a tab longer). It keeps `data-testid="page-tab"`, `data-page`,
   `aria-current`, the icon and label from PAGE_TAB_META and its close button as the next sibling; a pinned
   one carries `data-pinned`.
-- **Menu 43, Page tab**, on the tab menu's existing mount (`TabBar.tsx:296` `pageTabMenu`, mounted at
-  `:700`): Pin tab then Close on the page tab; Close alone on a pinned one. A right-click chooses nothing (the
+- **Menu 43, Page tab**, on the tab menu's existing mount (`TabBar.tsx:297` `pageTabMenu`, mounted at
+  `:701`): Pin tab then Close on the page tab; Close alone on a pinned one. A right-click chooses nothing (the
   page stays where it was). Its words are in `menuWords.ts` once (`pinTab`, `close`). `one-menu.test.ts`:
   TabBar menus `[10, 11, 43]` at 2 mounts, CONTEXT count 2, the inventory 1 to 43. `menu-pins.test.tsx` pins 43
   unpinned and pinned.
