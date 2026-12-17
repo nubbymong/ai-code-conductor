@@ -30,7 +30,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import type { IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../../../src/main/session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, type HeldLink, type HelperPtyDriver } from '../../../src/main/session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, NothingStartedError, setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, type HeldLink, type HelperPtyDriver } from '../../../src/main/session-helper/helper-pty'
 import { heldSessionId, type HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from './session-helper-fake-holder'
 import type { LinkRetryState } from '../../../src/shared/link-retry'
@@ -435,6 +435,55 @@ describe('a machine that ANSWERED and holds no session any more is not lost', ()
     r.h.fallBehind()
     await until(() => r.exits.length === 1, 'the exit')
     expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+})
+
+describe('a tab started again while its machine is down', () => {
+  // The link dropped and the bar says Reconnecting; the user presses the tab's own Restart while the machine is
+  // still down. The old terminal is ending (it says nothing), and the new start starts nothing. Its retry is
+  // still open for the tab: the new terminal says gaveup, so the bar reads Unreachable with Reconnect instead of
+  // Reconnecting with no button until the tab is closed.
+  async function restarted(second: { holdThrows: Error; startsNothing?: boolean }): Promise<{ said: Said[] }> {
+    const said = listen()
+    const first = rig({ local: false })
+    await attached(first)
+    let go: () => void = () => {}
+    first.gate.wait = new Promise<void>((res) => { go = res })
+    first.h.fallBehind()
+    await until(() => words(said).includes('retrying'), 'the retrying')
+    first.p.kill()
+    first.fail.with = new Error('the machine did not answer after every try')
+    go()
+    await tick(60)
+    expect(words(said)).toEqual(['retrying'])
+    rig({ local: false, label: first.p.label, ...second })
+    await tick(80)
+    return { said }
+  }
+
+  it('a start that ends with nothing started says gaveup with the new terminal\'s number', async () => {
+    const { said } = await restarted({ holdThrows: new NothingStartedError('the machine could not be reached') })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+    expect(said[1].id).toBe(said[0].id)
+  })
+
+  it('a driver that starts nothing says it for any failed hold, not only the one that names it', async () => {
+    const { said } = await restarted({ holdThrows: new Error('ssh: connect to host build-box port 22: no route to host'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('control: a start that ends with nothing started, with no retry open for the tab, says nothing', async () => {
+    const said = listen()
+    const r = rig({ local: false, holdThrows: new NothingStartedError('the machine could not be reached') })
+    await tick(80)
+    expect(r.p.isAttached).toBe(false)
+    expect(said).toEqual([])
+  })
+
+  it('control: a start that falls back to the usual way (a shell does start) says nothing: the retry stays open', async () => {
+    const { said } = await restarted({ holdThrows: new Error('the helper could not be started') })
+    expect(words(said)).toEqual(['retrying'])
   })
 })
 
