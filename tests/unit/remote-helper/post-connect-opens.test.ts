@@ -16,7 +16,8 @@
  *   Opens a shell, its one action Edit config.
  * - Launch (remoteLaunchSpec): the login shell with POST_CONNECT_OPENS_WRAPPER in
  *   the home folder, the rewritten command (the CLI's start made the shell's own
- *   command) in POST_CONNECT_ENV only, never an argument.
+ *   command) in POST_CONNECT_ENV only, never an argument of the login shell (the start text inside it is an argument of the shell it opens, and the
+ *   names the launch may put in it are pinned below).
  *
  * Real shells run the wrapper and the rewritten commands in
  * post-connect-opens-real-shell.test.ts (CI).

@@ -221,7 +221,7 @@ describe('route: a Claude Code tab', () => {
   // conditions, and one of its own: the attach a Terminal only tab takes
   // through the helper (D20) keeps a Claude Code tab on the usual path, which
   // starts Claude Code inside it (route-post-connect-cli.test.ts has the rest).
-  it('its post-connect command goes through the helper (D8), a saved sudo password for it included; a login shell outside the sh family keeps the usual path with that reason; so does an attach', () => {
+  it('its post-connect command goes through the helper (D8), a saved sudo password for it included; a command that opens a shell starts nothing on any login shell, an attach included, and says Opens a shell', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source .venv/bin/activate' } })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' } })).toEqual(AWAY)
     // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing (Opens a shell).

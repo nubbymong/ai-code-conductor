@@ -936,8 +936,11 @@ export const GIT_BASH_STEP_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${MACHINE_S
  * handling of it. The guard's own functions on bash are made with an rc file's
  * `set -a` off, so none is exported into the CLI, which runs inside the
  * command (the CLI wrapper's forgetOnBash does that for what runs after it).
- * The command is the user's own saved text, never an argument; this text is
- * fixed.
+ * The command is the user's own saved text, never an argument of the login
+ * shell (it rides in POST_CONNECT_ENV); this text is fixed. The start text the
+ * rewrite put inside the command is NOT out of reach of the machine's other
+ * users: it is an argument of the process the command opens (opensCliStart's
+ * note says what it may and may not hold).
  */
 export const POST_CONNECT_OPENS_WRAPPER = [
   `aicc_post_connect=$${POST_CONNECT_ENV}`,
