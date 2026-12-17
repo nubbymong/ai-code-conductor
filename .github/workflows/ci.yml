@@ -2038,14 +2038,16 @@ jobs:
   # up; 45 + 46.8 + 107 = 198.8, rounded up). Its lost-session part shots (a test
   # bound 90 s: 1.5 min) make the checks 108.5, so 154, 186 and 201 (45 + 108.5 =
   # 153.5, rounded up; 45 + 3.5 + 29 + 108.5 = 186; 45 + 46.8 + 108.5 = 200.3,
-  # rounded up).
+  # rounded up). The same part on a folded bar (a ninth test, bound 90 s: 1.5 min)
+  # makes the checks 110, so 155, 188 and 202 (45 + 110; 45 + 3.5 + 29 + 110 =
+  # 187.5, rounded up; 45 + 46.8 + 110 = 201.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 201 || inputs.snap_e2e_paste == 'probe' && 186 || 154 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 202 || inputs.snap_e2e_paste == 'probe' && 188 || 155 }}
     permissions:
       contents: read
     strategy:
