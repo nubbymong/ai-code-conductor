@@ -157,7 +157,7 @@ sign-in after review round 2:
 
 | How a page closes | Ends a sign-in on it? |
 | --- | --- |
-| Another page opens and replaces it in the page tab (the left rail, the bottom bar, a link on a page, the tips, the keyboard: all through `show` in `usePageTabs`, one `open` action) | NOT any more: the keep rule pins a page that holds unfinished work (the sign-in cards say so with `usePageKeep`), so it is never replaced. On the base (several tabs) it did not end either, so this removes the one regression of the model. |
+| Another page opens and replaces it in the page tab (the left rail, the bottom bar, a link on a page, the tips, the keyboard: all through `show` in `usePageTabs`, one `open` action) | NOT any more while the work is there: the keep rule pins a page that holds unfinished work (the sign-in cards say so with `usePageKeep`), so it is not replaced while a card is on it, whether the card was there when the page was left or began while a session showed. A page whose work has ended (the card or the panel is gone, hidden or not) is replaced, not pinned. On the base (several tabs) it did not end either, so this removes the one regression of the model. |
 | The user closes the tab (its x, the x in the page's own header, Ctrl+W, menu 43 Close), page tab or pinned | YES, on purpose: the user pressed Close, and it was the same on the base. |
 | The app quits | YES, as on the base. |
 | The page unmounts for another reason (a sign-in card that finishes or is cancelled while its page is shown) | YES, the point of the cleanup. |
@@ -271,7 +271,7 @@ include a session tab on screen beside two pins and the page tab, dark and light
    (`PageHost` `onKept`) reports a change to App; the hook (`usePageTabs` `keep`) holds the set in a ref and
    sends it with the next `open` action (`kept`), and the reducer pins the page the page tab held instead of
    closing it (`page-tabs.ts`). A hide does not let go (the hold is parked while the page is hidden, and a part
-   that went while hidden is dropped at the show), the page's real close does, and the strip's own Close drops a
+   that goes while hidden is let go at once: see round 4), the page's real close does, and the strip's own Close drops a
    page's hold. No dialog. Nothing unpins by itself: a kept page stays a pin when the work is done, until the
    user closes it.
    Class audit. How I searched: every `usePageCloseEffect` and `useOnChange` call site in `src/renderer` (what
@@ -285,7 +285,8 @@ include a session tab on screen beside two pins and the page tab, dark and light
      sign-in runs).
    - `components/settings/accounts/AddProviderAccountDialog.tsx:217` (`useSignInRun`): the dialog is open
      (both the Add account and the Sign in again dialogs use it): the sign-in or setup runs under it.
-   - `components/github/config/AddProfileModal.tsx:49`: a token, a label or repos typed, or a save under way.
+   - `components/github/config/AddProfileModal.tsx:49`: a token, a label or repos typed, a save under way, or a
+     sign-in that is being asked for (no code yet; round 4).
    - `components/github/config/HooksGatewaySection.tsx:147` (the port editor): a port typed and not saved.
    - `components/settings/CustomCommandsTab.tsx:125`: the button dialog open (a button half edited).
    - `components/accounts/bar/ViewEditor.tsx:159`: a view whose name or rules differ from the saved one.
@@ -382,11 +383,9 @@ What is left: a mockup of the pinned tab's cue and of the keep rule's pin appear
    then Logs, the Guide is not pinned; an account added, then Logs, Accounts is not pinned; work that ends while
    hidden, then another page, not pinned; work still running while hidden, still pinned. The reader's own
    behaviour is in `page-keep.test.tsx` and `use-page-tabs.test.tsx`.
-   Limits, said plainly and pinned by a test where one can be (`page-keep.test.tsx`, "limit"): a part removed
-   while its page is hidden runs no cleanup, so what it held at the hide is counted until the page is shown (an
-   extra pin; nothing is lost); a part that mounts while its page is hidden runs no effect, so work begun there
-   is not counted until the show (the page can be replaced before then). Neither is a path the pages take today
-   that we found: a hidden page's state changes only from an answer that was already on its way.
+   Two limits were recorded here at the merge: a part removed while its page is hidden, and a part that mounts
+   while its page is hidden. Both were wrong that they are not a path the pages take: the merge check found
+   both on the real parts (round 4 below), and they are fixed, not limits any more.
 2. **Load more stayed disabled while passes kept coming (nit).** A read that only a pass started, with rows
    already shown, no longer sets the loading flag for the list, so Load more is usable and does not read
    Loading; a read with no rows shown, and one for a changed filter, still read Loading. Rows the reader added
@@ -397,3 +396,34 @@ What is left: a mockup of the pinned tab's cue and of the keep rule's pin appear
 3. **The record contradicted itself (nit).** The "left for later runs" list said what replacing a page loses goes
    to the owner before this merges; round 2 says the orchestrator decided it and the owner is told after the
    round. The list now says round 2's, and keeps only the mockup of the pinned tab's cue as owed, after the merge.
+
+### Round 4: what the check of the merge into beta.40 found (two minor, one nit; folded in after the merge of the status lane)
+
+The check ran the real parts through the real `usePageKeep`, `PageHost` and `usePageTabs` (bundled outside the
+worktree, with the bridge and the parent callbacks as stand-ins), and found that the two limits of round 3 are
+ordinary flows, not paths that were not found.
+
+1. **A flow that finishes while its page is hidden pinned the finished page (minor).** A part that finishes its
+   work finishes by being removed (the add panel closes, the sign-in dialog goes, the Add account bar closes),
+   and a part removed in a hidden page runs no cleanup, so its parked hold stayed true and the next page pinned
+   it, with no Unpin: Machines after an install, Accounts after a Codex sign-in and after an add. React 19.2
+   runs an insertion effect's cleanup when a component is deleted, hidden or not, and does not run it at a hide,
+   so `usePageKeep` has one: a part that goes is let go at once.
+2. **A flow that began while its page was hidden was not counted (minor).** A part that mounts in a hidden page
+   runs no effect until the show, so a GitHub sign-in card whose code arrived while a session showed (the case
+   `OAuthDeviceFlow` itself names: "the card can mount in a hidden Settings tab") was never counted: Logs
+   replaced Settings and the card went with it, with no cancel sent to main. The same insertion effect parks a
+   part that mounts while its page is hidden, read as it is drawn, and the show takes over. `AddProfileModal`
+   also counts the sign-in that is only being asked for (`starting`), so it holds its page before the code
+   comes.
+   Both are red in `page-keep.test.tsx` with the real parts through `usePageTabs` and `PageHost` (nine cases),
+   and the "limit" case is turned round. The red commit of round 3, `a17e30a17`, had a case for a part that
+   mounts while its page is hidden, expected to be counted; its green commit, `c93375805`, dropped that case
+   without saying so in its message or in the report. It is restored. Work that is still running while the
+   page is hidden is still pinned (the same file, with the real parts).
+3. **Load more could be pressed twice (nit).** The button stayed usable while a pass read ran, so a press that
+   waited behind a slow request showed nothing and a second press asked for the same rows again (sampled with
+   300 ms an answer: 150 rows, 100 of them the same keys, gone at the next read). `loadMore` now keeps one
+   request at a time for a filter, with a flag of its own (`loadingMore`, apart from the pass read's
+   `loadingSessions`), and the button reads Loading while its own request runs. A filter changed while one runs
+   lets go of it.
