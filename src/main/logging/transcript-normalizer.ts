@@ -60,8 +60,9 @@ export function classifyUserText(text: string): UserRowKind {
   if (t === '') return stripped ? 'context' : 'message'
   if (/^<(?:command-name|command-message|local-command-stdout|local-command-stderr|bash-input|bash-stdout|bash-stderr)>/.test(t)) return 'command'
   if (t.startsWith('<task-notification>')) return 'background'
-  // A message another agent sent to this session: not the reader's words (it can wait in the queue as one).
-  if (/^<agent-message(?=[\s>])/.test(t)) return 'background'
+  // A message another agent, another session or a teammate sent to this session: not the reader's words
+  // (it can wait in the queue as one). The CLI's own text matching also allows a backslash after the "<".
+  if (/^<\\?(?:agent-message|cross-session-message|teammate-message)(?=[\s>])/.test(t)) return 'background'
   if (t.startsWith('[Request interrupted by user')) return 'interrupt'
   if (t.startsWith('This session is being continued from a previous conversation')) return 'compaction'
   if (/^<(?:local-command-caveat|user-prompt-submit-hook|session-start-hook)>/.test(t)) return 'context'
