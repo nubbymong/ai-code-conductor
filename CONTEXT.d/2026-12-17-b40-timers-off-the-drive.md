@@ -15,7 +15,7 @@ app's doing; stopping with it is.
   of 24.3, 14.9, 6.7 and 4.2 s on 14 Dec 2026 (50 s) and one stall of 2.0 s were in those calls. Its own
   comment said a quiet rollout costs one stat; it cost an open, an fstat and a close.
 - Eight readers of settings.json (`readConfigChecked`) were left on a direct read by beta.39
-  (about 612 reads an hour on the drive that stalls).
+  (about 612 reads an hour in beta.38).
 
 ### What this pull request does
 
@@ -71,12 +71,12 @@ app's doing; stopping with it is.
    the worker's own job function, called directly, with Node's own fs). `defaultFileThreads()` returns it
    when set; the app never sets it. So no existing telemetry test changed.
 
-### Where it moved from the plan's lines
+### Where the lines moved (base 4ecf8bf62 to this branch)
 
-- config-manager.ts `readConfigChecked` :320 in the plan, :375 at the beta.39 lane tip, now :382.
-- telemetry.ts: claim :~1040 (now :1039), release (now :1172), `readNew` :1258-1313 (replaced by
-  `requestRead` :1269 and `onGain` :1309), `readPick` :~1410 (now :1442), the returned watch (now :1700 on).
-- `sync-fs-ratchet.json` carries one figure for the tail's file, not the three the plan named.
+- config-manager.ts `readConfigChecked`: 375 to 382.
+- telemetry.ts: `claim` 1035 to 1039, `release` 1164 to 1173, `readNew` (1258) replaced by `requestRead`
+  (1269) and `onGain` (1309), `readPick` 1409 to 1442, `stop` 1722 to 1779, `readSpan` (813) removed.
+- `sync-fs-ratchet.json` carries one figure per file: the tail's file falls from 20 to 16.
 
 ### Where I chose differently from the plan, and why
 

@@ -13,12 +13,14 @@ ordinary day: on beta.38, 5,437 timed calls an hour, 597 ms an hour in all. It c
 the whole length of the stall when the drive does not answer. A drive that does not
 answer is not this app's doing; stopping with it is.
 
-The app's own freeze records (freezes.jsonl, freeze-counts.jsonl, app.log) show it. On
-a drive's stalls since the drive probe exists, the main thread was held in 10 of 10
-on one drive and in 2 of 5 on the other. In the last four days, 27 main-thread
-freezes of 392 s in all: the settings file read from the watchdog's timer 13 (178 s,
-longest 30.9 s), the rollout tail 4 (50 s, longest 24.3 s), a program start from a
-timer 1, an access-list program 1, and four with nothing in flight.
+The app's own freeze records (freezes.jsonl, freeze-counts.jsonl, app.log) show it. Since
+the drive probe exists (14 Dec 2026), of the times a drive stopped answering the main
+thread was held in 10 of 10 on one drive and in 2 of 5 on the other. In the last four
+days of those records, 27 main-thread freezes, 392 s in all, by cause: the settings
+file read from the watchdog's timer 13 (178 s, longest 30.9 s), the same file with no
+stack 2 (56 s), the rollout reader 4 (50 s, longest 24.3 s), a start of git 1 (37.3 s),
+an access-list program 1 (22.9 s), the same file from the machines state call 1 (22.1 s),
+nothing in flight 4 (19 s), and a start of the session helper program 1 (5.9 s).
 
 Beta.39 answered one cause: `readConfig('settings')` comes from memory (config-kept.ts),
 which removed about 1,330 of the 3,602 timed file calls an hour on the drive that
