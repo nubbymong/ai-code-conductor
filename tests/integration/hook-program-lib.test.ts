@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts real processes (node as the stand-in program, and tasklist.exe or ps to name a parent). [CI] only -- never run on the owner's machine.
 // 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1): the pure parts of the CI case
 // that starts the real Claude Code CLI with the hook mode as a program and its
 // arguments (hook-program-lib.ts). Nothing here starts a CLI: the recorder is

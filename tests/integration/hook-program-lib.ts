@@ -1,3 +1,4 @@
+// HOST QUARANTINE: starts real processes (node as the stand-in program, and tasklist.exe or ps to name a parent). [CI] only -- never run on the owner's machine.
 // 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1), CI conformance: does the real
 // Claude Code CLI start a command hook that names a program and a list of
 // arguments (`command` and `args`, no shell), as the app writes the helper's
