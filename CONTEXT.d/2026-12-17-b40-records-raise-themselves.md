@@ -21,8 +21,8 @@ This pull request makes the records say it, in the app, without a person reading
    times every second, at every look while the beat stands still (a stall may be on), and once more
    when asked; `pcPct` is the average of the reads over the span, each weighted by the part of it inside
    the span (a first version read once per 5 s tick and took the highest tick that touched the span: it
-   had no figure for about half the phases of a 2 s stall and could not read a quiet stall as busy
-   or a busy one as quiet reliably). With nothing in flight the short
+   had no figure for about half the phases of a 2 s stall, and it could read a quiet stall as busy,
+   or a busy one as quiet). With nothing in flight the short
    form now reads **App** (the main thread used 60 % or more of the stall), **PC busy** (the PC was 90 %
    busy, or the watchdog thread was late by a second or half the stall) or **Not tracked**.
 3. **The hour's line (`freeze-counts.jsonl`, betas)** gains `starts` (program starts the main thread
@@ -47,7 +47,9 @@ This pull request makes the records say it, in the app, without a person reading
    rotation by a tail of at most 4 MB through the async file API (asynchronous), a line parsed only
    when its own time is in the two weeks; the split and the parse are on the main thread, one file to a
    turn (the review measured 15.7 ms at most for a full 4 MB tail). The week says it was read whole
-   (`weekRead` on the snapshot) once both files were read. The snapshot (`DiagnosticsSnapshot`,
+   (`weekRead` on the snapshot) once both files were read: a file that is not there (ENOENT) counts as read,
+   and one that cannot be opened (held by another program, no right to it) does not, so the saved list of
+   causes already shown is kept and Slow does not come back for them. The snapshot (`DiagnosticsSnapshot`,
    `src/shared/service-health.ts`) gains `week` (at most 8 rows) and `raise`. A freeze recorded later,
    and each hour's processes, join as they come. A stable build reads nothing and sends nothing.
 5. **Services, Advanced** has **This week** under Freezes today: Cause, Times, Length, a New mark and one
