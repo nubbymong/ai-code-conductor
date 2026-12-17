@@ -6,7 +6,9 @@
 
 import { join, parse } from 'path'
 import { readFileSync, existsSync, readdirSync, copyFileSync, rmSync, statSync, renameSync } from 'fs'
+import { stat as statAsync, readFile as readFileAsync } from 'fs/promises'
 import { getResourcesDirectory } from './ipc/setup-handlers'
+import { dropKept, keepText, keptText, type KeptIo } from './config-kept'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialFile } from './account-profiles'
 
@@ -249,9 +251,34 @@ function pruneOldBackups(backupRoot: string): void {
 }
 
 /**
- * Read a single config file. Returns parsed JSON or null if not found/invalid.
+ * The config keys the main process answers from memory (config-kept.ts), because
+ * timers read them: settings.json was read about 1,300 times an hour, and on 17
+ * Dec 2026 a drive that did not answer held the main thread 11.5 s in one of those
+ * reads (FRZ39). A key is added here only when readConfig's rules suit it as they
+ * are: the app's own writes all go through writeConfig, and a read a few seconds
+ * behind a change made outside the app is fine.
  */
-export function readConfig<T = unknown>(key: ConfigKey): T | null {
+const KEPT_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['settings'])
+
+/** What the check of a kept file asks of the file system: asynchronous calls only. */
+const keptIo: KeptIo = {
+  stat: (filePath) => statAsync(filePath),
+  readFile: (filePath) => readFileAsync(filePath, 'utf-8'),
+  note: (message, level) => (level === 'warn' ? logWarn : logInfo)(`[config-manager] ${message}`),
+}
+
+/**
+ * Read a single config file. Returns parsed JSON or null if not found/invalid.
+ *
+ * A key in KEPT_CONFIG_KEYS is answered from the text kept after its last good
+ * read or write, with no file call (config-kept.ts has the rules): only the first
+ * read of a run, a read for another resources folder's file, and a read that asks
+ * `fresh` go to the file. A caller that must see the file itself (a read-modify-
+ * write that would otherwise write back a copy a few seconds old) passes
+ * `fresh`; one that needs to know WHY a read gave nothing uses readConfigChecked.
+ * What a caller gets is a fresh parse each time, so changing it changes nothing kept.
+ */
+export function readConfig<T = unknown>(key: ConfigKey, opts: { fresh?: boolean } = {}): T | null {
   // Fail closed on an unregistered key. join(dir, undefined) would otherwise
   // throw OUTSIDE the try below, propagating as an uncaught error rather than
   // the documented null. (This is the class of bug that silently broke the
@@ -262,10 +289,28 @@ export function readConfig<T = unknown>(key: ConfigKey): T | null {
     return null
   }
   const filePath = join(getConfigDir(), fileName)
+  const inMemory = KEPT_CONFIG_KEYS.has(key)
+  if (inMemory && !opts.fresh) {
+    const text = keptText(key, filePath, keptIo)
+    if (text !== null) {
+      try {
+        return JSON.parse(text) as T
+      } catch {
+        // Only text that parsed is ever kept; reaching here means that was not so
+        // for this one. Read the file as a first read does.
+        dropKept(key)
+      }
+    }
+  }
   try {
-    if (!existsSync(filePath)) return null
+    if (!existsSync(filePath)) {
+      if (inMemory) dropKept(key) // a `fresh` read that finds it gone: not kept as good
+      return null
+    }
     const data = readFileSync(filePath, 'utf-8')
-    return JSON.parse(data) as T
+    const parsed = JSON.parse(data) as T
+    if (inMemory) keepText(key, filePath, data)
+    return parsed
   } catch (err) {
     logError(`[config-manager] Failed to read ${key}: ${err}`)
     return null
@@ -387,6 +432,8 @@ export function readConfigChecked<T = unknown>(
       logError(`[config-manager] ${key} did not parse AND could not be moved aside (${(renameErr as Error)?.message ?? renameErr}); refusing writes rather than letting the next save overwrite it`)
       return { value: null, outcome: 'failed' }
     }
+    // The file is gone from its place: what was kept of it is no longer the file's.
+    dropKept(key)
     logInfo(`[config-manager] ${key} moved aside to ${aside}; starting clean`)
     return { value: null, outcome: 'unparseable' }
   }
@@ -429,7 +476,13 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     // creation. A plain writeFileSync into an existing inode silently keeps that
     // inode's permissions. Post-#233 this is a thin alias over the shared
     // atomicWriteFileSync, so it carries the wx/random-staging properties too.
-    atomicWriteSecure(filePath, JSON.stringify(data, null, 2), modeFor(key))
+    const text = JSON.stringify(data, null, 2)
+    atomicWriteSecure(filePath, text, modeFor(key))
+    // Settings from memory (b): the text just written replaces what is kept, here
+    // and now, and only because the write above did not throw. A save followed at
+    // once by a read (the watchdog's applySettings after the Settings page saves)
+    // sees the new value, not the one before it.
+    if (KEPT_CONFIG_KEYS.has(key) && typeof text === 'string') keepText(key, filePath, text)
     // Re-assert for the case the file already existed at 0644 from an older
     // build; the rename above replaces the inode, so this is belt and braces.
     if (SECRET_CONFIG_KEYS.has(key)) hardenCredentialFile(filePath)
