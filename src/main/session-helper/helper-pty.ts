@@ -427,6 +427,15 @@ export function setLinkRetryNotice(notice: LinkRetryNotice | undefined): void {
   linkRetryNotice = notice
 }
 
+/** A tab's start that makes no terminal at all (a container tab's step that never ran) while a retry is still open for the
+ *  tab (its earlier terminal said `retrying` or `gaveup`, and nothing after): no attach will ever close it, so it says
+ *  `gaveup`, with a number of its own (larger than any terminal's before it), and the title bar reads Unreachable with
+ *  Reconnect rather than Reconnecting with no button. Nothing for a partner, and nothing while no retry is open. */
+export function sayRetryGaveUp(label: string): void {
+  if (isPartnerPtyId(label) || !retryOpen.has(label)) return
+  try { linkRetryNotice?.(label, 'gaveup', ++terminalsMade) } catch { /* the window reads the tab's next word */ }
+}
+
 /** The tabs whose last word was `retrying` or `gaveup` and have not said `back`
  *  since: the next terminal of such a tab (a Restart, or a start again of its
  *  own) closes the incident at its first attach. Newest last; the oldest go at the bound. */
@@ -977,7 +986,8 @@ export class HelperPty implements IPty {
       } catch (undoErr) {
         this.driver.log(`[session-helper] ${this.sid}: after the refused launch: ${(undoErr as Error).message}`)
       }
-      this.fallBack(`the holder refused the launch: ${(err as Error).message}`, record, conn)
+      // A holder that refused the launch with a code of its own answered on a live connection (attachRefused): no lost link.
+      this.fallBack(`the holder refused the launch: ${(err as Error).message}`, record, conn, false, err, attachRefused(err))
       return
     }
     // A kill meanwhile sent the end already.
@@ -1930,16 +1940,18 @@ export class HelperPty implements IPty {
    * ended, and no attach will ever close the retry. The title bar then reads Unreachable with Reconnect, not
    * Reconnecting with no button.
    *
-   * `err` is the failure that brought it here, when there is one: a start the machine ANSWERED with a
-   * refusal of its own (connectAnswered: its account is signed out there, its launcher or container
-   * refuses) is no lost link, so the open retry closes with `back`, and the bar does not go red
-   * Unreachable for a machine that answered. `gaveup` is for the failures that did not reach it.
+   * `err` is the failure that brought it here, when there is one, and `answered` is whether the machine ANSWERED it
+   * with a refusal of its own: it is read off the error (connectAnswered: the driver flags the errors it throws, each
+   * where it knows, so a refusal built from a read that never reached the machine does not say it did), or given by the
+   * caller that knows better (the holder's refusal of the launch). An answered start is no lost link, so the open retry
+   * closes with `back`, and the bar does not go red Unreachable for a machine that answered. `gaveup` is for the
+   * failures that did not reach it.
    */
-  private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false, err?: unknown): void {
+  private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false, err?: unknown, answered: boolean = connectAnswered(err)): void {
     if (this.exited) return
     if ((nothing || this.driver.startsNothing === true) && retryOpen.has(this.label)) {
       // Answered: no lost link (a terminal that is closing says nothing: its tab ends the incident).
-      if (connectAnswered(err)) { if (!this.ending) this.sayRetry('back') } else this.sayRetry('gaveup')
+      if (answered) { if (!this.ending) this.sayRetry('back') } else this.sayRetry('gaveup')
     }
     this.driver.log(nothing || this.ending || this.driver.startsNothing
       ? `[session-helper] ${this.sid}: nothing is started for this terminal, because ${why}`

@@ -114,7 +114,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
@@ -1923,11 +1923,25 @@ export const OWED_WRITE_WAIT_MS = 3_000
  *  tab is then not available. */
 export const STANDIN_READ_MS = 10_000
 
-/** An error that no new try will mend: no reconnect after it (section 11). The machine ANSWERED it, so
- *  it is no lost link: connect notes none for it (noteLinkGivenUp), and it carries `answered`, which a
- *  tab's terminal (HelperPty lost) reads so that its title bar says the retry is over, not Unreachable. */
+/** An error that no new try will mend: no reconnect after it (section 11). That is all it says by itself. Whether the
+ *  machine ANSWERED it is `answered`, which its CALLER decides and a tab's terminal (HelperPty fallBack, lost) reads, so
+ *  that the title bar says the retry is over (back) where the machine answered and Unreachable (gaveup) where nothing did.
+ *  A final answer of the bridge or the holder (no holder runs for the tab, its launcher refuses) is an answer, hence the
+ *  default; a refusal built from a read that never reached the machine (refuseForAccount) is not, and says so. */
 class FinalError extends Error {
-  readonly answered = true
+  constructor(why: string, readonly answered: boolean = true) {
+    super(why)
+  }
+}
+
+/** A start that failed (failWith). `answered`: the machine ANSWERED an exec of this very start (a refusal of its own, a
+ *  result the app declines), or the start failed after it had, so no link is lost: a tab started again while its retry is
+ *  open then closes it with back. Never set for a failure that did not reach the machine (no route, no read, no answer),
+ *  nor for one decided here before the machine was asked. */
+class StartFailure extends Error {
+  constructor(why: string, readonly answered: boolean) {
+    super(why)
+  }
 }
 
 /** How a machine's launcher refusing to start the session helper reads
@@ -2247,6 +2261,10 @@ export class RemoteDriver implements HelperPtyDriver {
   private boundTo: 'folder' | 'own' | undefined
   /** The tab started nothing for its account: why, for its note. */
   private accountRefused: AccountRefusal | undefined
+  /** Whether this start's read of the machine's accounts was ANSWERED by the machine (HostMachineAccounts.ok). False before
+   *  the read, and for an account that is stopped on this computer (the machine is not read at all): a refusal built from a
+   *  read that never reached the machine says nothing of the link (refuseForAccount). */
+  private accountsAnswered = false
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
 
@@ -2349,13 +2367,13 @@ export class RemoteDriver implements HelperPtyDriver {
     return scriptHostOf(this.o.machine)
   }
 
-  private failWith(why: string, ownSteps = false): never {
+  private failWith(why: string, ownSteps = false, answered = false): never {
     this.why = why
     this.whySteps = ownSteps ? why : undefined
     // A start that fails lets go of its anchored hold's exec
     // (every caller is a step of the start; a holder it made was ended first).
     this.closeAnchor()
-    throw new Error(why)
+    throw new StartFailure(why, answered)
   }
 
   /**
@@ -2423,7 +2441,8 @@ export class RemoteDriver implements HelperPtyDriver {
     if (!c) return
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     // 2.1.3-beta.39 (lane CPC39): the config's own command ran on the machine first and did not succeed: nothing of the container is read.
-    if (this.stepFailure) return this.refuseContainer(c, 'containerCommandFailed', stepFailureWhy(this.stepFailure.code))
+    // A step that ended with a status of its own was answered by the machine; one lost with its link (LOST_EXIT_CODE: the link dropped, or no status could be read) was not.
+    if (this.stepFailure) return this.refuseContainer(c, 'containerCommandFailed', stepFailureWhy(this.stepFailure.code), this.stepFailure.code !== LOST_EXIT_CODE)
     const r = await c.open()
     if (!r.ok) return this.refuseContainer(c, r.reason, r.why)
     this.releaseContainer = r.release
@@ -2442,12 +2461,13 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** A refusal of the start, said on the tab as its state (with the action that mends it, the route's map) and in its words: nothing started. */
-  private refuseContainer(c: ContainerStart, reason: ContainerReason, why: string): never {
+  private refuseContainer(c: ContainerStart, reason: ContainerReason, why: string, answered = true): never {
     this.containerRefused = routeStateLine(reason)
     this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because ${why}`)
     try { c.refused(reason, why) } catch { /* the toast is the app's own */ }
-    // The machine answered the start with a refusal of its own: nothing started, and no link is lost (helper-pty.ts fallBack).
-    throw new NothingStartedError(why, true)
+    // The machine answered the start with a refusal of its own: nothing started, and no link is lost (helper-pty.ts fallBack),
+    // unless `answered` says the refusal came with no answer from it (a step lost with its link).
+    throw new NothingStartedError(why, answered)
   }
 
   /** This tab lets go of its container (once). */
@@ -2653,21 +2673,23 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       files = (await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)).files
     } catch (err) {
-      this.failWith((err as Error).message)
+      // readHostFiles flags a refusal of the machine's own script `answered`; no route and no answer are not.
+      this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true)
     }
     let launch: RemoteLaunch
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
     } catch (err) {
-      this.failWith(`its provider's launch could not be made: ${(err as Error).message}`)
+      // The host read answered: what follows is the app's own, with the machine there.
+      this.failWith(`its provider's launch could not be made: ${(err as Error).message}`, false, true)
     }
     const same = launch.program === plan.first.program && JSON.stringify(launch.args) === JSON.stringify(plan.first.args) && JSON.stringify(launch.env) === JSON.stringify(plan.first.env)
-    if (!same) this.failWith('its provider\'s launch changed its program, arguments or variables with what was read on the host')
+    if (!same) this.failWith('its provider\'s launch changed its program, arguments or variables with what was read on the host', false, true)
     // 2.1.3-beta.21: the spec's PATH was built with the first launch's stand-in.
-    if ((launch.clipStandIn === true) !== (plan.first.clipStandIn === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the clipboard stand-in with what was read on the host')
-    if ((launch.wayland === true) !== (plan.first.wayland === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the data-control socket with what was read on the host')
+    if ((launch.clipStandIn === true) !== (plan.first.clipStandIn === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the clipboard stand-in with what was read on the host', false, true)
+    if ((launch.wayland === true) !== (plan.first.wayland === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the data-control socket with what was read on the host', false, true)
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
-    if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host')
+    if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host', false, true)
     return { launch, files }
   }
 
@@ -2789,6 +2811,7 @@ export class RemoteDriver implements HelperPtyDriver {
   private async bindAccount(a: RemoteTabAccount): Promise<AccountRefusal | null> {
     const m = this.o.machine
     const ctx = { runner: this.o.runner, installId: this.o.installId, log: this.o.log }
+    this.accountsAnswered = false
     if (a.signIn) {
       // Final review round 4 (F4-1): a sign-in tab for an account this
       // computer no longer holds makes no folder and signs nothing in there:
@@ -2797,6 +2820,8 @@ export class RemoteDriver implements HelperPtyDriver {
       try { heldNow = await a.via.profiles() } catch { heldNow = null }
       if (heldNow && !heldNow.some((p) => p.id === a.profileId)) this.failWith('its account is no longer on this computer, so nothing was made or signed in there. Start a tab on an account signed in there', true)
       const made = await prepareAccountFolder(ctx, m, a.via, a.profileId, 'make', 'keep')
+      // The machine ANSWERED where its script refused (`refused`): no link is lost. A folder that could not be made for a
+      // reason that did not reach it (no route, no answer) is not.
       // Round 2 (R1): a folder there with another install's mark is never made over by a sign-in.
       // Phase 5 round 3 (R3-1): what it says follows the one Adopt rule, from
       // the machine's last read (no exec): Adopt only while every such folder
@@ -2809,12 +2834,12 @@ export class RemoteDriver implements HelperPtyDriver {
         // steps only, so none gets the generic "Press Check ... Sign in on
         // this machine again" after it. After Adopt the next step is Sign in
         // again, with no Check: the Adopt dialog reads the machine again.
-        if (named && last?.mayBeEarlierInstall === true) this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine's card on the Machines page, then choose Sign in on this machine again`, true)
+        if (named && last?.mayBeEarlierInstall === true) this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine's card on the Machines page, then choose Sign in on this machine again`, true, true)
         // A sign-in from here cannot help, so this one names no Sign in on this machine.
-        if (named) this.failWith(`the account's folder on ${m.host} is used by the app on another computer, and nothing of it was changed. Sign it in there from that computer, or start a tab on an account signed in there`, true)
-        this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true)
+        if (named) this.failWith(`the account's folder on ${m.host} is used by the app on another computer, and nothing of it was changed. Sign it in there from that computer, or start a tab on an account signed in there`, true, true)
+        this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
-      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`)
+      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined)
       this.boundTo = 'folder'
       return null
     }
@@ -2827,10 +2852,12 @@ export class RemoteDriver implements HelperPtyDriver {
     const stopped = stoppedAccountText(profiles, a.profileId, a.aliases) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
     const accounts = await readMachineAccounts(ctx, m, a.via)
+    this.accountsAnswered = accounts.ok
     const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases)
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
-      if (!a.own) this.failWith('its account is the machine\'s own sign-in there, and no launch on that was made')
+      // After the accounts read answered: the machine is there, this is the app's own decision.
+      if (!a.own) this.failWith('its account is the machine\'s own sign-in there, and no launch on that was made', false, true)
       this.current = { plan: a.own.plan, spec: a.own.spec }
     }
     this.boundTo = bound.via
@@ -2862,7 +2889,7 @@ export class RemoteDriver implements HelperPtyDriver {
       try { a.notice?.({ kind: 'launch-refused', sessionId: this.o.appPtyId, refusal: refused }) } catch { /* the app's own */ }
     }
     this.why = refused.text
-    throw new FinalError(refused.text)
+    throw new FinalError(refused.text, this.accountsAnswered)
   }
 
   /** The holder list mode shows for `sid` that runs until it is ended and has
@@ -2891,7 +2918,8 @@ export class RemoteDriver implements HelperPtyDriver {
       content = null
     }
     const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content)
-    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why)
+    // The folder is gone, or the machine's script refused: the machine answered. No route and no answer did not.
+    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined)
   }
 
   /** The session's own files into its folder on the host (the `files` exec).
@@ -2903,6 +2931,8 @@ export class RemoteDriver implements HelperPtyDriver {
   private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'clipStandIn'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
+    // The machine's `files` script ANSWERED with a refusal (no route and no answer did not).
+    let answered = false
     const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
     try {
       const nonce = newNonce()
@@ -2914,14 +2944,14 @@ export class RemoteDriver implements HelperPtyDriver {
       const result = failed ? null : readScriptResult(r.stdout, nonce)
       if (failed) why = `${host} could not be reached: ${failed}`
       else if (!result) why = `${host} did not answer the session helper's write of the session's files`
-      else if (!result.ok) why = `the session's files could not be written on ${host}: ${refusalText(result.refused)}`
+      else if (!result.ok) { why = `the session's files could not be written on ${host}: ${refusalText(result.refused)}`; answered = true }
       else if (standIn) this.standInWritten(sid, result.values.get('clip'))
     } catch (err) {
       why = (err as Error).message
     }
     if (why === null) return
     await this.endHolder(record)
-    this.failWith(why)
+    this.failWith(why, false, answered)
   }
 
   /** What the `files` exec said of the clipboard stand-in (`clip ok`, or the
@@ -3013,9 +3043,11 @@ export class RemoteDriver implements HelperPtyDriver {
     // hash line) is named, as a Check names it (machines.ts launchFailure).
     // None of these sentences says what to do next: the tab's note (direct)
     // adds that, Press Check on the Machines page, after any reason.
+    // Whether the launcher's answer was one of the machine's own words (a hash that failed, a refusal), not its silence.
+    let launcherSpoke = false
     const words: LaunchWords = {
-      hash: (state) => `the session helper file on ${host} did not pass its hash check (${state})`,
-      refused: (why) => launcherRefusedText(host, why),
+      hash: (state) => { launcherSpoke = true; return `the session helper file on ${host} did not pass its hash check (${state})` },
+      refused: (why) => { launcherSpoke = true; return launcherRefusedText(host, why) },
       noAnswer: `${host} did not answer the session helper (is it still added?)`,
     }
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -3025,8 +3057,9 @@ export class RemoteDriver implements HelperPtyDriver {
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       if (failed) this.failWith(`${host} could not be reached: ${failed}`)
+      launcherSpoke = false
       const launch = launchFailure(r.stdout, nonce, words)
-      if (launch) this.failWith(launch)
+      if (launch) this.failWith(launch, false, launcherSpoke)
       if (r.code === 3) {
         const found = attempt === 0 && !abandoned() ? await this.leftover(sid) : null
         // 2.1.3-beta.19: a holder that runs until it is ended keeps this tab's
@@ -3046,7 +3079,8 @@ export class RemoteDriver implements HelperPtyDriver {
         // session to come back to.
         if (found) { await this.endLeftover(found); continue }
         if (attempt === 0 && !abandoned()) { this.o.log(`[remote-helper] ${sid}: a holder runs for it, and list mode does not show it`); continue }
-        this.failWith(`a session the app could not end still runs for this tab on ${host}`)
+        // Its list mode answered.
+        this.failWith(`a session the app could not end still runs for this tab on ${host}`, false, true)
       }
       // An anchored hold's exec that answered runs on (code null).
       // Its reason is the helper's own line, never the job note a Windows
@@ -3054,18 +3088,19 @@ export class RemoteDriver implements HelperPtyDriver {
       // start picks it), cut at 200 characters; with none, the exit alone.
       if (r.code !== 0 && !r.open) {
         const said = holdReasonLine(r.stderr)
-        this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}${said ? `: ${said.slice(0, 200)}` : ''})`)
+        // The helper ran and exited with a code of its own; an exec that ended by a signal on this computer (no code) did not answer.
+        this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}${said ? `: ${said.slice(0, 200)}` : ''})`, false, r.code !== null)
       }
       const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
       let held: HolderRecord | null = null
       try { held = line ? readRecord(JSON.parse(line), hostHelperOs(this.o.machine)) : null } catch { held = null }
-      if (!held || held.session !== sid) this.failWith(`the session helper on ${host} started a holder whose record does not read`)
+      if (!held || held.session !== sid) this.failWith(`the session helper on ${host} started a holder whose record does not read`, false, true)
       // The kind it was asked for, by its record: a holder of the other kind
       // (one that would end by a clock the tab was told it has not, or one
       // that would never end by itself) is ended at once, and nothing is launched.
       if (untilEnded(held) !== (this.o.kind === 'until-ended')) {
         await this.endHolder(held)
-        this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for`)
+        this.failWith(`the session helper on ${host} started a holder of another kind than this tab asked for`, false, true)
       }
       // 2.1.3-beta.30 (plan step L6.6): a Windows hold's own job reading
       // against the record's, by which this tab's route was chosen. One that
@@ -3078,11 +3113,11 @@ export class RemoteDriver implements HelperPtyDriver {
         await this.endHolder(held)
         this.o.log(`[remote-helper] ${sid}: the job reading of its hold on ${host} is ${changed.reading}, not the record's (${this.o.machine.jobReading ?? 'none'})`)
         try { this.o.onJobReading?.(changed.reading) } catch { /* the app's own */ }
-        this.failWith(changed.why)
+        this.failWith(changed.why, false, true)
       }
       return { record: held, attach: false }
     }
-    this.failWith(`a holder for this tab could not be started on ${host}`)
+    this.failWith(`a holder for this tab could not be started on ${host}`, false, true)
   }
 
   /** The holder that runs for `sid`, by list mode; null when list mode does not show it. */
@@ -3553,7 +3588,9 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // this error: end()).
     if (this.early.killed) { this.finishEarly(0); return }
     // 2.1.3-beta.39 (lane CPC39): the step on the machine never started; its own tab text said why, and the tab ends with its exit.
-    if (err instanceof StepNotRun) { this.finishEarly(err.exitCode); return }
+    // No terminal of this tab is made, so nothing else would close a retry still open for it (a Restart while the machine is
+    // down): it says gaveup, with a number of its own, as a terminal that starts nothing does (helper-pty.ts fallBack).
+    if (err instanceof StepNotRun) { sayRetryGaveUp(this.o.appPtyId); this.finishEarly(err.exitCode); return }
     this.driver.setPrepared({ error: err })
     this.make(undefined)
   }
