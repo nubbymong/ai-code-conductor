@@ -61,6 +61,47 @@ describe('the walk both views share', () => {
     expect(items.map((i) => i.type)).toEqual(['day', 'row', 'day', 'divider', 'row', 'divider'])
   })
 
+  it('a divider is dated by its own day: a tab reopened late one day whose first message is the next morning reads both days', () => {
+    const items = walkRows([
+      row({ ts: at(15, 9, 0), role: 'user', content: 'a' }),
+      row({ ts: at(16, 23, 50), kind: 'relaunch', role: 'system', idx: -1 }),
+      row({ ts: at(17, 8, 0), role: 'user', content: 'b' }),
+    ], NOW)
+    expect(items.map((i) => i.type)).toEqual(['day', 'row', 'day', 'divider', 'day', 'row'])
+    expect(items.filter((i) => i.type === 'day').map((i) => (i as { label: string }).label)).toEqual(['Tue 15 Dec', 'Wed 16 Dec', 'Thu 17 Dec'])
+  })
+
+  it('a rotation that ends the conversation says nothing after it: Continued is only for a line that is followed by more', () => {
+    const rows = [
+      row({ ts: at(13, 9, 0), role: 'user', content: 'a' }),
+      row({ ts: at(13, 9, 5), kind: 'clear', role: 'system' }),
+    ]
+    expect(walkRows(rows, NOW, { atEnd: true }).map((i) => i.type)).toEqual(['day', 'row'])
+    // a window that does not hold the end cannot tell: something may follow, so it is kept
+    expect(walkRows(rows, NOW, { atEnd: false }).map((i) => i.type)).toEqual(['day', 'row', 'divider'])
+    expect(walkRows(rows, NOW).map((i) => i.type)).toEqual(['day', 'row', 'divider'])
+    // a stretch that was not indexed is a fact, kept at the end too; so is a resume
+    const note = [...rows.slice(0, 1), row({ ts: at(13, 9, 5), kind: 'clear', role: 'system', content: 'Not indexed while logging was off' })]
+    expect(walkRows(note, NOW, { atEnd: true }).map((i) => i.type)).toEqual(['day', 'row', 'divider'])
+  })
+
+  it('the lines of Plain leave a trailing Continued out too, when the end is held', () => {
+    const rows = [row({ ts: at(13, 9, 0), role: 'user', content: 'a' }), row({ ts: at(13, 9, 5), kind: 'clear', role: 'system' })]
+    expect(buildPlainLines(rows, { harnessName: names, now: NOW, atEnd: true }).map((l) => l.boundary ?? l.type)).toEqual(['day', 'prompt'])
+    expect(buildPlainLines(rows, { harnessName: names, now: NOW }).map((l) => l.boundary ?? l.type)).toEqual(['day', 'prompt', 'continued'])
+  })
+
+  it('no two items share a key, even when the rows step back across midnight', () => {
+    const items = walkRows([
+      row({ ts: at(14, 0, 5), role: 'user', content: 'a' }),
+      row({ ts: at(13, 23, 59), content: 'b' }),
+      row({ ts: at(14, 0, 10), role: 'user', content: 'c' }),
+    ], NOW)
+    const keys = items.map((i) => i.key)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(items.filter((i) => i.type === 'day')).toHaveLength(3)
+  })
+
   it('a row of a kind the page does not know is not walked', () => {
     expect(walkRows([row({ ts: at(13, 9, 0), kind: 'unknown' })], NOW)).toEqual([])
   })
@@ -97,6 +138,15 @@ describe('the lines of Plain', () => {
     ])
     expect(out[1]).toMatchObject({ type: 'tool', label: 'canvas_render', text: '' })
     expect(out[2]).toMatchObject({ type: 'tool', label: 'Read', text: 'a.ts' })
+  })
+
+  it('a subagent step with no tool is its own quiet line, not a tool; with a tool it is a tool line', () => {
+    const out = lines([
+      row({ ts: at(13, 9, 25), kind: 'sidechain', content: 'subagent words' }),
+      row({ ts: at(13, 9, 26), kind: 'sidechain', toolName: 'Read', toolMeta: JSON.stringify({ file_path: 'a.ts' }) }),
+    ])
+    expect(out[1]).toMatchObject({ type: 'quiet', label: 'Subagent', text: '' })
+    expect(out[2]).toMatchObject({ type: 'tool', label: 'Read' })
   })
 
   it('a background result, a command, an interruption and a context row are one quiet line each, named by its kind, never the words', () => {
