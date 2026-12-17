@@ -1,8 +1,9 @@
 /**
  * [host] Where the performance harness may run and what it may touch
  * (scripts/perf/lib/guard.cjs, and the README staging helpers it relies on):
- * only the Windows test VM, with the opt-in set, never a desktop that sets
- * it; only the app launch.js started, holding both debug ports; a results
+ * only the Windows test VM or a GitHub-hosted Windows runner, with the opt-in
+ * set, never a desktop that sets it (or sets GITHUB_ACTIONS beside it); only
+ * the app launch.js started, holding both debug ports; a results
  * folder inside the staging root; a port check that failed read as busy,
  * never as free; and launch.js's stop treating "part of the tree had already
  * ended" as the success it is, while an app still running stays a failure.
@@ -18,6 +19,8 @@ const STAGE_DIR = resolve(PERF, '..', 'readme-shots', 'stage')
 type FakeExec = (cmd: string, args: string[]) => string
 const G = createRequire(join(PERF, 'lib', 'guard.cjs'))('./guard.cjs') as {
   testVmRefusal: (o: { platform: string; env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => string | null
+  hostedRunner: (env: Record<string, string | undefined> | undefined) => boolean
+  machineKind: (o: { env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => { kind: string; model: string | null; manufacturer: string | null }
   machineModel: (exec: (cmd: string, args: string[]) => string) => { model?: string; manufacturer?: string }
   checkStagedApp: (S: unknown, rec: Record<string, unknown>, ports: number[], deps?: { platform: string; exec: FakeExec }) => unknown
   resultsDir: (S: unknown, stage: { ROOT: string }, given: string | null, stamp: string) => string
@@ -44,6 +47,34 @@ describe('only on the Windows test VM, and only when asked to there', () => {
   it("reads the machine's model, and nothing when it cannot", () => {
     expect(G.machineModel(() => 'Virtual Machine|Microsoft Corporation\r\n')).toEqual({ model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })
     expect(G.machineModel(() => { throw new Error('no powershell') })).toEqual({})
+  })
+})
+
+describe('a GitHub-hosted Windows runner may run it, beside the test VM', () => {
+  const RUNNER = { CCC_PERF_TEST_VM: '1', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }
+  it('runs on a GitHub-hosted Windows runner with the opt-in, whatever its model says', () => {
+    expect(G.testVmRefusal({ platform: 'win32', env: RUNNER })).toBeNull()
+    expect(G.testVmRefusal({ platform: 'win32', env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })).toBeNull()
+    expect(G.hostedRunner(RUNNER)).toBe(true)
+  })
+  it.each([
+    ['a runner without the opt-in', { platform: 'win32', env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' } }, /CCC_PERF_TEST_VM=1 is not set/],
+    ['a runner whose opt-in is not 1', { platform: 'win32', env: { ...RUNNER, CCC_PERF_TEST_VM: 'true' } }, /CCC_PERF_TEST_VM=1 is not set/],
+    ['a self-hosted runner', { platform: 'win32', env: { ...RUNNER, RUNNER_ENVIRONMENT: 'self-hosted' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['a desktop that sets GITHUB_ACTIONS and the opt-in, but not RUNNER_ENVIRONMENT', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1', GITHUB_ACTIONS: 'true' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['a desktop that sets RUNNER_ENVIRONMENT but is not in Actions', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1', RUNNER_ENVIRONMENT: 'github-hosted' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['GITHUB_ACTIONS set to something other than true', { platform: 'win32', env: { ...RUNNER, GITHUB_ACTIONS: 'false' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['a Linux runner', { platform: 'linux', env: RUNNER }, /only on the Windows test VM/],
+    ['a macOS runner', { platform: 'darwin', env: RUNNER }, /only on the Windows test VM/],
+  ])('refuses %s', (_name, o, message) => {
+    expect(G.testVmRefusal(o as Parameters<typeof G.testVmRefusal>[0])).toMatch(message as RegExp)
+  })
+  it('says which kind of machine it was, for the report', () => {
+    expect(G.machineKind({ env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })).toEqual({ kind: 'GitHub-hosted runner', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })
+    expect(G.machineKind({ env: { CCC_PERF_TEST_VM: '1' }, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })).toEqual({ kind: 'Hyper-V test VM', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })
+    expect(G.machineKind({ env: {} })).toEqual({ kind: 'unknown', model: null, manufacturer: null })
+    // A desktop that set one half of the pair reads as what it is.
+    expect(G.machineKind({ env: { GITHUB_ACTIONS: 'true' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }).kind).toBe('unknown')
   })
 })
 
