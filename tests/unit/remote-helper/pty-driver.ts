@@ -1,8 +1,8 @@
 // HOST QUARANTINE: starts python3 on a pseudo-terminal, which starts the real login shells a launch names (helper of the real-shell rows). [CI] only -- never run on the owner's machine.
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2, review fix): a launch run on a PSEUDO-TERMINAL, for the rows that press Ctrl-C. The helper's holder
- * starts every tab on a pty, so the login shell has job control there and a Ctrl-C reaches the foreground job alone, not the shell:
- * a row that signals a process group over pipes shows another thing. Python's `pty` module is the driver (the runners have python3;
+ * starts every tab on a pty, so a row that runs the launch on one runs it as a tab does, and what a Ctrl-C does there is what a tab
+ * shows: a row that signals a process group over pipes shows another thing. Python's `pty` module is the driver (the runners have python3;
  * node-pty is the app's own build and is not loaded in a unit test): it forks the launch onto a pty, sends the bytes of each step
  * once its needle has shown in the output, and prints one JSON object with the exit code or signal and everything the terminal showed.
  *

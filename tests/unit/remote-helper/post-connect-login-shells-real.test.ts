@@ -3,10 +3,10 @@
  * 2.1.3-beta.39 (lane LEG39, PR 2): a post-connect command on a login shell outside the sh family, run by the REAL shells of the CI
  * runners, started as the helper's holder starts a launch (the argv, the environment and the folder the launch specs give, in a
  * temporary home with empty start-up files; session.ts remoteLaunchSpec, remotePlainLaunchSpec, machineStepLaunchSpec). The shells
- * are the ones a runner has: fish (the Linux legs install it), tcsh and csh. csh is named for what runs: on Linux `/bin/csh` is an
- * alternative that answers as tcsh when tcsh is installed, so the rows under that name run tcsh; the Linux legs also install Debian's `csh`
- * package (the Berkeley csh, `bsd-csh`), which a symlink named `csh` makes a login shell of the csh kind (the `bsd-csh` rows). A Mac's
- * /bin/csh and /bin/tcsh are the Mac's own.
+ * are the ones a runner has: fish (the Linux legs install it), tcsh and csh. csh is named for what runs: the Linux legs install both tcsh
+ * and Debian's `csh` package (the Berkeley csh, `bsd-csh`), and with both installed `/bin/csh` is the Berkeley csh, so a Linux leg has a
+ * tcsh row and a `bsd-csh` row (a symlink named `csh` makes the Berkeley csh a login shell of the csh kind) and no row named csh. Only
+ * a Mac has a csh row: its /bin/csh and /bin/tcsh are the Mac's own.
  * Each kind's block is registered where its shell is, so a run has no skipped row (scripts/ci/vitest-ran.mjs counts one as not
  * passed); the other kind's block runs everywhere with a stub login shell, a script that prints what it was started with.
  *
@@ -15,7 +15,7 @@
  *   folder whatever folder the command left (`cd /`), with the variable the command exported, the stand-in's folder first on PATH,
  *   the arguments whole (a quote, an empty one, a newline, a dollar, a backslash) and none of the launch's own variables;
  * - a command that fails (status 1) starts no CLI, says why in one line and starts the login shell; `exit 7` in the command ends the
- *   launch with 7 and starts nothing; a Ctrl-C at a pseudo-terminal (pty-driver.ts: the login shell has job control there, as in a tab)
+ *   launch with 7 and starts nothing; a Ctrl-C at a pseudo-terminal (pty-driver.ts: the launch runs on one, as a tab does)
  *   runs nothing after it and starts no CLI, and a builtin of the shell failing at the end of the command is the command's status 1;
  * - what each shell does then was measured on the runners (run 49935139599) and is asserted as measured, in BEHAVES below: the tail
  *   answers (the line, the login shell) on fish (a stop guard on the signal: the line says the command was stopped), on tcsh and on

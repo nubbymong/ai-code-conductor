@@ -3593,9 +3593,10 @@ jobs:
       # container exec head's and the machine step's real-shell rows run under
       # where a runner has them (a runner has none of the three by default).
       # csh (lane LEG39, PR 2, review round): Debian's Berkeley csh, so the csh rows run
-      # a csh that is not tcsh (with tcsh installed /bin/csh answers as tcsh, so the rows
-      # under that name run tcsh); its binary is /bin/bsd-csh, which the rows reach by a
-      # symlink named csh.
+      # a csh that is not tcsh. With both packages installed /bin/csh is the Berkeley csh
+      # (update-alternatives picks /bin/bsd-csh), so a Linux leg has a tcsh row and a bsd-csh
+      # row and none named csh; only a Mac has a csh row. The rows reach the Berkeley csh,
+      # whose binary is /bin/bsd-csh, by a symlink named csh.
       - name: Provision an ephemeral key-auth sshd
         shell: bash
         run: |
