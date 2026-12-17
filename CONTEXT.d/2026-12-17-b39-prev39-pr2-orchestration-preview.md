@@ -93,9 +93,32 @@ Measured on a local build of this tip (electron-vite build): the entry script
 index-Y317sLVR.js (8,397,274 B raw, 1,981,901 B gzip -9) holds no isWebGLRenderer, and
 exactly one chunk does, OrchestrationPreview-CTmXFqf5.js (1,167,507 B raw, 214,361 B
 gzip -9), with its stylesheet OrchestrationPreview-qbTth_EK.css (30,972 B raw, 6,714 B
-gzip -9). index.html names neither. The Snap e2e page check re-reads these on the
-built app. app.asar and the installer against beta.38 are read from the installer run
-of the CI dispatch, and are added below.
+gzip -9). index.html names neither. The CI build, which installs the lock's versions,
+makes slightly different files, and its numbers are the ones to quote (below).
+
+CI readings. One dispatch of ci.yml on 6d84e4f81 with windows_tests, snap_e2e and
+windows_installer (run 49953767545); this note is the only commit after it.
+- Snap e2e, the page check, retries off: 3 of 3 passed (2.2 s, 1.6 s, 10.5 s). The
+  runner gave WebGL2, so the WebGL path ran (the spec logged it); the window was
+  1280 by 720. Over the whole spec 69 WebGL contexts were made, 45 of them the
+  pane's, never more than one pane context live at once and none live after the
+  tab was left, and no terminal canvas on the page lost its context in twenty
+  visits. The built entry script index-CSnnyyIi.js (9,109,174 B) holds no
+  isWebGLRenderer; the one chunk that does is OrchestrationPreview-CZzRDfBM.js
+  (1,275,467 B raw; gzip was not read from the CI build).
+- Windows installer job: the test installer AI-Code-Conductor-2.1.3-beta.38.exe is
+  416,995,537 B; the published beta.38 installer is 416,528,960 B, so +466,577 B
+  (+0.11 percent), counting the lazy chunk and anything else the branch has taken
+  since beta.38. Each app's resources/app.asar is 267,633,387 B (x64 and arm64);
+  win-unpacked is 692,079,053 B and win-arm64-unpacked 690,599,389 B. No earlier
+  run kept an app file list, so there is no beta.38 app.asar to set beside it. That
+  the installer grew by half a megabyte, where three's build folder alone is 6.9
+  MB before compression, is consistent with node_modules/three being left out; it
+  is not a listing of the asar.
+- Unit matrix on the Windows parts: parts 1 to 3 green on both runners, part 4 red
+  on both for the WP1 gate's two cases only (11,662 tests passed in it).
+- Not run, and not needed: remote_helper_e2e (no remote path), helper (no helper
+  source), codex_rc_version (no Codex launch line), snap_e2e_paste (no paste code).
 
 The page check (tests/e2e/cloud-agents.spec.ts, same file, same CI step) is three
 tests: (1) the tab opens on the preview, ArrowRight and Home walk the eight chapters,
