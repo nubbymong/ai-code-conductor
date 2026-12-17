@@ -2348,6 +2348,8 @@ export class RemoteMachines {
     const userProblem = sshUserProblem(user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: reasonDataText(userProblem) }
     if (signIn === 'password') {
+      // 2.1.3-beta.39 (lane LEG39, PR 5, round 2): an ssh updated since the sign-in last noted its version is seen by this press too.
+      await this.refreshSshVersion()
       const sign = this.deps.runner.signIn
       let why: string | null = sign ? null : PASSWORD_SIGN_IN_ABSENT
       if (sign) { try { why = sign.problem() } catch (err) { why = (err as Error).message } }
