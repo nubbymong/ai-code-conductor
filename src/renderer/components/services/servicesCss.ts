@@ -192,7 +192,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tbl--dog .svc-tr { grid-template-columns: minmax(0, 1fr) 58px 34px; }
 .svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 38px minmax(0, 1fr); }
 .svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
-.svc-panel .svc-tbl--wk .svc-tr { grid-template-columns: minmax(0, 1fr) 30px 52px; }
+.svc-panel .svc-tbl--wk .svc-tr { grid-template-columns: minmax(0, 1fr) 38px 52px; }
 .svc-panel .svc-tbl--wk .svc-wk-c { display: flex; align-items: baseline; gap: 6px; }
 .svc-panel .svc-tbl--wk .svc-wk-c > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-tbl--wk [data-new-mark] { flex: none; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
