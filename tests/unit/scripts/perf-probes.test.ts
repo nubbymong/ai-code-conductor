@@ -654,3 +654,93 @@ describe('the hourly rates of the new counters', () => {
     expect(Q.windowFigures({}, {}).fileCallsPerHour).toBeNull()
   })
 })
+
+describe("the day's figures: what grew from the reading at minute 30 to the end", () => {
+  const files = (calls: number, sync: number, syncMs: number, byName: Record<string, number>) => ({ calls, sync, async: calls - sync, promise: 0, syncMs, byName })
+  const snap = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>) => ({ t, probe: { installedAt: 5, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel } } })
+  const T0 = 1_800_000_000_000
+  const MIN = 60_000
+  const log = (t: number, lines: number, shapes: Record<string, number> = {}) => ({ t, lines, bytes: lines * 100, shapes, rotations: 0, missing: false })
+  /** One reading as report.cjs hands it over: the window's times, the app's private MB, the heaps, the log and main's counters at its end. */
+  const reading = (tag: string, mode: string, minute: number, privateMb: number | null, o: Record<string, any> = {}) => ({
+    tag, mode, from: T0 + minute * MIN, to: T0 + (minute + 1) * MIN, privateMb,
+    heap: { renderer: { usedMb: 70 + minute / 10 }, main: { usedMb: 40 + minute / 20 } },
+    log: { start: log(T0 + minute * MIN, 0), end: log(T0 + (minute + 1) * MIN, minute * 10) },
+    mainEnd: snap(T0 + (minute + 1) * MIN, files(minute * 100, minute * 40, minute, { 'settings.json': minute * 60, 'app.log': minute * 40 }), minute * 30, { 'pty:data:<id>': minute * 25, 'serviceHealth:update': minute * 5 }),
+    ...o,
+  })
+  const day = () => [
+    reading('day-5m', 'busy', 5, 1000),
+    reading('day-30m', 'busy', 30, 1200),
+    reading('day-2h', 'busy', 119, 1500),
+    reading('day-rest', 'idle', 140, 1400),
+  ]
+  const starts = (mainPid: number, rows: Array<[number, number, number, string]>) => ({ header: { source: 'Win32_ProcessStartTrace' }, starts: rows.map(([t, pid, ppid, name]) => ({ t, pid, ppid, name })) })
+
+  it('is the MB an hour from the reading at minute 30 to the end, from the app\'s private memory, with the memory after the start and after the day', () => {
+    const f = Q.dayFigures(day(), { starts: null, mainPid: 1 })
+    expect(f).toMatchObject({ startMb: 1000, baseMb: 1200, endMb: 1500, restMb: 1400 })
+    // 300 MB over the 89 minutes from the end of the 30-minute window to the end of the last.
+    expect(f.hours).toBeCloseTo(89 / 60, 6)
+    expect(f.mbPerHour).toBeCloseTo(300 / (89 / 60), 6)
+    expect(f.readings.map((r: { tag: string }) => r.tag)).toEqual(['day-5m', 'day-30m', 'day-2h', 'day-rest'])
+  })
+
+  it('reads the heaps after a forced collection at each reading and what each grew an hour', () => {
+    const f = Q.dayFigures(day(), { starts: null, mainPid: 1 })
+    const renderer = f.readings.map((r: { rendererHeapMb: number }) => r.rendererHeapMb)
+    ;[70.5, 73, 81.9, 84].forEach((v, i) => expect(renderer[i]).toBeCloseTo(v, 6))
+    expect(f.readings[0].mainHeapMb).toBeCloseTo(40.25, 6)
+    expect(f.rendererHeapMbPerHour).toBeCloseTo((81.9 - 73) / (89 / 60), 6)
+    expect(f.mainHeapMbPerHour).toBeCloseTo((40 + 119 / 20 - (40 + 30 / 20)) / (89 / 60), 6)
+  })
+
+  it('counts the log lines, the file calls and the messages an hour over the same stretch', () => {
+    const f = Q.dayFigures(day(), { starts: null, mainPid: 1 })
+    // 30-minute window ended at minute 31, the last at minute 120: 89 minutes.
+    expect(f.logLinesPerHour).toBeCloseTo(((119 - 30) * 10) / (89 / 60), 6)
+    expect(f.fileCallsPerHour).toBeCloseTo(((119 - 30) * 100) / (89 / 60), 6)
+    expect(f.fileSyncCallsPerHour).toBeCloseTo(((119 - 30) * 40) / (89 / 60), 6)
+    expect(f.messagesPerSec).toBeCloseTo(((119 - 30) * 30) / (89 * 60), 6)
+    expect(f.tops.files[0]).toMatchObject({ name: 'settings.json' })
+    expect(f.tops.messages[0]).toMatchObject({ kind: 'pty:data:<id>' })
+  })
+
+  it('counts what the app started in that stretch, by name, from the process-start trace, and not what the harness did', () => {
+    const base = T0 + 31 * MIN
+    const trace = starts(10, [
+      [base - 1000, 11, 10, 'reg.exe'],
+      [base + 1000, 12, 10, 'reg.exe'],
+      [base + 2000, 13, 12, 'conhost.exe'],
+      [base + 3000, 14, 10, 'powershell.exe'],
+      [base + 4000, 99, 4, 'powershell.exe'],
+      [T0 + 121 * MIN, 15, 10, 'reg.exe'],
+    ])
+    const f = Q.dayFigures(day(), { starts: trace, mainPid: 10 })
+    expect(f.processesStarted).toEqual({ total: 3, perHour: 3 / (89 / 60), names: { 'reg.exe': 1, 'conhost.exe': 1, 'powershell.exe': 1 } })
+  })
+
+  it('says not measured, never zero, where a reading or a counter is missing', () => {
+    const f = Q.dayFigures([reading('day-5m', 'busy', 5, null), reading('day-30m', 'busy', 30, 1200, { log: { start: { missing: true }, end: { missing: true } }, mainEnd: { error: 'inspector refused' } }), reading('day-2h', 'busy', 119, 1500)], { starts: null, mainPid: 1 })
+    expect(f.startMb).toBeNull()
+    expect(f.restMb).toBeNull()
+    expect(f.logLinesPerHour).toBeNull()
+    expect(f.fileCallsPerHour).toBeNull()
+    expect(f.processesStarted).toBeNull()
+    expect(f.mbPerHour).toBeCloseTo(300 / (89 / 60), 6)
+    // One working reading is no stretch: no growth, and no rate.
+    const one = Q.dayFigures([reading('day-2h', 'busy', 119, 1500)], { starts: null, mainPid: 1 })
+    expect([one.mbPerHour, one.hours, one.fileCallsPerHour, one.baseMb]).toEqual([null, null, null, null])
+    expect(one.endMb).toBe(1500)
+    expect(Q.dayFigures([], { starts: null, mainPid: 1 }).endMb).toBeNull()
+  })
+
+  it('keeps a heap reading that failed as a failure, never as a number', () => {
+    const d = day()
+    d[2] = reading('day-2h', 'busy', 119, 1500, { heap: { renderer: { error: 'the page did not answer' }, main: { usedMb: 44 } } })
+    const f = Q.dayFigures(d, { starts: null, mainPid: 1 })
+    expect(f.readings[2].rendererHeapMb).toBeNull()
+    expect(f.readings[2].mainHeapMb).toBe(44)
+    expect(f.rendererHeapMbPerHour).toBeNull()
+  })
+})
