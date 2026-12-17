@@ -299,7 +299,7 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
       await expect(pin(id)).toHaveAttribute('aria-pressed', 'false')
       // One name, whatever the state: aria-pressed says the state, the title says what a press does.
       await expect(pin(id)).toHaveAttribute('aria-label', new RegExp(`^Pin `))
-      await expect(pin(id)).toHaveAttribute('title', /^Pin /)
+      await expect(pin(id)).toHaveAttribute('title', 'Pin')
     }
     expect(await button().getAttribute('data-s')).toBe(dot)
     expect(await button().getAttribute('title')).toBe(title)
@@ -318,7 +318,7 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await pin(A).click()
     await expect(pin(A)).toHaveAttribute('aria-pressed', 'true')
     await expect(pin(A)).toHaveAttribute('aria-label', /^Pin /)
-    await expect(pin(A)).toHaveAttribute('title', /^Unpin /)
+    await expect(pin(A)).toHaveAttribute('title', 'Unpin')
     await expectOut(A)
     await expectFolded(B)
     await expect.poll(() => savedPins()?.[A], { timeout: 15_000 }).toBe(true)
