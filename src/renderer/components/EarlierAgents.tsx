@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { EarlierAgentRow, EarlierAgentStatus } from '../../shared/types'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton } from './ui/Dialog'
 import { SectionLabel } from './ui/SectionLabel'
 
@@ -100,8 +101,10 @@ function EarlierAgentsDialog({ rows, onClose }: { rows: EarlierAgentRow[]; onClo
     if (copiedTimer.current !== null) { clearTimeout(copiedTimer.current); copiedTimer.current = null }
     setCopied(null)
   }, [])
-  useEffect(() => () => { if (copiedTimer.current !== null) clearTimeout(copiedTimer.current) }, [])
-  useEffect(() => { if (open !== null) openItem.current?.scrollIntoView?.({ block: 'nearest' }) }, [open])
+  // Let go when the dialog closes or its page is hidden (the page host lets every effect go): the clock stops, and a Copied that was waiting for it reads the button's own words again.
+  useEffect(() => () => { if (copiedTimer.current !== null) { clearTimeout(copiedTimer.current); copiedTimer.current = null; setCopied(null) } }, [])
+  // On the row's own change, not at each show of the page: a page shown again does not scroll again.
+  useOnChange(() => { if (open !== null) openItem.current?.scrollIntoView?.({ block: 'nearest' }) }, [open])
 
   /** Asked for only for an agent that saved an output, so an empty answer or a failure is a read that did not work: the row asks again when it is opened again. */
   const readOutput = useCallback(async (id: string) => {

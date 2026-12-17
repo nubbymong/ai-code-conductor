@@ -24,7 +24,7 @@
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
-import { act } from 'react'
+import { act, Activity } from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { EarlierAgentRow } from '../../../src/shared/types'
@@ -432,6 +432,21 @@ describe('copying', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('a page hidden within the 1.5 seconds lets the clock go, and shows the button\'s own words when it is shown again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const page = (mode: 'visible' | 'hidden') => act(async () => { root.render(<Activity mode={mode}><EarlierAgents /></Activity>) })
+    await page('visible'); await flush()
+    await openDialog()
+    await openRow(0)
+    await click(buttonNamed('Copy prompt')!)
+    expect(buttonNamed('Copied')).toBeDefined()
+    await page('hidden')
+    expect(vi.getTimerCount()).toBe(0)
+    await page('visible'); await flush()
+    expect(buttonNamed('Copied')).toBeUndefined()
+    expect(buttonNamed('Copy prompt')).toBeDefined()
+  })
+
   it('a clipboard that refuses leaves the dialog as it was, and no Copied', async () => {
     writeText.mockImplementation(() => Promise.reject(new Error('blocked')))
     await mount()
@@ -525,7 +540,10 @@ describe('it is display only', () => {
   })
 
   it('uses no store of its own and no config bridge', () => {
-    expect(source).not.toMatch(/from ['"][^'"]*stores\//)
+    // The one import from stores/ is the page host's own hook (useOnChange), which holds no data.
+    const fromStores = [...source.matchAll(/import \{([^}]*)\} from ['"][^'"]*stores\/([^'"]*)['"]/g)].map((m) => [m[2], m[1].trim()])
+    expect(fromStores).toEqual([['paneOcclusionStore', 'useOnChange']])
+    expect(source).not.toMatch(/\buse\w*Store\b/)
     expect(source).not.toMatch(/electronAPI\.(config|fs|shell)\b/)
   })
 
