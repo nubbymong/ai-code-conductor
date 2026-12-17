@@ -12,6 +12,7 @@ import { dropKept, keepText, keptText, type KeptIo } from './config-kept'
 import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
+import { configSaves } from './config-saves'
 
 // All config file names
 const CONFIG_FILES = {
@@ -334,6 +335,11 @@ export function readConfig<T = unknown>(key: ConfigKey, opts: { fresh?: boolean 
     return null
   }
   const filePath = join(getConfigDir(), fileName)
+  // A save waiting for the file thread is the newest text there is (writeConfigOffThread).
+  const waiting = configSaves.answer(filePath)
+  if (waiting !== null) {
+    try { return JSON.parse(waiting) as T } catch { /* what was asked to be saved always parses; read the file */ }
+  }
   const inMemory = KEPT_CONFIG_KEYS.has(key)
   if (inMemory && !opts.fresh) {
     const text = keptText(key, filePath, keptIo)
@@ -429,6 +435,11 @@ export function readConfigChecked<T = unknown>(
     return { value: null, outcome: 'failed' }
   }
   const filePath = join(getConfigDir(), fileName)
+  // A save waiting for the file thread is the newest text there is (writeConfigOffThread).
+  const waiting = configSaves.answer(filePath)
+  if (waiting !== null) {
+    try { return { value: JSON.parse(waiting) as T, outcome: 'ok' } } catch { /* what was asked to be saved always parses; read the file */ }
+  }
   // FRZ40: a caller that only needs the value, and not a look at the file itself, asks for
   // the kept text ({ kept: true }): answered with no file call, outcome 'ok', a fresh parse
   // (config-kept.ts rule f). Only a key in KEPT_CONFIG_KEYS has one; anything else reads the
@@ -533,6 +544,13 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     return false
   }
   const filePath = join(getConfigDir(), fileName)
+  return writeConfigText(key, filePath, () => JSON.stringify(data, null, 2))
+}
+
+/** The write behind writeConfig, for a text already made or made here (the stringify is inside the
+ *  try, as it always was: a value that does not stringify answers false). Also the "today's path" of
+ *  writeConfigOffThread. */
+function writeConfigText(key: ConfigKey, filePath: string, makeText: () => string | undefined): boolean {
   try {
     // ensureConfigDir() is INSIDE the try on purpose: mkdirSecure throws when
     // CONFIG is a planted reparse point (correct -- we must never write the
@@ -548,8 +566,8 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     // creation. A plain writeFileSync into an existing inode silently keeps that
     // inode's permissions. Post-#233 this is a thin alias over the shared
     // atomicWriteFileSync, so it carries the wx/random-staging properties too.
-    const text = JSON.stringify(data, null, 2)
-    atomicWriteSecure(filePath, text, modeFor(key))
+    const text = makeText()
+    atomicWriteSecure(filePath, text as string, modeFor(key))
     // Settings from memory (b): the text just written replaces what is kept, here
     // and now, and only because the write above did not throw. A save followed at
     // once by a read (the watchdog's applySettings after the Settings page saves)
@@ -566,6 +584,39 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     logError(`[config-manager] Failed to write ${key}: ${err}`)
     return false
   }
+}
+
+/**
+ * writeConfig, with the save made on the file thread (FRZ40, 2.1.3-beta.40): for a file a TIMER
+ * writes, so the stage, the flush and the rename (and the check of the folder) do not wait for the
+ * drive on the main thread. offthread-save.ts says how: the newest text wins, one at a time, a
+ * read of the key answers the text meanwhile, a quit writes what waits, a folder that is not the
+ * one proved refuses the save and the next one takes today's path once, and the first save of the
+ * run (a folder not yet proved) is today's path itself.
+ *
+ * True when the text was written or handed to the thread; false for an unregistered key, a value
+ * that does not stringify, or a write on this thread that failed (as writeConfig answers).
+ */
+export function writeConfigOffThread(key: ConfigKey, data: unknown): boolean {
+  const fileName = CONFIG_FILES[key]
+  if (!fileName) {
+    logError(`[config-manager] Refusing to write unknown config key: ${String(key)}`)
+    return false
+  }
+  if (SECRET_CONFIG_KEYS.has(key)) return writeConfig(key, data) // a secret is never staged on another thread
+  const filePath = join(getConfigDir(), fileName)
+  let text: string | undefined
+  try { text = JSON.stringify(data, null, 2) } catch (err) {
+    logError(`[config-manager] Failed to write ${key}: ${err}`)
+    return false
+  }
+  if (typeof text !== 'string') return writeConfig(key, data)
+  return configSaves.save({
+    file: filePath,
+    text,
+    mode: modeFor(key) ?? 0o600,
+    now: () => writeConfigText(key, filePath, () => text),
+  })
 }
 
 /**

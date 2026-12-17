@@ -133,6 +133,7 @@ import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { shutdownFileThreads, fileThreadsHeldAtQuit } from './file-thread'
+import { flushConfigSavesAtQuit } from './config-saves'
 import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, setHourlyExtras, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
@@ -1761,6 +1762,10 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
     stopServiceStatusPoller()
     try { stopAccountUsageChecker() } catch { /* never started */ }
+    // A usage save still waiting for the file thread (a thread held, or one the quit has just
+    // ended) is written here, on this thread, as it was before saves moved off it (FRZ40). After
+    // the usage checker's stop above, which may have made the last one.
+    try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
     stopLoopStallMonitor()
     stopUpdateWatcher()
     stopUpdateServer()

@@ -1490,9 +1490,14 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
  *  before and stay best-effort. */
 export function hardenCredentialDir(dir: string): boolean {
   if (!IS_POSIX) return hardenDirAclWindows(dir)
-  try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ return false }
+  try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ posixHardenedDirs.delete(dir); return false }
+  posixHardenedDirs.add(dir)
   return true
 }
+
+/** The folders this run has made owner-only by chmod (POSIX), by path: what a save on the file
+ *  thread needs before it may write there (provenFolderForOffThreadSave). Small by nature (CONFIG). */
+const posixHardenedDirs = new Set<string>()
 
 /** The folders being hardened off the main thread now, by key (`folderKey`),
  *  and whether that run ends with the read that proves a folder it wrote: a
@@ -1659,6 +1664,34 @@ function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
   const age = performance.now() - known.at
   if (age >= 0 && age < HARDENED_DIR_REPROVE_MS) return 'fresh'
   return known.failed >= REPROOF_TRIES ? 'none' : 'again'
+}
+
+/**
+ * What a save made on the file thread (offthread-save.ts) needs to know of `dir`, taken from this
+ * run's memory ALONE: no file call and no program start on the calling thread (2.1.3-beta.40, FRZ40
+ * pull request 2). On Windows: the file identity recorded when the folder was proven owner-only
+ * (a folder never proven in this run, or one whose proofs made again got no list back
+ * REPROOF_TRIES times, has none: null, so the save takes today's path, which proves it). The thread
+ * checks that identity against the folder at the path at the moment it writes, so another folder
+ * there refuses the save. From the 8th minute the folder is proved again off the thread beside the
+ * save (as a config write does: hardenCredentialDirForWrite), so the memo does not lapse under
+ * writes that never go through it. On POSIX the memo is the folders this run has chmodded owner-only
+ * (a chmod is not a program start), and the thread checks that the folder is a plain folder of ours
+ * with no group or other bit.
+ * Never throws.
+ */
+export function provenFolderForOffThreadSave(dir: string): { identity: string | null; ownerOnly: boolean } | null {
+  try {
+    if (IS_POSIX) return posixHardenedDirs.has(dir) ? { identity: null, ownerOnly: true } : null
+    if (windowsAclPrincipals().length === 0) return null
+    const known = provenOwnerOnlyDirs.get(folderKey(dir))
+    if (!known || known.failed >= REPROOF_TRIES) return null
+    const age = performance.now() - known.at
+    if (!(age >= 0 && age < HARDENED_DIR_REPROVE_MS)) void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true, again: true })
+    return { identity: known.id, ownerOnly: false }
+  } catch {
+    return null
+  }
 }
 
 /**
