@@ -114,6 +114,10 @@ describe('the closed table: the CLI becomes the opened shell\'s own command', ()
     ['a ; after a brace group ends the list', '{ [ -f x ]; }; bash', "{ [ -f x ]; }; bash -lc 'exec claude'"],
     ['&& after cd and source with a redirection of their own', 'source .env &>/dev/null; cd app && bash', "source .env &>/dev/null; cd app && bash -lc 'exec claude'"],
     ['a lone & after a test ends the list', '[ -f x ] & cd app && bash', "[ -f x ] & cd app && bash -lc 'exec claude'"],
+    ['a newline after a ; ends the list', '[ -f x ];\n nix develop', "[ -f x ];\n nix develop -c sh -c 'exec claude'"],
+    ['a backslash and a newline after a ; ends the list', 'pgrep x; \\\n bash', "pgrep x; \\\n bash -lc 'exec claude'"],
+    ['true always succeeds: no test', 'true && nix develop', "true && nix develop -c sh -c 'exec claude'"],
+    ['a continued step line', 'cd /srv &&\n nix develop', "cd /srv &&\n nix develop -c sh -c 'exec claude'"],
   ])('%s: %s', (_why, command, want) => {
     expect(read(command)).toBe(want)
   })
@@ -208,6 +212,19 @@ describe('any other command that opens a shell is refused', () => {
     ['a test with |&', 'command -v nix |& cat && nix develop'],
     ['a test, a step and || before', 'a || b && c && bash'],
     ['a test, then a step with &&', '[ -f x ] && cd y && bash'],
+    // A line that goes on: a newline right after && or || (or a backslash before it) does not end the list, so the test before it still decides.
+    ['a test, && and a newline', '[ -f x ] &&\n nix develop'],
+    ['a test, && and two newlines and a comment', '[ -f x ] &&\n\n# the shell\n nix develop'],
+    ['a test, a backslash and a newline before &&', '[ -f x ] \\\n && nix develop'],
+    ['a test, && and a backslash and a newline', 'test -d x &&\\\nbash'],
+    ['|| and a newline', 'true ||\n bash'],
+    ['|| and a backslash and a newline', 'source env || \\\n bash'],
+    // The other programs that fail with no word: a pattern that is not found, a process or a key that is not there.
+    ['grep -q', 'grep -q ubuntu /etc/os-release && bash'],
+    ['egrep and a redirection', 'egrep -q "a|b" /etc/os-release &>/dev/null && nix develop'],
+    ['pgrep', 'pgrep -x sshd >/dev/null && zsh'],
+    ['getent', 'getent passwd app >/dev/null && nix develop'],
+    ['cmp -s', 'cmp -s a b && bash'],
     // Not the last thing the command does.
     ['a shell and then more', 'nix develop; echo done'],
     ['a shell and then a shell', 'nix develop && nix-shell'],
