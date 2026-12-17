@@ -78,7 +78,7 @@ not need.
 | Unit (any PC) | the route table for each kind of tab on each kind of shell; every launch form's argv, env and folder; each fixed text pinned; the document carries each text; `shWords` for awkward words; both mutants below |
 | CI Linux legs (fish, tcsh and Debian's csh from the apt line in `ci.yml`; `/bin/sh`; python3) | `post-connect-login-shells-real.test.ts` in the machine step's step and report (second file of the same vitest line); the rows for csh's kind run twice over: tcsh, and the Berkeley csh (`/bin/bsd-csh`, reached by a symlink named csh) |
 | CI macOS legs | the same file with the Mac's `/bin/csh` and `/bin/tcsh` (fish and the Berkeley csh are not there; their rows are not registered, so none is skipped) |
-| Ctrl-C | on a pseudo-terminal (`pty-driver.ts`, python3's `pty`): the login shell has job control there as in a tab, so a Ctrl-C reaches the job and not the shell, which a process-group signal over pipes does not show |
+| Ctrl-C | on a pseudo-terminal (`pty-driver.ts`, python3's `pty`): the launch runs on one as a tab does, which a process-group signal over pipes does not show |
 | Not shown | fish, csh or tcsh on the Windows legs (no such login shell is added there); nu or xonsh as a real login shell (a stub script stands in); fish, tcsh or csh through the whole helper over ssh (the rows start each launch as the holder does); tcsh and csh reading a multi-line command in `eval`, which the CI rows are the proof of |
 
 The rows are real processes started as the holder starts a launch, in a temporary home with empty
@@ -92,7 +92,7 @@ start-up files; the file's header is `HOST QUARANTINE`, so it never runs on the 
   end the command only, so the tail runs and the tab says "The post-connect command failed (exit status 1)" (not "was stopped") and
   leaves the user at the login shell. Both are in the known issue.
 - Debian's own csh package (the Berkeley csh, `/bin/bsd-csh`, not tcsh): it ends the whole `-c` text on a Ctrl-C and on any builtin of
-  the shell that fails in the command (a `cd` to a missing folder, an undefined variable, a command not found), so the launch ends
+  the shell that fails in the command (a `cd` to a missing folder, an undefined variable), so the launch ends
   with the shell's own message and status 1 and nothing after it (no line, no login shell). No change to the text carries a command past
   that (csh has no try and no exit hook), so it is a known issue with a way through (the command as a call to `sh`, or tcsh or fish as
   the login shell), and the rows assert it as measured. On a runner with tcsh and the csh package both installed `/bin/csh` is the
@@ -129,6 +129,17 @@ An independent review of the build found nothing blocking and eight things to fi
 | two statements in the protocol document were wrong | the known issues name sudo, Ctrl-C and Debian's csh, the tail's two variables are recorded in the document only; a Terminal only tab's launch is in the session's folder (the FISH_POST_CONNECT comment too) | document row |
 | the tmux row said no command was carried, but it was | under tmux a login shell outside the sh family is given no command (the step ends the launch; the sh family's wrapper keeps its own); the row asserts both | `post-connect-login-shells.test.ts` "a session under tmux" |
 | a fish, csh or tcsh tab made a sudo token and kept the secret for nothing | `sudoAnswerFor`: the answer is made only where the post-connect command runs in sh text; both callers use it | `remote-sudo.test.ts` "sudoAnswerFor" rows (3 failed against the old source) |
+
+### Recheck round (folded in the merge into the aggregate)
+
+The recheck of the fix round found one MINOR and three NIT. Each, and what was done:
+
+| Finding | What was done | Red without it |
+| --- | --- | --- |
+| MINOR: the text said a command that is not found ends the tab on Debian's csh; no row measured it, and the reviewer's reading of that csh's source says the opposite (the child alone exits, the shell goes on with status 1, as it does for `false`) | the words are out of the known issue, the protocol document and this fragment (ADR-046, the user guide and the changelog never said them); no row was added: a missing command takes the 'failed' path on that csh by that reading, not the 'ends' path the rows' table gives its shell, so it is not a one-line case and stays unmeasured | none (text) |
+| NIT: no row asserted the status of a failing builtin on Debian's csh, and the container step was never run with one | the 'ends' branch asserts the launch's status 1 and the container-step row runs `cd /aicc-no-such-folder` on every shell of the loop, asserting 1; the CI run of the merge measures both (another status is a finding to report, not an assertion to bend) | CI only (a host quarantine file) |
+| NIT: two sets of comments said otherwise than the runs showed | `ci.yml` and the test header say that with both packages installed `/bin/csh` is the Berkeley csh (a Linux leg has a tcsh and a `bsd-csh` row and none named csh; only a Mac has a csh row); the pty driver, the test header and this fragment say only that the rows run on a pseudo-terminal as a tab does | none (comments) |
+| NIT: the Claude Code and Codex call site of `sudoAnswerFor` had no test of its own | `pty-manager-route.test.ts`: a fish machine, a saved sudo password and a command: the launch is fish's, carries no `AICC_SUDO_` variable, and the connection does not ack `sudo` | red with that call site put back to `sudoAnswerOf` ("expected [ 'core', 'local', 'hooks', ... ] to not include 'sudo'"); green as it stands |
 
 ### Surfaces
 

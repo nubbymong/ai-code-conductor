@@ -1060,7 +1060,7 @@ ends with no line and no shell), so its text begins with a function on the signa
 so the tail runs with status 1 and its line says the command failed (exit status 1);
 Debian's own csh package (the Berkeley csh) ends the whole `-c` text, as it does for any
 builtin of the shell that fails in the command (a `cd` to a missing folder, an
-undefined variable, a command not found): its own message, status 1, and no line and no
+undefined variable): its own message, status 1, and no line and no
 shell. That last case is named in the known issues, with the way through (the command
 as a call to `sh`, or tcsh or fish as the login shell). Any other login shell outside the sh family is
 `['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_WRAPPER, <shell>]`: the sh family's
