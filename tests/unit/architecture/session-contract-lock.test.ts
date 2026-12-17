@@ -37,7 +37,7 @@
 // the same change. Not counted: a type's name, a field of a type a member takes, and any other file.
 //
 // WHAT IS NOT COUNTED (the lock reads names; it stops a slip, not a deliberate way round it):
-//  - a store keyed by a tab's id under another name (session-registry.ts by `id`, ssh-line-buffer.ts by a key built
+//  - a store keyed by a tab's id under another name (session-registry.ts by `id`, a store keyed by a key built
 //    from it), or through a variable that holds the store, or a class field reached other than through `this`;
 //  - a store made inside a function, assigned in a constructor, or kept inside another object or array;
 //  - a class's private field (`#x`), and, in a file with two top-level classes, a field of the second named as one of

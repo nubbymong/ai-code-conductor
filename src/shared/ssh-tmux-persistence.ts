@@ -74,28 +74,6 @@ export function formatPersistenceUnavailableMessage(reason: string): string {
 }
 
 /**
- * pty-manager's writeClaudeCmd (ssh branch) calls this to resolve what
- * `running-claude`'s `info` field should carry. `explicitReason` is
- * whatever a tier-3/4 sentinel handler already determined
- * (`tmux-stage-fail:<reason>` / `tmux-push-fail:<reason>`) -- always used
- * verbatim when present, REGARDLESS of `tmuxInPlay` (a stage/push failure
- * reason is meaningful even in the -- currently impossible, but not
- * guaranteed forever -- case where some future tier still wraps in tmux
- * after reporting one). When there is no explicit reason, `tmuxInPlay`
- * decides: `true` means detection actually succeeded (no failure to
- * report, `undefined`); `false` defaults to `probe=none` rather than
- * silently emitting `running-claude` with no info at all. Extracted as a
- * pure function (not left inline in writeClaudeCmd) so both directions of
- * that default are independently unit-testable.
- */
-export function resolveRunningClaudeInfo(
-  explicitReason: string | undefined,
-  tmuxInPlay: boolean,
-): string | undefined {
-  return explicitReason ?? (tmuxInPlay ? undefined : SSH_PERSISTENCE_PROBE_NONE)
-}
-
-/**
  * The remote tmux session a CCC session runs in: `ccc-<safeSid>`, where every
  * character outside [A-Za-z0-9_-] becomes `_` (the rule the old ssh-tmux.ts
  * safeSid applied when it created the session).

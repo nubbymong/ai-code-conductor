@@ -4,9 +4,9 @@
 // session's working directory. An SSH session's partner is a plain shell on the
 // session's own host: the session's ssh block as partnerSshOf makes it (no
 // post-connect command, no container runtime, persistence off), so it is its
-// own plain connection and never a window in the session's tmux. Main takes it
-// to the config's remote folder once it reaches its shell
-// (main/ssh-partner-folder.ts); no folder is sent from here. Main recognises
+// own plain connection and never a window in the session's tmux. Main starts it
+// through the session helper (remote-helper/index.ts plainTerminalOf), in the
+// config's remote folder; no folder is sent from here. Main recognises
 // exactly this block as the session's partner (launch-one-at-a-time.ts), so it
 // is never counted as a second copy of the config.
 //

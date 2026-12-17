@@ -105,7 +105,8 @@ interface RendererSSHOptions {
 // argv[0]. ssh parses any argv entry beginning with `-` as an OPTION, so a
 // leading dash (e.g. `-oProxyCommand=...`) is an argument-injection primitive.
 // The host is charset-gated here -- no leading `-`, no whitespace -- and the
-// ssh-args builder re-asserts the same as a sink-side backstop (#265).
+// session helper's ssh (remote-helper/ssh-exec.ts) re-asserts the same as a
+// sink-side backstop (#265).
 // `[^-\s]` first char excludes a leading dash and whitespace; `\S*` keeps
 // IPv6 (`[::1]`) and internal `-`.
 //
@@ -115,7 +116,7 @@ interface RendererSSHOptions {
 // helper's gates ask too: a space inside it, an apostrophe and letters outside ASCII are
 // taken; a leading dash, white space at either end, a control or invisible
 // character and what Windows forbids in a user name are still refused. It
-// stays one argv entry wherever it goes (ssh-args.ts, remote-helper/ssh-exec.ts).
+// stays one argv entry wherever it goes (remote-helper/ssh-exec.ts).
 // Lane L7 part 2f's fix round (the independent review: this door narrowed
 // without saying so): the shared rule is asked for a machine the config names
 // Windows (remoteOs, below); for any other, what this door took before the
