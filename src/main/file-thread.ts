@@ -135,6 +135,21 @@ export type FileAnswer =
   | { kind: 'refused'; why: 'folder' }
   | { kind: 'error'; name: string; stage?: 'write' | 'rename' }
 
+/**
+ * The errno names of a job's error answer that say the DRIVE ANSWERED and the file is none this app can
+ * read: not there, not a file, not ours to read, a name that is no name, too long. Anything else (the
+ * thread's own EWORKER, a job it did not take, no answer in time, an I/O error of the drive, a name the
+ * platform does not know) says nothing about the file: the drive or the thread did not answer. A timer's
+ * caller never answers THAT by doing the work itself on the main thread (reading the file, or starting a
+ * program that works in the same folder): it keeps what it knew and asks again later.
+ */
+const FILE_CANNOT_SAY = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM', 'ELOOP', 'EINVAL', 'ENAMETOOLONG', 'EFBIG'])
+
+/** True when an error answer's name is no statement about the file (see FILE_CANNOT_SAY): the drive or the thread did not answer. */
+export function driveDidNotAnswer(errorName: string): boolean {
+  return !FILE_CANNOT_SAY.has(errorName)
+}
+
 /** What the main thread asks of the file thread. */
 export interface FileThreads {
   /** Send `job`; `done` is told its answer, once, later (an in-process reader tells it before this returns).

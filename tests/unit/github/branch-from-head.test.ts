@@ -9,9 +9,14 @@
  *  - `.git/HEAD`, or the folder a `.git` FILE names (a worktree, a submodule), is read by a read job
  *    of the file thread (opened, read and closed in one job: no handle is held between turns);
  *  - `ref: refs/heads/<name>` is the branch, a bare hash is a detached HEAD (no branch), and anything
- *    else starts git as before: `refs/heads/.invalid` (what git writes for a reftable repository), no
- *    .git, a HEAD over 4 KB, a HEAD with a control character, a name git would refuse, a thread that
- *    does not take the job or does not answer;
+ *    else the FILE cannot say starts git as before: `refs/heads/.invalid` (what git writes for a
+ *    reftable repository), no .git, a HEAD over 4 KB, a HEAD with a control character, a name git
+ *    would refuse, a file this app may not read;
+ *  - a thread that does not take the job, answers an I/O error or does not answer in 10 s is NOT the
+ *    file saying anything: that is a drive (or a thread) that did not answer, and starting git with its
+ *    working folder on that drive, from the sync's timer, is the very thing the lane exists to end
+ *    (git's start held the window 37.3 s on 13 Dec 2026). So nothing is started: the branch is unknown,
+ *    branchOf throws as git's own failure does, and both handlers keep their old answers;
  *  - the answer for git's output is the old one: the name, no name for HEAD, git's failure thrown;
  *  - on Windows 200 reads beside a loop that switches the branch the way git does (a lock file
  *    renamed over HEAD) never make a switch fail.
@@ -142,12 +147,14 @@ describe('anything else starts git, as before', () => {
     expect(await branchFromHead(join(root, 'r'))).toEqual({ kind: 'ask-git' })
   })
 
-  it('a thread that does not take the job, one that answers an error, and one that never answers (after ten seconds)', async () => {
+  it('a thread that does not take the job, one that answers an I/O error, and one that never answers (after ten seconds) leave the branch UNKNOWN: git is not asked', async () => {
     head('r', 'ref: refs/heads/main\n')
     const refusing: FileThreads = { submit: () => false, shutdown: () => {} }
-    expect(await branchFromHead(join(root, 'r'), refusing)).toEqual({ kind: 'ask-git' })
-    const failing: FileThreads = { submit: (_job, done) => { done({ kind: 'error', name: 'EIO' }); return true }, shutdown: () => {} }
-    expect(await branchFromHead(join(root, 'r'), failing)).toEqual({ kind: 'ask-git' })
+    expect(await branchFromHead(join(root, 'r'), refusing)).toEqual({ kind: 'unknown' })
+    for (const name of ['EIO', 'EWORKER', 'ETIMEDOUT', 'EBUSY', 'UNKNOWN', 'ENETDOWN']) {
+      const failing: FileThreads = { submit: (_job, done) => { done({ kind: 'error', name }); return true }, shutdown: () => {} }
+      expect(await branchFromHead(join(root, 'r'), failing), name).toEqual({ kind: 'unknown' })
+    }
     vi.useFakeTimers()
     const silent: FileThreads = { submit: () => true, shutdown: () => {} }
     const pending = branchFromHead(join(root, 'r'), silent)
@@ -157,7 +164,35 @@ describe('anything else starts git, as before', () => {
     await Promise.resolve()
     expect(settled).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
-    expect(await pending).toEqual({ kind: 'ask-git' })
+    expect(await pending).toEqual({ kind: 'unknown' })
+  })
+
+  it('a worktree whose pointer or whose HEAD cannot be read because the drive did not answer is unknown too, not git', async () => {
+    mk('w')
+    // The first read says there is no .git/HEAD (answered); the next ones are the stalled ones.
+    const answers: Array<(file: string) => { kind: 'error'; name: string } | { kind: 'text'; identity: string; size: number; bytes: Buffer }> = [
+      () => ({ kind: 'error', name: 'ENOTDIR' }),
+      () => ({ kind: 'error', name: 'EIO' }),
+    ]
+    let i = 0
+    const stalls: FileThreads = { submit: (_job, done) => { done(answers[i++ % answers.length]('')); return true }, shutdown: () => {} }
+    expect(await branchFromHead(join(root, 'w'), stalls)).toEqual({ kind: 'unknown' })
+    const pointerThenStall: Array<{ kind: 'error'; name: string } | { kind: 'text'; identity: string; size: number; bytes: Buffer }> = [
+      { kind: 'error', name: 'ENOTDIR' },
+      { kind: 'text', identity: '1:1', size: 20, bytes: Buffer.from('gitdir: ../x/.git/worktrees/w\n') },
+      { kind: 'error', name: 'ETIMEDOUT' },
+    ]
+    let j = 0
+    const second: FileThreads = { submit: (_job, done) => { done(pointerThenStall[j++]); return true }, shutdown: () => {} }
+    expect(await branchFromHead(join(root, 'w'), second)).toEqual({ kind: 'unknown' })
+  })
+
+  it('a file this app may not read is the file saying so: git is asked, as before', async () => {
+    head('r', 'ref: refs/heads/main\n')
+    for (const name of ['EACCES', 'EPERM', 'ELOOP', 'EISDIR', 'EINVAL', 'ENAMETOOLONG']) {
+      const denying: FileThreads = { submit: (_job, done) => { done({ kind: 'error', name }); return true }, shutdown: () => {} }
+      expect(await branchFromHead(join(root, 'r'), denying), name).toEqual({ kind: 'ask-git' })
+    }
   })
 
   it('the job is a read of at most 4 KB of a file named HEAD (or .git), never a longer span', async () => {
@@ -198,6 +233,15 @@ describe('branchOf: the answer the GitHub handlers want', () => {
     expect(await branchOf(join(root, 'r'), () => git('HEAD\n'))).toBeNull()
     expect(await branchOf(join(root, 'r'), () => git('\n'))).toBeNull()
     await expect(branchOf(join(root, 'r'), () => git(new Error('not a git repository')))).rejects.toThrow(/not a git repository/)
+  })
+
+  it('a drive that did not answer starts no git: branchOf throws as a failed git does, and asks nothing', async () => {
+    head('r', 'ref: refs/heads/main\n')
+    const refusing: FileThreads = { submit: () => false, shutdown: () => {} }
+    await expect(branchOf(join(root, 'r'), () => git('other\n'), refusing)).rejects.toThrow(/did not answer/)
+    const failing: FileThreads = { submit: (_job, done) => { done({ kind: 'error', name: 'EIO' }); return true }, shutdown: () => {} }
+    await expect(branchOf(join(root, 'r'), () => git('other\n'), failing)).rejects.toThrow(/did not answer/)
+    expect(calls).toEqual([]) // no program start on the main thread
   })
 
   it('the handlers use it for both reads and keep their old answers when it throws', () => {

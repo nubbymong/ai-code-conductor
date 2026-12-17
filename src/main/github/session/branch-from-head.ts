@@ -11,16 +11,22 @@
 // between turns, at most 4 KB). The answer is exact or it is not given:
 //  - `ref: refs/heads/<name>` with a name git itself would accept is the branch;
 //  - a bare hash (40 or 64 hex) is a detached HEAD: no branch;
-//  - everything else ASKS GIT, as before: no .git, no HEAD, a HEAD or a pointer over 4 KB, a control
-//    character in it (a CR among them), `refs/heads/.invalid` (what git writes for a reftable
-//    repository: the branch is not in the file), a name git refuses, a ref that is not under
-//    refs/heads, a thread that does not take the job or answers an error or does not answer in 10 s.
+//  - everything else the FILE cannot say ASKS GIT, as before: no .git, no HEAD, a HEAD or a pointer
+//    over 4 KB, a control character in it (a CR among them), `refs/heads/.invalid` (what git writes
+//    for a reftable repository: the branch is not in the file), a name git refuses, a ref that is not
+//    under refs/heads, a file this app may not read;
+//  - a thread that does not take the job, answers an I/O error or does not answer in 10 s is NOT the
+//    file saying anything: the drive (or the thread) did not answer. That is UNKNOWN, and git is not
+//    started: git's start, with its working folder on that drive, held the window 37.3 s on 13 Dec 2026,
+//    and this runs from the sync's timer. branchOf throws, as a failed git does, and the handlers keep
+//    their old answers (getBranch: null, which the sync reads as "keep the branch it has"; the
+//    registration: 'main').
 // A folder INSIDE a repository (no .git of its own) asks git, which finds the repository above it.
 //
 // One known difference: a branch with no commit yet (a new repository) is answered by name here, where
 // git said "unknown revision" and the callers fell back to 'main' or none. The name is the truth.
 import { isAbsolute, join, resolve } from 'node:path'
-import { defaultFileThreads, type FileThreads } from '../../file-thread'
+import { defaultFileThreads, driveDidNotAnswer, type FileThreads } from '../../file-thread'
 import type { RunGit } from './repo-detector'
 
 /** HEAD and a gitdir pointer are a line; more than this is not one. */
@@ -32,8 +38,13 @@ export type HeadBranch =
   | { kind: 'branch'; name: string }
   | { kind: 'detached' }
   | { kind: 'ask-git' }
+  /** The drive or the thread did not answer: nothing is known, and git is not started. */
+  | { kind: 'unknown' }
 
 const ASK: HeadBranch = { kind: 'ask-git' }
+const UNKNOWN: HeadBranch = { kind: 'unknown' }
+/** What a failed read means: the drive did not answer (UNKNOWN), or the file cannot say (git is asked). */
+const failedRead = (name: string): HeadBranch => (driveDidNotAnswer(name) ? UNKNOWN : ASK)
 const HASH_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
 /** One small file by the file thread: its text, or why not. Never throws. */
@@ -117,13 +128,13 @@ export async function branchFromHead(cwd: string, threads: FileThreads = default
     const direct = await readSmall(threads, join(dotGit, 'HEAD'))
     if (direct.ok) return parseHead(direct.text)
     // `.git` is a file (a worktree): the read of `.git/HEAD` says not a folder (ENOTDIR) or not found.
-    if (direct.name !== 'ENOTDIR' && direct.name !== 'ENOENT') return ASK
+    if (direct.name !== 'ENOTDIR' && direct.name !== 'ENOENT') return failedRead(direct.name)
     const pointer = await readSmall(threads, dotGit)
-    if (!pointer.ok) return ASK
+    if (!pointer.ok) return failedRead(pointer.name)
     const headFile = pointedHead(cwd, pointer.text)
     if (!headFile) return ASK
     const pointed = await readSmall(threads, headFile)
-    return pointed.ok ? parseHead(pointed.text) : ASK
+    return pointed.ok ? parseHead(pointed.text) : failedRead(pointed.name)
   } catch {
     return ASK
   }
@@ -132,12 +143,13 @@ export async function branchFromHead(cwd: string, threads: FileThreads = default
 /**
  * The branch as the GitHub handlers want it: its name; null for a detached HEAD (or git's own "HEAD");
  * and what git says, the old way, when the file cannot answer. A failure of git is thrown, as before
- * (the callers catch it).
+ * (the callers catch it), and so is a drive that did not answer: git is not started for that.
  */
 export async function branchOf(cwd: string, run: () => RunGit, threads?: FileThreads): Promise<string | null> {
   const head = await branchFromHead(cwd, threads)
   if (head.kind === 'branch') return head.name
   if (head.kind === 'detached') return null
+  if (head.kind === 'unknown') throw new Error('the branch could not be read: the file thread did not answer')
   const out = (await run()(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
   return out && out !== 'HEAD' ? out : null
 }
