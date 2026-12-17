@@ -36,8 +36,9 @@ const REDIRECTION = /^(\d+|&|\{[A-Za-z_]\w*\})?(>>?|<{1,3}|<>|>&|<&|>\|)/
 const REDIRECTION_ALONE = /^(\d+|&|\{[A-Za-z_]\w*\})?(>>?|<{1,3}|<>|>&|<&|>\|)$/
 /** What the `exec` case skips: only a redirection with a digit or `&` in front, as before `{name}` and `<<<` were read. `exec {fd}>log`
  *  and `exec <<< a` run no program in bash, zsh and ksh93, but dash looks for a program named `{fd}` or stops on the here-string, and
- *  the shell ends with no state from the app, so they stay refused (2.1.3-beta.39, lane LEG39, PR 5 merge recheck). */
-const EXEC_REDIRECTION = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)/
+ *  the shell ends with no state from the app, so they stay refused, the here-string joined to its word (`exec <<<a`, `exec 3<<<a`)
+ *  as well: `<<` with a third `<` after it is no `<<` (2.1.3-beta.39, lane LEG39, PR 5 merge recheck). */
+const EXEC_REDIRECTION = /^(\d+|&)?(>>?|<<?(?!<)|<>|>&|<&|>\|)/
 const EXEC_REDIRECTION_ALONE = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)$/
 
 /** A word of a simple command, with where it stands in the text (2.1.3-beta.39, lane LEG39, PR 4): `start` is the index of its
