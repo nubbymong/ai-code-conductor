@@ -11,8 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.40] - 2026-12-17
 
+### Added
+- Services, Advanced has This week under Freezes today (betas): the causes that froze the app in the last seven days, each with how many times it came and how long it held the app, a New mark on a cause the week before did not have, and Copy for the rows. When a cause keeps coming back (3 times, or 60 seconds, in the week), or a background process of the app uses over 5 percent of a core for six hours in a row, the Services part of the title bar says Slow in amber, and a press opens Services at This week. It says it once for each cause until you open Services, and never as a toast. A window freeze, a freeze while the PC itself was busy, and the window's, the graphics process's and the main process's own CPU never raise it. A stable build shows none of this.
+
+### Changed
+- A freeze with nothing in flight now says whose it was, in Freezes today and in the record: App when the app's own work used most of it, PC busy when the PC was loaded or the app's watchdog could not run, and Not tracked when it was a wait inside Windows. The record in freezes.jsonl carries the main thread's CPU time in the freeze, the watchdog's worst late look and the PC's load (a line from an older version still reads).
+- The hour's line in freeze-counts.jsonl (betas) also counts the programs the app started, the CPU seconds and memory of each of its processes by kind (never a path or a title), and the minutes the window was hidden, unfocused and in front, so a background process that is quietly busy shows in the records.
+
 ### Fixed
 - A Codex session's transcript, once the app has found it, is no longer read on the main thread by a timer, so a drive that stops answering no longer freezes the app through it. The transcript was opened, checked and closed twice a second for as long as the session was open, and four freezes of 4 to 24 seconds on one day were that. It is now read on a thread of its own, one per drive. The eight places that read your saved settings and check the result answer from memory too, as the others did in beta.39. Other file reads can still wait on a stalled drive, among them the search that finds a new session's transcript.
+- The usage index no longer counts all its stored events again on every pass with nothing new: it keeps the number and moves it as events are added or removed. With a large index that count was the steady cost of the worker while the page sat open.
+- A page load that another navigation replaced, in a signed-in account view, is no longer written to the log as an error each time the view is sent back to its start page.
 
 ## [2.1.3-beta.39] - 2026-12-17
 
