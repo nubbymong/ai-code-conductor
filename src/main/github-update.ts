@@ -19,6 +19,7 @@
  */
 import { app } from 'electron'
 import * as https from 'https'
+import type { ClientRequest, IncomingMessage } from 'http'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -619,51 +620,88 @@ interface JsonAnswer<T> {
  * followed ONE hop, to that pinned api.github.com address; the follow itself
  * never follows, so a second 3xx comes back as its status. Without it (the
  * probe), a 3xx comes back as its status.
+ *
+ * ONE deadline of `timeoutMs` covers the whole ask: the request, a followed
+ * redirect and the body. The socket's own idle timeout does not (a response
+ * that dribbles bytes never goes idle, and one cut off part way leaves nothing
+ * to time out), so the ask is destroyed and rejected when the deadline passes,
+ * and a response that ends before it is complete, or errors, rejects too: as a
+ * network error, which the caller asks once more for.
  */
 function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, followRename = false): Promise<JsonAnswer<T>> {
   return new Promise((resolve, reject) => {
     // Settled once: after a 3xx is handed to the follow, a late error or
-    // timeout on this request must not answer for it.
+    // timeout on that request must not answer for it, and once the ask has
+    // ended nothing else may.
     let settled = false
-    const done = (fn: () => void): void => { if (!settled) { settled = true; fn() } }
+    let followed = false
+    // The request in flight, and its response once there is one.
+    let hop: { req: ClientRequest | null; res: IncomingMessage | null } = { req: null, res: null }
     const hdrs: Record<string, string> = {
       'User-Agent': 'claude-command-center-updater',
       'Accept': 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
     }
-    const req = https.get(url, {
-      headers: hdrs,
-      timeout: timeoutMs,
-    }, (res) => {
-      const status = res.statusCode || 0
-      const headers = res.headers as Record<string, string | string[] | undefined>
-      if (status >= 300 && status < 400) {
-        res.destroy()
-        const next = followRename ? pinnedRenameRedirect(url, status, headers.location) : null
-        if (next === null) {
-          done(() => resolve({ status, headers, body: null, followed: false }))
+    function done(fn: () => void): void {
+      if (settled) return
+      settled = true
+      clearTimeout(deadline)
+      fn()
+    }
+    /** End the ask with an error and take down what is in flight. */
+    function giveUp(err: Error): void {
+      const inFlight = hop
+      done(() => reject(err))
+      try { inFlight.res?.destroy() } catch { /* already gone */ }
+      try { inFlight.req?.destroy() } catch { /* already gone */ }
+    }
+    const deadline = setTimeout(() => giveUp(new Error('timeout')), timeoutMs)
+    ;(deadline as { unref?: () => void }).unref?.()
+
+    const ask = (target: string, mayFollow: boolean): void => {
+      const mine: typeof hop = { req: null, res: null }
+      hop = mine
+      const live = (): boolean => !settled && hop === mine
+      const req = https.get(target, {
+        headers: hdrs,
+        timeout: timeoutMs,
+      }, (res) => {
+        if (!live()) { res.destroy(); return }
+        mine.res = res
+        const status = res.statusCode || 0
+        const headers = res.headers as Record<string, string | string[] | undefined>
+        if (status >= 300 && status < 400) {
+          res.destroy()
+          const next = mayFollow ? pinnedRenameRedirect(target, status, headers.location) : null
+          if (next === null) {
+            done(() => resolve({ status, headers, body: null, followed }))
+            return
+          }
+          followed = true
+          try { ask(next, false) } catch (err) { done(() => reject(err)) }
           return
         }
-        done(() => {
-          httpGetJson<T>(next, timeoutMs, false)
-            .then((a) => resolve({ ...a, followed: true }), reject)
+        const chunks: Buffer[] = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf-8')
+          try {
+            const body = status >= 200 && status < 300 ? JSON.parse(text) as T : null
+            done(() => resolve({ status, headers, body, followed }))
+          } catch {
+            done(() => resolve({ status, headers, body: null, followed }))
+          }
         })
-        return
-      }
-      const chunks: Buffer[] = []
-      res.on('data', (c) => chunks.push(c))
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf-8')
-        try {
-          const body = status >= 200 && status < 300 ? JSON.parse(text) as T : null
-          done(() => resolve({ status, headers, body, followed: false }))
-        } catch {
-          done(() => resolve({ status, headers, body: null, followed: false }))
-        }
+        // A response cut off part way sends no 'end', and with no listener no
+        // error either: the ask would wait for ever.
+        res.on('error', (err) => { if (live()) giveUp(err) })
+        res.on('close', () => { if (!res.complete && live()) giveUp(new Error('the response ended early')) })
       })
-    })
-    req.on('error', (err) => done(() => reject(err)))
-    req.on('timeout', () => { req.destroy(new Error('timeout')) })
+      mine.req = req
+      req.on('error', (err) => { if (live()) done(() => reject(err)) })
+      req.on('timeout', () => { req.destroy(new Error('timeout')) })
+    }
+    try { ask(url, followRename) } catch (err) { done(() => reject(err)) }
   })
 }
 
@@ -1274,7 +1312,6 @@ async function fetchChecksumManifest(tagName: string, stageDir: string, directUr
       }
       try { fs.unlinkSync(tmpPath) } catch { /* best effort */ }
     }
-
   } catch (err) {
     logError(`[github-update] CHECKSUMS.txt fetch for ${tagName} failed:`, err)
   } finally {

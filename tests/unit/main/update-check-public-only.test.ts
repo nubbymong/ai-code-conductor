@@ -8,7 +8,12 @@
 //
 // What stays, and what changed:
 //   - A timeout, a network error or a 5xx is asked ONCE more, 3 s after the
-//     first request ended. Worst case 10 s + 3 s + 10 s = 23 s.
+//     first request ended. Worst case 10 s + 3 s + 10 s = 23 s. That holds
+//     for a response that starts and does not finish too: ONE deadline of 10 s
+//     covers an ask (its followed redirect and its body), a body cut off part
+//     way is a network error, and a body that dribbles is cut at the deadline.
+//   - A failed check writes no error line from the updater (info lines only;
+//     what update:check says is held by update-handlers-check-log.test.ts).
 //   - 404, a redirect it does not follow, 403 and the hourly limit are answers,
 //     not retried. So is an empty list.
 //   - No request carries an Authorization header and no program is started.
@@ -29,6 +34,12 @@ type Answer = {
   body?: unknown
   /** The bytes of a download (CHECKSUMS.txt): piped into the file the updater is writing. */
   text?: string
+  /** The answer comes this long after the request (a slow server), not at once. */
+  delayMs?: number
+  /** The response starts (status, headers, some bytes) and is cut off: no 'end', and the response closes incomplete. */
+  cut?: boolean
+  /** The response starts and then dribbles a byte a second, for ever. */
+  drip?: boolean
 }
 /** One scripted step per request: an answer, a request that times out, or a network error. */
 type Step = Answer | 'timeout' | Error
@@ -57,21 +68,36 @@ vi.mock('https', async () => {
     } else if (step instanceof Error) {
       queueMicrotask(() => { entry.endedAt = Date.now(); req.emit('error', step) })
     } else {
-      queueMicrotask(() => {
+      const deliver = (): void => {
         entry.endedAt = Date.now()
-        const res = new EventEmitter() as InstanceType<typeof EventEmitter> & { statusCode: number; headers: Record<string, string>; destroy: () => void; resume: () => void; pipe: (s: { end: (b: Buffer) => void }) => unknown }
+        const res = new EventEmitter() as InstanceType<typeof EventEmitter> & { statusCode: number; headers: Record<string, string>; complete: boolean; destroy: () => void; resume: () => void; pipe: (s: { end: (b: Buffer) => void }) => unknown }
+        let torn = false
         res.statusCode = step.status
         res.headers = step.headers ?? {}
-        res.destroy = () => {}
+        res.complete = true
+        res.destroy = () => { torn = true }
         res.resume = () => {}
         res.pipe = (stream) => {
           setImmediate(() => { const bytes = Buffer.from(step.text ?? ''); res.emit('data', bytes); stream.end(bytes) })
           return stream
         }
         cb?.(res)
+        if (step.drip) {
+          const dribble = (): void => { if (!torn) { res.emit('data', Buffer.from(' ')); setTimeout(dribble, 1_000) } }
+          setTimeout(dribble, 1_000)
+          return
+        }
+        if (step.cut) {
+          res.emit('data', Buffer.from('[{"tag_na'))
+          res.complete = false
+          res.emit('close')
+          return
+        }
         if (step.body !== undefined) res.emit('data', Buffer.from(JSON.stringify(step.body)))
         res.emit('end')
-      })
+      }
+      if (step.delayMs) setTimeout(deliver, step.delayMs)
+      else queueMicrotask(deliver)
     }
     return req
   }
@@ -110,6 +136,7 @@ vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => h.dataD
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn() }))
 
 const { checkGitHubRelease, downloadGitHubRelease, InstallerIntegrityError } = await import('../../../src/main/github-update')
+const { logError } = await import('../../../src/main/debug-logger')
 
 /** A release newer than the running build, with an installer for every platform. */
 const NEWER = {
@@ -124,6 +151,8 @@ const NEWER = {
 }
 const OK: Answer = { status: 200, body: [NEWER] }
 const RESET = 1_800_000_000
+/** Where GitHub's rename redirect points: the repository by its id (pinnedRenameRedirect accepts only this). */
+const PINNED = 'https://api.github.com/repositories/1154156419/releases?per_page=100'
 
 /** Begins a check; its outcome is read from `.out` once the clock has run. */
 function startCheck(): { out: Promise<{ ok: unknown } | { err: unknown }> } {
@@ -136,6 +165,7 @@ beforeEach(() => {
   h.requests.length = 0
   h.started.length = 0
   h.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'update-public-'))
+  vi.mocked(logError).mockClear()
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -197,6 +227,88 @@ describe('a request that gets no answer is asked once more, 3 s after it ended',
     expect(await twice.out).toMatchObject({ err: { name: 'UpdateCheckFailedError', reason: 'unreachable' } })
     await vi.advanceTimersByTimeAsync(60_000)
     expect(h.requests).toHaveLength(2)
+  })
+})
+
+describe('a response that starts and does not finish is an error, not a wait', () => {
+  it('a body cut off part way is a network error: asked once more after 3 s, and the second answer is the check\'s', async () => {
+    h.script.push({ status: 200, cut: true }, OK)
+    const check = startCheck()
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(h.requests, 'the cut is seen at once, not after a timeout').toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.requests, 'asked once more').toHaveLength(2)
+    expect(await check.out).toMatchObject({ ok: { tagName: 'v2.1.3-beta.40' } })
+    expect(h.started).toEqual([])
+  })
+
+  it('two bodies cut off part way fail the check as unreachable, with no third request', async () => {
+    h.script.push({ status: 200, cut: true }, { status: 200, cut: true }, OK)
+    const check = startCheck()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(await check.out).toMatchObject({ err: { name: 'UpdateCheckFailedError', reason: 'unreachable' } })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.requests).toHaveLength(2)
+  })
+
+  it('a body that dribbles is cut at the ask\'s 10 s deadline and asked once more 3 s later; two of them fail the check within 23 s', async () => {
+    h.script.push({ status: 200, drip: true }, { status: 200, drip: true }, OK)
+    const began = Date.now()
+    const check = startCheck()
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(h.requests, 'still waiting at 9.999 s').toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(h.requests, '2.999 s after the deadline').toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.requests).toHaveLength(2)
+    expect(h.requests[1].at - began, 'the second ask begins 10 s + 3 s in').toBe(13_000)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await check.out).toMatchObject({ err: { name: 'UpdateCheckFailedError', reason: 'unreachable' } })
+    expect(Date.now() - began, 'worst case: 10 s + 3 s + 10 s').toBeLessThanOrEqual(23_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.requests, 'a first, a second, never a third').toHaveLength(2)
+  })
+
+  it('a body that dribbles at the first ask, then an answer: the check finds the release', async () => {
+    h.script.push({ status: 200, drip: true }, OK)
+    const check = startCheck()
+    await vi.advanceTimersByTimeAsync(13_000)
+    expect(await check.out).toMatchObject({ ok: { tagName: 'v2.1.3-beta.40' } })
+  })
+
+  it('a followed rename redirect shares the ask\'s one deadline: 6 s to the redirect, then a body that dribbles, is over at 10 s and not at 16 s', async () => {
+    h.script.push({ status: 301, headers: { location: PINNED }, delayMs: 6_000 }, { status: 200, drip: true }, OK)
+    const began = Date.now()
+    const check = startCheck()
+    await vi.advanceTimersByTimeAsync(6_000)
+    expect(h.requests.map((r) => r.url), 'the redirect was followed to the pinned address').toHaveLength(2)
+    expect(h.requests[1].url).toBe(PINNED)
+    await vi.advanceTimersByTimeAsync(3_999)
+    expect(h.requests, '9.999 s in: the second hop has the 4 s that are left').toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(h.requests, 'asked once more 3 s after the deadline, 13 s in').toHaveLength(3)
+    expect(h.requests[2].at - began).toBe(13_000)
+    expect(await check.out).toMatchObject({ ok: { tagName: 'v2.1.3-beta.40' } })
+  })
+})
+
+describe('a failed check writes no error line from the updater', () => {
+  it.each<[string, Step[]]>([
+    ['two timeouts', ['timeout', 'timeout']],
+    ['two network errors', [new Error('connect ECONNRESET'), new Error('connect ECONNRESET')]],
+    ['a body cut off twice', [{ status: 200, cut: true }, { status: 200, cut: true }]],
+    ['a 404', [{ status: 404 }]],
+    ['a 403 that is not the hourly limit', [{ status: 403 }]],
+    ['the hourly limit', [{ status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(RESET) } }]],
+    ['a 502 twice', [{ status: 502 }, { status: 502 }]],
+  ])('%s', async (_what, steps) => {
+    h.script.push(...steps)
+    const check = startCheck()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await check.out).toMatchObject({ err: { name: 'UpdateCheckFailedError' } })
+    expect(logError).not.toHaveBeenCalled()
   })
 })
 
