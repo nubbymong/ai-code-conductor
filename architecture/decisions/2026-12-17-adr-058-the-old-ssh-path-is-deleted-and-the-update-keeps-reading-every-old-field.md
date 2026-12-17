@@ -99,7 +99,7 @@ path, and a set of tests whose only job is to keep dead code working.
 
 - One remote path to keep working, and one route table
   (`remote-helper/route.ts`) that says why a tab does not start.
-- 70 test files are deleted (28 pinned by the WP1 baseline inventory); their
+- 71 test files are deleted (28 pinned by the WP1 baseline inventory); their
   subjects are the code above, or moved with it (the fragment lists each). The
   gate that reads the inventory reports the deleted baseline files until the
   WP1 ledger is settled by its owner; this PR does not edit the ledger.

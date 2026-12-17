@@ -31,7 +31,7 @@ because the old path is gone, not because a rule sends a tab elsewhere.
 | Teardown ledger RATCHET (module stores of `pty-manager.ts`) | 10 | 2 |
 | Provider-name ceilings: comparisons / re-derivations / lookups | 218 / 81 / 18 | 216 / 79 / 16 |
 | Source files deleted | | 14 (5,590 lines at the base; 818 of them moved, below) |
-| Test files deleted | | 70 (28 pinned by the baseline inventory, 42 not) |
+| Test files deleted | | 71 (28 pinned by the baseline inventory, 43 not) |
 | Whole PR against the base | | about 2,625 insertions and 37,580 deletions in 334 files |
 
 ### Deleted source files (lines at the base)
@@ -162,9 +162,17 @@ Several of these are HOST QUARANTINE files, edited without being run here (CI ru
 - `tests/unit/renderer/image-transfer-fetch-request.test.ts` (104 lines)
 - `tests/unit/test-isolation/live-harness-folders.test.ts` (68 lines)
 
+- `tests/unit/ssh-spawn-records-mcp-credential.test.ts` (86 lines, 2 tests; HOST QUARANTINE; found red by the first CI run, below): it drove the deleted SSH branch of `spawnPty` to see the credential recorded before ssh started; there is no ssh start and no reverse tunnel now. Its allowlist entry in `tests/unit/meta/host-quarantine-allowlist.json` is removed.
+
 New test files: `tests/unit/main/attention-vocabulary.test.ts` (the merged vocabulary), `tests/unit/main/clipboard-file-paths.test.ts`
 (what stays of the clipboard file reader), `tests/unit/main/e2e-data-dir-isolation.test.ts` (the data-dir mechanism that the live harness shared).
 The end-left-tmux parity test was rewritten around one sha256 of the matrix it used to walk against the deleted builders.
+
+### First CI run (tip d9517b654): two quarantined test files edited blind were red, and the WP1 gate
+
+- `tests/unit/providers/provider-entry-routing.test.ts`: the per-session settings writer test pinned the old four-argument call of `statusPostUrl`; it now pins `[sessionId, port, true]`.
+- `tests/unit/ssh-spawn-records-mcp-credential.test.ts`: deleted (above).
+- `tests/wp1/legacy-codex-gate.test.ts` (3 tests) is red on both Windows part 4 legs, as on this PC: manifest drift, evidence paths of deleted files, and 22 baseline test files removed without a mapping. The orchestrator settles WP1.
 
 ### Designs dropped (fewer parts to maintain)
 

@@ -156,7 +156,8 @@ describe('each consumer asks the registered provider [host]', () => {
     expect(file).toBe(getLocalSessionSettingsPath('sid-route-4'))
     expect(file.startsWith(h.tmp)).toBe(true)
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).statusLine).toEqual({ type: 'command', command: 'ROUTED res sid-route-4 with-url-file' })
-    expect(urls).toEqual([['sid-route-4', undefined, h.port, true]])
+    // 2.1.3-beta.40 (lane LEG39, PR 6): the post URL takes three arguments; the remote tunnel's port is gone.
+    expect(urls).toEqual([['sid-route-4', h.port, true]])
   })
 
   it('Tokenomics prices Codex models from the registered package and from nowhere else', () => {
