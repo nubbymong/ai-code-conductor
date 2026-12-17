@@ -16,6 +16,15 @@
  *   finding slides it out again.
  * - the keyboard: the button opens the fly-out with Enter, focus goes into it, a pin is pressed with Space (aria-pressed
  *   follows), Escape closes it and gives focus back to the button.
+ * - statuses-flyout-finding-<w>.png and statuses-flyout-finding-light-1600.png: a finding of an assistant is counted in
+ *   that assistant's row while its group is folded (the bar's copy shut), dark at each width and light at 1600; a press of
+ *   the count opens Sentinel, Escape gives focus back to the Statuses button.
+ * - statuses-flyout-services-1600.png: Services pressed in the fly-out opens its overlay, the fly-out closes, and Escape
+ *   gives focus back to the Statuses button (the part is folded, so there is nothing else to give it to).
+ *
+ * The lost-machine part on a folded bar (a new install's default) is shot by services-sentinel-v4.spec.ts, the step before
+ * this one in the same job (statuses-lost-*.png, dark and light, each at 1600 and 1280): it needs tabs and a helper's links,
+ * which that spec holds, and is not drawn a second time here.
  *
  * Every shot is at rest: the pointer is moved off everything before the wait. Sentinel's state and the service status are
  * answered as main answers them (sentinel:getState, sentinel:stateUpdate, serviceStatus:get and serviceStatus:update,
@@ -288,7 +297,9 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     for (const id of ['aicc', A, B]) {
       await expect(pin(id)).toBeVisible()
       await expect(pin(id)).toHaveAttribute('aria-pressed', 'false')
+      // One name, whatever the state: aria-pressed says the state, the title says what a press does.
       await expect(pin(id)).toHaveAttribute('aria-label', new RegExp(`^Pin `))
+      await expect(pin(id)).toHaveAttribute('title', /^Pin /)
     }
     expect(await button().getAttribute('data-s')).toBe(dot)
     expect(await button().getAttribute('title')).toBe(title)
@@ -306,7 +317,8 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await openFlyout()
     await pin(A).click()
     await expect(pin(A)).toHaveAttribute('aria-pressed', 'true')
-    await expect(pin(A)).toHaveAttribute('aria-label', /^Unpin /)
+    await expect(pin(A)).toHaveAttribute('aria-label', /^Pin /)
+    await expect(pin(A)).toHaveAttribute('title', /^Unpin /)
     await expectOut(A)
     await expectFolded(B)
     await expect.poll(() => savedPins()?.[A], { timeout: 15_000 }).toBe(true)
@@ -394,6 +406,59 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await expect(button()).toHaveAttribute('aria-expanded', 'false')
     expect(await page().evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('status-button')
     record('keyboard', { pin: onPin })
+  })
+
+  test('the fly-out with a finding: the count is in the assistant\'s row (dark and light), a press opens Sentinel there, Escape gives focus back', async () => {
+    await size(1600, 1000)
+    await closeFlyout()
+    await push(snapOf([breaking('e2e-h3', 'Statusline cost renamed')]))
+    await openFlyout()
+    await expectFolded(A)
+    const inRow = page().locator(`[data-testid="status-${A}-sentinel"]`)
+    await expect(inRow).toHaveText('1', { timeout: 10_000 })
+    await expect(inRow).not.toHaveAttribute('data-off', /.*/)
+    await expect(inRow).toHaveAttribute('data-opens', 'sentinel')
+    // Each in one place: the bar's copy of the count is shut while the group is inside.
+    await expect(page().locator(`[data-testid="sentinel-mark-${A}"]`)).toHaveAttribute('data-off', '')
+    record('flyout-finding', { count: await inRow.textContent(), tone: await inRow.getAttribute('data-tone'), label: await inRow.getAttribute('aria-label') })
+    await atEachWidth('statuses-flyout-finding', openFlyout)
+    await size(1600, 1000)
+    await openFlyout()
+    // The same state in the light theme (the attribute the app stamps on the document; the tokens flip).
+    await page().evaluate(() => { document.documentElement.dataset.theme = 'light' })
+    await shoot('statuses-flyout-finding-light-1600.png')
+    await page().evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+    await away()
+    await openFlyout()
+    // A press of the count opens Sentinel; Escape closes it and the Statuses button has focus, which is where the fly-out was.
+    await inRow.click()
+    await expect(overlay()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await page().keyboard.press('Escape')
+    await expect(overlay()).toHaveCount(0, { timeout: 5_000 })
+    await expect.poll(() => page().evaluate(() => document.activeElement?.getAttribute('data-testid') ?? ''), { timeout: 5_000 }).toBe('status-button')
+    await expect.poll(() => savedSeen() ?? [], { timeout: 15_000 }).toContain('e2e-h3')
+    record('flyout-finding-opened', { seen: savedSeen() })
+    await push(snapOf([]))
+  })
+
+  test('Services pressed in the fly-out opens its overlay, and Escape gives focus back to the Statuses button', async () => {
+    await size(1600, 1000)
+    await closeFlyout()
+    await expectFolded('aicc')
+    await openFlyout()
+    const inRow = page().locator('[data-testid="status-services"]')
+    await expect(inRow).toBeVisible()
+    await shoot('statuses-flyout-services-1600.png')
+    await openFlyout()
+    await inRow.click()
+    const services = page().locator('[data-testid="services-panel"]')
+    await expect(services).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(flyout()).toHaveCount(0, { timeout: 5_000 })
+    await page().keyboard.press('Escape')
+    await expect(services).toHaveCount(0, { timeout: 10_000 })
+    await expect.poll(() => page().evaluate(() => document.activeElement?.getAttribute('data-testid') ?? ''), { timeout: 5_000 }).toBe('status-button')
+    await expectFolded('aicc')
+    record('flyout-services', { focus: 'status-button' })
   })
 })
 
