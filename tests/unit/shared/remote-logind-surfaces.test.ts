@@ -29,7 +29,7 @@ const KNOWN = 'Remote sessions through the session helper (preview): on a Linux 
 describe('SSH Persistent where logind ends your processes at logout: what the surfaces say', () => {
   it('the Feature Guide: through the helper too, not kept there, its next start carrying on; only an older Check keeps the usual path', () => {
     const m = body('machines')
-    expect(m).toContain('An SSH Persistent tab (the default for a config that never chose a Connection) goes through the helper too. On a machine whose last Check read that logind does not end your processes when you log out, it is kept there until you end it:')
+    expect(m).toContain('An SSH Persistent tab (one whose config has Persistent on, the default) goes through the helper too. On a machine whose last Check read that logind does not end your processes when you log out, it is kept there until you end it:')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(m).toContain('On a machine whose logind ends your processes when you log out, it is not kept (no re-attach; the machine\'s bar says so under Connection, and so do the tab\'s SSH pill in its header and its config\'s SSH Persistent chip when you point at them): its session ends when you close the tab, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder (see Known issues).')
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no answer goes through the helper not kept; an older Check starts nothing.

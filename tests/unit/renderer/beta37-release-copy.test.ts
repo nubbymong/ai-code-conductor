@@ -243,7 +243,8 @@ describe('the lines brought up to date', () => {
     expect(body).not.toContain('types it for you at the first shell prompt')
     expect(knowledge).not.toContain('With the remote sessions preview on (Windows; see The Machines page)')
     expect(knowledge).not.toContain('(Windows; see The Machines page), a Terminal only tab')
-    expect(knowledge).toContain('From 2.1.3-beta.38 (see The Machines page), a Terminal only tab')
+    // 2.1.3-beta.39: one way, so the guide says it once.
+    expect(knowledge).toContain('It opens through the session helper on its machine (see The Machines page), in the config\'s folder there')
   })
 
   it('a throwaway account becomes inactive on its day, with the exceptions: the tip', () => {
