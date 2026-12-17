@@ -47,7 +47,10 @@ export type Pins = Readonly<Record<string, boolean>> | undefined
 
 /** A group's pin, else the default's, else hidden. */
 export function isPinned(pins: Pins, id: string): boolean {
-  return pins?.[id] ?? pins?.['*'] ?? false
+  const own = pins?.[id]
+  if (typeof own === 'boolean') return own
+  const rest = pins?.['*']
+  return typeof rest === 'boolean' ? rest : false
 }
 
 /** Whether `part` of `group` is on the bar. A group that is off draws nothing anywhere. */
