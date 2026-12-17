@@ -28,7 +28,16 @@ colour, no gradient), here with the assistant's name as its words.
    clears it, so both show again. No chip of its own for All: All is already a context. The group is
    drawn only while two assistants are on and hold an account (plus the one the context filters by,
    so a pressed chip can always be let go, even with nothing left under it, where the list says
-   `No account matches`). The token and its x are gone.
+   `No account matches`). The token and its x are gone. A hairline (`--border-subtle`) before the
+   group sets it apart from the views: it is a second choice, not another view, and All with a chip
+   pressed lists that assistant's accounts only.
+3. The chips and the rest of the page (the review round): a chip for the other assistant than the
+   open account's closes that account's details, so no bar is headed by a card that is not on the
+   list (on a pair on one address the bar would have shown the other card's figures under the same
+   name and colour); an account added for another assistant than the pressed chip lets the chip go
+   (through the page's own context save, before the bar closes), so the new card joins the top of its
+   group and is not filtered out; and letting go of the last chip, which takes the group with it,
+   moves the focus to the row's last chip (New view) instead of dropping it to the window's body.
 
 ### The decisions, and why
 
@@ -86,12 +95,21 @@ colour, no gradient), here with the assistant's name as its words.
 
 Card content 326 px (CARD_WIDTH_PX less 1 px border and 16 px padding each side). Widest named pill
 69.1 px (Claude: 6 + 12 + 5 + 38.1 + 8), colour chip 8, widest role (Primary) 43.6, a "10 sessions" pill
-74.3, five gap-2 gaps 40: the name keeps 91.0 px, the test asks for at least 88.
+74.3, five gap-2 gaps 40: the name keeps 91.0 px, the test asks for at least 88. That is the card
+with no throwaway mark. A throwaway in its last 7 days also draws its mark ("Free plan", or "7d left"
+at 11 px) and a sixth gap: with the widest role and a "10 sessions" pill, the name keeps 34.5 px (a
+few letters; the whole name is on its hover and in the details bar), about 50 px less than before the
+lane. The test pins that worst stack at 30 px and says in its title that 88 px is not the claim there.
+It is rare (a throwaway close to its day, with sessions running, on a Primary or Default account);
+if it is judged too small, the role word should give way before the name, a change to the card's
+head the plan does not name.
 
 ### Tests, with the commit each went red in and green in
 
 Commits on the lane branch, in order: 27df07a5f (red), 4438096e6 (the named pill), e4bae3b56 (the
-chips), 2ed3f4011 (the page data cases), 359944b2b (red, the surfaces), 21a3cd8e8 (the surfaces).
+chips), 2ed3f4011 (the page data cases), 359944b2b (red, the surfaces), 21a3cd8e8 (the surfaces),
+2f986c34c (this fragment), 1394f6cac (the page's header comment); then the review round: e851dd027
+(red), 77a5206f0 (the fixes), and the commit carrying the changelog wording and this paragraph.
 
 - harness-pill.test.tsx, two new cases (the named pill's markup; its rules: room and type only, no
   fill, ring or height, a 12 px logo, 11 px words, no light-theme rule): red at 27df07a5f (no
@@ -113,6 +131,43 @@ chips), 2ed3f4011 (the page data cases), 359944b2b (red, the surfaces), 21a3cd8e
 - The surfaces (three cases in accounts-page.test.tsx: the Feature Guide's Accounts paragraph, the
   user guide's, What's New's 2.1.3-beta.40 entry; and beta33-release-copy.test.ts's user guide pin,
   moved to the words after the assistant): red at 359944b2b, green at 21a3cd8e8.
+
+### The review round (an independent Opus review of 1394f6cac)
+
+Fixed, each with its test: a chip that leaves the open card out closes its details (accounts-cards-
+page.test.tsx, the pair; red at e851dd027, green at 77a5206f0); an add for the other assistant lets
+the chip go, one for the pressed assistant keeps it, a failed add keeps both (accounts-page.test.tsx;
+red, then green at 77a5206f0); the focus after letting go of the last chip, and a press that keeps
+the group leaves the focus alone (same file); the hairline and the group's place after the views'
+row (same file, red at e851dd027). Pinned, green on purpose, and shown red by a mutation of the
+code (not committed): an assistant needs an account to have a chip (dropping the `holding` filter
+in AccountsPage.tsx turns the archived-Codex case and the focus case red), and the group's order
+(moving it before the row turns the group case red). The worst-stack width and the header comment
+of accounts-widths.test.ts now say what they measure. The changelog line says "easy to tell apart",
+the cards test paraphrases the owner instead of quoting altered words (the exact words are above),
+and three edited paragraphs are re-wrapped.
+
+Not changed, with the reason:
+- An e2e case for the pair and the chips in both themes (owner question 6): the lane's default is
+  none, and tests/e2e/accounts-page.spec.ts is not a file this lane was given. The chips, the pair
+  and the light theme are proven in jsdom and by tokens only; the Snap e2e shot shows four Claude
+  Code cards with the named pill, dark. Their picture waits for question 6's other reading.
+- The chip group's width at the 1280 px minimum window with the bar open (about 175 px, shrink-0,
+  outside the scrolling row on purpose so it is never hidden): the contexts row starts to scroll
+  sideways from two saved views instead of four. The row already scrolls with many views (open
+  point 11 of beta.31); the cost is the plan's, named here.
+- The group's accessible name "Assistant", against the Add panel's and the view editor's visible
+  "Provider" (and "Claude" on the chip against "Claude Code" in the panel): the plan names the group
+  "Assistant", and the pill's word is owner question 1. If the owner picks the other reading, the
+  chip, the pill and the two Provider labels are renamed together in one change. The view editor's
+  Provider rule is the same filter a second time: with the Claude chip pressed, a view with Provider
+  set to Codex counts 0 while it is built. Left for the pre-stable sweep.
+- A second account of another assistant arriving from outside the page (signed in in a terminal,
+  or a late registry read) while a saved chip is pressed on a page that was drawing no chips: the
+  chips come back pressed on the old assistant, which says why the new card is not listed, and one
+  press lists both. Letting the page clear a saved choice on any arrival would also clear it at
+  start-up, when the registry's accounts can arrive after the first drawing, so only the page's
+  own add lets the chip go.
 
 ### User-facing surfaces
 
@@ -140,4 +195,6 @@ validates it with `isProviderId`. No new setting key. No SSH status line file. B
 
 Nothing planned: the lane is one PR. Left to the owner's answers above: the other readings of
 questions 1 to 6. The Snap e2e accounts shot (the named pill on four real Claude Code cards) is for
-Fable's review once a Snap e2e dispatch has run on this branch.
+Fable's review: Snap e2e run 50090955128 on 1394f6cac passed, and its artifact
+snap-e2e-windows-2025 holds accounts-1432-two-columns.png. The run of the review round's tip is
+named in the PR.
