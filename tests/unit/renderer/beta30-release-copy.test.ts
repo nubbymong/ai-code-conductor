@@ -338,11 +338,9 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   // 6. On the usual SSH path, a home with a space keeps the app's own tmux from
   // being used (the wrapper's tmux path and the stage sentinel take only
   // [A-Za-z0-9_./-]; the push's bare $HOME words split).
-  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the issue is gone from the guide; the old path's own code stays until the deletion lane.
-  it('names no known issue for the usual SSH path to a home with a space (no tab takes that path now), and the old path\'s own tmux rule is still in its source', () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the issue is gone from the guide.
+  it('names no known issue for the usual SSH path to a home with a space (no tab takes that path now)', () => {
     expect(knowledge).not.toContain('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
-    expect(read('src/main/ssh-tmux.ts')).toContain('export const SAFE_TMUX_BIN_RE = /^[A-Za-z0-9_./-]+$/')
-    expect(read('src/shared/ssh-tmux-persistence.ts')).toContain('return `persistent session unavailable: ')
   })
 
   // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the attention issue for it is gone; a review on a Windows machine is refused as on a Mac.

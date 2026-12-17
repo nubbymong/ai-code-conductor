@@ -1,7 +1,8 @@
 /**
  * tmuxWheelScroll.ts — #85, the renderer half of mouse-wheel scrollback for
  * SSH sessions wrapped in tmux. The main half (the tmux key bindings) is
- * buildTmuxWheelBindings in src/main/ssh-tmux.ts; the bytes both sides agree
+ * buildTmuxWheelBindings in the old src/main/ssh-tmux.ts (deleted in
+ * 2.1.3-beta.40; its frozen copy is remote-helper/tmux-reattach.ts); the bytes both sides agree
  * on, and the whole rationale, live in src/shared/tmux-wheel.ts.
  *
  * Three jobs:

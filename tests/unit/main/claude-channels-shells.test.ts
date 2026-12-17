@@ -58,7 +58,7 @@ const REFUSED = [
 const APP = " --settings '/r/s.json' --mcp-config '/r/m.json'"
 const APP_ARGS = ['--settings', '/r/s.json', '--mcp-config', '/r/m.json']
 const brackets = (words: string[]): string => `${words.map((w) => `[${w}]`).join('')}\n`
-/** POSIX single quotes around `s`, as the tmux wrapper quotes its command (ssh-tmux.ts singleQuote). */
+/** POSIX single quotes around `s`, as a tmux wrapper quotes its command (the old ssh-tmux.ts singleQuote). */
 const singleQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
 
 describe.skipIf(SHELLS.length === 0)('a channel option and its channels in a real POSIX shell, stub programs only', () => {

@@ -37,7 +37,7 @@ import { leftDestinationAgrees } from './move-plan'
 
 // ── The frozen builders (copies of the old session code's) ─────────────────
 
-/** ssh-tmux.ts safeSid: the id as the old code named its tmux session and files. */
+/** The old ssh-tmux.ts safeSid: the id as the old code named its tmux session and files. */
 export function safeSid(sessionId: string): string {
   return sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
 }

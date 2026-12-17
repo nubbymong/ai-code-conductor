@@ -1,7 +1,8 @@
 // src/shared/ssh-tmux-persistence.ts
 //
 // #242 tier 5: the SSH tmux-persistence ladder (tiers 1-4, main process:
-// ssh-tmux.ts / ssh-tmux-stage.ts / ssh-tmux-push.ts) already threads its
+// the old ssh-tmux.ts / ssh-tmux-stage.ts / ssh-tmux-push.ts, deleted in
+// 2.1.3-beta.40) already threaded its
 // failure reason onto the `running-claude` flow state's `info` field, over
 // the EXISTING `ssh:flowState:<sessionId>` IPC channel (emitSshFlowState in
 // pty-manager.ts) -- that part shipped with tiers 1-4. What was missing is
@@ -23,10 +24,10 @@
  *     no usable tmux binary was ever detected for this session (defence-in-
  *     depth default; see pty-manager.ts's writeClaudeCmd doc comment).
  *   - `tmux-stage-fail:<reason>` -- tier 3 (curl/wget staging,
- *     ssh-tmux-stage.ts) failed; `<reason>` is one of
+ *     the old ssh-tmux-stage.ts) failed; `<reason>` is one of
  *     arch/download/digest/extract/terminfo/timeout/build-error.
  *   - `tmux-push-fail:<reason>` -- tier 4 (base64 push over the PTY,
- *     ssh-tmux-push.ts) failed; same reason vocabulary plus `aborted`.
+ *     the old ssh-tmux-push.ts) failed; same reason vocabulary plus `aborted`.
  * `terminfo` (a binary that installed but can't open a terminal — no
  * terminfo database on the remote) is the one reason both tiers 3 and 4
  * can report, called out separately in the #242 plan because it is the
@@ -96,8 +97,8 @@ export function resolveRunningClaudeInfo(
 
 /**
  * The remote tmux session a CCC session runs in: `ccc-<safeSid>`, where every
- * character outside [A-Za-z0-9_-] becomes `_` (the rule main's ssh-tmux.ts
- * safeSid applies when it creates the session).
+ * character outside [A-Za-z0-9_-] becomes `_` (the rule the old ssh-tmux.ts
+ * safeSid applied when it created the session).
  */
 export function tmuxSessionName(sessionId: string): string {
   return `ccc-${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`
