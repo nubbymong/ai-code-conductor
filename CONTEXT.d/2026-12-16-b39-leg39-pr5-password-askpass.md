@@ -3,8 +3,10 @@
 Lane LEG39, PR 5 of the legacy removal, on branch `chore/b39-legacy-askpass` (based on
 `40e15debb`). The NOT-YET list goes from three keys (`postCommandShell`,
 `postCommandOpens`, `password`) to two (`postCommandShell`, `postCommandOpens`) on this lane's own
-base; round 2 merged the aggregate, which holds PR 2 (`postCommandShell`), so at the merged tip it goes
-from two (`password`, `postCommandOpens`) to ONE: `postCommandOpens`.
+base; round 2 merged the aggregate, which holds PR 2 (`postCommandShell`), so at that merged tip it
+went from two (`password`, `postCommandOpens`) to ONE: `postCommandOpens`. Round 3 merged the
+aggregate again, which now holds PR 4 (`postCommandOpens`): at the merged tip the list is EMPTY (the last
+section below). Citations in this fragment are by name, not by line.
 
 ### What a password sign-in the app cannot run does now
 
@@ -14,28 +16,28 @@ started nothing). It now starts nothing, and the tab says its state:
 - `password` (state No password sign-in, action Edit config, class machine): the app's own
   cause that is left: no helper program on this computer, an app folder with a letter
   outside plain ASCII with no short name and no copy, or no password sign-in plugged in
-  (`src/shared/remote-machines.ts:141`, state `:253`).
+  (`REMOTE_ROUTE_REASONS.password` and `REMOTE_ROUTE_STATES.password`, `src/shared/remote-machines.ts`).
 - `oldSsh` (state Update ssh, action Check, class machine): this computer's ssh is
   older than 8.4 where the older askpass rule is not used, which is the Windows ssh,
   where the rule was not probed (accepted for beta.39, below)
-  (`src/shared/remote-machines.ts:142`, state `:254`; words `route.ts:415`, step
-  `route.ts:505`). A kept tab's note names Check, never End (`route.ts:642`).
+  (`REMOTE_ROUTE_REASONS.oldSsh` and `REMOTE_ROUTE_STATES.oldSsh`; its words in `ROUTE_WHY` and its
+  step in `HELPER_ONLY_STEP`, `route.ts`). A kept tab's note names Check, never End (`routeNoteOfStartedTab`).
 - The route is told the kind and never reads the sentence: `RouteInput.oldSsh`
-  (`route.ts:332`), given by `passwordSignInOf` from `SshSignIn.sshTooOld`
-  (`index.ts:179`, `askpass.ts:246` and `:523`). The update hand-over maps both keys
-  to its one `passwordSignIn` reason (`update-handover.ts:60`).
+  (`route.ts`), given by `passwordSignInOf` from `SshSignIn.sshTooOld`
+  (`remote-helper/index.ts`, and `askpass.ts`'s `oldSsh` and `appProblem`). The update hand-over maps both keys
+  to its one `passwordSignIn` reason (`update-handover.ts`).
 
 ### The three causes, and what each became
 
 1. **Ssh older than 8.4 (macOS and Linux): lifted by the older askpass rule.** An ssh
    before 8.4 ignores `SSH_ASKPASS_REQUIRE`, but runs its askpass program when no
    terminal is attached and `DISPLAY` is set. The lease of such an ssh adds `DISPLAY`
-   (`ASKPASS_DISPLAY`, `askpass.ts:147`; set at `:696`) and says `noTerminal`
-   (`askpass.ts:206`); `signInSpawnOptions` (`ssh-exec.ts:473`, used at `:774` and `:1091`,
-   and by the update flow's ender at `end-left-tmux.ts:191`) then starts that ssh with
+   (`ASKPASS_DISPLAY`, `askpass.ts`) and says `noTerminal`
+   (`askpass.ts`); `signInSpawnOptions` (`ssh-exec.ts`, used by the exec and the bridge,
+   and by the update flow's ender in `end-left-tmux.ts`) then starts that ssh with
    Node's `detached: true`, a session of its own, so it has no controlling terminal even
    when the app was started from one. `-x` stays in the argv, so no X11 is asked for. The
-   rule follows the system by default (`AskpassDeps.olderRule`, `askpass.ts:315`).
+   rule follows the system by default (`AskpassDeps.olderRule`, `askpass.ts`).
 2. **Ssh older than 8.4 (Windows): not lifted, said.** A Windows ssh older than 8.4 was
    not probed, so its version stays the app's problem and the tab says Update ssh with
    Check. (Probe P2 does not say otherwise: it ran a 9.5 ssh with a hidden console, no
@@ -50,15 +52,15 @@ started nothing). It now starts nothing, and the tab says its state:
 3. **App folder with a letter outside plain ASCII and no short name (Windows): lifted by an
    owner-only copy.** `askpass-copy.ts` puts a copy of the program in this account's
    folder under ProgramData (`aicc-askpass-<12 hex of a hash of the account>`,
-   `askpassCopyFolder`, `:48`), made owner-only by the app's own rule before anything is put
+   `askpassCopyFolder`), made owner-only by the app's own rule before anything is put
    in it (`secureScriptFoldersRule`, the app's rule for folders of programs, wired at
    `remote-machines-handlers.ts`: it reads the rights back and also what is directly
    inside the folder), written whole into a staging file, checked against the SHA-256
    of the program it came from, then moved to `aicc-helper-<12 hex of that SHA-256>.exe`.
-   The broker asks for it only after the short name was none (`askpass.ts:554`) and
-   checks it before every lease (`askpass.ts:569`, `:667`; the check is `place`,
-   `askpass-copy.ts:83`: made again once, never run when it still does not match; the note is
-   `ASKPASS_TEXT.copyChanged`, `askpass.ts:348`). A copy of an older build goes when the
+   The broker asks for it only after the short name was none (`look`, `askpass.ts`) and
+   checks it before every lease (`lease`, `askpass.ts`; the check is `place`,
+   `askpass-copy.ts`: made again once, never run when it still does not match; the note is
+   `ASKPASS_TEXT.copyChanged`, `askpass.ts`). A copy of an older build goes when the
    new one is in place.
 4. **No password sign-in in this run:** no longer the usual path; it says No password
    sign-in with Edit config.
@@ -157,6 +159,7 @@ helper yet" point, which the Settings text and How remote tabs work show), `docs
 section 3, `tests/live/remote-password.live.ts` header. Need nothing: the tips library (the
 state is on the tab, not a feature to discover), the guided tour and Feature Guide cards,
 README.
+Round 3 corrects this: the user-facing words that said a shape keeps the usual SSH path are swept (the last section).
 
 ### ADR-009 note
 
@@ -179,10 +182,10 @@ with its holder's connection).
   tests (take-over, replay queries, the Tokenomics sweep) fail only under the guard run's
   load and pass alone. CI runs them in its own environment.
 
-- Left for PR 4 (`postCommandOpens`): its NOT-YET shape, the usual path that serves it, and
-  the deletion of that path (PR 6) once the list is empty. PR 2 (`postCommandShell`) is in
-  the aggregate this branch merged in round 2, so `REMOTE_NOT_YET` is ONE key at the merged
-  tip, `postCommandOpens`; this PR does not touch it.
+- Left for PR 6: the deletion of the usual path and the code that serves it (the SSH branch of
+  `pty-manager.ts`, `usualPath` in `remote-helper/index.ts`, `REMOTE_USUAL_PATH_STATE`, the `today`
+  class, `todayTabs`, `restoredTabs`, `lastPath`), now that `REMOTE_NOT_YET` is empty (round 3). PR 2
+  (`postCommandShell`) and PR 4 (`postCommandOpens`) are in the aggregate this branch merged.
 - Not probed: a Windows ssh older than 8.4 (it is the Update ssh state, not a lift; accepted
   for beta.39, and a probe is on the beta.40 list, before stable: the round 2 section below;
   one that holds the rule there turns it on in one place, `AskpassDeps.olderRule`), and an
@@ -359,3 +362,105 @@ copy of its own; that no saved password is released while a look runs and then f
 waits, judges again, and the password is released only at ssh's prompt over the endpoint); that
 `connect()` reads the ssh again only where the ssh's version is what stops a password sign-in.
 Nothing new is read, written or run on a machine.
+
+### Round 3: the aggregate merged again (PR 4 in it), the NOT-YET list is empty
+
+**The merge** (`cb3d9639a`, a merge, never a rebase): `origin/loop/beta/beta39-aggregate` at `640d90ab2`
+(PR 2 and PR 4) into this lane. PR 4 lifted `postCommandOpens`, this lane lifted `password`, so
+`REMOTE_NOT_YET` is EMPTY at the merged tip, and no remote tab takes the usual SSH path any more:
+what the helper cannot run starts nothing and says its state. The old code (the SSH branch of
+`pty-manager.ts`, `usualPath` in `remote-helper/index.ts`, `REMOTE_USUAL_PATH_STATE`, the `today`
+class, `todayTabs`, `restoredTabs`, `lastPath`) is NOT deleted: that is PR 6.
+
+Which side won, per conflicting file:
+
+- `src/shared/remote-machines.ts`: the reasons keep `postCommandOpens` (class refused, the aggregate)
+  and `password` and `oldSsh` (class machine, this lane); the states keep all three. Nothing from
+  either side was dropped. One addition: `routeClassOf(reason)`, because with no key of class `notYet`
+  the compiler calls `=== 'notYet'` unreachable (TS2367, four places); `route.ts` and the list's filter
+  use it. The header and points no longer say a shape keeps the usual SSH path.
+- `src/renderer/changelog.ts`: both beta.39 lines kept (the aggregate's After connecting line, then this
+  lane's password line); the aggregate's login-shell line stands and this lane's copy of it is dropped.
+  `CHANGELOG.md` regenerated by `npm run changelog`.
+- `src/shared/app-knowledge.ts` (the one very long line): the aggregate's text stands, this lane's
+  password sentences laid over it; its sentence that a config "keeps the usual SSH path where" is gone.
+- `docs/USER_GUIDE.md`: one sentence that no tab takes the usual SSH path any more, naming the two
+  states (Opens a shell; No password sign-in or Update ssh).
+- `route-login-shells`, `route-states`, `route-tmux`, `saved-shape-map`, `config-types` tests: the
+  aggregate's rows kept, this lane's password rows kept, and the empty list pinned by hand in every
+  place that pins it (`route-login-shells`: `[...REMOTE_NOT_YET]` equals `[]`; `saved-shape-map`:
+  `NOT_YET_BY_HAND = {}`, length 0, and no row is `via: 'today'`; `config-types`: `notYet` is `[]`;
+  `route-states`: no state equals the Usual SSH path state). The loops over the list in those files
+  (`for (const k of REMOTE_NOT_YET)`) now run no row, which is stated next to each, and each file
+  pins the length first so a vacuous loop cannot hide a regrowth.
+
+**Empty list: what was checked.** The type `RemoteRouteReason` stays the key set (no union becomes
+`never`); `RemoteRouteClass` keeps `'notYet'` as a member (the old path's code still names it);
+`REMOTE_NOT_YET` is a frozen empty array; nothing builds a sentence or a table from it (the usual-path
+sentence is built from a reason, never from the list). The ADR-046 text "pinned at 12" is the decision
+as taken and stays.
+
+**The seam.** Tests that needed a shape on the old path (the SSH branch, `usualPath`, the usual-path
+note, the resume target of a usual-path tab) reach it through `tests/unit/remote-helper/old-path-seam.ts`:
+`takeTheUsualPath(reason)` sets one reason's class to `notYet` for one start and `restoreUsualPaths()`
+puts it back. `REMOTE_NOT_YET` is computed once and never touched, so it stays empty. Where a test only
+needed the saved password as an example, it now asserts the tab starts nothing and says its state
+(`pty-manager-route-codex`, `config-accounts-machine`, `route-cutover`, `route-states`,
+`launch-facts`, `claude-remote-resume`). PR 6 deletes the seam with the tests that need it.
+`remote-os-windows-machine.test.ts` and `teardown-ledger-helpers.test.ts` are back to the aggregate's
+versions (a saved password as the usual-path shape) with the seam around the one start; round 2's `su -`
+control and the "remote terminal" P6 row are gone. The seam has no Codex word (the WP1 gate matches it).
+
+**The class search for "a shape keeps the usual SSH path".** Method: `git grep -n -i "usual ssh path\|usual
+path"` over `src`, `docs`, `README.md` and `tests`, each hit read in its sentence. Corrected (present tense,
+no longer true): the Feature Guide's Remote sessions text and eight other passages in `app-knowledge.ts`
+(code review, key file, Snap, canvas idle prompt, failing command, image paste for Linux and Mac, the dev
+channels list), ten known-issue entries that described a tab on the usual path (closing an SSH tab at its
+password prompt; a home with a space; code review refused; three container entries; the Windows attention
+indicator; the Windows hooks; a Terminal only folder line; the key file), the user guide (three), the README
+(five), the tips library (four), the guided tour steps (five), the helper protocol (two), `remote-machines.ts`
+(header, point 5, the point on the cut-over), and the changelog's own beta.39 password line. Left as they
+are: history ("until beta.38", "took the usual SSH path before"), comparisons ("as on the usual SSH path"),
+the code and the tests of the old path (until PR 6), and the ADRs. Pins in `beta29` to `beta35` release-copy
+tests, `app-knowledge`, `container-surfaces` and `app-knowledge-post-connect-cli` follow the new words.
+
+**The recheck's two NITs.** (a) `ssh-exec.ts` said the older askpass rule "does not run" where an ssh is older
+than 8.4; it now says the rule is not used (a Windows ssh, not probed); `remote-machines.ts` was reworded at
+the merge. `app-platform-rules.test.ts` reads both files and fails on the two phrasings the comments used
+(written in parts in the test, so this log does not hold them): red `f82a31f2c`, green `a4784eae0`. (b) This fragment cites by name, not by line (the citations of
+`askpass.ts`, `route.ts` and `update-handover.ts` had moved), so there is nothing to re-read at the end.
+
+**The PR 4 merge check's three findings** (the orchestrator's check of the PR 4 merge), reader
+rows red `b1d847f03`, green `fde9ece23`:
+
+1. MINOR, fail open: `{ [ -f x ]; }>/dev/null && bash` and `{ command -v nix; }>/dev/null 2>&1 && nix develop`
+   (the closing brace with its redirection against it), and a redirection written before the test
+   (`>/dev/null 2>&1 command -v nix && nix develop`, `2>/dev/null [ -f x ] && bash`,
+   `2> /dev/null grep -q a b && bash`). `mayBeSkipped` counts the brace when the piece's first word is `}` alone
+   or `}` then `<` or `>`; `programRun` steps over a leading redirection word and, when it stands apart, its
+   target. Five refused rows, red first. The protocol's skip-check section says a group's closing brace counts
+   whether or not a redirection follows it, written apart or against the brace.
+2. NIT: `echo $(((1+2)*3)) && bash` and `n=$(((1+2)*3)) && bash` were refused (fail closed, wrongly): the
+   pattern is now `/(?<![$(])\(\([\s(]*$/`. Two control rows must be rewritten. The old pattern was tried at
+   every `((` of a run of brackets and read to the end of the run each time: 8000 brackets 36 ms, 80000 3.5 s;
+   40000 in the timing row 817 ms before, 5.6 ms after (with the rest of the reading), asserted under 300 ms.
+3. NIT, comments: `saved-shape-map.test.ts` (the nix develop rows no longer say a login shell outside the sh
+   family is the first reason), `pty-manager-route.test.ts` (the header says the list is empty and the folder
+   gate's bracket names the saved password as the shape), both in the merge commit, and
+   `route-plain-terminal.test.ts` (an attach starts nothing on a Claude Code tab from PR 4), `d862945b7`. The
+   "Not changed" sentence about the container comment is removed from the PR 4 fragment.
+
+ADR-009 note, round 3 (for the pre-stable round; betas skip the adversarial pass): this round touches no
+credential code. It changes the reader of the post-connect command (`post-connect-shape.ts`), which decides
+when the app rewrites a command that opens a shell and refuses one the CLI could not start from: both
+changes make it refuse MORE (a redirection beside a test is read as the test) except the arithmetic
+expansion, which was refused wrongly and is now rewritten; it is still true that a command the reader cannot
+read is refused. What to attack: a form of `$((`-like text that is a real arithmetic test and not an
+expansion, now that a `$` or `(` before `((` ends the match (`$(( ... ))` is never a test; `( ((x)) > 1 )`
+still is, being preceded by a blank).
+
+Not done, for the orchestrator: the description of the Conductor MCP server's `fetch_host_screenshot` tool
+(`conductor-mcp-server.ts`, text only) still says "for a session on the usual SSH path" (the file is on the
+security-sensitive list and the tool's old route goes with PR 6), and `helper-threat-model.md` still says a
+NOT-YET shape takes the usual SSH path (written as built in beta.38): both go with PR 6, which deletes the path. Windows ssh older than 8.4 stays unprobed (the
+beta.40 list, before stable).

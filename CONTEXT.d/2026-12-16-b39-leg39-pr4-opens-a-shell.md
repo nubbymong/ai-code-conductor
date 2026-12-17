@@ -410,8 +410,7 @@ tip); the fixes are commits of the integration branch.
 Also folded in, comments and headers only (`ced1d1c19`): the comment on `plainTerminalLaunchOf` names `sudoAnswerFor` and the one case that
 still throws (a Windows machine whose ssh shell the record does not read), and the test headers and notes that still said a login shell
 outside the sh family keeps the usual path (route-plain-terminal, route-post-connect-cli, saved-shape-map, the NOT-YET list in the header
-of the pty-manager route tests) say what it does now. Not changed: the comment before the folder-gate describe in pty-manager-route.test.ts
-that calls a container "on the NOT-YET list" (a container lane's wording, not this lane's).
+of the pty-manager route tests) say what it does now.
 
 ### Citations at the integration merge
 
