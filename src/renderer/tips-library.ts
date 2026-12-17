@@ -2463,4 +2463,19 @@ export const TIPS_LIBRARY: Tip[] = [
       },
     },
   },
+
+  {
+    id: 'tip.orchestration-preview',
+    category: 'ui-navigation',
+    complexity: 'simple',
+    priority: 26,
+    variants: {
+      primary: {
+        shortText: 'The Orchestration preview walks an orchestrated project',
+        title: 'The Orchestration Preview',
+        body: 'The **Orchestration preview**, first on the left rail, is a guided walkthrough of an orchestrated project in **eight chapters**, from **Plan** to **Status**, drawn from **sample data**. Nothing in it is real and nothing starts. Walk the chapters with the arrow keys, press a card to inspect it, and **Close** goes back to your sessions.',
+        focusHint: 'Left rail -- the Orchestration preview, first in the group',
+      },
+    },
+  },
 ]

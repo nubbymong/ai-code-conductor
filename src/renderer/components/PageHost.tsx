@@ -112,7 +112,7 @@ export const PageBody = memo(function PageBody({ page, shown, actions, logsSessi
     case 'logs': return <GlobalLogsView initialSessionId={logsSession} onInitialSessionConsumed={actions.onLogsSessionConsumed} />
     case 'settings': return <SettingsPage initialTab={settingsTab?.tab} tabRequest={settingsTab?.n} onNavigateToSessions={actions.onNavigateToSessions} onUpdateRequested={actions.onUpdateRequested} updateBusy={updateBusy} />
     case 'insights': return <InsightsPage onNavigateToSessions={actions.onNavigateToSessions} />
-    case 'cloud-agents': return <CloudAgentsPage />
+    case 'cloud-agents': return <CloudAgentsPage onClose={actions.onNavigateToSessions} />
     case 'tokenomics': return <TokenomicsPage />
     // `active` is kept as it was: it costs nothing beside the host.
     case 'machines': return <MachinesPage active={shown} focusMachine={machineFocus} onClose={actions.onNavigateToSessions} />

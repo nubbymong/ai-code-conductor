@@ -153,6 +153,8 @@ interface PageCase {
   reads: string | null
   /** Leave the page as a user would: a transcript open, a card shown. */
   drive?: (container: HTMLElement) => Promise<void>
+  /** A selector the drawn page holds when it is shown, not only some markup: a page that loads its pane (React.lazy) is proved with the pane, not with the box that stands in for it. */
+  has?: string
   /** Put the stores in the state the page needs. */
   seed?: () => void
 }
@@ -205,7 +207,10 @@ async function buildCases(): Promise<PageCase[]> {
       drive: async (c) => { await click(Array.from(c.querySelectorAll('button')).find((b) => /APP/.test(b.textContent || ''))) },
     },
     { page: 'insights', label: 'insights', reads: 'insights.getCatalogue', seed: seedCommon, answers: { 'insights.getCatalogue': [], 'insights.isRunning': false } },
-    { page: 'cloud-agents', label: 'cloud agents', reads: null },
+    {
+      page: 'cloud-agents', label: 'cloud agents', reads: 'cloudAgent.list', seed: seedCommon, has: '.nc',
+      drive: async () => { await vi.dynamicImportSettled() },
+    },
     {
       page: 'tokenomics', label: 'tokenomics', reads: 'tokenomics.indexStatus', seed: seedCommon,
       answers: {
@@ -310,6 +315,7 @@ describe('a hidden page does nothing', () => {
   it.each(CASES.map((c) => [c.label, c] as const))('%s', async (_label, c) => {
     await mountShown(c)
     expect(container.innerHTML.length, `${c.label} drew something`).toBeGreaterThan(50)
+    if (c.has) expect(container.querySelector(c.has), `${c.label} drew ${c.has}`).not.toBeNull()
 
     await act(async () => { root.render(tree(c, false)) })
     await settle(0)
@@ -353,6 +359,7 @@ describe('a page shown again reads again', () => {
     await settle()
     if (c.reads) expect(calls.slice(from), `${c.label} reads ${c.reads} on its return`).toContain(c.reads)
     expect(container.innerHTML.length, `${c.label} still has its page`).toBeGreaterThan(50)
+    if (c.has) expect(container.querySelector(c.has), `${c.label} still has ${c.has}`).not.toBeNull()
   })
 })
 

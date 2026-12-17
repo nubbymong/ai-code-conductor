@@ -794,7 +794,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
     expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, and Terminal only configs still run/)
     expect(readme).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
-    expect(readme).toMatch(/\*\*Cloud Agents\*\* \S+ being replaced in 2\.2 with new features\. In 2\.1\.3 its page says so, no agent starts, and the agents you saved are kept for 2\.2\./)
+    // 2.1.3-beta.39: its page is the Orchestration preview (orchestration-preview-surfaces.test.ts reads the rest).
+    expect(readme).toMatch(/Cloud agents is being replaced in 2\.2 with new features: in 2\.1\.3 no agent starts, and the agents you saved are kept for 2\.2/)
     expect(readme).not.toMatch(/Insights is unavailable/)
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
@@ -811,7 +812,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
     expect(guide).toMatch(/With Claude Code off, Insights runs for Codex accounts only and Ask Conductor runs\s+on Codex\. \*\*Terminal only\*\* configs still run\./)
     expect(guide).not.toMatch(/Cloud Agents runs Codex agents only|its cloud agents, a code review/)
-    expect(guide.replace(/\s+/g, ' ')).toMatch(/\*\*Cloud Agents\*\* is being replaced in 2\.2 with new features: in this version no agent starts, and the agents you saved are kept\./)
+    expect(guide.replace(/\s+/g, ' ')).toMatch(/Cloud agents is being replaced in 2\.2 with new features: in this version no agent starts, and the agents you saved are kept\./)
     expect(guide).not.toMatch(/for Claude Code also Insights|Insights is unavailable/)
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.

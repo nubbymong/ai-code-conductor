@@ -24,7 +24,7 @@ three things do and how an off switch looks; the page itself is not redrawn
    off). `startVisionAtBoot` and `applyVisionSwitch` (`src/main/vision-switch.ts:43`,
    `:57`) start or stop the browser only on a change against the last value acted
    on, in a queue, with errors logged and not thrown. `index.ts` calls the first
-   at boot (`:1545`) and the second from `onSettingsSaved` (`:966`), so an
+   at boot (`:1546`) and the second from `onSettingsSaved` (`:966`), so an
    unrelated save does nothing. `vision:launch` is refused with "Vision is off"
    (`src/main/ipc/vision-handlers.ts:66`, through `refusedWhileOff` at `:30`), and the Services Start browser entry is
    refused with the same words in Restart's `{id, label, why}` shape
@@ -250,7 +250,8 @@ The recheck of the last fix round passed, with these left to the merge, all sett
   lines are pinned in `agent-tools-switches-surfaces.test.ts`.
 - The citations above were checked against the merged tree: the boot start moved
   from `index.ts:1542` to `:1549` (the aggregate added lines above it; it reads `:1545` since the harness
-  built-in lane took four lines out above it), and six
+  built-in lane took four lines out above it; `:1546` at the merge of the Orchestration preview lane, whose
+  one added line, the comment before `registerCloudAgentHandlers`, is above it), and six
   more (`vision-handlers.ts`, `agent-tools.ts`, `conductor-mcp-server.ts`,
   `styles.css`) were already a line or more off at the lane's tip and now read as
   they stand. No other beta.39 fragment and no ADR from 054 on cites a line of a

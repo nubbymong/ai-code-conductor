@@ -8,6 +8,12 @@
  * its reload when the settings folder moves) and arms no timer, so the saved
  * list stays byte for byte as it was, for 2.2 to take over.
  *
+ * What the app does read of it is Earlier agents (2.1.3-beta.39, nothing
+ * lost): the two read channels answer the saved agents, as rows and as one
+ * agent's saved output, to the app's own window only (src/main/earlier-agents.ts
+ * has its own test). They read the saved list and nothing more: no request
+ * reaches the manager, nothing is written and no process starts.
+ *
  * The saved list is a fixture held in memory (config-manager is replaced
  * below), so no real settings folder is read or written.
  */
@@ -92,6 +98,9 @@ const CHANNELS = ['cloudAgent:dispatch', 'cloudAgent:cancel', 'cloudAgent:remove
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 const mainFrame = { id: 'main' }
 const APP_WINDOW = { sender: { mainFrame }, senderFrame: mainFrame }
+// The app's window, as main's getter hands it out; null once it is gone.
+let appWindow: unknown = null
+const getWindow = () => appWindow as never
 const call = (ch: string, ...args: unknown[]) => handlers.get(ch)!(APP_WINDOW, ...args)
 
 const BASE = { name: 'Tidy', description: 'Tidy the imports', projectPath: 'C:\\dev\\p' }
@@ -108,7 +117,8 @@ let timersAtStart = -1
 beforeAll(() => {
   disk.files.set('cloudAgents', SAVED)
   vi.useFakeTimers()
-  registerCloudAgentHandlers()
+  appWindow = { isDestroyed: () => false, webContents: APP_WINDOW.sender }
+  registerCloudAgentHandlers(getWindow)
   timersAtStart = vi.getTimerCount()
   vi.useRealTimers()
   for (const [ch, fn] of vi.mocked(ipcMain.handle).mock.calls) handlers.set(ch, fn as (...a: unknown[]) => unknown)
@@ -183,12 +193,53 @@ describe('the other requests', () => {
   it('stop has nothing to stop', async () => {
     expect(await call('cloudAgent:cancel', 'ca-running')).toBe(false)
   })
+})
 
-  it('the list and an output are empty: the page no longer asks, and nothing is read', async () => {
-    expect(await call('cloudAgent:list')).toEqual([])
-    expect(await call('cloudAgent:getOutput', 'ca-done')).toBe('')
-    for (const name of ['listAgents', 'getAgentOutput']) expect(manager[name], name).not.toHaveBeenCalled()
+describe('the saved agents are read, and only read', () => {
+  beforeEach(() => { for (const f of Object.values(manager)) f.mockClear(); appWindow = { isDestroyed: () => false, webContents: APP_WINDOW.sender } })
+  afterEach(() => {
+    for (const name of [...STARTS_OR_CHANGES, ...START_UP, 'listAgents', 'getAgentOutput']) expect(manager[name], name).not.toHaveBeenCalled()
+    noProcessStarted()
+    expect(disk.files.get('cloudAgents')).toBe(SAVED)
+    expect(disk.writes).toEqual([])
   })
+
+  /** The two saved agents as rows, newest first: the one a quit left running reads stopped. */
+  const ROWS = [
+    { id: 'ca-done', name: 'Docs', prompt: 'Write the docs', status: 'completed', at: 4, hasOutput: true },
+    { id: 'ca-running', name: 'Nightly tidy', prompt: 'Tidy the imports', status: 'stopped', at: 2, hasOutput: true },
+  ]
+  /** Everything but the app window's own top frame. */
+  const NOT_THE_APP: Array<[string, () => unknown]> = [
+    ['another window\'s page', () => ({ sender: { mainFrame: {} }, senderFrame: {} })],
+    ['no sender at all', () => ({})],
+    ['a frame inside the app window', () => ({ sender: APP_WINDOW.sender, senderFrame: { id: 'sub' } })],
+    ['the app window once it is gone', () => { appWindow = null; return APP_WINDOW }],
+  ]
+
+  it('the list answers the saved agents as rows, newest first', async () => {
+    expect(await call('cloudAgent:list')).toEqual(ROWS)
+  })
+
+  it('a row carries no folder, config or profile id, account, cost or token figure', async () => {
+    const said = JSON.stringify(await call('cloudAgent:list'))
+    expect(said).not.toMatch(/projectPath|dev\\|configId|profileId|accountEmail|cost|tokenUsage/)
+  })
+
+  it('an output is the one saved for that agent, and empty for anything else', async () => {
+    expect(await call('cloudAgent:getOutput', 'ca-running')).toBe('half way')
+    expect(await call('cloudAgent:getOutput', 'ca-done')).toBe('done')
+    expect(await call('cloudAgent:getOutput', 'ca-unknown')).toBe('')
+    for (const id of [undefined, null, 7, {}, ['ca-done']]) expect(await call('cloudAgent:getOutput', id)).toBe('')
+  })
+
+  for (const [what, event] of NOT_THE_APP) {
+    it(`from ${what}: the list is empty and an output is an empty string`, async () => {
+      const ev = event()
+      expect(await handlers.get('cloudAgent:list')!(ev)).toEqual([])
+      expect(await handlers.get('cloudAgent:getOutput')!(ev, 'ca-done')).toBe('')
+    })
+  }
 })
 
 describe('the words and the wiring', () => {

@@ -60,13 +60,13 @@ describe('SidebarNav tooltips', () => {
 
   it('keeps an instant, pointer-transparent custom tooltip on each nav button', () => {
     render()
-    const cloudAgents = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.getAttribute('aria-label') === 'Cloud Agents'
+    const preview = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.getAttribute('aria-label') === 'Orchestration preview'
     )
-    expect(cloudAgents).toBeTruthy()
-    const tip = cloudAgents!.querySelector('span[aria-hidden="true"]') as HTMLElement
+    expect(preview).toBeTruthy()
+    const tip = preview!.querySelector('span[aria-hidden="true"]') as HTMLElement
     expect(tip).toBeTruthy()
-    expect(tip.textContent).toBe('Cloud Agents')
+    expect(tip.textContent).toBe('Orchestration preview')
     expect(tip.className).toContain('pointer-events-none')
     expect(tip.className).toContain('group-hover:opacity-100')
   })

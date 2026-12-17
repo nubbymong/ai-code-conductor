@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Cloud agents is retired in 2.1.3 and replaced in 2.2. The Cloud Agents page
- * keeps its place on the rail and shows one message, and nothing else: no
- * agent, and no control to start, stop, edit or create one.
+ * Cloud agents is retired in 2.1.3 and replaced in 2.2. The page that keeps its
+ * view id (cloud-agents) is, from 2.1.3-beta.39, the Orchestration preview: a
+ * pane of mock data that starts, stops, edits and creates nothing. It shows no
+ * agent, not even one held in the store, and no control on it reaches a cloud
+ * agent write. For a user who saved agents (nothing lost) its header also
+ * holds one quiet entry, Earlier agents with its count, which opens the
+ * read-only list (earlier-agents.test.tsx).
  *
  * (This file held the agent card's status dot check, U6.2, until the card went
  * with the page's agent list. Its name stays: the WP1.33 baseline test
@@ -14,8 +18,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
-
-const WORDS = 'Cloud agents is being replaced in 2.2 with new features.'
 
 const { default: CloudAgentsPage } = await import('../../../src/renderer/components/CloudAgentsPage')
 const { useCloudAgentStore } = await import('../../../src/renderer/stores/cloudAgentStore')
@@ -34,25 +36,66 @@ afterEach(() => {
   useCloudAgentStore.setState({ agents: [], selectedAgentId: null, error: null })
 })
 
-const mount = () => act(() => { root.render(<CloudAgentsPage />) })
+const api = (window as any).electronAPI.cloudAgent as Record<string, { mockImplementation: (f: (...a: unknown[]) => unknown) => void; mock?: { calls: unknown[] }; mockClear?: () => void }>
+const WRITES = ['dispatch', 'cancel', 'remove', 'retry', 'clearCompleted'] as const
+const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() }) }
+const mount = async () => {
+  await act(async () => { root.render(<CloudAgentsPage onClose={() => {}} />) })
+  for (let i = 0; i < 100 && !container.querySelector('.nc'); i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)) })
+  await flush()
+}
 
-describe('the Cloud Agents page', () => {
-  it('shows the one message, and nothing else', () => {
-    mount()
-    expect(container.textContent).toBe(WORDS)
+describe('the page under the view id cloud-agents', () => {
+  it('shows the preview, and the retirement words are not on it', async () => {
+    await mount()
+    expect(container.querySelector('.nc h1')!.textContent).toBe('Advanced Orchestration Preview')
+    expect(container.textContent).not.toMatch(/being replaced in 2\.2/)
   })
 
-  it('has no control: nothing to press, type in, open or move to', () => {
-    mount()
-    const controls = container.querySelectorAll('button, input, select, textarea, a, [role="button"], [role="menu"], [role="menuitem"], [role="tab"], [tabindex], [contenteditable]')
-    expect([...controls].map((el) => el.outerHTML)).toEqual([])
+  it('has its own test id on the page, so the page is found by it', async () => {
+    await mount()
+    const page = container.querySelector('[data-testid="cloud-agents-page"]')
+    expect(page).not.toBeNull()
+    expect(page!.querySelector('.nc')).not.toBeNull()
   })
 
-  it('shows no agent, even one held in the store', () => {
+  it('shows no agent, even one held in the store', async () => {
     useCloudAgentStore.setState({
       agents: [{ id: 'ca-1', name: 'Nightly tidy', description: 'Tidy the imports', projectPath: 'C:/dev/p', status: 'running', createdAt: 1, output: 'half way' }] as never,
     })
-    mount()
-    expect(container.textContent).toBe(WORDS)
+    await mount()
+    expect(container.textContent).not.toMatch(/Nightly tidy|Tidy the imports|half way/)
+  })
+
+  it('no control on it reaches a cloud agent write: pressing every button of every chapter calls none', async () => {
+    for (const f of Object.values(api)) f.mockClear?.()
+    await mount()
+    const press = async () => {
+      for (const b of [...container.querySelectorAll<HTMLButtonElement>('button')]) {
+        if (!b.disabled && b.isConnected) await act(async () => { b.click() })
+      }
+    }
+    for (let chapter = 0; chapter < 8; chapter++) {
+      await press()
+      const next = container.querySelector<HTMLButtonElement>('.nc-next')!
+      await act(async () => { next.click() })
+    }
+    await flush()
+    for (const name of WRITES) expect(api[name].mock?.calls ?? [], name).toEqual([])
+  })
+
+  it('with saved agents: the header holds one entry, Earlier agents and its count, and no agent is on the page', async () => {
+    api.list.mockImplementation(() => Promise.resolve([
+      { id: 'ca-1', name: 'Nightly tidy', prompt: 'Tidy the imports', status: 'stopped', at: 2, hasOutput: true },
+      { id: 'ca-2', name: 'Docs', prompt: 'Write the docs', status: 'completed', at: 4, hasOutput: false },
+    ]))
+    try {
+      await mount()
+      const entries = [...container.querySelectorAll('.nc-bar [data-testid="earlier-agents-open"]')]
+      expect(entries.map((el) => el.textContent)).toEqual(['Earlier agents2'])
+      expect(container.textContent).not.toMatch(/Nightly tidy|Docs/)
+    } finally {
+      api.list.mockImplementation(() => Promise.resolve([]))
+    }
   })
 })

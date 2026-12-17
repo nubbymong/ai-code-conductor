@@ -6,11 +6,11 @@
  *
  * Navigation model (rc.10, pages-as-tabs): the sidebar nav rail has NO
  * "Sessions" button — 'sessions' is the DEFAULT view. Every rail entry
- * (Cloud Agents, Insights, Tokenomics, Agent tools, Memory, Logs, Settings,
+ * (Orchestration preview, Insights, Tokenomics, Agent tools, Memory, Logs, Settings,
  * Feature Guide) opens its page as a TAB in the main strip; closing the last
  * page tab falls back to the sessions stage. Rail buttons carry the stable
  * `data-tour="nav-<view>"` anchor (aria-labels are legitimately dynamic —
- * e.g. Cloud Agents becomes "N agents running" — so the anchor, not the
+ * e.g. a page's name can carry a count — so the anchor, not the
  * accessible name, is the src-sanctioned stable selector; see SidebarNav).
  * The old clickNavButton(index) helper clicked `.px-2.pt-2 button` by INDEX
  * against a nav order that no longer exists (index 1 landed on Insights).

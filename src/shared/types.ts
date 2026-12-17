@@ -681,6 +681,28 @@ export interface CloudAgentRequestRejected {
   rejected: string
 }
 
+/** How an agent saved before cloud agents was retired reads in the Earlier
+ *  agents list: as it ended, or `stopped` for every other state it was saved in
+ *  (running, pending), because a quit ended it and nothing resumes it. */
+export type EarlierAgentStatus = 'completed' | 'failed' | 'cancelled' | 'stopped'
+
+/** One saved agent in the Earlier agents list (cloudAgent:list): what a reader
+ *  needs to find it and read it, and nothing about where or as whom it ran. The
+ *  output comes on request (cloudAgent:getOutput), for one agent. */
+export interface EarlierAgentRow {
+  id: string
+  name: string
+  /** What the agent was asked to do: the saved description. */
+  prompt: string
+  status: EarlierAgentStatus
+  /** When it was last saved (ms), else when it was made. */
+  at: number
+  /** An output was saved: it is read on request, not carried here. */
+  hasOutput: boolean
+  /** The error it saved, when it saved one. */
+  error?: string
+}
+
 // ── Insights ──
 
 export interface InsightsRun {

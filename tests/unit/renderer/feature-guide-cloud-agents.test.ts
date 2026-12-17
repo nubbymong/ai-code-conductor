@@ -49,9 +49,10 @@ describe('the card\'s screenshot and the feature request form', () => {
     expect(tool.split('\n').filter((l) => /cloud.?agents?|SAMPLE_CLOUD|demo-agent-/i.test(l))).toEqual([])
   })
 
-  it('[host] the feature request form offers it as being replaced in 2.2, not as a working area', () => {
+  it('[host] the feature request form offers the page as the Orchestration preview, not as a working area', () => {
     const form = repo('.github/ISSUE_TEMPLATE/feature_request.yml')
-    expect(form).toMatch(/^ {8}- Cloud Agents \(being replaced in 2\.2\)\r?$/m)
+    expect(form).toMatch(/^ {8}- Orchestration preview\r?$/m)
+    expect(form).not.toMatch(/Cloud Agents/)
     expect(form).not.toMatch(/Cloud Agents \/ Teams/)
   })
 })
