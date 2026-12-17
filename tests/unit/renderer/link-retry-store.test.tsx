@@ -299,6 +299,65 @@ describe('a Reconnect that was pressed', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  describe('two lost tabs on one machine, one press', () => {
+    const two = () => [tab('t1', 'demo-session', { did: 'did-build' }), tab('t2', 'other-session', { did: 'did-build' })]
+    type Deps = { check: (did: string) => Promise<unknown> }
+    const depsOf = (id: string) => door.routeActionRun.mock.calls.find((c) => c[1] === id)![2] as Deps
+    function pressBoth() {
+      linkRetryWord(word('t1', 'gaveup'))
+      linkRetryWord(word('t2', 'gaveup'))
+      reconnectPart(partsNow(two())[0])
+      expect(door.routeActionRun).toHaveBeenCalledTimes(2)
+    }
+
+    it('ask main for ONE Check, so the second tab is not answered machine-busy and released at once', async () => {
+      // Main answers a second Check on a machine at once with machine-busy (ok false): two Checks would
+      // release the second tab's pressed state before the first Check had ended, and its Restart would run.
+      door.check.mockResolvedValueOnce({ ok: true, message: '' })
+      door.check.mockResolvedValue({ ok: false, messageCode: 'machine-busy' } as never)
+      pressBoth()
+      await Promise.all([depsOf('t1').check('did-build'), depsOf('t2').check('did-build')])
+      expect(door.check).toHaveBeenCalledTimes(1)
+      expect(pressed().sort()).toEqual(['t1', 't2'])
+      expect(partsNow(two())).toMatchObject([{ state: 'reconnecting', tabs: [{ id: 't1', reconnect: false }, { id: 't2', reconnect: false }] }])
+    })
+
+    it('both tabs wait for that one answer: neither Check is answered before it, and both Restarts follow it', async () => {
+      let answer!: (r: { ok: boolean; message: string }) => void
+      door.check.mockReturnValueOnce(new Promise((res) => { answer = res }))
+      pressBoth()
+      const settled: string[] = []
+      const a = depsOf('t1').check('did-build').then(() => settled.push('t1'))
+      const b = depsOf('t2').check('did-build').then(() => settled.push('t2'))
+      await Promise.resolve(); await Promise.resolve()
+      expect(settled).toEqual([])
+      answer({ ok: true, message: '' })
+      await Promise.all([a, b])
+      expect(settled.sort()).toEqual(['t1', 't2'])
+      expect(door.check).toHaveBeenCalledTimes(1)
+      expect(pressed().sort()).toEqual(['t1', 't2'])
+    })
+
+    it('a Check that does not reach the machine releases both tabs, with their button', async () => {
+      door.check.mockResolvedValue({ ok: false, message: 'no answer' })
+      pressBoth()
+      await Promise.all([depsOf('t1').check('did-build'), depsOf('t2').check('did-build')])
+      expect(door.check).toHaveBeenCalledTimes(1)
+      expect(pressed()).toEqual([])
+      expect(partsNow(two())).toMatchObject([{ state: 'unreachable', tabs: [{ id: 't1', reconnect: true }, { id: 't2', reconnect: true }] }])
+    })
+
+    it('a second press asks again: the Check belongs to one press, not to the machine for good', async () => {
+      door.check.mockResolvedValue({ ok: false, message: 'no answer' })
+      pressBoth()
+      await Promise.all([depsOf('t1').check('did-build'), depsOf('t2').check('did-build')])
+      door.routeActionRun.mockClear()
+      reconnectPart(partsNow(two())[0])
+      await Promise.all([depsOf('t1').check('did-build'), depsOf('t2').check('did-build')])
+      expect(door.check).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it('a Check that throws is a Check that did not reach it', async () => {
     door.check.mockRejectedValue(new Error('ipc closed'))
     press()
