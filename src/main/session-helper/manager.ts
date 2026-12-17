@@ -2201,8 +2201,12 @@ export class SessionHelperManager implements MachinesSource {
           return
         }
         if (e.seq <= lastSeq) return
-        // The first event after an attach with no count sets it: no gap.
-        if (!counting) { counting = true; lastSeq = e.seq - 1 }
+        // The first event after an attach with no count sets it: no gap in the
+        // numbers before it (the session's own numbering went on while the app
+        // was away). The holder's own count of what it dropped just before this
+        // event (`lost`, most likely while no app was attached) is real, so the
+        // count is set that far below it and the line still says them.
+        if (!counting) { counting = true; lastSeq = Math.max(0, e.seq - 1 - (e.lost ?? 0)) }
         feed.taken(e, lastSeq)
         lastSeq = e.seq
         deps.event(appId, e)

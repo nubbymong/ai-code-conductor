@@ -234,7 +234,7 @@ function freshAttached(sid: string, prev: FakeHolder | undefined): boolean {
  * the update lets both go, kills every PTY and exits. Then, in the gap, the
  * CLI writes and its hook mode posts an event, which its holder queues.
  */
-async function updated(startSeq = 0): Promise<{ hc: FakeHolder; ho: FakeHolder; stream: number }> {
+async function updated(startSeq = 0, lost?: number): Promise<{ hc: FakeHolder; ho: FakeHolder; stream: number }> {
   const m1 = await startedWith(makeManager())
   const claude = spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
   const other = spawnAgentPty(otherTab(OTHER_TAB), SHELL, [], agentOpts())
@@ -264,7 +264,9 @@ async function updated(startSeq = 0): Promise<{ hc: FakeHolder; ho: FakeHolder; 
   hc.output('written while no app was there\r\n')
   // The session's own numbering: a session that ran for hours has sent many events already.
   hc.seq = startSeq
-  hc.hookEvent('Stop', { hook_event_name: 'Stop', session_id: CONV })
+  // `lost`: how many events the holder dropped just before this one (its queue was full while no app was there).
+  if (lost === undefined) hc.hookEvent('Stop', { hook_event_name: 'Stop', session_id: CONV })
+  else hc.sendEvent({ t: 'event', seq: ++hc.seq, kind: 'Stop', payload: { hook_event_name: 'Stop', session_id: CONV }, lost })
   served = []
   servedOther = []
   return { hc, ho, stream }
@@ -1451,8 +1453,8 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
       unserve: () => {},
     } as KeptLaunchBindings)
   })
-  async function keptAtNextStart(o: { serveMs?: number; startSeq?: number } = {}): Promise<{ m2: SessionHelperManager; hc: FakeHolder }> {
-    const run1 = await updated(o.startSeq)
+  async function keptAtNextStart(o: { serveMs?: number; startSeq?: number; lost?: number } = {}): Promise<{ m2: SessionHelperManager; hc: FakeHolder }> {
+    const run1 = await updated(o.startSeq, o.lost)
     logs.length = 0
     // Run 1's own terminal ended its hook record at the update's kill: only this start's count.
     endedHooks = []
@@ -1503,10 +1505,16 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
   // the first event after the attach was read as a loss of every event before
   // it. The first event after an attach sets the count; a real gap after it is
   // still said. Nothing else reads the first number as a loss: the signals
-  // module (session-signals/hooks.ts helperHookEvent) never reads `seq`, and
-  // its own count of what the holder dropped is the frame's `lost`.
+  // module (session-signals/hooks.ts helperHookEvent) never reads `seq`. The
+  // holder's own count of what it dropped just before an event (the frame's
+  // `lost`, most likely while no app was attached) is real, so the first
+  // event's count is set `lost` below its number: with none nothing is said,
+  // with some the line says them, as "N lost by its holder" (the keeper's
+  // first event and a take-over's with no keeper before it, both below).
   // Mutants: the count not set by the first event (the first case fails);
-  // every gap silenced (the later cases fail).
+  // every gap silenced (the later cases fail); the first event's `lost`
+  // dropped (the two `lost` cases fail); the count set only for an unseen
+  // keeper (the direct take-over case fails).
   const missing = (): string[] => logs.filter((l) => l.includes('hook event(s) missing'))
 
   it('a session that went on numbering while the app was away: the first event after the attach, at any number, says nothing; a jump after it is said, with the right count', async () => {
@@ -1525,6 +1533,42 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
     await until(() => events.length === 3, 'the event after the jump')
     expect(events[2]).toMatchObject({ e: { seq: 16740 } })
     expect(missing()).toEqual([`[session-helper] ${CLAUDE_TAB}: 4 hook event(s) missing before Stop #16740: 0 dropped here while its hook route was off, 0 lost by its holder, 4 not accounted for`])
+  })
+
+  it('the first event carries the holder\'s own count of what it dropped: the line still says them, as lost by its holder, and no more', async () => {
+    // Events 16731 to 16733 were dropped by the holder's full queue while no app was there; 16734 is the first the app reads.
+    const { m2 } = await keptAtNextStart({ serveMs: 30, startSeq: 16733, lost: 3 })
+    m2.restoredTabs?.([{ id: CLAUDE_TAB, cwd: CWD }])
+    await until(() => events.length === 1, 'the event its holder queued while the app was away')
+    expect(events[0]).toMatchObject({ id: CLAUDE_TAB, e: { seq: 16734, kind: 'Stop', lost: 3 } })
+    expect(missing()).toEqual([`[session-helper] ${CLAUDE_TAB}: 3 hook event(s) missing before Stop #16734: 0 dropped here while its hook route was off, 3 lost by its holder, 0 not accounted for`])
+  })
+
+  it('a tab shown at once, taken over with no keeper before it (the commoner restart): its first event, at any number, says nothing, a jump after it is said, and a first event that carries a loss says it', async () => {
+    const { hc } = await keptAtNextStart({ startSeq: 16733 })
+    const keeper = hc.attached
+    expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).not.toBeNull()
+    await until(() => !!hc.attached && hc.attached !== keeper && hc.attached.ackedCaps.includes('hooks'), 'the take-over to attach')
+    await until(() => events.length === 1, 'the event its holder queued')
+    expect(events[0]).toMatchObject({ id: CLAUDE_TAB, e: { seq: 16734 } })
+    expect(missing(), 'no keeper, no count: the first event sets it').toEqual([])
+    hc.hookEvent('Stop', { hook_event_name: 'Stop', session_id: CONV })
+    await until(() => events.length === 2, 'the next event')
+    expect(missing(), 'in step with the count').toEqual([])
+    // Two the app never took (16736, 16737), then 16738.
+    hc.seq = 16737
+    hc.hookEvent('Stop', { hook_event_name: 'Stop', session_id: CONV })
+    await until(() => events.length === 3, 'the event after the jump')
+    expect(missing()).toEqual([`[session-helper] ${CLAUDE_TAB}: 2 hook event(s) missing before Stop #16738: 0 dropped here while its hook route was off, 0 lost by its holder, 2 not accounted for`])
+  })
+
+  it('the same take-over with no keeper, the first event carrying the holder\'s loss: the line says it and nothing is left unaccounted for', async () => {
+    const { hc } = await keptAtNextStart({ startSeq: 16733, lost: 2 })
+    const keeper = hc.attached
+    expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).not.toBeNull()
+    await until(() => !!hc.attached && hc.attached !== keeper && hc.attached.ackedCaps.includes('hooks'), 'the take-over to attach')
+    await until(() => events.length === 1, 'the event its holder queued')
+    expect(missing()).toEqual([`[session-helper] ${CLAUDE_TAB}: 2 hook event(s) missing before Stop #16734: 0 dropped here while its hook route was off, 2 lost by its holder, 0 not accounted for`])
   })
 
   it('the take-over after the keeper goes on from the keeper\'s count: the keeper\'s first event set it, so a real gap after the take-over is still said, and none is said for the first', async () => {
