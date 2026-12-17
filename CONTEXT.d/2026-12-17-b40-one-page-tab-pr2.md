@@ -324,7 +324,11 @@ include a session tab on screen beside two pins and the page tab, dark and light
    the page tab 136px (a block of 322px, where one width made it 414px: the short names give 92px back to the
    session row with Logs and Insights pinned); at 540px Insights is 65.5px and Logs 56px, the page tab 136px, the
    block 264px (under half of 540); with nine pins in 940px every pin is at 56px and the page tab 135.4px; with
-   seven in 800px, the same (135.5px). The strip test pins the rules as text (red on the old stylesheet: 1
+   seven in 800px, the same (135.5px). In the built app (the first Snap run of the round, a main column held to
+   860px) the strip read Insights 106px, Logs 89px and the page tab 136px, the pins upright and the page tab italic;
+   the shorter pins gave the session row about 77px back, so every session tab fit and More tabs was off, which
+   failed that run's read of it. The stand-in is 760px now (`0758aa51e`), a row narrower than the old 860px one
+   was with three 136px tabs. The strip test pins the rules as text (red on the old stylesheet: 1
    failed), the e2e reads follow it (no more "one width": the page tab 135 to 136, each pin 56 or more and
    narrower than the page tab, the pins narrower together at 540px).
 6. **The cue at narrow widths (minor/nit).** The pinned tabs go first; the page tab keeps its name to the last.
@@ -340,7 +344,7 @@ include a session tab on screen beside two pins and the page tab, dark and light
    `tab-on-screen.test.tsx` and `page-hidden-idle.test.tsx`, which pin the PageHost line, follow it (`2e029e52e`).
 
 Commits of the round, in order: `5d1dc7239`, `661cfd769` (Tokenomics); `d83946a85`, `fbe4e7d05` (the keep rule, no
-Unpin); `79530b262`, `c6f5d4c8f` (widths); `2e029e52e` (the older pins); `702253f72` (the surfaces: What's New and
+Unpin); `79530b262`, `c6f5d4c8f` (widths); `2e029e52e` (the older pins); `0758aa51e` (the e2e stand-in, after the first Snap run failed on it); `702253f72` (the surfaces: What's New and
 `CHANGELOG.md`, Feature Guide and Ask Conductor's knowledge, the tip `tip.pages-as-tabs` (id kept), the training
 steps, the README and the user guide drop Unpin Tab and say the keep rule and the widths).
 Touched tests together: 12 files, 398 passed. The WP1 gate: 8 of 8 (taken after the Tokenomics and keep-rule
