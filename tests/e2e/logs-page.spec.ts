@@ -107,16 +107,21 @@ const MESSAGES = [
   { runId: 8, idx: 4, ts: noon(0, 11, 18), role: 'user', kind: 'message', content: 'Good. Add a note to the changelog.', toolName: null, toolMeta: null },
   { runId: 8, idx: 5, ts: noon(0, 11, 20), role: 'assistant', kind: 'message', content: 'Added: "Fixed the flaky retry test by waiting for the server to say it is ready."', toolName: null, toolMeta: null },
 ]
-const OUTLINE = [
-  { kind: 'prompt', runId: 7, idx: 0, ts: noon(1, 17, 40) },
-  { kind: 'resume', runId: 8, idx: 0, ts: noon(0, 9, 5) },
-  { kind: 'prompt', runId: 8, idx: 1, ts: noon(0, 9, 6) },
-  { kind: 'prompt', runId: 8, idx: 4, ts: noon(0, 11, 18) },
-]
+// what the worker answers: the reader's prompts, and where a run took the conversation up again
+const OUTLINE = {
+  prompts: [
+    { runId: 7, idx: 0, ts: noon(1, 17, 40) },
+    { runId: 8, idx: 1, ts: noon(0, 9, 6) },
+    { runId: 8, idx: 4, ts: noon(0, 11, 18) },
+  ],
+  resumes: [{ runId: 8, idx: 0, ts: noon(0, 9, 5) }],
+}
+// the matched words sit between two control characters (SNIPPET_MARK_OPEN, SNIPPET_MARK_CLOSE of the shared types)
+const M = (word: string): string => `\u0001${word}\u0002`
 const HITS = [
-  { runId: 8, idx: 3, conversationId: 2, ts: noon(0, 9, 12), role: 'assistant', provider: 'claude', projectCwd: '/work/alpha', machineId: null, snippet: 'Fifty of fifty pass with the port wait in place. The delay was the [cause].' },
-  { runId: 4, idx: 6, conversationId: 4, ts: noon(1, 15, 2), role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, snippet: 'Say what the [cause] of the retry change was, in one line.' },
-  { runId: 5, idx: 2, conversationId: 5, ts: noon(1, 10, 41), role: 'assistant', provider: 'claude', projectCwd: '/work/alpha', machineId: 'pi', snippet: 'The parser change is the [cause] of the extra allocation.' },
+  { runId: 8, idx: 3, conversationId: 2, ts: noon(0, 9, 12), role: 'assistant', provider: 'claude', projectCwd: '/work/alpha', machineId: null, title: 'Fix the flaky retry test', live: false, snippet: `Fifty of fifty pass with the port wait in place. The delay was the ${M('cause')}.` },
+  { runId: 4, idx: 6, conversationId: 4, ts: noon(1, 15, 2), role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, title: 'Draft the release notes', live: false, snippet: `Say what the ${M('cause')} of the retry change was, in one line.` },
+  { runId: 5, idx: 2, conversationId: 5, ts: noon(1, 10, 41), role: 'assistant', provider: 'claude', projectCwd: '/work/alpha', machineId: 'pi', title: 'Review the parser change', live: false, snippet: `The parser change is the ${M('cause')} of the extra allocation.` },
 ]
 
 /** The window on the primary display at this size, shown; what was drawn is recorded. */
@@ -208,8 +213,29 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await expect(page().locator('[data-testid="chat-transcript"]')).toBeVisible()
     await expect(open().locator('[data-quiet="command"]')).toHaveCount(1)
     await expect(page().locator('.lg-rail')).toHaveAttribute('aria-hidden', 'true')
+    // The page's own CSS must not take the padding off a row, the border off a chip, or the padding off the transcript's
+    // own buttons: a rule over every button of the page once did (an unlayered rule beats the utilities of a chip).
+    const row = await list().locator('[data-testid="log-conversation"]').first().evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { top: parseFloat(s.paddingTop), left: parseFloat(s.paddingLeft), right: parseFloat(s.paddingRight), cursor: s.cursor }
+    })
+    expect(row.left).toBeGreaterThanOrEqual(8)
+    expect(row.right).toBeGreaterThanOrEqual(8)
+    expect(row.top).toBeGreaterThanOrEqual(4)
+    expect(row.cursor).toBe('pointer')
+    const chip = await page().locator('[data-testid="logs-by-recent"]').evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { border: parseFloat(s.borderTopWidth), left: parseFloat(s.paddingLeft), height: el.getBoundingClientRect().height }
+    })
+    expect(chip.border).toBeGreaterThanOrEqual(1)
+    expect(chip.left).toBeGreaterThanOrEqual(8)
+    expect(chip.height).toBeGreaterThanOrEqual(26)
+    const tool = await page().locator('[data-testid="chat-transcript"] button[aria-expanded]').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
+    expect(tool.left).toBeGreaterThanOrEqual(8)
+    const fold = await list().locator('[data-testid="log-group-fold"]').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
+    expect(fold.left).toBeGreaterThanOrEqual(8)
     await atRest()
-    record('list', { rows: await list().locator('[data-testid="log-conversation"]').count(), head: await page().locator('[data-testid="logs-count"]').textContent() })
+    record('list', { padding: { row, chip, tool, fold }, rows: await list().locator('[data-testid="log-conversation"]').count(), head: await page().locator('[data-testid="logs-count"]').textContent() })
     await page().screenshot({ path: path.join(OUT, 'logs-list.png') })
   })
 

@@ -3026,8 +3026,10 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-ib:hover, .lg-ib[aria-expanded="true"] { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
 
 .lg-body { --lg-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace; flex: 1; min-height: 0; display: flex; font-size: 12px; line-height: 16px; color: var(--text-primary); background: var(--surface-stage); }
-.lg-body button { font: inherit; color: inherit; margin: 0; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
-.lg-body :is(button, [tabindex]):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+/* The page's own buttons say what they need (no reset over every button in the page: an unlayered rule here would beat the Chip's utilities and the transcript's own buttons, and take the padding off the rows and the border off the chips). The base layer already gives a button the font and colour of its parent, no border and no fill. */
+.lg-row, .lg-fold, .lg-qline, .lg-state .lg-retry, .lg-find .x, .lg-ib { cursor: pointer; }
+.lg-qline:disabled { cursor: default; }
+.lg-body :is(.lg-row, .lg-fold, .lg-qline, .lg-retry, .lg-ib, .lg-find .x, .lg-chead .svc-dots):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 .lg-sp { flex: 1; min-width: 0; }
 
 /* the list */
@@ -3038,6 +3040,12 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-h { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
 .lg-h .lg-c { font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .lg-h .lg-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* what a group head draws before its name: an account's colour, a machine's system, the live dot; a project's folder is in the mono face */
+.lg-mk { flex: none; color: var(--text-muted); }
+.lg-mk > svg { display: block; }
+.lg-h[data-by="projects"] .lg-nm { font-family: var(--lg-mono); font-size: 11.5px; }
+/* the conversation the delete dialog is about */
+.lg-dname { padding: 2px 0 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
 .lg-tray { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 3px; border-radius: 9px; border: 1px solid var(--border-subtle); background: var(--surface-panel); }
 .lg-rows { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 
@@ -3086,8 +3094,13 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-chead .svc-dots { flex: none; }
 .lg-main { position: relative; flex: 1; min-height: 0; display: flex; }
 .lg-tx { flex: 1; min-width: 0; padding: 0 12px; }
-.lg-quiet { display: flex; align-items: baseline; gap: 8px; min-height: 22px; margin: 2px 0; font-size: 11px; line-height: 18px; color: var(--text-muted); }
-.lg-quiet time { font-family: var(--lg-mono); font-size: 10px; font-variant-numeric: tabular-nums; }
+.lg-quiet { display: flex; flex-direction: column; min-height: 22px; margin: 2px 0; font-size: 11px; line-height: 18px; color: var(--text-muted); }
+.lg-qline { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 22px; padding: 0 8px; border-radius: 6px; text-align: left; font: inherit; color: inherit; transition: color 220ms, background-color 150ms; }
+.lg-qline:not(:disabled):hover { color: var(--text-secondary); background: var(--row-lit); }
+.lg-qline time { font-family: var(--lg-mono); font-size: 10px; font-variant-numeric: tabular-nums; }
+.lg-qtext { margin: 2px 8px 4px; padding: 6px 8px; max-height: 240px; overflow: auto; border-radius: 6px; background: var(--surface-sunken, var(--surface-panel)); font-family: var(--lg-mono); font-size: 11px; line-height: 16px; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* the match the reader picked keeps a still mark on its line (the fade of a jump is gone in 1.8 s, and under reduced motion it never plays) */
+.lg-tx [data-picked="true"] { box-shadow: inset 2px 0 0 var(--color-yellow); }
 
 /* the outline: a tick for each prompt, a longer one where it was resumed, a line for each new day */
 .lg-rail { flex: none; position: relative; width: 16px; margin: 14px 6px 14px 0; }
@@ -3096,4 +3109,6 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-rail i[data-k="resume"] { width: 10px; background: var(--accent); }
 .lg-rail i[data-k="day"] { right: 0; width: 16px; height: 1px; background: var(--border-strong); }
 .lg-rail i[data-k="hit"] { right: 0; width: 16px; height: 3px; background: var(--color-yellow); }
+/* the part of the conversation on screen: a band under the ticks, never in the way of a press */
+.lg-rail i[data-k="view"] { left: 0; right: 0; width: auto; border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .lg-body * { transition: none !important; } }
