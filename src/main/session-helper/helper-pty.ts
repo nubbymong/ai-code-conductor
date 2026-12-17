@@ -1919,9 +1919,16 @@ export class HelperPty implements IPty {
    * `nothing` (a NothingStartedError): no program starts for this terminal;
    * `direct` then answers one that only says why (the driver's own), or, for
    * a terminal ended meanwhile, nothing is asked of it at all.
+   *
+   * 2.1.3-beta.40: a start that ends with nothing started, while a retry is still open for its tab (the
+   * tab's earlier terminal said `retrying` or `gaveup` and nothing after), says `gaveup` with this
+   * terminal's number: the tab was restarted while its machine is down, the old terminal said no word as it
+   * ended, and no attach will ever close the retry. The title bar then reads Unreachable with Reconnect, not
+   * Reconnecting with no button.
    */
   private fallBack(why: string, record?: HolderRecord, conn?: HolderConnection, nothing = false): void {
     if (this.exited) return
+    if ((nothing || this.driver.startsNothing === true) && retryOpen.has(this.label)) this.sayRetry('gaveup')
     this.driver.log(nothing || this.ending || this.driver.startsNothing
       ? `[session-helper] ${this.sid}: nothing is started for this terminal, because ${why}`
       : `[session-helper] ${this.sid}: starting it the usual way, because ${why}`)
