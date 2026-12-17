@@ -141,6 +141,13 @@ The recheck of the fix round found one MINOR and three NIT. Each, and what was d
 | NIT: two sets of comments said otherwise than the runs showed | `ci.yml` and the test header say that with both packages installed `/bin/csh` is the Berkeley csh (a Linux leg has a tcsh and a `bsd-csh` row and none named csh; only a Mac has a csh row); the pty driver, the test header and this fragment say only that the rows run on a pseudo-terminal as a tab does | none (comments) |
 | NIT: the Claude Code and Codex call site of `sudoAnswerFor` had no test of its own | `pty-manager-route.test.ts`: a fish machine, a saved sudo password and a command: the launch is fish's, carries no `AICC_SUDO_` variable, and the connection does not ack `sudo` | red with that call site put back to `sudoAnswerOf` ("expected [ 'core', 'local', 'hooks', ... ] to not include 'sudo'"); green as it stands |
 
+The citations checked at the merged tree: this fragment cites no line. The line citations of other beta.39 fragments into files this PR
+changed (`route.ts` +17 to +18, `session.ts` +146, `index.ts` +12, `update-handover.ts` -1, `docs/USER_GUIDE.md`
++11) were moved in the merge: the two container fragments (`routeSshTab`, `routeOf`, the container's return, `CONTAINER_REF_WHY`,
+`ContainerStart`, `openContainerTab`, `containerStartOf`, `plainTerminalPty`, the guard in `index.ts`, the handover's `containerRef`) and
+the Agent tools page 2 fragment (`USER_GUIDE.md`). The `index.ts:1542` of the Agent tools page 1 fragment is the app's main `index.ts`,
+not the helper's, and the "were" lines of the Windows container fragment name earlier numbers on purpose. No ADR from 054 on cites a line.
+
 ### Surfaces
 
 Changelog (the 2.1.3-beta.39 entry) and `CHANGELOG.md`; the Feature Guide: the known issue "Remote
