@@ -76,9 +76,10 @@ text nodes only; Chat keeps the sanitised Markdown it had. No adversarial pass w
 - `tests/wp1/provider-name-ceilings.json` and `provider-name-ratchet.test.ts`: ChatTranscriptView's entry is
   gone (the view names no harness: it reads the registry), so the total of comparisons is 215, down from 216.
 - `tests/unit/architecture/page-effects-run-once.test.ts`: the hook's allowed effect is renamed for the state
-  it sets now (`setPageError`, `setHeld`); the review round adds ONE entry (`markBehind` at a show: a surface that
-  was away heard no push, so a reader who is not following may no longer be at the end) and `MAX_ALLOWED` goes
-  from 52 to 53, with the reason in the list. Every other new effect of the round is on `useOnChangeLayout`.
+  it sets now (`markBehind`, `setPageError`, `setHeld`); it is the same effect, so the list is the 52 entries of the
+  lane's base and `MAX_ALLOWED` is 52. (The first review round had added one entry, `markBehind` at a show, and
+  raised it to 53; the second round moved that catch-up onto `useOnChange` keyed on `onScreen` and took the entry
+  out again. No exception.) Every other new effect of the lane is on `useOnChangeLayout`.
 - The legacy Codex gate (`tests/wp1/legacy-codex-gate.test.ts`) was green at the start and is RED at the end:
   the file `ChatTranscriptView.tsx` no longer mentions Codex at all, so the gate reports it STALE and the
   manifest digest drifted. The ledger row is to be marked resolved and the skeleton run again by whoever owns
@@ -93,7 +94,8 @@ points; each is fixed, or said not to be a problem, here. Every fix is a red com
   Older or Newer grey for good (the flags are cleared by the jump and by a new scope, and a read that is no
   longer the window's does not touch them); a reader who is scrolled up and comes back after a hide holds a
   window that may not be the end (`atEnd` false, the Newer row is drawn); a Newer page that lands at the end
-  for a reader who is still at the bottom makes them follow again; a jump that cannot be read over rows held
+  for a reader who is still at the bottom makes them follow again (the second round: only for a window that held the
+  end and missed rows, never for a jump's); a jump that cannot be read over rows held
   says Could not load with Retry, and Retry repeats the jump; Older and Newer are anchored on the first and last
   real row, never a divider (a divider of a run that appears twice stands at the run's first stretch).
 - **The place** (`ChatTranscriptView`): the line at the top is read in the render that draws the change and
@@ -138,6 +140,54 @@ points; each is fixed, or said not to be a problem, here. Every fix is a red com
 - **Not changed, on purpose**: a conversation read from another machine's files is LOGSR40's. No changelog line was
   added: these are fixes inside the unreleased feature the entry already describes.
 
+### The second review round
+
+A second review (a recheck by Opus, a ruling by Fable that ran the cases) found two MAJOR regressions brought in by
+the first round's own fixes, and two MINOR points. Each is fixed, red first (the red commit, then the green one).
+
+- **A read the view makes by itself never trades one end for the other.** Opening a conversation whose last three
+  pages do not fill the view (1,200 tool calls: Chat draws them as one line) read forever: Older and Newer were both
+  asked in every pass, a fourth page let the other end go, and the window walked back and forth. The rule lives in the
+  hook, which owns the pages: `loadOlder` and `loadNewer` take `fill`, and a fill reads nothing once three pages are
+  held, in the call, and again where the page would be taken (two fills asked together: the second to land is let go).
+  The view says which asks are fills: the self-load, and a scroll with BOTH edges within reach (the view filling
+  itself). A press on Older or Newer, Retry, and a scroll that reaches one edge are the reader's own and always read.
+  The same run now settles in three reads (the tail and two older pages), with the end held and followed.
+  What this gives up: with three pages held, an Older page that folds into the fold at the top no longer loads the next
+  one by itself; the Older row waits for a press or a scroll.
+- **Following comes back only where the end was.** A reader who read forward into the last page of a jump was carried
+  past that whole page (the page landed, follow came on, the view scrolled to the bottom). The hook now tells a window
+  that ended where the conversation did and has only not heard since (`behind`: a push heard while scrolled up, a pane
+  that was away) from one that never held the end (a jump, pages let go). Only the first makes a reader who is at the
+  bottom follow again, with its last page or an empty one; the second is read forward into, the reader stays on the
+  first new row, and following comes back when they scroll to the bottom of the end (the view's own rule). A window
+  cut at its end by an older page is not behind any more.
+- **A page the window did not take moves nothing.** A Newer page that was let go (the window was formed again while it
+  was on its way, or a fill met three pages) used to bump the trim token and could set follow. The window's record of
+  itself (`heldRef`) is now written at once by every change (`setHeld`), where a render used to write it, so "taken" is
+  read from the window itself (the window changed or not) and is right even when two pages land before React has drawn
+  the first. A test lands a fill from each end in one batch; the literal shape of the ruling's pre-check fails it.
+- **A jump that could not be read** is said in a notice that stays at the top of the scroller's view (`.lg-jumpfail`,
+  sticky, opaque), wherever the reader has scrolled to, and any later read that succeeds lets it go (an older page, a
+  newer page, the tail read again). A page that failed at an edge is still cleared by its own success only.
+- **The effects guard** has no exception: the catch-up of a surface that was away is a `useOnChange` keyed on
+  `onScreen`, not a second effect, and `MAX_ALLOWED` is back at 52.
+
+The classes, and how they were searched (`grep -n "loadOlder\|loadNewer"`, `"setFollowState\|followRef.current ="`,
+`"pageError"` and `"heldRef"` over `src`):
+
+- *A read nobody asked for*: the view's four asks are the self-load effect (`ChatTranscriptView.tsx`, fill), the scroll
+  handler (fill only with both edges in reach), the Older and Newer buttons and the two Retry rows (never fills);
+  `OpenConversation.tsx` and `LogsPane.tsx` only pass the hook's functions on. The other reads the hook makes by itself
+  are the live tail read (a push or a show, for a follower: it joins and keeps the end) and the first read; neither can
+  let the end go.
+- *Follow set from a read's continuation*: the new scope's first read (follow on, right: it is the tail) and `loadNewer`
+  (changed). The view's scroll handler turns follow on only at the bottom of a window that holds the end.
+- *A state said out of sight*: of the page's four notices (Older, Newer, the first read, a jump) only the jump's was not
+  at the edge the reader is at; it is the one that is pinned now.
+- *Stale reads of the window*: every read of `heldRef` in the hook (the gates of both loaders, the follow guard of
+  `setFollow`, the catch of a failed jump) now sees the window as it is.
+
 ### Honest notes
 
 - The commit "docs(context): the review round ..." also carries the deletion of `ChatTranscript.tsx` (the file was
@@ -169,6 +219,14 @@ points; each is fixed, or said not to be a problem, here. Every fix is a red com
   it still read the facts row's hours as `2.5hours` (now `2.5h`); the steps of the same test after that line had not
   run. The other failures of that run were the two Test part 4 jobs, both only the legacy Codex gate above. The
   spec line was fixed in the next commit and the run dispatched again.
+- The second round's own mutants, each turning a named test red: no call-level refusal of a fill (4 tests); no landing-level
+  refusal (2); follow without asking whether the window only missed rows (3); a page counted as taken though let go (2);
+  the scroll with both edges in reach not a fill (1); the self-load not a fill (3); a cut that keeps `behind` (1); a jump
+  notice that no later read lets go (1); the ruling's literal pre-check of "taken" from the last drawn window (1, the
+  same-batch test only).
+- The second round's red commit had one test with the wrong fixture (the jump test read a 1,000 row conversation, whose last
+  page is a full page, so it failed on the end and not on the follow); a small test commit fixes it, and the test was run
+  against the old window to show it fails on the follow. The tests' red logs are in the scratch folder of the lane.
 - Mutants run on this pull request, each turning a named test red: no `loadNewer` (5 hook tests); a jump
   anchored at the line (3); pages of 100 (4); Plain drawing Markdown (1); the switch not saved (2); a switch that
   resets the scroll (1); background results counted as tools (1); cost shown as 0 (2); tools counted over copies
