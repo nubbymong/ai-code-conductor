@@ -64,7 +64,9 @@ timer starts waits.
    What the caller used to read in the turn that asked is now unread until the answer
    comes, and anything that can end first (a stop, a claim moved away, a thread that
    refuses or fails) must treat it as not yet counted, not as zero: the tail's run keeps
-   its windows as gaps for the next run to count, as an unfinished count does.
+   its windows as gaps for the next run to count, as an unfinished count does. A second
+   tab that takes the running time over from a tab that left gaps does the same: its read
+   state, built with no windows, is not counted, and it reads again from the start.
    Test the job with the real worker function on a temp folder
    (tests/unit/main/file-thread.test.ts), and the caller with a reader the test holds
    (the tail's test, tests/unit/providers/~/telemetry-tail-off-thread.test.ts): one that never
@@ -90,7 +92,11 @@ timer starts waits.
    ran, and index.ts hands it to the same guard, as its `late` count, at the app's
    'quit' event, beside the watchdog's own hand-over. An ordinary quit has no job out
    and the guard ends nothing. The threads are unref'd, so a quiet one never holds the
-   process.
+   process. The 'quit' listener ends the threads itself, as its first step, before it
+   reads that count: an update install and SIGTERM leave through `app.exit`, which skips
+   the quit teardown, so on those exits nothing else has ended them and the count would be
+   0 with a thread stuck. A second shutdown finds nothing waiting and keeps the larger
+   figure, so a normal quit is unchanged.
 
 ## Consequences
 

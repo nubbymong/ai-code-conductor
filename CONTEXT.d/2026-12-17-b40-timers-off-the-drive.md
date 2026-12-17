@@ -56,7 +56,10 @@ app's doing; stopping with it is.
    claim, release and stop, and an answer with another number is dropped (the old `claimedPath` check
    would not catch the same rollout claimed again). `readNew` and `readSpan` are gone. Until the first
    answer the claim's read state is the run's own, marked as not counted (review round 1): a claim that
-   ends first settles the run with its windows kept as gaps, as an unfinished count does.
+   ends first settles the run with its windows kept as gaps, as an unfinished count does. A second tab
+   on the same conversation takes the keeping over (`emit`) with a read state built beside the first,
+   with no windows; when the tab that kept it left gaps, that state is marked as not counted too and its
+   offset goes back to 0, so the next tick reads again from the start with the run's windows (recheck).
 4. **The pick file's poll** (`pollPick` `:1500`): a `peek` job, one at a time, instead of an lstat at
    every tick of a picker launch (250 and 500 ms, no limit while the picker is open). Only when the peek
    says the file is there does `readPick` (`:1453`) run as today, with its folder checks and its no-follow
@@ -75,6 +78,12 @@ app's doing; stopping with it is.
    ordinary quit has no job out, and the guard ends nothing. The writer of its one line (`quitLog`,
    index.ts) became one constant used by both; the call site count of the ratchet is unchanged. A test
    holds a job that never answers and shows shutdown returns at once and terminates without awaiting.
+   (Recheck) That 'quit' listener ends the threads itself, as its first step, before the guard reads the
+   count. An update install (ipc/update-handlers.ts) and SIGTERM leave through `app.exit`, which skips the
+   quit teardown (hard-exit.ts), so on those two exits nothing else had ended the threads: the count was
+   0 with a thread stuck, and the guard that is written to hold "whatever the watchdog does" ended
+   nothing. A second shutdown finds nothing waiting and keeps the larger figure, so a normal quit, which
+   runs the teardown first, is unchanged.
 6. **The ratchet** (`tests/unit/architecture/sync-fs-ratchet.json`): `src/main/providers/~/telemetry.ts`
    20 -> 16 (the open, fstat, read and close of `readNew`). No figure rose; no other file moved.
 7. **A test default.** Unit tests run with fake timers and expect a read's result in the turn that asked
@@ -113,9 +122,9 @@ app's doing; stopping with it is.
   made 100 file reads, an own write was read back from the file, ...), green after. Controls: without the
   option the file is read every time, and a source check that every `readConfigChecked('settings', ...)`
   call of the eight readers carries `kept: true` and persist-latch does not.
-- `tests/unit/main/file-thread.test.ts` (48 cases): red (module not found) before; green after. Review round 1 added 9 (below).
-- `tests/unit/providers/~/telemetry-tail-off-thread.test.ts` (20 cases): red 14 of 14 before the change,
-  green after (review round 1 added 5). The reader here is a stand-in the test holds: a job runs when the test says, so the file is
+- `tests/unit/main/file-thread.test.ts` (50 cases): red (module not found) before; green after. Review round 1 added 9 (below), the recheck 2.
+- `tests/unit/providers/~/telemetry-tail-off-thread.test.ts` (22 cases): red 14 of 14 before the change,
+  green after (review round 1 added 5, the recheck 2). The reader here is a stand-in the test holds: a job runs when the test says, so the file is
   read as it is THEN, and is answered when the test says, or never.
 - The existing telemetry tests (12 files not marked host-quarantine) and the files that import the
   changed modules are green unchanged; the four host-quarantine telemetry files run in CI only.
@@ -244,6 +253,26 @@ This pull request touches no path of the ADR-009 table by name. What the round s
   by the text of the extracted `quitLog` constant; its meaning is the same.
 - NIT, the changelog line said any session's transcript; it names the second harness's session transcript once found
   (the claim search still reads the first line from a timer). CHANGELOG.md regenerated.
+
+### Recheck of the review (two MINOR findings, fixed where the lane was merged into the beta.40 integration branch)
+
+- MINOR, two tabs on one conversation (`emit`, the take-over; `keepRun`; a shared claim's read state is
+  built with no windows): the tab that keeps the time closes before its first answer, and the fix of round
+  1 keeps the earlier time as a gap. The second tab's answer then takes the keeping over with a read state
+  that is not marked as not counted, so `keepRun` stored the time without the gap and the history was lost
+  for good. Fixed at the take-over: when the kept entry has gaps, the second tab's read state is added to
+  the not-counted set and its offset is 0, so the next tick reads again from the start with the run's
+  windows. A keeper that left no gaps changes nothing (a control test: its take-over asks no read from the
+  start), so an ordinary shared claim shows what it showed. The flaw itself predates this lane (the recheck
+  measured the same loss at the base, for a rollout larger than head plus tail, once the second tab's own
+  count ended; that case is not measured again here, and the re-read is meant to repair it too). Tests with a reader the test holds: two watches on one rollout, the first
+  stopped before its answer, the second answered; red before (the kept gaps came out as none), green after
+  (the gap stays, the next tick asks from offset 0, the time shows 2 x 30 minutes plus the run, and the next
+  run shows the same).
+- MINOR, the quit hand-over worked for a normal quit only (see item 5): the 'quit' listener now ends the
+  threads first. A source test pins the order in the one listener (red before: the listener held only the
+  guard); two module tests show a held job with no teardown before 'quit' counts 0 and counts 1 once the
+  listener ends the threads, and that a normal quit, which ends them twice, keeps its count.
 
 ### Checks outside the unit suite
 
