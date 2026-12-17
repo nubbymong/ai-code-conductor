@@ -753,7 +753,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Logs page spec', () => {
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(LOGS_SPEC)
     expect(spec).toContain('process.env.LOGS_E2E_OUT')
-    for (const file of ['logs-readings.json', 'logs-list.png', 'logs-dates.png', 'logs-search.png', 'logs-outline.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['logs-readings.json', 'logs-list.png', 'logs-dates.png', 'logs-search.png', 'logs-outline.png', 'logs-chat.png', 'logs-plain.png', 'logs-tools.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
