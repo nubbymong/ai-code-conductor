@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-17T12:58:50.708Z",
-  "head": "132310833b8f78d9d3d19bb33653e04e9f30077e",
-  "tree": "e64808f551d4202e6bbb75407acdcc0895a612b5",
+  "generatedAt": "2026-12-17T18:20:38.770Z",
+  "head": "405780ceaa6552785b77ccc4d073abc1bccfa2f0",
+  "tree": "2ee0107eba867c5e3c590eff1f7b324bbb56e657",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5575,
-  "excludedFileCount": 1041,
-  "scannedFileCount": 4534,
+  "trackedFileCount": 5608,
+  "excludedFileCount": 1046,
+  "scannedFileCount": 4562,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1272,
-  "pathDigest": "b21d24fefd2a138e3e0caaed1eebbb29719023012b0c3430956a35e46def04d1",
+  "matchedPathCount": 1268,
+  "pathDigest": "0dcb2bc4cbf044c6f4f197110182bac3f1ecc1443f0f27552cc27ed54d5b4275",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 231
+      "lineCount": 233
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -1397,7 +1397,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 34
+      "lineCount": 38
     },
     {
       "path": "scripts/readme-shots/README.md",
@@ -1986,7 +1986,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 30
+      "lineCount": 32
     },
     {
       "path": "src/main/logging/indexing-gaps.ts",
@@ -2017,13 +2017,6 @@
       "lineCount": 5
     },
     {
-      "path": "src/main/logging/search-dedupe.ts",
-      "predicates": [
-        "P14"
-      ],
-      "lineCount": 4
-    },
-    {
       "path": "src/main/logging/session-name-sidecar.ts",
       "predicates": [
         "P14"
@@ -2050,7 +2043,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 13
+      "lineCount": 11
     },
     {
       "path": "src/main/logging/transcripts-worker.ts",
@@ -2058,7 +2051,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 60
+      "lineCount": 62
     },
     {
       "path": "src/main/model-registry-data.ts",
@@ -3017,13 +3010,6 @@
         "P11"
       ],
       "lineCount": 12
-    },
-    {
-      "path": "src/renderer/components/GlobalLogsView.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 4
     },
     {
       "path": "src/renderer/components/GuidedTour.tsx",
@@ -5521,7 +5507,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 34
+      "lineCount": 37
     },
     {
       "path": "tests/unit/logging/indexing-gaps.test.ts",
@@ -5536,13 +5522,6 @@
         "P13"
       ],
       "lineCount": 1
-    },
-    {
-      "path": "tests/unit/logging/search-dedupe.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 19
     },
     {
       "path": "tests/unit/logging/should-register-run.test.ts",
@@ -5563,7 +5542,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 14
     },
     {
       "path": "tests/unit/main/account-folders-links-real.test.ts",
@@ -8255,21 +8234,21 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 75
+      "lineCount": 77
     },
     {
       "path": "tests/unit/renderer/accounts-page.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 9
+      "lineCount": 39
     },
     {
       "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 17
     },
     {
       "path": "tests/unit/renderer/accounts-snapshot-harness.ts",
@@ -8757,13 +8736,6 @@
         "P13"
       ],
       "lineCount": 103
-    },
-    {
-      "path": "tests/unit/renderer/global-logs-view.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/guided-tour-provider-copy.test.tsx",
