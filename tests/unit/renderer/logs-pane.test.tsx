@@ -337,3 +337,37 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
     cleanup()
   })
 })
+
+// Added with the code, after it (not red first): the two edges of the pane's one read of its conversation.
+describe('LogsPane: the edges of its read of the tab\'s conversation', () => {
+  const scopesAsked = () => hookScopes.map((s) => JSON.stringify(s))
+
+  it('a read that is rejected says Could not load with Retry, and Retry asks again', async () => {
+    conversationForSession.mockReset()
+    conversationForSession.mockRejectedValue(new Error('busy'))
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.textContent).toBe('Could not loadRetry')
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
+    expect(container.querySelector('[data-testid="logs-view"]')).toBeNull()
+    conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
+    await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 20)) })
+    expect(conversationForSession).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(scopesAsked()).toContain(JSON.stringify({ conversationId: 7 }))
+    cleanup()
+  })
+
+  it('an answer that was on its way when a push named the conversation does not take it back', async () => {
+    let answer: (v: unknown) => void = () => {}
+    conversationForSession.mockReset()
+    conversationForSession.mockImplementation(() => new Promise((r) => { answer = r }))
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    await act(async () => { pushed({ sessionId: 's1', configId: null, count: 1, conversationId: 9 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(scopesAsked().at(-1)).toBe(JSON.stringify({ conversationId: 9 }))
+    await act(async () => { answer({ conversationId: 7, title: 'The one before', live: false }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(scopesAsked().at(-1)).toBe(JSON.stringify({ conversationId: 9 }))
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    cleanup()
+  })
+})

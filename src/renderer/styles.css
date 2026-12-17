@@ -3192,4 +3192,29 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-pd[data-kind="resume"] { color: var(--text-secondary); }
 .lg-pd[data-kind="resume"]::before, .lg-pd[data-kind="resume"]::after { background: var(--border-strong); }
 .lg-plain .lg-skel { padding: 8px 8px 0; }
+/* the open conversation's head: the view switch (the sidebar's two-way switch), where it ran, the chips with the facts beside them, and the Tools and Files lists */
+.lg-vsw { flex: none; width: auto; margin-right: 4px; }
+.lg-vsw .t-seg { flex: 0 0 auto; padding: 0 10px; }
+.lg-meta { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-height: 36px; padding: 8px 16px 0; }
+.lg-where { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--lg-mono); font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
+.lg-where .lg-ic { width: 14px; height: 14px; color: var(--text-muted); }
+.lg-meta .lg-mach { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; }
+.lg-accts { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; white-space: nowrap; color: var(--text-secondary); }
+.lg-accts .lg-mk + .lg-mk { margin-left: -2px; }
+.lg-when { font-family: var(--lg-mono); font-size: 10.5px; line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-bar { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 4px 16px 6px; border-bottom: 1px solid var(--border-subtle); }
+.lg-chips { display: flex; align-items: center; gap: 4px; }
+.lg-chips .lg-c { margin-left: 6px; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-facts { margin-left: auto; display: flex; align-items: baseline; gap: 16px; white-space: nowrap; }
+.lg-fact { display: inline-flex; align-items: baseline; gap: 4px; font-size: 11px; line-height: 20px; color: var(--text-muted); }
+.lg-fact .lg-fn { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.lg-pane { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 20px 40px; }
+.lg-li { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(60px, 220px); column-gap: 14px; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; line-height: 18px; transition: background-color 150ms; }
+.lg-li:hover { background: var(--row-lit); }
+.lg-li .lg-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--lg-mono); font-size: 12px; color: var(--text-primary); }
+.lg-li .ct { justify-self: end; font-family: var(--lg-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.lg-li .bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); overflow: hidden; }
+.lg-li .bar .lg-fill { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--text-secondary) 70%, transparent); }
+.lg-rest .lg-nm { color: var(--text-muted); }
+.lg-vsw .t-seg:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .lg-body *, .lg-tx * { transition: none !important; } }

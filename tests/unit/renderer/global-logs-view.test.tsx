@@ -1242,9 +1242,9 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
   })
 
   it('the model is on the harness pill when Tokenomics knows it; with none the pill is the logo alone', async () => {
-    sessionDetail.mockResolvedValue({ costUsd: 2, model: 'Opus 5.5' })
+    sessionDetail.mockResolvedValue({ costUsd: 2, model: 'claude-opus-4-8' })
     const { container } = await mount(<GlobalLogsView />)
-    expect(byId(container, 'logs-meta')!.querySelector('[data-testid="harness-model"]')?.textContent).toContain('Opus')
+    expect(byId(container, 'logs-meta')!.querySelector('[data-testid="harness-model"]')?.textContent).toMatch(/opus/i)
     sessionDetail.mockResolvedValue(null)
     const none = await mount(<GlobalLogsView />)
     expect(byId(none.container, 'logs-meta')!.querySelector('[data-testid="harness-model"]')).toBeNull()

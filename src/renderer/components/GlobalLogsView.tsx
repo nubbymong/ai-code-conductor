@@ -383,6 +383,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
             version={version}
             hits={here}
             jumpRequest={jump}
+            accountName={accountName}
             onDelete={() => setAsk('one')}
           />
         ) : (

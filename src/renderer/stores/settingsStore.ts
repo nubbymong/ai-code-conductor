@@ -428,6 +428,10 @@ export interface AppSettings {
    *  capture. The main process capture gate reads this key from the shared
    *  settings config (readConfig('settings').loggingEnabled). */
   loggingEnabled?: boolean
+  /** LOGS40: how the Logs page and a tab's conversation pane draw a conversation's
+   *  messages: Chat (raised prompts, folds between messages) or Plain (one line a
+   *  row, as text). Chosen with the page's view switch and kept; Chat when unset. */
+  logsView?: 'chat' | 'plain'
   /** v1.5.31: one-time first-run consent notice has been shown. Falsy = show
    *  the notice on the next boot so the user can opt out before any data is
    *  written. Set true (with or without disabling logging) to suppress the
@@ -569,6 +573,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hooksPort: 19334,
   theme: 'dark',
   loggingEnabled: true,
+  logsView: 'chat',
   tokenomicsEnabled: true,
   classicTerminalCopyPaste: true,
   clickableQuestions: false,

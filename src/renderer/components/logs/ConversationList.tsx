@@ -92,7 +92,7 @@ function Hit({ hit, current, onOpen }: { hit: PlacedHit; current: boolean; onOpe
 }
 
 /** The dot of an account's own colour, as the Accounts page draws it. */
-function AccountDot({ email }: { email: string }) {
+export function AccountDot({ email }: { email: string }) {
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const overrides = useSettingsStore((s) => s.settings.accountColourOverrides)
   const key = useEmailChipColourKey(email, { profiles, overrides }, undefined)
@@ -101,7 +101,7 @@ function AccountDot({ email }: { email: string }) {
 }
 
 /** The system of a machine, drawn small before its name: this computer's own, or a machine the app holds. */
-function MachineHeadMark({ id }: { id: string }) {
+export function MachineHeadMark({ id }: { id: string }) {
   const machines = useHostAccountsStore((s) => s.machines)
   const kind = id === '' ? thisComputerKind(undefined, window.electronPlatform) : machines.find((m) => m.did === id || m.name === id)?.kind
   return kind ? <span className="lg-mk" aria-hidden="true"><MachineGlyph kind={kind} size={12} /></span> : null
