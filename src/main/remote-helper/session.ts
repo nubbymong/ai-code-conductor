@@ -1067,8 +1067,13 @@ export const LOGIN_CLI_TAIL = [
  * (LOGIN_PLAIN_TAIL, LOGIN_CLI_TAIL) is in POST_CONNECT_TAIL_ENV, the environment the command left goes on with the exec. `exit`
  * in the command ends the launch with its status, as it ends the sh wrappers'. One line, with no quote and no `!`: the text is the
  * same for every command and holds nothing of it.
+ *
+ * A Ctrl-C: the terminal's SIGINT reaches fish too, and fish ends its whole `-c` text on it (status 130: the tab ended with no line and
+ * no shell, measured on a pseudo-terminal in CI, run 49935139599, where a bare launch ended so). The function on the signal, defined
+ * first, hands the same tail status 130 instead (the tail says the command was stopped and starts the login shell, as the sh wrappers'
+ * stop guard does: postConnectStopGuard). A handler on the `fish_exit` event did not run on that stop, so the signal is the guard's hook.
  */
-export const FISH_POST_CONNECT = `eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
+export const FISH_POST_CONNECT = `function aicc_stop --on-signal INT; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh 130; end; eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
 
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2): FISH_POST_CONNECT for csh and tcsh (`<shell> -ic CSH_POST_CONNECT`: `-l` is valid in the csh family

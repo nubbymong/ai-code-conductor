@@ -1024,10 +1024,11 @@ the command through the machine's `/bin/sh`. A fish or csh login shell runs only
 the command, in its own syntax, and hands its status to the machine's sh; the
 launch is `[<shell>, '-il', '-c', FISH_POST_CONNECT]` for fish and
 `[<shell>, '-ic', CSH_POST_CONNECT]` for csh and tcsh (the csh family takes `-l`
-only alone), in the home folder:
+only alone), in the folder the launch gives it (the session's folder for a Terminal
+only tab, the home folder for a CLI tab):
 
 ```
-eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
+function aicc_stop --on-signal INT; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh 130; end; eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
 ```
 
 ```
@@ -1050,7 +1051,18 @@ aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNEC
 It starts the login shell again, interactive, in the folder and with the
 environment the command left (`set -gx` in fish, `setenv` in csh), whatever the
 command's status was, as the sh family's wrapper does. `exit` in the command ends
-the terminal with its status. Any other login shell outside the sh family is
+the terminal with its status. A Ctrl-C while the command runs, as measured on a
+pseudo-terminal in CI (the holder starts every tab on one, so the login shell has job
+control; run 49935139599): fish would end its whole `-c` text (status 130, the tab
+ends with no line and no shell), so its text begins with a function on the signal,
+`function aicc_stop --on-signal INT`, which hands the tail status 130 (a handler on the
+`fish_exit` event did not run on that stop); tcsh and a Mac's csh end the command only,
+so the tail runs with status 1 and its line says the command failed (exit status 1);
+Debian's own csh package (the Berkeley csh) ends the whole `-c` text, as it does for any
+builtin of the shell that fails in the command (a `cd` to a missing folder, an
+undefined variable, a command not found): its own message, status 1, and no line and no
+shell. That last case is named in the known issues, with the way through (the command
+as a call to `sh`, or tcsh or fish as the login shell). Any other login shell outside the sh family is
 `['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_WRAPPER, <shell>]`: the sh family's
 wrapper text with the one change that the shell is started again with `-l`, the
 flag a plain terminal starts it with (`-i` is the sh family's), and the command
@@ -1130,8 +1142,10 @@ does. Any other login shell outside the sh family is
 `['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, <shell>, ...]`: the CLI
 wrapper above with the fallback shell started by `-l`. A tab that is attached
 under tmux runs none of these (the re-attach is its step, section 15's tmux
-form). Two gaps are named in the known issues, not hidden: a fish or csh command's
-sudo asks in the terminal (no saved password is answered there), and the
+form). The known issues name what is not as the sh family has it: a fish or csh
+command's sudo asks in the terminal (no saved password is answered there, and no
+token is made or secret kept for that start), and on Debian's own csh package a
+failing builtin or a Ctrl-C ends the tab. One more is recorded here only: the
 command's own children see the tail's two variables for as long as it runs (the
 tail's fixed text and the CLI's program and arguments, never a secret). Two
 deviations from D8's text: "the folder carries over" holds for the variables the

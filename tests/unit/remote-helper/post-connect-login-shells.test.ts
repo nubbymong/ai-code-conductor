@@ -67,7 +67,9 @@ describe('LEG39 PR 2: shWords single-quotes each word, so an sh reads each back 
 
 describe('LEG39 PR 2: the fixed texts', () => {
   it('fish and csh take the command from its variable, erase it before it runs, run it in the login shell, and hand its status to the machine\'s sh', () => {
-    expect(FISH_POST_CONNECT).toBe('eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status')
+    // fish ends its whole -c text on a Ctrl-C (status 130, the tab ends with no line and no shell: measured on a pseudo-terminal in CI, run
+    // 49935139599), so a function on the signal hands the tail status 130 first, as the sh wrappers' stop guard does.
+    expect(FISH_POST_CONNECT).toBe('function aicc_stop --on-signal INT; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh 130; end; eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status')
     // csh refuses a newline from a variable inside double quotes (Unmatched '"'), so its command is taken by :q (one word, newlines kept).
     expect(CSH_POST_CONNECT).toBe('set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status')
     for (const text of [FISH_POST_CONNECT, CSH_POST_CONNECT]) {
