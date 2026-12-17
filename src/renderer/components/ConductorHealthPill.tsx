@@ -7,6 +7,7 @@ import { useHelperCards } from './services/useHelperCards'
 import { CapWord } from './ui/Cap'
 import { sayNewFreezes } from '../lib/freeze-toast'
 import { sayLastHang } from '../lib/hang-notice'
+import { SLOW_TIP, SLOW_WORD, requestWeekFocus, unseenRaise } from '../lib/week-raise'
 import { useSessionStore } from '../stores/sessionStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 
@@ -162,13 +163,32 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
   // A helper that needs the user, read as the overlay reads it; none until
   // the services are, so a start-up read cannot colour the pill alone.
   const cards = useHelperCards(open, snap?.services.find((s) => s.id === SERVICE_ID.helper))
-  const w = worst(snap?.services ?? [], snap ? cardsNeedingYou(cards) : [])
+  const w0 = worst(snap?.services ?? [], snap ? cardsNeedingYou(cards) : [])
+
+  // 2.1.3-beta.40 (FRZ40 PR 4): a cause that keeps coming back (the snapshot's
+  // `raise`, betas only) says Slow in amber until Services is opened, once per
+  // cause; a state of its own that is worse (amber with a word, red) decides
+  // first. Never a toast. Opening Services (and a snapshot that comes in while
+  // it is open) marks every raised cause shown.
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    if (!open) return
+    const fresh = unseenRaise(snap, seen)
+    if (fresh.length > 0) setSeen(new Set([...seen, ...fresh]))
+  }, [open, snap, seen])
+  const unseen = unseenRaise(snap, seen)
+  const slow = !open && unseen.length > 0 && w0.tone !== 'amber' && w0.tone !== 'red'
+  const w: Reading = slow ? { tone: 'amber', word: SLOW_WORD, tip: SLOW_TIP } : w0
 
   return (
     <button
       type="button"
       ref={buttonRef}
-      onClick={onOpen}
+      onClick={() => {
+        // Opened from a raise: Services opens in Advanced at This week.
+        if (!open && unseen.length > 0) requestWeekFocus()
+        onOpen()
+      }}
       data-conductor-pill
       className="cap-part titlebar-no-drag"
       data-tone={w.needs ? undefined : TONE[w.tone]}
