@@ -256,7 +256,8 @@ describe('the tips', () => {
     expect(tipText('tip.switch-account-carry')).toContain('**New conversation**')
     expect(tipText('tip.switch-account-helper-tab')).not.toContain('a notice offers')
     expect(tipText('tip.services-panel')).not.toContain('point at it for which')
-    expect(tipText('tip.services-panel')).toContain('Its dot turns **amber with no word**')
+    // Moved (STAT40, 2.1.3-beta.40): the tip says the title bar's lost-machine part in place of an amber dot.
+    expect(tipText('tip.services-panel')).toContain('A machine you added that is lost shows in the title bar')
     expect(tipText('tip.github.session-enable')).not.toContain('collapsed rail')
     expect(tipText('tip.github.session-enable')).toContain('**GitHub** group in its tab header')
   })
@@ -278,7 +279,8 @@ describe('the cards, the README and the strays', () => {
     expect(r).toContain('Electron 45 with a frameless, sandboxed renderer')
     expect(r).not.toContain('Electron 44 with')
     expect(r).not.toContain('The pill turns amber')
-    expect(r).toContain('Its dot turns amber while the helper on a machine you added needs you.')
+    // Moved (STAT40, 2.1.3-beta.40): the README says the lost-machine part of the title bar in place of an amber dot.
+    expect(r).toContain('A machine you added that is lost shows in the title bar, with its session, only while a tab is open on it.')
     expect(r).toContain('opened from the GitHub group in each tab\'s header')
     expect(r).not.toContain('Full-text search runs across everything.')
     // The Accounts details as v2 draws them: a pie and whole hours, the 5-hour
@@ -303,7 +305,8 @@ describe('the cards, the README and the strays', () => {
 
   it('the user guide says the Services dot, the v2 Accounts card and the carry question\'s answers', () => {
     const g = read('docs/USER_GUIDE.md')
-    expect(g).toContain('and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**, and the Services dot then turns amber, with no word.')
+    // Moved (STAT40, 2.1.3-beta.40): the guide says the title bar's machine part in place of an amber dot.
+    expect(g).toContain('and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**. While a tab is open on it, the title bar also shows the machine')
     expect(g).not.toContain('point at it for which card')
     expect(g).toContain('shows every account as a card: one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not)')
     expect(g).not.toMatch(BETA32_ACCOUNTS_CARD)

@@ -84,7 +84,9 @@ describe('the title bar: one AI Code Conductor group (mockup v8)', () => {
     await bar()
     const g = group()
     expect(g).not.toBeNull()
-    expect(g.className).toBe('cap')
+    // Moved (STAT40, 2.1.3-beta.40): the group is one capsule, with a class of its own (cap-aicc) that the
+    // lost-session part's shrinking is scoped to, so Services and Sentinel are never pushed out of it.
+    expect(g.className).toBe('cap cap-aicc')
     expect(g.getAttribute('role')).toBe('group')
     expect(g.getAttribute('aria-label')).toBe('AI Code Conductor')
     const kids = Array.from(g.children) as HTMLElement[]

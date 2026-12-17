@@ -31,6 +31,27 @@
  *   a read lower down brings it into view, once (measured, not shot).
  * - services-chevron-off.png (1280 by 720): the helper off: This computer's
  *   chevron is off, and a press reads nothing.
+ * - services-this-week-dark.png and -light.png, statuses-slow-bar-dark.png and
+ *   -light.png, services-freezes-today-dark.png and -light.png (2.1.3-beta.40,
+ *   lane STAT40): the title bar's Services part says Slow, and Services opens
+ *   in Advanced at the section that says why (a cause the week raised: This
+ *   week; a freeze that is slow now, on every build: Freezes today). Stand-in
+ *   rows (a week of two causes, one raised; a freeze of 24 s) answer the
+ *   panel, as main answers them; the view the user chose is not saved by the
+ *   press (the settings file is read back).
+ * - statuses-lost-disconnected-, -reconnecting-, -not-reporting-, -long-names-,
+ *   -two-machines- and -two-machines-folded- (dark and light, each at 1600 and at
+ *   1280; 2.1.3-beta.40, lane STAT40): the lost-session part of the AICC group in
+ *   every state it shows. A tab on another machine needs a real machine, which this
+ *   job does not have; so the states are those a tab on this computer is in, said as
+ *   main says them (a held link, then the retry words, with a terminal number no
+ *   real terminal has reached) and a helper that stopped reporting. The last three
+ *   are stand-in nodes: the real part, cloned into the real capsule, so the width is
+ *   measured with the real stylesheet: one part with the longest names (the most a
+ *   real part can be), the part twice (what the bar drew before it folded two
+ *   machines into one, which it no longer can), and the folded "2 machines". In
+ *   every one Services and Sentinel stay whole and inside the capsule (measured, at
+ *   both sizes); in every one the app can draw, the state word and Reconnect do too.
  *
  * This computer's helper, its report and its read are answered as main
  * answers them (the session helper's service row in serviceHealth:get,
@@ -178,7 +199,7 @@ async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
   const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: helper } : r)) }
   await answer({ 'serviceHealth:get': rows })
   await ctx!.app.evaluate(({ BrowserWindow }, state) => {
-    const g = globalThis as unknown as { svcHelperState?: string }
+    const g = globalThis as unknown as { svcHelperState?: string; svcExtra?: Record<string, unknown> }
     g.svcHelperState = state
     for (const w of BrowserWindow.getAllWindows()) {
       const wc = w.webContents as unknown as { send: (channel: string, ...args: unknown[]) => void; svcKept?: boolean }
@@ -187,7 +208,8 @@ async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
       wc.send = (channel: string, ...args: unknown[]) => {
         const p = args[0] as { services?: Array<{ id: string }> } | undefined
         if (channel === 'serviceHealth:update' && p && Array.isArray(p.services)) {
-          args[0] = { ...p, services: p.services.map((r) => (r.id === 'helper' ? { ...r, state: g.svcHelperState } : r)) }
+          // svcExtra: the fields a test stands in for (a freeze list, a week), kept in what main sends next.
+          args[0] = { ...p, ...(g.svcExtra ?? {}), services: p.services.map((r) => (r.id === 'helper' ? { ...r, state: g.svcHelperState } : r)) }
         }
         sendOn(channel, ...args)
       }
@@ -439,5 +461,258 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await panel().locator('[data-testid="services-view-simple"]').click()
     await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
     record('off', { disabled: true })
+  })
+
+  // 2.1.3-beta.40 (lane STAT40): Slow, and where a press of it goes. Dark first, then the same state in the
+  // light theme (the stylesheet's tokens flip; the attribute is the one the app stamps on the document).
+  async function theme(t: 'dark' | 'light'): Promise<void> {
+    await page().evaluate((v) => { document.documentElement.dataset.theme = v }, t)
+    await away()
+    await page().waitForTimeout(500)
+  }
+  async function shut(): Promise<void> {
+    if (await panel().count() === 0) return
+    await pill().click()
+    await expect(panel()).toHaveCount(0, { timeout: 10_000 })
+  }
+  /** The rows main sends, with a week and a freeze list, as the snapshot carries them. Main sends the rows
+   *  again whenever a figure moves, so the same fields are kept in each push after this one (svcExtra,
+   *  read by the wrapper serviceRows set up), and a press minutes later still finds the part saying Slow. */
+  async function slowRows(extra: Record<string, unknown> | null): Promise<void> {
+    await ctx!.app.evaluate((_e, x) => { (globalThis as unknown as { svcExtra?: unknown }).svcExtra = x ?? undefined }, extra)
+    if (extra === null) return
+    const snap = await readRows()
+    const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: 'listening' } : r)), ...extra }
+    await answer({ 'serviceHealth:get': rows })
+    await send('serviceHealth:update', rows)
+  }
+  const bar = (): Locator => page().locator('[data-testid="status-group-aicc"]')
+  const WEEK = [
+    { cause: 'readFileSync of settings.json', times: 4, ms: 61_000, isNew: true as const },
+    { cause: 'Not tracked', times: 2, ms: 8_000 },
+  ]
+
+  test('Slow for a cause the week raised: a press opens Services in Advanced at This week, and keeps the view', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    await answer({ 'machines:status': status('ready') })
+    await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true })
+    await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
+    const week = panel().locator('[data-testid="services-week"]')
+    await expect(week).toBeVisible({ timeout: 15_000 })
+    await expect(week).toBeInViewport()
+    // The press chose no view for the user: the saved settings (read back from the file, after the
+    // save has had its time) hold no Advanced.
+    await page().waitForTimeout(1500)
+    const file = path.join(ctx!.dataDir, 'resources', 'CONFIG', 'settings.json')
+    const saved = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf-8')) as { servicesView?: string }) : {}
+    record('this-week', { view: 'advanced', savedView: saved.servicesView ?? null })
+    expect(saved.servicesView).not.toBe('advanced')
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-this-week-dark.png') })
+    await theme('light')
+    await panel().screenshot({ path: path.join(OUT, 'services-this-week-light.png') })
+    await theme('dark')
+  })
+
+  test('Slow now, a freeze of 24 s: the part says Slow on every build, and a press opens Services at Freezes today', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    const now = Date.now()
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
+    await slowRows({ freezes })
+    await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
+    await expect(pill()).toHaveAttribute('title', 'Services: slow')
+    await away()
+    await page().waitForTimeout(500)
+    await bar().screenshot({ path: path.join(OUT, 'statuses-slow-bar-dark.png') })
+    await theme('light')
+    await bar().screenshot({ path: path.join(OUT, 'statuses-slow-bar-light.png') })
+    await theme('dark')
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
+    const list = panel().locator('[data-testid="services-freezes"]')
+    await expect(list).toBeVisible({ timeout: 15_000 })
+    await expect(list).toBeInViewport()
+    record('freezes-today', { view: 'advanced', rows: await list.locator('[data-freeze]').count() })
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-dark.png') })
+    await theme('light')
+    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-light.png') })
+    await theme('dark')
+    await slowRows(null)
+  })
+
+  // 2.1.3-beta.40 (lane STAT40): the lost-session part. A terminal number no real terminal reaches, so the
+  // words below are the tab's own as far as the window can tell (an earlier terminal's word never overrides
+  // a later one's), and the part is cleared at the end.
+  const STAND_IN_TERMINAL = 9001
+  const part = (): Locator => bar().locator('[data-testid="status-out-machine"]')
+  const heldLink = (id: string, link: 'up' | 'none'): Promise<void> => send('pty:heldLink', { sessionId: id, terminal: STAND_IN_TERMINAL, link })
+  const retry = (word: 'retrying' | 'back' | 'gaveup', id: string = TABS[0].id): Promise<void> => send('pty:linkRetry', { sessionId: id, terminal: STAND_IN_TERMINAL, word })
+  /** The helper's report as main holds it when it has stopped answering: sessions held, none answering, the last event a no-report. */
+  function silentHelpers(): Record<string, unknown> {
+    const h = helpers() as { machines: Array<Record<string, unknown>> }
+    return { ...h, machines: [{ ...h.machines[0], answered: 0, readAt: Date.now() - 600_000 }], events: [{ ts: Date.now() - 60_000, machine: 'this-computer', kind: 'no-report', held: 2 }] }
+  }
+  /** Where every part of the capsule is, from its own right edge, and whether it draws all it has (nothing cut by the capsule or its own box). */
+  async function fits(): Promise<{ cap: number; items: Array<{ id: string; fromRight: number; whole: boolean }> }> {
+    return page().evaluate(() => {
+      const cap = document.querySelector('[data-testid="status-group-aicc"]') as HTMLElement
+      const c = cap.getBoundingClientRect()
+      // Whole: it has width, shows all it holds, and lies inside the part that holds it (a part that gives way
+      // clips what it holds with overflow hidden, which the capsule's own edge would not show).
+      const one = (id: string, el: Element | null) => {
+        if (!el) return { id, fromRight: Number.NaN, whole: false }
+        const r = el.getBoundingClientRect()
+        const e = el as HTMLElement
+        const p = el.closest('.cap-lost')?.getBoundingClientRect() ?? c
+        const inside = r.right <= p.right + 0.5 && r.left >= p.left - 0.5
+        return { id, fromRight: Math.round((c.right - r.right) * 10) / 10, whole: r.width > 0 && e.scrollWidth <= e.clientWidth + 1 && inside }
+      }
+      const shown = (sel: string): Element[] => Array.from(cap.querySelectorAll(sel)).filter((el) => (el as HTMLElement).offsetParent !== null)
+      const items = [one('services', cap.querySelector('[data-conductor-pill]')), one('sentinel', cap.querySelector('[data-testid="sentinel-cap"]'))]
+      shown('[data-testid="status-out-machine-state"]').forEach((el, i) => items.push(one(`state-${i}`, el)))
+      shown('[data-testid="status-out-reconnect"]').forEach((el, i) => items.push(one(`reconnect-${i}`, el)))
+      return { cap: Math.round(c.width), items }
+    })
+  }
+  /** One state, dark and light, at 1600 and at 1280: the capsule shot, and the measure that nothing in it is cut.
+   *  `only` names the parts that must be whole where the state is not one the app draws (two unfolded machines:
+   *  the lost parts give way there, ellipsis first and then the word, so only Services and Sentinel are held);
+   *  `reconnects` is how many Reconnect buttons the state draws (Unreachable draws one). */
+  async function lostShots(name: string, reconnects: number, only?: readonly string[]): Promise<void> {
+    for (const width of [1600, 1280]) {
+      await size(width, width === 1600 ? 1000 : 720)
+      await away()
+      await page().waitForTimeout(400)
+      const f = await fits()
+      record(`lost-${name}-${width}`, f)
+      // A measure of nothing is no measure: the part drawn, its state word and its Reconnect are in what was read.
+      if (!only) {
+        expect(f.items.filter((i) => i.id.startsWith('state-')), `${name} at ${width}: a state word was measured`).toHaveLength(1)
+        expect(f.items.filter((i) => i.id.startsWith('reconnect-')), `${name} at ${width}: the Reconnect buttons measured`).toHaveLength(reconnects)
+      }
+      for (const it of f.items.filter((i) => !only || only.includes(i.id))) {
+        expect(Number.isFinite(it.fromRight), `${name} at ${width}: ${it.id} is in the capsule`).toBe(true)
+        expect(it.fromRight, `${name} at ${width}: ${it.id} is not pushed out of the capsule`).toBeGreaterThanOrEqual(-0.5)
+        expect(it.whole, `${name} at ${width}: ${it.id} is whole`).toBe(true)
+      }
+      for (const t of ['dark', 'light'] as const) {
+        await theme(t)
+        await bar().screenshot({ path: path.join(OUT, `statuses-lost-${name}-${t}-${width}.png`) })
+      }
+      await theme('dark')
+    }
+  }
+
+  test('The lost-session part, in each state it shows, dark and light at 1600 and 1280, with Services and Sentinel whole beside it', async () => {
+    test.setTimeout(90_000)
+    await shut()
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
+    await slowRows(null)
+    // The helper's row is listening again (the helper-off test left it stopped), so This computer's card is healthy.
+    await serviceRows('listening')
+    // Nothing lost: nothing said, and a held tab on a machine that is well is not news.
+    await expect(part()).toHaveCount(0)
+    await heldLink(TABS[0].id, 'up')
+    await page().waitForTimeout(500)
+    await expect(part()).toHaveCount(0)
+
+    // Gave up: This computer says Disconnected (the word its own status line uses), with the session and Reconnect.
+    await retry('gaveup')
+    await expect(part()).toBeVisible({ timeout: 15_000 })
+    await expect(part().locator('[data-testid="status-out-machine-name"]')).toHaveText('This computer')
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Disconnected')
+    await expect(bar().locator('[data-testid="status-out-session-name"]')).toHaveText(TABS[0].label)
+    await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveAttribute('aria-label', 'Reconnect This computer')
+    await lostShots('disconnected', 1)
+
+    // On its way back: Reconnecting, and no button to press.
+    await retry('retrying')
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Reconnecting')
+    await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveCount(0)
+    await lostShots('reconnecting', 0)
+
+    // Back: gone.
+    await retry('back')
+    await expect(part()).toHaveCount(0)
+
+    // The helper stopped reporting: Not reporting, with its session and no Reconnect. The cards are read
+    // again when Services opens and when it shuts, so open it once.
+    await answer({ 'serviceHealth:helpers': silentHelpers() })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Not reporting', { timeout: 30_000 })
+    await shut()
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Not reporting')
+    await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveCount(0)
+    await lostShots('not-reporting', 0)
+    await answer({ 'serviceHealth:helpers': helpers() })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(part()).toHaveCount(0, { timeout: 30_000 })
+    await shut()
+
+    // The worst the bar was given before it folded: two machines, each with a long machine name and a long session
+    // name, then the one part the app folds them into. Stand-in nodes, cloned from the real part and put in the
+    // real capsule (the real part is the first of the two, or is hidden for the fold); React puts nothing there,
+    // and they are taken out again.
+    await retry('gaveup')
+    await expect(part()).toBeVisible({ timeout: 15_000 })
+    const stand = async (what: 'long' | 'two' | 'folded'): Promise<void> => {
+      await page().evaluate((mode) => {
+        const cap = document.querySelector('[data-testid="status-group-aicc"]') as HTMLElement
+        const machine = cap.querySelector('[data-testid="status-out-machine"]') as HTMLElement
+        const session = cap.querySelector('[data-testid="status-out-session"]') as HTMLElement
+        const pill = cap.querySelector('[data-conductor-pill]') as HTMLElement
+        cap.querySelectorAll('[data-stand-in]').forEach((n) => n.remove())
+        const make = (name: string, word: string, sess: string, mark: boolean): void => {
+          const m = machine.cloneNode(true) as HTMLElement
+          const s = session.cloneNode(true) as HTMLElement
+          // The real part may be hidden for this stand-in; its clone is not.
+          m.style.display = ''; s.style.display = ''
+          m.setAttribute('data-stand-in', ''); s.setAttribute('data-stand-in', '')
+          m.querySelector('[data-testid="status-out-machine-name"]')!.textContent = name
+          m.querySelector('[data-testid="status-out-machine-state"]')!.textContent = word
+          if (!mark) m.querySelector('[data-testid="status-out-machine-mark"]')?.remove()
+          s.querySelector('[data-testid="status-out-session-name"]')!.textContent = sess
+          cap.insertBefore(m, pill); cap.insertBefore(s, pill)
+        }
+        const real = [machine, session]
+        if (mode === 'two') {
+          real.forEach((n) => { n.style.display = '' })
+          make('build-server-with-a-long-name', 'Unreachable', 'a session with a very long name indeed', true)
+        } else if (mode === 'long') {
+          real.forEach((n) => { n.style.display = 'none' })
+          make('build-server-with-a-very-long-machine-name-indeed', 'Unreachable', 'a session with a very long name indeed, longer than the bar', true)
+        } else {
+          real.forEach((n) => { n.style.display = 'none' })
+          make('2 machines', 'Unreachable', '3 sessions', false)
+        }
+      }, what)
+      await page().waitForTimeout(300)
+    }
+    for (const what of ['long', 'two', 'folded'] as const) {
+      await stand(what)
+      await lostShots(what === 'long' ? 'long-names' : what === 'two' ? 'two-machines' : 'two-machines-folded', 1, what === 'two' ? ['services', 'sentinel'] : undefined)
+    }
+    await page().evaluate(() => {
+      document.querySelectorAll('[data-stand-in]').forEach((n) => n.remove())
+      document.querySelectorAll('[data-testid="status-out-machine"], [data-testid="status-out-session"]').forEach((n) => { (n as HTMLElement).style.display = '' })
+    })
+
+    // Clean up: the tab says back, the held tab is let go, Services is as it was.
+    await retry('back')
+    await heldLink(TABS[0].id, 'none')
+    await expect(part()).toHaveCount(0)
+    await size(1600, 1000)
+    record('lost-session-part', { states: ['disconnected', 'reconnecting', 'not-reporting', 'long-names', 'two-machines', 'two-machines-folded'], sizes: [1600, 1280] })
   })
 })

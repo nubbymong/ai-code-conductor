@@ -43,7 +43,7 @@ describe('the Feature Guide, Ask Conductor, the tip and the user guide', () => {
     const s = section('services')
     // The beta.34 wording stays, and This week follows it.
     expect(s).toContain('Not tracked when nothing could be named')
-    for (const w of ['This week lists the last seven days by cause', 'a New mark on a cause the week before did not have', '3 times or for 60 s', 'over 5 percent of a core for six hours in a row', 'say Slow in amber', 'once for each cause until you open Services', 'opens Advanced at This week', 'A stable build lists none of this', 'App when the app\'s own work used most of the freeze', 'PC busy when the PC was loaded']) expect(s).toContain(w)
+    for (const w of ['This week lists the last seven days by cause', 'a New mark on a cause the week before did not have', '3 times or for 60 s', 'over 5 percent of a core for six hours in a row', 'say Slow in amber', 'once for each cause until you open Services', 'opens Advanced at This week', 'A stable build lists Freezes today and says Slow for a slow freeze, and has no This week and no cause', 'App when the app\'s own work used most of the freeze', 'PC busy when the PC was loaded']) expect(s).toContain(w)
     const t = section('troubleshooting')
     for (const w of ['the programs the app started', 'by kind (never a path or a title)', 'hidden, unfocused and in front', 'also carries cpu', 'groups the last seven days under This week']) expect(t).toContain(w)
   })

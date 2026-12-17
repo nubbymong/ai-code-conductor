@@ -102,14 +102,14 @@ export interface ServiceRegistrySources {
   /** PTY integrity is not a service row: it is a block of its own in the
    *  snapshot, plus lines in the shared log. */
   pty?: () => { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null
-  /** Today's freezes (2.1.3-beta.34 freeze tracking): betas only; a stable
-   *  build gives none, and the snapshot then has no list. */
+  /** Today's freezes (2.1.3-beta.34 freeze tracking): every build from
+   *  2.1.3-beta.40; the snapshot has no list while there are none. */
   freezes?: () => FreezeEntry[] | null
   /** The last run's hang (2.1.3-beta.37, crash recovery phase 1): on every
    *  build; null (or absent) when it left none. */
   hang?: () => HangNotice | null
-  /** The week's causes (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): betas only,
-   *  as `freezes`; null when there are none to say or this is a stable build. */
+  /** The week's causes (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): betas only;
+   *  null when there are none to say or this is a stable build. */
   week?: () => { week: WeekRow[]; raise: string[]; read?: boolean } | null
   /** Injectable clock for tests. */
   now?: () => number
@@ -193,6 +193,38 @@ export function sessionHelperRow(h: SessionHelperRowState): ServiceHealth {
   // A last error shows on a row that is not working; a working one is clean.
   if (row.state === 'crashed' && h.lastError) row.lastError = { message: h.lastError.message, ts: h.lastError.ts }
   return row
+}
+
+/** The services that changed state since `previous`, one line each, and the states now (2.1.3-beta.40).
+ *  The line is the id and the two state words and nothing else: never a row's reason, host, path or
+ *  port. A service seen for the first time says it came from `unknown`. A row that cannot be read
+ *  is skipped. `previous` is not changed. */
+export function serviceStateChanges(
+  previous: ReadonlyMap<string, string>,
+  services: ReadonlyArray<{ id: string; state: string }>,
+): { lines: string[]; next: Map<string, string> } {
+  const lines: string[] = []
+  const next = new Map<string, string>()
+  for (const s of services) {
+    if (!s || typeof s.id !== 'string' || typeof s.state !== 'string') continue
+    const from = previous.get(s.id) ?? 'unknown'
+    if (from !== s.state) lines.push(`[services] ${s.id}: ${from} -> ${s.state}`)
+    next.set(s.id, s.state)
+  }
+  return { lines, next }
+}
+
+/** The one that is kept between pushes: `write` gets each line of a change (app.log, from main's
+ *  push). A writer that throws never stops the push, and a change is said once. */
+export function createServiceStateLog(write: (line: string) => void): (services: ReadonlyArray<{ id: string; state: string }>) => void {
+  let known: ReadonlyMap<string, string> = new Map()
+  return (services) => {
+    const { lines, next } = serviceStateChanges(known, services)
+    known = next
+    for (const line of lines) {
+      try { write(line) } catch { /* the log is not the push's to stop */ }
+    }
+  }
 }
 
 export function createServiceRegistry(sources: ServiceRegistrySources): ServiceRegistry {

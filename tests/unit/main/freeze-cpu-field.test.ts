@@ -46,7 +46,6 @@ function deps(over: Partial<Parameters<typeof R.startFreezeRecord>[0]> = {}) {
   return {
     version: '2.1.3-beta.40',
     logDir: () => dir,
-    showFreezes: true,
     takeStack: () => null,
     watchdogState: () => 'on' as const,
     windowState: () => ({ unresponsive: false, unresponsiveMs: 0 }),

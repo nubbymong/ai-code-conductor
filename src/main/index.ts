@@ -114,7 +114,7 @@ import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-hand
 import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
 import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
-import { createServiceRegistry } from './services/service-registry'
+import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
@@ -1163,14 +1163,21 @@ if (!gotTheLock) {
       pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
       // The session helper (2.1.3-beta.6): its state and how many terminals it holds.
       helper: () => sessionHelperServiceState(),
-      // Today's freezes (2.1.3-beta.34): betas only (freeze-record.ts).
+      // Today's freezes (2.1.3-beta.34): every build from 2.1.3-beta.40 (freeze-record.ts).
       freezes: () => freezesToday(),
       // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
       hang: () => lastHang(),
-      // The week's causes (2.1.3-beta.40): betas only, as Freezes today (freeze-week.ts).
+      // The week's causes (2.1.3-beta.40): betas only (freeze-week.ts).
       week: () => freezeWeekNow(),
     })
-    const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
+    // The one push: every supervisor's own push of its row comes here (emitWithMerge below). app.log
+    // says each service's change of state, once (2.1.3-beta.40): id and the two state words only.
+    const logServiceStates = createServiceStateLog((line) => logInfo(line))
+    const pushDiagnostics = () => {
+      const snap = serviceRegistry.snapshot()
+      try { logServiceStates(snap.services) } catch { /* the push goes on */ }
+      emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
+    }
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
@@ -1464,7 +1471,7 @@ if (!gotTheLock) {
     // whether or not the watchdog started: no second watcher of the window.
     setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
-    // listed in Services and toasted (5 s or more) on betas only.
+    // listed in Services, on every build, and say Slow in the title bar.
     try {
       // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
       // thread (betas); the panel is told when they are in.
@@ -1476,7 +1483,6 @@ if (!gotTheLock) {
       void startFreezeRecord({
         version: app.getVersion(),
         logDir: () => getLogDir(),
-        showFreezes: isPrereleaseVersion(app.getVersion()),
         takeStack: takeStackCapture,
         watchdogState,
         windowState: windowStateDuring,

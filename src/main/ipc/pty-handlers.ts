@@ -33,7 +33,7 @@ import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
 import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldLinkNotice, setHeldTerminalLostNotice, setReplayAtHolderSizeNotice, type HandReconnect } from '../session-helper/helper-pty'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, type HandReconnect } from '../session-helper/helper-pty'
 import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -967,6 +967,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     win.webContents.send(IPC.PTY_HELD_LINK, { sessionId, link, terminal })
+  })
+
+  // 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a tab's own
+  // terminal, on this computer or on another machine, says that it starts to
+  // attach again, is attached again, or gave up (retrying, back, gaveup), to the
+  // app's window only, on one channel, so the title bar names the machine and the
+  // session that were lost (renderer/lib/linkRetry.ts). Only the tab's id, the
+  // terminal's number and the word go; nothing from the terminal.
+  setLinkRetryNotice((sessionId, word, terminal) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.send(IPC.PTY_LINK_RETRY, { sessionId, terminal, word })
   })
 
   // WP2 PR 4, P4.1 (row 51): whether a Codex session's launch carried the

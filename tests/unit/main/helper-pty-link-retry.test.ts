@@ -1,0 +1,391 @@
+/**
+ * 2.1.3-beta.40 (lane STAT40, PR 1; the approved "Title bar statuses" v1): a tab's
+ * own terminal, on this computer or on another machine, says to the window when
+ * its connection dropped and it attaches again (retrying), when it is attached
+ * again (back), and when it gave up (gaveup), through setLinkRetryNotice
+ * (helper-pty.ts, channel pty:linkRetry).
+ *
+ * - A drop says retrying once; the attach again that follows says back.
+ * - A connect that fails says gaveup: through waitForReconnect for a tab on this
+ *   computer (a holder that did not answer), through lost() for a tab on another
+ *   machine (the driver there tried every delay before it threw). A tab on this
+ *   computer whose holder is gone starts again on its own, so it never says
+ *   gaveup: it says back once its new terminal attaches.
+ * - REATTACH_TRIES used up says gaveup, in both.
+ * - A partner terminal says nothing. A terminal that is closing, released or
+ *   over says nothing; a first attach says nothing; the held link's words are
+ *   what they were (the control).
+ *
+ * Built on the real HelperPty against the fake holder, in memory, as
+ * session-helper-flow.test.ts is.
+ *
+ * Mutants this must catch: retrying said for a partner terminal; gaveup said for
+ * a terminal that is closing or let go of; retrying said twice for one drop; back
+ * said at the first attach; no gaveup at the end of the budget; gaveup for a tab
+ * that starts again on its own; the held link's words changed.
+ */
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import type { IPty } from 'node-pty'
+import { HolderConnection, HolderError } from '../../../src/main/session-helper/connection'
+import { HelperPty, LOST_EXIT_CODE, setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, type HeldLink, type HelperPtyDriver } from '../../../src/main/session-helper/helper-pty'
+import { heldSessionId, type HolderRecord } from '../../../src/main/session-helper/protocol'
+import { FakeHolder } from './session-helper-fake-holder'
+import type { LinkRetryState } from '../../../src/shared/link-retry'
+
+vi.mock('node-pty', () => ({ spawn: () => { throw new Error('node-pty is not used in this file') } }))
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+async function until(cond: () => boolean, what: string, ms = 4000): Promise<void> {
+  const end = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    await tick(5)
+  }
+}
+
+function fakeDirect(): IPty {
+  return { pid: 1, cols: 80, rows: 24, process: 'x', handleFlowControl: false, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), resize() {}, clear() {}, write() {}, kill() {}, pause() {}, resume() {} } as unknown as IPty
+}
+
+interface Rig {
+  h: FakeHolder
+  p: HelperPty
+  exits: number[]
+  clock: { now: number }
+  /** The connect fails with this while it is set. */
+  fail: { with: Error | null }
+  /** The connect waits at this gate while it is set. */
+  gate: { wait: Promise<void> | null }
+}
+
+const folders: string[] = []
+const rigs: Rig[] = []
+let n = 0
+
+let listened = false
+
+afterEach(async () => {
+  if (listened) setLinkRetryNotice(undefined)
+  listened = false
+  setHeldLinkNotice(undefined)
+  setHeldTerminalLostNotice(undefined)
+  for (const r of rigs.splice(0)) r.h.vanish()
+  await tick(10)
+  for (const f of folders.splice(0)) rmSync(f, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 })
+})
+
+/** A terminal through one fake holder. `local`: a tab's own terminal on this
+ *  computer (the driver restarts it when lost); not `local`: a tab's on another machine. */
+function rig(o: { local?: boolean; partner?: boolean; label?: string } = {}): Rig {
+  const store = mkdtempSync(join(tmpdir(), 'aicc-link-retry-'))
+  folders.push(store)
+  const app = `abcdef0123456789abcdef${String(n++ % 100).padStart(2, '0')}`
+  const h = new FakeHolder(heldSessionId(app), app, store)
+  const clock = { now: 1_000_000 }
+  const fail: Rig['fail'] = { with: null }
+  const gate: Rig['gate'] = { wait: null }
+  const open = (record: HolderRecord) => HolderConnection.open({
+    record,
+    os: 'windows',
+    openStream: async () => {
+      if (h.gone || h.ended) throw new HolderError('io', 'the holder could not be reached: connect ENOENT no holder at that endpoint')
+      return h.connect()
+    },
+    replyTimeoutMs: 2000,
+    pingEveryMs: 0,
+  })
+  const driver: HelperPtyDriver = {
+    hold: async () => { h.writeRecord(); return h.record() },
+    connect: async (record) => {
+      if (gate.wait) await gate.wait
+      if (fail.with) throw fail.with
+      return open(record)
+    },
+    direct: vi.fn(() => fakeDirect()),
+    ending: () => {},
+    attachedChanged: () => {},
+    log: () => {},
+    now: () => clock.now,
+    ...(o.local ? { restartsWhenLost: true as const } : {}),
+  }
+  const p = new HelperPty({
+    sid: h.sid,
+    label: o.partner ? `${app}-partner` : (o.label ?? app),
+    spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\work', env: { Path: 'C:\\Windows' }, cols: 80, rows: 24 },
+    driver,
+  })
+  const exits: number[] = []
+  p.onData(() => {})
+  p.onExit((e) => exits.push(e.exitCode))
+  const r: Rig = { h, p, exits, clock, fail, gate }
+  rigs.push(r)
+  return r
+}
+
+async function attached(r: Rig): Promise<void> {
+  await until(() => r.p.isAttached, 'the terminal to attach')
+}
+
+interface Said { id: string; word: LinkRetryState; n: number }
+function listen(): Said[] {
+  const said: Said[] = []
+  setLinkRetryNotice((id, word, n) => { said.push({ id, word, n }) })
+  listened = true
+  return said
+}
+const words = (said: Said[]): string[] => said.map((s) => s.word)
+
+/** The connection drops until the attach-again budget is spent: three attaches
+ *  again, then a fourth drop within the minute. */
+async function dropUntilSpent(r: Rig): Promise<void> {
+  const before = r.h.attaches
+  for (let i = 0; i < 3; i++) {
+    r.clock.now += 1_000
+    r.h.idleTimeout()
+    await until(() => r.h.attaches === before + i + 1 && r.p.isAttached, `attach again number ${i + 1}`)
+  }
+  r.clock.now += 1_000
+  r.h.idleTimeout()
+}
+
+describe.each([
+  ['a tab on this computer', true],
+  ['a tab on another machine', false],
+])('%s: a drop, and the attach again that follows', (_name, local) => {
+  it('a drop says retrying once, and the attach again says back once, each with the terminal\'s own number', async () => {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    expect(said).toEqual([])
+    r.h.fallBehind()
+    await until(() => r.h.attaches === 2 && r.p.isAttached, 'the attach again')
+    await until(() => words(said).length === 2, 'the two words')
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[0].id).toBe(r.p.label)
+    expect(said[1].id).toBe(r.p.label)
+    expect(said[0].n).toBe(said[1].n)
+    expect(said[0].n).toBeGreaterThanOrEqual(1)
+    await tick(30)
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('three drops that each attach again say retrying and back three times, and no gaveup', async () => {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    for (let i = 0; i < 3; i++) {
+      r.clock.now += 25_000
+      r.h.fallBehind()
+      await until(() => r.h.attaches === i + 2 && r.p.isAttached, `attach number ${i + 2}`)
+    }
+    await tick(30)
+    expect(words(said)).toEqual(['retrying', 'back', 'retrying', 'back', 'retrying', 'back'])
+  })
+
+  it('a first attach says nothing', async () => {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    await tick(30)
+    expect(said).toEqual([])
+  })
+
+  it('the attach-again budget used up says gaveup after the last retrying', async () => {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    await dropUntilSpent(r)
+    await until(() => said.some((s) => s.word === 'gaveup'), 'the gaveup')
+    expect(words(said)).toEqual(['retrying', 'back', 'retrying', 'back', 'retrying', 'back', 'gaveup'])
+    expect(words(said).filter((w) => w === 'gaveup')).toHaveLength(1)
+    // A tab on another machine is over (lost); one on this computer waits, its holder kept.
+    if (!local) await until(() => r.exits.length === 1, 'the exit')
+    expect(r.exits).toEqual(local ? [] : [LOST_EXIT_CODE])
+  })
+})
+
+describe('a connect that fails', () => {
+  it('a tab on this computer whose holder did not answer says gaveup, its holder kept (waitForReconnect)', async () => {
+    const said = listen()
+    const r = rig({ local: true })
+    await attached(r)
+    r.fail.with = new HolderError('timeout', 'the holder sent no hello in time')
+    r.h.fallBehind()
+    await until(() => words(said).includes('gaveup'), 'the gaveup')
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+    expect(r.exits).toEqual([])
+    // Reconnect pressed: it retries, and is back once the holder answers.
+    r.fail.with = null
+    expect(r.p.reconnectByHand()).toBe('started')
+    await until(() => r.p.isAttached, 'the attach after the press')
+    await until(() => words(said).length === 4, 'the words after the press')
+    expect(words(said)).toEqual(['retrying', 'gaveup', 'retrying', 'back'])
+  })
+
+  it('a tab on another machine whose connect threw after its tries says gaveup (lost), and its exit follows', async () => {
+    const said = listen()
+    const r = rig({ local: false })
+    await attached(r)
+    r.fail.with = new Error('the machine did not answer after every try')
+    r.h.fallBehind()
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+    expect(r.exits).toEqual([LOST_EXIT_CODE])
+  })
+
+  it('a tab on this computer whose holder is gone starts again on its own: it says retrying, never gaveup, and back once its new terminal attaches', async () => {
+    const said = listen()
+    const told: string[] = []
+    setHeldTerminalLostNotice((id) => { told.push(id) })
+    const r = rig({ local: true, label: 'tab-gone-1' })
+    await attached(r)
+    r.h.vanish()
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(told).toEqual(['tab-gone-1'])
+    expect(words(said)).toEqual(['retrying'])
+    // The tab's next terminal, of the same tab, attaches: its first attach closes the incident.
+    const next = rig({ local: true, label: 'tab-gone-1' })
+    await attached(next)
+    await until(() => words(said).includes('back'), 'the back')
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+  })
+})
+
+describe('a retry that ends with no attach (a word closes it)', () => {
+  // Two narrow ways a terminal ends while its retry is open, with no attach to say back:
+  // another connection takes the terminal right after the attach reply (giveUp, replaced),
+  // and its program's exit arrives before the reply (finish). Without a word the window
+  // would show Reconnecting until the tab is closed.
+  type Inside = { replaced: boolean; giveUp: (why: string, endIt?: boolean) => void; finish: (code: number) => void }
+
+  async function retryOpen(local: boolean): Promise<{ r: Rig; said: Said[]; release: () => void }> {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    let go: () => void = () => {}
+    r.gate.wait = new Promise<void>((res) => { go = res })
+    r.h.fallBehind()
+    await until(() => words(said).includes('retrying'), 'the retrying')
+    return { r, said, release: go }
+  }
+
+  it.each([
+    ['this computer', true],
+    ['another machine', false],
+  ])('a terminal on %s that another connection takes while it attaches again says gaveup', async (_name, local) => {
+    const { r, said, release } = await retryOpen(local)
+    const inside = r.p as unknown as Inside
+    inside.replaced = true
+    inside.giveUp('another connection took this terminal', false)
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+    release()
+    await tick(40)
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it.each([
+    ['this computer', true],
+    ['another machine', false],
+  ])('a terminal on %s whose program ends while it attaches again says back', async (_name, local) => {
+    const { r, said, release } = await retryOpen(local)
+    ;(r.p as unknown as Inside).finish(0)
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'back'])
+    release()
+    await tick(40)
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('a terminal that is over after it said back says nothing more at its exit', async () => {
+    const said = listen()
+    const r = rig({ local: false })
+    await attached(r)
+    r.h.fallBehind()
+    await until(() => r.h.attaches === 2 && r.p.isAttached, 'the attach again')
+    await until(() => words(said).length === 2, 'the two words')
+    ;(r.p as unknown as Inside).finish(0)
+    await tick(30)
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+})
+
+describe('a terminal that says nothing', () => {
+  it.each([
+    ['a partner terminal on this computer', true],
+    ['a partner terminal on another machine', false],
+  ])('%s: a drop, an attach again and a spent budget say nothing', async (_name, local) => {
+    const said = listen()
+    const r = rig({ local, partner: true })
+    await attached(r)
+    await dropUntilSpent(r)
+    await tick(60)
+    expect(r.h.attaches).toBe(4)
+    expect(said).toEqual([])
+  })
+
+  it.each([
+    ['this computer', true],
+    ['another machine', false],
+  ])('a terminal on %s that is closed while it attaches again says retrying, and then nothing', async (_name, local) => {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    let go: () => void = () => {}
+    r.gate.wait = new Promise<void>((res) => { go = res })
+    r.h.fallBehind()
+    await until(() => words(said).includes('retrying'), 'the retrying')
+    r.p.kill()
+    r.fail.with = new HolderError('timeout', 'the holder sent no hello in time')
+    go()
+    await tick(80)
+    expect(words(said)).toEqual(['retrying'])
+  })
+
+  it.each([
+    ['this computer', true],
+    ['another machine', false],
+  ])('a terminal on %s that is let go of for an update while it attaches again says retrying, and then nothing', async (_name, local) => {
+    const said = listen()
+    const r = rig({ local })
+    await attached(r)
+    let go: () => void = () => {}
+    r.gate.wait = new Promise<void>((res) => { go = res })
+    r.h.fallBehind()
+    await until(() => words(said).includes('retrying'), 'the retrying')
+    expect(r.p.release()).toBe(true)
+    r.fail.with = new HolderError('io', 'the holder could not be reached')
+    go()
+    await tick(80)
+    expect(words(said)).toEqual(['retrying'])
+  })
+
+  it('a terminal that is over says nothing more: its exit is not a give-up', async () => {
+    const said = listen()
+    const r = rig({ local: true })
+    await attached(r)
+    r.p.kill()
+    await r.p.ended
+    await tick(30)
+    expect(said).toEqual([])
+  })
+})
+
+describe('the held link\'s words, beside it', () => {
+  it('are what they were: up at each attach, off when the budget is spent, none at the end (control: green before the new word)', async () => {
+    const said: HeldLink[] = []
+    setHeldLinkNotice((_id, link) => { said.push(link) })
+    const r = rig({ local: true })
+    await attached(r)
+    await dropUntilSpent(r)
+    await until(() => said.includes('off'), 'the link said off')
+    expect(said).toEqual(['up', 'up', 'up', 'up', 'off'])
+    r.p.kill()
+    await r.p.ended
+    expect(said.at(-1)).toBe('none')
+  })
+})

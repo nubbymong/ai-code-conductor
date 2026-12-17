@@ -24,6 +24,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const H = vi.hoisted(() => ({
   notice: undefined as undefined | ((sessionId: string, link: 'up' | 'off' | 'none', terminal: number) => void),
+  retryNotice: undefined as undefined | ((sessionId: string, word: 'retrying' | 'back' | 'gaveup', terminal: number) => void),
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
   reconnectTab: vi.fn((_id: string) => 'started' as 'started' | 'linked' | 'gone'),
   manager: true,
@@ -54,6 +55,7 @@ vi.mock('../../../src/main/session-helper/manager', () => ({
 vi.mock('../../../src/main/session-helper/helper-pty', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/session-helper/helper-pty')>()),
   setHeldLinkNotice: (notice: typeof H.notice) => { H.notice = notice },
+  setLinkRetryNotice: (notice: typeof H.retryNotice) => { H.retryNotice = notice },
 }))
 
 const send = vi.fn()
@@ -93,6 +95,24 @@ describe('a held tab\'s link, to the app\'s window', () => {
     expect(() => H.notice!('s-1', 'off', 1)).not.toThrow()
     win = null
     expect(() => H.notice!('s-1', 'off', 1)).not.toThrow()
+    expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('a tab\'s retry word (2.1.3-beta.40), to the app\'s window', () => {
+  it('goes on the one channel as { sessionId, terminal, word }, and nothing else goes with it', () => {
+    expect(IPC.PTY_LINK_RETRY).toBe('pty:linkRetry')
+    expect(H.retryNotice).toBeTypeOf('function')
+    H.retryNotice!('s-1', 'retrying', 3)
+    H.retryNotice!('s-1', 'gaveup', 3)
+    expect(send.mock.calls).toEqual([['pty:linkRetry', { sessionId: 's-1', terminal: 3, word: 'retrying' }], ['pty:linkRetry', { sessionId: 's-1', terminal: 3, word: 'gaveup' }]])
+  })
+
+  it('no window, or one destroyed: nothing is sent, and nothing throws', () => {
+    destroyed = true
+    expect(() => H.retryNotice!('s-1', 'back', 1)).not.toThrow()
+    win = null
+    expect(() => H.retryNotice!('s-1', 'back', 1)).not.toThrow()
     expect(send).not.toHaveBeenCalled()
   })
 })

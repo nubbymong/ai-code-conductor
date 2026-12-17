@@ -30,6 +30,7 @@ import { createInitialHealth, HELPER_HEALTH_CLOSED_EVERY_MS, HELPER_HEALTH_READ_
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -84,11 +85,22 @@ async function renderPill(props: { open: boolean; onOpen: () => void }): Promise
   }
 }
 
+/** A pill whose wrong service has been wrong for 10 s (2.1.3-beta.40, the title bar's news rule: down, degraded or
+ *  on fallback is said only after that; Starting and Restarting are said at once). Fake timers; each describe puts
+ *  the real ones back. */
+async function renderPillHeld(props: { open: boolean; onOpen: () => void }): ReturnType<typeof renderPill> {
+  vi.useFakeTimers()
+  const r = await renderPill(props)
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+  return r
+}
+
 describe('ConductorHealthPill', () => {
   let unmount: () => void
 
   afterEach(() => {
     unmount?.()
+    vi.useRealTimers()
     vi.clearAllMocks()
   })
 
@@ -117,7 +129,7 @@ describe('ConductorHealthPill', () => {
 
   it('shows amber + "Fallback" when in in-process fallback', async () => {
     mockApi(mkSnap('degraded', 'in-process-fallback'))
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-yellow')
@@ -129,7 +141,7 @@ describe('ConductorHealthPill', () => {
 
   it('shows amber + "Degraded" for a degraded row on its own host', async () => {
     mockApi(mkSnap('degraded'))
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-yellow')
@@ -159,7 +171,7 @@ describe('ConductorHealthPill', () => {
 
   it('shows red + "Down" when crashed', async () => {
     mockApi(mkSnap('crashed'))
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-red')
@@ -181,16 +193,16 @@ describe('ConductorHealthPill', () => {
 
   it('a switched-off row listed first does not hide one that is starting, degraded or down', async () => {
     mockApi(mkRows(['hooks', 'stopped'], ['tokenomics', 'starting']))
-    let r = await renderPill({ open: false, onOpen: () => {} })
+    let r = await renderPillHeld({ open: false, onOpen: () => {} })
     expect((r.container.querySelector('span.rounded-full') as HTMLElement).className).toContain('bg-yellow')
     expect(r.container.textContent).toContain('Starting')
     r.unmount()
     mockApi(mkRows(['hooks', 'stopped'], ['logging', 'degraded'], ['tokenomics', 'starting']))
-    r = await renderPill({ open: false, onOpen: () => {} })
+    r = await renderPillHeld({ open: false, onOpen: () => {} })
     expect(r.container.textContent).toContain('Degraded')
     r.unmount()
     mockApi(mkRows(['hooks', 'stopped'], ['logging', 'degraded'], ['mcp', 'crashed']))
-    r = await renderPill({ open: false, onOpen: () => {} })
+    r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect((r.container.querySelector('span.rounded-full') as HTMLElement).className).toContain('bg-red')
     expect(r.container.textContent).toContain('Down')
@@ -237,7 +249,7 @@ describe('ConductorHealthPill', () => {
         onUpdate: vi.fn().mockReturnValue(() => {}),
       },
     }
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     expect(dot.className).toContain('bg-red')
@@ -266,12 +278,17 @@ describe('ConductorHealthPill', () => {
 
 // --- a helper that needs the user (2.1.3-beta.32, round F5n) ---
 //
-// Services v3 draws the dot amber, beating, when anything in the overlay needs
-// the user (2.1.3-beta.33 lane V3: the dot alone, never a tint).
-// The cap reads the helper cards from servicesModel (the overlay's own rule for
-// each state), through the same reads the overlay takes; it says no word for
-// this (v3 draws the dot alone) and names the card and its state in the tip.
-// A service that is worse (its own amber word, or red) still decides the cap.
+// 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): Services no
+// longer beats for a helper card that needs the user. The cap still reads the
+// helper cards from servicesModel (the overlay's own rule for each state),
+// through the same reads the overlay takes, and keeps them as the latest
+// (services/latestHelperCards.ts), but the machine part leads the group while a
+// session of the user's is open on that machine (renderer/lib/linkRetry.ts
+// machinePartsOf; tests/unit/renderer/status-session-rule.test.tsx and
+// titlebar-machine-part.test.tsx); the card says it in the overlay either way.
+// Each case here that asserted the beat now asserts that Services stays as its
+// own rows say, and that the card still says the state.
+const latestWord = (key: string): string | undefined => useLatestHelperCards.getState().cards?.find((c) => c.key === key)?.state.word
 
 const NOW = 1_765_200_000_000
 const HELPER_ROW = (state: ServiceState): [string, ServiceState] => ['helper', state]
@@ -326,7 +343,7 @@ const dotOf = (c: HTMLElement) => (c.querySelector('span.rounded-full') as HTMLE
 const partOf = (c: HTMLElement) => c.querySelector('.cap-part') as HTMLElement
 const titleOf = (c: HTMLElement) => c.querySelector('button')?.getAttribute('title')
 
-describe('ConductorHealthPill: a helper that needs the user', () => {
+describe('ConductorHealthPill: a helper card that needs the user is not Services\' to say', () => {
   let unmount: () => void
   afterEach(() => {
     unmount?.()
@@ -350,24 +367,27 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
   // state takes the tone away and sets data-needs) draw a helper that needs
   // the user as the amber DOT alone, beating: no tint and no word. The build
   // tinted the whole part, the state in the owner's beta.32 screenshot.
-  it('goes amber with one helper card in its needs state: the dot alone, beating; no tint, no word; the tip says it needs you', async () => {
+  // Moved (STAT40): was "goes amber with one helper card in its needs state: the dot alone, beating".
+  it('stays green with no beat, tint or word with one helper card in its needs state: the card still says it', async () => {
     mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [
       added({ did: 'dev-lab-pi-0001', hostName: 'lab-pi' }),
       added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false }),
     ], ['dev-lab-pi-0001'])
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
-    expect(dotOf(r.container)).toContain('bg-yellow')
+    expect(dotOf(r.container)).toContain('bg-green')
     expect(partOf(r.container).hasAttribute('data-tone')).toBe(false)
-    expect(partOf(r.container).hasAttribute('data-needs')).toBe(true)
+    expect(partOf(r.container).hasAttribute('data-needs')).toBe(false)
     expect(r.container.querySelector('.cap-word[data-on]')).toBeNull()
     expect(r.container.textContent).toBe('Services')
-    expect(titleOf(r.container)).toBe('Services: needs you')
+    expect(titleOf(r.container)).toBe('Services: all running')
+    expect(latestWord('dev-gone-0003')).toBe('unreachable')
   })
 
   // 2.1.3-beta.40 (FRZ40 PR 4): a raised cause (the title bar says Slow) is a notice about past freezes;
   // a helper that waits for the user is not hidden behind it.
-  it('a raised cause does not hide a helper that needs the user: the dot alone, beating, and no word', async () => {
+  // Moved (STAT40): was "a raised cause does not hide a helper that needs the user".
+  it('a raised cause says Slow with a helper card that needs the user beside it: the card is not Services\' to say', async () => {
     const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
     useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, fontMigratedV2: true, gpuDefaultOnMigrated: true } as never)
     const raised = { ...mkRows(['hooks', 'listening'], HELPER_ROW('listening')), week: [{ cause: 'a cause', times: 3, ms: 70_000 }], raise: ['a cause'], weekRead: true as const }
@@ -377,26 +397,11 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     ], ['dev-lab-pi-0001'])
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
-    expect(partOf(r.container).hasAttribute('data-needs')).toBe(true)
-    expect(partOf(r.container).hasAttribute('data-tone')).toBe(false)
-    expect(r.container.querySelector('.cap-word[data-on]')).toBeNull()
-    expect(titleOf(r.container)).toBe('Services: needs you')
+    expect(partOf(r.container).hasAttribute('data-needs')).toBe(false)
+    expect(partOf(r.container).getAttribute('data-tone')).toBe('warn')
+    expect(r.container.querySelector('.cap-word[data-on]')?.textContent).toBe('Slow')
+    expect(titleOf(r.container)).toBe('Services: slow')
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false })
-  })
-
-  it('the needs-you beat is on the dot: an asking signal, three beats then still, again when the window has focus back; none under reduced motion', async () => {
-    const { readFileSync } = await import('node:fs')
-    const { resolve } = await import('node:path')
-    const { ASKING_SIGNALS } = await import('../../../src/renderer/lib/windowMotion')
-    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
-    const sel = '.cap-part[data-needs] .cap-dot'
-    expect(css).toContain(`${sel} { animation: cap-needs-beat 2s ease-in-out 3; }`)
-    expect(ASKING_SIGNALS[sel]).toBe(3)
-    expect(css).toContain(`html[data-window-motion='unfocused'] ${sel},`)
-    const reduced = /@media \(prefers-reduced-motion: reduce\) \{\s*\.cap-part\[data-s="wait"\] \.cap-dot \{ animation: none; \}\s*(\.cap-part\[data-needs\] \.cap-dot \{ animation: none; \})/.exec(css)
-    expect(reduced?.[1]).toBeTruthy()
-    // Nothing tints a part that needs the user: the tint is the services' own words.
-    expect(css).not.toMatch(/\.cap-part\[data-needs\][^{]*\{[^}]*background-color: color-mix/)
   })
 
   it('a service that is amber on its own is tinted and says its word: that is not the needs-you state', async () => {
@@ -408,25 +413,29 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     expect(r.container.querySelector('.cap-word[data-on]')?.textContent).toBe('Starting')
   })
 
-  it('a machine that was never checked needs the user too, on its own', async () => {
+  // Moved (STAT40): was "a machine that was never checked needs the user too, on its own".
+  it('a machine that was never checked does not turn Services amber: its card says needs check', async () => {
     mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [
       added({ did: 'dev-new-0005', hostName: 'new-box', checked: false }),
     ], [])
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
-    expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('Services: needs you')
+    expect(dotOf(r.container)).toContain('bg-green')
+    expect(titleOf(r.container)).toBe('Services: all running')
+    expect(latestWord('dev-new-0005')).toBe('needs check')
   })
 
-  it('a machine whose tab gave up its link needs the user, as the overlay reads it, until that tab is closed', async () => {
+  // Moved (STAT40): was "a machine whose tab gave up its link needs the user ... until that tab is closed".
+  it('a machine whose tab gave up its link reads unreachable on its card, as the overlay reads it, until that tab is closed; Services stays green', async () => {
     const tab = { id: 't1', sessionType: 'ssh', ptyExited: true, sshConfig: { host: 'box-a', port: 22, username: 'dev', remotePath: '~' } }
     const box = added({ did: 'dev-a', hostName: 'box-a', target: 'dev@box-a:22', lastSeen: NOW - 400_000 })
     const gaveUp = reading({ id: 'dev-a', holders: 0, linkedAt: NOW - 300_000, lostAt: NOW - 100_000 })
     useSessionStore.setState({ sessions: [tab] as never })
     mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [box], [], [gaveUp])
     let r = await renderPill({ open: false, onOpen: () => {} })
-    expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('Services: needs you')
+    expect(dotOf(r.container)).toContain('bg-green')
+    expect(titleOf(r.container)).toBe('Services: all running')
+    expect(latestWord('dev-a')).toBe('unreachable')
     r.unmount()
     // Its tab is closed: nothing wants a link there.
     useSessionStore.setState({ sessions: [] })
@@ -434,6 +443,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-green')
+    expect(latestWord('dev-a')).toBe('healthy')
   })
 
   it('the helper on this computer reads from its live row as the overlay reads it: a row that is off beside a stale failed status is not amber', async () => {
@@ -455,7 +465,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
 
   it('red still wins: a service that is down decides it, with its word and its tip', async () => {
     mockHelperApi(mkRows(['hooks', 'crashed'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], [])
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-red')
     expect(r.container.textContent).toContain('Down')
@@ -464,19 +474,20 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
 
   it('a service that is amber on its own keeps its word and its tip', async () => {
     mockHelperApi(mkRows(['hooks', 'degraded'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], [])
-    const r = await renderPill({ open: false, onOpen: () => {} })
+    const r = await renderPillHeld({ open: false, onOpen: () => {} })
     unmount = r.unmount
     expect(dotOf(r.container)).toContain('bg-yellow')
     expect(r.container.textContent).toContain('Degraded')
     expect(titleOf(r.container)).toBe('Services: degraded')
   })
 
-  it('every service switched off (grey) beside a helper that needs the user: amber', async () => {
+  // Moved (STAT40): was "every service switched off (grey) beside a helper that needs the user: amber".
+  it('every service switched off (grey) beside a helper that needs the user: still grey and off', async () => {
     mockHelperApi(mkRows(['hooks', 'stopped'], HELPER_ROW('stopped')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], [])
     const r = await renderPill({ open: false, onOpen: () => {} })
     unmount = r.unmount
-    expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('Services: needs you')
+    expect(dotOf(r.container)).toContain('bg-overlay0')
+    expect(titleOf(r.container)).toBe('Services: off')
   })
 
   it('says nothing of a helper before the services are read (a start-up read cannot colour it alone)', async () => {
@@ -487,7 +498,8 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     expect(titleOf(r.container)).toBe('Services: unknown')
   })
 
-  it('shut, it reads the helpers each minute and the list of machines each third read: a machine that goes away turns it amber at that read', async () => {
+  // Moved (STAT40): was "... a machine that goes away turns it amber at that read"; the read now moves its card.
+  it('shut, it reads the helpers each minute and the list of machines each third read: a machine that goes away reads unreachable on its card at that read', async () => {
     vi.useFakeTimers()
     const api = mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [added({ did: 'dev-lab-pi-0001', hostName: 'lab-pi' })])
     const r = await renderPill({ open: false, onOpen: () => {} })
@@ -501,14 +513,16 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     expect(api.helpers).toHaveBeenLastCalledWith(false, false)
     await act(async () => { await vi.advanceTimersByTimeAsync(HELPER_HEALTH_CLOSED_EVERY_MS * 2 - 1) })
     expect(counts()).toEqual([3, 3, 1])
-    expect(dotOf(r.container)).toContain('bg-green')
+    expect(latestWord('dev-lab-pi-0001')).toBe('healthy')
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(counts()).toEqual([4, 4, 2])
-    expect(dotOf(r.container)).toContain('bg-yellow')
-    expect(titleOf(r.container)).toBe('Services: needs you')
+    expect(latestWord('dev-lab-pi-0001')).toBe('unreachable')
+    expect(dotOf(r.container)).toContain('bg-green')
+    expect(titleOf(r.container)).toBe('Services: all running')
   })
 
-  it('shutting the overlay reads it all at once, so the dot is fresh the moment the user has looked', async () => {
+  // Moved (STAT40): was "... so the dot is fresh the moment the user has looked"; the card is.
+  it('shutting the overlay reads it all at once, so the cards are fresh the moment the user has looked', async () => {
     vi.useFakeTimers()
     const api = mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [added({ did: 'dev-lab-pi-0001', hostName: 'lab-pi' })])
     const r = await renderPill({ open: true, onOpen: () => {} })
@@ -518,7 +532,7 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
     await again(false)
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(api.state).toHaveBeenCalledTimes(2)
-    expect(dotOf(r.container)).toContain('bg-yellow')
+    expect(latestWord('dev-lab-pi-0001')).toBe('unreachable')
   })
 
   it('open, it reads at the overlay\'s own pace: each 10 s, the machines\' list each third read', async () => {
@@ -547,20 +561,21 @@ describe('ConductorHealthPill: a helper that needs the user', () => {
 // never names a process, a host or a machine.
 describe('ConductorHealthPill: its hover is the state in words (finding 21)', () => {
   let unmount: () => void
-  afterEach(() => { unmount?.(); vi.clearAllMocks(); useSessionStore.setState({ sessions: [] }) })
+  afterEach(() => { unmount?.(); vi.useRealTimers(); vi.clearAllMocks(); useSessionStore.setState({ sessions: [] }) })
 
-  const WORDS = /^Services: (all running|needs you|off|unknown|starting|restarting|degraded|fallback|down)$/i
+  const WORDS = /^Services: (all running|off|unknown|starting|restarting|degraded|fallback|down)$/i
   const cases: Array<[string, () => void, string]> = [
     ['running', () => mockApi(mkRows(['hooks', 'listening'], ['mcp', 'listening'])), 'Services: all running'],
     ['degraded', () => mockApi(mkRows(['hooks', 'listening'], ['logging', 'degraded'])), 'Services: degraded'],
     ['down', () => mockApi(mkRows(['hooks', 'crashed'])), 'Services: down'],
     ['all off', () => mockApi(mkRows(['hooks', 'stopped'], ['logging', 'stopped'])), 'Services: off'],
-    ['a helper that needs you', () => mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], []), 'Services: needs you'],
+    // Moved (STAT40): was 'a helper that needs you: "Services: needs you"'; it is not Services' to say.
+    ['a helper that needs you', () => mockHelperApi(mkRows(['hooks', 'listening'], HELPER_ROW('listening')), [added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false })], []), 'Services: all running'],
   ]
   for (const [name, arrange, want] of cases) {
     it(`${name}: "${want}"`, async () => {
       arrange()
-      const r = await renderPill({ open: false, onOpen: () => {} })
+      const r = await renderPillHeld({ open: false, onOpen: () => {} })
       unmount = r.unmount
       const tip = titleOf(r.container) ?? ''
       expect(tip).toBe(want)

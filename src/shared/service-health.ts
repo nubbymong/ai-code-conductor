@@ -121,8 +121,8 @@ export interface WatchdogMonitorSnapshot {
   sessions: WatchdogSessionMonitor[]
 }
 
-/** One freeze of today, as the Services panel lists it and its toast copies
- *  it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
+/** One freeze of today, as the Services panel lists it and its Copy report
+ *  copies it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
  *  freezes.jsonl beside app.log). */
 export interface FreezeEntry {
   /** When it began (Date.now() time). */
@@ -181,12 +181,12 @@ export interface DiagnosticsSnapshot {
   log: ServiceLogEntry[]
   pty?: PtyIntegritySnapshot
   watchdog?: WatchdogMonitorSnapshot
-  /** Today's freezes, oldest first: betas only (a stable build records them
-   *  to freezes.jsonl and lists none here). */
+  /** Today's freezes, oldest first: every build from 2.1.3-beta.40 (they were
+   *  betas only), for the Services list and for Slow in the title bar. */
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice
-  /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only, as `freezes`. */
+  /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only. */
   week?: WeekRow[]
   /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
    *  core for 6 hours: the Services part of the title bar says Slow for one it has not shown. */
