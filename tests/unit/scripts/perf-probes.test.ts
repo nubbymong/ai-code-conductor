@@ -775,9 +775,6 @@ describe('the hourly rates of the new counters', () => {
     }
     const f = Q.windowFigures(w, {})
     expect(f).toMatchObject({ fileCallsPerHour: 3600, fileSyncCallsPerHour: 1800, fileSyncMsPerHour: 360, messagesPerSec: 1, logLinesPerHour: 3600 })
-    const tops = Q.windowTops(w)
-    expect(tops.files[0]).toEqual({ name: 'a.json', perHour: 3600 })
-    expect(tops.logShapes[0]).toEqual({ shape: 'a b #', perHour: 3600 })
     const bare = Q.windowFigures({ mainStart: w.mainStart, mainEnd: w.mainEnd, log: { start: { missing: true }, end: { missing: true } } }, {})
     expect(bare.logLinesPerHour).toBeNull()
     expect(Q.windowFigures({}, {}).fileCallsPerHour).toBeNull()

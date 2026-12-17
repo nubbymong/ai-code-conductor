@@ -16,7 +16,7 @@ import { STABLE212 } from '../../../scripts/ci/windows-install-check.mjs'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'report.cjs'))
-type Pin = { tag: string; file: string; bytes: number; sha256: string }
+type Pin = { tag: string; file: string; sha256: string }
 type Leg = { id: string; build: string; part: string; runs: number; label: string; quick: boolean; timeoutMinutes: number; source: string }
 type Deps = { hash?: (file: string) => Promise<string> | string; download?: (url: string, file: string) => Promise<void> | void; run?: (file: string, args: string[]) => unknown; remove?: (file: string) => void; exists?: (file: string) => boolean }
 const M = req('./ci-measure.cjs') as {
@@ -40,7 +40,8 @@ describe('the published installers the measure runs against', () => {
       expect(pin.tag).toBe('v' + version)
       expect(pin.file).toBe(`AI-Code-Conductor-${version}.exe`)
       expect(pin.sha256).toMatch(/^[0-9a-f]{64}$/)
-      expect(Number.isInteger(pin.bytes) && pin.bytes > 100_000_000).toBe(true)
+      // Nothing reads a size, so none is kept: the sum is the pin.
+      expect(Object.keys(pin).sort()).toEqual(['file', 'sha256', 'tag'])
     }
   })
 
@@ -76,6 +77,15 @@ describe('refusing an installer whose sum is not the pinned one, before anything
     const ok = stand(pin.sha256.toUpperCase())
     await M.installPinned('C:/x/old.exe', pin, ok.deps)
     expect(ok.calls).toEqual(['hash C:/x/old.exe', 'run C:/x/old.exe /S'])
+  })
+
+  // Review finding: a null exit status (an installer ended by a signal or a time limit) passed here, and was refused on the candidate's path.
+  it('refuses an installer that did not exit with 0, a null status included, as the candidate\'s install does', async () => {
+    for (const status of [null, undefined, 1, 3010]) {
+      const s = stand(pin.sha256)
+      s.deps.run = (f, a) => { s.calls.push(`run ${f} ${a.join(' ')}`); return status }
+      await expect(M.installPinned('C:/x/old.exe', pin, s.deps), String(status)).rejects.toThrow(/\/S exited/)
+    }
   })
 
   it('throws on a wrong sum and has run nothing', async () => {
