@@ -12,7 +12,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { createTranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
+import { createTranscriptsWorker, classifyUserRow } from '../../../src/main/logging/transcripts-worker'
 import type { TranscriptsWorker, TranscriptsWorkerFs } from '../../../src/main/logging/transcripts-worker'
 import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
 import type { FromTranscriptsWorker, ToTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
@@ -1050,6 +1050,425 @@ describe('transcripts-worker', () => {
       expect(stored()).toEqual(['the last line'])
       // The read that moved the cursor, and at most one more that finds nothing left.
       expect(f.stats() - before).toBeLessThanOrEqual(2)
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // LOGS40: the conversation model, kept as the rows come in
+  // -------------------------------------------------------------------------
+
+  describe('LOGS40: live conversation upkeep', () => {
+    const at = (n: number): string => new Date(Date.UTC(2026, 5, 6, 10, 0, 0) + n * 1000).toISOString()
+    const rec = (role: 'user' | 'assistant', text: string, n: number): string => jl(role, text, at(n))
+    const ms = (n: number): number => Date.parse(at(n))
+    const fileOf = (n: string): string => join(dir, `00000000-0000-4000-8000-0000000000${n}.jsonl`)
+    const P1 = 'please add a login form to the settings page'
+    const P2 = 'now add tests for the form please thanks'
+
+    const metaValue = (key: string): string | undefined =>
+      inspect((raw) => (raw.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined)?.value)
+    /** The build, taken to its end (a file with no run is built in two steps). */
+    const buildToDone = (h: Harness): void => {
+      for (let i = 0; i < 30 && metaValue('conversations') !== 'done'; i++) h.worker.buildStepNow()
+      expect(metaValue('conversations')).toBe('done')
+    }
+    const startRun = (h: Harness, sessionId: string, startedAt: number, cwd = '/work/alpha'): void =>
+      h.send({ type: 'run-start', meta: { sessionId, configId: 'cfg1', configLabel: 'APP', projectCwd: cwd, provider: 'claude', startedAt } })
+    /** A worker on a built file with one running session 's1' in /work/alpha. */
+    const bootBuilt = (h: Harness, sessionId = 's1'): void => {
+      h.send({ type: 'open', dbPath })
+      expect(h.out.some((m) => m.type === 'ready')).toBe(true)
+      buildToDone(h)
+      startRun(h, sessionId, 100)
+    }
+    const bind = (h: Harness, sessionId: string, path: string): void =>
+      h.send({ type: 'transcript-bind', sessionId, path, confidence: 'exact' })
+    const convs = (): Array<Record<string, unknown>> =>
+      inspect((raw) => raw.prepare('SELECT convId, provider, projectCwd, name, harnessTitle, titleIsCustom, harnessSummary, firstPrompt, firstTs, lastTs, nPrompt, nReply, nTool, lastRunId FROM conversations ORDER BY convId').all()) as Array<Record<string, unknown>>
+    const spansOf = (sessionId: string): Array<Record<string, unknown>> =>
+      inspect((raw) => raw.prepare(`SELECT s.fromIdx, s.toIdx, s.shown, s.convId FROM conversation_spans s JOIN runs r ON r.runId = s.runId WHERE r.sessionId = ? ORDER BY r.runId, s.fromIdx`).all(sessionId)) as Array<Record<string, unknown>>
+    const runIdOf = (sessionId: string): number =>
+      (inspect((raw) => raw.prepare('SELECT MAX(runId) AS id FROM runs WHERE sessionId = ?').get(sessionId)) as { id: number }).id
+
+    it('the first rows of a new file make a conversation of its own, and the push says which', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('assistant', 'And the tests too', 30))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      const [c] = convs()
+      expect(convs()).toHaveLength(1)
+      expect(c).toMatchObject({ provider: 'claude', projectCwd: '/work/alpha', nPrompt: 1, nReply: 2, nTool: 0, firstPrompt: P1, firstTs: ms(10), lastTs: ms(30), lastRunId: runIdOf('s1') })
+      expect(spansOf('s1')).toEqual([{ fromIdx: 0, toIdx: null, shown: 1, convId: c.convId }])
+      expect(h.newMessages()).toEqual([{ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 3, conversationId: c.convId }])
+    })
+
+    it('the next flush adds to it once, and a prompt of fewer than six words does not name it', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', 'hi there', 10) + rec('assistant', 'hello', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      expect(convs()[0]).toMatchObject({ nPrompt: 1, nReply: 1, firstPrompt: null })
+      appendFileSync(a, rec('user', P2, 30) + rec('assistant', 'added', 40))
+      h.worker.tickNow()
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(1)
+      expect(convs()[0]).toMatchObject({ nPrompt: 2, nReply: 2, firstPrompt: P2, lastTs: ms(40) })
+      expect(spansOf('s1')).toHaveLength(1)
+    })
+
+    it('the kinds of user rows are kept, and only the user\'s own words count as prompts', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure', 20) + rec('user', '<command-name>/clear</command-name>', 30) + rec('user', '[Request interrupted by user]', 40))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      expect(inspect((raw) => raw.prepare('SELECT kind FROM messages ORDER BY idx').all().map((r) => (r as { kind: string }).kind))).toEqual(['message', 'message', 'command', 'interrupt'])
+      expect(convs()[0]).toMatchObject({ nPrompt: 1, nReply: 1 })
+    })
+
+    it('title records are facts: a custom title beats an automatic one and is not replaced by a later one', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const meta = (o: object): string => JSON.stringify(o) + '\n'
+      writeFileSync(a, meta({ type: 'ai-title', aiTitle: 'Auto name' }) + rec('user', P1, 10))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      expect(convs()[0]).toMatchObject({ harnessTitle: 'Auto name', titleIsCustom: 0 })
+      appendFileSync(a, meta({ type: 'custom-title', customTitle: 'My name' }))
+      h.worker.tickNow()
+      expect(convs()[0]).toMatchObject({ harnessTitle: 'My name', titleIsCustom: 1 })
+      appendFileSync(a, meta({ type: 'ai-title', aiTitle: 'Auto later' }) + meta({ type: 'summary', summary: 'Worked on the form' }))
+      h.worker.tickNow()
+      expect(convs()[0]).toMatchObject({ harnessTitle: 'My name', titleIsCustom: 1, harnessSummary: 'Worked on the form' })
+    })
+
+    it('a title that comes before any row still names the conversation the rows then make', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, JSON.stringify({ type: 'custom-title', customTitle: 'Early name' }) + '\n')
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      appendFileSync(a, rec('user', P1, 10) + rec('assistant', 'ok', 20))
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(1)
+      expect(convs()[0]).toMatchObject({ harnessTitle: 'Early name', titleIsCustom: 1, nPrompt: 1, nReply: 1 })
+    })
+
+    it('a session that reads the file again from its start makes copies, not rows of the conversation', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('assistant', 'And the tests too', 30))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      startRun(h, 's2', 300)
+      bind(h, 's2', a) // another session: read from the start
+      h.worker.tickNow()
+      // the whole replay is copies: counts unchanged, nothing new to say
+      expect(convs()[0]).toMatchObject({ nPrompt: 1, nReply: 2, lastTs: ms(30) })
+      expect(spansOf('s2')).toEqual([{ fromIdx: 0, toIdx: null, shown: 0, convId: convs()[0].convId }])
+      appendFileSync(a, rec('user', P2, 40) + rec('assistant', 'added', 50))
+      h.worker.tickNow()
+      expect(spansOf('s2')).toEqual([
+        { fromIdx: 0, toIdx: 2, shown: 0, convId: convs()[0].convId },
+        { fromIdx: 3, toIdx: null, shown: 1, convId: convs()[0].convId },
+      ])
+      expect(convs()[0]).toMatchObject({ nPrompt: 2, nReply: 3, lastTs: ms(50), lastRunId: runIdOf('s2') })
+    })
+
+    it('a continuation in the same session goes on from its cursor and makes no copy', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      startRun(h, 's1', 300)
+      bind(h, 's1', a)
+      appendFileSync(a, rec('user', P2, 40) + rec('assistant', 'added', 50))
+      h.worker.tickNow()
+      const second = inspect((raw) => raw.prepare(`SELECT s.fromIdx, s.toIdx, s.shown FROM conversation_spans s WHERE s.runId = ?`).all(runIdOf('s1'))) as unknown[]
+      expect(second).toEqual([{ fromIdx: 0, toIdx: null, shown: 1 }])
+      expect(convs()[0]).toMatchObject({ nPrompt: 2, nReply: 2 })
+    })
+
+    it('a rotation closes the old span at its divider and opens the new file\'s after it', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const d = fileOf('0d')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      writeFileSync(d, rec('user', 'start a fresh topic about the database migration plan', 30) + rec('assistant', 'ok migration', 40))
+      bind(h, 's1', d)
+      h.worker.tickNow()
+      const [ca, cd] = convs()
+      expect(convs()).toHaveLength(2)
+      // idx 2 is the divider: the last row of A's span; D's span starts after it
+      expect(spansOf('s1')).toEqual([
+        { fromIdx: 0, toIdx: 2, shown: 1, convId: ca.convId },
+        { fromIdx: 3, toIdx: null, shown: 1, convId: cd.convId },
+      ])
+      expect(ca).toMatchObject({ nPrompt: 1, nReply: 1 })
+      expect(cd).toMatchObject({ nPrompt: 1, nReply: 1 })
+    })
+
+    it('a return to the first file goes back into its conversation', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const d = fileOf('0d')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      writeFileSync(d, rec('user', 'start a fresh topic about the database migration plan', 30) + rec('assistant', 'ok migration', 40))
+      bind(h, 's1', d)
+      h.worker.tickNow()
+      appendFileSync(a, rec('user', 'back to the form once more please', 50) + rec('assistant', 'ok form', 60))
+      bind(h, 's1', a) // A, D, A
+      h.worker.tickNow()
+      const [ca, cd] = convs()
+      expect(convs()).toHaveLength(2)
+      const spans = spansOf('s1')
+      expect(spans.map((s) => s.convId)).toEqual([ca.convId, cd.convId, ca.convId])
+      expect(spans[1].toIdx).toBe((spans[2].fromIdx as number) - 1)
+      expect(spans[2].toIdx).toBeNull()
+      expect(ca).toMatchObject({ nPrompt: 2, nReply: 2 })
+    })
+
+    it('run-end closes the open span at the run\'s last row, and a shutdown closes every one', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const d = fileOf('0d')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      writeFileSync(d, rec('user', 'start a fresh topic about the database migration plan', 30))
+      bind(h, 's1', a)
+      startRun(h, 's2', 150)
+      bind(h, 's2', d)
+      h.worker.tickNow()
+      expect(spansOf('s1')[0].toIdx).toBeNull()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      expect(spansOf('s1')).toMatchObject([{ fromIdx: 0, toIdx: 1 }])
+      expect(spansOf('s2')[0].toIdx).toBeNull()
+      h.send({ type: 'shutdown' })
+      expect(spansOf('s2')).toMatchObject([{ fromIdx: 0, toIdx: 0 }])
+    })
+
+    it('a run-start for a session that never ended retires the old run and closes its span', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      startRun(h, 's1', 300) // no run-end in between
+      expect(inspect((raw) => raw.prepare('SELECT s.toIdx FROM conversation_spans s WHERE s.runId = ?').all(runIdOf('s1') - 1))).toEqual([{ toIdx: 1 }])
+    })
+
+    it('a run that ended with no row leaves no empty span and no empty conversation', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, JSON.stringify({ type: 'custom-title', customTitle: 'Only a title' }) + '\n')
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      expect(spansOf('s1')).toEqual([])
+    })
+
+    it('a restarted worker closes the spans of runs that ended and keeps a resumed tail\'s open', () => {
+      const h1 = makeWorker()
+      bootBuilt(h1)
+      const a = fileOf('0a')
+      const d = fileOf('0d')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      writeFileSync(d, rec('user', 'start a fresh topic about the database migration plan', 30) + rec('assistant', 'ok migration', 40))
+      bind(h1, 's1', a)
+      startRun(h1, 's2', 150)
+      bind(h1, 's2', d)
+      h1.worker.tickNow()
+      h1.worker.stop() // worker death: no run-end, no shutdown
+      // s2's transcript is no longer tailing: its run is closed as crashed at open
+      inspect((raw) => raw.prepare(`UPDATE transcripts SET status = 'complete' WHERE runId = ?`).run(runIdOf('s2')))
+      const h2 = makeWorker()
+      h2.send({ type: 'open', dbPath })
+      expect(spansOf('s1')).toMatchObject([{ fromIdx: 0, toIdx: null }])
+      expect(spansOf('s2')).toMatchObject([{ fromIdx: 0, toIdx: 1 }])
+    })
+
+    it('a file that repeats three rows of another in the same project joins it, and the repeats are copies', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const b = fileOf('0b')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('user', 'ok thanks for that work', 30) + rec('assistant', 'welcome', 40))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      startRun(h, 's2', 300)
+      writeFileSync(b, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('user', 'ok thanks for that work', 30) + rec('user', 'continue with the docs for the form', 60) + rec('assistant', 'docs written', 70))
+      bind(h, 's2', b)
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(1)
+      expect(inspect((raw) => (raw.prepare('SELECT COUNT(*) AS c FROM conversation_files').get() as { c: number }).c)).toBe(2)
+      expect(spansOf('s2')).toEqual([
+        { fromIdx: 0, toIdx: 2, shown: 0, convId: convs()[0].convId },
+        { fromIdx: 3, toIdx: null, shown: 1, convId: convs()[0].convId },
+      ])
+      expect(convs()[0]).toMatchObject({ nPrompt: 3, nReply: 3, lastTs: ms(70) })
+    })
+
+    it('the join is looked for on each flush until the file has fifty rows', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const b = fileOf('0b')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('user', 'ok thanks for that work', 30))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      startRun(h, 's2', 300)
+      writeFileSync(b, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      bind(h, 's2', b)
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(2) // two equal rows: too few
+      appendFileSync(b, rec('user', 'ok thanks for that work', 30) + rec('user', 'continue with the docs for the form', 60))
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(1) // the third came
+    })
+
+    it('control: two repeated rows do not join, and three in another project do not either', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const b = fileOf('0b')
+      const c = fileOf('0c')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('user', 'ok thanks for that work', 30))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      startRun(h, 's2', 300)
+      writeFileSync(b, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('user', 'a different thing in this file now', 70))
+      bind(h, 's2', b)
+      h.worker.tickNow()
+      startRun(h, 's3', 400, '/work/beta')
+      writeFileSync(c, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('user', 'ok thanks for that work', 30) + rec('user', 'and another thing for beta only', 80))
+      bind(h, 's3', c)
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(3)
+    })
+
+    it('a rename with a custom name names the live conversation; one without leaves it', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      h.send({ type: 'run-rename', sessionId: 's1', configLabel: 'Renamed', customName: 'My chosen name' })
+      expect(convs()[0]).toMatchObject({ name: 'My chosen name' })
+      expect(inspect((raw) => raw.prepare('SELECT configLabel FROM runs').get())).toEqual({ configLabel: 'Renamed' })
+      h.send({ type: 'run-rename', sessionId: 's1', configLabel: 'Renamed again' })
+      expect(convs()[0]).toMatchObject({ name: 'My chosen name' })
+    })
+
+    it('rows flushed before the build reached the run are placed by the build, once, and later rows are counted once', () => {
+      const h = makeWorker()
+      bootWithRun(h) // the build has not run
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      expect(convs()).toEqual([])
+      expect(h.newMessages()).toEqual([{ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 2 }])
+      buildToDone(h)
+      expect(convs()).toHaveLength(1)
+      expect(convs()[0]).toMatchObject({ nPrompt: 1, nReply: 1 })
+      expect(spansOf('s1')).toMatchObject([{ fromIdx: 0, toIdx: null, shown: 1 }])
+      appendFileSync(a, rec('user', P2, 30) + rec('assistant', 'added', 40))
+      h.worker.tickNow()
+      expect(convs()[0]).toMatchObject({ nPrompt: 2, nReply: 2 })
+    })
+  })
+
+  describe('LOGS40: the build, run from the worker', () => {
+    const builtNotices = (h: Harness): unknown[] => h.out.filter((m) => m.type === 'new-messages' && (m as { built?: boolean }).built === true)
+    const buildLines = (h: Harness): string[] =>
+      h.out.flatMap((m) => (m.type === 'log' && m.entry.message.startsWith('[conversations]') ? [m.entry.message] : []))
+
+    function seed(): void {
+      const db = openTranscriptsDb(dbPath)
+      const r1 = db.insertRun({ sessionId: 'old1', configLabel: 'A', projectCwd: '/work/alpha', provider: 'claude', startedAt: 1000 })
+      db.bindTranscript(r1, join(dir, '00000000-0000-4000-8000-0000000000a1.jsonl'), { confidence: 'exact', parserVersion: 2 })
+      db.appendMessages(r1, [
+        { idx: 0, ts: 1001, role: 'user', kind: 'message', content: 'please add a login form to the settings page' },
+        { idx: 1, ts: 1002, role: 'assistant', kind: 'message', content: 'Sure' },
+        { idx: 2, ts: 1003, role: 'user', kind: 'message', content: '<command-name>/clear</command-name>' },
+        { idx: 3, ts: 1004, role: 'user', kind: 'message', content: '<turn_aborted>\nstopped\n</turn_aborted>' },
+      ])
+      db.closeRun('old1', 1100, 'exited')
+      const r2 = db.insertRun({ sessionId: 'old2', configLabel: 'B', projectCwd: '/work/beta', provider: 'codex', startedAt: 2000 })
+      db.bindTranscript(r2, join(dir, 'rollout-2026-06-06T10-00-00-00000000-0000-4000-8000-0000000000b2.jsonl'), { confidence: 'exact', parserVersion: 2, sourceFormat: 'codex-rollout', sourceIdentity: '1:2' })
+      db.appendMessages(r2, [
+        { idx: 0, ts: 2001, role: 'user', kind: 'message', content: '<turn_aborted>\nstopped\n</turn_aborted>' },
+        { idx: 1, ts: 2002, role: 'user', kind: 'message', content: '<command-name>/clear</command-name>' },
+        { idx: 2, ts: 2003, role: 'assistant', kind: 'message', content: 'Sure' },
+      ])
+      db.closeRun('old2', 2100, 'exited')
+      db.close()
+    }
+    const kindsOf = (sessionId: string): string[] =>
+      inspect((raw) => raw.prepare('SELECT m.kind FROM messages m JOIN runs r ON r.runId = m.runId WHERE r.sessionId = ? ORDER BY m.idx').all(sessionId).map((x) => (x as { kind: string }).kind))
+
+    it('buildStepNow takes an older file from pending to done, says so once, and reads each run by its own harness', () => {
+      seed()
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      expect(builtNotices(h)).toHaveLength(0)
+      for (let i = 0; i < 20 && h.worker && inspect((raw) => (raw.prepare("SELECT value FROM meta WHERE key = 'conversations'").get() as { value: string } | undefined)?.value) !== 'done'; i++) h.worker.buildStepNow()
+      expect(buildLines(h)).toEqual(['[conversations] built 2 conversations from 2 runs; 0 parts paired by default'])
+      expect(builtNotices(h)).toEqual([{ type: 'new-messages', sessionId: '', configId: null, count: 0, conversationId: null, built: true }])
+      // the first harness's rules read the first run, the second's the second
+      expect(kindsOf('old1')).toEqual(['message', 'message', 'command', 'message'])
+      expect(kindsOf('old2')).toEqual(['interrupt', 'message', 'message'])
+      // done is done: another call says nothing more
+      h.worker.buildStepNow()
+      expect(buildLines(h)).toHaveLength(1)
+      expect(builtNotices(h)).toHaveLength(1)
+    })
+
+    it('a worker opened on a built file does not build again or say anything', () => {
+      seed()
+      const h1 = makeWorker()
+      h1.send({ type: 'open', dbPath })
+      for (let i = 0; i < 20; i++) h1.worker.buildStepNow()
+      h1.worker.stop()
+      const h2 = makeWorker()
+      h2.send({ type: 'open', dbPath })
+      for (let i = 0; i < 5; i++) h2.worker.buildStepNow()
+      expect(buildLines(h2)).toEqual([])
+      expect(builtNotices(h2)).toEqual([])
+    })
+  })
+
+  describe('LOGS40: the kind of a stored row, by harness', () => {
+    it('classifyUserRow reads a row with the rules of the harness that wrote it, and an unknown one as a message', () => {
+      expect(classifyUserRow('claude', '<command-name>/x</command-name>')).toBe('command')
+      expect(classifyUserRow('claude', '<turn_aborted>x</turn_aborted>')).toBe('message')
+      expect(classifyUserRow('codex', '<turn_aborted>x</turn_aborted>')).toBe('interrupt')
+      expect(classifyUserRow('codex', '<command-name>/x</command-name>')).toBe('message')
+      expect(classifyUserRow('other', '<command-name>/x</command-name>')).toBe('message')
     })
   })
 })
