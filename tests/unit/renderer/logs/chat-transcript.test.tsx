@@ -132,6 +132,127 @@ describe('ChatTranscriptView (presentational)', () => {
     expect([...container.querySelectorAll('[data-msgkey]')].map((n) => n.getAttribute('data-msgkey'))).toEqual(['1:0', '1:1', '1:2', '1:3', '1:4', '1:5'])
   })
 
+  // A search can find words in a quiet line, so it opens to its text on a press (as a tool call does),
+  // and opens by itself when it is the match the reader picked.
+  describe('a quiet line opens to its text', () => {
+    const T = new Date(2026, 11, 14, 9, 46, 0).getTime()
+    const rows = (): Logs2Message[] => [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'a real prompt', ts: T }),
+      msg({ idx: 1, kind: 'command', role: 'user', content: '<command-name>/model</command-name> found-word', ts: T }),
+      msg({ idx: 2, kind: 'context', role: 'user', content: 'harness found-word text', ts: T }),
+      msg({ idx: 3, kind: 'interrupt', role: 'user', content: '', ts: T }),
+    ]
+    const line = (kind: string) => container.querySelector(`[data-quiet="${kind}"]`) as HTMLElement
+    const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click() }) }
+
+    it('pressed, it shows its text; pressed again, it hides it; the text is not there until then', async () => {
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows()))) })
+      expect(container.textContent).not.toContain('found-word')
+      const btn = line('command').querySelector('button') as HTMLElement
+      expect(btn.getAttribute('aria-expanded')).toBe('false')
+      await press(btn)
+      expect(btn.getAttribute('aria-expanded')).toBe('true')
+      expect(line('command').querySelector('[data-testid="quiet-text"]')?.textContent).toContain('found-word')
+      expect(container.querySelectorAll('[data-testid="quiet-text"]')).toHaveLength(1)
+      await press(btn)
+      expect(container.textContent).not.toContain('found-word')
+    })
+
+    it('a line with no text has nothing to open: it is not a button that does anything', async () => {
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows()))) })
+      const btn = line('interrupt').querySelector('button') as HTMLButtonElement
+      expect(btn.disabled).toBe(true)
+      expect(btn.getAttribute('aria-expanded')).toBeNull()
+    })
+
+    it('the line that is the picked match is open, with a still mark; the reader can close it', async () => {
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 2 } })) })
+      expect(line('context').querySelector('[data-testid="quiet-text"]')?.textContent).toContain('found-word')
+      expect(line('command').querySelector('[data-testid="quiet-text"]')).toBeNull()
+      expect(container.querySelector('[data-msgkey="1:2"]')?.getAttribute('data-picked')).toBe('true')
+      expect([...container.querySelectorAll('[data-picked]')]).toHaveLength(1)
+      await press(line('context').querySelector('button')!)
+      expect(line('context').querySelector('[data-testid="quiet-text"]')).toBeNull()
+      expect(container.querySelector('[data-msgkey="1:2"]')?.getAttribute('data-picked')).toBe('true') // the mark stays
+    })
+
+    it('another match picked: the one that was open by itself closes, and the new one opens', async () => {
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 1 } })) })
+      expect(line('command').querySelector('[data-testid="quiet-text"]')).toBeTruthy()
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 2 } })) })
+      expect(line('command').querySelector('[data-testid="quiet-text"]')).toBeNull()
+      expect(line('context').querySelector('[data-testid="quiet-text"]')).toBeTruthy()
+      expect(container.querySelector('[data-msgkey="1:1"]')?.getAttribute('data-picked')).toBeNull()
+    })
+
+    it('a picked message keeps the still mark too, and none is marked without a pick', async () => {
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows()))) })
+      expect(container.querySelectorAll('[data-picked]')).toHaveLength(0)
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 0 } })) })
+      expect(container.querySelector('[data-msgkey="1:0"]')?.getAttribute('data-picked')).toBe('true')
+    })
+  })
+
+  // The part on screen, told to the outline: the time of the first and the last message in view.
+  describe('the part on screen is told to the outline', () => {
+    const T = 1_700_000_000_000
+    const win = (): Logs2Message[] => Array.from({ length: 6 }, (_, i) => msg({ idx: i, kind: 'message', role: i % 2 ? 'assistant' : 'user', content: `m${i}`, ts: T + i * 1000 }))
+    let frames: FrameRequestCallback[] = []
+    beforeEach(() => {
+      frames = []
+      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length })
+      vi.stubGlobal('cancelAnimationFrame', () => {})
+    })
+    afterEach(() => { vi.unstubAllGlobals() })
+    /** Each message is 100 px tall in a 250 px view that starts at the top of the page. */
+    const layout = (scrollTop: number) => {
+      const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+      scroller.getBoundingClientRect = () => ({ top: 0, bottom: 250, height: 250, left: 0, right: 100, width: 100, x: 0, y: 0, toJSON: () => ({}) })
+      container.querySelectorAll<HTMLElement>('[data-ts]').forEach((n, i) => {
+        n.getBoundingClientRect = () => ({ top: i * 100 - scrollTop, bottom: i * 100 + 100 - scrollTop, height: 100, left: 0, right: 100, width: 100, x: 0, y: 0, toJSON: () => ({}) })
+      })
+      return scroller
+    }
+    const run = async () => { await act(async () => { const f = frames.splice(0); f.forEach((cb) => cb(0)) }) }
+
+    it('the first and the last message that are on screen, once the window is in, and again as it scrolls', async () => {
+      const seen: unknown[] = []
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(win()), onViewport: (v: unknown) => seen.push(v) })) })
+      const scroller = layout(0)
+      await run()
+      expect(seen.at(-1)).toEqual({ startTs: T, endTs: T + 2000 }) // 0 to 250 px: messages 0, 1 and 2 (the third is cut)
+      layout(250)
+      await act(async () => { scroller.dispatchEvent(new Event('scroll', { bubbles: true })) })
+      await run()
+      expect(seen.at(-1)).toEqual({ startTs: T + 2000, endTs: T + 4000 })
+    })
+
+    it('says nothing twice for one view, and nothing when no one asked', async () => {
+      const seen: unknown[] = []
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(win()), onViewport: (v: unknown) => seen.push(v) })) })
+      const scroller = layout(0)
+      await run()
+      await act(async () => { scroller.dispatchEvent(new Event('scroll', { bubbles: true })) })
+      await run()
+      expect(seen).toHaveLength(1)
+      frames = []
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(win()))) })
+      await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll', { bubbles: true })) })
+      expect(frames).toHaveLength(0)
+    })
+
+    it('a window with nothing on screen says so (null), once', async () => {
+      const seen: unknown[] = []
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(win()), onViewport: (v: unknown) => seen.push(v) })) })
+      layout(0)
+      await run()
+      layout(10_000) // scrolled far past everything
+      await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll', { bubbles: true })) })
+      await run()
+      expect(seen.at(-1)).toBeNull()
+    })
+  })
+
   it('a first page that is on its way is grey bars: no spinner, no words; an older page on its way is grey bars at the top', async () => {
     await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), loading: true })) })
     await flush()

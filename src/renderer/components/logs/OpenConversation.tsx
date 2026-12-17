@@ -6,7 +6,7 @@
 // within it.
 import { useEffect, useRef, useState } from 'react'
 import ChatTranscriptView from './ChatTranscriptView'
-import { Outline } from './Outline'
+import { Outline, type OutlineHit, type OutlineView } from './Outline'
 import { DotsButton, ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { useWindowedTurns } from '../../hooks/useWindowedTurns'
 
@@ -24,13 +24,15 @@ export default function OpenConversation({ conversationId, title, live, version,
   /** Changes when the list moved on: the outline reads again. */
   version: number
   /** The matches of the search that are in this conversation. */
-  hits: ReadonlyArray<{ ts: number }>
+  hits: readonly OutlineHit[]
   /** A match the reader picked; taken once, whatever the number of shows. */
   jumpRequest: JumpRequest | null
   onDelete: () => void
 }) {
   const win = useWindowedTurns({ conversationId })
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null)
+  // The part of the conversation on screen, which the transcript tells and the outline draws.
+  const [view, setView] = useState<OutlineView | null>(null)
 
   // A jump is taken once: a page that was hidden has this effect set up again when
   // it is shown (PageHost), and the reader is not taken back to a place they left.
@@ -45,7 +47,7 @@ export default function OpenConversation({ conversationId, title, live, version,
   return (
     <article className="lg-conv" data-testid="logs-conversation" aria-labelledby="logs-conversation-title">
       <header className="lg-chead">
-        <h2 id="logs-conversation-title" className="lg-ctitle">{title}</h2>
+        <h2 id="logs-conversation-title" className="lg-ctitle" title={title}>{title}</h2>
         <span className="lg-sp" />
         <DotsButton label="More" expanded={menuAt !== null} onOpen={(el) => setMenuAt((x) => (x ? null : el))} testId="logs-conversation-more" />
         {menuAt && (
@@ -70,6 +72,8 @@ export default function OpenConversation({ conversationId, title, live, version,
           retry={win.retry}
           prependToken={win.prependToken}
           jumpTarget={win.jumpTarget}
+          picked={jumpRequest ? { runId: jumpRequest.runId, idx: jumpRequest.idx } : null}
+          onViewport={setView}
           className="lg-tx"
         />
         <Outline
@@ -77,6 +81,7 @@ export default function OpenConversation({ conversationId, title, live, version,
           enabled={!win.loading || win.messages.length > 0}
           version={version}
           hits={hits}
+          view={view}
           onJump={win.jumpTo}
         />
       </div>

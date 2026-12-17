@@ -57,6 +57,10 @@ export interface ChatTranscriptViewProps {
    * never jumps (it lives at the tail).
    */
   jumpTarget?: { runId: number; idx: number; nonce: number } | null
+  /** The match the reader picked in the search: its line keeps a still mark, and a quiet line opens to its text. */
+  picked?: { runId: number; idx: number } | null
+  /** Told, as the reader scrolls, the time of the first and the last message on screen (the outline's band); null when none is. */
+  onViewport?: (view: { startTs: number; endTs: number } | null) => void
   className?: string
 }
 
@@ -103,11 +107,22 @@ const QUIET: Readonly<Record<string, string>> = {
   context: 'Context',
 }
 
-function QuietLine({ kind, ts }: { kind: string; ts: number }) {
+/**
+ * A line the reader did not type: its kind and its time, and its text when it is pressed (as a tool call
+ * opens to its arguments). A line that is the match the reader picked is open: the words the search found
+ * are in it. The reader's own press wins over that.
+ */
+function QuietLine({ kind, ts, content, picked }: { kind: string; ts: number; content: string; picked: boolean }) {
+  const [pressed, setPressed] = useState<boolean | null>(null)
+  const open = pressed ?? picked
+  const has = content.trim() !== ''
   return (
     <div data-quiet={kind} className="lg-quiet">
-      <span>{QUIET[kind]}</span>
-      <time>{timeOf(ts)}</time>
+      <button type="button" className="lg-qline" aria-expanded={has ? open : undefined} disabled={!has} onClick={() => setPressed(!open)}>
+        <span>{QUIET[kind]}</span>
+        <time>{timeOf(ts)}</time>
+      </button>
+      {has && open && <pre className="lg-qtext" data-testid="quiet-text">{content}</pre>}
     </div>
   )
 }
@@ -127,7 +142,7 @@ function MessageRow({ m }: { m: Logs2Message }) {
   )
 }
 
-function TranscriptRow({ m }: { m: Logs2Message }) {
+function TranscriptRow({ m, picked }: { m: Logs2Message; picked: boolean }) {
   switch (m.kind) {
     case 'message':
       return <MessageRow m={m} />
@@ -144,7 +159,7 @@ function TranscriptRow({ m }: { m: Logs2Message }) {
     case 'interrupt':
     case 'compaction':
     case 'context':
-      return <QuietLine kind={m.kind} ts={m.ts} />
+      return <QuietLine kind={m.kind} ts={m.ts} content={m.content} picked={picked} />
     default:
       return null
   }
@@ -161,6 +176,8 @@ export function ChatTranscriptView({
   retry,
   prependToken,
   jumpTarget,
+  picked,
+  onViewport,
   className,
 }: ChatTranscriptViewProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -274,10 +291,43 @@ export function ChatTranscriptView({
     }
   }, [prependToken, messages])
 
+  // The part on screen, told to the outline: read from where the messages stand, at most once a frame.
+  const frame = useRef(0)
+  const lastView = useRef('')
+  const reportView = () => {
+    frame.current = 0
+    const el = scrollerRef.current
+    if (!el || !onViewport) return
+    const box = el.getBoundingClientRect()
+    let start: number | null = null
+    let end: number | null = null
+    for (const n of Array.from(el.querySelectorAll<HTMLElement>('[data-ts]'))) {
+      const r = n.getBoundingClientRect()
+      if (r.bottom <= box.top || r.top >= box.bottom) continue
+      const ts = Number(n.dataset.ts)
+      if (start === null || ts < start) start = ts
+      if (end === null || ts > end) end = ts
+    }
+    const key = start === null || end === null ? '' : `${start}:${end}`
+    if (key === lastView.current) return
+    lastView.current = key
+    onViewport(start === null || end === null ? null : { startTs: start, endTs: end })
+  }
+  const askView = () => {
+    if (!onViewport || frame.current) return
+    frame.current = requestAnimationFrame(reportView)
+  }
+  // After the messages change (a first page, an older page, a live row) the part on screen is told again.
+  useLayoutEffect(() => {
+    askView()
+    return () => { if (frame.current) { cancelAnimationFrame(frame.current); frame.current = 0 } }
+  }, [messages, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Scroll handler: toggle follow + fire the top sentinel.
   const onScroll = () => {
     const el = scrollerRef.current
     if (!el) return
+    askView()
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
     const atBottom = distanceFromBottom <= BOTTOM_THRESHOLD
     if (atBottom !== follow) setFollow(atBottom)
@@ -322,9 +372,10 @@ export function ChatTranscriptView({
         {messages.map((m) => {
           if (m.kind === 'unknown') return null
           const k = `${m.runId}:${m.idx}`
+          const isPicked = !!picked && picked.runId === m.runId && picked.idx === m.idx
           return (
-            <div key={k} data-msgkey={k} className={highlight?.key === k ? 'cct-jump-flash' : undefined}>
-              <TranscriptRow m={m} />
+            <div key={k} data-msgkey={k} data-ts={m.ts} data-picked={isPicked ? 'true' : undefined} className={highlight?.key === k ? 'cct-jump-flash' : undefined}>
+              <TranscriptRow m={m} picked={isPicked} />
             </div>
           )
         })}
