@@ -951,7 +951,7 @@ function renderStable(builds, { quick = false } = {}) {
   md.push('', '## Commonest, minute 30 to the end of the day', '')
   for (const b of tops) {
     const tp = (b.tops && b.tops.tops) || null
-    md.push(`- ${b.label}: file names ${top(tp && tp.files, 'name', 'perHour')}. Log lines ${top(tp && tp.logShapes, 'shape', 'perHour')}. Messages to the window ${top(tp && tp.messages, 'kind', 'perSec')}.`)
+    md.push(`- ${b.label}: file names ${top(tp && tp.files, 'name', 'perHour')}. Log lines ${b.tops && b.tops.logLinesPerHour === 0 ? 'none' : top(tp && tp.logShapes, 'shape', 'perHour')}. Messages to the window ${top(tp && tp.messages, 'kind', 'perSec')}.`)
   }
   return md
 }
