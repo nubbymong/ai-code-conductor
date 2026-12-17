@@ -161,6 +161,7 @@ import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
 import { exitOnSigterm } from './hard-exit'
+import { stopGitHubSync } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
@@ -1693,6 +1694,10 @@ if (!gotTheLock) {
     try { shutdownLogging() } catch { /* never init / disabled */ }
     // Tear down the tokenomics indexing worker. No-op when never init.
     try { shutdownTokenomics() } catch { /* never init */ }
+    // The GitHub sync's timers (the sync, the notifications poll, the AI usage
+    // meter), so none fires into a window that is being destroyed (the update
+    // install and SIGTERM exits stop them in hardExitTeardown).
+    try { stopGitHubSync() } catch { /* never started */ }
 try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { stopFreezeWatchdog() } catch { /* never started */ }
     // The file threads end without waiting for a job (FRZ40): one held in a file call on a
