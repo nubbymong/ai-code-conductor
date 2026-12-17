@@ -254,7 +254,7 @@ refused as named.
 ## 3 askpass
 
 ssh asks for passwords, codes and host-key answers through the app's askpass
-program (per app OS; OpenSSH 8.4+, else only passphrase-free keys; it says why).
+program (per app OS; OpenSSH 8.4+, or off Windows the older rule below, else only passphrase-free keys; it says why).
 
 - **How it is reached.** Each ssh gets `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`
   and `AICC_ASKPASS_TOKEN`, random, bound to that connection and device, for
@@ -336,11 +336,22 @@ configuration names (GSSAPI, host-based); every other ssh signs in by key exactl
 before. A machine reached through a jump host signs in by key as before. On Windows the
 program's path goes to ssh in ASCII letters only (P2's one failure, the Windows ssh
 client's): an app folder whose name has a letter outside ASCII is given by its 8.3 short
-name, looked up once through cmd.exe. On macOS and Linux the program goes to ssh as it
-is, whatever its folder's name. Where the app cannot run this (no helper program, on
-Windows no plain short name, an ssh before 8.4), a tab whose config keeps a password
-keeps the usual SSH path and says why, and every ssh signs in by key as before and asks
-nothing, at a press of Check or Add too. A `Permission denied` of such an ssh says why:
+name, looked up once through cmd.exe, else (2.1.3-beta.39) by an owner-only copy of the
+program in this account's folder of plain ASCII under ProgramData
+(`aicc-askpass-<12 hex of a hash of the account>`), made owner-only before anything is put
+in it, named by its SHA-256 (`aicc-helper-<12 hex>.exe`), written whole and then moved into
+place, and checked against that SHA-256 before each lease (made again once when it
+changed; not run when it still does not match: key sign-in, with a note). On macOS and
+Linux the program goes to ssh as it is, whatever its folder's name. An ssh before 8.4
+ignores `SSH_ASKPASS_REQUIRE`; off Windows it runs the askpass by its older rule, with no
+terminal attached and `DISPLAY` set: the lease of such an ssh adds `DISPLAY` and the app
+starts that ssh detached (a session of its own), which the probe job
+(`scripts/ci/askpass-older-ssh-probe.sh`, OpenSSH 8.2) holds. A Windows ssh before 8.4
+waits on its hidden console (P2): there the ssh's version is the app's problem. Where the
+app cannot run this (no helper program, on Windows no plain short name and no copy, a
+Windows ssh before 8.4), a tab whose config keeps a password starts nothing and says
+its state (No password sign-in, or Update ssh), and every ssh signs in by key as before
+and asks nothing, at a press of Check or Add too. A `Permission denied` of such an ssh says why:
 its saved password was not sent, or, for a machine whose configs keep no password, that
 the app cannot ask for a key's passphrase or a password here (`ASKPASS_TEXT.cannotAsk`),
 never to press Check.

@@ -225,12 +225,15 @@ instance of it. You can run many sessions from the same config.
   (ssh asks, or takes the password typed in the form). The password is never put on a command line, in
   a variable or in a file. A password the machine refused is not sent again,
   and nothing is asked for that machine, until you correct it in the config
-  or press Check. Such a config keeps the usual SSH path (a Codex config
-  starts nothing) when the app is installed in a folder whose name has a
-  letter outside plain ASCII and Windows keeps no plain short (8.3) name for
-  it, or when this computer's ssh is older than OpenSSH 8.4. In those two
-  cases nothing is asked, a key's passphrase included: use a key with no
-  passphrase, or one the ssh agent holds. Elsewhere, a key with a
+  or press Check. Such a config starts nothing, and its tab says why, when
+  the app is installed in a folder whose name has a letter outside plain ASCII,
+  Windows keeps no plain short (8.3) name for it, and the app could not put an
+  owner-only copy of its program in a folder of plain ASCII (No password
+  sign-in, with Edit config), or when this computer's Windows ssh is older than
+  OpenSSH 8.4 (Update ssh, with Check: the one Windows 10 comes with is 8.1; on
+  macOS and Linux an older ssh signs in too). In those two cases nothing is asked, a key's passphrase
+  included: use a key with no passphrase, or one the ssh agent holds.
+  Elsewhere, a key with a
   passphrase, or a password for a machine none of whose configs keeps a saved
   password the app can use, is asked for in a dialog when you press Add,
   Check or Remove on the Machines page or open (or re-attach) a tab there.
