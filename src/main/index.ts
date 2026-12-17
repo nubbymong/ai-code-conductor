@@ -133,6 +133,7 @@ import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { shutdownFileThreads, fileThreadsHeldAtQuit } from './file-thread'
+import { flushConfigSavesAtQuit } from './config-saves'
 import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, setHourlyExtras, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
@@ -163,7 +164,7 @@ import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, read
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
-import { exitOnSigterm } from './hard-exit'
+import { exitOnSigterm, onHardExit } from './hard-exit'
 import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
@@ -612,6 +613,12 @@ if (!gotTheLock) {
     // (adversarial-review round-2). Flush, then exit HARD: app.quit() would be
     // vetoed by that same dialog, so a signal must not route through it. The
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
+    // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
+    // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
+    onHardExit(() => {
+      try { shutdownFileThreads() } catch { /* never started */ }
+      try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
+    })
     process.on('SIGTERM', () => {
       exitOnSigterm({
         flushSessions: () => sessionDurability.flushOnExit('SIGTERM'),
@@ -1767,6 +1774,10 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
     stopServiceStatusPoller()
     try { stopAccountUsageChecker() } catch { /* never started */ }
+    // A usage save still waiting for the file thread (a thread held, or one the quit has just
+    // ended) is written here, on this thread, as it was before saves moved off it (FRZ40). After
+    // the usage checker's stop above, which may have made the last one.
+    try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
     stopLoopStallMonitor()
     stopUpdateWatcher()
     stopUpdateServer()

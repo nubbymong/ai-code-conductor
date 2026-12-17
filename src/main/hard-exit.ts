@@ -21,16 +21,45 @@
  * (killSpawnedBrowser), which would otherwise outlive the app. (A third step,
  * deleting the old SSH path's pending fetch pictures, went in 2.1.3-beta.40
  * with that path.)
+ *
+ * And the steps the app registers (onHardExit, index.ts, 2.1.3-beta.40 FRZ40):
+ * end the file threads and write the usage saves that still wait for one, as
+ * the normal quit does. These exits skip the quit teardown, so without them a
+ * save that always landed before the saves moved to the file thread was lost
+ * (the next readings repeat it, but a waiting identity or usage text was gone).
+ * They run last: the sync's stop and the browser's end matter more to the exit,
+ * and a write on a drive that does not answer must not hold them back.
  */
 
 import { killSpawnedBrowser } from './vision-manager'
 import { stopGitHubSync } from './github/sync-lifecycle'
 import { logError } from './debug-logger'
 
+/** The steps the app registered (onHardExit), in order. */
+const registered: Array<() => void> = []
+
+/**
+ * Register a step the update install and SIGTERM exits run last, each guarded on its own. A step is
+ * synchronous, idempotent and never throws (one that does is skipped). index.ts registers the end of the
+ * file threads and the write of the usage saves that wait; this module imports neither, so loading it
+ * (the update handlers do) pulls in none of their graph.
+ */
+export function onHardExit(step: () => void): void {
+  registered.push(step)
+}
+
+/** Test seam: forget the registered steps. */
+export function _resetHardExitStepsForTest(): void {
+  registered.length = 0
+}
+
 /** The steps the update install and SIGTERM exits run before `app.exit`. */
 export function hardExitTeardown(): void {
   try { stopGitHubSync() } catch { /* the exit goes ahead */ }
   try { killSpawnedBrowser() } catch { /* the exit goes ahead */ }
+  for (const step of registered) {
+    try { step() } catch { /* the exit goes ahead */ }
+  }
 }
 
 /** What the SIGTERM exit needs from the app (index.ts passes them in). */

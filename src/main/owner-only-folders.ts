@@ -130,6 +130,7 @@
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { startProgramOnFileThread } from './run-on-file-thread'
 
 export interface OwnerOnlyFolderResult {
   dir: string
@@ -710,14 +711,24 @@ const NATIVE_BUDGET_MS = 60_000
 const NATIVE_LATE = 'it was not reached in time'
 
 export const nativeOwnerOnlyTools: NativeOwnerOnlyTools = {
-  run: (program, args) => new Promise((resolve) => {
-    execFile(path.win32.join(systemFolder(), `${program}.exe`), [...args], {
-      encoding: 'utf8', windowsHide: true, timeout: NATIVE_TIMEOUT_MS, maxBuffer: 1024 * 1024,
-    }, (err, stdout) => {
-      const code = !err ? 0 : typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null
-      resolve({ code, stdout: String(stdout ?? '') })
+  // The program is started on the file thread (2.1.3-beta.40: the start is not made on the main thread; the
+  // thread of the drive of the first absolute path the run names, else of the system folder), and by execFile
+  // here when the thread cannot take the run, as it always was.
+  run: async (program, args) => {
+    const exe = path.win32.join(systemFolder(), `${program}.exe`)
+    const named = args.find((a) => path.win32.isAbsolute(a))
+    const taken = startProgramOnFileThread({ program: exe, args, at: named ?? exe, timeoutMs: NATIVE_TIMEOUT_MS, capture: 'utf8' })
+    const ran = taken ? await taken : null
+    if (ran) return { code: ran.code, stdout: ran.stdout }
+    return new Promise((resolve) => {
+      execFile(exe, [...args], {
+        encoding: 'utf8', windowsHide: true, timeout: NATIVE_TIMEOUT_MS, maxBuffer: 1024 * 1024,
+      }, (err, stdout) => {
+        const code = !err ? 0 : typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : null
+        resolve({ code, stdout: String(stdout ?? '') })
+      })
     })
-  }),
+  },
   lstat: (p) => {
     let st: fs.BigIntStats
     try { st = fs.lstatSync(p, { bigint: true }) } catch (e) {

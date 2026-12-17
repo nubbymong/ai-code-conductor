@@ -29,6 +29,9 @@ export function runFileJob(job: FileJob): FileAnswer {
 export function inProcessFileThreads(): FileThreads {
   return {
     submit(job, done) {
+      // A program start is never made by a unit test: refused, so the caller starts the program the way it did
+      // before the file thread had the job (and the test's own stand-in for child_process answers).
+      if (job.kind === 'run') return false
       done(runFileJob(job))
       return true
     },

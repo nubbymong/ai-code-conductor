@@ -1,4 +1,4 @@
-import { promises as fs, existsSync } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { GitHubCache } from '../../../shared/github-types'
@@ -9,6 +9,10 @@ import {
 } from '../../../shared/github-constants'
 import { redactTokens } from '../security/token-redactor'
 import { AsyncMutex } from '../async-mutex'
+
+/** Whether a path is there, asked without waiting on the main thread (it was existsSync, 2.1.3-beta.40):
+ *  any error answers false, as existsSync did. */
+const pathExists = (p: string): Promise<boolean> => fs.stat(p).then(() => true, () => false)
 
 const FILENAME = 'github-cache.json'
 const CORRUPT_PREFIX = 'github-cache.corrupt-'
@@ -114,7 +118,7 @@ export class CacheStore {
     const tmp = `${this.filePath}.${randomUUID()}.tmp`
     await fs.writeFile(tmp, JSON.stringify(cache), 'utf8')
     try {
-      if (existsSync(this.filePath)) {
+      if (await pathExists(this.filePath)) {
         await fs.copyFile(tmp, this.filePath)
         try {
           await fs.unlink(tmp)
@@ -152,7 +156,7 @@ export class CacheStore {
       const tmp = `${this.filePath}.${randomUUID()}.tmp`
       await fs.writeFile(tmp, JSON.stringify(cache), 'utf8')
       try {
-        if (existsSync(this.filePath)) {
+        if (await pathExists(this.filePath)) {
           await fs.copyFile(tmp, this.filePath)
           try {
             await fs.unlink(tmp)

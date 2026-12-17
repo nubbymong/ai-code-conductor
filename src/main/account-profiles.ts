@@ -26,6 +26,9 @@ import { startWorkOffThreadOnly } from './start-off-thread'
 import { recordSettingsSanitise, recordAmbientStrip, clearSettingsSanitise } from './managed-launch-state'
 import { recordManagedLaunchPreflight } from './managed-launch-diagnostics'
 import { decodeSettingsText } from './settings-text'
+import { createOffThreadSaver, type SaveRequest } from './offthread-save'
+import { defaultFileThreads, driveDidNotAnswer, type FileAnswer, type FileThreads } from './file-thread'
+import { startProgramOnFileThread } from './run-on-file-thread'
 // Via the neutral barrel, never a package entry point: the dependency boundary
 // (tests/wp1/dependency-boundaries.test.ts, R3/R4) keeps provider knowledge
 // behind the registry so a launch path cannot opt out of a provider's policy.
@@ -354,24 +357,20 @@ export function windowsAclPrincipals(user: string = currentUserName(), domain: s
 }
 
 /** The DACL entries of `target`, one `principal:(flags)` per entry, every
- *  principal by SID (aclEntriesFromSddl). Empty when the DACL cannot be read
- *  at all, which is a fallback signal and not an "it is empty" claim -- see
- *  `hardenDirAclWindows`.
+ *  principal by SID (aclEntriesFromSddl), telling a read that FAILED (null: the
+ *  run did not end on its own with success, as when the drive does not answer
+ *  or the time limit comes, or the file that holds its answer could not be
+ *  read) from one that succeeded and gave no usable list ([]: no access list,
+ *  one that cannot be read, a file that is not one read's answer). A null is a
+ *  fallback signal and not an "it is empty" claim -- see `hardenDirAclWindows`.
+ *  This is the one read (2.1.3-beta.40: there was a second, that answered [] for
+ *  both, which only a test used).
  *
  *  icacls writes the list to a save file (aclReadArgs), not to what it
  *  prints: what it prints is in the console's OEM code page, which cannot
  *  hold most names (see the notes above). The file is read once and deleted
- *  whatever happened. */
-export function windowsAclEntries(target: string): string[] {
-  return windowsAclRead(target) ?? []
-}
-
-/** windowsAclEntries, telling a read that FAILED (null: the run did not end on
- *  its own with success, as when the drive does not answer or the time limit
- *  comes) from one that succeeded and gave no usable list ([]: no access list,
- *  one that cannot be read, a file that is not one read's answer). Only
- *  readAndProve asks the difference. */
-function windowsAclRead(target: string): string[] | null {
+ *  whatever happened (takeAclSaveFile). */
+export function windowsAclEntries(target: string): string[] | null {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
   let ran = false
@@ -389,18 +388,28 @@ function windowsAclRead(target: string): string[] | null {
 const ACL_SAVE_MAX_BYTES = 1024 * 1024
 
 /** The entries in a read's save file, read once and deleted, for both ways a
- *  read is started (windowsAclRead, windowsAclEntriesOffThread). Read only
+ *  read is started (windowsAclEntries, windowsAclEntriesOffThread). Read only
  *  when that read `succeeded`; deleted whatever happened. A small file in
- *  this user's temp folder, read in one go. Null when the read did not
- *  succeed; none ([]) when it did and the file gave no usable list. Never
- *  throws. */
-function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] | null {
+ *  this user's temp folder, read in one go. Three answers, which the callers
+ *  treat differently (2.1.3-beta.40, FRZ40 pull request 2):
+ *   - the entries, when the read succeeded and the file is a list;
+ *   - none ([]), when it succeeded and the file gave no usable list: too big
+ *     to be one, or not the shape of one. That is "the list is not usable",
+ *     which the sequence reads as another list;
+ *   - null, when the read did not succeed, or the file that should hold its
+ *     answer could not be looked at or read. That is a failed read: a
+ *     fallback signal, never a claim that the list is empty (it answered []
+ *     for a file it could not read, which the sequence acted on as a list
+ *     with no entries).
+ *  Never throws. */
+export function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] | null {
   try {
     if (!succeeded) return null
     if (fs.statSync(saveFile).size > ACL_SAVE_MAX_BYTES) return []
-    return aclEntriesInSave(fs.readFileSync(saveFile))
+    const saved = fs.readFileSync(saveFile)
+    try { return aclEntriesInSave(saved) } catch { return [] }
   } catch {
-    return []
+    return null
   } finally {
     try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
   }
@@ -710,9 +719,10 @@ function icaclsStatus(args: string[]): number | null {
  *  icacls run whose exit code is the answer, or whoami.exe for the user's
  *  SID (userSidStep). */
 type AclStep = { read: string } | { run: string[] } | { who: true }
-/** What a step is answered with: a read's entries (windowsAclEntries), a
- *  run's exit code (icaclsStatus: null when it never exited on its own), or
- *  the user's SID (whoamiUserSid: '' when whoami gave none). */
+/** What a step is answered with: a read's entries (windowsAclEntries: null when
+ *  the read failed, [] when it ran and gave no usable list), a run's exit
+ *  code (icaclsStatus: null when it never exited on its own), or the user's
+ *  SID (whoamiUserSid: '' when whoami gave none). */
 type AclAnswer = string[] | number | string | null
 type AclSteps<T> = Generator<AclStep, T, AclAnswer>
 
@@ -774,9 +784,18 @@ function whoamiUserSid(): string {
   } catch { return '' }
 }
 
-/** whoamiUserSid with whoami.exe started by execFile and awaited: the same
- *  program, arguments, time limit and answer. Never rejects. */
-function whoamiUserSidOffThread(): Promise<string> {
+/** whoamiUserSid with whoami.exe started on the file thread (2.1.3-beta.40:
+ *  the start is not made on the main thread) and awaited: the same program,
+ *  arguments, time limit and answer. When the thread cannot take the run it is
+ *  started by execFile on this one, as it always was. Never rejects. */
+async function whoamiUserSidOffThread(): Promise<string> {
+  const taken = startProgramOnFileThread({ program: WHOAMI, args: WHOAMI_ARGS, at: WHOAMI, timeoutMs: ICACLS_TIMEOUT_MS, capture: 'latin1' })
+  const ran = taken ? await taken : null
+  if (ran) return ran.code === 0 ? sidFromWhoami(ran.stdout) : ''
+  return whoamiUserSidByExecFile()
+}
+
+function whoamiUserSidByExecFile(): Promise<string> {
   return new Promise((resolve) => {
     try {
       execFile(WHOAMI, WHOAMI_ARGS, { encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err, stdout) => {
@@ -792,7 +811,7 @@ function* readAclStep(target: string): AclSteps<string[]> {
 }
 
 /** readAclStep, telling a run that FAILED (null) from a read that succeeded
- *  and gave no usable list ([]): see windowsAclRead. */
+ *  and gave no usable list ([]): see windowsAclEntries. */
 function* readAclStepOrNull(target: string): AclSteps<string[] | null> {
   const answer = yield { read: target }
   return Array.isArray(answer) ? answer : null
@@ -809,14 +828,14 @@ function runAclStepsHere<T>(steps: AclSteps<T>): T {
   let r = steps.next()
   while (!r.done) {
     const step = r.value
-    r = steps.next('read' in step ? windowsAclRead(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
+    r = steps.next('read' in step ? windowsAclEntries(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
   }
   return r.value
 }
 
-/** Run `steps` with each run started by execFile and awaited: the main
- *  thread does not WAIT while one runs. Its start is still made on this
- *  thread (Windows creates the process inside the execFile call; see
+/** Run `steps` with each run started on the file thread and awaited (by
+ *  execFile here when that thread cannot take it): the main thread neither
+ *  WAITS while one runs nor, since 2.1.3-beta.40, makes its start (see
  *  hardenCredentialDirOffThread). Rejects only if the sequence itself
  *  throws, which it does not. */
 async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
@@ -828,15 +847,20 @@ async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
   return r.value
 }
 
-/** windowsAclRead with icacls started by execFile and awaited: the same
- *  program, arguments and time limit, the same save file taken the same way
+/** windowsAclEntries with icacls started on the file thread (2.1.3-beta.40:
+ *  the start is not made on the main thread) and awaited: the same program,
+ *  arguments and time limit, the same save file taken the same way
  *  (takeAclSaveFile, once the run has ended), and the same answer (null when
  *  the read failed in any way: a run that did not end on its own with success
  *  is never read, whatever its file holds). What it prints is one summary
- *  line, never near Node's limit. Never rejects. */
-function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
+ *  line, never near Node's limit. When the thread cannot take the run it is
+ *  started by execFile on this one, as it always was. Never rejects. */
+async function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
+  const taken = startProgramOnFileThread({ program: ICACLS, args: aclReadArgs(target, saveFile), at: target, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
+  if (ran) return takeAclSaveFile(saveFile, ran.code === 0)
   return new Promise((resolve) => {
     try {
       execFile(ICACLS, aclReadArgs(target, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => {
@@ -846,17 +870,23 @@ function windowsAclEntriesOffThread(target: string): Promise<string[] | null> {
   })
 }
 
-/** icaclsStatus with icacls started by execFile and awaited: 0 when it
- *  succeeded, its exit code when it exited on its own with another, and null
- *  when it never got that far (killed on the time limit, failed to start).
- *  The same program, arguments and time limit. One difference it cannot
- *  avoid: execFile always pipes what icacls prints, where icaclsStatus
- *  discards it, and kills a run that prints past its limit. A write killed
- *  part-way would stop icacls part-way through its list of changes, so a
- *  run's output has no size limit here (`maxBuffer: Infinity`); the time
- *  limit bounds it, as it bounds the synchronous run. Never rejects. */
-function icaclsStatusOffThread(args: string[]): Promise<number | null> {
+/** icaclsStatus with icacls started on the file thread (2.1.3-beta.40: the
+ *  start is not made on the main thread) and awaited: 0 when it succeeded,
+ *  its exit code when it exited on its own with another, and null when it
+ *  never got that far (killed on the time limit, failed to start). The same
+ *  program, arguments and time limit; the thread drops what icacls prints,
+ *  as icaclsStatus does. When the thread cannot take the run it is started by
+ *  execFile on this one, as it always was, and one difference remains there:
+ *  execFile always pipes what icacls prints, where icaclsStatus discards it,
+ *  and kills a run that prints past its limit. A write killed part-way would
+ *  stop icacls part-way through its list of changes, so a run's output has
+ *  no size limit there (`maxBuffer: Infinity`); the time limit bounds it, as
+ *  it bounds the synchronous run. Never rejects. */
+async function icaclsStatusOffThread(args: string[]): Promise<number | null> {
   icaclsCallsMade++
+  const taken = startProgramOnFileThread({ program: ICACLS, args, at: typeof args[0] === 'string' && path.isAbsolute(args[0]) ? args[0] : ICACLS, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
+  if (ran) return ran.code
   return new Promise((resolve) => {
     try {
       execFile(ICACLS, args, { windowsHide: true, timeout: ICACLS_TIMEOUT_MS, maxBuffer: Infinity }, (err) => {
@@ -1182,6 +1212,7 @@ function noteProvenOwnerOnly(dir: string, idBefore: string | null): void {
  */
 export function forgetHardenedDir(dir: string): void {
   forgetsSoFar++
+  posixHardenedDirs.delete(dir)
   try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
 }
 
@@ -1490,9 +1521,27 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
  *  before and stay best-effort. */
 export function hardenCredentialDir(dir: string): boolean {
   if (!IS_POSIX) return hardenDirAclWindows(dir)
-  try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ return false }
+  try { fs.chmodSync(dir, CRED_DIR_MODE) } catch { /* best-effort */ posixHardenedDirs.delete(dir); return false }
+  // Newest last; one folder takes one place, and a full set lets its oldest go (that folder is simply
+  // hardened again at its next use: the answer for a folder not here is "not proved", the main-thread path).
+  posixHardenedDirs.delete(dir)
+  while (posixHardenedDirs.size >= POSIX_HARDENED_DIRS_MAX) {
+    const oldest = posixHardenedDirs.values().next()
+    if (oldest.done) break
+    posixHardenedDirs.delete(oldest.value)
+  }
+  posixHardenedDirs.add(dir)
   return true
 }
+
+/** The folders this run has made owner-only by chmod (POSIX), by path: what a save on the file
+ *  thread needs before it may write there (provenFolderForOffThreadSave). Every hardenCredentialDir
+ *  call adds one (each profile's .claude folder, each identity folder), so it is capped at
+ *  POSIX_HARDENED_DIRS_MAX, and forgetHardenedDir deletes a folder from it as it does from the
+ *  Windows proofs. */
+const posixHardenedDirs = new Set<string>()
+/** The most folders posixHardenedDirs holds: far more than a person has accounts and machines. */
+export const POSIX_HARDENED_DIRS_MAX = 256
 
 /** The folders being hardened off the main thread now, by key (`folderKey`),
  *  and whether that run ends with the read that proves a folder it wrote: a
@@ -1506,13 +1555,12 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  * started by execFile and awaited (runAclStepsOffThread), the same answer and
  * the same memo; on POSIX the same chmod, which starts nothing.
  *
- * What leaves the main thread is the wait for each run to END. The START of
- * each run does not: execFile makes the process on the calling thread, a few
- * milliseconds on an ordinary day (measured on one PC at 2.4 to 10.6 ms for a
- * small program) and not shown to be free of a stall when the drive does not
- * answer. Starting the programs from a worker thread is a later change (FRZ40
- * PR 2, on the file thread of PR 1); until then this is a shorter hold, not
- * no hold.
+ * What leaves the main thread is the wait for each run to END and, since
+ * 2.1.3-beta.40, its START: execFile makes the process on the calling thread
+ * (8.4 ms in the middle on a Windows 2025 CI runner, 13.1 ms on an arm one, 21
+ * runs each), so each run is started by the file thread (run-on-file-thread.ts,
+ * on a thread of its own per drive), and by execFile here only when that thread
+ * cannot take it (a thread that is down), as every beta before this one did.
  *
  * For the work a caller does AHEAD of a step that asks the memo, so that the
  * step finds the folder proven: the config folder's last writes at an exit
@@ -1662,6 +1710,34 @@ function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
 }
 
 /**
+ * What a save made on the file thread (offthread-save.ts) needs to know of `dir`, taken from this
+ * run's memory ALONE: no file call and no program start on the calling thread (2.1.3-beta.40, FRZ40
+ * pull request 2). On Windows: the file identity recorded when the folder was proven owner-only
+ * (a folder never proven in this run, or one whose proofs made again got no list back
+ * REPROOF_TRIES times, has none: null, so the save takes today's path, which proves it). The thread
+ * checks that identity against the folder at the path at the moment it writes, so another folder
+ * there refuses the save. From the 8th minute the folder is proved again off the thread beside the
+ * save (as a config write does: hardenCredentialDirForWrite), so the memo does not lapse under
+ * writes that never go through it. On POSIX the memo is the folders this run has chmodded owner-only
+ * (a chmod is not a program start), and the thread checks that the folder is a plain folder of ours
+ * with no group or other bit.
+ * Never throws.
+ */
+export function provenFolderForOffThreadSave(dir: string): { identity: string | null; ownerOnly: boolean } | null {
+  try {
+    if (IS_POSIX) return posixHardenedDirs.has(dir) ? { identity: null, ownerOnly: true } : null
+    if (windowsAclPrincipals().length === 0) return null
+    const known = provenOwnerOnlyDirs.get(folderKey(dir))
+    if (!known || known.failed >= REPROOF_TRIES) return null
+    const age = performance.now() - known.at
+    if (!(age >= 0 && age < HARDENED_DIR_REPROVE_MS)) void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true, again: true })
+    return { identity: known.id, ownerOnly: false }
+  } catch {
+    return null
+  }
+}
+
+/**
  * The account's identity folder (`getAccountIdentityDir`), made and proved
  * owner-only off the main thread, for the backup that follows to write into:
  * writeCanonicalIdentity then finds the folder proven and starts no icacls
@@ -1806,13 +1882,15 @@ function aclListingInSave(saved: Buffer): Map<string, string> | null {
 }
 
 /** A read of the lists of every file `pattern` names (a folder, and a name
- *  with `*` in it), started by execFile and awaited: the same program, save
- *  file and time limit as windowsAclEntriesOffThread. Null when the read did
- *  not end on its own with success, or its file is not that shape. Never
- *  rejects. */
-function windowsAclListingOffThread(pattern: string): Promise<Map<string, string> | null> {
+ *  with `*` in it), started on the file thread and awaited (by execFile on
+ *  this one when the thread cannot take it): the same program, save file and
+ *  time limit as windowsAclEntriesOffThread. Null when the read did not end
+ *  on its own with success, or its file is not that shape. Never rejects. */
+async function windowsAclListingOffThread(pattern: string): Promise<Map<string, string> | null> {
   icaclsCallsMade++
   const saveFile = aclSaveFile()
+  const taken = startProgramOnFileThread({ program: ICACLS, args: aclReadArgs(pattern, saveFile), at: pattern, timeoutMs: ICACLS_TIMEOUT_MS, capture: null })
+  const ran = taken ? await taken : null
   return new Promise((resolve) => {
     const take = (succeeded: boolean): void => {
       try {
@@ -1823,6 +1901,7 @@ function windowsAclListingOffThread(pattern: string): Promise<Map<string, string
         try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
       }
     }
+    if (ran) { take(ran.code === 0); return }
     try {
       execFile(ICACLS, aclReadArgs(pattern, saveFile), { windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err) => { take(!err) })
     } catch { take(false) }
@@ -3921,6 +4000,9 @@ function profileDirForTeardown(id: string): string {
  *  (removedProfileHomes). */
 function removeProfileFolder(dir: string): void {
   removedProfileHomes.add(folderKey(dir))
+  // A backup save still out on the file thread must not be replayed into the folder (it is refused there
+  // once the folder is gone; nothing of it is kept either way).
+  forgetIdentitySavesIn(path.join(dir, 'identity'))
   if (!fs.existsSync(dir)) return
   // Never recurse a reparse point AS THE ROOT (would walk into a junction target).
   if (fs.lstatSync(dir).isSymbolicLink()) throw new Error('refusing teardown: profile dir is a reparse point')
@@ -4082,13 +4164,22 @@ export function writeCanonicalIdentity(
   guardCredentialFolder(dir)
   if (files.claudeJson != null) {
     const f = path.join(dir, '.claude.json')
+    const text = files.claudeJson
+    const mode = IS_POSIX ? CRED_FILE_MODE : undefined
+    // A rotation's backup may have a save of this file out on the file thread (identitySaves): what is
+    // written here is the newer text, so nothing it holds is replayed, and a job that lands after this
+    // write is followed by this write again (an older text must never be the last one on the disk).
+    forgetIdentitySave(f, () => atomicWriteSecure(f, text, mode))
     // .claude.json carries the account's OAuth token; write it owner-only, not at
     // the umask default (0644 observed) which left the token world-readable even
     // though the containing dir is 0700.
-    atomicWriteSecure(f, files.claudeJson, IS_POSIX ? CRED_FILE_MODE : undefined)
+    atomicWriteSecure(f, text, mode)
   }
   if (files.credentials != null) {
-    writeCredentialFile(path.join(dir, '.credentials.json'), files.credentials)
+    const f = path.join(dir, '.credentials.json')
+    const text = files.credentials
+    forgetIdentitySave(f, () => writeCredentialFile(f, text))
+    writeCredentialFile(f, text)
   }
 }
 
@@ -4366,9 +4457,14 @@ export function removeProfileIdentityCredentials(id: string): boolean {
     }
   }
   const cred = path.join(idDir, '.credentials.json')
-  // `recursive` so a folder planted at the file's name goes too; rmSync on a
-  // link removes the link itself.
-  try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ }
+  // A rotation's backup may have a save of this file out on the file thread: it is dropped here, and a
+  // job that lands after this removal is followed by the removal again, so the tokens of a signed-out
+  // account are never back on the disk (nor written at a quit).
+  // `recursive` so a folder planted at the file's name goes too; rmSync on a link removes the link itself.
+  // One removal, made now and again when that job lands (a lasting failure is reported below, by the first).
+  const removeCopy = (): void => { try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ } }
+  forgetIdentitySave(cred, removeCopy)
+  removeCopy()
   let left = false
   try { fs.lstatSync(cred); left = true } catch { left = false }
   if (left) logWarn(`[profiles] ${id}: the identity credential copy could not be removed`)
@@ -4398,6 +4494,210 @@ export function backupProfileHomeToCanonical(id: string): void {
   let credentials: string | undefined
   try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { credentials = undefined }
   writeCanonicalIdentity(id, { claudeJson, credentials })
+}
+
+// ── The rotation backup, off the main thread (2.1.3-beta.40, FRZ40 pull request 2) ──
+// The follower of a credential rotation (claude-account-identity.ts followCredentialRotation) runs
+// from a 5 s poll. Its backup read the profile's .claude.json twice, the accounts list and the
+// credentials, then wrote both files into the identity folder, every call on the main thread; one
+// poll waited 22.9 s on 15 Dec 2026 for that folder's rights check, which has been off the thread
+// since, and these calls were what was left. backupProfileHomeToCanonicalOffThread makes the same
+// backup with the same rules: its reads are read jobs of the file thread, its two writes are save
+// jobs (offthread-save.ts: staged beside the file, exclusive, owner-only, renamed; the newest text of
+// a file wins), into the identity folder the main process proved, whose file identity the thread
+// checks again at the moment it writes.
+
+/** The two canonical identity files are saved by their own saver: the proof it asks is the identity folder's. */
+let identityProofForTest: ((dir: string) => { identity: string | null; ownerOnly: boolean } | null) | null = null
+const identitySaves = createOffThreadSaver({
+  proof: (dir) => (identityProofForTest ?? provenIdentityFolderForOffThreadSave)(dir),
+})
+
+/**
+ * The saves of these two files are READINGS (SaveRequest.keep false): the exit-time backup, a capture, a
+ * refresh of the identity and a sign-out's removal write or remove the same files on this thread, and
+ * the saver holds nothing it could put over them. A synchronous writer calls these two, so what the saver
+ * holds is dropped and a job already on the thread is followed by the writer's own write again.
+ */
+function forgetIdentitySave(file: string, after?: () => void): void {
+  try {
+    identitySaves.forget(file, after ? (landed: FileAnswer) => { if (landed.kind === 'saved') after() } : undefined)
+  } catch { /* never stops the writer */ }
+}
+function forgetIdentitySavesIn(identityDir: string): void {
+  forgetIdentitySave(path.join(identityDir, '.claude.json'))
+  forgetIdentitySave(path.join(identityDir, '.credentials.json'))
+}
+
+/** The quit: nothing of a backup's reading is written (the exit-time backups run from the current files); it is dropped. */
+export function flushIdentitySavesAtQuit(): number {
+  return identitySaves.quit()
+}
+
+/** Test seam: the identity saver forgets everything. */
+export function _resetIdentitySavesForTest(): void {
+  identitySaves.reset()
+  identityProofForTest = null
+}
+
+/** Test seam: what the identity saver may rely on, in place of the memory of proofs (null: the real one). */
+export function _setIdentityProofForTest(proof: ((dir: string) => { identity: string | null; ownerOnly: boolean } | null) | null): void {
+  identityProofForTest = proof
+}
+
+/**
+ * What a save into an account's identity folder may rely on, from this run's memory alone: the
+ * folder's proof (provenFolderForOffThreadSave) and, where the owner-only folder rule is on, a
+ * passing verdict for the same folder (the one guardCredentialFolder asks before a write). No proof,
+ * or no verdict (none yet, one that refused, or one for another folder), gives null: the save takes
+ * today's path, which starts the check or refuses as it always did.
+ */
+function provenIdentityFolderForOffThreadSave(dir: string): { identity: string | null; ownerOnly: boolean } | null {
+  try {
+    const proof = provenFolderForOffThreadSave(dir)
+    if (!proof) return null
+    if (credentialFolderRule() && isProfileCredentialFolder(dir)) {
+      const verdict = credentialFolderVerdicts.get(folderKey(dir))
+      if (!verdict || !verdict.ok || verdict.id === '') return null
+      if (proof.identity !== null && verdict.id !== proof.identity) return null
+    }
+    return proof
+  } catch {
+    return null
+  }
+}
+
+const BACKUP_READ_MAX_BYTES = 8 * 1024 * 1024
+const BACKUP_READ_TIMEOUT_MS = 30_000
+
+/**
+ * One read of the backup: its text; absent (the drive ANSWERED and the file is not there, not a file, or
+ * not ours to read: what readFileSync's throw was); too long (the drive answered and the file is bigger
+ * than the backup takes); or unknown (the thread did not take the job, an I/O error, no answer in time:
+ * the drive or the thread did not answer, which says nothing about the file).
+ */
+type BackupRead = { kind: 'text'; text: string } | { kind: 'absent' } | { kind: 'toolong' } | { kind: 'unknown' }
+
+/** One whole small file read on the file thread (see BackupRead). Never rejects. */
+function readOnFileThread(file: string, threads: () => FileThreads): Promise<BackupRead> {
+  return new Promise<BackupRead>((resolve) => {
+    let done = false
+    const finish = (r: BackupRead): void => { if (done) return; done = true; clearTimeout(timer); resolve(r) }
+    const timer = setTimeout(() => finish({ kind: 'unknown' }), BACKUP_READ_TIMEOUT_MS)
+    ;(timer as { unref?: () => void }).unref?.()
+    try {
+      const sent = threads().submit({ kind: 'read', file, max: BACKUP_READ_MAX_BYTES }, (a) => {
+        if (a.kind === 'text') finish({ kind: 'text', text: a.bytes.toString('utf8') })
+        else if (a.kind === 'toolong') finish({ kind: 'toolong' })
+        else if (a.kind === 'error' && !driveDidNotAnswer(a.name)) finish({ kind: 'absent' })
+        else finish({ kind: 'unknown' })
+      })
+      if (!sent) finish({ kind: 'unknown' })
+    } catch {
+      finish({ kind: 'unknown' })
+    }
+  })
+}
+
+/** What the backup says once about a file it will not take (one line per process; fixed words, no path). */
+let backupTooLongSaid = false
+
+/** Dependencies of the off-thread backup; a test passes its own. */
+export interface RotationBackupDeps {
+  /** Whether hardening the identity folder would start a program now (a proof that lapsed). */
+  startsIcacls?: (dir: string) => boolean
+  /** Hands a file to be saved: true once written or handed on. */
+  save?: (request: SaveRequest) => boolean
+  /**
+   * Asked once, after the three reads and before anything is handed over: is the credential the one
+   * the backup began with? Answers false when it moved (a /login or a rotation between the reads: the
+   * files read are not one picture), or the watch that asked has ended; the backup then writes nothing
+   * and answers 'later'. The caller records what it saw.
+   */
+  confirm?: () => Promise<boolean>
+  /** A save of the backup ended without being written (not taken, an error, a refusal, no answer, the quit): the caller asks again. */
+  lost?: () => void
+  threads?: () => FileThreads
+}
+
+/**
+ * backupProfileHomeToCanonical with no file call on the calling thread. Answers 'done' (handed to be
+ * written), 'nothing' (the home has no identity, or names another account than the profile's: the email
+ * guard; or a file the backup will not take), 'later' (the credential moved while the files were read, or
+ * the identity folder's proof lapsed: nothing was written and the caller asks again at its next poll) or
+ * 'unanswered' (the drive or the thread did not answer a read: nothing was written, and NOTHING was done
+ * the old way on this thread, which would only have waited for the drive: the caller asks again, not at
+ * the poll's own pace).
+ *
+ * The email guard is the one of backupProfileHomeToCanonical: a home that names another account than the
+ * profile's is never backed up, an identity-less home never overwrites a profile that has an account, a
+ * profile with no account yet is a first capture. The identity file is read ONCE, and its text and its
+ * email are the same read. An accounts list that is not there, or does not read, names no profile
+ * (listProfiles reads it so).
+ *
+ * The three reads are separate jobs and can be a stall apart, so the settled rule (a /login rewrites the
+ * credential and the identity as two writes, and a picture taken between them is the one state the email
+ * guard cannot see through) is held again after them: `confirm` looks at the credential's stamp once
+ * more, and nothing awaits between that look and the hand-over.
+ */
+export async function backupProfileHomeToCanonicalOffThread(id: string, deps: RotationBackupDeps = {}): Promise<'done' | 'nothing' | 'later' | 'unanswered'> {
+  if (!isValidProfileId(id)) return 'nothing'
+  const threads = deps.threads ?? defaultFileThreads
+  const save = deps.save ?? ((r: SaveRequest) => identitySaves.save(r))
+  const startsAProgram = deps.startsIcacls ?? credentialDirHardeningStartsIcacls
+  const tooLong = (): 'nothing' => {
+    if (!backupTooLongSaid) {
+      backupTooLongSaid = true
+      logWarn('[profiles] the backup of a signed-in account was not made: one of its files is larger than the backup takes')
+    }
+    return 'nothing'
+  }
+  const home = getProfileConfigDir(id)
+  const identityRead = await readOnFileThread(path.join(home, '.claude.json'), threads)
+  if (identityRead.kind === 'absent') return 'nothing'
+  if (identityRead.kind === 'toolong') return tooLong()
+  if (identityRead.kind === 'unknown') return 'unanswered'
+  const claudeJson = identityRead.text
+  // A null homeEmail (no parseable oauthAccount: a corrupt or in-progress login) counts as "does not
+  // match", so an identity-less home never overwrites a profile that already has a known account.
+  const homeEmail = (() => {
+    try {
+      const email = (JSON.parse(claudeJson) as { oauthAccount?: { emailAddress?: unknown } })?.oauthAccount?.emailAddress
+      return typeof email === 'string' && email ? email : null
+    } catch { return null }
+  })()
+  const listRead = await readOnFileThread(profilesMetaFile(), threads)
+  if (listRead.kind === 'unknown') return 'unanswered'
+  if (listRead.kind === 'toolong') return tooLong()
+  let profile: AccountProfile | undefined
+  if (listRead.kind === 'text') {
+    try {
+      const parsed = JSON.parse(listRead.text.charCodeAt(0) === 0xfeff ? listRead.text.slice(1) : listRead.text) as { profiles?: unknown }
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.profiles)) {
+        profile = (parsed.profiles.filter(isProfileRecord) as AccountProfile[]).find((p) => p.id === id)
+      }
+    } catch { /* a list that did not parse names no profile, as listProfiles reads it */ }
+  }
+  if (profile?.accountEmail && canonicaliseEmail(profile.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return 'nothing'
+  const credentialsRead = await readOnFileThread(path.join(home, '.claude', '.credentials.json'), threads)
+  if (credentialsRead.kind === 'unknown') return 'unanswered'
+  if (credentialsRead.kind === 'toolong') return tooLong()
+  const credentials = credentialsRead.kind === 'text' ? credentialsRead.text : undefined
+  // The three files were read a stall apart: a /login that landed between them gives one account's email
+  // beside the other's token. The credential's stamp is looked at again, and the watch is checked.
+  if (deps.confirm && !(await deps.confirm())) return 'later'
+  // The proof is good for ten minutes and the reads above can last as long as a stall does: a proof that
+  // lapsed meanwhile would make the write start a program and wait for it. Nothing awaits between this
+  // look and the hand-over below.
+  const dir = getAccountIdentityDir(id)
+  if (startsAProgram(dir)) return 'later'
+  const mode = IS_POSIX ? CRED_FILE_MODE : null
+  // Readings, not kept: see forgetIdentitySave.
+  save({ file: path.join(dir, '.claude.json'), text: claudeJson, mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { claudeJson: text }); return true } })
+  if (credentials !== undefined) {
+    save({ file: path.join(dir, '.credentials.json'), text: credentials, mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { credentials: text }); return true } })
+  }
+  return 'done'
 }
 
 export type PrimaryCredentialSyncResult = 'none' | 'profile->global' | 'global->profile'

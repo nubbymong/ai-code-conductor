@@ -23,6 +23,7 @@ import { requestDeviceCode, pollForAccessToken } from '../github/auth/oauth-devi
 import { verifyToken, probeRepoAccess } from '../github/auth/pat-verifier'
 import { scopesToCapabilities } from '../github/auth/capability-mapper'
 import { detectRepoFromCwd, defaultGitRun } from '../github/session/repo-detector'
+import { branchOf } from '../github/session/branch-from-head'
 import { readLocalGitState } from '../github/session/local-git-reader'
 import { validateSlug } from '../github/security/slug-validator'
 import { CacheStore } from '../github/cache/cache-store'
@@ -112,16 +113,15 @@ interface OAuthFlow {
 
 // Lightweight branch-only read for orchestrator registration. readLocalGitState
 // runs status + stash + log + ahead/behind — far more than we need when we
-// only want the current branch. A single `git rev-parse` is ~10x faster and
-// keeps enable / startup / sync-now paths snappy.
+// only want the current branch. The branch is read from the repository's HEAD
+// file by the file thread (branch-from-head.ts, 2.1.3-beta.40), and only a case
+// the file cannot answer with certainty starts a single `git rev-parse`.
 async function readCurrentBranch(cwd: string | undefined): Promise<string> {
   if (!cwd) return 'main'
   try {
-    const run = defaultGitRun()
-    const out = (await run(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-    // Detached HEAD returns literal 'HEAD' — fall back to 'main' rather
+    // A detached HEAD has no branch — fall back to 'main' rather
     // than passing a non-branch name to the sync fetchers.
-    return out && out !== 'HEAD' ? out : 'main'
+    return (await branchOf(cwd, defaultGitRun)) ?? 'main'
   } catch {
     return 'main'
   }
@@ -372,9 +372,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       const cwd = cwdBySession.get(sessionId)
       if (!cwd) return null
       try {
-        const run = defaultGitRun()
-        const out = (await run(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-        return out && out !== 'HEAD' ? out : null
+        return await branchOf(cwd, defaultGitRun)
       } catch {
         return null
       }

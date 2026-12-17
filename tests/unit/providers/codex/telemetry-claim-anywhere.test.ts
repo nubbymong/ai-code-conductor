@@ -906,11 +906,12 @@ describe('a pick whose rollout cannot be found', () => {
     expect(walked).toBe(10)
     await vi.advanceTimersByTimeAsync(20 * 60_000)
     expect(__codexRolloutLookupsForTests() - before).toBe(walked)
-    // A later decision looks again, at once.
+    // A later decision looks again, at the next look of the picker's search: 20 minutes in it is asked
+    // every 2 seconds (it was every 250 ms until 2.1.3-beta.40, which claimed within 600 ms).
     const old = new Date(Date.now() - 2 * 24 * 3600 * 1000)
     rollout(folder(sessions, old.getUTCFullYear(), old.getUTCMonth() + 1, old.getUTCDate()), ID_B, '/p/demo', old.toISOString(), 4)
     writeFileSync(pickFile, JSON.stringify({ id: ID_B }))
-    await vi.advanceTimersByTimeAsync(600)
+    await vi.advanceTimersByTimeAsync(2_100)
     src.stop()
     expect(claims).toEqual([{ id: ID_B, cwd: '/p/demo' }])
   })

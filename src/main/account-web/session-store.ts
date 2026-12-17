@@ -51,8 +51,9 @@ interface StoreRead {
   newer: boolean
 }
 
-function readStore(): StoreRead {
-  const raw = readJsonFile<SessionsFile>(FILE, seed)
+/** `fresh`: read the disk, not the memory (config-kept.ts): for a read that a WRITE decides from. */
+function readStore(fresh = false): StoreRead {
+  const raw = readJsonFile<SessionsFile>(FILE, seed, fresh ? { fresh: true } : undefined)
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion
   return { f: fromDisk(raw), newer: typeof v === 'number' && v > SCHEMA_VERSION }
 }
@@ -62,9 +63,10 @@ function read(): SessionsFile {
 }
 
 /** The store, read once, for a write: refused (logged, and thrown) when a
- *  newer build wrote it. */
+ *  newer build wrote it. Read from the DISK, never from the memory: the version
+ *  rule must see a file a newer build replaced since the last read. */
 function readForWrite(what: string): SessionsFile {
-  const { f, newer } = readStore()
+  const { f, newer } = readStore(true)
   if (newer) {
     logError(`[account-web] the claude.ai record store was written by a newer version of the app; ${what} was not saved and the file is left as it is`)
     throw new Error(NEWER_WEB_STORE_REASON)
@@ -260,7 +262,7 @@ export function viewFor(profileId: string, now: number = Date.now()): WebSession
  *  True once the record is on disk; false when the write failed, or the store
  *  was written by a newer build (left as it is). */
 export function saveWebSession(s: AccountWebSession): boolean {
-  const { f, newer } = readStore()
+  const { f, newer } = readStore(true)
   if (newer) {
     logError('[account-web] the claude.ai record store was written by a newer version of the app; it is left as it is')
     return false
@@ -288,7 +290,7 @@ export function refreshWebSessionExpiry(
   expiresAt: number | null,
 ): boolean {
   if (expiresAt !== null && !Number.isFinite(expiresAt)) return false
-  const { f, newer } = readStore()
+  const { f, newer } = readStore(true)
   if (newer) return false
   const cur = f.sessions.find((x) => x.profileId === profileId)
   if (!cur || cur.acquiredAt !== seen.acquiredAt || cur.expiresAt !== seen.expiresAt) return false
@@ -303,7 +305,7 @@ export function refreshWebSessionExpiry(
 export function removeWebSession(profileId: string): boolean {
   // A newer store is left as it is; the removal counts as done, since it runs
   // after a wipe that succeeded.
-  const { f, newer } = readStore()
+  const { f, newer } = readStore(true)
   if (newer) return true
   const next = f.sessions.filter((s) => s.profileId !== profileId)
   if (next.length === f.sessions.length) return true

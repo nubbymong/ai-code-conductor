@@ -266,10 +266,11 @@ describe('what the option does not reach', () => {
   it('a key that is not kept ignores the option', () => {
     const root = makeRoot({ n: 1 })
     use(root)
-    realFs.writeFileSync(join(root, 'CONFIG', 'configs.json'), '[]')
-    readConfigChecked('configs', OPTS)
+    // 'commands' is not in KEPT_CONFIG_KEYS ('configs' joined it in FRZ40 pull request 2).
+    realFs.writeFileSync(join(root, 'CONFIG', 'commands.json'), '[]')
+    readConfigChecked('commands', OPTS)
     h.watch = true
-    for (let i = 0; i < 10; i++) readConfigChecked('configs', OPTS)
+    for (let i = 0; i < 10; i++) readConfigChecked('commands', OPTS)
     expect(h.calls.filter((c) => c === 'readFileSync')).toHaveLength(10)
   })
 })

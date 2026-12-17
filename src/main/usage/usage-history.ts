@@ -30,6 +30,8 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { getConfigDir } from '../config-manager'
 import { atomicWriteFileSync } from '../atomic-write'
+import type { OffThreadSaver } from '../offthread-save'
+import { configSaves } from '../config-saves'
 import { orphansOf } from './usage-repair'
 import { isModelBucket } from '../../shared/usage-labels'
 import { calendarDayNumber, isCalendarDay, localDay, type AccountRef, type AccountSource, type AccountUsageDay, type AccountUsageHistory, type AccountUsagePoint } from '../../shared/account-types'
@@ -305,14 +307,23 @@ export class UsageHistoryStore {
    *  store that did not see it. */
   private readFailed = false
 
-  constructor(private readonly file: () => string, private readonly now: () => number = Date.now, private readonly log: (m: string) => void = () => {}) {}
+  /** `saver`: the file thread's save (FRZ40, 2.1.3-beta.40; the app's own store passes it, and a store
+   *  made without one writes on this thread as it always did). */
+  constructor(
+    private readonly file: () => string,
+    private readonly now: () => number = Date.now,
+    private readonly log: (m: string) => void = () => {},
+    private readonly saver: Pick<OffThreadSaver, 'save' | 'answer'> | null = null,
+  ) {}
 
   /** Read the file into the store (once, or again after a failed read). */
   private load(): void {
     if (this.loaded && !this.readFailed) return
     let text: string
     try {
-      text = fs.readFileSync(this.file(), 'utf8')
+      // A save still waiting for the file thread is the newest text there is.
+      const waiting = this.saver?.answer(this.file()) ?? null
+      text = waiting ?? fs.readFileSync(this.file(), 'utf8')
     } catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code
       if (code === 'ENOENT') { this.loaded = true; this.readFailed = false; return }
@@ -335,10 +346,21 @@ export class UsageHistoryStore {
     if (this.readFailed) { this.load(); if (this.readFailed) return }
     const accounts: Record<string, AccountHistoryRecord> = {}
     for (const [k, rec] of this.records) accounts[k] = rec
+    const writeHere = (file: string, text: string): boolean => {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        atomicWriteFileSync(file, text)
+        return true
+      } catch (err) {
+        this.log(`[usage-history] ${USAGE_HISTORY_FILE} was not written: ${err instanceof Error ? err.message : String(err)}`)
+        return false
+      }
+    }
     try {
       const file = this.file()
-      fs.mkdirSync(path.dirname(file), { recursive: true })
-      atomicWriteFileSync(file, JSON.stringify({ version: 1, ...(this.prunedFor !== undefined ? { orphansPrunedFor: this.prunedFor } : {}), accounts }))
+      const text = JSON.stringify({ version: 1, ...(this.prunedFor !== undefined ? { orphansPrunedFor: this.prunedFor } : {}), accounts })
+      if (this.saver) this.saver.save({ file, text, mode: 0o600, now: (t) => writeHere(file, t) })
+      else writeHere(file, text)
     } catch (err) {
       this.log(`[usage-history] ${USAGE_HISTORY_FILE} was not written: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -459,7 +481,7 @@ let store: UsageHistoryStore | null = null
 
 /** The app's one store, in the CONFIG folder (followed when it moves). */
 export function usageHistory(): UsageHistoryStore {
-  store ??= new UsageHistoryStore(() => path.join(getConfigDir(), USAGE_HISTORY_FILE))
+  store ??= new UsageHistoryStore(() => path.join(getConfigDir(), USAGE_HISTORY_FILE), Date.now, () => {}, configSaves)
   return store
 }
 

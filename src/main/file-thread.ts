@@ -9,7 +9,8 @@
 // fstat and a close every 500 ms for as long as a session was open (about 4,370
 // opens an hour), and four freezes of 4 to 24 s sat in them.
 //
-// What this is: one worker thread per drive, started at first use, unref'd, and
+// What this is: one worker thread per drive (and one more per drive for the program starts of the `run`
+// job), started at first use, unref'd, and
 // ended after IDLE_MS with nothing to do. A job is sent to the thread of its file's
 // drive and answered to the one that sent it, in order per drive. The jobs are in
 // file-thread-worker.cjs (read its head): each is ONE synchronous call sequence on
@@ -83,7 +84,49 @@ export interface PeekJob {
   kind: 'peek'
   file: string
 }
-export type FileJob = GainJob | PeekJob
+/** A whole small file, read on the thread (file-thread-worker.cjs `read`): at most `max` bytes. */
+export interface ReadJob {
+  kind: 'read'
+  file: string
+  max: number
+}
+/**
+ * A whole file written beside its name and renamed over it (file-thread-worker.cjs `save`),
+ * after the folder has been checked there against what the main process proved: see the
+ * worker's head for the rules. `mode` is the staged file's POSIX mode (null: the default).
+ */
+export interface SaveJob {
+  kind: 'save'
+  file: string
+  text: string
+  mode: number | null
+  folder: { identity: string | null; ownerOnly: boolean }
+  /** The first save of this name in the run: its own old staging files are swept. */
+  sweep: boolean
+}
+/**
+ * One of Windows' own programs started on the thread (file-thread-worker.cjs `run`), so the start is not
+ * made on the main thread. `file` is the path the job concerns (its drive chooses the thread; the program's own
+ * folder when it concerns none). `env` is the environment the program gets. Runs on a thread of its own per
+ * drive, apart from the reads and saves of that drive.
+ */
+export interface RunJob {
+  kind: 'run'
+  file: string
+  program: string
+  args: readonly string[]
+  timeoutMs: number
+  capture: 'utf8' | 'latin1' | null
+  env: Readonly<Record<string, string>>
+  /**
+   * The latest time (Date.now() milliseconds) the program may be STARTED. Runs on one drive go one after
+   * another on one thread, and the caller counts its wait from the send, so a run that waited behind a slow
+   * one may be given up by its caller before it reaches the front: the thread then answers { error ELATE }
+   * and starts nothing. Else a program the caller no longer waits for would run after its sequence ended.
+   */
+  notAfter: number
+}
+export type FileJob = GainJob | PeekJob | ReadJob | SaveJob | RunJob
 
 export type FileAnswer =
   | { kind: 'same'; identity: string; size: number }
@@ -92,7 +135,27 @@ export type FileAnswer =
   | { kind: 'grew'; identity: string; size: number; bytes: Buffer; read: number }
   | { kind: 'changed'; identity: string }
   | { kind: 'peek'; exists: boolean }
-  | { kind: 'error'; name: string }
+  | { kind: 'text'; identity: string; size: number; bytes: Buffer }
+  | { kind: 'toolong'; size: number }
+  | { kind: 'saved'; size: number }
+  | { kind: 'ran'; code: number | null; text: string }
+  | { kind: 'refused'; why: 'folder' }
+  | { kind: 'error'; name: string; stage?: 'write' | 'rename' }
+
+/**
+ * The errno names of a job's error answer that say the DRIVE ANSWERED and the file is none this app can
+ * read: not there, not a file, not ours to read, a name that is no name, too long. Anything else (the
+ * thread's own EWORKER, a job it did not take, no answer in time, an I/O error of the drive, a name the
+ * platform does not know) says nothing about the file: the drive or the thread did not answer. A timer's
+ * caller never answers THAT by doing the work itself on the main thread (reading the file, or starting a
+ * program that works in the same folder): it keeps what it knew and asks again later.
+ */
+const FILE_CANNOT_SAY = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM', 'ELOOP', 'EINVAL', 'ENAMETOOLONG', 'EFBIG'])
+
+/** True when an error answer's name is no statement about the file (see FILE_CANNOT_SAY): the drive or the thread did not answer. */
+export function driveDidNotAnswer(errorName: string): boolean {
+  return !FILE_CANNOT_SAY.has(errorName)
+}
 
 /** What the main thread asks of the file thread. */
 export interface FileThreads {
@@ -254,6 +317,9 @@ export function createFileThreads(deps: FileThreadDeps = {}): AppFileThreads {
       if (!job || typeof job.file !== 'string' || job.file.length === 0) return false
       let drive: string
       try { drive = driveOf(job.file) } catch { return false }
+      // A program start has a thread of its own on the drive: a read of the drive is never held behind
+      // a program that waits on it, nor a program behind a read.
+      if (job.kind === 'run') drive = `run:${drive}`
       let lane = lanes.get(drive)
       if (!lane) {
         lane = { worker: null, waiting: new Map(), restarts: [], failed: false, idle: null, said: false }
