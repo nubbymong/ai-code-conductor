@@ -63,7 +63,7 @@ export function conductorToolSwitchesOfSettings(settings: unknown): ConductorToo
 export function readConductorToolSettings(): { tools: ConductorToolSwitchState; settings: Record<string, unknown> | null } {
   let read: { outcome: ConfigReadOutcome; value: unknown }
   try {
-    read = readConfigChecked<unknown>('settings', { quarantineUnparseable: false })
+    read = readConfigChecked<unknown>('settings', { quarantineUnparseable: false, kept: true })
   } catch {
     // A reader that throws has not read anything: no answer is not "on".
     read = { outcome: 'failed', value: null }

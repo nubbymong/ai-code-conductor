@@ -78,7 +78,7 @@ function routing(): HelperRouting {
  */
 function settingsReadAsBothOff(): boolean {
   try {
-    const { value, outcome } = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+    const { value, outcome } = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
     if (outcome !== 'ok' && outcome !== 'absent') return false
     return !plainTerminalsThroughHelperIn(value) && !agentSessionsThroughHelperIn(value)
   } catch {

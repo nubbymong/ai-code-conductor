@@ -46,7 +46,7 @@ const carryMarksPort = createCarryMarksFilePort({
 const claudeLegacyAccountsIo: ClaudeLegacyAccountsIo = {
   readProfiles: readProfilesStrict,
   updateProfiles: updateProfilesStrict,
-  readSettings: () => readConfigChecked('settings', { quarantineUnparseable: false }),
+  readSettings: () => readConfigChecked('settings', { quarantineUnparseable: false, kept: true }),
 }
 
 /** The registry's side of a Codex realm (WP2 commit 3). A SNAPSHOT read,

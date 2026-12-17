@@ -48,7 +48,7 @@ describe('the built-in tools switches', () => {
 
   it('reads the settings without moving the file aside', () => {
     mod.readConductorToolSwitches()
-    expect(h.calls).toEqual([{ key: 'settings', opts: { quarantineUnparseable: false } }])
+    expect(h.calls).toEqual([{ key: 'settings', opts: { quarantineUnparseable: false, kept: true } }])
   })
 
   it('saved on, and a missing master key, keep the built-in tools on', () => {

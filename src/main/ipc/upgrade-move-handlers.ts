@@ -52,7 +52,7 @@ export function storeFiles(): MoveFiles {
   return {
     configs: configs.value ?? [],
     sessionState: readConfigChecked('sessionState', { quarantineUnparseable: false }).value,
-    settings: readConfigChecked('settings', { quarantineUnparseable: false }).value,
+    settings: readConfigChecked('settings', { quarantineUnparseable: false, kept: true }).value,
     read,
   }
 }

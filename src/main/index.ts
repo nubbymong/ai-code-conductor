@@ -798,7 +798,7 @@ if (!gotTheLock) {
         // announces. Settings that cannot be read do nothing.
         startCodexUserSkills({
           settings: () => {
-            const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+            const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
             return r.outcome === 'ok' && r.value && typeof r.value === 'object' ? r.value : null
           },
           codexOn: () => providerOnNow('codex'),
