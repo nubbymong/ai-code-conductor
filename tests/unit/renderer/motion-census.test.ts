@@ -50,6 +50,14 @@ const TAILWIND_USES: Readonly<Record<string, number>> = {
   'src/renderer/components/WebviewPane.tsx': 1, // while a page loads
 }
 
+/** The Web Animations API, by file and count. A stylesheet rule cannot stop it, so a use is
+ *  only ever a SINGLE RUN, never a loop, and is listed. */
+const ANIMATE_USES: Readonly<Record<string, number>> = {
+  // The Orchestration preview's handoff packet: one run along a wire at a chapter change,
+  // cancelled at unmount, and none at all under reduced motion.
+  'src/renderer/components/orchestration-preview/Paths.tsx': 1,
+}
+
 /** The one module that writes a stylesheet from code; its text is read by
  *  running it, and held to the same lists. */
 const STYLE_INJECTOR = 'src/renderer/utils/injectAttentionStyles.ts'
@@ -208,12 +216,15 @@ export function censusFindings(files: SourceFiles, injected: string): string[] {
       /@(?:-webkit-)?keyframes\b/, // a stylesheet written from code
       /\.style\.animation/, // a DOM style set from code
       /setProperty\(\s*['"`]animation/,
-      /\.animate\(/, // the Web Animations API: no stylesheet reaches it
     ]
     if (file === STYLE_INJECTOR) continue // read by running it, above
     for (const re of inline) {
       if (re.test(code)) found.push(`${file}: an animation set from code (${re.source}); set it in a stylesheet by a class`)
     }
+    // The Web Animations API: no stylesheet reaches it, so each use is listed by file and count.
+    const calls = (code.match(/\.animate\(/g) ?? []).length
+    const listed = ANIMATE_USES[file] ?? 0
+    if (calls !== listed) found.push(`${file}: an animation set from code (\\.animate\\(), ${calls} use(s), the list says ${listed}); set it in a stylesheet by a class`)
   }
   for (const file of Object.keys(TAILWIND_USES)) {
     if (!files.has(file)) found.push(`${file}: listed for Tailwind's endless utilities, but there is no such file`)
@@ -299,6 +310,15 @@ describe('the motion census (#555, L1.4)', () => {
     const was = (files.get(file) ?? '').replace('rounded-full bg-green" />', 'rounded-full bg-green animate-pulse" />')
     expect(was).toContain('bg-green animate-pulse')
     expect(censusFindings(withFile(file, was), injected).join('\n')).toMatch(/LogsPane\.tsx: 1 use\(s\) of Tailwind's endless utilities; the list says 0/)
+  })
+
+  it('red: the Web Animations API in a file the list does not name, and a second use in the listed one', () => {
+    const other = 'src/renderer/components/WebviewPane.tsx'
+    const was = (files.get(other) ?? '') + '\nexport const pulse = (el: HTMLElement) => el.animate([{ opacity: 0 }, { opacity: 1 }], { iterations: Infinity })\n'
+    expect(censusFindings(withFile(other, was), injected).join('\n')).toMatch(/WebviewPane\.tsx: an animation set from code \(\\\.animate\\\(\), 1 use\(s\), the list says 0\)/)
+    const listed = 'src/renderer/components/orchestration-preview/Paths.tsx'
+    const twice = (files.get(listed) ?? '') + '\nexport const again = (el: HTMLElement) => el.animate([], 100)\n'
+    expect(censusFindings(withFile(listed, twice), injected).join('\n')).toMatch(/Paths\.tsx: an animation set from code \(\\\.animate\\\(\), 2 use\(s\), the list says 1\)/)
   })
 
   it('reads a shorthand\'s count past a timing function\'s numbers', () => {

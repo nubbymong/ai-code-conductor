@@ -4,6 +4,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { useOnChange } from '../stores/paneOcclusionStore'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton } from './ui/Dialog'
+import { PagePortal } from './ui/PagePortal'
 import { SectionLabel } from './ui/SectionLabel'
 
 /**
@@ -236,7 +237,8 @@ export default function EarlierAgents() {
           <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid="earlier-agents-count">{rows.length}</span>
         </span>
       </button>
-      {open && <EarlierAgentsDialog rows={rows} onClose={close} />}
+      {/* On the page itself: the Orchestration preview's box is a size container, which would place and clip a fixed dialog and restyle its buttons. */}
+      {open && <PagePortal><EarlierAgentsDialog rows={rows} onClose={close} /></PagePortal>}
     </>
   )
 }

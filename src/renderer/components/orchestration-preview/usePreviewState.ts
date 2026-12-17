@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import { chapters, type Selection } from './scenario'
 
 export function usePreviewState() {
@@ -62,7 +63,8 @@ export function usePreviewState() {
     if (trail.length > 2) setTrail(trail.slice(0, -1))
     else close()
   }
-  useLayoutEffect(() => {
+  // Once per selection, not again each time the page is shown.
+  useOnChangeLayout(() => {
     if (selection !== 'project' || !restore.current) return
     restore.current = false
     const saved = origin.current

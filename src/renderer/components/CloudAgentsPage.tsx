@@ -1,27 +1,45 @@
-import React from 'react'
-import { CLOUD_AGENTS_RETIRED } from '../../shared/cloud-agents-retired'
+import React, { lazy, Suspense } from 'react'
 import EarlierAgents from './EarlierAgents'
 
 /**
- * Cloud agents is retired in 2.1.3 and replaced in 2.2 with new features. The
- * page keeps its place on the rail and says so, in one line: it has no control
- * to start, stop, edit or create an agent. The saved agents stay on disk as
- * they are, for 2.2.
+ * The Orchestration preview (2.1.3-beta.39). Cloud agents is retired in 2.1.3
+ * and replaced in 2.2; until then this page, which keeps its view id
+ * (cloud-agents) and its file so no saved page tab moves, is the owner's
+ * clickable preview of an orchestrated project: eight chapters of mock data,
+ * drawn in WebGL (SVG when the browser gives none). It starts nothing, sends
+ * nothing and reads nothing but the saved agents' list for Earlier agents.
  *
- * Under the line, and only for a user who saved agents, one quiet entry:
- * Earlier agents (2.1.3-beta.39, nothing lost). It lists them, read-only, and
- * lets their prompt and output be copied. The page asks main for that list and
- * nothing else.
+ * The pane is loaded with React.lazy from its named export, so three, the pane
+ * and its stylesheet are one chunk that the app fetches when this page is first
+ * shown, and the page itself stays small. While it loads the page is an empty
+ * box in the stage colour (no text, no spinner). The pane's header carries
+ * the page's two actions: Earlier agents (2.1.3-beta.39, nothing lost), with its
+ * count and only for a user who saved agents, and Close, which goes back to the
+ * sessions as the other pages' Close does.
  */
-export default function CloudAgentsPage() {
+const OrchestrationPreview = lazy(() =>
+  import('./orchestration-preview/OrchestrationPreview').then((m) => ({ default: m.OrchestrationPreview })),
+)
+
+export default function CloudAgentsPage({ onClose }: { onClose?: () => void }) {
   return (
-    <div
-      className="flex-1 min-h-0 h-full flex flex-col items-center justify-center gap-3 p-8"
-      style={{ background: 'var(--surface-stage)' }}
-      data-testid="cloud-agents-page"
-    >
-      <p className="text-sm text-center" style={{ color: 'var(--text-secondary)' }} data-testid="cloud-agents-retired">{CLOUD_AGENTS_RETIRED}</p>
-      <EarlierAgents />
+    <div className="flex-1 min-h-0 h-full flex flex-col" style={{ background: 'var(--surface-stage)' }} data-testid="cloud-agents-page">
+      <Suspense fallback={<div className="flex-1 min-h-0" style={{ background: 'var(--surface-stage)' }} data-testid="orchestration-preview-fallback" />}>
+        <OrchestrationPreview
+          actions={
+            <>
+              <EarlierAgents />
+              {onClose && (
+                <button type="button" onClick={onClose} aria-label="Close" title="Close (back to sessions)" data-testid="orchestration-preview-close">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                </button>
+              )}
+            </>
+          }
+        />
+      </Suspense>
     </div>
   )
 }

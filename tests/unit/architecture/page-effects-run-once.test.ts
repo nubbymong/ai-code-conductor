@@ -115,6 +115,14 @@ const ALLOWED: Record<string, string> = {
     'opens the first project once (the first ref)',
   'components/memory/useMemoryMap.ts#useMemoryMap:refresh':
     'a read: the Memory page reads afresh at a show',
+  'components/orchestration-preview/Paths.tsx#Paths:setDrawing+setMoving+measure':
+    'a measure of the board, with a ResizeObserver let go at a hide: the wires are laid out afresh at a show, and none is drawn while hidden',
+  'components/orchestration-preview/Paths.tsx#Paths:update':
+    'the visibility observers of the wire surface: set up at a show and let go at a hide, so no WebGL context outlives its tab',
+  'components/orchestration-preview/Paths.tsx#Surface:paint':
+    'repaints the drawn wires when the layout changes: at a show the stage is built again by the effect after it, so this one finds none and does nothing',
+  'components/orchestration-preview/usePreviewState.ts#usePreviewState:update':
+    'a measure of the pane\'s width, with a ResizeObserver let go with the page: read afresh at a show',
   'components/settings/TokenomicsSettings.tsx#TokenomicsSettings:setPresent':
     'a read with listeners, let go with the page and set up again at a show',
   'components/settings/accounts/IdentityEditor.tsx#IdentityEditor:place':
@@ -147,7 +155,7 @@ const ALLOWED: Record<string, string> = {
     'a new scope only (loadedKey ref): at a show the window the reader had is kept and a follower re-reads the tail',
 }
 /** The size ALLOWED may not exceed: lower it when an entry goes. */
-const MAX_ALLOWED = 51
+const MAX_ALLOWED = 55
 
 // ------------------------------------------------------------------ reading
 type Node = { type: string; loc?: { start: { line: number } }; [k: string]: unknown }

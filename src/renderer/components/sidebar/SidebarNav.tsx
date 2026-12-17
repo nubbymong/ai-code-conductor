@@ -2,7 +2,7 @@ import React from 'react'
 import { ViewType } from '../../types/views'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTokenomicsStore } from '../../stores/tokenomicsStore'
-import { SpannerIcon } from '../../page-tab-meta'
+import { FlowIcon, SpannerIcon } from '../../page-tab-meta'
 
 interface SidebarNavProps {
   currentView: ViewType
@@ -15,13 +15,10 @@ interface SidebarNavProps {
 
 const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
   {
+    // The view id keeps its old name (saved page tabs, the tour's anchor); the button reads Orchestration preview.
     view: 'cloud-agents',
-    label: 'Cloud Agents',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9z" />
-      </svg>
-    )
+    label: 'Orchestration preview',
+    icon: <FlowIcon size={20} strokeWidth={1.5} />
   },
   {
     view: 'insights',
@@ -165,8 +162,9 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   // aria-label selector — the guided tour's Settings step — stopped matching)
   // and tinted every icon blue.
   const isInsightsAnimating = isInsightsActive && (insightsStatus === 'running' || insightsStatus === 'extracting_kpis')
-  // Cloud agents is retired in 2.1.3 (replaced in 2.2): nothing runs, so its
-  // button carries no running count, dot or tint. 2.1.3-beta.38: nor does
+  // The Orchestration preview (the view id cloud-agents) shows mock data and
+  // nothing runs there, so its button carries no running count, dot or tint.
+  // 2.1.3-beta.38: nor does
   // Agent tools (the server's state is the Services pill's and row's).
 
   const title = isLogsDisabled

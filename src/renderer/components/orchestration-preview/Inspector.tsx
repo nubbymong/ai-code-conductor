@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
+import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import {
   ui,
   planCount,
@@ -34,13 +35,15 @@ import {
   type PanelProps,
 } from './scenario'
 import { harnessName } from '../sidebar/Badges'
+import { FlowIcon } from '../../page-tab-meta'
 import { Avatar, Usage, Icon, Harness, Mark, StageBar } from './Icons'
 
 type Props = PanelProps & { close: () => void; back: () => void; nested: boolean }
 export function Inspector({ selection: id, select, inspectorId, frame: f, nested, close, back }: Props) {
   const title = useRef<HTMLHeadingElement>(null)
   const body = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
+  // Once per selection and chapter, not again each time the page is shown.
+  useOnChangeLayout(() => {
     if (body.current) body.current.scrollTop = 0
     if (id !== 'project') title.current?.focus({ preventScroll: true })
   }, [id, f.step])
@@ -119,20 +122,14 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
       key,
       <>
         <i className="nc-run-mark">
-          <Icon
-            name={
-              s.role === 'Coordinator'
-                ? 'flow'
-                : s.role === 'Reviewer'
-                  ? 'eye'
-                  : s.role === 'Verifier'
-                    ? 'shield'
-                    : s.role === 'Planner'
-                      ? 'plan'
-                      : 'code'
-            }
-            size={17}
-          />
+          {s.role === 'Coordinator' ? (
+            <FlowIcon size={17} strokeWidth={1.65} />
+          ) : (
+            <Icon
+              name={s.role === 'Reviewer' ? 'eye' : s.role === 'Verifier' ? 'shield' : s.role === 'Planner' ? 'plan' : 'code'}
+              size={17}
+            />
+          )}
         </i>
         <span>
           {roleOnly ? s.role : runName(key)}

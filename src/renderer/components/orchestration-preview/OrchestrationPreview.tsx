@@ -1,4 +1,5 @@
-import { useId, useMemo } from 'react'
+import { useId, useMemo, type ReactNode } from 'react'
+import { FlowIcon } from '../../page-tab-meta'
 import { Board } from './Board'
 import { Inspector } from './Inspector'
 import { usePreviewState } from './usePreviewState'
@@ -6,7 +7,8 @@ import { Icon } from './Icons'
 import { ui, chapters, overview, nextLabel, stepCount, project, snapshot, type Selection } from './scenario'
 import './orchestration-preview.css'
 
-export function OrchestrationPreview() {
+// `actions`: what the page puts at the end of the header (Earlier agents, Close). The pane itself needs nothing.
+export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) {
   const { root, step, go, selection, select, close, back, nested, overlay } = usePreviewState()
   const frame = useMemo(() => snapshot(step), [step])
   const chapter = chapters[step]
@@ -34,7 +36,7 @@ export function OrchestrationPreview() {
     >
       <div className="nc-header">
         <header className="nc-bar">
-          <Icon name="flow" size={19} />
+          <FlowIcon size={19} strokeWidth={1.65} />
           <h1>{project.heading}</h1>
           <span>{ui.guidedWalkthrough}</span>
           {overlay && (
@@ -48,6 +50,7 @@ export function OrchestrationPreview() {
               {ui.guide}
             </button>
           )}
+          {actions && <div className="nc-bar-end">{actions}</div>}
         </header>
         <nav
           className="nc-chapters"

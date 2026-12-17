@@ -1,4 +1,5 @@
 import { harnessName } from '../sidebar/Badges'
+import { FlowIcon } from '../../page-tab-meta'
 import { Avatar, Harness, Usage, Icon, KeyMark, Mark, StageBar } from './Icons'
 import { Paths } from './Paths'
 import {
@@ -278,7 +279,7 @@ export function Board({ frame: f, select, selection, inspectorId }: PanelProps) 
         {plan || machines ? (
           <button className="nc-source" data-node="head" {...props(plan ? 'plan' : 'directory')}>
             <i className="nc-emblem">
-              <Icon name={plan ? 'flow' : 'server'} size={22} />
+              {plan ? <FlowIcon size={22} strokeWidth={1.65} /> : <Icon name="server" size={22} />}
             </i>
             <span>
               <b>{plan ? ui.sharedProjectBoard : ui.connectedMachines}</b>

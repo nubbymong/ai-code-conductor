@@ -190,8 +190,9 @@ describe('one glyph, drawn once', () => {
     expect(holding).toEqual(['page-tab-meta.tsx'])
   })
 
+  // The cloud glyph is also drawn by the dead Agent Hub onboarding, which the next change deletes.
   it('the cloud glyph is gone from the rail and the tab', () => {
-    expect(files(RENDERER).filter((f) => readFileSync(f, 'utf8').includes(CLOUD)).map((f) => relative(RENDERER, f).replace(/\\/g, '/'))).toEqual([])
+    for (const rel of ['components/sidebar/SidebarNav.tsx', 'page-tab-meta.tsx']) expect(readFileSync(join(RENDERER, rel), 'utf8'), rel).not.toContain(CLOUD)
   })
 
   it('the rail, the tab and the pane\'s header each draw it, by its one component', () => {

@@ -103,6 +103,10 @@
 @media (prefers-reduced-motion:reduce){.nc .nc-packet{display:none}}
 
 .nc .nc-bar>span {margin-left:auto;color:var(--text-secondary);font-size:12px}
+.nc .nc-bar-end {display:flex;align-items:center;gap:2px;margin-left:6px;flex:none}
+.nc .nc-bar-end button {height:26px;min-width:26px;padding:0 9px;justify-content:center;font-size:12px;font-weight:500;color:var(--text-secondary)}
+.nc .nc-bar-end button:hover {background:var(--surface-overlay);color:var(--text-primary)}
+.nc .nc-bar-end [aria-label=Close] {padding:0;color:var(--text-muted)}
 .nc .nc-chapters {display:flex;position:relative;gap:8px;flex-shrink:0;padding:0 18px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--rule)}
 .nc .nc-chapters button {min-height:51px;flex:1;gap:9px;justify-content:center;white-space:nowrap;font-size:13px;font-weight:540;position:relative;color:var(--text-secondary);padding:5px 9px;border-radius:0}
 .nc .nc-chapters button span {font:11.5px var(--mono);border:1px solid var(--border-strong);border-radius:50%;width:23px;height:23px;display:grid;place-items:center}
