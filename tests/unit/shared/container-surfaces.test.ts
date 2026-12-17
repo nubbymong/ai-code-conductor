@@ -252,23 +252,24 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(known).not.toContain('does not run in a container on a Windows machine yet')
     expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.38): a Claude Code tab whose config runs in a container')
     expect(ALL).not.toContain('which a container config takes only on a Windows machine')
-    // A container config takes the usual path only where the helper cannot take its tab at all, no longer for its command.
+    // A container config takes the usual path nowhere now (2.1.3-beta.39, lane LEG39, PR 5): the three entries that named the one place it did are gone.
     expect(known).not.toContain('which a container config takes only with a command of its own from 2.1.3-beta.39')
-    expect(known.split('which a container config takes only where the session helper cannot take its tab (see Remote sessions through the session helper)').length - 1).toBe(3)
+    expect(known).not.toContain('which a container config takes only where the session helper cannot take its tab')
   })
 
-  it('lists, among a Windows machine\'s tabs on the usual SSH path, only a post-connect command that opens a shell of its own: a container config with a command is not on it', () => {
+  it('says what a Windows machine\'s post-connect command that opens a shell does (Opens a shell, from LEG39 PR 4), and a container config with a command is not on it', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
     const at = known.indexOf('on a Windows machine you added, a post-connect command that opens a shell or a session of its own')
     expect(at).toBeGreaterThan(-1)
     const issue = known.slice(at, at + 2400)
-    expect(issue).toContain('keeps the usual SSH path, and the tab says why in its toast (Usual SSH path; point at it for why)')
+    expect(issue).toContain('starts nothing, for Claude Code and for')
+    expect(issue).toContain('alike, and the tab says Opens a shell, with Edit config')
     expect(issue).toContain('Workaround: do what the line says. Make a command that opens a shell one that ends')
     expect(issue).not.toContain('a config in a container')
     expect(issue).not.toContain('set its Runs on to Host')
     expect(ALL).not.toContain('a container config with a command of its own beside its Runs on; and a post-connect command that opens a shell')
-    expect(ALL).toContain('): a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts')
-    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a post-connect command that opens a shell of its own,')
+    expect(ALL).toContain('A post-connect command that opens a shell or a session of its own there (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing, and the tab says Opens a shell, with Edit config')
+    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a post-connect command that opens a shell the session helper cannot start')
     expect(ALL).not.toContain('a post-connect command on a login shell outside the sh family or one that opens a shell of its own')
     expect(ALL).not.toContain('a container beside a post-connect command of its own,')
   })
@@ -302,7 +303,7 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(readme).not.toContain('(a container with a post-connect command of its own, among them)')
     expect(guide).not.toContain('beside the container keeps the usual SSH path for now')
     expect(guide).toContain('runs it on the machine first, as a step of its own through the helper, and enters the container only when it ends with exit status 0: a failed command says *Command failed*, with *Retry*, and starts nothing in the container')
-    expect(readme).toContain('(a post-connect command that opens a shell of its own, among them)')
+    expect(readme).toContain('a post-connect command that opens a shell of its own there starts nothing and the tab says Opens a shell')
   })
 })
 

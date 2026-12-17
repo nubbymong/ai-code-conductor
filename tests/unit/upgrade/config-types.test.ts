@@ -96,7 +96,9 @@ const ROWS: Row[] = [
   r('winCd', 'cli', 'gitBash', 'helper'), r('winCd', 'terminal', 'gitBash', 'helper'), r('winCd', 'second', 'gitBash', 'helper'),
   r('cmdRem', 'cli', 'windows', 'helper'), r('cmdRem', 'terminal', 'windows', 'helper'), r('cmdRem', 'second', 'windows', 'helper'),
   r('percent', 'cli', 'windows', 'helper'), r('percent', 'terminal', 'windows', 'helper'), r('percent', 'second', 'windows', 'helper'),
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell of another user is refused (Opens a shell, Edit config); one that ends in a shell of the same user (nix develop) has the CLI start inside it.
   r('opens', 'cli', 'linux', 'postCommandOpens'), r('opens', 'terminal', 'linux', 'helper'),
+  r('nixDevelop', 'cli', 'linux', 'helper'), r('nixDevelop', 'terminal', 'linux', 'helper'), r('nixDevelop', 'second', 'linux', 'helper'),
   // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing and says its state: Update ssh (the ssh is older than 8.4 where the older askpass rule is not used: a Windows ssh, not probed), or No password sign-in.
   r('password', 'cli', 'linux', 'oldSsh', { oldSsh: true }), r('password', 'terminal', 'linux', 'oldSsh', { oldSsh: true }), r('password', 'second', 'linux', 'oldSsh', { oldSsh: true }),
   r('password', 'cli', 'linux', 'password', { noProgram: true }), r('password', 'terminal', 'linux', 'password', { noProgram: true }), r('password', 'second', 'linux', 'password', { noProgram: true }),
@@ -149,6 +151,7 @@ describe('every config type after the page, by hand', () => {
     expect(Object.entries(SEED_SSH).filter(([, s]) => !shown.has(s.shape)).map(([id]) => id)).toEqual([])
   })
 
+  // The list is empty (LEG39, PR 4 and PR 5): this holds for any key that is put on it again.
   it('every NOT-YET reason is some row\'s outcome, and says the usual path', () => {
     const got = new Set(ROWS.map((row) => row.want))
     expect(REMOTE_NOT_YET.filter((k) => !got.has(k))).toEqual([])
@@ -156,7 +159,8 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    const notYet = ['postCommandOpens']
+    // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): postCommandOpens is refused (it starts nothing) and password starts nothing or goes through the helper, so the list is empty.
+    const notYet: string[] = []
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
   })

@@ -12,8 +12,8 @@
  * - every other rule still comes first: a machine not added, a failed Check,
  *   another helper, a container the app cannot read or its machine keeps no
  *   entry for, a password the app cannot sign in with, a post-connect shell
- *   the helper cannot wrap; the NOT-YET ones still start on the usual path,
- *   with their own reason (no longer the tmux one);
+ *   the helper cannot wrap (no reason is on the NOT-YET list any more, so
+ *   none of them starts on the usual path);
  * - a container config under a tmux standing is attached to on its machine
  *   (the tmux lane's step first in its launch, which ends it: the CLI never
  *   starts there), and says so (`tmux.containerConfig`); the start after the
@@ -108,17 +108,29 @@ describe('every other rule still comes first', () => {
     expect(route({ machine: { ...LINUX, helper: { ...LINUX.helper, sha256: OTHER } }, otherHelperFailed: true })).toMatchObject({ via: 'nothing', reason: 'oldHelper' })
   })
 
-  it('a NOT-YET reason still starts on the usual path, saying its own reason, not the tmux one', () => {
+  it('a login shell outside the sh family is no reason of its own: its tab under tmux is attached to, the step first', () => {
     // 2.1.3-beta.39 (lane LEG39, PR 2): a post-connect command on a login shell outside the sh family is no reason: such a tab under tmux is attached to, the step first (the command never runs).
     expect(route({ machine: FISH, standing: NEW, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'helper', machine: FISH, kind: 'until-ended' })
     expect(route({ machine: FISH, ssh: { ...PERSISTENT, postCommand: 'cd work' } })).toMatchObject({ via: 'helper', machine: FISH, kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux' } })
-    expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'today', reason: 'postCommandOpens' })
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing (it was a NOT-YET reason, on the usual path).
-  it('a password sign-in the app cannot run: nothing starts, with its own reason', () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing, whatever the tab's standing (it was a NOT-YET reason, on the usual path).
+  it('a password sign-in the app cannot run: nothing starts, with its own reason, before the tmux standing', () => {
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'no program' })).toMatchObject({ via: 'nothing', reason: 'password' })
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4', oldSsh: true })).toMatchObject({ via: 'nothing', reason: 'oldSsh' })
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take is refused, not on the NOT-YET list: nothing starts
+  // for a NEW session, and the reason is its own. A session an earlier build left under tmux is attached to first: the attach step never runs
+  // the command, so the command is no reason to leave that session running with no way to reach it or end it.
+  it('a command that opens a shell the table does not take: a session left under tmux is attached to; a new session starts nothing, saying its own reason', () => {
+    for (const standing of [OWN, RESTORED, CONFIG]) {
+      expect(route({ standing, ssh: { ...PERSISTENT, postCommand: 'su -' } }), JSON.stringify(standing)).toMatchObject({ via: 'helper', noReattach: true, tmux: { why: expect.any(String) } })
+      expect(route({ standing, ssh: { ...PERSISTENT, postCommand: 'exec zsh' } })).toMatchObject({ via: 'helper', tmux: { why: expect.any(String) } })
+    }
+    // The start after the none mark has no standing that reads as under tmux: it is a new session's, and is refused.
+    expect(route({ standing: NEW, ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'nothing', reason: 'postCommandOpens' })
+    expect(route({ standing: RESTORED, machine: ON, ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'nothing', reason: 'postCommandOpens' })
   })
 
   it('a saved password the app cannot use: nothing starts', () => {

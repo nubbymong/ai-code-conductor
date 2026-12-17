@@ -1587,12 +1587,17 @@ export interface PlainTerminalLaunch {
  * the remote helper e2e job's live sudo check (tests/live/remote-sudo.live.ts)
  * makes its tabs with it, so the dispatch runs the app's own composition:
  * what it is (plainTerminalOf: its command, then a Terminal only tab's
- * container entry), the sudo answer for that whole text (sudoAnswerOf, so a
- * container's own sudo is answered with no command of the config's), its
+ * container entry), the sudo answer for that whole text (sudoAnswerFor:
+ * sudoAnswerOf, so a container's own sudo is answered with no command of the
+ * config's, but only where the machine runs a command as sh text, the sh
+ * family and any login shell its own sh runs it for; on fish, csh, tcsh and
+ * the Windows shells it makes none, and a sudo asks in the terminal), its
  * token's variables (sudoLaunchOf, on the tab's own session there), and its
- * launch (remotePlainLaunchSpec). Throws where its launch cannot be made
- * (container settings the app does not accept, a command on a login shell
- * outside the sh family), which the caller turns into its tab's reason.
+ * launch (remotePlainLaunchSpec). Throws where its launch cannot be made:
+ * container settings the app does not accept, and a Windows machine whose ssh
+ * shell its record does not read (postConnectShell; a login shell of a POSIX
+ * machine throws for none from 2.1.3-beta.39, lane LEG39 PR 2), which the
+ * caller turns into its tab's reason.
  *
  * 2.1.3-beta.37: its folder there is its config's (remotePlainLaunchSpec),
  * except a Terminal only tab that enters a container (its Runtime, or a

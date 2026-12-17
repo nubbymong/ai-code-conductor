@@ -240,9 +240,10 @@ describe('the review round on lane L6', () => {
     const paste = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
     // 2.1.3-beta.38 (the remote cutover, ADR-046; its recheck, NIT 1): the workaround is Check, and the usual SSH path only for the shapes that still take it, on a Linux machine.
     expect(paste).toContain('Workaround: press Check on the Machines page after an update')
-    expect(paste).toContain('On a Linux machine, a tab that still starts on the usual SSH path (one of the shapes under Remote sessions on the usual SSH path) takes a picture too')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the Linux sentence about it is gone.
+    expect(paste).not.toContain('the usual SSH path')
     // 2.1.3-beta.33 (the surface sweep): a Mac has its own entry now, with a workaround that does not go through the app (a picture by its path).
-    expect(paste).toContain('For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
+    expect(paste).toContain('For a Mac, see the next entry for its workaround.')
     expect(paste).not.toContain('Workaround: a tab on the usual SSH path')
     expect(paste).toMatch(/Workaround: /)
   })

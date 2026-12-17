@@ -7,8 +7,10 @@
  * remote-helper module with a machines list plugged in, and the real
  * pty-manager with the Claude provider: (1) a tab on the usual SSH path (the
  * switch off until 2.1.3-beta.38; from then a shape on the NOT-YET list, a
- * post-connect command that opens a shell of its own) is sent the Windows setup,
- * never the POSIX one; (2) End of a
+ * password sign-in this build's helper cannot run, until LEG39 PR 5 emptied the
+ * list: nothing the route gives takes that path now, so the test takes it for
+ * its own length, old-path-seam.ts, until the deletion lane removes it) is sent
+ * the Windows setup, never the POSIX one; (2) End of a
  * session that was left running, rebuilt from the saved config, sends the
  * Windows clean-up, never the tmux kill. The control of each: the same
  * config on a Linux machine takes the POSIX ones, as before.
@@ -24,6 +26,8 @@ const h = vi.hoisted(() => ({
   writes: [] as string[],
   execs: [] as Array<{ bin: string; args: string[] }>,
   configs: [] as unknown[],
+  /** The config's saved password (its keychain slot), or none. */
+  password: null as string | null,
 }))
 vi.mock('node-pty', () => ({
   spawn: () => ({
@@ -50,7 +54,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ getWatchdogManager: () => null }))
 vi.mock('../../../src/main/config-manager', async (orig) => ({ ...(await orig<Record<string, unknown>>()), readConfig: (key: string) => (key === 'configs' ? h.configs : null) }))
-vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
+vi.mock('../../../src/main/credential-store', () => ({ loadCredential: (id: string) => (id === 'cfgW' ? h.password : null) }))
 vi.mock('../../../src/main/session-state', async (orig) => ({ ...(await orig<Record<string, unknown>>()), readDetachedRemotesRegistry: () => [] }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ remoteLaunchRefusal: () => null, launchRefusal: () => null, localLaunchRefusal: () => null }) }))
@@ -62,6 +66,7 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const { getSshFlow, killPty } = await import('../../../src/main/pty-manager')
 const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
 const { registerProvider } = await import('../../../src/main/providers')
+const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { buildWindowsRemoteSessionCleanupCommand, buildRemoteTmuxKillCommand } = await import('../../../src/main/providers/claude/ssh-shim')
 registerProvider(new ClaudeProvider())
@@ -75,25 +80,14 @@ if (typeof spawn !== 'function' || typeof endRemote !== 'function') throw new Er
 const FOLDER = 'C:\\Users\\Zoë O\'Neil\\My Work'
 /** A config made in the New Session dialog: no Remote OS. */
 const SSH = { host: 'winbox.lan', port: 22, username: 'zoe', remotePath: FOLDER }
-/** A post-connect command that opens a shell of its own: not through the helper yet. On the Windows machine it is cmd's; on the Linux machine of the controls, su's. */
-const OPENS = 'cmd /k'
-const OPENS_POSIX = 'su -'
-const SHA = 'a'.repeat(64)
-/** A machine whose last Check read it and whose helper is this build's: the route reads its post-connect command (2.1.3-beta.39, LEG39 PR 5). */
-const record = (flavour?: 'windows') => ({
-  did: 'd'.repeat(32), user: 'zoe', host: 'winbox.lan', port: 22, label: 'Box', addedAt: 1, path: '', lang: null, claudePath: null,
-  helper: { path: 'helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
-  ...(flavour
-    ? { os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\zoe', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false, flavour, outerShell: 'cmd', systemRoot: 'C:\\Windows' }
-    : { os: 'Linux', arch: 'x86_64', home: '/home/zoe', shell: '/bin/zsh', shellIsSh: false }),
-})
+const record = (flavour?: 'windows') => ({ did: 'd'.repeat(32), user: 'zoe', host: 'winbox.lan', port: 22, ...(flavour ? { flavour } : {}) })
 let records: unknown[] = []
 /** The machine is added (a machine not added starts nothing from 2.1.3-beta.38). */
 const findOf = (t: { host: string; port: number; username: string }) => (records as Array<{ host: string; port: number; user: string }>).find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
 const plugDeps = () => setRemoteHelperDeps({
   machines: { list: () => records, findByTarget: findOf },
+  // No password sign-in runner: the route reads its absence (NOT-YET `password`).
   runner: {},
-  bundledSha256: () => SHA,
   settings: () => ({}),
   log: () => {},
   platform: 'linux',
@@ -105,7 +99,7 @@ const LEFT = 'c1b2c3d4e5f6a1b2c3d4e5f6'
 beforeEach(() => {
   h.writes = []
   h.execs = []
-  h.configs = [{ id: 'cfgW', sessionType: 'ssh', sshConfig: { ...SSH, postCommand: OPENS } }]
+  h.configs = [{ id: 'cfgW', sessionType: 'ssh', sshConfig: { ...SSH } }]
   records = [record('windows')]
   plugDeps()
 })
@@ -115,18 +109,24 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('the usual SSH path on a machine added as Windows', () => {
+describe('the usual SSH path on a machine added as Windows (taken for one start)', () => {
   // 2.1.3-beta.38 (the remote cutover, ADR-046): no switch sends a tab there.
-  // The config's post-connect command opens a shell of its own, so its route
-  // is the NOT-YET key `postCommandOpens` (cmd /k on the Windows machine, su - on the
-  // Linux machine of the control): the usual SSH path, as the switch off made it
-  // until then. 2.1.3-beta.39 (lane LEG39): a saved password was this test's NOT-YET
-  // shape until PR 5 lifted it onto the session helper, and the control's login
-  // shell outside the sh family (`postCommandShell`) until PR 2 did; no expected
-  // value changed.
+  // The config keeps a password and no helper sign-in is plugged in (runner
+  // {}), so its route was the NOT-YET key `password`: the usual SSH path, as
+  // the switch off made it until then. 2.1.3-beta.39 (lane LEG39, PR 5): that
+  // shape starts nothing now and the list is empty, so the usual SSH path is
+  // taken for one start (old-path-seam.ts). No expected value changed.
+  beforeEach(() => {
+    h.password = 'made-up'
+    takeTheUsualPath('password')
+  })
+  afterEach(() => {
+    h.password = null
+    restoreUsualPaths()
+  })
   const launch = async (): Promise<string[]> => {
     vi.useFakeTimers()
-    const r = await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH, postCommand: OPENS } })
+    const r = await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH } })
     expect(r).not.toMatchObject({ started: false })
     const flow = getSshFlow(SID)
     expect(flow, 'the usual SSH path started a flow').toBeDefined()
@@ -146,9 +146,9 @@ describe('the usual SSH path on a machine added as Windows', () => {
   it('the control: on a Linux machine the drive path is refused at the door, and a home folder gets the POSIX setup', async () => {
     records = [record()]
     await expect(spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH } })).rejects.toThrow(/cannot hold : \(U\+003A\)/)
-    h.configs = [{ id: 'cfgW', sessionType: 'ssh', sshConfig: { ...SSH, postCommand: OPENS_POSIX, remotePath: '~/My Work' } }]
+    h.configs = [{ id: 'cfgW', sessionType: 'ssh', sshConfig: { ...SSH, remotePath: '~/My Work' } }]
     vi.useFakeTimers()
-    await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH, postCommand: OPENS_POSIX, remotePath: '~/My Work' } })
+    await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH, remotePath: '~/My Work' } })
     h.writes = []
     getSshFlow(SID)!.launchClaude()
     vi.advanceTimersByTime(300)

@@ -151,13 +151,8 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     // (b) Sign in leaves the dialog open
     expect(k).toContain('Pressing Sign in in the Other accounts dialog leaves the dialog open over the tab')
     expect(k).toContain('Workaround: close the dialog to reach the sign-in prompt in the tab')
-    // (c) an SSH tab on the usual SSH path closed at its password prompt
-    expect(k).toContain('Closing an SSH tab on the usual SSH path while it waits at its password prompt can hold the window for about 5 seconds')
-    expect(k).not.toContain('not an SSH Persistent one')
-    expect(k).toContain('A fix is planned. No workaround is needed: it ends by itself.')
-    // Said once, not twice.
-    const c = k.slice(k.indexOf('Closing an SSH tab on the usual SSH path'))
-    expect(c.split('it ends by itself').length - 1).toBe(1)
+    // (c) 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the entry about one closed at its password prompt is gone.
+    expect(k).not.toContain('Closing an SSH tab on the usual SSH path')
   })
 
   it('has no em dash', () => {

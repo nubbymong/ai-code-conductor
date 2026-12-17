@@ -260,7 +260,7 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     for (const text of [notYet]) {
       expect(text).toContain('and a code review on any machine but a Linux x86-64 one (')
-      expect(text).toContain('On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there keep the usual SSH path and say why, and its card says whether SSH Persistent tabs are kept there.')
+      expect(text).toContain('On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there start nothing and say why, and its card says whether SSH Persistent tabs are kept there.')
       expect(text).not.toContain('and Windows machines (')
     }
   })
@@ -271,7 +271,9 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       expect(tip(id).variants.primary.body, id).not.toMatch(/\(Windows, a preview|\*\*off by default\*\* \(Windows\)|a preview in the app on Windows/)
     }
     const attention = tip('tip.remote-attention').variants.primary.body
-    expect(attention).toContain('On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added (a preview) does, through its hooks.')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about it is gone.
+    expect(attention).toContain('On a Windows host, a Claude Code tab through the session helper on a Windows machine you added (a preview) lights it, through its hooks.')
+    expect(attention).not.toContain('the usual SSH path')
     expect(attention).not.toContain('Windows hosts are not covered yet.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     // L9 fix round (the review's NIT 9): the card marks and the not-kept reason
@@ -329,17 +331,19 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
       'set the machine\'s OpenSSH DefaultShell to cmd.exe, PowerShell or Git Bash; or press Check on the Machines page; then Restart the tab.',
       // L9 fix round (the review's NIT 11): the Windows opens-a-shell reader
       // (post-connect-shape.ts windowsOpensShell) keeps the usual path too.
-      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example) keeps the usual SSH path',
-      'since the session helper starts the assistant only after that command ends.',
-      'Make a command that opens a shell one that ends (a cd, or an environment set up), or remove it;',
+      // 2.1.3-beta.39 (lane LEG39, PR 4): refused, no longer on the usual path: Opens a shell, with Edit config.
+      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing',
+      'the tab says Opens a shell, with Edit config (from 2.1.3-beta.39), since the session helper starts the assistant after that command ends, not inside the shell it opened.',
+      'Make a command that opens a shell one that ends (a cd, or an environment set up), or remove it, or add that user on it as a machine of its own;',
     ]) expect(i, part).toContain(part)
     expect(i).not.toContain('a config in a container')
     expect(i).not.toContain('set its Runtime to On the host')
     expect(i).not.toContain('the usual SSH path types the saved password')
     expect(i).not.toContain('Remove the saved sudo password')
-    expect(section('machines')).toContain(': a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts.')
+    expect(section('machines')).toContain('A post-connect command that opens a shell or a session of its own there (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing, and the tab says Opens a shell, with Edit config (from 2.1.3-beta.39;')
     expect(read('src/shared/post-connect-shape.ts')).toContain('PowerShell\'s interactive')
-    expect(read('src/main/remote-helper/route.ts')).toContain('windowsCommandOpensShell(own, runsIn))) return today(\'postCommandOpens\')')
+    // 2.1.3-beta.39 (lane LEG39, PR 4 with PR 2): a Windows machine's shell opened by the command is read by windowsCommandOpensShell, a POSIX machine's by postCommandOpensOn for its login shell's kind.
+    expect(read('src/main/remote-helper/route.ts')).toContain('(isWindowsShell(runsIn) ? windowsCommandOpensShell(own, runsIn) : postCommandOpensOn(own, runsIn ?? \'sh\').kind === \'refused\')) return today(\'postCommandOpens\')')
     const route = read('src/main/remote-helper/route.ts')
     expect(route).toContain('windowsSudo: \'remove its config\\\'s saved sudo password or its post-connect command, then Restart\'')
     // 2.1.3-beta.39 (containers under machines, PR 4): `windowsContainer` is lifted; the route holds no words for it.
@@ -374,17 +378,16 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   // 6. On the usual SSH path, a home with a space keeps the app's own tmux from
   // being used (the wrapper's tmux path and the stage sentinel take only
   // [A-Za-z0-9_./-]; the push's bare $HOME words split).
-  it('names the usual SSH path to a home with a space, which runs without the app\'s own tmux, with its workaround', () => {
-    const i = issue('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
-    expect(i).toContain('An SSH Persistent session on the usual SSH path to a Linux or Mac host whose home folder\'s path holds a space')
-    expect(i).toContain('it cannot use a tmux from a folder whose path holds a space, so the session runs like an SSH session that is not persistent: its tab says persistent session unavailable')
-    expect(i).toContain('Workaround: install tmux from the host\'s own packages (for example sudo apt install tmux), or add the machine on the Machines page, so its tabs run through the session helper, then start the session again.')
+  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the issue is gone from the guide; the old path's own code stays until the deletion lane.
+  it('names no known issue for the usual SSH path to a home with a space (no tab takes that path now), and the old path\'s own tmux rule is still in its source', () => {
+    expect(knowledge).not.toContain('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
     expect(read('src/main/ssh-tmux.ts')).toContain('export const SAFE_TMUX_BIN_RE = /^[A-Za-z0-9_./-]+$/')
     expect(read('src/shared/ssh-tmux-persistence.ts')).toContain('return `persistent session unavailable: ')
   })
 
-  it('scopes the attention issue to the usual SSH path, and refuses a review on a Windows machine as on a Mac', () => {
-    expect(issue('does not raise the attention indicator in this release')).toContain('A Windows host on the usual SSH path (one that does not run through the session helper) does not raise the attention indicator in this release; a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
+  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the attention issue for it is gone; a review on a Windows machine is refused as on a Mac.
+  it('names no attention issue for a Windows host on the usual SSH path, and refuses a review on a Windows machine as on a Mac', () => {
+    expect(knowledge).not.toContain('A Windows host on the usual SSH path')
     expect(knowledge).not.toContain('Windows remote hosts do not raise the attention indicator')
     expect(issue('Code review (preview): a review asked for from a Claude Code tab through the session helper')).toContain('So it is on a Windows machine you added, x86-64 or arm64.')
   })
@@ -407,7 +410,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(m).toContain('and its bar its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and, under **Connection**, whether SSH Persistent tabs are kept there')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-    expect(m).toContain('the few the helper cannot run there keep the usual SSH path, and the tab says so in a toast out of its status line')
+    expect(m).toContain('the few the helper cannot run there start nothing, and the tab says its state in a toast out of its status line')
     expect(m).toContain('On a Windows machine you added, a picture goes onto that machine\'s clipboard instead')
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
     expect(m).toContain('Accounts: The Accounts page -> an account -> Machines')
@@ -436,7 +439,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     // The usual-path note, in the words the tab shows.
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     // 2.1.3-beta.38 (the remote cutover): only a shape the helper cannot run yet takes it, and says so every time.
-    expect(knowledge).toContain('A few saved shapes the session helper cannot run yet start on the usual SSH path as before, and say so every time in the tab\'s toast, Usual SSH path (point at it for the whole sentence: This tab took the usual SSH path, not the session helper, because, and the reason)')
+    expect(knowledge).toContain('No remote tab takes the usual SSH path any more (from 2.1.3-beta.39): a saved shape the session helper cannot run starts nothing and says its state in its terminal and its toast, with the one action that mends it: Opens a shell, with Edit config, for a command that opens a shell as another user or on another machine; No password sign-in, with Edit config, or Update ssh, with Check, for a saved password the app cannot sign in with')
     expect(knowledge).not.toContain('With the preview on, a tab that takes the usual SSH path')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(section('machines')).toContain('with its architecture. For a Linux machine, the card names the system and its version, as the machine\'s os-release file says it')
@@ -450,7 +453,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       'Three files go into a private folder in your account\'s local application data folder there',
       'SSH shell: cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash. Git for Windows is not needed there.',
       // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-      'keep the usual SSH path, and the tab\'s toast says so (point at it for why and what to change)',
+      'a post-connect command that opens a shell of its own there (`cmd /k`, `powershell -NoExit`, Git Bash\'s own `bash`) starts nothing, and the tab says *Opens a shell*, with *Edit config*',
       // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
       'Add looks at the machine first, writing nothing there, so it knows a Windows machine before it asks',
       // 2.1.3-beta.31 (lane L11): the folder sentence now takes
@@ -507,15 +510,15 @@ describe('README: a Windows machine, the preview on every system, and one Window
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(r).toContain('A Windows machine\'s bar says whether it keeps them; where it does not, such a tab ends with its connection and carries on its conversation at its next start.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-    expect(r).toContain('keep the usual SSH path and the tab says so (a saved sudo password with a post-connect command goes through the helper, and that sudo asks in the terminal); Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
+    expect(r).toContain('starts nothing and the tab says Opens a shell (a saved sudo password with a post-connect command goes through the helper, and that sudo asks in the terminal); Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
     expect(r).not.toMatch(/A third preview on Windows|a preview in the app on Windows|On Windows, with remote sessions through the session helper on/)
   })
 
   it('names the attention indicator, reviews and account sign-in on a Windows machine as they are', () => {
     const r = readme()
-    expect(r).toContain('On a Windows host the usual SSH path does not raise it yet; a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
+    expect(r).toContain('On a Windows host, a Claude Code tab through the session helper on a Windows machine you added does, through its hooks.')
     expect(r).not.toContain('but not on Windows hosts yet')
-    expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) or on the usual SSH path is refused.')
+    expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is refused.')
     expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in')
   })
 

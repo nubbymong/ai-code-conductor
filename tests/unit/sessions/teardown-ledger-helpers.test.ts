@@ -238,6 +238,7 @@ const { noteProfileRefreshInFlight } = await import('../../../src/main/profile-c
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { remoteHelperWatchdog } = await import('../../../src/main/watchdog/remote-helper-tab')
 const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
+const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
 const { FakeHelper, FakeHolder } = await import('../main/session-helper-fake-holder')
 type Holder = InstanceType<typeof FakeHolder>
 
@@ -599,9 +600,10 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
   setRemoteHelperDeps({
     platform: process.platform,
     settings: () => ({}),
-    // A declined start (h.declineRemote): the respawn's post-connect command opens a shell of its own (su -; on the NOT-YET list: the
-    // usual way), as the switch off declined it until 2.1.3-beta.38. (Until 2.1.3-beta.39 it was a post-connect command on a fish login
-    // shell, LEG39 PR 2, and then a saved password the app's askpass cannot run, PR 5: both start nothing or go through the helper now.)
+    // A declined start (h.declineRemote): the respawn has a saved password the app's own askpass cannot run, which takes the usual way for that one
+    // start (old-path-seam.ts: the NOT-YET list is empty since LEG39 PR 4 and PR 5, so nothing the route gives takes that way now; this harness wires no
+    // sign-in check, so the route reads it as absent), as the switch off declined it until 2.1.3-beta.38. (Until 2.1.3-beta.39, lane LEG39 PR 2, it was a
+    // post-connect command on a fish login shell.)
     machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -709,8 +711,6 @@ const ENDINGS: Ending[] = ['P1', 'P2', 'P3.1', 'P3.2', 'P3.3', 'P4.1', 'P4.2', '
 const NOT_DRIVEN: Array<{ kinds: RegExp; ending: Ending; why: string }> = [
   { kinds: /^remote /, ending: 'P4.2', why: 'a profile refresh parks only a launch on this computer (pty-manager.ts deferSpawnUntil is called in the local branch alone): a tab on another machine never parks on one' },
   { kinds: /second provider$/, ending: 'P4.2', why: 'its account is its lease, not a profile: no profile refresh parks it (part 2 skips its node-pty kinds the same way)' },
-  // 2.1.3-beta.39 (lane LEG39, PR 5): the last shape a Terminal only tab kept on the usual path (a saved password the app's askpass cannot run) is lifted: it starts nothing and says why.
-  { kinds: /^remote terminal$/, ending: 'P6', why: 'a Terminal only tab on another machine goes through the helper only: a start the helper cannot take starts nothing and says why (remote-helper/index.ts startsNothing, a notice terminal), and no shape of its own is left on the usual path (a post-connect command that opens a shell is for an agent tab, never a Terminal only tab), so its spawn never fails' },
   { kinds: /^remote second provider$/, ending: 'P6', why: 'its provider runs on another machine through the helper only: a start the helper cannot take starts nothing and says why (remote-helper/index.ts startsNothing, a notice terminal), so its spawn never fails' },
 ]
 const notDriven = (kind: string, ending: Ending): string | undefined => NOT_DRIVEN.find((x) => x.ending === ending && x.kinds.test(kind))?.why
@@ -915,7 +915,9 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       else { h.declineRemote = true; h.failSpawn = true }
       let threw = false
       const opts = kind.options() as { ssh?: Record<string, unknown> }
-      try { spawnPty(win, id, (kind.family === 'remote' ? { ...opts, ssh: { ...opts.ssh, postCommand: 'su -' } } : opts) as never) } catch { threw = true }
+      if (kind.family === 'remote') takeTheUsualPath('password')
+      try { spawnPty(win, id, (kind.family === 'remote' ? { ...opts, ssh: { ...opts.ssh, password: 'pw' } } : opts) as never) } catch { threw = true }
+      restoreUsualPaths()
       h.failLaunch = false; h.failSpawn = false; h.declineRemote = false
       expect(threw, `${kind.name} P6: the respawn's spawn failed`).toBe(true)
       const minted = before.gatewayTokens === true

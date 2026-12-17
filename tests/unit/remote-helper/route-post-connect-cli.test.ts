@@ -4,12 +4,12 @@
  * its login shell before the CLI starts.
  *
  * - Route: such a tab goes through the helper on the checks a tab without
- *   one goes on (its SSH or SSH Persistent kind kept), but for the reason a
- *   Terminal only tab's command keeps the usual path for: a
- *   login shell outside the sh family. A Codex tab has no usual path: for it
- *   it starts nothing and says the step. A sudo password
- *   saved for the command no longer keeps the usual path: the helper answers
- *   the command's sudo with it (SUDO_STEP).
+ *   one goes on (its SSH or SSH Persistent kind kept), whatever its machine's
+ *   login shell is (2.1.3-beta.39, lane LEG39 PR 2: fish, csh, tcsh and any
+ *   other login shell outside the sh family run it too; until then such a
+ *   machine kept the usual path for it, and a Codex tab started nothing).
+ *   A sudo password saved for the command no longer keeps the usual path: the
+ *   helper answers the command's sudo with it (SUDO_STEP).
  * - Launch (remoteLaunchSpec with `preLaunch`, from remoteLaunchOf): the
  *   login shell with POST_CONNECT_CLI_WRAPPER, in the home folder, its
  *   arguments the shell, the session's folder, the stand-in's folder or
@@ -23,7 +23,7 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_OPENS_WRAPPER, POST_CONNECT_WRAPPER, SUDO_STEP, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
@@ -117,19 +117,21 @@ describe('route: a CLI tab with a post-connect command goes through the session 
 
   // D14: no saved shape worse off. A command that opens a shell or a session
   // of its own would hold the CLI back until that shell ends; the usual path
-  // starts it inside (post-connect-shape.test.ts has the reading itself).
-  it('a command that opens a shell or a session of its own: the usual path for Claude Code, nothing and its step for Codex; a Terminal only tab\'s still goes through the helper', () => {
+  // started it inside (post-connect-shape.test.ts has the reading itself).
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a shell of the closed table has the CLI as its own command (post-connect-opens.test.ts),
+  // and any other starts nothing, for Claude Code and for Codex alike, with one sentence and one step.
+  it('a command that opens a shell or a session of its own the table does not take: nothing and its step for Claude Code and for Codex; a Terminal only tab\'s still goes through the helper', () => {
     for (const postCommand of ['sudo -i', 'cd /srv && ssh inner', 'tmux attach -t main', 'exec zsh']) {
-      expect(claudeTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
-      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
-      expect(codexTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: HELPER_ONLY_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+      expect(claudeTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+      expect(codexTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
       expect(claudeTab({ ssh: { ...PLAIN, postCommand }, shellOnly: true })).toEqual(AWAY)
       // A kept tab never takes the usual path: nothing, and the step that mends it.
       expect(claudeTab({ ssh: { ...PERSISTENT, postCommand }, standing: { ...NEW, marked: true } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: MARKED_STEP.end })
     }
-    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends')
-    expect(HELPER_ONLY_WHY.postCommandOpens).toBe('its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it')
-    expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart')
+    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one of those few on a machine whose login shell is fish, csh or tcsh, or one that is not the last thing the command does, or one the command can skip (after ||, or after a test with &&)')
+    expect(Object.keys(HELPER_ONLY_WHY)).not.toContain('postCommandOpens')
+    expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command end, or add that machine, or that user on it, as a machine of its own and point the config at it, then Restart')
   })
 
   it('a docker command typed as the post-connect command is the way into a container (not a command), and every other check is the tab\'s own', () => {
@@ -269,6 +271,17 @@ describe('remoteLaunchOf: the config\'s post-connect command reaches the launch,
     expect(plan.spec.argv[3]).toBe(POST_CONNECT_CLI_WRAPPER)
     expect(plan.spec.argv[8]).toBe(plan.first.program)
     expect(plan.spec.env[POST_CONNECT_ENV]).toBe(COMMAND)
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that ends in a shell of the table has the CLI made that shell's own command, for this provider too.
+  it('a Codex tab whose command ends in a shell of the table: the opens wrapper, its program the shell\'s command', () => {
+    const plan = remoteLaunchOf(codexRemoteLaunch, MACHINE, { provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' }, ssh: { ...PLAIN, postCommand: 'cd /srv && nix develop' } }, null, () => true, sid, 100, 30)
+    expect(plan.spec.argv.slice(0, 5)).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_OPENS_WRAPPER, '/bin/bash'])
+    const command = plan.spec.env[POST_CONNECT_ENV] ?? ''
+    expect(command.startsWith('cd /srv && nix develop -c sh -c ')).toBe(true)
+    // The CLI's start, in single quotes inside the shell's own quoted text (a quote in the first is written '\'' in the second).
+    expect(command).toContain("exec '\\''" + plan.first.program + "'\\''")
+    expect(command).toContain('cd -- ')
   })
 
   it('a config with no command, or one of spaces only, is launched as before', () => {

@@ -56,6 +56,7 @@ import { codexRemoteLaunch, codexRemoteProgram } from '../../../src/main/provide
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result } from './fake-ssh'
+import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -325,14 +326,40 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     for (const id of ['cx-nothing-s1-partner', 'cx-nothing-nodeps', 'cx-nothing-signin', 'cx-through-s1-partner']) forgetRemoteHelperTab(id)
   })
 
-  // 2.1.3-beta.38 (the remote cutover): the switch off until then; now a
-  // shape on the NOT-YET list, a command that opens a shell of its own.
-  it('a Claude Code tab whose command opens a shell still takes the usual path (its route is unchanged)', () => {
+  // 2.1.3-beta.38 (the remote cutover): the switch off until then; then a
+  // shape on the NOT-YET list, a saved password the app cannot sign in with. 2.1.3-beta.39 (lane LEG39, PR 5): it starts nothing, for
+  // Claude Code as for the other assistant; the usual path stays reachable for one start (old-path-seam.ts) until the deletion lane.
+  it('a Claude Code tab with a saved password the app cannot sign in with starts nothing: node-pty is not called', () => {
     forgetRemoteHelperTab('cl-route')
     plugIn(true)
     captured = null
-    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, postCommand: 'su -' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    expect(captured).toBeNull()
+    forgetRemoteHelperTab('cl-route')
+  })
+
+  it('a Claude Code tab with a saved password, the usual path taken for one start (old-path-seam.ts): node-pty is reached (its route is unchanged)', () => {
+    forgetRemoteHelperTab('cl-route-usual')
+    plugIn(true)
+    captured = null
+    takeTheUsualPath('password')
+    try {
+      try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route-usual', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    } finally {
+      restoreUsualPaths()
+    }
     expect(captured).not.toBeNull()
+    forgetRemoteHelperTab('cl-route-usual')
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing, for Claude Code as for Codex.
+  it('a Claude Code tab whose command opens a shell the table does not take starts nothing: node-pty is not called', () => {
+    forgetRemoteHelperTab('cl-opens')
+    plugIn(true)
+    captured = null
+    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-opens', { ssh: { ...SSH_TAB, postCommand: 'su -' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    expect(captured).toBeNull()
+    forgetRemoteHelperTab('cl-opens')
   })
 })
 

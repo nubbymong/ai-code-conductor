@@ -4379,6 +4379,31 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-machine-step-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab whose post-connect command opens a
+      # shell of the closed table (nix develop, nix-shell, poetry shell, pipenv shell,
+      # scl enable, a plain bash, zsh or sh) has the CLI made that shell's own command,
+      # and the login shell runs it through a fixed wrapper (session.ts
+      # POST_CONNECT_OPENS_WRAPPER). The launch run by this runner's real sh, dash,
+      # bash, ksh and zsh (where each is) as the holder starts it, with stand-in nix,
+      # nix-shell, poetry, pipenv, scl and CLI programs: the CLI inside the opened shell
+      # in the session's folder with its arguments whole, its status the tab's, a SIGINT
+      # to its process group ending the tab with 130, no function of the wrapper in the
+      # CLI's environment under an rc file's set -a. A host quarantine file (it starts
+      # real processes), run here on CI only; its Windows part is one pure row.
+      - name: Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/post-connect-opens-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-opens-real-shell.json"
+
+      - name: Fail the opens-a-shell real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-opens-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (the
       # fact F21), on the linux-x64 entry only, after every module check: the
       # real app on this runner as the app machine, built here and run under
@@ -4525,6 +4550,7 @@ jobs:
             row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
             row 'tmux re-attach step real-shell rows (sh family and tmux, lane LEG39)' vitest-tmux-reattach-real-shell.json
             row 'machine step real-shell rows (sh family, lane CPC39)' vitest-machine-step-real-shell.json
+            row 'opens-a-shell real-shell rows (sh family, lane LEG39 PR 4)' vitest-opens-real-shell.json
             if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -5259,6 +5285,31 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-machine-step-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab whose post-connect command opens a
+      # shell of the closed table (nix develop, nix-shell, poetry shell, pipenv shell,
+      # scl enable, a plain bash, zsh or sh) has the CLI made that shell's own command,
+      # and the login shell runs it through a fixed wrapper (session.ts
+      # POST_CONNECT_OPENS_WRAPPER). The launch run by this runner's real sh, dash,
+      # bash, ksh and zsh (where each is) as the holder starts it, with stand-in nix,
+      # nix-shell, poetry, pipenv, scl and CLI programs: the CLI inside the opened shell
+      # in the session's folder with its arguments whole, its status the tab's, a SIGINT
+      # to its process group ending the tab with 130, no function of the wrapper in the
+      # CLI's environment under an rc file's set -a. A host quarantine file (it starts
+      # real processes), run here on CI only; its Windows part is one pure row.
+      - name: Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/post-connect-opens-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-opens-real-shell.json"
+
+      - name: Fail the opens-a-shell real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-opens-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9, on
       # the macos-arm64 entry only, after every module check: the real app on
       # this runner as the app machine, built here and run under Playwright's
@@ -5543,6 +5594,7 @@ jobs:
             row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
             row 'tmux re-attach step real-shell rows (sh family and tmux, lane LEG39)' vitest-tmux-reattach-real-shell.json
             row 'machine step real-shell rows (sh family, lane CPC39)' vitest-machine-step-real-shell.json
+            row 'opens-a-shell real-shell rows (sh family, lane LEG39 PR 4)' vitest-opens-real-shell.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi

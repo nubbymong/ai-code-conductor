@@ -7,12 +7,13 @@
  * Through the session helper the command is a step before the CLI
  * (POST_CONNECT_CLI_WRAPPER): the CLI starts once the command ends, so after
  * such a command it would start only when the user leaves that shell, on
- * this machine, as this user. The usual SSH path types the CLI into the
- * shell the command opened instead. A tab whose command is read as opening
- * one keeps the usual path (remote-helper/route.ts, ROUTE_WHY.postCommandOpens), so such a
- * saved shape is not worse off with the switch on (D14). A Terminal only
- * tab's command is not read: its shell comes after the command either way
- * (D20).
+ * this machine, as this user. The old SSH path typed the CLI into the shell
+ * the command opened instead. From 2.1.3-beta.39 (lane LEG39, PR 4) a shell
+ * of a closed table is given the CLI as its own command
+ * (postCommandOpensRewrite below), and a command that opens any other starts
+ * nothing: the tab says Opens a shell (remote-helper/route.ts,
+ * ROUTE_WHY.postCommandOpens). A Terminal only tab's command is not read: its
+ * shell comes after the command either way (D20).
  *
  * A reading of the text, not a shell: it splits the command into simple
  * commands at unquoted `;`, `&`, `|`, newlines, brackets and backquotes,
@@ -32,19 +33,32 @@ const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'yash
 const REDIRECTION = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)/
 const REDIRECTION_ALONE = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)$/
 
-/** The command's simple commands, each as its words. */
-export function simpleCommands(text: string): string[][] {
-  const out: string[][] = []
-  let words: string[] = []
+/** A word of a simple command, with where it stands in the text (2.1.3-beta.39, lane LEG39, PR 4): `start` is the index of its
+ *  first character (a quote or backslash that opens it too), `end` the index after its last. */
+export interface ScannedWord {
+  readonly text: string
+  readonly start: number
+  readonly end: number
+}
+
+/** The command's simple commands, each as its words with their places in the text. */
+function scanCommands(text: string): ScannedWord[][] {
+  const out: ScannedWord[][] = []
+  let words: ScannedWord[] = []
   let word = ''
   let inWord = false
-  const endWord = (): void => {
-    if (inWord) words.push(word)
+  let from = 0
+  const begin = (at: number): void => {
+    if (!inWord) from = at
+    inWord = true
+  }
+  const endWord = (at: number): void => {
+    if (inWord) words.push({ text: word, start: from, end: at })
     word = ''
     inWord = false
   }
-  const endCommand = (): void => {
-    endWord()
+  const endCommand = (at: number): void => {
+    endWord(at)
     if (words.length > 0) out.push(words)
     words = []
   }
@@ -52,17 +66,18 @@ export function simpleCommands(text: string): string[][] {
     const c = text[i]
     if (c === '\\') {
       if (i + 1 < text.length && text[i + 1] !== '\n') {
+        begin(i)
         word += text[i + 1]
-        inWord = true
       }
       i++
     } else if (c === '\'') {
+      begin(i)
       const end = text.indexOf('\'', i + 1)
       const stop = end < 0 ? text.length : end
       word += text.slice(i + 1, stop)
-      inWord = true
       i = stop
     } else if (c === '"') {
+      begin(i)
       let j = i + 1
       while (j < text.length && text[j] !== '"') {
         if (text[j] === '\\' && j + 1 < text.length) {
@@ -73,10 +88,9 @@ export function simpleCommands(text: string): string[][] {
           j++
         }
       }
-      inWord = true
       i = j
     } else if (c === ' ' || c === '\t' || c === '\r') {
-      endWord()
+      endWord(i)
     } else if (c === '#' && !inWord) {
       const nl = text.indexOf('\n', i)
       if (nl < 0) break
@@ -85,14 +99,19 @@ export function simpleCommands(text: string): string[][] {
       // `2>&1`, `>&2`, `>|`: a redirection, not a list.
       word += c
     } else if (c === ';' || c === '&' || c === '|' || c === '\n' || c === '(' || c === ')' || c === '`') {
-      endCommand()
+      endCommand(i)
     } else {
+      begin(i)
       word += c
-      inWord = true
     }
   }
-  endCommand()
+  endCommand(text.length)
   return out
+}
+
+/** The command's simple commands, each as its words. */
+export function simpleCommands(text: string): string[][] {
+  return scanCommands(text).map((words) => words.map((w) => w.text))
 }
 
 /** A program's name, without its folder. */
@@ -357,6 +376,253 @@ export function opensShell(input: readonly string[], windows = false): boolean {
 export function postCommandOpensShell(command: string): boolean {
   // Never `.some(opensShell)`: its index would be read as `windows`.
   return simpleCommands(command).some((c) => opensShell(c))
+}
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): what the session helper does with a CLI
+ * tab's post-connect command that may open a shell of its own. Through the
+ * helper the CLI starts after the command ends, so a shell the command opens
+ * would hold it back until the user leaves that shell; the usual SSH path
+ * typed the CLI into the shell instead. Now the CLI is made that shell's own
+ * command, for a closed table of environment shells that run as the same
+ * user on the same machine (nix develop, nix-shell, poetry shell, pipenv
+ * shell, scl enable <collections> bash, and a plain bash, zsh or sh, alone or
+ * with -l or --login), and a command that opens any other shell is refused:
+ *
+ * - `step`: no simple command of it opens a shell (what runs before the CLI).
+ * - `table`: its last simple command is one of the table's, called by that
+ *   name with the words the table knows, and nothing but blanks, a `;` or a
+ *   comment follows it, and it is not one the command may skip (after a `||`,
+ *   or after a test with `&&`). `rewrite(start)` is the command with `start`
+ *   (the text that changes folder, sets the launch's variables and starts the
+ *   CLI, a shell text) made the opened shell's own command: appended to the
+ *   command (`-c sh -c`, `--run`, `-lc`) or in place of a word of it (`shell`
+ *   becomes `run sh -c`, a `-l` becomes `-lc`, the last word of scl's becomes
+ *   `start` alone), with `start` in single quotes. The user's other words stay
+ *   as typed.
+ * - `refused`: it opens a shell the table does not know (another user,
+ *   another machine, a session of its own such as a tmux attach, a shell it
+ *   has no way to give a command to), reaches a table shell by other words
+ *   (`env`, `exec`, `sudo`, a path), opens it other than as its last
+ *   command, may be skipped, or puts a redirection, a pipe or a background
+ *   mark on it, where the CLI would take them over.
+ *
+ * A reading of the text, as the readers above are. A Windows machine's
+ * commands are never read by it: every one that opens a shell there is refused.
+ */
+export type PostCommandOpens =
+  | { readonly kind: 'step' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'table'; readonly tool: OpensTool; readonly rewrite: (start: string) => string }
+
+/** The table's shells, as the tool the user's command calls. */
+export type OpensTool = 'nix develop' | 'nix-shell' | 'poetry shell' | 'pipenv shell' | 'scl enable' | 'bash' | 'zsh' | 'sh'
+
+const OPENS_STEP: PostCommandOpens = { kind: 'step' }
+const OPENS_REFUSED: PostCommandOpens = { kind: 'refused' }
+/**
+ * Whether only blanks, `;` and comments (a `#` to the end of its line) follow: what may come after the last word of a command that is
+ * rewritten. One pass: the first pattern for this, `(?:[\s;]|#[^\n]*)*`, split a run of `#` in 2^n ways when something else came after it,
+ * so a divider of 40 marks held the main process for an hour.
+ */
+function nothingAfter(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === '#') {
+      const nl = text.indexOf('\n', i)
+      if (nl < 0) return true
+      i = nl
+    } else if (c !== ';' && !/\s/.test(c)) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * The programs whose failure is a test: a list `<test> && <shell>` that ends before the shell with no output and no error. The shell
+ * builtins and `test`, and the few programs whose status says "not found" and nothing else (`grep -q`, `pgrep`, `getent`, `cmp -s`).
+ * A program that says why it failed (`cd`, `source`, `git`, `make`) is not one.
+ */
+const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'hash', 'false', 'grep', 'egrep', 'fgrep', 'pgrep', 'pidof', 'getent', 'cmp'])
+
+/**
+ * The program a simple command runs, for the test check: past the reserved words and assignments, and past the programs that run another
+ * (`time`, `builtin`, `nohup`, `nice`, `env`, `ssh-agent`, `sudo`, `doas`), their options read as opensShell reads them, so `time [ -f x ]`,
+ * `env test -f x`, `builtin test -f x` and `sudo test -f /x` are the tests they run. A wrapper with nothing after it is the program.
+ */
+function programRun(words: readonly string[]): string {
+  let rest = [...words]
+  for (;;) {
+    let p = 0
+    while (p < rest.length - 1 && (RESERVED.has(rest[p]) || ASSIGNMENT.test(rest[p]))) p++
+    rest = rest.slice(p)
+    const name = nameOf(rest[0])
+    const args = rest.slice(1)
+    let next: string[]
+    switch (name) {
+      case 'builtin':
+      case 'nohup':
+        next = args
+        break
+      case 'time':
+        next = args[0] === '-p' ? args.slice(1) : args
+        break
+      case 'nice':
+        next = runsNext(args, NICE)
+        break
+      case 'env':
+        next = runsNext(args.filter((a) => a !== '-'), ENV)
+        break
+      case 'ssh-agent':
+        next = runsNext(args, SSH_AGENT)
+        break
+      case 'sudo':
+        next = runsNext(args, SUDO)
+        break
+      case 'doas':
+        next = runsNext(args, DOAS)
+        break
+      default:
+        return name
+    }
+    if (next.length === 0) return name
+    rest = next
+  }
+}
+
+/**
+ * Whether the command's last simple command (the shell) may be skipped: it follows a `||`, or a `&&` after a test (`[ -f flake.nix ]`,
+ * `command -v nix`, `[[ -f x ]]`, `(( n > 1 ))`), anywhere back along its list (up to a `;`, a newline that ends a line or a lone `&`). Skipped, the shell never
+ * opens, the CLI never starts, and the tab ends with the test's status and nothing on screen. A `&&` after a step that says why it failed
+ * (`cd`, `source`) is not one.
+ *
+ * The walk is over the pieces scanCommands made, which also splits at `(`, `)`, backquotes and `|`, so a test that holds a substitution
+ * (`[ $(uname) = Linux ]`, `test \`hostname\` = a`) or a redirection (`command -v nix &>/dev/null`) is several pieces. It fails closed:
+ * - the gaps between pieces are read right to left with their brackets counted (`( )` and `{ }`), so a `;` or a newline INSIDE a
+ *   substitution or a group that was walked past does not end the list, and only one at the list's own level does; a group's closing brace
+ *   counts whenever it starts its piece, so `{ ...; } >/dev/null 2>&1` is read as the group it is;
+ * - `&>` and `&>>` (the next piece starts with the `>` right after the `&`) and `|&` are redirections and pipes, not the end of a list;
+ * - a newline that goes on is not the end of a list: one right after `&&` or `||` (blanks and comments between), or after a backslash;
+ * - every piece back along the list, whatever it is split from, is looked at for a test program (`[`, `test`, `command`...), past the programs
+ *   that run another (`time [ -f x ]`, `env test -f x`, `builtin test -f x`, `sudo test -f /x`: programRun), or for `((` and any opening
+ *   brackets that follow it, which opens an arithmetic test (not `$((`, an expansion), once a `&&` lies between it and the shell.
+ */
+function mayBeSkipped(command: string, commands: readonly ScannedWord[][], at: number): boolean {
+  /** Whether the newline at `k` of the gap goes on with the same list: a backslash before it, or an `&&` or `||` (or a pipe) before it past blanks. */
+  const continues = (gap: string, k: number): boolean => {
+    let j = k - 1
+    if (gap[j] === '\r') j--
+    if (gap[j] === '\\') return true
+    while (j >= 0 && /\s/.test(gap[j])) j--
+    return j >= 0 && (gap[j] === '&' || gap[j] === '|')
+  }
+  const gapBefore = (i: number): string => command.slice(i === 0 ? 0 : commands[i - 1][commands[i - 1].length - 1].end, commands[i][0].start).replace(/#[^\n]*/g, '')
+  let chain = false
+  let depth = 0
+  for (let i = at; i > 0; i--) {
+    const gap = gapBefore(i)
+    // What stands right after the gap, for `&>`: the next piece's own first character when the gap ends the text before it.
+    const after = (k: number): string | undefined => (k === gap.length - 1 ? command[commands[i][0].start] : gap[k + 1])
+    for (let k = gap.length - 1; k >= 0; k--) {
+      const c = gap[k]
+      if (c === ')') depth++
+      else if (c === '(') depth--
+      else if (c === '|' && gap[k - 1] === '|') return true
+      else if (c === '&' && gap[k - 1] === '&') {
+        chain = true
+        k--
+      } else if (c === '&') {
+        // `&>` and `&>>` are a redirection, `|&` a pipe: neither ends the list.
+        if (after(k) !== '>' && gap[k - 1] !== '|' && depth <= 0) return false
+      } else if (c === ';' && depth <= 0) return false
+      else if (c === '\n' && depth <= 0 && !continues(gap, k)) return false
+    }
+    const before = commands[i - 1]
+    // A `{ ...; }` group is the status of its last command, as a `( ... )` one is: the `;` inside it is not the end of the list either. The
+    // closing brace starts its piece, with or without a redirection after it (`{ ...; } >/dev/null 2>&1`).
+    if (before[0].text === '}') depth++
+    else if (before[0].text === '{') depth--
+    if (!chain) continue
+    // `((` opens an arithmetic test, whatever opening brackets follow it (`(( (x) > 1 ))`: the piece after them starts past them).
+    if (TEST_PROGRAMS.has(programRun(before.map((w) => w.text))) || /(?<!\$)\(\([\s(]*$/.test(command.slice(0, before[0].start))) return true
+  }
+  return false
+}
+/** The shells scl enable takes as its last word. */
+const SCL_SHELLS = new Set(['bash', 'sh', 'zsh'])
+/** A text as one word in single quotes (a quote in it written `'\''`). */
+const singleQuoted = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`
+
+export function postCommandOpensRewrite(command: string): PostCommandOpens {
+  const commands = scanCommands(command)
+  const opening = commands.flatMap((words, i) => (opensShell(words.map((w) => w.text)) ? [i] : []))
+  if (opening.length === 0) return OPENS_STEP
+  // One shell, the last command's: what follows it is the CLI's now.
+  if (opening.length !== 1 || opening[0] !== commands.length - 1) return OPENS_REFUSED
+  const words = commands[commands.length - 1]
+  const last = words[words.length - 1]
+  if (!nothingAfter(command.slice(last.end))) return OPENS_REFUSED
+  const before = command.slice(0, words[0].start).trimEnd()
+  // Fed by a pipe (`a | bash`), or skipped by a `||` or a test before it: the CLI would start with the shell's input taken, or not at all.
+  if (before.endsWith('|') || mayBeSkipped(command, commands, commands.length - 1)) return OPENS_REFUSED
+  // The program: past the reserved words and assignments the reader looks past.
+  let p = 0
+  while (p < words.length && (RESERVED.has(words[p].text) || ASSIGNMENT.test(words[p].text))) p++
+  if (words.slice(p).some((w) => REDIRECTION.test(w.text))) return OPENS_REFUSED
+  const program = words[p].text
+  const args = words.slice(p + 1).map((w) => w.text)
+  /** The command with `added` after its last word. */
+  const append = (tool: OpensTool, added: string): PostCommandOpens => ({ kind: 'table', tool, rewrite: (start) => `${command.slice(0, last.end)} ${added} ${singleQuoted(start)}${command.slice(last.end)}` })
+  /** The command with `added` and the start in place of the word `at` (the start alone where `added` is empty). */
+  const replace = (tool: OpensTool, at: ScannedWord, added: string): PostCommandOpens => ({ kind: 'table', tool, rewrite: (start) => `${command.slice(0, at.start)}${added === '' ? '' : added + ' '}${singleQuoted(start)}${command.slice(at.end)}` })
+  switch (program) {
+    case 'nix':
+      return args[0] === 'develop' ? append('nix develop', '-c sh -c') : OPENS_REFUSED
+    case 'nix-shell':
+      return append('nix-shell', '--run')
+    case 'poetry':
+    case 'pipenv':
+      return args.length === 1 && args[0] === 'shell' ? replace(program === 'poetry' ? 'poetry shell' : 'pipenv shell', words[p + 1], 'run sh -c') : OPENS_REFUSED
+    case 'scl': {
+      // enable <collections> [--] <shell>: the collections are plain names, the shell its last word.
+      const shell = args[args.length - 1]
+      const dashed = args[args.length - 2] === '--'
+      const collections = args.slice(1, dashed ? -2 : -1)
+      if (args[0] !== 'enable' || !SCL_SHELLS.has(shell) || collections.length === 0 || collections.some((c) => c.startsWith('-'))) return OPENS_REFUSED
+      // The start is ONE word, in the shell's place, and the user's `--` goes: scl runs a lone word as the command text, as written, with no
+      // `--` (the last argument is the command: scl-utils args.c extract_command, every version read), and joins the words after a `--` by rules
+      // that quote nothing or quote every word, the first as well (the 1.x line: bare spaces; 20130529 to 20140815, RHEL 7's package: each word in
+      // double quotes, the first too, so the whole start became one command name; 2.0.x: the first bare, each later one in double quotes), which
+      // would split the start, change its dollar signs and quotes, or never run it. Both spellings become `scl enable <collections> '<start>'`.
+      const dash = dashed ? words[words.length - 2] : undefined
+      return replace('scl enable', dash ? { text: last.text, start: dash.start, end: last.end } : last, '')
+    }
+    case 'bash':
+    case 'zsh':
+    case 'sh':
+      if (args.length === 0) return append(program, '-lc')
+      // -l or --login alone: the rewrite is a login shell already (-lc), so the option is that.
+      return args.length === 1 && (args[0] === '-l' || args[0] === '--login') ? replace(program, words[p + 1], '-lc') : OPENS_REFUSED
+    default:
+      return OPENS_REFUSED
+  }
+}
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4, with PR 2): postCommandOpensRewrite for the kind of login shell the command runs in
+ * (remote-helper/route.ts postConnectShell). The rewrite is sh text (the command is read as sh reads it, the start is sh text in single
+ * quotes), so it is carried only where an sh runs the command: a login shell of the sh family, and any other login shell outside it that is
+ * not fish or csh, whose command the machine's own sh runs (PR 2). Fish and the csh family (csh, tcsh) read the command as their own text, with
+ * quoting of their own (fish reads a backslash inside single quotes, csh a `!` and a newline), and have no wrapper that hands the CLI to a
+ * shell the command opens: a shell of the table is `refused` there, as any other the table does not take is, never started wrongly. A
+ * command that opens no shell is `step` for every kind, and `refused` stays `refused`.
+ */
+export type OpensLogin = 'sh' | 'fish' | 'csh' | 'other'
+
+export function postCommandOpensOn(command: string, login: OpensLogin): PostCommandOpens {
+  const read = postCommandOpensRewrite(command)
+  return read.kind === 'table' && (login === 'fish' || login === 'csh') ? OPENS_REFUSED : read
 }
 
 /**

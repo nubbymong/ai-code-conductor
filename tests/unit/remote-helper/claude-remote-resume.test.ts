@@ -16,7 +16,10 @@
  * - a save writes it to the tab's record, so the next run's restore resumes
  *   it by id too (session-resume-enrich.ts getRemoteResumeTarget);
  * - a tab that takes the usual SSH path keeps none (no hook event of the
- *   helper's names what it is on there).
+ *   helper's names what it is on there); from 2.1.3-beta.39 (lane LEG39, PR 4
+ *   and PR 5) no saved shape takes that path, so the test takes it for one
+ *   start (old-path-seam.ts), and a tab that starts nothing keeps what it was
+ *   saved on, for the start that follows.
  *
  * An id is kept only from an event that shows
  * its transcript is on the host: an event of a turn, or a SessionStart that
@@ -49,6 +52,7 @@ import type { SSHOptions } from '../../../src/main/ssh-options'
 import { dropResumeAtFreshStart } from '../../../src/main/fresh-conversation'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -310,21 +314,34 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     await closed(id, after)
   })
 
-  it('a restored tab is saved on its conversation and, through the helper, keeps it; on the usual SSH path it keeps none', async () => {
+  it('a restored tab is saved on its conversation and, through the helper, keeps it; on the usual SSH path it keeps none; a tab that starts nothing keeps it for its next start', async () => {
     const helperId = 'cl-resume-restored'
     forgetRemoteHelperTab(helperId)
     const t = await started(helperId, SSH_TAB, { resume: { uuid: ONE, cwd: '/home/dev/work' } })
     expect(remoteTabResumeTarget(helperId)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
     await closed(helperId, t)
     // The usual SSH path, where no hook event of the helper's names what it is
-    // on: reached through a config on the NOT-YET list (a command that opens a
-    // shell of its own; the switch off reached it until 2.1.3-beta.38, and a
-    // container did until 2.1.3-beta.39).
+    // on: reached for this one start through a saved password the app cannot
+    // sign in with, which takes it (old-path-seam.ts) as the NOT-YET list did until
+    // 2.1.3-beta.39 (LEG39 PR 5; a container did until CON39, and a command that
+    // opens a shell until LEG39 PR 4).
     const usualId = 'cl-resume-usual'
     forgetRemoteHelperTab(usualId)
-    expect(remoteHelperPty(win, usualId, { ssh: { ...SSH_TAB, postCommand: 'su -' }, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).toBeNull()
+    takeTheUsualPath('password')
+    try {
+      expect(remoteHelperPty(win, usualId, { ssh: { ...SSH_TAB, password: 'pw' }, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).toBeNull()
+    } finally {
+      restoreUsualPaths()
+    }
     expect(remoteTabResumeTarget(usualId)).toBeUndefined()
     forgetRemoteHelperTab(usualId)
+    // A tab that starts nothing (the same saved password, as the route gives it now: No password sign-in) keeps what it was saved on, so
+    // the start that follows its config's repair resumes it; a notice stands in the tab's place, not a null.
+    const nothingId = 'cl-resume-nothing'
+    forgetRemoteHelperTab(nothingId)
+    expect(remoteHelperPty(win, nothingId, { ssh: { ...SSH_TAB, password: 'pw' }, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).not.toBeNull()
+    expect(remoteTabResumeTarget(nothingId)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
+    forgetRemoteHelperTab(nothingId)
   })
 
   // Plan 3.3, L5.2; plan D32: a Switch Account's "Start a new

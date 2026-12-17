@@ -6,8 +6,10 @@
  * ends with its tab, as its plain connection does on the usual path, whatever
  * its config's Connection says), so no tmux standing or logind read holds it
  * back. A Terminal only tab's post-connect command (the attach to a session
- * started elsewhere, D20) goes too, run first in its login shell, except
- * where its machine's login shell is not of the sh family.
+ * started elsewhere, D20) goes too, run first in its login shell, whatever
+ * that is (2.1.3-beta.39, lane LEG39 PR 2: fish, csh, tcsh and any other login
+ * shell outside the sh family run it too, each in its own form; until then
+ * such a machine kept the usual path for it).
  * A sudo password saved for it goes too (the helper answers its sudo),
  * and so does a container (2.1.3-beta.39): a Terminal only tab in a container is
  * its login shell there, through the session helper placed in the container,
@@ -215,14 +217,16 @@ describe('route: a Claude Code tab', () => {
   // conditions, and one of its own: the attach a Terminal only tab takes
   // through the helper (D20) keeps a Claude Code tab on the usual path, which
   // starts Claude Code inside it (route-post-connect-cli.test.ts has the rest).
-  it('its post-connect command goes through the helper (D8), a saved sudo password for it included; a login shell outside the sh family keeps the usual path with that reason; so does an attach', () => {
+  it('its post-connect command goes through the helper (D8), a saved sudo password for it included; a command that opens a shell starts nothing on any login shell, an attach included, and says Opens a shell', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source .venv/bin/activate' } })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing (Opens a shell).
+    const REFUSED = { via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens }
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual(REFUSED)
     expect(shellTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual(AWAY)
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual(REFUSED)
     // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family runs the command too, so an attach there is the opens-a-shell reason of the CLI tab, as on any machine.
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual(REFUSED)
     expect(Object.keys(ROUTE_WHY)).not.toContain('postCommand')
   })
 
