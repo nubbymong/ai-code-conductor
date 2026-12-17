@@ -3181,6 +3181,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-page .lg-ic { width: 9px; height: 9px; color: var(--text-muted); }
 .lg-page:hover { color: var(--text-primary); background: var(--row-lit); }
 .lg-edge .lg-skel { padding: 6px 0 8px; }
+/* A jump that could not be read: said at the top of what the reader sees, over the rows, wherever they have scrolled to */
+.lg-jumpfail { position: sticky; top: 0; z-index: 2; background: var(--surface-stage); border-bottom: 1px solid var(--border-subtle); }
 /* Plain: the same lines as text. One line a row; a rule beside each prompt; tool calls and quiet lines are one quiet line each. */
 .lg-plain { font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 18px; font-variant-ligatures: none; }
 .lg-pr { display: grid; grid-template-columns: 5ch 6ch minmax(0, 1fr); column-gap: 12px; align-items: baseline; padding: 0 8px; border-radius: 3px; }

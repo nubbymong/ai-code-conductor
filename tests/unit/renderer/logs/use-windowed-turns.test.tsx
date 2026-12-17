@@ -1056,7 +1056,7 @@ describe('useWindowedTurns: fills, and where following comes back (LOGS40 second
     await flush()
     expect(result.current.atEnd).toBe(true)
     expect(result.current.follow).toBe(false)
-    expect(idxs(result)[idxs(result).length - 1]).toBe(TOTAL - 1)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(499)
   })
 
   it('a newer read that comes back empty for a reader at the bottom is the end: they follow (control, a window that had it)', async () => {

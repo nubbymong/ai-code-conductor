@@ -61,7 +61,8 @@ export interface ChatTranscriptViewProps {
   loading: boolean
   loadingOlder: boolean
   error: Error | null
-  loadOlder: () => Promise<void>
+  /** The next older page. `fill`: the view asked by itself, because what is drawn does not fill it; the window reads none once it holds three pages. */
+  loadOlder: (opts?: { fill?: boolean }) => Promise<void>
   /** Read the first page again after it failed; with none, the failure is only said. */
   retry?: () => void
   prependToken: number
@@ -75,7 +76,7 @@ export interface ChatTranscriptViewProps {
    * The next page toward the end, with the window away from it; with none, no Newer row. It is told whether
    * the reader is still at the bottom when the page lands: one who is follows the end again.
    */
-  loadNewer?: (opts?: { stillAtBottom?: () => boolean }) => Promise<void>
+  loadNewer?: (opts?: { stillAtBottom?: () => boolean; fill?: boolean }) => Promise<void>
   loadingNewer?: boolean
   /** A later page that could not be read: said in its own place with Retry (a jump over rows held, at the top). */
   pageError?: 'older' | 'newer' | 'jump' | null
@@ -522,13 +523,16 @@ export function ChatTranscriptView({
   const edgeOf = (which: 'top' | 'bottom'): Element | null => scrollerRef.current?.querySelector(`[data-sentinel="${which}"]`) ?? null
 
   // The Older page: asked once while one is on its way (a press and a scroll to the top are one ask).
-  const askOlder = () => {
+  // `fill`: the view asks by itself (what is drawn does not fill the view, so no scroll can bring the row in). The window then
+  // only fills: with three pages held it reads nothing, rather than let the other end go. A press, Retry and a scroll that
+  // reaches one edge are the reader's own ask, and always read.
+  const askOlder = (fill: boolean) => {
     const el = scrollerRef.current
     if (!el || loadingOlder || inFlightOlderRef.current) return
     inFlightOlderRef.current = true
     if (edgeOf('top')?.contains(document.activeElement)) refocus.current = 'top'
     // A page that fails or comes empty changes nothing here: the hook says which page failed (pageError), the Older row shows it.
-    void loadOlder()
+    void loadOlder({ fill })
       .catch(() => undefined)
       .finally(() => { inFlightOlderRef.current = false })
   }
@@ -538,12 +542,12 @@ export function ChatTranscriptView({
     return !!el && el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD
   }
   // The Newer page, with the window away from the end of the conversation.
-  const askNewer = () => {
+  const askNewer = (fill: boolean) => {
     const el = scrollerRef.current
     if (!el || !loadNewer || loadingNewer || inFlightNewerRef.current) return
     inFlightNewerRef.current = true
     if (edgeOf('bottom')?.contains(document.activeElement)) refocus.current = 'bottom'
-    void loadNewer({ stillAtBottom: atBottomNow })
+    void loadNewer({ stillAtBottom: atBottomNow, fill })
       .catch(() => undefined)
       .finally(() => { inFlightNewerRef.current = false })
   }
@@ -554,8 +558,8 @@ export function ChatTranscriptView({
   useOnChangeLayout(() => {
     const el = scrollerRef.current
     if (!el || loading || messages.length === 0 || el.clientHeight === 0 || pendingJumpRef.current !== null) return
-    if (!atStart && el.scrollTop <= TOP_THRESHOLD && pageError !== 'older' && pageError !== 'jump') askOlder()
-    if (!atEnd && loadNewer && atBottomNow() && pageError !== 'newer' && pageError !== 'jump') askNewer()
+    if (!atStart && el.scrollTop <= TOP_THRESHOLD && pageError !== 'older' && pageError !== 'jump') askOlder(true)
+    if (!atEnd && loadNewer && atBottomNow() && pageError !== 'newer' && pageError !== 'jump') askNewer(true)
   }, [messages, loading, atStart, atEnd, view, pageError, loadingOlder, loadingNewer])
 
   // The press that was a button: its page has landed (or failed, or was the last), and the focus the grey bars took goes
@@ -579,8 +583,13 @@ export function ChatTranscriptView({
     // Only the end of the conversation is followed: the bottom of a window that stops short of it is not.
     const want = atBottom && atEnd
     if (want !== follow) setFollow(want)
-    if (!atStart && el.scrollTop <= TOP_THRESHOLD) askOlder()
-    if (!atEnd && atBottom) askNewer()
+    const nearTop = !atStart && el.scrollTop <= TOP_THRESHOLD
+    const nearBottom = !atEnd && atBottom
+    // Both edges within reach: what is drawn does not fill the view, so this is the view filling itself and not a reader who
+    // reached one edge. Its asks are fills, as the self-load's are: a scroll event must not trade one end for the other either.
+    const fill = nearTop && nearBottom
+    if (nearTop) askOlder(fill)
+    if (nearBottom) askNewer(fill)
   }
 
   // What the rows read as, for the view that is drawn.
@@ -653,16 +662,21 @@ export function ChatTranscriptView({
           {loadingOlder ? (
             <Skeleton />
           ) : pageError === 'older' ? (
-            <LogState words="Could not load" action="Retry" onAction={askOlder} />
+            <LogState words="Could not load" action="Retry" onAction={() => askOlder(false)} />
           ) : (
             showOlder && (
-              <button type="button" className="lg-page" data-ux-id="logs-older" onClick={askOlder}>{UP}Older</button>
+              <button type="button" className="lg-page" data-ux-id="logs-older" onClick={() => askOlder(false)}>{UP}Older</button>
             )
           )}
         </div>
 
-        {/* A jump that could not be read over the rows held: said here, and Retry repeats the jump. */}
-        {pageError === 'jump' && <LogState words="Could not load" action="Retry" onAction={retry} />}
+        {/* A jump that could not be read over the rows held: said where the reader is (it stays at the top of what they see,
+            however far down they clicked from), and Retry repeats the jump. Any later read that succeeds lets it go. */}
+        {pageError === 'jump' && (
+          <div className="lg-jumpfail">
+            <LogState words="Could not load" action="Retry" onAction={retry} />
+          </div>
+        )}
 
         {loading && messages.length === 0 && <Skeleton className="px-2" />}
         {error && !loading && messages.length === 0 && (
@@ -681,10 +695,10 @@ export function ChatTranscriptView({
           {loadingNewer ? (
             <Skeleton />
           ) : pageError === 'newer' ? (
-            <LogState words="Could not load" action="Retry" onAction={askNewer} />
+            <LogState words="Could not load" action="Retry" onAction={() => askNewer(false)} />
           ) : (
             !atEnd && loadNewer && messages.length > 0 && (
-              <button type="button" className="lg-page" data-ux-id="logs-newer" onClick={askNewer}>{DOWN}Newer</button>
+              <button type="button" className="lg-page" data-ux-id="logs-newer" onClick={() => askNewer(false)}>{DOWN}Newer</button>
             )
           )}
         </div>

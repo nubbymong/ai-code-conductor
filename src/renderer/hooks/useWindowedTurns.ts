@@ -14,13 +14,19 @@
 //     Older / Newer row comes into view, `setFollow(atBottom)` from scroll position, and
 //     reads `prependToken` / `trimToken` to keep its place when rows come or go above.
 //
+// A page the view asks for BY ITSELF (what is drawn does not fill the view, so no scroll can bring the row in)
+// is a FILL: `{ fill: true }`. A fill only fills. With every page held, another would let the other end go, and
+// the other end may be where the reader is (the end of a live conversation, or the line a jump landed them on):
+// the hook reads nothing then, however the view asks. A page the READER asks for (a press, a scroll to an edge)
+// is never refused: it may let the far end go, as it always has.
+//
 // The held window is an ordered list of pages. `messages` is the pages flattened in the
 // order the database gave them, with (runId, idx) dedup so a boundary message is never
 // double-rendered. Live follow is only ever at the END of the conversation (atEnd) and
 // only while the reader follows: a refresh reads the tail and JOINS it to what is held,
 // so there is no gap and no row twice, and rows beyond three pages go from the top.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useOnChange, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import type { LogsNewMessages } from '../../shared/logs-conversations'
 
 /** One stitched transcript message (shape mirrors `logs2:readMessages`). */
@@ -73,15 +79,21 @@ export interface WindowedTurns {
   setFollow: (v: boolean) => void
   /** Read again what failed: the jump that could not be read, else the first page. */
   retry: () => void
-  /** Load the next OLDER page (anchor = oldest mounted cursor, dir 'older'). */
-  loadOlder: () => Promise<void>
   /**
-   * Load the next NEWER page (anchor = newest mounted cursor, dir 'newer'). A reader who was at
-   * the bottom when it was asked for says so with stillAtBottom: when the page lands and the
-   * window holds the end, and they are still there, they follow again (a live conversation keeps
-   * arriving on screen).
+   * Load the next OLDER page (anchor = oldest mounted cursor, dir 'older'). A fill (`fill: true`: the view
+   * asked by itself) reads nothing once three pages are held; a press or a scroll (no fill) always reads.
    */
-  loadNewer: (opts?: { stillAtBottom?: () => boolean }) => Promise<void>
+  loadOlder: (opts?: { fill?: boolean }) => Promise<void>
+  /**
+   * Load the next NEWER page (anchor = newest mounted cursor, dir 'newer'); a fill reads nothing once three
+   * pages are held (see loadOlder). A reader who was at the bottom when it was asked for says so with
+   * stillAtBottom, and it counts in two cases only: the window ended where the conversation did and only missed
+   * rows (a push heard while scrolled up, a pane that was away), or the page comes back empty. The page that
+   * lands then is the live end, the reader is still at it, and they follow it again. A window that never held
+   * the end (a jump, pages let go) is read forward into: the reader stays where they are, and following comes
+   * back when they scroll to the bottom of the end.
+   */
+  loadNewer: (opts?: { stillAtBottom?: () => boolean; fill?: boolean }) => Promise<void>
   /** Reload a window around a target turn (100 before, 100 after); turns follow OFF. */
   jumpTo: (target: { runId: number; idx: number }) => Promise<void>
   /**
@@ -111,6 +123,12 @@ interface Held {
   pages: Logs2Message[][]
   atStart: boolean
   atEnd: boolean
+  /**
+   * The window ended where the conversation did and has only not heard since (atEnd is false for that reason): its
+   * newest row was the last one there was. Cleared when the window is cut at its end, comes to the end again, or is
+   * replaced. A window that never held the end (a jump) is not behind.
+   */
+  behind?: boolean
 }
 const NONE: Held = { pages: [], atStart: false, atEnd: false }
 
@@ -151,7 +169,7 @@ function rechunk(rows: Logs2Message[], atStart: boolean): Held {
  * jump window), the tail alone is the window.
  */
 function joinTail(held: Held, tail: Logs2Message[]): Held {
-  if (tail.length === 0) return held.pages.length === 0 ? { pages: [], atStart: true, atEnd: true } : { ...held, atEnd: true }
+  if (tail.length === 0) return held.pages.length === 0 ? { pages: [], atStart: true, atEnd: true } : { ...held, atEnd: true, behind: false }
   const flat = held.pages.flat()
   const first = msgKey(tail[0])
   const at = flat.findIndex((m) => msgKey(m) === first)
@@ -164,7 +182,7 @@ function joinTail(held: Held, tail: Logs2Message[]): Held {
  * (reloads at tail) whenever the scope identity changes.
  */
 export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
-  const [held, setHeld] = useState<Held>(NONE)
+  const [held, setHeldState] = useState<Held>(NONE)
   const [follow, setFollowState] = useState(true)
   const [loading, setLoading] = useState(true)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -181,8 +199,10 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
 
   // Refs that the async callbacks read so they don't capture stale closures and
   // so concurrent loads can be guarded without re-subscribing effects.
+  // The window as it stands NOW. Every change goes through setHeld below, which writes it here at once (a render does not:
+  // a read that lands meets the window the last change left, not the one last drawn), so a page that lands can say whether
+  // it was taken, and the next read is anchored on the rows that are there.
   const heldRef = useRef(held)
-  heldRef.current = held
   const followRef = useRef(follow)
   followRef.current = follow
   const loadingOlderRef = useRef(false)
@@ -195,6 +215,11 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   const jumpNonceRef = useRef(0)
   // The jump that could not be read: Retry repeats it, rather than opening the tail.
   const failedJump = useRef<{ runId: number; idx: number } | null>(null)
+
+  const setHeld = useCallback((next: Held | ((h: Held) => Held)) => {
+    heldRef.current = typeof next === 'function' ? next(heldRef.current) : next
+    setHeldState(next) // (the same changes, in the same order: React reaches the same window)
+  }, [])
 
   const sk = scopeKey(scope)
   // Hold the latest scope in a ref so `read` stays identity-stable per scope key
@@ -229,6 +254,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
         // A read that succeeded is what the view reports, with rows or none: an
         // earlier read's failure (the first one, while the log worker started) is over.
         setError(null)
+        setPageError((e) => (e === 'jump' ? null : e))
         setHeld((prev) => joinTail(prev, tail))
       })
       .catch(() => {
@@ -240,7 +266,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   // longer knows it is the end. Say so; the Newer row then reads what was missed when it is reached,
   // and an empty answer makes it the end again.
   const markBehind = useCallback(() => {
-    setHeld((h) => (h.atEnd && h.pages.length > 0 ? { ...h, atEnd: false } : h))
+    setHeld((h) => (h.atEnd && h.pages.length > 0 ? { ...h, atEnd: false, behind: true } : h))
   }, [])
 
   // ---- Initial load (tail) + re-init on scope change -----------------------
@@ -311,17 +337,22 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   // A push for a reader who is not following reads nothing; it only says there is more
   // below (the Newer row), which the reader loads by reaching it.
   const onScreen = useSurfaceOnScreen()
-  useEffect(() => {
+  // What a surface that was away owes when it is back: a follower reads the tail, a reader who is not following is told
+  // the end they held may not be the end. It is a reset of what the window knows, so it runs once per change of onScreen
+  // (useOnChange), never because a page that was hidden is shown: that is what the first effect above does for a page.
+  useOnChange(() => {
     if (!onScreen) { missed.current = true; return }
-    if (missed.current) {
-      missed.current = false
-      if (followRef.current) refreshTail()
-      else markBehind()
-    }
+    if (!missed.current) return
+    missed.current = false
+    if (followRef.current) refreshTail()
+    else markBehind()
+  }, [onScreen])
+  useEffect(() => {
+    if (!onScreen) return
     const unsub = window.electronAPI.logs2.onNewMessages((e) => {
       if (!pushMatchesScope(scopeRef.current, e)) return
       if (!followRef.current) {
-        setHeld((h) => (h.atEnd && h.pages.length > 0 ? { ...h, atEnd: false } : h))
+        markBehind()
         return // scrolled up — don't yank the user down
       }
       refreshTail()
@@ -332,10 +363,13 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   }, [read, refreshTail, markBehind, onScreen])
 
   // ---- The Older row: load the next OLDER page -----------------------------
-  const loadOlder = useCallback(async () => {
+  const loadOlder = useCallback(async (opts?: { fill?: boolean }) => {
+    const fill = opts?.fill === true
     if (loadingOlderRef.current) return
     const cur = heldRef.current
     if (cur.atStart || cur.pages.length === 0) return
+    // A fill only fills: with every page held, another would let the newest go, and that may be where the reader is.
+    if (fill && cur.pages.length >= MAX_PAGES) return
     // A divider (idx -1) is where the database puts a run's first shown span: reading on from it can skip rows.
     const oldest = firstReal(cur.pages[0])
     if (!oldest) return
@@ -347,17 +381,21 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     try {
       const older = await read({ runId: oldest.runId, idx: oldest.idx }, 'older')
       if (genRef.current !== myGen) return
-      setPageError((e) => (e === 'older' ? null : e))
+      // A page read: its own failure is over, and so is a jump's (it said where the reader asked to go, not which page).
+      setPageError((e) => (e === 'older' || e === 'jump' ? null : e))
       setHeld((prev) => {
         // The window was formed again while this was on its way (a live refresh let its oldest page go): the page would not meet it.
         const now = prev.pages[0] && firstReal(prev.pages[0])
         if (!now || msgKey(now) !== msgKey(oldest)) return prev
+        // A fill that was asked for two pages and lands when the window has three (the other end's fill landed first) is let go.
+        if (fill && prev.pages.length >= MAX_PAGES) return prev
         if (older.length === 0) return prev.atStart ? prev : { ...prev, atStart: true }
         const pages = [older, ...prev.pages]
         let atEnd = prev.atEnd
-        // Prepending → if we exceed the cap, drop the NEWEST page so the window stays ≤ MAX_PAGES.
-        while (pages.length > MAX_PAGES) { pages.pop(); atEnd = false }
-        return { pages, atStart: older.length < PAGE_SIZE, atEnd }
+        let behind = prev.behind
+        // Prepending → if we exceed the cap, drop the NEWEST page so the window stays ≤ MAX_PAGES (and it no longer ends where the conversation did).
+        while (pages.length > MAX_PAGES) { pages.pop(); atEnd = false; behind = false }
+        return { pages, atStart: older.length < PAGE_SIZE, atEnd, behind }
       })
       // Signal the component to preserve scroll position on this prepend.
       if (older.length > 0) {
@@ -377,10 +415,13 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   }, [read])
 
   // ---- The Newer row: load the next NEWER page -----------------------------
-  const loadNewer = useCallback(async (opts?: { stillAtBottom?: () => boolean }) => {
+  const loadNewer = useCallback(async (opts?: { stillAtBottom?: () => boolean; fill?: boolean }) => {
+    const fill = opts?.fill === true
     if (loadingNewerRef.current) return
     const cur = heldRef.current
     if (cur.atEnd || cur.pages.length === 0) return
+    // A fill only fills: with every page held, another would let the oldest go, and that may be where the reader is.
+    if (fill && cur.pages.length >= MAX_PAGES) return
     // A divider (idx -1) can end a page read toward the start; the database places it at the run's FIRST shown span: read on from the last real row.
     const last = lastReal(cur.pages[cur.pages.length - 1])
     if (!last) return
@@ -388,24 +429,35 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     setLoadingNewer(true)
     const myGen = genRef.current
     const willTrim = cur.pages.length >= MAX_PAGES
+    // Did the window only miss rows (it ended where the conversation did)? Read now: the page below may replace the window.
+    const wasBehind = cur.behind === true
     try {
       const newer = await read({ runId: last.runId, idx: last.idx }, 'newer')
       if (genRef.current !== myGen) return
-      setPageError((e) => (e === 'newer' ? null : e))
+      // A page read: its own failure is over, and so is a jump's (it said where the reader asked to go, not which page).
+      setPageError((e) => (e === 'newer' || e === 'jump' ? null : e))
+      const before = heldRef.current
       setHeld((prev) => {
         const p = prev.pages[prev.pages.length - 1]
         const l = p && lastReal(p)
         if (!l || msgKey(l) !== msgKey(last)) return prev // formed again meanwhile
-        if (newer.length === 0) return prev.atEnd ? prev : { ...prev, atEnd: true }
+        // A fill that was asked for two pages and lands when the window has three (the other end's fill landed first) is let go.
+        if (fill && prev.pages.length >= MAX_PAGES) return prev
+        if (newer.length === 0) return prev.atEnd ? prev : { ...prev, atEnd: true, behind: false }
         const pages = [...prev.pages, newer]
         let atStart = prev.atStart
         // Appending → if we exceed the cap, drop the OLDEST page, so the start is no longer held.
         while (pages.length > MAX_PAGES) { pages.shift(); atStart = false }
         return { pages, atStart, atEnd: newer.length < PAGE_SIZE }
       })
-      if (willTrim && newer.length > 0) setTrimToken((t) => t + 1)
-      // The window holds the end now, and the reader who asked from the bottom is still there: they follow again.
-      if (newer.length < PAGE_SIZE && opts?.stillAtBottom?.()) {
+      // Was the page taken? A page the window did not take (it was formed again meanwhile, or a fill met three pages) left it
+      // as it was, and then moved nothing: no place to keep, and no follow.
+      const taken = heldRef.current !== before
+      if (taken && willTrim && newer.length > 0) setTrimToken((t) => t + 1)
+      // The reader who asked from the bottom is still there, and what they reach is the live end: a window that only missed
+      // rows has them now, or the end turned out to be where they are. They follow again. Reading forward into the last page
+      // of a window that never held the end is reading: nothing moves, and the scroll to the bottom turns the follow on.
+      if (taken && (newer.length === 0 || (wasBehind && newer.length < PAGE_SIZE)) && opts?.stillAtBottom?.()) {
         setFollowState(true)
         followRef.current = true
       }
