@@ -19,8 +19,8 @@ app's doing; stopping with it is.
 
 ### What this pull request does
 
-1. **`readConfigChecked(key, { kept: true })`** (`src/main/config-manager.ts:382`, the option at `:402`,
-   a good read kept at `:450`). For a key in KEPT_CONFIG_KEYS (`:264`, `settings` only) it answers from the
+1. **`readConfigChecked(key, { kept: true })`** (`src/main/config-manager.ts:411`, the option at `:431`,
+   a good read kept at `:479`). For a key in KEPT_CONFIG_KEYS (`:293`, `settings` only) it answers from the
    text kept after the last good read or write, with no file call, outcome 'ok', a fresh parse each
    time (config-kept.ts rule f). With nothing kept it reads the file as today and keeps a good read.
    A key that is not kept ignores the option. Used by the eight readers: conductor-tools-switch.ts
