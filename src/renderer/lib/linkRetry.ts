@@ -33,7 +33,7 @@ import { HELPER_HEALTH_THIS_COMPUTER } from '../../shared/service-health'
 import { tabMachineKey, type HelperCardModel } from '../components/services/servicesModel'
 import { useSessionStore } from '../stores/sessionStore'
 import { reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
-import { appRouteActionDeps, routeActionRun } from './routeStateToast'
+import { appRouteActionDeps, routeActionRun, type RouteActionDeps } from './routeStateToast'
 
 /** How long a link may be on its way back before the title bar says so. */
 export const LINK_WAIT_MS = 10_000
@@ -358,8 +358,13 @@ export function partSessionTitle(part: Pick<MachinePart, 'tabs'>): string {
 /** Reconnect, pressed on a part: for each lost tab it names, a tab on this computer attaches again to
  *  the session its helper kept (reconnectHeldTab); a tab on another machine takes today's door, the
  *  machine's Check and then the tab's Restart. The part then says Reconnecting, with no button, until
- *  the tab says a word, its Check fails, or PRESS_WAIT_MS passes. A tab whose link is up is left alone. */
+ *  the tab says a word, its Check fails, or PRESS_WAIT_MS passes. A tab whose link is up is left alone.
+ *
+ * One Check for a machine in one press: the tabs of that press share one answer for each machine, so two
+ * lost tabs there ask main once. Main answers a second Check on a machine at once with machine-busy, which
+ * would release the second tab's pressed state, and run its Restart, before the first Check had ended. */
 export function reconnectPart(part: Pick<MachinePart, 'tabs'>): void {
+  const checks = new Map<string, Promise<Awaited<ReturnType<RouteActionDeps['check']>>>>()
   for (const t of part.tabs) {
     if (!t.reconnect || useLinkRetryStore.getState().pressed[t.id] !== undefined) continue
     markPressed(t.id)
@@ -374,8 +379,12 @@ export function reconnectPart(part: Pick<MachinePart, 'tabs'>): void {
     const deps = {
       ...base,
       check: async (did: string) => {
-        let answer: Awaited<ReturnType<typeof base.check>>
-        try { answer = await base.check(did) } catch { answer = undefined }
+        let asked = checks.get(did)
+        if (!asked) {
+          asked = (async () => { try { return await base.check(did) } catch { return undefined } })()
+          checks.set(did, asked)
+        }
+        const answer = await asked
         // The Check did not reach it: back to Unreachable, with Reconnect to press again.
         if (!answer?.ok) releasePressed(t.id)
         return answer
