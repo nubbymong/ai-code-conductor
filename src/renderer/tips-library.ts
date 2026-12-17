@@ -1093,9 +1093,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 66,
     variants: {
       primary: {
-        shortText: 'Tokenomics, Logs and Settings open as tabs',
-        title: 'Pages Are Tabs',
-        body: 'Opening Tokenomics, Logs, Memory or Settings does not take the window away from your sessions -- each opens as a **tab in the same strip**, beside them.\n\nSo you can leave Tokenomics open while you work, keep Logs a click away, and have several pages open at once.\n\n**Ctrl+Tab** cycles the whole strip -- sessions and pages together -- and **Ctrl+W** closes whichever tab is in front (a session tab routes through the usual close question first).',
+        shortText: 'Pages open in one page tab; pin the ones you keep',
+        title: 'One Page Tab',
+        body: 'Opening Tokenomics, Logs, Memory or Settings does not take the window away from your sessions -- the page opens in the **page tab**, at the right end of the tab strip. Open another page and it takes the page tab\'s place, so the strip never fills up with pages.\n\nTo keep a page, right-click its tab and choose **Pin tab**: it becomes a tab of its own and the page tab is free for the next one. **Unpin tab** puts it back.\n\n**Ctrl+Tab** cycles the whole strip -- sessions and pages together -- and **Ctrl+W** closes whichever tab is in front: a page goes back to your sessions, and a session tab routes through the usual close question first.',
       },
     },
   },

@@ -11,7 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.40] - 2026-12-17
 
+### Added
+- Pages open in one page tab. A page from the left rail no longer adds a tab of its own for each one you open: there is one page tab, at the right end of the tab strip after your sessions, and the page you open takes its place. Nothing closes it by itself. Right-click a page tab and choose Pin tab to keep that page as a tab of its own; the page tab is then empty until you open another page. Unpin tab puts a pinned page you are looking at back in the page tab (one you are not looking at closes), and Close, the x on the tab or Ctrl+W, goes back to your sessions. The page tabs are never in the scrolling row of session tabs and never in More tabs, so a narrow window cannot push a page out of sight. Pages are not saved: the app opens on your sessions.
+
 ### Fixed
+- Tokenomics keeps the sessions you loaded with Load more when you leave its page and come back to it: it used to show the first 50 again. The figures and the rows are still read afresh each time the page is shown.
 - A Codex session's transcript, once the app has found it, is no longer read on the main thread by a timer, so a drive that stops answering no longer freezes the app through it. The transcript was opened, checked and closed twice a second for as long as the session was open, and four freezes of 4 to 24 seconds on one day were that. It is now read on a thread of its own, one per drive. The eight places that read your saved settings and check the result answer from memory too, as the others did in beta.39. Other file reads can still wait on a stalled drive, among them the search that finds a new session's transcript.
 
 ## [2.1.3-beta.39] - 2026-12-17

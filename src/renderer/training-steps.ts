@@ -958,6 +958,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
       'Ctrl+1–9 -- jump directly to session N',
+      'Right-click a page tab -- **Pin tab** keeps that page as a tab of its own and **Unpin tab** puts it back in the page tab; Ctrl+W closes the tab in front',
       'Shift+click a Global prompt button -- send that one press to every open Claude Code and Codex session, or the ones you pick; the app asks first',
       'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
       'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',
@@ -971,6 +972,7 @@ export const trainingSteps: TrainingStep[] = [
       highlights: [
         'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
         'Ctrl+1-9 -- jump directly to session N',
+        'Right-click a page tab -- **Pin tab** keeps that page as a tab of its own and **Unpin tab** puts it back in the page tab; Ctrl+W closes the tab in front',
         'Shift+click a Global prompt button -- send it to every open session, or the ones you pick; the app asks first',
         'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
         'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',

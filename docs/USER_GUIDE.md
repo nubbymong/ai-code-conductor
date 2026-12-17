@@ -46,6 +46,16 @@ instance of it. You can run many sessions from the same config.
   `Ctrl+Tab` / `Ctrl+1`–`Ctrl+9`.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
+- **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
+  (Tokenomics, Logs, Memory, Settings and the others) opens in the page tab, at
+  the right end of the tab strip after your sessions, and the next page you open
+  takes its place. Nothing closes it by itself. Right-click a page tab for its
+  menu: **Pin tab** keeps that page as a tab of its own (the page tab is then
+  empty until you open another page); **Unpin tab** puts a pinned page you are
+  looking at back in the page tab, and closes one you are not looking at;
+  **Close**, the tab's ✕ or `Ctrl+W`, goes back to your sessions. Page tabs are
+  never in the scrolling row of session tabs and never in **More tabs**. Pages
+  are not saved: after a restart the app opens on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
