@@ -134,7 +134,7 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   /** The launch's own variables the start sets inside the shell (a shell that clears its environment, nix-shell --pure, would lose them): the
    *  account's LANG, TERM and COLORTERM only where the shell has none (what the user's own command exported is the one the CLI gets), then the
    *  provider's and the terminal's outright. TERM reads `dumb` as none too: bash sets TERM=dumb itself where its environment has none
-   *  (`nix develop -i` drops TERM, and the `sh` of a nix shell is bash), and a CLI given `dumb` loses its colours or, for Codex, warns and asks to continue.
+   *  (`nix develop -i` drops TERM, and the `sh` of a nix shell is bash), and a CLI given `dumb` loses its colours or asks to continue.
    *  Not HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's variable or the sudo answer's (the wrapper takes them off). */
   const DEFAULTS: Array<[string, string]> = [['LANG', 'en_GB.UTF-8'], ['TERM', 'xterm-256color'], ['COLORTERM', 'truecolor']]
   const defaultOf = (k: string, v: string): string => (k === 'TERM' ? `case \${TERM-} in ''|dumb) TERM=${q(v)} ;; esac` : `[ -n "\${${k}-}" ] || ${k}=${q(v)}`)
@@ -237,8 +237,8 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
     const text = inner(cli)
     for (const name of ['LANG', 'COLORTERM']) expect(text, name).toContain(`[ -n "\${${name}-}" ] || ${name}=`)
     // TERM reads `dumb` as none: bash gives itself TERM=dumb where its environment has none (`nix develop -i` drops TERM, and the `sh` of a nix
-    // shell is bash), so the plain "is it empty" test of the other two would keep `dumb` for the CLI (current Codex warns and asks to continue on it, and
-    // a CLI loses its colours). The old form is gone.
+    // shell is bash), so the plain "is it empty" test of the other two would keep `dumb` for the CLI (a CLI warns and asks to continue on it, or
+    // loses its colours). The old form is gone.
     expect(text).toContain(`case \${TERM-} in ''|dumb) TERM='xterm-256color' ;; esac`)
     expect(text).not.toContain('[ -n "${TERM-}" ]')
     for (const name of ['LANG', 'TERM', 'COLORTERM']) expect(text, name).not.toMatch(new RegExp(`export [^;]*\\b${name}=`))
