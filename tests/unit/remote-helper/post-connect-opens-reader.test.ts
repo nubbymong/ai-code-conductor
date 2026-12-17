@@ -63,16 +63,33 @@ describe('the closed table: the CLI becomes the opened shell\'s own command', ()
     ['cd app; poetry shell;', "cd app; poetry run sh -c 'exec claude';"],
     ['pipenv shell', "pipenv run sh -c 'exec claude'"],
     ['cd app && pipenv shell', "cd app && pipenv run sh -c 'exec claude'"],
-    // scl enable <collections> bash: the shell word becomes `-- sh -c <command>`, or `sh -c <command>` after a `--` the user wrote.
-    ['scl enable rh-python38 bash', "scl enable rh-python38 -- sh -c 'exec claude'"],
-    ['scl enable devtoolset-9 rh-git218 zsh', "scl enable devtoolset-9 rh-git218 -- sh -c 'exec claude'"],
-    ['scl enable devtoolset-9 -- bash', "scl enable devtoolset-9 -- sh -c 'exec claude'"],
+    // scl enable <collections> bash: the shell word becomes the command as ONE word (scl takes a lone word as the command text and
+    // runs it as written; it joins several by rules of its own that quote nothing: the 1.x line with bare spaces, 2.0.x with each
+    // later word in double quotes), after the `--` where the user wrote one.
+    ['scl enable rh-python38 bash', "scl enable rh-python38 'exec claude'"],
+    ['scl enable devtoolset-9 rh-git218 zsh', "scl enable devtoolset-9 rh-git218 'exec claude'"],
+    ['scl enable devtoolset-9 -- bash', "scl enable devtoolset-9 -- 'exec claude'"],
     // A plain bash, zsh or sh: its own -lc command.
     ['bash', "bash -lc 'exec claude'"],
     ['zsh', "zsh -lc 'exec claude'"],
     ['sh', "sh -lc 'exec claude'"],
+    // -l and --login, the only argument: the rewrite is a login shell already, so the option is the command's -lc.
+    ['bash -l', "bash -lc 'exec claude'"],
+    ['bash --login', "bash -lc 'exec claude'"],
+    ['zsh -l', "zsh -lc 'exec claude'"],
+    ['zsh --login', "zsh -lc 'exec claude'"],
+    ['sh -l', "sh -lc 'exec claude'"],
+    ['cd /srv && bash --login # work shell', "cd /srv && bash -lc 'exec claude' # work shell"],
     ['cd /srv && bash', "cd /srv && bash -lc 'exec claude'"],
     ['APP_ENV=dev bash', "APP_ENV=dev bash -lc 'exec claude'"],
+    // A list the shell always follows: a step it needs (`&&` after a command that is no test), or one it does not depend on (`;`, a newline).
+    ['source .venv/bin/activate && bash', "source .venv/bin/activate && bash -lc 'exec claude'"],
+    ['cd app && source .venv/bin/activate && bash', "cd app && source .venv/bin/activate && bash -lc 'exec claude'"],
+    ['[ -f flake.nix ]; nix develop', "[ -f flake.nix ]; nix develop -c sh -c 'exec claude'"],
+    ['test -f x\nbash', "test -f x\nbash -lc 'exec claude'"],
+    ['a || b; bash', "a || b; bash -lc 'exec claude'"],
+    ['a || b\nbash', "a || b\nbash -lc 'exec claude'"],
+    ['cd x # works || not\nbash', "cd x # works || not\nbash -lc 'exec claude'"],
     // What follows the command, a `;`, blanks and a comment, stays as it was.
     ['cd /srv && bash # work shell', "cd /srv && bash -lc 'exec claude' # work shell"],
     ['bash ;', "bash -lc 'exec claude' ;"],
@@ -132,8 +149,12 @@ describe('any other command that opens a shell is refused', () => {
     ['dash', 'dash'],
     ['fish', 'fish'],
     ['the user\'s own shell', '$SHELL -l'],
-    ['bash with an option', 'bash --login'],
+    ['bash with an option', 'bash --norc'],
     ['bash interactive', 'bash -i'],
+    ['bash login and interactive', 'bash -il'],
+    ['bash login with another option', 'bash -l -x'],
+    ['bash login with a script', 'bash -l setup.sh'],
+    ['zsh with an option', 'zsh -f'],
     ['nix shell', 'nix shell nixpkgs#hello'],
     ['hatch shell', 'hatch shell'],
     ['poetry shell with an option', 'poetry shell --no-ansi'],
@@ -142,6 +163,16 @@ describe('any other command that opens a shell is refused', () => {
     ['toolbox', 'toolbox enter'],
     ['distrobox', 'distrobox enter dev'],
     ['scl with an option among its collections', 'scl enable a -x bash'],
+    // A shell the command may skip: after `||`, or after a test with `&&`, the CLI would not start, and nothing would say why.
+    ['after ||', 'true || bash'],
+    ['after a failing step with ||', 'source .venv/bin/activate || bash'],
+    ['after || further back', 'a || b && bash'],
+    ['after a [ test', '[ -f flake.nix ] && nix develop'],
+    ['after a [[ test', '[[ -d x ]] && cd x && bash'],
+    ['after test', 'test -f x && bash'],
+    ['after command -v', 'command -v nix && nix develop'],
+    ['after a negated test', '! [ -f x ] && bash'],
+    ['after which', 'which nix && nix develop'],
     // Not the last thing the command does.
     ['a shell and then more', 'nix develop; echo done'],
     ['a shell and then a shell', 'nix develop && nix-shell'],
@@ -156,5 +187,21 @@ describe('any other command that opens a shell is refused', () => {
     ['fed by a pipe', 'echo x | bash'],
   ])('%s: %s', (_why, command) => {
     expect(read(command)).toBe('refused')
+  })
+})
+
+describe('the reading takes time in proportion to the command (no backtracking on a run of comment marks)', () => {
+  // The first pattern read what follows the shell as (blank | `;` | comment)*, which can split a run of # in 2^n ways: 24 marks took 90 ms
+  // and each one more doubled it. A divider of 40 marks after the shell, before a bracket, would have held the main process for an hour.
+  it('a long run of # after the shell, with something that is not blank after it, is read at once', () => {
+    const t0 = performance.now()
+    expect(read('(bash ' + '#'.repeat(28) + '\n)')).toBe('refused')
+    expect(read('bash ' + '#'.repeat(28) + '\n)')).toBe('refused')
+    expect(performance.now() - t0).toBeLessThan(200)
+  })
+
+  it('a comment that runs to the end of the text after the shell is still blank', () => {
+    expect(read('bash ' + '#'.repeat(500))).toBe("bash -lc 'exec claude' " + '#'.repeat(500))
+    expect(read('bash # one\n# two\n;\n')).toBe("bash -lc 'exec claude' # one\n# two\n;\n")
   })
 })

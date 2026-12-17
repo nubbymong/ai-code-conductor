@@ -23,7 +23,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { POST_CONNECT_ENV, POST_CONNECT_OPENS_WRAPPER, SUDO_STEP, SUDO_ENV, newSudoToken, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, sudoLaunchEnv } from '../../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_OPENS_WRAPPER, SUDO_STEP, SUDO_ENV, newSudoToken, postConnectStopGuard, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, sudoLaunchEnv } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
@@ -130,8 +130,13 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   const env = { COLORFGBG: '15;0' }
   const q = (s: string): string => `'${s.split("'").join("'\\''")}'`
   /** The CLI's start as the launch writes it: the folder, the stand-in's folder if any, the program and its arguments, each quoted. */
-  const startOf = (c: { program: string; args: readonly string[] }, folder: string, bin?: string): string => [
+  /** The launch's own variables the start sets inside the shell (a shell that clears its environment, nix-shell --pure, would lose them): the
+   *  account's LANG, TERM and COLORTERM, then the provider's, then the terminal's. Not HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor
+   *  the command's variable or the sudo answer's (the wrapper takes them off). */
+  const carried = (c: { env: Readonly<Record<string, string>> }): string => 'export ' + Object.entries({ LANG: 'en_GB.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', ...c.env, ...env }).map(([k, v]) => `${k}=${q(v)}`).join(' ')
+  const startOf = (c: { program: string; args: readonly string[]; env: Readonly<Record<string, string>> }, folder: string, bin?: string): string => [
     `cd -- ${q(folder)} || exit 1`,
+    carried(c),
     ...(bin ? [`PATH=${q(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
     `exec ${[c.program, ...c.args].map(q).join(' ')}`,
   ].join('; ')
@@ -145,7 +150,8 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
     ['nix-shell -p git', 'nix-shell -p git --run'],
     ['poetry shell', 'poetry run sh -c'],
     ['cd app && pipenv shell', 'cd app && pipenv run sh -c'],
-    ['scl enable rh-python38 bash', 'scl enable rh-python38 -- sh -c'],
+    // scl takes the command as ONE word: a lone word is run as written, several are joined by rules of its own that quote nothing.
+    ['scl enable rh-python38 bash', 'scl enable rh-python38'],
     ['cd /srv && bash', 'cd /srv && bash -lc'],
     ['zsh', 'zsh -lc'],
     ['sh', 'sh -lc'],
@@ -189,9 +195,31 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
     for (const command of REFUSED) expect(() => launch(command), command).toThrow(/opens a shell/)
   })
 
-  it('a session left under tmux: the step comes first in the text and takes the name; the wrapper follows it', () => {
-    const spec = launch('nix develop', { tmux: 'sess-1' })
-    expect(spec.argv).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${POST_CONNECT_OPENS_WRAPPER}`, '/bin/bash', 'sess-1'])
+  it('a session left under tmux: the step comes first and takes the name; the command is not read (the step never runs it), so a shell the table does not take is no reason to refuse the attach', () => {
+    for (const command of ['nix develop', ...REFUSED]) {
+      const spec = launch(command, { tmux: 'sess-1', folder: '/home/dev/.aicc/sess' })
+      expect(spec.argv.slice(0, 6), command).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${POST_CONNECT_CLI_WRAPPER}`, '/bin/bash', 'sess-1'])
+      expect(spec.env[POST_CONNECT_ENV], command).toBe(command)
+    }
+  })
+
+  it('the variables: the account\'s folder and every other the provider sets are set inside the shell, so a shell that clears its environment keeps them; nothing the wrapper takes off', () => {
+    const withAccount = { ...cli, env: { CLAUDE_CONFIG_DIR: '/home/dev/.claude-b', CODEX_HOME: "/home/dev/it's" } }
+    const sudo = { token: newSudoToken(), helperPath: '/home/dev/.aicc/h/aicc-helper', store: '/home/dev/.aicc/store', sid: 'sid-1' }
+    const spec = launch('sudo true; nix-shell --pure', { cli: withAccount, sudo })
+    const text = spec.env[POST_CONNECT_ENV]
+    expect(text).toContain("CLAUDE_CONFIG_DIR='/home/dev/.claude-b'")
+    expect(text).toContain("CODEX_HOME='/home/dev/it'\\''s'")
+    expect(text).toContain("COLORFGBG='15;0'")
+    expect(text).toContain("TERM='xterm-256color'")
+    // The start's own text, inside the single quotes of the command's last word: not the identity, the PATH, the command's variable or the sudo answer's.
+    const inner = text.slice(text.indexOf('--run ') + 6)
+    for (const never of ['HOME=', 'USER=', 'LOGNAME=', 'SHELL=', 'PATH=/usr', POST_CONNECT_ENV, ...Object.values(SUDO_ENV)]) expect(inner, never).not.toContain(never)
+  })
+
+  it('a variable name a shell cannot set is refused at the launch, not dropped', () => {
+    expect(() => launch('nix develop', { cli: { ...cli, env: { 'BAD NAME': '1' } } })).toThrow(/variable name/)
+    expect(() => launch('nix develop', { cli: { ...cli, env: { '1ABC': '1' } } })).toThrow(/variable name/)
   })
 
   it('a saved sudo password: its variables reach the wrapper as they reach the CLI wrapper, and the command\'s own sudo is answered', () => {

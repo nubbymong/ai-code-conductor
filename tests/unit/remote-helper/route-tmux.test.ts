@@ -113,9 +113,17 @@ describe('every other rule still comes first', () => {
     expect(route({ ssh: { ...PERSISTENT, password: 'x' } as SSHOptions, passwordSignIn: 'ssh is older than 8.4' })).toMatchObject({ via: 'today', reason: 'password' })
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take is refused, not on the NOT-YET list: nothing starts, and the reason is its own, not the tmux one.
-  it('a command that opens a shell the table does not take starts nothing, saying its own reason, not the tmux one', () => {
-    expect(route({ ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'nothing', reason: 'postCommandOpens' })
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take is refused, not on the NOT-YET list: nothing starts
+  // for a NEW session, and the reason is its own. A session an earlier build left under tmux is attached to first: the attach step never runs
+  // the command, so the command is no reason to leave that session running with no way to reach it or end it.
+  it('a command that opens a shell the table does not take: a session left under tmux is attached to; a new session starts nothing, saying its own reason', () => {
+    for (const standing of [OWN, RESTORED, CONFIG]) {
+      expect(route({ standing, ssh: { ...PERSISTENT, postCommand: 'su -' } }), JSON.stringify(standing)).toMatchObject({ via: 'helper', noReattach: true, tmux: { why: expect.any(String) } })
+      expect(route({ standing, ssh: { ...PERSISTENT, postCommand: 'exec zsh' } })).toMatchObject({ via: 'helper', tmux: { why: expect.any(String) } })
+    }
+    // The start after the none mark has no standing that reads as under tmux: it is a new session's, and is refused.
+    expect(route({ standing: NEW, ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'nothing', reason: 'postCommandOpens' })
+    expect(route({ standing: RESTORED, machine: ON, ssh: { ...PERSISTENT, postCommand: 'su -' } })).toMatchObject({ via: 'nothing', reason: 'postCommandOpens' })
   })
 
   it('a saved password the app cannot use: nothing starts', () => {

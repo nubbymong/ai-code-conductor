@@ -5,12 +5,16 @@
  * (session.ts remoteLaunchSpec, POST_CONNECT_OPENS_WRAPPER). This file runs the launch as the helper's holder starts it
  * (the login shell, interactive, `-c`, the wrapper as its text, the rewritten command in AICC_POST_CONNECT only) on the REAL
  * shells of the CI runners, in a temporary home with empty start-up files. The programs the command names are stand-ins that
- * do what the real ones do with their command (run it, from the folder the command started in); the CLI is a stand-in that
- * prints what it was started with. For each login shell present (sh, dash, bash, ksh, zsh) and each tool of the table:
+ * do what the real ones do with their command (run it, from the folder the command started in; nix and nix-shell with --pure or
+ * -i clear the environment but for HOME, TERM and PATH, as the real ones do; scl hands a lone word on as the command text and
+ * joins several as its own two lines do, quoting nothing: the 1.x line with bare spaces, 2.0.x with each later word in double
+ * quotes); the CLI is a stand-in that prints what it was started with. For each login shell present (sh, dash, bash, ksh, zsh) and each tool of the table:
  *
  * - the CLI runs INSIDE the shell the command opened: in the session's folder, with its program and every argument whole
  *   (spaces, quotes, a dollar sign, a backtick, a newline), the clipboard stand-in's folder first on PATH, and
  *   AICC_POST_CONNECT and every AICC_SUDO_ name unset;
+ * - a shell that clears its environment (nix-shell --pure, nix develop -i) still gives the CLI the launch's own variables (the
+ *   account's folder, the terminal's colours, TERM, COLORTERM), which the start sets inside it;
  * - the CLI's status is the tab's (0, 3), a SIGINT to the process group ends the tab with 130, and a folder that cannot be
  *   opened ends it with 1 before the CLI starts;
  * - on bash under an rc file's `set -a` no function of the wrapper is exported into the CLI (BASH_FUNC_ in its environment).
@@ -18,7 +22,9 @@
  * The three plain shells (bash, zsh, sh) are real shells opened by the command, registered where each is present and takes
  * `-lc`. A command the table does not take is refused at the launch on every system (the one row the Windows parts run).
  *
- * MUTANTS (each turns the row named): the CLI start not quoted (the argument row); the start run after the command, not in it
+ * MUTANTS (each turns the row named): scl given the start as `sh -c <start>` in several words (the scl rows, on both joins: the
+ * 1.x join runs a bare `cd` and starts the CLI in the home folder, the 2.0.x join changes the arguments); the start without its
+ * variables (the --pure rows); the CLI start not quoted (the argument row); the start run after the command, not in it
  * (the "inside the shell" row: the stand-in tool's own marker is missing); `exit $aicc_status` as `exit 0` (the status rows);
  * the stop guard dropped (the SIGINT row on bash); the `set +a` guard dropped (the BASH_FUNC row); the folder not entered
  * (the folder row).
@@ -84,11 +90,36 @@ beforeAll(() => {
     return p
   }
   // What each does with its command, as the real one does: runs it (nix's -c takes a program and its arguments; nix-shell's --run a text for a shell).
-  write('nix', '[ "$1" = develop ] || { echo "stand-in nix: not develop" >&2; exit 9; }\nshift\nwhile [ $# -gt 0 ] && [ "$1" != -c ]; do shift; done\n[ "$1" = -c ] || exit 9\nshift\necho "TOOL=nix"\nexec "$@"')
-  write('nix-shell', 'while [ $# -gt 0 ] && [ "$1" != --run ]; do shift; done\n[ "$1" = --run ] || exit 9\necho "TOOL=nix-shell"\nexec /bin/sh -c "$2"')
+  // nix develop -i and nix-shell --pure clear the environment but for what nix keeps (HOME, TERM, PATH here).
+  write('nix', [
+    '[ "$1" = develop ] || { echo "stand-in nix: not develop" >&2; exit 9; }', 'shift', 'pure=0',
+    'for a in "$@"; do case $a in -i|--ignore-environment) pure=1 ;; esac; done',
+    'while [ $# -gt 0 ] && [ "$1" != -c ]; do shift; done', '[ "$1" = -c ] || exit 9', 'shift', 'echo "TOOL=nix"',
+    'if [ $pure = 1 ]; then exec env -i HOME="$HOME" TERM="$TERM" PATH="$PATH" "$@"; fi', 'exec "$@"',
+  ].join('\n'))
+  write('nix-shell', [
+    'pure=0', 'for a in "$@"; do case $a in --pure) pure=1 ;; esac; done',
+    'while [ $# -gt 0 ] && [ "$1" != --run ]; do shift; done', '[ "$1" = --run ] || exit 9', 'echo "TOOL=nix-shell"',
+    'if [ $pure = 1 ]; then exec env -i HOME="$HOME" TERM="$TERM" PATH="$PATH" /bin/sh -c "$2"; fi', 'exec /bin/sh -c "$2"',
+  ].join('\n'))
   write('poetry', '[ "$1" = run ] || exit 9\nshift\necho "TOOL=poetry"\nexec "$@"')
   write('pipenv', '[ "$1" = run ] || exit 9\nshift\necho "TOOL=pipenv"\nexec "$@"')
-  write('scl', '[ "$1" = enable ] || exit 9\nshift\nwhile [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done\n[ "$1" = -- ] || exit 9\nshift\necho "TOOL=scl"\nexec "$@"')
+  // scl's own reading of the words after the collections (scl-utils args.c, extract_command): with a `--`, the command is the words after it
+  // joined into ONE text, the first bare and each later one wrapped in double quotes with nothing escaped (2.0.x), or all joined with bare spaces
+  // (1.x); with none, the last word. That text is run by a shell. The join is the one the row names, in the file scl-join.
+  write('scl', [
+    '[ "$1" = enable ] || exit 9', 'shift', 'dashed=0',
+    'for a in "$@"; do [ "$a" = -- ] && dashed=1; done',
+    'if [ $dashed = 1 ]; then',
+    '  while [ "$1" != -- ]; do shift; done',
+    '  shift; cmd=$1; shift',
+    '  join=$(cat "$(dirname "$0")/scl-join")',
+    '  for a in "$@"; do if [ "$join" = bare ]; then cmd="$cmd $a"; else cmd="$cmd \"$a\""; fi; done',
+    'else',
+    '  for a in "$@"; do cmd=$a; done',
+    'fi',
+    'echo "TOOL=scl"', 'exec /bin/sh -c "$cmd"',
+  ].join('\n'))
   // The stand-in CLI: prints where and how it was started; a file in the home folder sets its status or has it wait to be interrupted.
   cli = write('cli', [
     'echo "CLI=started"',
@@ -98,6 +129,7 @@ beforeAll(() => {
     `echo "PC=\${${POST_CONNECT_ENV}-unset}"`,
     ...Object.values(SUDO_ENV).map((n) => `echo "${n}=\${${n}-unset}"`),
     'echo "PATH0=${PATH%%:*}"',
+    'echo "CONFIG_DIR=${CLAUDE_CONFIG_DIR-unset}"', 'echo "FGBG=${COLORFGBG-unset}"', 'echo "TERMV=${TERM-unset}"', 'echo "CTERM=${COLORTERM-unset}"',
     'echo "FUNCS=$(env | grep -c "^BASH_FUNC_")"',
     'if [ -f "$HOME/cli-wait" ]; then echo ready; exec sleep 30; fi',
     'if [ -f "$HOME/cli-status" ]; then exit "$(cat "$HOME/cli-status")"; fi',
@@ -127,6 +159,11 @@ interface Run {
   standIn?: boolean
   /** Text for the login shell's own rc file (.bashrc). */
   rc?: string
+  /** The provider's own variables for the launch, and the terminal's. */
+  env?: Record<string, string>
+  terminal?: Record<string, string>
+  /** How the stand-in scl joins several words after a `--`. */
+  scl?: 'bare' | 'quoted'
   during?: (pid: number) => void
 }
 
@@ -134,12 +171,13 @@ interface Run {
 function runOpens(o: Run): Promise<Ended & { argv: string[] }> {
   const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: o.sh }
   const spec = remoteLaunchSpec(
-    m, { program: cli, args: CLI_ARGS, env: {}, clipStandIn: o.standIn === true }, {}, o.remotePath ?? '~/work', 80, 24,
+    m, { program: cli, args: CLI_ARGS, env: o.env ?? {}, clipStandIn: o.standIn === true }, o.terminal ?? {}, o.remotePath ?? '~/work', 80, 24,
     o.standIn === true ? sess : undefined, { command: o.command, name: 'Claude Code' },
   )
   expect(spec.argv).toEqual([o.sh, '-il', '-c', POST_CONNECT_OPENS_WRAPPER, o.sh])
   expect(spec.cwd).toBe(base)
   fs.writeFileSync(path.join(base, '.bashrc'), o.rc ?? '')
+  fs.writeFileSync(path.join(bin, 'scl-join'), o.scl ?? 'quoted')
   for (const f of ['cli-wait', 'cli-status']) fs.rmSync(path.join(base, f), { force: true })
   if (o.wait) fs.writeFileSync(path.join(base, 'cli-wait'), '')
   if (o.status !== undefined) fs.writeFileSync(path.join(base, 'cli-status'), String(o.status))
@@ -169,14 +207,15 @@ function runOpens(o: Run): Promise<Ended & { argv: string[] }> {
 const lineOf = (out: string, name: string): string | undefined => out.split('\n').find((l) => l.startsWith(`${name}=`))?.slice(name.length + 1).replace(/\r$/, '')
 
 /** The table's tools, each with the command a config saves for it, and the stand-in's marker line. */
-const TOOLS: Array<[string, string, string]> = [
+const TOOLS: Array<[string, string, string, ('bare' | 'quoted')?]> = [
   ['nix develop', 'nix develop', 'TOOL=nix'],
   ['nix develop with a flake and a step before it', 'cd work && nix develop .#dev', 'TOOL=nix'],
   ['nix-shell', 'nix-shell -p git', 'TOOL=nix-shell'],
   ['poetry shell', 'poetry shell', 'TOOL=poetry'],
   ['pipenv shell', 'cd work && pipenv shell', 'TOOL=pipenv'],
   ['scl enable', 'scl enable rh-python38 bash', 'TOOL=scl'],
-  ['scl enable with its --', 'scl enable devtoolset-9 rh-python38 -- bash', 'TOOL=scl'],
+  ['scl enable with its -- (1.x join)', 'scl enable devtoolset-9 rh-python38 -- bash', 'TOOL=scl', 'bare'],
+  ['scl enable with its -- (2.0 join)', 'scl enable devtoolset-9 rh-python38 -- bash', 'TOOL=scl', 'quoted'],
 ]
 
 if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the real sh family (LEG39 PR 4: POST_CONNECT_OPENS_WRAPPER)', () => {
@@ -185,9 +224,9 @@ if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the 
   })
 
   for (const [name, sh] of SHELLS) {
-    for (const [what, command, marker] of TOOLS) {
+    for (const [what, command, marker, scl] of TOOLS) {
       it(`${name}: ${what}: the CLI runs inside the opened shell, in the session's folder, with its arguments whole and the wrapper's variables gone`, async () => {
-        const r = await runOpens({ sh, command })
+        const r = await runOpens({ sh, command, scl })
         expect(r.code, r.out).toBe(0)
         // The stand-in tool ran the command, and the CLI ran in it: the tool's marker comes before the CLI's.
         expect(r.out.indexOf(marker), r.out).toBeGreaterThanOrEqual(0)
@@ -207,6 +246,17 @@ if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the 
         for (const n of Object.values(SUDO_ENV)) expect(lineOf(r.out, n), n).toBe('unset')
       }, 90_000)
     }
+
+    it(`${name}: a shell that clears its environment still gives the CLI the account's folder and the terminal's own variables`, async () => {
+      for (const command of ['nix-shell --pure -p git', 'nix develop -i', 'nix develop --ignore-environment', 'nix develop']) {
+        const r = await runOpens({ sh, command, env: { CLAUDE_CONFIG_DIR: path.join(base, 'acct b') }, terminal: { COLORFGBG: '15;0' } })
+        expect(r.code, r.out).toBe(0)
+        expect(lineOf(r.out, 'CONFIG_DIR'), `${command}: ${r.out}`).toBe(path.join(base, 'acct b'))
+        expect(lineOf(r.out, 'FGBG'), command).toBe('15;0')
+        expect(lineOf(r.out, 'TERMV'), command).toBe('xterm-256color')
+        expect(lineOf(r.out, 'CTERM'), command).toBe('truecolor')
+      }
+    }, 120_000)
 
     it(`${name}: the CLI's status is the tab's: 0, 3 and 1`, async () => {
       expect((await runOpens({ sh, command: 'nix develop', status: 0 })).code).toBe(0)
