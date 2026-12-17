@@ -207,12 +207,19 @@ instance of it. You can run many sessions from the same config.
   as for a Terminal only tab. A command that ends in a shell of the same
   user on the same machine (`nix develop`, `nix-shell`, `poetry shell`,
   `pipenv shell`, `scl enable <collections> bash`, or a plain `bash`, `zsh`
-  or `sh`), as the last thing it does, has the assistant start inside that
-  shell, as its own command, for Claude Code and Codex alike (from
-  2.1.3-beta.39). A command that opens any other shell or session (`su`,
-  `sudo -i` or `-u`, `ssh` to another machine, `tmux attach`, `screen`, `exec`,
-  a shell outside that few, or one that is not the last thing the command
-  does) starts nothing, and the tab says *Opens a shell*, with *Edit config*:
+  or `sh`, alone or with `-l` or `--login`), as the last thing it does, has
+  the assistant start inside that shell, as its own command, for Claude Code
+  and Codex alike (from 2.1.3-beta.39). There a command that fails or is
+  stopped (a folder that is not there, `nix` not installed, Ctrl-C) ends the
+  tab with its status and what it printed, and leaves you no shell; Restart
+  tries again. A shell that clears its environment (`nix-shell --pure`,
+  `nix develop -i`) still gives the assistant its own settings (the account's
+  folder, the terminal's colours), but not the display variables a Codex
+  session's picture paste uses: leave `--pure` and `-i` off for that. A command
+  that opens any other shell or session (`su`, `sudo -i` or `-u`, `ssh` to
+  another machine, `tmux attach`, `screen`, `exec`, a shell outside that few,
+  one that is not the last thing the command does, or one the command can skip,
+  after `||` or after a test with `&&`) starts nothing, and the tab says *Opens a shell*, with *Edit config*:
   add that machine, or that user on it, as a machine of its own, point the
   config at it and drop the command, or make the command one that ends. A
   command that opens a shell in a way the app does not recognise (a script of

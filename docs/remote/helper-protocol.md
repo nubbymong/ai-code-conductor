@@ -1073,18 +1073,33 @@ opened, not offered (ADR-030, the D8 note of 2026-12-02).
 **A post-connect command that opens a shell** (from 2.1.3-beta.39, lane LEG39, PR 4).
 A CLI tab's command that ends in a shell of the same user on the same machine
 of a closed table (`nix develop`, `nix-shell`, `poetry shell`, `pipenv shell`,
-`scl enable <collections> bash`, a plain `bash`, `zsh` or `sh`) has the CLI made
-that shell's own command, so it runs inside the shell as the usual path typed
-it in. `postCommandOpensRewrite` (`src/shared/post-connect-shape.ts`) reads the
-LAST simple command of the text, which must be the only one that opens a shell,
-with nothing after it but blanks, `;` and a comment, no redirection and no pipe
-into it, the program by its own name (not through `env`, `exec`, `sudo`,
-`command`, `time`, `nohup` or a path), and rewrites that command: `nix develop
-... -c sh -c <start>`, `nix-shell ... --run <start>`, `poetry run sh -c <start>`
-(`pipenv` too), `scl enable <collections> -- sh -c <start>`, `bash -lc <start>`.
-The `<start>` is single-quoted text: `cd -- <folder> || exit 1`, the clipboard
-stand-in's folder first on `PATH` where there is one, and `exec` of the CLI's
-program and arguments, each in single quotes. The login shell's `-c` text is the
+`scl enable <collections> bash`, a plain `bash`, `zsh` or `sh`, alone or with
+`-l` or `--login`) has the CLI made that shell's own command, so it runs inside
+the shell as the usual path typed it in. `postCommandOpensRewrite`
+(`src/shared/post-connect-shape.ts`) reads the LAST simple command of the text,
+which must be the only one that opens a shell, with nothing after it but blanks,
+`;` and a comment (read in one pass: a run of `#` cannot make it slow), no
+redirection and no pipe into it, the program by its own name (not through `env`,
+`exec`, `sudo`, `command`, `time`, `nohup` or a path), and not one the command can
+skip: after a `||`, or after a test (`[`, `[[`, `test`, `command`, `type`, `which`,
+`hash`, `false`) with `&&`, anywhere back along its list, where the shell would
+not open, the CLI would not start, and nothing would say why. It rewrites that
+command: `nix develop ... -c sh -c <start>`, `nix-shell ... --run <start>`,
+`poetry run sh -c <start>` (`pipenv` too), `scl enable <collections> <start>` (after
+the `--` where the user wrote one: scl runs a lone word as the command text, as
+written, and joins several by rules that quote nothing, the 1.x line with bare
+spaces and 2.0.x with each later word in double quotes, so the start is ONE word),
+`bash -lc <start>`. The `<start>` is single-quoted text: `cd -- <folder> || exit 1`,
+`export` of the launch's own variables (the provider's, the terminal's, and the
+account's `LANG`, `TERM` and `COLORTERM`, each value in single quotes; a shell that
+clears its environment, `nix-shell --pure` or `nix develop -i`, would otherwise give
+the CLI none of them, an account's folder included; not `HOME`, `USER`, `LOGNAME`,
+`SHELL` or `PATH`, which the shell owns; a name a shell cannot set is refused at the
+launch), the clipboard stand-in's folder first on `PATH` where there is one, and
+`exec` of the CLI's program and arguments, each in single quotes. The holder's own
+`WAYLAND_DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` (the socket Codex reads a picture
+from) are set on the login shell's process by the holder and cannot be carried: a
+shell that clears its environment drops them. The login shell's `-c` text is the
 fixed `POST_CONNECT_OPENS_WRAPPER` (`src/main/remote-helper/session.ts`): the
 rewritten command from `AICC_POST_CONNECT` (unset first), `SUDO_STEP`, the stop
 guard with an rc file's `set -a` off while its functions are made, `eval` of the
@@ -1093,7 +1108,9 @@ starts after the command, so the CLI's status is the tab's, a failed command
 ends the tab with its status, and Ctrl-C ends it with 130. Any other command that
 opens a shell is refused, in the route (`postCommandOpens`, class `refused`,
 Opens a shell, Edit config) and again at the launch. A Windows machine's are all
-refused: the table is the POSIX shells'.
+refused: the table is the POSIX shells'. A tab whose session an earlier build left
+under tmux (`tmux` in the route) is attached to first, whatever the command: the
+attach step never runs it, so the route does not refuse it and the launch reads none.
 
 **Sudo in a post-connect command** (ADR-030 parity row Containers and sudo;
 from 2.1.3-beta.26; a Terminal only tab's container, which this section once
