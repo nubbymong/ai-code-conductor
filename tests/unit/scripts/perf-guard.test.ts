@@ -20,6 +20,7 @@ type FakeExec = (cmd: string, args: string[]) => string
 const G = createRequire(join(PERF, 'lib', 'guard.cjs'))('./guard.cjs') as {
   testVmRefusal: (o: { platform: string; env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => string | null
   hostedRunner: (env: Record<string, string | undefined> | undefined) => boolean
+  hostedRunnerRefusal: (o: { platform: string; env: Record<string, string | undefined> | undefined }) => string | null
   machineKind: (o: { env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => { kind: string; model: string | null; manufacturer: string | null }
   machineModel: (exec: (cmd: string, args: string[]) => string) => { model?: string; manufacturer?: string }
   checkStagedApp: (S: unknown, rec: Record<string, unknown>, ports: number[], deps?: { platform: string; exec: FakeExec }) => unknown
@@ -68,6 +69,23 @@ describe('a GitHub-hosted Windows runner may run it, beside the test VM', () => 
     ['a macOS runner', { platform: 'darwin', env: RUNNER }, /only on the Windows test VM/],
   ])('refuses %s', (_name, o, message) => {
     expect(G.testVmRefusal(o as Parameters<typeof G.testVmRefusal>[0])).toMatch(message as RegExp)
+  })
+  // ci-measure.cjs install and measure change this machine for good (an installer runs, silently, for this user):
+  // they ask this before anything is hashed, run or restored.
+  it('lets a step that installs or starts a build run only on a GitHub-hosted Windows runner', () => {
+    expect(G.hostedRunnerRefusal({ platform: 'win32', env: RUNNER })).toBeNull()
+  })
+  it.each([
+    ['a desktop', { platform: 'win32', env: {} }],
+    ['a desktop with the opt-in only', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1' } }],
+    ['a desktop that sets GITHUB_ACTIONS only', { platform: 'win32', env: { GITHUB_ACTIONS: 'true' } }],
+    ['a desktop that sets RUNNER_ENVIRONMENT only', { platform: 'win32', env: { RUNNER_ENVIRONMENT: 'github-hosted' } }],
+    ['a self-hosted runner', { platform: 'win32', env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' } }],
+    ['the test VM, which has no business installing builds', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1' } }],
+    ['a Linux runner', { platform: 'linux', env: RUNNER }],
+    ['no environment at all', { platform: 'win32', env: undefined }],
+  ])('refuses %s', (_name, o) => {
+    expect(G.hostedRunnerRefusal(o as Parameters<typeof G.hostedRunnerRefusal>[0])).toMatch(/GitHub-hosted Windows runner/)
   })
   it('says which kind of machine it was, for the report', () => {
     expect(G.machineKind({ env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })).toEqual({ kind: 'GitHub-hosted runner', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })

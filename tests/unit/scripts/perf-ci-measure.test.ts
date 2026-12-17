@@ -10,6 +10,8 @@ import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
 import { readFileSync } from 'fs'
+import { spawnSync } from 'child_process'
+import { tmpdir } from 'os'
 import { STABLE212 } from '../../../scripts/ci/windows-install-check.mjs'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
@@ -195,6 +197,31 @@ describe("what each leg gives the harness", () => {
     expect(env).toMatchObject({ CCC_PERF_TEST_VM: '1', CCC_STAGE_ROOT: 'D:\\a\\_temp\\perf-stage-1', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', PATH: 'p' })
     expect(env.GITHUB_TOKEN).toBeUndefined()
     expect(env.GH_TOKEN).toBeUndefined()
+  })
+})
+
+// install runs a build's installer, silently, for this user, and measure starts the harness and then the seed's
+// restore: both change the machine they run on, so neither is allowed to start on a desktop (a pin check and a
+// refusal of the harness come too late for the install, which is the one step that cannot be undone).
+describe('the commands that change a machine run only on a GitHub-hosted Windows runner', () => {
+  const CLI = join(PERF, 'ci-measure.cjs')
+  const bareEnv = (extra: Record<string, string> = {}) => ({ PATH: process.env.PATH ?? '', SystemRoot: process.env.SystemRoot ?? '', ...extra })
+  const run = (args: string[], env: Record<string, string>) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8', timeout: 30_000 })
+  const desktops: Array<[string, Record<string, string>]> = [
+    ['a desktop', bareEnv()],
+    ['a desktop with the opt-in', bareEnv({ CCC_PERF_TEST_VM: '1' })],
+    ['a desktop that sets GITHUB_ACTIONS and nothing else', bareEnv({ GITHUB_ACTIONS: 'true' })],
+  ]
+  it.each(desktops)('install refuses %s before it hashes or runs anything', (_name, env) => {
+    const r = run(['install', '--build', '2.1.2', '--installer', join(tmpdir(), 'perf-no-such-installer.exe')], env)
+    expect(r.status).toBe(1)
+    expect(r.stderr).toMatch(/GitHub-hosted Windows runner/)
+    expect(r.stderr).not.toMatch(/SHA-256|ENOENT/)
+  })
+  it.each(desktops)('measure refuses %s before it starts the harness or the seed restore', (_name, env) => {
+    const r = run(['measure'], env)
+    expect(r.status).toBe(1)
+    expect(r.stderr).toMatch(/GitHub-hosted Windows runner/)
   })
 })
 
