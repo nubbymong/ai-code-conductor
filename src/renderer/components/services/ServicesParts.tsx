@@ -196,9 +196,9 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
           <DotsButton label={`${c.name} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
         </div>
         <span className="svc-sub svc-meta" data-system>{c.system}</span>
-        {c.keeps.length > 0 && (
+        {c.keepsTotal > 0 && (
           <span className="svc-since svc-meta" data-keeps title={c.keeps.join(', ')}>
-            {c.keeps.length <= KEEPS_INLINE_MAX ? `Kept: ${c.keeps.join(', ')}` : `Kept: ${c.keeps.length}`}
+            {c.keepsTotal <= KEEPS_INLINE_MAX ? `Kept: ${c.keeps.join(', ')}` : `Kept: ${c.keepsTotal}`}
           </span>
         )}
         <div className="svc-foot">
@@ -211,7 +211,7 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
         <div className="svc-fold" data-open={unfolded ? 'true' : 'false'} data-fold="more">
           <div>
             <div className="svc-more">
-              {c.keeps.length > KEEPS_INLINE_MAX && (
+              {c.keepsTotal > KEEPS_INLINE_MAX && (
                 <ul className="svc-keeps svc-meta" data-keeps-list>
                   {c.keeps.map((n, i) => <li key={`${i}-${n}`}>{n}</li>)}
                 </ul>

@@ -275,6 +275,8 @@ export interface HelperCardModel {
    *  helper on this computer, from the held sessions the card already reads. An added machine's
    *  card has no names to read, so it keeps none here. */
   keeps: string[]
+  /** How many tabs it keeps (the list above holds at most KEEPS_MAX of them). */
+  keepsTotal: number
   /** The machine was reachable at its last Check (an added machine only). */
   reachable: boolean
   /** Why it needs you, in one line (D57's line, then its data). */
@@ -420,23 +422,33 @@ export function endedTabsByMachine(sessions: readonly EndedTabSession[], machine
 /** How many of the tabs a helper keeps the card names (more are counted), how long a name is, and how
  *  many are kept at most. */
 export const KEEPS_INLINE_MAX = 3
-export const KEEPS_NAME_MAX = 24
-export const KEEPS_MAX = 50
+export const KEEPS_NAME_MAX = 200
+export const KEEPS_MAX = 200
 
 /** The tabs a helper keeps running that the app is not attached to (2.1.3-beta.40; the app closed and
  *  opened again, or a tab restored and not yet taken over): their names, in the order the helper lists
- *  them. Not a report the app runs on its own (`run`), not a partner terminal (it is the tab's), not a
- *  session the app is attached to. A name is one line of text of at most KEEPS_NAME_MAX characters. */
-export function keptNames(sessions: readonly HeldSession[] | null | undefined): string[] {
-  const out: string[] = []
+ *  them, and how many there are. A tab has to be there for it (`tabOpen`): a held terminal that no tab
+ *  has is one a crash left, which the helper is ending and never shows again. Not a report the app runs on
+ *  its own (`run`), not a partner terminal (it is the tab's), not a session the app is attached to. A name
+ *  is one line of text, whole: the card draws its own ellipsis where it is too long, and only a name no one
+ *  could draw is cut, at KEEPS_NAME_MAX characters. At most KEEPS_MAX names are listed; the count is of all. */
+export function keptSessions(sessions: readonly HeldSession[] | null | undefined): { names: string[]; total: number } {
+  const names: string[] = []
+  let total = 0
   for (const s of sessions ?? []) {
-    if (!s || s.run === true || s.kind === 'partner' || s.attached === true) continue
+    if (!s || s.run === true || s.kind === 'partner' || s.attached === true || s.tabOpen !== true) continue
+    total++
+    if (names.length >= KEEPS_MAX) continue
     const one = (typeof s.label === 'string' ? s.label : '').replace(/\s+/g, ' ').trim()
     const chars = [...one]
-    out.push(chars.length === 0 ? 'Session' : chars.length > KEEPS_NAME_MAX ? `${chars.slice(0, KEEPS_NAME_MAX - 1).join('')}\u2026` : one)
-    if (out.length >= KEEPS_MAX) break
+    names.push(chars.length === 0 ? 'Session' : chars.length > KEEPS_NAME_MAX ? `${chars.slice(0, KEEPS_NAME_MAX - 1).join('')}\u2026` : one)
   }
-  return out
+  return { names, total }
+}
+
+/** The names of the tabs a helper keeps (keptSessions). */
+export function keptNames(sessions: readonly HeldSession[] | null | undefined): string[] {
+  return keptSessions(sessions).names
 }
 
 /** What machinesWithTabs reads of a tab in the session store. */
@@ -499,6 +511,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   const localVersion = versionText(local?.version) ?? (status?.helper.version ? reasonDataText(status.helper.version) : null)
   const live = liveHelperState(input.helperRow, status)
   const silent = silentMachines(snap)
+  const kept = keptSessions(status?.sessions)
   let localState: ItemState
   switch (live) {
     case 'ready': localState = { tone: 'ok', word: 'healthy' }; break
@@ -533,7 +546,8 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     report: figuresOf(local, at),
     unreported: local && local.answered > 0 ? local.holders - local.answered : 0,
     running: !!local && local.holders > 0,
-    keeps: keptNames(status?.sessions),
+    keeps: kept.names,
+    keepsTotal: kept.total,
     reachable: true,
     reason: localReason,
     // Start is the self-test, which brings a failed helper back; with no
@@ -589,6 +603,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       unreported: m && m.answered > 0 ? holders - m.answered : 0,
       running: holders > 0,
       keeps: [],
+      keepsTotal: 0,
       reachable: v.reachable,
       reason,
       action: state.tone === 'needs' && state !== NOT_REPORTING ? 'reconnect' : null,
