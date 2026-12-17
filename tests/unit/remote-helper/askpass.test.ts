@@ -19,7 +19,7 @@ import * as net from 'net'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  ASKING_WINDOW_MS, ASKPASS_DISPLAY, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
+  ASKING_WINDOW_MS, ASKPASS_COPY_RETRY_MS, ASKPASS_DISPLAY, ASKPASS_ENDPOINT_ENV, ASKPASS_PROMPTS_MAX, ASKPASS_SOCKET_MAX, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, passwordPromptHost, readSshJump, readSshNames, savedPasswordFor, sshConfigReader,
   type AskpassDeps, type SavedPassword, type SignInLease,
 } from '../../../src/main/remote-helper/askpass'
 import type { SshTarget } from '../../../src/main/remote-helper/ssh-exec'
@@ -618,6 +618,141 @@ describe('an askpass program in a folder whose name has a letter outside ASCII, 
     const { b } = broker({ ...base, shortPath: async () => 'C:\\Users\\JRGEN~1\\x\\AICC-H~1.EXE', copyProgram, exists: () => true })
     await b.warm()
     expect(await b.lease(T, [9, 5])).toHaveProperty('env')
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the lookup of the program's short name and owner-only copy takes seconds (cmd.exe, a read
+// of the program's SHA-256, the owner-only rule's PowerShell, the copy). A tab that starts while it runs is not "No password sign-in":
+// that is only what is said once the lookup ended with none, and a lease waits for it and judges again.
+describe('an askpass program whose lookup is still running', () => {
+  const NON_ASCII = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+  const COPY = 'C:\\ProgramData\\aicc-askpass-0123456789ab\\aicc-helper-aaaaaaaaaaaa.exe'
+  const copyOf = () => ({ path: COPY, check: async () => true })
+  type Copy = ReturnType<typeof copyOf> | null
+  /** A copy the test ends by hand (finish), and the moment it was asked for (begun). */
+  function slowCopy() {
+    let finish: (c: Copy) => void = () => {}
+    let started: () => void = () => {}
+    const begun = new Promise<void>((resolve) => { started = resolve })
+    const copyProgram = () => { started(); return new Promise<Copy>((resolve) => { finish = resolve }) }
+    return { copyProgram, finish: (c: Copy) => finish(c), begun }
+  }
+  const base = { program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null }
+
+  it('reports no problem while it runs, and the folder\'s name only once it ended with none', async () => {
+    const slow = slowCopy()
+    const { b } = broker({ ...base, copyProgram: slow.copyProgram })
+    expect(b.problem()).toBeNull()
+    expect(b.problem(T)).toBeNull()
+    expect(b.sshTooOld()).toBe(false)
+    await slow.begun
+    expect(b.problem()).toBeNull()
+    slow.finish(null)
+    await b.warm()
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+  })
+
+  it('and none once it ended with a copy: the lease that started in the window is the one that gets it', async () => {
+    const slow = slowCopy()
+    const { b } = broker({ ...base, copyProgram: slow.copyProgram })
+    expect(b.problem()).toBeNull()
+    await slow.begun
+    const waiting = b.lease(T, [9, 5])
+    slow.finish(copyOf())
+    const l = await waiting
+    expect(l).toHaveProperty('env')
+    expect((l as SignInLease).env.SSH_ASKPASS).toBe(COPY)
+    expect(b.problem()).toBeNull()
+  })
+
+  it('a lease that is the first thing to ask starts the lookup itself and waits for it (no ask before the start-up\'s warm)', async () => {
+    const asked: string[] = []
+    const { b } = broker({ ...base, copyProgram: async (p) => { asked.push(p); return copyOf() } })
+    const l = await b.lease(T, [9, 5])
+    expect(l).toHaveProperty('env')
+    expect((l as SignInLease).env.SSH_ASKPASS).toBe(COPY)
+    expect(asked).toEqual([NON_ASCII])
+  })
+
+  it('a lookup that ends with none ends a lease in key sign-in with its note, as before', async () => {
+    const slow = slowCopy()
+    const { b } = broker({ ...base, copyProgram: slow.copyProgram })
+    expect(b.problem()).toBeNull()
+    await slow.begun
+    const waiting = b.lease(T, [9, 5])
+    slow.finish(null)
+    expect(await waiting).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 5, fix round): a copy that failed (a slow PowerShell, a busy file) is not final for the run. It is tried
+// again at the next ask once ASKPASS_COPY_RETRY_MS has passed, or at once at the user's press (Check or Add: retry), one at a time.
+describe('an owner-only copy that failed once', () => {
+  const NON_ASCII = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
+  const COPY = 'C:\\ProgramData\\aicc-askpass-0123456789ab\\aicc-helper-aaaaaaaaaaaa.exe'
+  const copyOf = () => ({ path: COPY, check: async () => true })
+
+  it('is tried again at the next ask once the wait has passed, and the tab that asks then gets it; before that the folder\'s name is the problem', async () => {
+    let now = 1_000_000
+    let calls = 0
+    const { b } = broker({ program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null, now: () => now, copyProgram: async () => (++calls === 1 ? null : copyOf()) })
+    await b.warm()
+    expect(calls).toBe(1)
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    now += ASKPASS_COPY_RETRY_MS - 1
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(calls).toBe(1)
+    now += 1
+    // The ask that finds its time come starts it, once however many ask while it runs; none is reported while it runs.
+    expect(b.problem()).toBeNull()
+    expect(b.problem(T)).toBeNull()
+    await b.warm()
+    expect(calls).toBe(2)
+    expect(b.problem()).toBeNull()
+    expect((await leaseOf(b)).env.SSH_ASKPASS).toBe(COPY)
+    expect(calls).toBe(2)
+  })
+
+  it('is tried again at once at a press of Check or Add (retry), and a lease is one more ask', async () => {
+    const now = 1_000_000
+    let calls = 0
+    const { b } = broker({ program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null, now: () => now, copyProgram: async () => (++calls === 1 ? null : copyOf()) })
+    await b.warm()
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
+    expect(calls).toBe(1)
+    b.retry(T)
+    expect((await leaseOf(b)).env.SSH_ASKPASS).toBe(COPY)
+    expect(calls).toBe(2)
+  })
+
+  it('that fails again waits again, a full wait from that try', async () => {
+    let now = 1_000_000
+    let calls = 0
+    const { b } = broker({ program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null, now: () => now, copyProgram: async () => { calls++; return null } })
+    await b.warm()
+    now += ASKPASS_COPY_RETRY_MS
+    expect(b.problem()).toBeNull()
+    await b.warm()
+    expect(calls).toBe(2)
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    now += ASKPASS_COPY_RETRY_MS - 1
+    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(calls).toBe(2)
+  })
+
+  it('a short name found is final, and so is a run with nothing to make a copy with', async () => {
+    let now = 1_000_000
+    const asked: string[] = []
+    const short = broker({ program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => 'C:\\Users\\JRGEN~1\\x\\AICC-H~1.EXE', now: () => now, copyProgram: async (p) => { asked.push(p); return null } })
+    await short.b.warm()
+    now += ASKPASS_COPY_RETRY_MS * 10
+    expect(short.b.problem()).toBeNull()
+    const bare = broker({ program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null, now: () => now })
+    await bare.b.warm()
+    now += ASKPASS_COPY_RETRY_MS * 10
+    expect(bare.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(asked).toEqual([])
   })
 })
 

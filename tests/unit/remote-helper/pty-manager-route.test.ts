@@ -62,7 +62,7 @@ import { FakeSsh } from './fake-ssh'
 import { hostHelperRow } from '../../../src/main/remote-helper/manifest'
 import { containerDidOf } from '../../../src/main/remote-helper/container'
 import { partnerSshOf } from '../../../src/shared/multi-spawn-rule'
-import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { AskpassBroker, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { USER_SSH_REFUSED, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 // Plain ESM with main() behind an argv[1] check: importing it runs nothing.
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
@@ -574,6 +574,28 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     expect(spawnSsh('route-password-old', PASSWORD_TAB)).toBeNull()
     expect(ssh.calls).toHaveLength(0)
     expect(logs).toContain(`[remote-helper] route-password-old: nothing started, because ${ROUTE_WHY.oldSsh}: the ssh is older than 8.4`)
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the program's lookup (its short name, its owner-only copy) takes seconds at each start of the
+  // app, and a tab restored or opened in that window is not "No password sign-in": it starts, and its sign-in waits for the lookup.
+  it('a tab started while the askpass program\'s lookup still runs goes through the helper, and is not told it has no password sign-in', async () => {
+    forgetRemoteHelperTab('route-password-looking')
+    plugIn(true)
+    let found: (c: { path: string; check: () => Promise<boolean> } | null) => void = () => {}
+    const broker = new AskpassBroker({
+      platform: 'win32', program: () => `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\resources\\helper\\aicc-helper.exe`, exists: () => true, needsAsciiProgram: true,
+      password: () => ({ password: 'pw' }), shortPath: async () => null, copyProgram: () => new Promise((resolve) => { found = resolve }), log: () => {},
+    })
+    ssh.signIn = broker
+    void broker.warm()
+    expect(spawnSsh('route-password-looking', PASSWORD_TAB)).toBeNull()
+    expect(logs.some((l) => l.includes('route-password-looking: nothing started'))).toBe(false)
+    expect(isRemoteHelperTab('route-password-looking')).toBe(true)
+    expect(logs.some((l) => l.startsWith('[remote-helper] route-password-looking: through the session helper on ops@rocky.lan:22'))).toBe(true)
+    found(null)
+    await until(() => ssh.calls.length > 0)
+    killPty('route-password-looking')
+    await broker.close()
   })
 
   it('a key tab is not asked about it', () => {
