@@ -156,7 +156,7 @@ async function verifyInstaller(file, pin, deps = {}) {
 async function fetchPinned(pin, dir, env, deps = {}) {
   const url = installerUrl(pin, env)
   const dest = path.join(dir, pin.file)
-  await (deps.download || download)(url, dest)
+  await downloadWithRetry(url, dest, deps)
   try {
     await verifyInstaller(dest, pin, deps)
   } catch (e) {
@@ -164,6 +164,37 @@ async function fetchPinned(pin, dir, env, deps = {}) {
     throw e
   }
   return dest
+}
+
+/** What a network error says beneath "fetch failed": its code and message, or null. */
+const causeOf = (e) => {
+  const c = e && e.cause
+  if (!c) return null
+  return c.code ? `${c.code}: ${c.message}` : (c.message || String(c))
+}
+
+/** Waits (ms) before the second and third attempt at a download: a runner's network fails once in a while (run 50076018327's first download of a
+ *  pinned installer ended with "fetch failed" and cost that build a round). A wrong SHA-256 is a refusal, not a network error, and is never fetched again. */
+const DOWNLOAD_WAITS_MS = Object.freeze([5000, 20000])
+
+async function downloadWithRetry(url, dest, deps = {}) {
+  const get = deps.download || download
+  const remove = deps.remove || ((f) => fs.rmSync(f, { force: true }))
+  const wait = deps.wait || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  const attempts = DOWNLOAD_WAITS_MS.length + 1
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await get(url, dest)
+      return
+    } catch (e) {
+      // What a failed attempt left is never hashed or kept.
+      try { remove(dest) } catch { /* nothing was written */ }
+      const why = `${messageOf(e)}${causeOf(e) ? ` (${causeOf(e)})` : ''}`
+      if (attempt >= attempts) throw new Error(`${url}: ${attempts} attempts failed, the last: ${why}`)
+      console.log(`download of ${path.basename(dest)} failed (${why}); trying again in ${DOWNLOAD_WAITS_MS[attempt - 1] / 1000} s`)
+      await wait(DOWNLOAD_WAITS_MS[attempt - 1])
+    }
+  }
 }
 
 /** Installs a published installer silently, for this user, once its sum is the pinned one: the check is the
