@@ -407,6 +407,8 @@ are not those of a desktop; Windows only.
 - The candidate (this run's own installer, `windows_installer` and `perf_builds` with `candidate` in one
   dispatch) is measured in the same legs as the other builds: it is the third build of the probes leg and has a day
   leg of its own. Its first dispatch is the one this PR is judged by; what that run showed is in the PR, not here.
+  The first FULL dispatch with all three builds (run 50107641451, head 4b9acf86e) was still running when this was
+  written: its figures are not read yet, and none is quoted here.
 - The measure installs the build for the runner's user and starts it on a staging root; it does not
   measure a first start after an install, an update, or the app on a real account's data.
 

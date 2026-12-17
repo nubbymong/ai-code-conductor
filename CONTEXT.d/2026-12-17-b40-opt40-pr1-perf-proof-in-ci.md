@@ -65,18 +65,34 @@ branch chore/b40-perf-proof-in-ci; none quotes the app, they are the check that 
   different loads. Its probes were each build on a runner of its own, with different
   processors (2.1.2 on 2,445 MHz, beta.39 on 2,596 MHz; the days on 2,445 and 2,300 MHz).
 - 50060708450 (head 13f6d15ae, quick, after the first round's fixes): all green. Both probes
-  on 2,596 MHz, the days on 2,445 and 2,793 MHz; hook events 20.0 and 19.6 a second. A quick
+  on 2,596 MHz (the clock only: the name was not read then, so this does not show they shared
+  a processor), the days on 2,445 and 2,793 MHz; hook events 20.0 and 19.6 a second. A quick
   run's table is a check that the harness runs, not a figure.
 - 50076018327 (head 34f6dc16b, quick, builds 2.1.2, 2.1.3-beta.39 and the candidate): the
   first run with the one-runner probes leg and the first with the candidate. The three day legs
   and the table were green; the probes leg took five of its six turns in 55 minutes (about
-  10.4 minutes a turn with install and uninstall, none of the five installs found a second
-  app, so the uninstall worked) and FAILED on a download: the first fetch of the pinned
+  10.4 minutes a turn with install and uninstall; each uninstall checks that the app is gone
+  and none reported a failure. All three builds install into the same folder, so finding no
+  second app would prove nothing) and FAILED on a download: the first fetch of the pinned
   2.1.3-beta.39 installer ended with "fetch failed", so that build has one probes run, not
   two. All three builds' probes ran on one processor (a Xeon 8573C at 2,300 MHz) and the table
   carried no (!); the candidate's day ran on another (an EPYC 7763 at 2,445 MHz), which the
   table names. Fixed: a download is tried three times with a wait, and says why when it gives
   up. A quick run's table is a check, not a figure.
+- 50091864029 (head 4b9acf86e, quick, builds 2.1.2, 2.1.3-beta.39 and the candidate, the tip of
+  the lane before this merge): every perf job green. The one red job of the run was "Install
+  the test installer on windows-2025", where PowerShell took over 60 s to read the registry; it
+  is not this lane's (the lane changes nothing under scripts/ci), and the same job passed on the
+  same commit in the full run below. All three builds' probes ran on one processor (an EPYC 9V74
+  at 2,596 MHz); the days ran on an EPYC 9V74, an EPYC 9V45 (also 2,596 MHz) and an EPYC 7763
+  (2,445 MHz). A quick run's table is a check, not a figure.
+- 50107641451 (head 4b9acf86e, FULL, builds 2.1.2, 2.1.3-beta.39 and the candidate): the
+  first full run with the one-runner probes leg. It was still running at 18:17 UTC on 17 Dec (its
+  four perf jobs started at 17:04): its figures are not read yet, and none is quoted in this
+  file or in the README. Before they are used as the BEFORE table of the later OPT40 PRs, check that
+  all perf jobs are green, no tab was lost, hook events are about 20 a second for all three builds,
+  and the probes line names one processor with no cell starred (!). The table is then made again
+  from the run's uploaded readings, so that it carries the fixes of the third round below.
 - The runs after it are named in the PR, not here: this file is committed before them.
 
 The second review round, 17 Dec (an Opus recheck and an escalated review of 13f6d15ae; where
@@ -91,9 +107,9 @@ they differed the escalated ruling won; each point has a red test first and a fi
   (spread 3.5) against 133.6 (2.5), 25 tabs 178.1 (1.7) against 214.4 (6.7); run 50060708450
   79.0 against 132.0 and 146.5 against 197.6 (2.1.2 against beta.39); at rest unchanged.
 - The table names the processor of each build's probes and days, and stars the processor cells
-  (!) when the probes did not all run on one processor: the same build under the same load
-  read 99 and 79 % of a core on 2,445 and 2,596 MHz (two dispatches, one full and one quick with
-  shorter windows: evidence, not a measured law).
+  (!) when the probes did not all run on one processor: 2.1.2 under the same load read 99 and 79 %
+  of a core on 2,445 and 2,596 MHz (two dispatches, one full and one quick with shorter windows:
+  evidence, not a measured law; the third round below says what a later run showed).
 - The probes of every build run on ONE runner, in turn (A B C A B C): one probes leg
   installs, measures and uninstalls each build, each from a clean staging root, and does the
   whole round twice, so the spread beside a cell is two rounds on one runner. Time: a run
@@ -104,6 +120,33 @@ they differed the escalated ruling won; each point has a red test first and a fi
 - The table says no processor cell holds a hook event's cost or the cost of the short helper
   processes (counted, not costed), the README's "a little lower than the real one" is gone,
   and the commonest processes started an hour join the "Commonest" lines.
+
+The third review round, 17 Dec (an Opus recheck of 4b9acf86e: three minor points and one nit; the
+code and test points have a red test first, the text points are in one docs commit):
+
+- The same build has read up to 30 % apart between dispatches, even at the same clock, not "up to
+  a fifth on two processors". With 10 working tabs, both at 2,596 MHz, beta.39 read 132.0 in run
+  50060708450 and 171.1 in run 50091864029 (2.1.2: 79.0 and 97.6; both quick runs). A clock does not
+  name a processor: in run 50091864029 an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz. So a
+  processor figure compares only with the other builds of the same probes leg (one runner, one
+  dispatch); OPT40 PRs 4, 5 and 6 are judged against the beta.39 column of their own dispatch, never
+  against an earlier table, and this PR's table is not the baseline of a later dispatch. The table
+  says so under the figures. Where only the clock was read (the folders of run 50060708450) it
+  prints "name not recorded" beside it, and two folders with the same clock and no name are starred
+  (!) with a line that says they cannot be shown to have shared a processor: the missing star did
+  not prove it. The README, the table's own line, and the comments in guard.cjs,
+  sample-processes.ps1, ci-measure.cjs and ci.yml no longer say "a fifth".
+- Processes started: the "Commonest" line said "not measured" for 2.1.2 beside its own row, 0.0 an
+  hour. A build whose process-start watcher was heard to the end of the day and saw none now reads
+  "none"; one whose watcher was not heard stays "not measured". A test for each case.
+- Nothing in this round touches a path of ADR-009: report.cjs (the table's words and its comparison
+  of processors), the README, comments, and tests.
+- Leftovers: the uninstall's proof (above), the planLegs comment (it gave 41 minutes a run and 2 h 45
+  for the day; it now gives the 28.6 minutes and 2 h 13 the limits are built on) and the header of the
+  ci-measure test (it said a leg per build and part) are corrected. The A/B/A part, which runs on the
+  test VM and not in CI, now has a test that reads one out of a folder whose headers differ through
+  analyseFolder: with the folder's rate dropped where analyseFolder calls abParts it reads 14.27 for
+  10 and fails.
 
 For the pre-stable security round (ADR-009 touches; betas skip the adversarial pass, so
 they are listed here, none is an unfixed finding): the job downloads and RUNS published
@@ -150,8 +193,9 @@ or nit points; each has a red test first and a fix):
   `perf_builds=...,candidate` in one dispatch); it is in the second round's dispatches.
 
 Left for later PRs. OPT40 PRs 2 to 7 (the optimisations the table is read against) are not
-started: the figures from this PR are their baseline. Owner question default, not asked
-here: the cloud agent engine stays as it is.
+started. Each is read against the beta.39 column of its own dispatch, never against this PR's
+table: a processor figure compares only with the other builds of the same probes leg (the third
+round above). Owner question default, not asked here: the cloud agent engine stays as it is.
 
 Reviews owed (process): a spec-compliance review and a code-quality review by someone who
 did not write this.

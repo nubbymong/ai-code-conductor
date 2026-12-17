@@ -210,7 +210,12 @@ code (the page draws account data it already holds; ledger.ts and the stores are
 no updater path, no webPreferences, no dependency bump. `src/shared/account-views.ts` gets two
 comments only. The chips set `AccountContext.providerId` through the page's existing
 `actions.setContext`; the saved context already holds that field and `accountContextOf` already
-validates it with `isProviderId`. No new setting key. No SSH status line file. Betas defer the pass.
+validates it with `isProviderId`. The follow-up of the recheck round (the pressed chip is let go where
+the added account is found) also changed `src/renderer/components/accounts/useAccountsPageActions.ts`
+(`addWith` and the pending add): it only gained a callback, `onAdded`, which `addWith` takes as a third
+argument and the pending add calls once the added account is found. It makes no new call to main: no
+new IPC, no new channel, no new preload entry. No new setting key. No SSH status line file. Betas defer
+the pass.
 
 ### What this PR leaves for later runs
 
