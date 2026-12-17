@@ -13,11 +13,19 @@
  * cold-starts run, and the before and after builds side by side (flagged where
  * their load or the page's focus differed).
  *
+ * And the stable-notes table (OPT40 PR 1; report.cjs --builds): three builds side by side in the
+ * order given, each cell the mean of its runs with their spread, a cell a build cannot give saying
+ * "not measured" and never 0, a spread of a quarter of the mean or more flagged, and the words that
+ * go beside the table (the kind of machine, the runner's missing graphics card, Windows only).
+ *
  * Pure functions on in-memory data: nothing is read, written or started.
  */
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
+import { spawnSync } from 'child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'report.cjs'))
@@ -31,7 +39,7 @@ const R = req('./report.cjs') as {
   markCpu: (c: Cpu) => string
   markGroup: (g: { value: number; sources: string[] }) => string
   roleFunction: (parsed: unknown, ctx: Record<string, unknown>, record: Record<string, unknown>, runRec: Record<string, unknown>) => (row: Record<string, unknown>) => string | null
-  abParts: (ab: Record<string, unknown>, parsed: unknown, ctx: Record<string, unknown>, record: Record<string, unknown>, runRec: Record<string, unknown>) => Array<{ name: string; rendererCpu: Cpu; gpuCpu: Cpu; mainCpu: Cpu; valid: boolean }>
+  abParts: (ab: Record<string, unknown>, parsed: unknown, ctx: Record<string, unknown>, record: Record<string, unknown>, runRec: Record<string, unknown>, cyclesPerSec?: number | null) => Array<{ name: string; rendererCpu: Cpu; gpuCpu: Cpu; mainCpu: Cpu; valid: boolean }>
   ablationSummary: (cells: Cell[]) => { refMean: number; spread: number | null; enough: boolean; rows: Array<{ cell: Cell; saved: number | null; aboveNoise: boolean | null }> } | null
   pooledAblation: (runs: Cell[][]) => { totals: number[]; refMean: number; spread: number | null; enough: boolean; rows: Array<{ off: string; runs: Array<{ value: number } | null>; mean: number; saved: number; aboveNoise: boolean | null }> } | null
   verdictWord: (row: { saved: number | null; aboveNoise: boolean | null }) => string
@@ -39,6 +47,9 @@ const R = req('./report.cjs') as {
   expectedSweeps: (appStartedAt: number, from: number, to: number) => Array<{ k: number; earliest: number; latest: number; where: string }>
   mainProfileSplit: (p: Record<string, unknown>) => { busyMs: number; servicesPct: number; gcPct: number; programPct: number; unattributedPct: number }
   repeatSpread: (runs: Cell[][]) => { tags: string[]; rows: Array<{ label: string; byTag: Record<string, { values: number[]; mean: number; spread: number | null }> }> }
+  sessionsLiveOf: (roles: Array<Record<string, unknown>>) => { min: number; max: number } | null
+  sessionsLiveWord: (cell: { sessionsLive: { min: number; max: number } | null }) => string
+  tabsAllLive: (cell: Record<string, unknown> | undefined) => boolean
 }
 const C = req('./lib/classify-process.cjs') as { contextFrom: (o: Record<string, unknown>) => Record<string, unknown> }
 const A = req('./lib/aggregate.cjs') as { normalizeRow: (raw: Record<string, unknown>) => Record<string, unknown> }
@@ -106,6 +117,12 @@ describe("which sampled processes are the app's", () => {
       p(900, 100, 'node.exe', 500, 'node old.js'), // its parent id is 100 from before the app started
       p(300, 4, 'aicc-helper.exe', 2_000, `"${HELPER}" hold --store ${STAGE}\\data\\home\\AppData\\Local\\aicc-helper\\store --session 1`),
       p(301, 4, 'aicc-helper.exe', 2_000, `"${HELPER}" hold --store C:\\Users\\User\\AppData\\Local\\aicc-helper\\store --session 2`),
+      // What the holder runs: its console host, the shell in it and the CLI. The holder was started detached, so its parent is gone
+      // and none of them is in the app's own process tree; the one under another install's holder is not ours.
+      p(310, 300, 'conhost.exe', 2_100, 'conhost.exe 0x4'),
+      p(311, 310, 'pwsh.exe', 2_200, 'pwsh.exe -NoLogo'),
+      p(312, 311, 'node.exe', 2_300, 'node ' + STAGE + '\\fake-claude.js --resume abc'),
+      p(320, 301, 'conhost.exe', 2_100, 'conhost.exe 0x4'),
       p(5, 4, 'MsMpEng.exe', 10, ''),
       p(6, 4, 'WmiPrvSE.exe', 10, 'C:\\Windows\\system32\\wbem\\wmiprvse.exe'),
       p(400, 4, 'chrome.exe', 2_500, `"chrome.exe" --user-data-dir=${STAGE}\\data\\tmp\\chrome-debug-9222 --headless=new`),
@@ -123,6 +140,11 @@ describe("which sampled processes are the app's", () => {
 
   it("keeps the staging root's own helper and vision browser, not another install's or another Chrome", () => {
     expect([of(300), of(301), of(400), of(401)]).toEqual(['helper-hold', null, 'vision-chrome', null])
+  })
+
+  it("keeps what a held session runs, under the staging root's own holder and not another install's", () => {
+    // Review finding: the holder is detached, so its CLI, shell and console host were left out and a window read 0 sessions live.
+    expect([of(310), of(311), of(312), of(320)]).toEqual(['pty-host', 'shell', 'fake-claude', null])
   })
 
   it('always keeps Defender, WMI and the harness (by pid)', () => {
@@ -489,5 +511,494 @@ describe('the beta.33 probes in the report', () => {
     expect(md).not.toContain('do not compare')
     const other = RP.renderCompare(RP.compareFolders(before, folder('after', '2.1.3-beta.33', {}, null, 'off'))).join('\n')
     expect(other).toContain('The two runs had different fake CLI load (status=2,chunks=30 against off): their figures do not compare.')
+  })
+})
+
+describe('a window with no session row says so, and a window that lost tabs is not quoted', () => {
+  const live = (min: number, max: number) => ({ role: 'fake-claude', minConcurrent: min, maxConcurrent: max })
+  it('reads the sessions live from the CLI row, and says not measured, never 0, when there is none', () => {
+    expect(R.sessionsLiveOf([live(10, 10), { role: 'main' }])).toEqual({ min: 10, max: 10 })
+    expect(R.sessionsLiveOf([{ role: 'main' }, { role: 'renderer' }])).toBeNull()
+    expect(R.sessionsLiveOf([])).toBeNull()
+    expect(R.sessionsLiveWord({ sessionsLive: { min: 10, max: 10 } })).toBe('10')
+    expect(R.sessionsLiveWord({ sessionsLive: { min: 9, max: 10 } })).toBe('9 to 10')
+    expect(R.sessionsLiveWord({ sessionsLive: null })).toBe('not measured')
+  })
+
+  it('says not measured for a group none of whose roles gave a reading, and leaves it out of the repeat figures', () => {
+    const none: Cell = { tag: 'n10-busy', roles: [role('main', 3, 'cycles')], appCpu: {} }
+    expect(R.markGroup(R.groupCpu(none, 'terminals'))).toBe('not measured')
+    const spread = R.repeatSpread([[none], [none]])
+    expect(spread.rows.find((r) => r.label === 'Terminals total')!.byTag['n10-busy'].values).toEqual([])
+    expect(spread.rows.find((r) => r.label === 'App total')!.byTag['n10-busy'].values).toEqual([3, 3])
+  })
+
+  it('compares the CLIs seen running with the tabs the window should have: fewer, or none seen, is not a figure for that window', () => {
+    const w = (n: number | undefined, sessionsLive: { min: number; max: number } | null) => ({ tag: 'n10-busy', n, sessionsLive, roles: [], appCpu: {} })
+    expect(R.tabsAllLive(w(10, { min: 10, max: 10 }))).toBe(true)
+    expect(R.tabsAllLive(w(10, { min: 10, max: 11 }))).toBe(true)
+    expect(R.tabsAllLive(w(10, { min: 9, max: 10 }))).toBe(false)
+    expect(R.tabsAllLive(w(25, null))).toBe(false)
+    // No expectation recorded (an older record, a hand-made cell): nothing to compare.
+    expect(R.tabsAllLive(w(undefined, null))).toBe(true)
+    expect(R.tabsAllLive(undefined)).toBe(true)
+  })
+})
+
+describe('the stable-notes table: three builds side by side', () => {
+  type Run = { windows?: Cell[]; day?: Record<string, any> }
+  type Build = { label: string; version: string | null; machines?: string[]; probes: Run[]; day: Run[] }
+  const S = R as unknown as {
+    appCpuValue: (cell: Cell | undefined) => number | null
+    appPrivateMb: (cell: Cell | undefined) => number | null
+    summarise: (values: Array<number | null | undefined>) => { runs: number; mean: number; spread: number | null } | null
+    stableTable: (builds: Build[]) => { builds: Array<{ label: string }>; rows: Array<{ key: string; label: string; cells: Array<{ runs: number; mean: number; spread: number | null; expected: number } | null> }> }
+    renderStable: (builds: Build[], o?: Record<string, unknown>) => string[]
+    runKind: (record: Record<string, unknown>) => string
+  }
+  const cellOf = (tag: string, cpu: number | null, privateMb = 100): Cell => ({ tag, roles: cpu === null ? [] : [{ role: 'main', cpuMean: cpu, cpuSource: 'cycles', privateMb }], appCpu: {} })
+  const probes = (rest: number | null, ten: number | null, twentyFive: number | null | undefined): Run => ({
+    windows: [cellOf('n10-idle', rest), cellOf('n10-busy', ten), ...(twentyFive === undefined ? [] : [cellOf('n25-busy', twentyFive)])],
+  })
+  const day = (o: Record<string, number | null> = {}): Run => ({ day: { startMb: 900, endMb: 1500, mbPerHour: 120, logLinesPerHour: 5000, fileCallsPerHour: 90000, fileSyncCallsPerHour: 30000, fileSyncMsPerHour: 4000, messagesPerSec: 80, hookEventsPerSec: 20, processesStarted: { total: 12, perHour: 8, names: { 'reg.exe': 12 } }, restMb: 1400, readings: [], tops: { files: [], messages: [], logShapes: [] }, ...o } })
+  const build = (label: string, version: string, runs: Run[], days: Run[], machines = ['GitHub-hosted runner']): Build => ({ label, version, machines, probes: runs, day: days })
+  const three = () => [
+    build('2.1.2', '2.1.2', [probes(10, 20, 40), probes(11, 22, 44)], [day()]),
+    build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(8.5, 16.4, 30.5)], [day({ mbPerHour: 80 })]),
+    build('candidate', '2.1.3-beta.40', [probes(6, 12, 20), probes(6.2, 12.2, 20.2)], [day({ mbPerHour: 40 })]),
+  ]
+  const table = (builds: Build[]) => S.renderStable(builds, {}).join('\n')
+  const rowOf = (md: string, start: string) => md.split('\n').find((l) => l.startsWith('| ' + start)) || ''
+
+  it('takes the app\'s CPU and private memory of a window, and nothing where the window gave none', () => {
+    expect(S.appCpuValue(cellOf('x', 12.5))).toBe(12.5)
+    expect(S.appCpuValue(cellOf('x', null))).toBeNull()
+    expect(S.appCpuValue(undefined)).toBeNull()
+    expect(S.appPrivateMb(cellOf('x', 1, 640))).toBe(640)
+    expect(S.appPrivateMb(cellOf('x', null))).toBeNull()
+    // The terminals are not the app's.
+    const roles = [{ ...role('main', 1, 'cycles'), privateMb: 200 }, { ...role('renderer', 1, 'cycles'), privateMb: 300 }, { ...role('fake-claude', 1, 'cycles'), privateMb: 500 }]
+    expect(S.appPrivateMb({ tag: 'x', roles, appCpu: {} })).toBe(500)
+  })
+
+  it('drops the processor cell of a window that lost tabs, so fewer live tabs never read as a saving', () => {
+    const lost: Cell = { ...cellOf('n10-busy', 5), n: 10, sessionsLive: { min: 6, max: 10 } } as Cell
+    const whole: Cell = { ...cellOf('n10-busy', 20), n: 10, sessionsLive: { min: 10, max: 10 } } as Cell
+    expect(S.appCpuValue(lost)).toBeNull()
+    expect(S.appCpuValue(whole)).toBe(20)
+    const b: Build = { label: 'x', version: 'x', probes: [{ windows: [lost] }, { windows: [whole] }], day: [] }
+    const md = table([b])
+    expect(md).toMatch(/\| Processor with 10 working tabs \(% of one core, the app\) \| 20\.0 \(1 of 2 runs\) \|/)
+    // And the table says which window it left out, and why.
+    expect(md).toMatch(/x: n10-busy had fewer CLIs running than tabs, so its processor figure is not quoted/)
+  })
+
+  it("does not quote a day in which tabs were lost: its memory and counts read not measured, and a line names the readings", () => {
+    const lost = (o: Record<string, number | null> = {}): Run => ({ day: { ...day(o).day!, tabsLost: ['day-30m', 'day-2h'] } })
+    const md = table([build('2.1.2', '2.1.2', [probes(10, 20, 40)], [lost()]), build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30)], [day()])])
+    expect(rowOf(md, 'Memory after the day')).toContain('| not measured | 1500 (one run) |')
+    expect(rowOf(md, 'File calls an hour')).toContain('| not measured | 90000 (one run) |')
+    expect(md).toMatch(/2\.1\.2 lost tabs in its day \(day-30m, day-2h\)/)
+    // A day with no lost tab is quoted as before.
+    expect(table(three())).not.toContain('lost tabs in its day')
+  })
+
+  it('says why the processes started are not measured for a build whose watcher stopped, or did not arm', () => {
+    const noted = (o: Record<string, unknown>): Run => ({ day: { ...day().day!, processesStarted: null, ...o } })
+    const md = table([build('2.1.2', '2.1.2', [probes(10, 20, 40)], [noted({ startsNote: 'the watcher stopped 41 minutes before the end of the day' })]), build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30)], [noted({ startsError: 'the process-start watcher did not start listening' })]), build('candidate', 'c', [probes(6, 12, 20)], [day()])])
+    expect(rowOf(md, 'Processes started an hour under the app')).toContain('| not measured | not measured | 8.0 (one run) |')
+    expect(md).toContain('2.1.2: processes started not measured: the watcher stopped 41 minutes before the end of the day.')
+    expect(md).toContain('2.1.3-beta.39: processes started not measured: the process-start watcher did not start listening.')
+    expect(md).not.toContain('candidate: processes started not measured')
+  })
+
+  // Review finding: the sentence meant for the stable notes called the processor and memory cells "the app's own processes", but
+  // the figure also holds the session helper, its holders and the vision browser (196 to 232 MB of the quick day's 937 to 1,399).
+  it('says what is in the figure it calls the app, and does not call it the app\'s own processes', () => {
+    const md = table(three())
+    expect(md).toContain('"The app" in a row is the Electron processes')
+    expect(md).toContain('the session helper and its holders')
+    expect(md).toContain('the vision browser')
+    expect(md).toMatch(/shells, console hosts and CLIs of the sessions are not in it/)
+    expect(md).not.toContain("the app's own processes")
+  })
+
+  // Review finding (the recheck's, the escalated review's): the table's words said the stand-in's processor cost was "a little lower than
+  // the real one", but no processor cell holds a hook event's cost at all: the probes send none, and the day's sampler counts a process
+  // only when two readings of 5 s hold it, so the short processes a hook event starts (about 39 a second in a held session) read 0.01 %.
+  it('says that no processor cell holds the cost of a hook event or of the short processes it starts, only their number', () => {
+    const md = table(three())
+    expect(md).toContain('The processor cells come from the probes, which send no hook events')
+    expect(md).toContain('the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed')
+    expect(md).not.toMatch(/a little lower/)
+  })
+
+  it('lists the commonest processes started beside the commonest file names, log lines and messages, and says not measured when there are none', () => {
+    const withStarted = (started: unknown): Build => ({ label: 'a', version: 'a', machines: ['GitHub-hosted runner'], probes: [], day: [{ day: { ...day().day!, tops: { files: [], messages: [], logShapes: [], started } } }] })
+    const md = table([withStarted([{ name: 'aicc-helper.exe', perHour: 70500 }, { name: 'conhost.exe', perHour: 70400 }])])
+    expect(md).toContain('Processes started aicc-helper.exe 70500 an hour; conhost.exe 70400 an hour.')
+    expect(table([withStarted([])])).toContain('Processes started not measured.')
+  })
+
+  it('is the mean of the runs with their spread, from the values it has', () => {
+    expect(S.summarise([10, 11])).toEqual({ runs: 2, mean: 10.5, spread: 1 })
+    expect(S.summarise([7])).toEqual({ runs: 1, mean: 7, spread: null })
+    expect(S.summarise([null, 7, undefined, Number.NaN])).toEqual({ runs: 1, mean: 7, spread: null })
+    expect(S.summarise([])).toBeNull()
+    expect(S.summarise([null, null])).toBeNull()
+  })
+
+  it('puts the builds in the order given, one column each, with the eight rows the notes quote', () => {
+    const t = S.stableTable(three())
+    expect(t.builds.map((b) => b.label)).toEqual(['2.1.2', '2.1.3-beta.39', 'candidate'])
+    expect(t.rows.map((r) => r.key)).toEqual(['cpuRest', 'cpu10', 'cpu25', 'memStart', 'memEnd', 'mbPerHour', 'logPerHour', 'filePerHour'])
+    const md = table(three())
+    expect(md).toContain('| Figure | 2.1.2 | 2.1.3-beta.39 | candidate |')
+    const reversed = table(three().reverse())
+    expect(reversed).toContain('| Figure | candidate | 2.1.3-beta.39 | 2.1.2 |')
+  })
+
+  it('gives each processor cell as the mean of the two runs with their spread, the day\'s as one run', () => {
+    const md = table(three())
+    expect(rowOf(md, 'Processor at rest')).toContain('| 10.5 (spread 1.0) | 8.3 (spread 0.5) | 6.1 (spread 0.2) |')
+    expect(rowOf(md, 'Processor with 10 working tabs')).toContain('| 21.0 (spread 2.0) |')
+    expect(rowOf(md, 'Processor with 25 working tabs')).toContain('| 42.0 (spread 4.0) |')
+    expect(rowOf(md, 'MB an hour')).toContain('| 120.0 (one run) | 80.0 (one run) | 40.0 (one run) |')
+    expect(rowOf(md, 'Lines added to app.log an hour')).toContain('5000 (one run)')
+    expect(rowOf(md, 'File calls an hour')).toContain('90000 (one run)')
+    expect(rowOf(md, 'Memory after start')).toContain('900 (one run)')
+    expect(rowOf(md, 'Memory after the day')).toContain('1500 (one run)')
+  })
+
+  it('says not measured where a build cannot give the cell, and never a zero', () => {
+    const builds = three()
+    // No 25-tab window, no reading of the log or of the file calls, no app CPU in its idle window.
+    builds[0] = build('2.1.2', '2.1.2', [probes(null, 20, undefined), probes(null, 22, undefined)], [day({ logLinesPerHour: null, fileCallsPerHour: null, startMb: null })])
+    const md = table(builds)
+    expect(rowOf(md, 'Processor at rest')).toMatch(/\| not measured \| 8\.3/)
+    expect(rowOf(md, 'Processor with 25 working tabs')).toMatch(/\| not measured \| 30\.3/)
+    expect(rowOf(md, 'Lines added to app.log an hour')).toMatch(/\| not measured \| 5000/)
+    expect(rowOf(md, 'File calls an hour')).toMatch(/\| not measured \| 90000/)
+    expect(rowOf(md, 'Memory after start')).toMatch(/\| not measured \| 900/)
+    // A build with no day run at all, and no probes run at all, is not measured throughout, not zero.
+    const bare = [build('2.1.2', '2.1.2', [], []), three()[2]]
+    const bareMd = table(bare)
+    for (const l of bareMd.split('\n').filter((x) => /^\| (Processor|Memory|MB an hour|Lines|File calls)/.test(x))) {
+      expect(l, l).toMatch(/\| not measured \|/)
+      expect(l).not.toMatch(/\| 0(\.0+)? ?(\(|\|)/)
+    }
+  })
+
+  it('says how many runs a cell has when one of them could not be read', () => {
+    const builds = three()
+    builds[1] = build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(null, 16.4, 30.5)], [day()])
+    expect(rowOf(table(builds), 'Processor at rest')).toContain('8.0 (1 of 2 runs)')
+  })
+
+  it('flags a spread of a quarter of the mean or more, and says what the flag means', () => {
+    const builds = three()
+    // Spread 2 on a mean of 5: more than a quarter. 2.1 on 20: less.
+    builds[0] = build('2.1.2', '2.1.2', [probes(4, 20, 40), probes(6, 22.1, 44)], [day()])
+    const md = table(builds)
+    expect(rowOf(md, 'Processor at rest')).toContain('5.0 (spread 2.0) *')
+    expect(rowOf(md, 'Processor with 10 working tabs')).not.toContain('*')
+    expect(md).toMatch(/\* The spread of the runs is a quarter of the mean or more: not a figure to quote/)
+    expect(table(three())).not.toMatch(/The spread of the runs is a quarter/)
+  })
+
+  // Review finding (escalated): each build's probes ran on a runner of their own, the table said only "GitHub-hosted runner", and
+  // the spread beside a cell is two runs on ONE runner, so a processor cell moved by up to a fifth with the runner drawn and
+  // nothing showed it. The table names the processor of each build's probes and days, and stars the processor cells when the
+  // probes did not all run on the same one.
+  describe('the processor each build ran on', () => {
+    const on = (probesOn: Array<{ name?: string | null; mhz?: number | null }>, dayOn: Array<{ name?: string | null; mhz?: number | null }> = probesOn) => ({ probes: probesOn.map((p) => ({ name: null, mhz: null, ...p })), day: dayOn.map((p) => ({ name: null, mhz: null, ...p })) })
+    const withProc = (b: Build, processors: ReturnType<typeof on>): Build => ({ ...b, processors } as Build)
+    const two = (a: ReturnType<typeof on>, b: ReturnType<typeof on>) => [withProc(build('2.1.2', '2.1.2', [probes(10, 20, 40), probes(11, 22, 44)], [day()]), a), withProc(build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(8.5, 16.4, 30.5)], [day()]), b)]
+
+    it("names each build's processor for the probes and for the day, beside the kind of machine", () => {
+      const md = table(two(on([{ mhz: 2445 }], [{ mhz: 2445 }]), on([{ mhz: 2596 }], [{ mhz: 2300 }])))
+      expect(md).toContain('Processors of the probes: 2.1.2 2445 MHz; 2.1.3-beta.39 2596 MHz.')
+      expect(md).toContain('Processors of the days: 2.1.2 2445 MHz; 2.1.3-beta.39 2300 MHz.')
+      expect(md).toContain('Measured on: GitHub-hosted runner.')
+    })
+
+    it("stars the processor cells, and says why, when the builds' probes did not run on the same processor", () => {
+      const md = table(two(on([{ mhz: 2445 }]), on([{ mhz: 2596 }])))
+      for (const start of ['Processor at rest', 'Processor with 10 working tabs', 'Processor with 25 working tabs']) {
+        const cells = rowOf(md, start).split('|').slice(2, 4)
+        expect(cells.every((c) => c.includes(' (!)')), start).toBe(true)
+      }
+      // The memory and the counts of the day are not processor cells.
+      for (const start of ['Memory after start', 'MB an hour', 'Lines added to app.log an hour', 'File calls an hour']) expect(rowOf(md, start), start).not.toContain('(!)')
+      expect(md).toMatch(/\(!\) The builds' probes did not all run on the same processor \(2\.1\.2 2445 MHz; 2\.1\.3-beta\.39 2596 MHz\), so their processor cells do not compare/)
+    })
+
+    it('stars nothing when the probes ran on one processor, whatever the days ran on', () => {
+      const md = table(two(on([{ mhz: 2596 }], [{ mhz: 2445 }]), on([{ mhz: 2596 }], [{ mhz: 2300 }])))
+      expect(md).not.toContain('(!)')
+      expect(md).toContain('Processors of the days: 2.1.2 2445 MHz; 2.1.3-beta.39 2300 MHz.')
+    })
+
+    it("tells processors apart by their name when they have one, and by their MHz when they do not", () => {
+      const a = (name: string) => on([{ name, mhz: 2445 }])
+      expect(table(two(a('Test CPU A'), a('Test CPU B')))).toContain('(!) The builds')
+      expect(table(two(a('Test CPU A'), a('Test CPU A')))).not.toContain('(!)')
+      expect(table(two(a('Test CPU A'), on([{ name: '  Test  CPU A ', mhz: 2445 }])))).not.toContain('(!)')
+      expect(table(two(a('Test CPU A'), a('Test CPU A')))).toContain('Processors of the probes: 2.1.2 Test CPU A (2445 MHz); 2.1.3-beta.39 Test CPU A (2445 MHz).')
+    })
+
+    it('stars them when one build\'s own two probe runs were on two processors', () => {
+      const md = table(two(on([{ mhz: 2445 }, { mhz: 2596 }]), on([{ mhz: 2596 }])))
+      expect(rowOf(md, 'Processor with 10 working tabs')).toContain('(!)')
+      expect(md).toContain('2.1.2 2445 MHz and 2596 MHz')
+    })
+
+    it('does not star what it cannot compare: a build whose processor was not recorded is named so', () => {
+      const md = table(two(on([]), on([{ mhz: 2596 }])))
+      expect(md).not.toContain('(!)')
+      expect(md).toContain('Processors of the probes: 2.1.2 not recorded; 2.1.3-beta.39 2596 MHz.')
+      // Nothing recorded anywhere: no line at all, as before.
+      expect(table(three())).not.toContain('Processors of the probes')
+    })
+  })
+
+  it('writes beside the table what it was measured on, and what the figures are and are not', () => {
+    const md = table(three())
+    expect(md).toContain('Measured on: GitHub-hosted runner.')
+    expect(md).toContain("The runner draws terminals without a graphics card, so the window's figures compare builds and are not those of a desktop; Windows only.")
+    expect(md).toMatch(/minute 30 to the end/)
+    const mixed = table([build('a', '1', [probes(1, 2, 3)], [day()], ['Hyper-V test VM']), build('b', '2', [probes(1, 2, 3)], [day()], ['GitHub-hosted runner'])])
+    expect(mixed).toMatch(/not all measured on the same kind of machine/)
+    expect(table([build('a', '1', [probes(1, 2, 3)], [day()], [])])).toContain('Measured on: not recorded')
+  })
+
+  it('lists beside it what else the day counted: file calls on the thread, messages, processes started, the heaps', () => {
+    const md = table(three())
+    expect(md).toMatch(/File calls an hour that held main's thread/)
+    expect(rowOf(md, 'Messages to the window a second')).toContain('80.0 (one run)')
+    expect(rowOf(md, 'Hook events that reached the window a second')).toContain('20.0 (one run)')
+    expect(rowOf(md, 'Processes started an hour under the app')).toContain('8.0 (one run)')
+    expect(rowOf(md, 'Memory after 10 minutes at rest')).toContain('1400 (one run)')
+  })
+
+  it('tells a day from a probes run by what the run recorded, and a quick check from the real thing', () => {
+    expect(S.runKind({ options: { day: true, probes: true } })).toBe('day')
+    expect(S.runKind({ options: { probes: true } })).toBe('probes')
+    expect(S.runKind({ options: {} })).toBe('grid')
+    expect(S.runKind({})).toBe('grid')
+    const quick = S.renderStable(three(), { quick: true }).join('\n')
+    expect(quick).toMatch(/A quick check of the harness: these figures are not to be quoted/)
+    expect(table(three())).not.toMatch(/quick check/)
+  })
+})
+
+describe('the stable-notes table: a day that did not carry the same load', () => {
+  type Run = { day?: Record<string, any> }
+  type Build = { label: string; version: string | null; machines?: string[]; probes: Run[]; day: Run[] }
+  const S = R as unknown as { renderStable: (builds: Build[], o?: Record<string, unknown>) => string[] }
+  const day = (hook: number | null): Run => ({ day: { startMb: 900, endMb: 1500, mbPerHour: 120, logLinesPerHour: 5000, fileCallsPerHour: 90000, messagesPerSec: 80, hookEventsPerSec: hook, restMb: 1400, readings: [], tops: { files: [], messages: [], logShapes: [] } } })
+  const build = (label: string, hook: number | null, days = [day(hook)]): Build => ({ label, version: label, machines: ['GitHub-hosted runner'], probes: [], day: days })
+  const md = (builds: Build[]) => S.renderStable(builds, {}).join('\n')
+  const NOTE = /not like for like/
+
+  it('says so, naming the build, when a build got far fewer hook events than another: its log, file and memory figures carry a lighter load', () => {
+    const out = md([build('2.1.2', 20), build('2.1.3-beta.39', 0)])
+    expect(out).toMatch(NOTE)
+    const line = out.split('\n').find((l) => NOTE.test(l)) || ''
+    expect(line).toContain('2.1.3-beta.39')
+    expect(line).not.toContain('2.1.2 ')
+    // Below half of the most any build got.
+    expect(md([build('a', 20), build('b', 9)])).toMatch(NOTE)
+    expect(md([build('a', 20), build('b', 11)])).not.toMatch(NOTE)
+  })
+
+  it('stays quiet when the hook events were alike, when none was counted anywhere, and for a build with no day', () => {
+    expect(md([build('a', 20), build('b', 19.8), build('c', 20.1)])).not.toMatch(NOTE)
+    expect(md([build('a', null), build('b', null)])).not.toMatch(NOTE)
+    expect(md([build('a', 0), build('b', 0)])).not.toMatch(NOTE)
+    expect(md([build('a', 20), build('b', 0, [])])).not.toMatch(NOTE)
+  })
+
+  it('says "none" for a log that gained no line over the stretch, and "not measured" only for a log that was not read', () => {
+    const withLog = (lines: number | null): Build => ({ label: 'a', version: 'a', machines: ['GitHub-hosted runner'], probes: [], day: [{ day: { ...(day(20).day as Record<string, unknown>), logLinesPerHour: lines, tops: { files: [], messages: [], logShapes: [] } } }] })
+    expect(md([withLog(0)])).toMatch(/Log lines none\./)
+    expect(md([withLog(null)])).toMatch(/Log lines not measured\./)
+    expect(md([withLog(0)])).not.toMatch(/Log lines not measured/)
+  })
+
+  it('shows a build whose hook events were not counted as not measured, never as none', () => {
+    const row = md([build('a', 20), build('b', null)]).split('\n').find((l) => l.startsWith('| Hook events that reached the window a second')) || ''
+    expect(row).toContain('20.0 (one run)')
+    expect(row).toContain('not measured')
+  })
+})
+
+const HZ = 2588e6
+const APP = '"C:\\Programs\\AI Code Conductor\\AI Code Conductor.exe" --user-data-dir=C:\\stage\\data\\electron-userdata'
+type Win = { tag: string; header: Record<string, unknown> | null }
+
+/** A results folder with one run and a window for each header: the same process, a main using 10 % of the machine's true rate. */
+function folder(root: string, name: string, wins: Win[], options: Record<string, unknown> = { probes: true }, label: string = name): string {
+  const dir = join(root, name)
+  mkdirSync(dir, { recursive: true })
+  const refs: Array<{ file: string }> = []
+  for (const w of wins) {
+    const lines: string[] = []
+    if (w.header) lines.push(JSON.stringify({ kind: 'header', tag: w.tag, t: 0, samplerPid: 9001, intervalSec: 5, durationSec: 10, logicalCpus: 4, memMb: 8192, ...w.header }))
+    for (let k = 0; k <= 2; k++) {
+      lines.push(JSON.stringify({ kind: 'tick', t: k * 5000, k, n: 1, queryMs: 5, cycleMs: 1 }))
+      lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid: 100, ppid: 4, name: 'AI Code Conductor.exe', created: 1000, user: 0, kernel: 0, priv: 100e6, ws: 100e6, handles: 10, threads: 10, rops: 0, wops: 0, cyc: k * 0.1 * 5 * HZ, tc: k * 5000, ...(k === 0 ? { cmd: APP } : {}) }))
+    }
+    writeFileSync(join(dir, `samples-${w.tag}.jsonl`), lines.join('\n') + '\n')
+    writeFileSync(join(dir, `window-${w.tag}.json`), JSON.stringify({ tag: w.tag, run: 'r', kind: 'grid', n: 0, mode: 'busy', off: 'none', from: 0, to: 10000, samples: `samples-${w.tag}.jsonl` }))
+    refs.push({ file: `window-${w.tag}.json` })
+  }
+  writeFileSync(join(dir, 'run.json'), JSON.stringify({ started: 1, options, label, stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [], runs: [{ id: 'r', n: 1, appPid: 100, windows: refs, profiles: [], ab: [] }] }))
+  return dir
+}
+
+describe('one cycle rate for a whole results folder', () => {
+  // The cycle counter has one rate on a machine. The sampler measures it again at the start of every window, on a thread that
+  // spins, and a busy machine takes the core from that thread: the reading comes out low, and every percentage of that window
+  // comes out high. The report therefore uses one rate for a folder (one machine): the highest any of its windows read.
+  const F = R as unknown as {
+    analyseFolder: (dir: string, serviceMap: Record<string, unknown>) => { json: Record<string, any> }
+  }
+  const CR = (A as unknown as { cycleRate: (headers: Array<Record<string, unknown> | null>) => { perSec: number | null; source: string | null; highest: number | null; lowest: number | null; mhz: number | null; windows: number } }).cycleRate
+  const mainCpu = (json: Record<string, any>, tag: string) => json.windows.find((c: Cell) => c.tag === tag).roles.find((r: Role) => r.role === 'main').cpuMean as number
+
+  it('gives two windows with the same cycle counts the same figure, whatever their own headers read', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const dir = folder(root, 'probes-1', [{ tag: 'rest', header: { cyclesPerSec: HZ, mhz: 2596 } }, { tag: 'busy', header: { cyclesPerSec: 1814e6, mhz: 2596 } }])
+      const { json } = F.analyseFolder(dir, { services: [] })
+      // Read with its own header, the second window said 14.27 and the first 10.
+      expect(mainCpu(json, 'rest')).toBeCloseTo(10, 6)
+      expect(mainCpu(json, 'busy')).toBeCloseTo(10, 6)
+      expect(json.cycleRate).toMatchObject({ perSec: HZ, source: 'highest', highest: HZ, lowest: 1814e6, windows: 2 })
+      // Each window's own reading is kept, as it was read.
+      expect(json.windows.map((c: Cell & { cyclesPerSec: number }) => c.cyclesPerSec)).toEqual([HZ, 1814e6])
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('never carries a rate from one results folder to another: each is its own machine', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const a = F.analyseFolder(folder(root, 'a', [{ tag: 'w', header: { cyclesPerSec: HZ, mhz: 2596 } }]), { services: [] }).json
+      const b = F.analyseFolder(folder(root, 'b', [{ tag: 'w', header: { cyclesPerSec: 2300e6, mhz: 2300 } }, { tag: 'x', header: { cyclesPerSec: 1900e6, mhz: 2300 } }]), { services: [] }).json
+      expect([a.cycleRate.perSec, b.cycleRate.perSec]).toEqual([HZ, 2300e6])
+      // The same counts at 2300e6 cycles a second are 11.252 %, not 10: a figure is the folder's own.
+      expect(mainCpu(a, 'w')).toBeCloseTo(10, 6)
+      expect(mainCpu(b, 'w')).toBeCloseTo((10 * HZ) / 2300e6, 6)
+      expect(mainCpu(b, 'x')).toBeCloseTo((10 * HZ) / 2300e6, 6)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('takes the highest of the headers, or the processor\'s own MHz when the highest is more than 2 % under it (no window was read at rest)', () => {
+    const at = (cyclesPerSec: number | null, mhz: number | null) => ({ kind: 'header', ...(cyclesPerSec === null ? {} : { cyclesPerSec }), ...(mhz === null ? {} : { mhz }) })
+    // The readings of the runs so far: 0.3 to 1.1 % under the processor's MHz at rest.
+    expect(CR([at(2588e6, 2596), at(2055e6, 2596)])).toMatchObject({ perSec: 2588e6, source: 'highest', mhz: 2596 })
+    expect(CR([at(2436e6, 2445)])).toMatchObject({ perSec: 2436e6, source: 'highest' })
+    // Every window read under load: the highest is more than 2 % under the MHz, so the MHz stands in, and says so.
+    expect(CR([at(2098e6, 2300), at(740e6, 2300)])).toMatchObject({ perSec: 2300e6, source: 'mhz', highest: 2098e6, mhz: 2300 })
+    // Exactly at the line: 2 % under is still the highest.
+    expect(CR([at(2254e6, 2300)])).toMatchObject({ perSec: 2254e6, source: 'highest' })
+    // No MHz: the highest stands. No reading at all: none, and the CPU is Windows' time as before.
+    expect(CR([at(2098e6, null)])).toMatchObject({ perSec: 2098e6, source: 'highest', mhz: null })
+    expect(CR([at(null, 2300), null, { kind: 'header', cyclesPerSec: 0 }])).toMatchObject({ perSec: null, source: null })
+    expect(CR([])).toMatchObject({ perSec: null, source: null, windows: 0 })
+  })
+
+  it('uses the processor\'s MHz for a folder whose windows were all read under load, and writes the rate and where it came from into report.json', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const dir = folder(root, 'busy', [{ tag: 'a', header: { cyclesPerSec: 2098e6, mhz: 2588 } }, { tag: 'b', header: { cyclesPerSec: 740e6, mhz: 2588 } }])
+      const r = spawnSync(process.execPath, [join(PERF, 'report.cjs'), dir], { encoding: 'utf8' })
+      expect(r.status, r.stderr).toBe(0)
+      const json = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))
+      expect(json.cycleRate).toMatchObject({ perSec: 2588e6, source: 'mhz', highest: 2098e6, mhz: 2588 })
+      const md = readFileSync(join(dir, 'report.md'), 'utf8')
+      expect(md).toMatch(/one rate for the whole folder/)
+      expect(md).toMatch(/no window read within 2 % of it/)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it("says how the rate was chosen: the highest of the windows' own readings, and the lowest beside it", () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const dir = folder(root, 'two', [{ tag: 'a', header: { cyclesPerSec: HZ, mhz: 2596 } }, { tag: 'b', header: { cyclesPerSec: 1814e6, mhz: 2596 } }])
+      expect(spawnSync(process.execPath, [join(PERF, 'report.cjs'), dir], { encoding: 'utf8' }).status).toBe(0)
+      const md = readFileSync(join(dir, 'report.md'), 'utf8')
+      expect(md).toContain("one rate for the whole folder: the highest of its 2 windows' readings, 2588 million cycles a second (the lowest read 1814, while the machine was busy)")
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it("cuts the A/B/A parts with the folder's rate too, not the header of the file they were read from", () => {
+    const t0 = 1_763_330_000_000
+    const ticks = Array.from({ length: 6 }, (_, k) => t0 + k * 5_000)
+    let cyc = 0
+    const rows = ticks.flatMap((t, k) => {
+      if (k > 0) cyc += 0.1 * 5 * HZ
+      return [A.normalizeRow({ kind: 'p', t, pid: 100, ppid: 4, name: 'AI Code Conductor.exe', created: 1_000, user: 0, kernel: 0, cyc, tc: t, ...(k === 0 ? { cmd: '"C:\\Programs\\AI Code Conductor\\AI Code Conductor.exe"' } : {}) })]
+    })
+    const ab = { from: t0, switchAt: t0 + 12_500, to: t0 + 25_000, result: { reduceMatched: true, asIs: { start: { metrics: [] }, end: { metrics: [] } }, reduced: { start: { metrics: [] }, end: { metrics: [] } }, marks: {} } }
+    const parts = R.abParts(ab, { header: { cyclesPerSec: 1814e6 }, rows }, C.contextFrom({}), { stageRoot: 'C:\\x' }, { appPid: 100 }, HZ)
+    expect(parts[0].mainCpu).toEqual({ value: expect.closeTo(10, 6), source: 'cycles' })
+    // Without the folder's rate the file's own header is read, as before.
+    expect(R.abParts(ab, { header: { cyclesPerSec: 1814e6 }, rows }, C.contextFrom({}), { stageRoot: 'C:\\x' }, { appPid: 100 })[0].mainCpu.value).toBeCloseTo(14.27, 1)
+  })
+})
+
+describe('report.cjs --builds, run as the CI job runs it', () => {
+  const REPORT = resolve(__dirname, '../../../scripts/perf/report.cjs')
+  const run = (args: string[]) => spawnSync(process.execPath, [REPORT, ...args], { encoding: 'utf8' })
+
+  it('makes the folder the table goes in, as the job names one that is not there yet, and says "not measured" for a build with no readings', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-report-cli-'))
+    try {
+      const build = join(root, '2.1.2')
+      mkdirSync(build)
+      const out = join(root, 'not', 'there', 'yet', 'stable-notes.md')
+      const r = run(['--builds', build, '--out', out])
+      expect(r.status, r.stderr).toBe(0)
+      expect(existsSync(out)).toBe(true)
+      expect(readFileSync(out, 'utf8')).toContain('not measured')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it("reads each build's processor from its sampler headers, names it beside the table and stars the processor cells when the builds ran on two", () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-proc-'))
+    try {
+      const a = join(root, 'a')
+      const b = join(root, 'b')
+      folder(a, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2445, cpuName: 'Test CPU A' } }], { probes: true }, 'a')
+      folder(b, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }], { probes: true }, 'b')
+      const out = join(root, 'out', 'stable-notes.md')
+      const r = run(['--builds', a, b, '--out', out])
+      expect(r.status, r.stderr).toBe(0)
+      const md = readFileSync(out, 'utf8')
+      expect(md).toContain('Processors of the probes: a Test CPU A (2445 MHz); b Test CPU B (2596 MHz).')
+      expect(md).toContain("(!) The builds' probes did not all run on the same processor")
+      expect(md.split('\n').find((l) => l.startsWith('| Processor with 10 working tabs'))).toMatch(/10\.0 \(one run\) \(!\) \| 10\.0 \(one run\) \(!\) \|/)
+      // On one processor there is neither the line of stars nor the stars.
+      const c = join(root, 'c')
+      folder(c, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }], { probes: true }, 'c')
+      const out2 = join(root, 'out2', 'stable-notes.md')
+      expect(run(['--builds', b, c, '--out', out2]).status).toBe(0)
+      expect(readFileSync(out2, 'utf8')).not.toContain('(!)')
+      // The folder's own run record names it too, for a sampler without the name.
+      const d = join(root, 'd')
+      const dd = folder(d, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596 } }], { probes: true }, 'd')
+      const rec = JSON.parse(readFileSync(join(dd, 'run.json'), 'utf8'))
+      writeFileSync(join(dd, 'run.json'), JSON.stringify({ ...rec, machine: { ...rec.machine, processor: 'Test CPU D' } }))
+      const out3 = join(root, 'out3', 'stable-notes.md')
+      expect(run(['--builds', d, '--out', out3]).status).toBe(0)
+      expect(readFileSync(out3, 'utf8')).toContain('Processors of the probes: d Test CPU D (2596 MHz).')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('refuses no build folder and more than three', () => {
+    expect(run(['--builds']).status).not.toBe(0)
+    expect(run(['--builds', 'a', 'b', 'c', 'd']).status).not.toBe(0)
   })
 })

@@ -6,7 +6,9 @@
 # at the clock tick), the CPU cycle count (QueryProcessCycleTime, charged exactly), private bytes,
 # working set, handles, threads and the cumulative read and write operation counts (Win32_Process),
 # with the command line on a process's first tick only. The header holds the cycles per second of the
-# cycle counter, measured here on a spinning thread, so the report can turn cycles into time.
+# cycle counter, measured here on a spinning thread, so the report can turn cycles into time. A busy
+# machine takes the core from that thread and the reading comes out low (never high), so the report
+# uses the highest header of a whole results folder (lib/aggregate.cjs cycleRate), not this one alone.
 # Each row is stamped at the middle of the query that read it (t), and its cycle count at the middle
 # of the pass that read those (tc). The report (lib/aggregate.cjs) turns the cumulative figures into
 # rates, and tells a reused pid apart by its start time. run-matrix.cjs starts it once per window.
@@ -70,11 +72,15 @@ $os = Get-CimInstance Win32_OperatingSystem
 $mhz = $null
 try { $mhz = [int](Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -Name '~MHz').'~MHz' } catch { $mhz = $null }
 $cyclesPerSec = [CccPerfCycles]::PerSecond(5, 100)
+# The processor's name, so a results folder says what it ran on (a runner is drawn for each leg, and the same build under the
+# same load reads up to a fifth apart on two processors).
+$cpuName = $null
+try { $cpuName = ("$((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)" -replace '\s+', ' ').Trim() } catch { $cpuName = $null }
 Emit @((@{
   kind = 'header'; tag = $Tag; t = (Now); samplerPid = $PID; intervalSec = $IntervalSec; durationSec = $DurationSec
   logicalCpus = [int]$cs.NumberOfLogicalProcessors; memMb = [math]::Round($cs.TotalPhysicalMemory / 1MB)
   os = "$($os.Caption) $($os.BuildNumber)"; model = "$($cs.Model)"
-  cyclesPerSec = [math]::Round($cyclesPerSec); mhz = $mhz
+  cyclesPerSec = [math]::Round($cyclesPerSec); mhz = $mhz; cpuName = $cpuName
 } | ConvertTo-Json -Compress))
 
 $seen = @{}

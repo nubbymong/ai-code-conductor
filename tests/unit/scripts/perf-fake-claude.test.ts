@@ -16,6 +16,11 @@
  * root only (once a period between all the CLIs that share it, a late timer
  * and a slow write included), and the fill lines once each time fill begins.
  *
+ * The hooks knob (OPT40 PR 1): off unless `load` has hooksPerSec; then, while busy, hooksPerSec
+ * hook events a second POSTed as Claude Code posts them, to the address (loopback only) and with
+ * the headers of the http hook in the session's own settings file (--settings), each a 6 KB JSON
+ * body, PreToolUse and PostToolUse in turn; off when the file names no such address.
+ *
  * The script runs here inside a function with stand-ins for require, fs,
  * process and the timers: nothing is started, read from or written to disk
  * (content.js and fake-mode.js are the real modules).
@@ -24,12 +29,13 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRequire } from 'module'
 import { readFileSync } from 'fs'
 import path from 'path'
+import { helperHooksBlockFor } from '../../../src/main/hooks/helper-hook-commands'
 
 const STAGE_DIR = path.resolve(__dirname, '..', '..', '..', 'scripts', 'readme-shots', 'stage')
 const SRC = readFileSync(path.join(STAGE_DIR, 'fake-claude.js'), 'utf8')
 const real = createRequire(path.join(STAGE_DIR, 'fake-claude.js'))
 const CONTENT = real('./content.js')
-type Knobs = { statusPerSec: number; chunksPerSec: number; profileJsonBytes: number; profileJsonEverySec: number; root: string; fillLines: number }
+type Knobs = { statusPerSec: number; chunksPerSec: number; hooksPerSec: number; profileJsonBytes: number; profileJsonEverySec: number; root: string; fillLines: number }
 const MODE = real('./fake-mode.js') as {
   modeReader: (file: string, initial?: string, fsx?: unknown) => () => string
   loadKnobs: (raw: unknown) => Knobs
@@ -39,9 +45,56 @@ const MODE = real('./fake-mode.js') as {
   profileJsonText: (base: string, bytes: number, stamp: number) => string | null
   profileJsonRewriter: (o: Record<string, unknown>) => () => string
   fillLine: (i: number) => string
+  hookTarget: (settingsText: string, root?: string, platform?: string) => { kind: string; url?: string; headers?: Record<string, string>; program?: string; args?: string[]; timeoutMs?: number } | null
+  shellWords: (command: string) => string[] | null
+  hookEvent: (i: number, o: { sessionId: string; cwd: string; transcriptPath: string }) => { kind: string; body: string }
   FILL_LINES: number
+  HOOK_BYTES: number
 }
 const PROMO = '6d3f2a41-8c9e-4b17-9f52-0a1b2c3d4e5f'
+
+/** A stand-in for http: each request is kept, with its options and the body it was ended with. */
+type HttpCall = { options: Record<string, any>; body: string; destroyed: boolean }
+type HttpStub = { request: (options: Record<string, any>, cb?: (res: { resume: () => void }) => void) => unknown; calls: HttpCall[] }
+function httpStub(): HttpStub {
+  const calls: HttpCall[] = []
+  return {
+    calls,
+    request(options, cb) {
+      const call: HttpCall = { options, body: '', destroyed: false }
+      calls.push(call)
+      const handlers: Record<string, () => void> = {}
+      return {
+        on: (e: string, h: () => void) => { handlers[e] = h },
+        end: (body: string) => { call.body = String(body); if (cb) cb({ resume: () => undefined }) },
+        destroy: () => { call.destroyed = true },
+      }
+    },
+  }
+}
+
+/** A stand-in for child_process.spawn: each start is kept, with what it was given and the stdin it was ended with. */
+type SpawnCall = { program: string; args: string[]; options: Record<string, any>; input: string }
+type ChildStub = { spawn: (program: string, args: string[], options: Record<string, any>) => unknown; calls: SpawnCall[]; exitAll: () => void }
+function childStub(): ChildStub {
+  const calls: SpawnCall[] = []
+  const exits: Array<() => void> = []
+  return {
+    calls,
+    exitAll: () => { while (exits.length) exits.shift()!() },
+    spawn(program, args, options) {
+      const call: SpawnCall = { program, args, options, input: '' }
+      calls.push(call)
+      const handlers: Record<string, () => void> = {}
+      exits.push(() => handlers.exit?.())
+      return {
+        on: (e: string, h: () => void) => { handlers[e] = h },
+        stdin: { on: () => undefined, end: (body: string) => { call.input = String(body) } },
+        kill: () => undefined,
+      }
+    },
+  }
+}
 
 type Fake = {
   out: () => string
@@ -56,7 +109,7 @@ type Fake = {
 }
 
 /** Run fake-claude.js with stand-ins; `stage` is fake-stage.json's text (null: no file). */
-function runFake(stage: string | null, { resume = PROMO, env = {} as Record<string, string>, files = {} as Record<string, string> } = {}): Fake {
+function runFake(stage: string | null, { resume = PROMO, env = {} as Record<string, string>, files = {} as Record<string, string>, args = [] as string[], http = null as HttpStub | null, child = null as ChildStub | null } = {}): Fake {
   const out: string[] = []
   const intervals: Array<{ ms: number; fn: () => void }> = []
   const timeouts: Array<() => void> = []
@@ -87,12 +140,14 @@ function runFake(stage: string | null, { resume = PROMO, env = {} as Record<stri
   const req = (id: string) => {
     if (id === 'fs') return fsStub
     if (id === 'path') return path
+    if (id === 'http') { if (!http) throw new Error('unexpected require http'); return http }
+    if (id === 'child_process') { if (!child) throw new Error('unexpected require child_process'); return child }
     if (id.endsWith('content.js')) return CONTENT
     if (id.endsWith('fake-mode.js')) return { ...MODE, modeReader: (file: string, initial: string) => MODE.modeReader(file, initial, fsStub) }
     throw new Error('unexpected require ' + id)
   }
   const proc = {
-    argv: ['node', path.join(STAGE_DIR, 'fake-claude.js'), '--resume', resume],
+    argv: ['node', path.join(STAGE_DIR, 'fake-claude.js'), '--resume', resume, ...args],
     env,
     stdout: { columns: 120, write: (s: string) => { out.push(s); return true } },
     stdin: { isTTY: false, setRawMode: () => undefined, resume: () => undefined, on: () => undefined },
@@ -434,9 +489,9 @@ describe('the load knobs: off unless fake-stage.json has `load`', () => {
 
 describe('the load knobs, read', () => {
   it('turns every knob off that is missing, not a number or out of its range, and fill to 10,000 lines', () => {
-    expect(MODE.loadKnobs(undefined)).toEqual({ statusPerSec: 0, chunksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
-    expect(MODE.loadKnobs({ statusPerSec: '2', chunksPerSec: 1000, profileJsonBytes: 10, profileJsonEverySec: 0, fillLines: -1 })).toEqual({ statusPerSec: 0, chunksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
-    expect(MODE.loadKnobs({ statusPerSec: 2, chunksPerSec: 30, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })).toEqual({ statusPerSec: 2, chunksPerSec: 30, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })
+    expect(MODE.loadKnobs(undefined)).toEqual({ statusPerSec: 0, chunksPerSec: 0, hooksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
+    expect(MODE.loadKnobs({ statusPerSec: '2', chunksPerSec: 1000, hooksPerSec: 21, profileJsonBytes: 10, profileJsonEverySec: 0, fillLines: -1 })).toEqual({ statusPerSec: 0, chunksPerSec: 0, hooksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
+    expect(MODE.loadKnobs({ statusPerSec: 2, chunksPerSec: 30, hooksPerSec: 2, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })).toEqual({ statusPerSec: 2, chunksPerSec: 30, hooksPerSec: 2, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })
   })
 
   it('counts the chunks due from when busy began, never negative and never more than four at once', () => {
@@ -524,5 +579,284 @@ describe('the load knobs, read', () => {
     expect(rewrite()).toBe('failed')
     expect([...left.keys()]).toEqual(['C:\\stage\\h\\.claude.json'])
     expect(left.get('C:\\stage\\h\\.claude.json')).toBe('{}')
+  })
+})
+
+describe('the hooks knob: hook events as Claude Code posts them', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const SETTINGS = path.resolve('perf-hooks-stage', 'settings-abc.json')
+  const URL_OK = 'http://localhost:47811/hook/abc'
+  const TOKEN = 'perf-token-not-a-secret'
+  const entry = (url: string, extra: Record<string, unknown> = {}) => ({ matcher: '', hooks: [{ type: 'http', url, headers: { 'X-CCC-Hook-Token': TOKEN }, ...extra }] })
+  const settings = (url = URL_OK) => JSON.stringify({ model: 'x', hooks: { PreToolUse: [entry(url)], PostToolUse: [entry(url)], Stop: [entry(url)] } })
+  const stageWith = (mode: string, load?: Record<string, unknown>) => JSON.stringify({ statusDir: 'S', home: 'H', mode, ...(load ? { load } : {}) })
+  const run = async (stage: string, o: { files?: Record<string, string>; args?: string[]; http?: HttpStub | null } = {}) => {
+    const http = o.http === undefined ? httpStub() : o.http
+    const f = runFake(stage, { env: { CLAUDE_MULTI_SESSION_ID: 'abc' }, files: o.files ?? { [SETTINGS]: settings() }, args: o.args ?? ['--settings', SETTINGS], http })
+    await f.settle()
+    return { f, http: http as HttpStub }
+  }
+
+  it('posts hooksPerSec events a second while busy, to the address in its settings file, with that file\'s header and a 6 KB body', async () => {
+    const { f, http } = await run(stageWith('busy', { hooksPerSec: 2 }))
+    expect(f.intervals.map((i) => i.ms)).toContain(500)
+    tick(f, 500)
+    tick(f, 500)
+    tick(f, 500)
+    expect(http.calls).toHaveLength(3)
+    const [a, b] = http.calls
+    expect(a.options).toMatchObject({ method: 'POST', path: '/hook/abc', port: '47811' })
+    expect(['localhost', '127.0.0.1']).toContain(a.options.hostname)
+    expect(a.options.headers).toMatchObject({ 'X-CCC-Hook-Token': TOKEN, 'content-type': 'application/json' })
+    const pa = JSON.parse(a.body)
+    const pb = JSON.parse(b.body)
+    expect([pa.hook_event_name, pb.hook_event_name]).toEqual(['PreToolUse', 'PostToolUse'])
+    expect(pa.session_id).toBe('abc')
+    expect(Buffer.byteLength(a.body)).toBeGreaterThan(5800)
+    expect(Buffer.byteLength(a.body)).toBeLessThan(6500)
+    expect(a.options.headers['content-length']).toBe(Buffer.byteLength(a.body))
+    // A request that hangs is given up, never piled up.
+    expect(a.options.timeout).toBeGreaterThan(0)
+  })
+
+  it('is off unless `load` names it: no timer and no http module asked for, whatever the settings file holds', async () => {
+    // A require of http with no stand-in given would throw.
+    const { f } = await run(stageWith('busy'), { http: null })
+    expect(f.intervals.map((i) => i.ms)).toEqual([2000, 120])
+    const g = await run(stageWith('busy', { statusPerSec: 2 }), { http: null })
+    expect(g.f.intervals.map((i) => i.ms)).toContain(500)
+  })
+
+  it('is off while idle, and off when the file names no http hook, none on this machine, or cannot be read', async () => {
+    const idle = await run(stageWith('idle', { hooksPerSec: 2 }))
+    tick(idle.f, 500)
+    expect(idle.http.calls).toHaveLength(0)
+    const cases: Array<[string, Record<string, string>, string[]]> = [
+      ['a file with no hooks', { [SETTINGS]: JSON.stringify({ model: 'x' }) }, ['--settings', SETTINGS]],
+      ['a command hook only', { [SETTINGS]: JSON.stringify({ hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'hook.exe' }] }] } }) }, ['--settings', SETTINGS]],
+      ['an address on another machine', { [SETTINGS]: settings('http://example.invalid:80/hook/abc') }, ['--settings', SETTINGS]],
+      ['a file that is not JSON', { [SETTINGS]: '{"hooks": ' }, ['--settings', SETTINGS]],
+      ['no file at that path', {}, ['--settings', SETTINGS]],
+      ['no --settings at all', { [SETTINGS]: settings() }, []],
+    ]
+    for (const [name, files, args] of cases) {
+      const r = await run(stageWith('busy', { hooksPerSec: 2 }), { files, args })
+      tick(r.f, 500)
+      tick(r.f, 500)
+      expect(r.http.calls, name).toHaveLength(0)
+    }
+  })
+
+  it('reads the settings file again when it was not there at first, as Claude Code is started before the app writes it', async () => {
+    const r = await run(stageWith('busy', { hooksPerSec: 2 }), { files: {} })
+    tick(r.f, 500)
+    expect(r.http.calls).toHaveLength(0)
+    ;(r.f.disk as Map<string, string>).set(SETTINGS, settings())
+    tick(r.f, 500)
+    expect(r.http.calls).toHaveLength(1)
+  })
+
+  it('names its own session, working folder and transcript in each event, and gives a request that fails no second thought', async () => {
+    const r = await run(stageWith('busy', { hooksPerSec: 2 }))
+    tick(r.f, 500)
+    const p = JSON.parse(r.http.calls[0].body)
+    expect(p).toMatchObject({ session_id: 'abc', hook_event_name: 'PreToolUse', tool_name: expect.any(String) })
+    expect(typeof p.cwd).toBe('string')
+    // A path the app keeps (an empty one is dropped with a warning on every event: sanitiseTranscriptPath),
+    // the same one its status file names.
+    expect(p.transcript_path).toMatch(/\.claude\\projects\\[^\\]+\\[^\\]+\.jsonl$/)
+    expect(p.transcript_path).not.toMatch(/[\u0000-\u001f\u007f]/)
+    const status = JSON.parse(r.f.writes.find((w: { text: string }) => w.text.includes('"transcriptPath"'))!.text) as { transcriptPath: string }
+    expect(p.transcript_path).toBe(status.transcriptPath)
+  })
+})
+
+// Review finding: a build that holds its sessions through the session helper (beta.39 and after) swaps the http hooks of
+// the settings file for the helper's hook command (session-hooks-writer.ts switchHooksToHelper), so an http-only stand-in
+// gave those builds no hook load while 2.1.2 got 20 a second. Claude Code runs a command hook by starting its command once
+// per event with the event as JSON on its stdin; the stand-in does the same for the one command it can recognise.
+describe('the hooks knob: the helper\'s hook command, as a held session has it', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const WIN = process.platform === 'win32'
+  const ROOT = WIN ? 'C:\\perf-stage' : '/perf-stage'
+  const slash = (p: string) => p.replace(/\\/g, '/')
+  const HELPER = WIN ? 'C:\\perf-stage\\data\\helper\\0.4.0-abc123\\aicc-helper.exe' : '/perf-stage/data/helper/0.4.0-abc123/aicc-helper'
+  const STORE = WIN ? 'C:\\perf-stage\\data\\helper\\store' : '/perf-stage/data/helper/store'
+  const SID = 'ag11d9f1360e0f0b20514d5f69fc277a'
+  const launcher = WIN ? 'git-bash' : 'sh'
+  const block = (o: Partial<{ helperPath: string; store: string; sid: string }> = {}) => helperHooksBlockFor({ helperPath: HELPER, store: STORE, sid: SID, launcher, ...o }, ['PreToolUse', 'PostToolUse', 'Stop'])!
+  const file = (hooks: Record<string, unknown>) => JSON.stringify({ model: 'x', hooks })
+  const SETTINGS = path.resolve('perf-hooks-stage', 'settings-cmd.json')
+  const stageWith = (mode: string, load?: Record<string, unknown>) => JSON.stringify({ statusDir: 'S', home: 'H', mode, ...(load ? { load } : {}) })
+  const run = async (settings: string, o: { load?: Record<string, unknown>; child?: ChildStub | null } = {}) => {
+    const child = o.child === undefined ? childStub() : o.child
+    const f = runFake(stageWith('busy', o.load ?? { hooksPerSec: 2, root: ROOT }), { env: { CLAUDE_MULTI_SESSION_ID: SID }, files: { [SETTINGS]: settings }, args: ['--settings', SETTINGS], child })
+    await f.settle()
+    return { f, child: child as ChildStub }
+  }
+
+  it('reads the command the app writes for a held session, quoted for its launcher, as the program and arguments it runs', () => {
+    const t = MODE.hookTarget(file(block()), ROOT)
+    expect(t).toEqual({ kind: 'command', program: WIN ? slash(HELPER) : HELPER, args: ['hook', '--store', WIN ? slash(STORE) : STORE, '--session', SID], timeoutMs: 10_000 })
+  })
+
+  it('reads the same command when the path has a space and an apostrophe in it', () => {
+    const root = WIN ? 'C:\\Users\\Sean O\'Brien\\perf stage' : '/home/sean o\'brien/perf stage'
+    const helper = (WIN ? root + '\\data\\helper\\0.4.0-abc\\aicc-helper.exe' : root + '/data/helper/0.4.0-abc/aicc-helper')
+    const store = (WIN ? root + '\\data\\helper\\store' : root + '/data/helper/store')
+    const t = MODE.hookTarget(file(block({ helperPath: helper, store })), root)
+    expect(t).toMatchObject({ kind: 'command', program: WIN ? slash(helper) : helper, args: ['hook', '--store', WIN ? slash(store) : store, '--session', SID] })
+  })
+
+  it("takes the entry's timeout in seconds, at most ten, and ten when it has none", () => {
+    const entry = (timeout?: unknown) => {
+      const b = block()
+      const h = (b.PreToolUse[0] as { hooks: Array<Record<string, unknown>> }).hooks[0]
+      if (timeout === undefined) delete h.timeout; else h.timeout = timeout
+      return file(b)
+    }
+    expect([entry(3), entry(10), entry(99), entry(undefined), entry('x'), entry(0)].map((t) => MODE.hookTarget(t, ROOT)!.timeoutMs)).toEqual([3000, 10_000, 10_000, 10_000, 10_000, 10_000])
+  })
+
+  it('splits a command as the shell reads it, and refuses what a shell would do something with', () => {
+    expect(MODE.shellWords("'C:/a b/x.exe' hook --store 'C:/s' --session s1")).toEqual(['C:/a b/x.exe', 'hook', '--store', 'C:/s', '--session', 's1'])
+    expect(MODE.shellWords("C:/Users/'Sean O'\"'\"'Brien'/x.exe hook")).toEqual(["C:/Users/Sean O'Brien/x.exe", 'hook'])
+    expect(MODE.shellWords("'it'\\''s' x")).toEqual(["it's", 'x'])
+    expect(MODE.shellWords('"a b" c')).toEqual(['a b', 'c'])
+    expect(MODE.shellWords('')).toEqual([])
+    for (const bad of ['x; calc', 'x | y', 'x & y', 'x > f', 'x < f', 'x $(y)', 'x ' + String.fromCharCode(96) + 'y' + String.fromCharCode(96), 'x $HOME', 'x "$HOME"', 'x *', 'x ~', "x 'open", 'x "open', 'x\ny', 'x\\']) {
+      expect(MODE.shellWords(bad), bad).toBeNull()
+    }
+  })
+
+  it('refuses a command that is not exactly the helper\'s hook mode inside the staging root', () => {
+    const w = (command: string) => file({ PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command }] }] })
+    const ok = "'C:/perf-stage/data/helper/0.4.0-abc/aicc-helper.exe' hook --store 'C:/perf-stage/data/helper/store' --session " + SID
+    expect(MODE.hookTarget(w(ok), 'C:\\perf-stage', 'win32')).toMatchObject({ kind: 'command' })
+    const bad: Record<string, string> = {
+      'a program outside the root': ok.replace("'C:/perf-stage/data/helper/0.4.0-abc/aicc-helper.exe'", "'C:/elsewhere/aicc-helper.exe'"),
+      'a root\'s sibling that starts with the same letters': ok.replace('C:/perf-stage/data', 'C:/perf-stage-other/data'),
+      'a program that climbs out of the root': ok.replace("'C:/perf-stage/data/helper/0.4.0-abc/aicc-helper.exe'", "'C:/perf-stage/../x/aicc-helper.exe'"),
+      'another program': ok.replace('aicc-helper.exe', 'calc.exe'),
+      'the status mode': ok.replace(' hook ', ' status '),
+      'the hold mode': ok.replace(' hook ', ' hold '),
+      'a store outside the root': ok.replace("--store 'C:/perf-stage/data/helper/store'", "--store 'C:/elsewhere/store'"),
+      'an extra argument': ok + ' --open x',
+      'a missing session': ok.replace(' --session ' + SID, ''),
+      'a session id that breaks the helper\'s pattern': ok.replace(SID, 'x;y'),
+      'a command chained after it': ok + '; calc',
+      'a substitution in it': ok.replace('--store', '$(calc) --store'),
+    }
+    for (const [name, command] of Object.entries(bad)) expect(MODE.hookTarget(w(command), 'C:\\perf-stage', 'win32'), name).toBeNull()
+    // Without a staging root nothing is inside it.
+    expect(MODE.hookTarget(w(ok), '', 'win32')).toBeNull()
+    expect(MODE.hookTarget(w(ok), undefined, 'win32')).toBeNull()
+  })
+
+  it('takes the first hook it can run, an http one or the helper\'s command, in the order the file gives them', () => {
+    const http = { type: 'http', url: 'http://localhost:1234/hook/' + SID, headers: { 'X-CCC-Hook-Token': 't' } }
+    const cmd = (block().PreToolUse[0] as { hooks: unknown[] }).hooks[0]
+    expect(MODE.hookTarget(file({ PreToolUse: [{ matcher: '', hooks: [cmd] }], PostToolUse: [{ matcher: '', hooks: [http] }] }), ROOT)!.kind).toBe('command')
+    expect(MODE.hookTarget(file({ PreToolUse: [{ matcher: '', hooks: [http] }], PostToolUse: [{ matcher: '', hooks: [cmd] }] }), ROOT)!.kind).toBe('http')
+    expect(MODE.hookTarget(file({ PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'calc.exe' }, cmd] }] }), ROOT)!.kind).toBe('command')
+  })
+
+  it('starts the helper once for each event, with no shell, the 6 KB event on its stdin, hidden, and a time limit', async () => {
+    const { f, child } = await run(file(block()))
+    expect(f.intervals.map((i) => i.ms)).toContain(500)
+    tick(f, 500)
+    tick(f, 500)
+    tick(f, 500)
+    expect(child.calls).toHaveLength(3)
+    const [a, b] = child.calls
+    expect(a.program).toBe(WIN ? slash(HELPER) : HELPER)
+    expect(a.args).toEqual(['hook', '--store', WIN ? slash(STORE) : STORE, '--session', SID])
+    expect(a.options).toMatchObject({ windowsHide: true })
+    expect(a.options.shell).toBeFalsy()
+    expect(a.options.stdio[0]).toBe('pipe')
+    expect(a.options.timeout).toBe(10_000)
+    const pa = JSON.parse(a.input)
+    const pb = JSON.parse(b.input)
+    expect([pa.hook_event_name, pb.hook_event_name]).toEqual(['PreToolUse', 'PostToolUse'])
+    expect(pa.session_id).toBe(SID)
+    expect(Buffer.byteLength(a.input)).toBeGreaterThan(5800)
+    expect(Buffer.byteLength(a.input)).toBeLessThan(6500)
+  })
+
+  it('needs no http module for it, and no child_process for an http hook', async () => {
+    // A require of http with no stand-in given would throw; so would one of child_process.
+    const { f, child } = await run(file(block()))
+    tick(f, 500)
+    expect(child.calls).toHaveLength(1)
+    const http = await (async () => {
+      const h = httpStub()
+      const f2 = runFake(stageWith('busy', { hooksPerSec: 2, root: ROOT }), { env: { CLAUDE_MULTI_SESSION_ID: 'abc' }, files: { [SETTINGS]: file({ PreToolUse: [{ matcher: '', hooks: [{ type: 'http', url: 'http://localhost:1/hook/abc', headers: {} }] }] }) }, args: ['--settings', SETTINGS], http: h })
+      await f2.settle()
+      tick(f2, 500)
+      return h
+    })()
+    expect(http.calls).toHaveLength(1)
+  })
+
+  it('never has more than eight of the helper\'s processes running: an event that finds eight is dropped, not queued', async () => {
+    const { f, child } = await run(file(block()))
+    for (let i = 0; i < 12; i++) tick(f, 500)
+    expect(child.calls).toHaveLength(8)
+    // One ends: the next event is started.
+    child.exitAll()
+    tick(f, 500)
+    expect(child.calls).toHaveLength(9)
+  })
+
+  it('gives a start that throws no second thought, and keeps going', async () => {
+    const boom: ChildStub = { calls: [], exitAll: () => undefined, spawn: () => { throw new Error('spawn EPERM') } }
+    const { f } = await run(file(block()), { child: boom })
+    expect(() => { tick(f, 500); tick(f, 500) }).not.toThrow()
+  })
+
+  it('is off for a command it cannot recognise, and off while idle', async () => {
+    const other = file({ PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'calc.exe' }] }] })
+    const r = await run(other)
+    tick(r.f, 500)
+    expect(r.child.calls).toHaveLength(0)
+    const c2 = childStub()
+    const idle = runFake(stageWith('idle', { hooksPerSec: 2, root: ROOT }), { env: { CLAUDE_MULTI_SESSION_ID: SID }, files: { [SETTINGS]: file(block()) }, args: ['--settings', SETTINGS], child: c2 })
+    await idle.settle()
+    tick(idle, 500)
+    expect(c2.calls).toHaveLength(0)
+  })
+})
+
+describe('the hooks knob, read', () => {
+  it('turns hooksPerSec on from 0.1 to 20 a second, off outside that', () => {
+    expect([0.1, 2, 20].map((v) => MODE.loadKnobs({ hooksPerSec: v }).hooksPerSec)).toEqual([0.1, 2, 20])
+    expect([0, 0.05, 21, '2', null].map((v) => MODE.loadKnobs({ hooksPerSec: v }).hooksPerSec)).toEqual([0, 0, 0, 0, 0])
+  })
+
+  it('finds the first http hook of a settings file on this machine, and nothing else', () => {
+    const e = (hooks: unknown[]) => ({ matcher: '', hooks })
+    const file = (hooks: Record<string, unknown>) => JSON.stringify({ hooks })
+    expect(MODE.hookTarget(file({ PreToolUse: [e([{ type: 'http', url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't', n: 3 } }])] }))).toEqual({ kind: 'http', url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't' } })
+    expect(MODE.hookTarget(file({ Stop: [e([{ type: 'command', command: 'x' }, { type: 'http', url: 'http://127.0.0.1:9/hook/s', headers: {} }])] }))?.url).toBe('http://127.0.0.1:9/hook/s')
+    for (const bad of ['', '{', '[]', 'null', file({}), file({ PreToolUse: 'x' }), file({ PreToolUse: [e([{ type: 'http', url: 'https://localhost:1/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'http://evil.invalid/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'http://localhost:1234@evil.invalid/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'not a url' }])] })]) {
+      expect(MODE.hookTarget(bad), bad).toBeNull()
+    }
+  })
+
+  it('writes a PreToolUse then a PostToolUse event of 6 KB, each carrying its own tool call, with nothing a JSON writer would escape', () => {
+    const ctx = { sessionId: 'abc', cwd: 'C:\\dev\\web', transcriptPath: 'C:\\h\\.claude\\projects\\x\\u.jsonl' }
+    const a = MODE.hookEvent(0, ctx)
+    const b = MODE.hookEvent(1, ctx)
+    const c = MODE.hookEvent(2, ctx)
+    expect([a.kind, b.kind, c.kind]).toEqual(['PreToolUse', 'PostToolUse', 'PreToolUse'])
+    for (const x of [a, b, c]) {
+      expect(Buffer.byteLength(x.body)).toBeGreaterThanOrEqual(MODE.HOOK_BYTES - 64)
+      expect(Buffer.byteLength(x.body)).toBeLessThanOrEqual(MODE.HOOK_BYTES + 64)
+      expect(JSON.parse(x.body)).toMatchObject({ session_id: 'abc', cwd: ctx.cwd, transcript_path: ctx.transcriptPath, hook_event_name: x.kind })
+    }
+    expect(JSON.parse(a.body).tool_use_id).toBe(JSON.parse(b.body).tool_use_id)
+    expect(JSON.parse(a.body).tool_use_id).not.toBe(JSON.parse(c.body).tool_use_id)
+    expect(JSON.parse(b.body).tool_response).toBeDefined()
+    expect(MODE.HOOK_BYTES).toBe(6144)
   })
 })

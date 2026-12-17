@@ -21,6 +21,18 @@
 // writes compare.md and compare.json into the after folder (and prints them): each figure of each
 // window both builds measured, before, after and the change, and the cold starts.
 //
+// Three builds side by side, for the stable release notes (2.1.3-beta.40, OPT40 PR 1):
+//
+//   node scripts/perf/report.cjs --builds <build folder> <build folder> [<build folder>] [--out stable-notes.md] [--quick]
+//
+// Each build folder holds that build's results folders (the CI job's layout: probes-1, probes-2 and
+// day, each a run-matrix.cjs results folder, the probes with --n 1,10,25 and the day with --day).
+// It writes one table, in the order the folders are given: the app's processor at rest and with 10 and
+// with 25 working tabs, its memory after the start and after the day, the MB an hour it grew from
+// minute 30 to the end, and the log lines and file calls an hour, each cell the mean of the build's
+// runs with their spread; a cell a build cannot give reads "not measured", never 0. --quick marks a
+// shortened plan's table as not to be quoted. The table is stable-notes.md (and stable-notes.json).
+//
 // CPU comes from the sampler's cycle counts for every process (QueryProcessCycleTime, charged
 // exactly), mean and p95 alike. A cell without them is marked: `a` when it is the app's own figure
 // (app.getAppMetrics between the window's two snapshots, its own processes only), `w` when it is
@@ -36,6 +48,36 @@ const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
+
+/** A processor's name with its whitespace squeezed. */
+const squeeze = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '')
+/** The processor a results folder was measured on: the name the sampler's headers carry (cpuName), else the run record's,
+ *  and the MHz Windows reports. Either may be missing (a folder from before the name was read has the MHz only). */
+function processorOf(record, headers, rate) {
+  const named = (headers || []).map((h) => squeeze(h && h.cpuName)).find(Boolean)
+  return { name: named || squeeze(record && record.machine && record.machine.processor) || null, mhz: (rate && rate.mhz) || null }
+}
+/** What tells two processors apart: the name when it has one, else the MHz; null when neither was recorded. */
+const processorKey = (p) => squeeze(p && p.name) || (p && p.mhz ? `${p.mhz} MHz` : null)
+/** A processor as the table names it. */
+const processorLabel = (p) => { const n = squeeze(p && p.name); return n && p.mhz ? `${n} (${p.mhz} MHz)` : n || (p && p.mhz ? `${p.mhz} MHz` : null) }
+/** The distinct processors of a list of folders' processors (by processorKey), in the order met; none recorded are left out. */
+function distinctProcessors(list) {
+  const seen = new Map()
+  for (const p of list || []) { const k = processorKey(p); if (k !== null && !seen.has(k)) seen.set(k, p) }
+  return [...seen.values()]
+}
+/** The processors a build's probes (or day) ran on, as one phrase: "2445 MHz", or "a and b" for two, or "not recorded". */
+const processorPhrase = (list) => (list && list.length ? list.map(processorLabel).join(' and ') : 'not recorded')
+/** Whether the builds' probes did not all run on the same processor: more than one processor among them all
+ *  (a build whose own two runs were on two counts too). A build with none recorded is not compared. */
+const probesProcessorsDiffer = (builds) => distinctProcessors(builds.flatMap((b) => (b.processors && b.processors.probes) || [])).length > 1
+
+/** What kind of run a run.json is: the day (--day), the probes grid (--probes) or the B1 grid. */
+function runKind(record) {
+  const o = (record && record.options) || {}
+  return o.day ? 'day' : o.probes ? 'probes' : 'grid'
+}
 
 /** The main-profile functions the probes read in every profile (inclusive ms per second): the
  *  Services publish, every .claude.json read and parse, and the identity poll's own per-session
@@ -71,7 +113,9 @@ function contextOf(w, record, extra = []) {
 
 /** A window's process rows: each one's role, or null when it is neither in the app's process tree
  *  nor a process always reported: Defender, WMI, the harness, and the staging root's own session
- *  helper and vision browser (their command lines name the root; another install's are not ours). */
+ *  helper and vision browser (their command lines name the root; another install's are not ours),
+ *  with what each of that root's holders runs (its console hosts, shells and CLIs): a holder is
+ *  started detached, so its parent is gone and they are not in main's own tree. */
 function roleFunction(parsed, ctx, record, runRec) {
   const harness = new Set([...(record.harnessPids || []), parsed.header && parsed.header.samplerPid].filter(Boolean))
   const c = { ...ctx, harnessPids: harness }
@@ -85,23 +129,30 @@ function roleFunction(parsed, ctx, record, runRec) {
   const mainPid = C.findMainPid(list, runRec && runRec.appPid)
   const tree = mainPid ? C.processTree(list, mainPid) : new Set()
   const root = String(record.stageRoot || '').toLowerCase()
+  const namesRoot = (row) => !!root && String(row.cmd || '').toLowerCase().includes(root)
+  for (const row of list) {
+    if (!namesRoot(row) || C.classifyProcess(row, c) !== 'helper-hold') continue
+    for (const pid of C.processTree(list, row.pid)) tree.add(pid)
+  }
   const always = /^(msmpeng\.exe|wmiprvse\.exe)$/i
   return (row) => {
     const role = C.classifyProcess(row, c)
     if (role === 'harness' || tree.has(row.pid)) return role
     if (always.test(row.name)) return role
-    if ((role === 'vision-chrome' || role === 'helper' || role === 'helper-hold') && root && String(row.cmd || '').toLowerCase().includes(root)) return role
+    if ((role === 'vision-chrome' || role === 'helper' || role === 'helper-hold') && namesRoot(row)) return role
     return null
   }
 }
 
 /** The samples of [from, to] by role. Only the range's own ticks: a sample file another run appended
- *  to must not add that run's processes as zeros. CPU from the cycle counts where the header gives
- *  the counter's rate. */
-function analyseSamples(parsed, ctx, record, runRec, range) {
+ *  to must not add that run's processes as zeros. CPU from the cycle counts at `cyclesPerSec`: the
+ *  results folder's one rate (A.cycleRate; null when the folder has none, and then Windows' own time).
+ *  Without one given, the rate the file's own header read, which is only the right rate for a window
+ *  read on a quiet machine: a window read under load reads it low and its percentages high. */
+function analyseSamples(parsed, ctx, record, runRec, range, cyclesPerSec) {
   const roleOf = roleFunction(parsed, ctx, record, runRec)
-  const cyclesPerSec = parsed.header && Number(parsed.header.cyclesPerSec) > 0 ? Number(parsed.header.cyclesPerSec) : null
-  return { header: parsed.header, roles: A.summarizeByRole(parsed.rows, { ...range, roleOf, cyclesPerSec }).sort(byRoleOrder) }
+  const own = parsed.header && Number(parsed.header.cyclesPerSec) > 0 ? Number(parsed.header.cyclesPerSec) : null
+  return { header: parsed.header, roles: A.summarizeByRole(parsed.rows, { ...range, roleOf, cyclesPerSec: cyclesPerSec === undefined ? own : cyclesPerSec }).sort(byRoleOrder) }
 }
 
 /** CPU per role from the app's own figures between two snapshots, as a plain object; empty when
@@ -141,7 +192,34 @@ function groupCpu(cell, group) {
 const MARK = Object.freeze({ cycles: '', app: ' a', windows: ' w' })
 /** A CPU cell for a table: the value, then its source's mark when it is not the cycle counts. */
 const markCpu = (c, d = 2) => (c.value === null ? '-' : A.fixed(c.value, d) + (MARK[c.source] || ''))
-const markGroup = (g, d = 2) => A.fixed(g.value, d) + g.sources.map((s) => MARK[s] || '').join('')
+// A group none of whose roles gave a reading is not 0: it was not measured.
+const markGroup = (g, d = 2) => (g.sources.length ? A.fixed(g.value, d) + g.sources.map((s) => MARK[s] || '').join('') : 'not measured')
+/** A group's value for the repeat figures: null when no role of it gave a reading. */
+const groupValue = (cell, group) => { const g = groupCpu(cell, group); return g.sources.length ? g.value : null }
+
+/** The pids of the processes in a sample the app owns (a role of its own or its terminals' group), as roleOf gives them. */
+function appPidsOf(parsed, roleOf) {
+  const pids = new Set()
+  for (const row of parsed.rows) if (groupOf(roleOf(row)) !== null) pids.add(row.pid)
+  return [...pids]
+}
+
+/** The CLIs seen running at once in a window, fewest to most, from its roles; null when no CLI row was seen. */
+function sessionsLiveOf(roles) {
+  const cli = (roles || []).find((r) => r.role === 'fake-claude')
+  return cli ? { min: cli.minConcurrent || 0, max: cli.maxConcurrent || 0 } : null
+}
+const sessionsLiveWord = (cell) => (!cell.sessionsLive ? 'not measured' : cell.sessionsLive.min === cell.sessionsLive.max ? String(cell.sessionsLive.min) : `${cell.sessionsLive.min} to ${cell.sessionsLive.max}`)
+
+/**
+ * Whether a window had all its tabs: the CLIs seen running were never fewer than the tabs it was meant
+ * to have (cell.n). A window with fewer, or with no CLI row to count, is not a figure for that many tabs
+ * (a tab that died would make the build look cheaper). A cell that records no tabs has nothing to compare.
+ */
+function tabsAllLive(cell) {
+  if (!cell || !Number.isFinite(cell.n) || cell.n <= 0) return true
+  return !!cell.sessionsLive && cell.sessionsLive.min >= cell.n
+}
 const CPU_NOTE = 'Unmarked CPU is from the sampler\'s cycle counts (QueryProcessCycleTime), mean and p95 alike. `a`: the app\'s own figure (app.getAppMetrics), where the samples had no cycle count. `w`: Windows\' tick-sampled time, which can read low or high for processes that run in short timer-driven bursts (on the VM at N=25 busy, console hosts 0.03 against 3.44 from their cycles, the GPU process 6.14 against 3.66).'
 
 /** The runs that failed, and the planned runs that never started (the grid was cut short). */
@@ -183,11 +261,11 @@ const sweepWord = (s) => (!s.length ? 'no' : s.some((x) => x.where === 'in') ? '
  * marks around it; its renderer figures from its own Performance readings. The reduced part is
  * valid only when the page took the emulation.
  */
-function abParts(ab, parsed, ctx, record, runRec) {
+function abParts(ab, parsed, ctx, record, runRec, cyclesPerSec) {
   const r = ab.result || {}
   const m = r.marks || {}
   const part = (name, from, to, a, b, metrics) => {
-    const cell = { roles: analyseSamples(parsed, ctx, record, runRec, { from, to }).roles, appCpu: appCpu(a, b, ctx) }
+    const cell = { roles: analyseSamples(parsed, ctx, record, runRec, { from, to }, cyclesPerSec).roles, appCpu: appCpu(a, b, ctx) }
     return {
       name, from, to,
       renderer: metrics && metrics.start && metrics.end ? A.perfMetricsDelta(metrics.start.metrics, metrics.end.metrics) : null,
@@ -271,7 +349,7 @@ function mainProfileSplit(p) {
 
 /** The rows a cell is summarised by in the repeat table: the two totals, then each role. */
 function cellFigures(cell) {
-  const out = { 'App total': groupCpu(cell, 'app').value, 'Terminals total': groupCpu(cell, 'terminals').value }
+  const out = { 'App total': groupValue(cell, 'app'), 'Terminals total': groupValue(cell, 'terminals') }
   for (const r of cell.roles || []) if (groupOf(r.role)) out[roleLabel(r.role)] = cpuOf(cell, r.role).value
   for (const r of Object.keys(cell.appCpu || {})) if (groupOf(r) && !(roleLabel(r) in out)) out[roleLabel(r)] = cpuOf(cell, r).value
   return out
@@ -333,7 +411,24 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     dir, appVersion: record.options && record.options.appVersion, checkout: record.checkout || null, started: record.started, finished: record.finished,
     aborted: record.aborted || null, header: null, windows: [], profiles: [], ab: [], failed: failedRuns(record), cleanup: [],
     probes: !!(record.options && record.options.probes), label: record.label || null, app: record.app || null, load: (record.options && record.options.load) || null, probeSetup: [], starts: null,
+    kind: runKind(record), machine: record.machine || null, processor: null, day: null,
   }
+  // Each file is read once. The cycle counter's rate is one for the folder (one machine): the highest of the
+  // sampler headers of every window's and A/B's sample file (A.cycleRate), read before any window is analysed.
+  const jsonCache = new Map()
+  const readJson = (file) => { if (!jsonCache.has(file)) jsonCache.set(file, JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))); return jsonCache.get(file) }
+  const samplesCache = new Map()
+  const readSamples = (file) => { if (!samplesCache.has(file)) samplesCache.set(file, A.parseSampleText(fs.readFileSync(path.join(dir, file), 'utf8'))); return samplesCache.get(file) }
+  const sampleFiles = new Set()
+  for (const runRec of record.runs) {
+    if (runRec.kind === 'starts') continue
+    for (const wref of runRec.windows) sampleFiles.add(readJson(wref.file).samples)
+    for (const abRef of runRec.ab) sampleFiles.add(readJson(abRef.file).samples)
+  }
+  sampleFiles.delete(undefined)
+  const rate = A.cycleRate([...sampleFiles].flatMap((file) => readSamples(file).headers))
+  json.cycleRate = rate
+  json.processor = processorOf(record, [...sampleFiles].flatMap((file) => readSamples(file).headers), rate)
   const raw = new Map()
   for (const runRec of record.runs) {
     json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [], freezes: runRec.freezes || null })
@@ -343,17 +438,19 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       continue
     }
     for (const wref of runRec.windows) {
-      const w = JSON.parse(fs.readFileSync(path.join(dir, wref.file), 'utf8'))
+      const w = readJson(wref.file)
       raw.set(w.tag, w)
       const ctx = contextOf(w, record)
-      const parsed = A.parseSampleText(fs.readFileSync(path.join(dir, w.samples), 'utf8'))
-      const a = analyseSamples(parsed, ctx, record, runRec, { from: w.from, to: w.to })
+      const parsed = readSamples(w.samples)
+      const a = analyseSamples(parsed, ctx, record, runRec, { from: w.from, to: w.to }, rate.perSec)
       json.header = json.header || a.header
-      const cli = a.roles.find((r) => r.role === 'fake-claude') || {}
       const queryMs = A.mean(parsed.ticks.filter((t) => t.t >= w.from && t.t <= w.to).map((t) => Number(t.queryMs)))
+      // The day's first reading names the processes of the app already running (holders, helper, terminals): the tree its process starts are counted under.
+      const appPids = json.kind === 'day' ? appPidsOf(parsed, roleFunction(parsed, ctx, record, runRec)) : null
       json.windows.push({
         tag: w.tag, kind: w.kind || null, n: w.n, mode: w.mode, focus: w.focus || null, off: w.off, from: w.from, to: w.to,
-        sessionsLive: { min: cli.minConcurrent || 0, max: cli.maxConcurrent || 0 },
+        sessionsLive: sessionsLiveOf(a.roles),
+        ...(appPids ? { appPids } : {}),
         roles: a.roles, appCpu: appCpu(w.mainStart, w.mainEnd, ctx), renderer: rendererDelta(w), services: serviceRows(w),
         sweeps: expectedSweeps(msOf(w.appStartedAt !== undefined ? w.appStartedAt : runRec.appStartedAt), w.from, w.to),
         queryMs, cyclesPerSec: (a.header && a.header.cyclesPerSec) || null,
@@ -382,13 +479,13 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       })
     }
     for (const abRef of runRec.ab) {
-      const ab = JSON.parse(fs.readFileSync(path.join(dir, abRef.file), 'utf8'))
+      const ab = readJson(abRef.file)
       if (!ab.result || ab.result.error || !ab.switchAt) { json.ab.push({ tag: ab.tag, error: (ab.result && ab.result.error) || 'no switch time' }); continue }
-      const w = JSON.parse(fs.readFileSync(path.join(dir, `window-${ab.tag}.json`), 'utf8'))
+      const w = readJson(`window-${ab.tag}.json`)
       const m = ab.result.marks || {}
       const ctx = contextOf(w, record, [m.start, m.switch, m.back, m.end])
-      const parsed = A.parseSampleText(fs.readFileSync(path.join(dir, ab.samples), 'utf8'))
-      json.ab.push({ tag: ab.tag, reduceMatched: ab.result.reduceMatched, parts: abParts(ab, parsed, ctx, record, runRec) })
+      const parsed = readSamples(ab.samples)
+      json.ab.push({ tag: ab.tag, reduceMatched: ab.result.reduceMatched, parts: abParts(ab, parsed, ctx, record, runRec, rate.perSec) })
     }
   }
   // Every window's probe figures, once its profile (taken after it) is read.
@@ -398,7 +495,23 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     cell.pageFocus = P.windowPageFocus(w)
     cell.probes = cellProbeFigures(w, cell, json.profiles.find((p) => p.tag === cell.tag), serviceIds)
   }
+  if (json.kind === 'day') json.day = analyseDay(dir, record, json, raw)
   return { record, json }
+}
+
+/** The day's figures (lib/probes.cjs dayFigures) from its analysed windows and their records, with the
+ *  process-start trace the run kept (read when it is there). */
+function analyseDay(dir, record, json, raw) {
+  const runRec = (record.runs || []).find((r) => r.kind === 'day') || {}
+  const readings = json.windows.map((cell) => {
+    const w = raw.get(cell.tag) || {}
+    return { tag: cell.tag, mode: cell.mode, from: cell.from, to: cell.to, tabsAll: tabsAllLive(cell), appPids: cell.appPids || [], privateMb: appPrivateMb(cell), heap: w.heap || null, log: w.log || null, mainEnd: w.mainEnd || null }
+  })
+  let starts = null
+  if (runRec.startsTrace && fs.existsSync(path.join(dir, runRec.startsTrace))) starts = P.parseStartTrace(fs.readFileSync(path.join(dir, runRec.startsTrace), 'utf8'))
+  const plan = ((record.plan || []).find((r) => r.kind === 'day') || { phases: [] }).phases
+  const plannedBusy = plan.filter((p) => p.mode === 'busy').length || null
+  return { ...P.dayFigures(readings, { starts, mainPid: runRec.appPid || null, plannedBusy }), errors: runRec.errors || [], startsError: runRec.startsError || null }
 }
 
 function rendererDelta(w) {
@@ -426,6 +539,17 @@ function serviceRows(w) {
   })
 }
 
+/** The sentence that says which cycle rate a folder's CPU figures use, and why (A.cycleRate): the counter has one
+ *  rate on a machine, and a window's own reading of it reads low when the machine was busy. */
+function rateSentence(rate) {
+  if (!rate || !rate.perSec) return "not measured (an older sampler), so CPU is Windows' tick-sampled time"
+  const mc = (v) => A.fixed(v / 1e6, 0)
+  if (rate.source === 'mhz') return `one rate for the whole folder: Windows reports ${rate.mhz} MHz and no window read within 2 % of it (the highest read ${mc(rate.highest)} million cycles a second, while the machine was busy), so the processor's own ${mc(rate.perSec)} million cycles a second is used`
+  const which = rate.windows === 1 ? "the one window's reading" : `the highest of its ${rate.windows} windows' readings`
+  const low = rate.lowest < rate.highest ? ` (the lowest read ${mc(rate.lowest)}, while the machine was busy)` : ''
+  return `one rate for the whole folder: ${which}, ${mc(rate.perSec)} million cycles a second${low}${rate.mhz ? `; Windows reports ${rate.mhz} MHz` : ''}`
+}
+
 /** report.md for one folder. pooledWith: { runs, first } when it is one of several folders, whose
  *  ablation verdict the first folder's report gives once for all of them. */
 function renderFolder(record, json, serviceMap, { functions = [], pooledWith = null } = {}) {
@@ -439,7 +563,7 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
   md.push('')
   md.push(`Measured ${new Date(record.started).toISOString().slice(0, 16).replace('T', ' ')} UTC on the Windows test VM: ${h.logicalCpus || '?'} logical CPUs, ${h.memMb || '?'} MB, ${h.os || '?'}. Harness at commit ${co.commit || '(not recorded)'}${co.changed ? ' with local changes' : ''}. The installed app ran in session 0 from SSH, on a README staging root, with the fake Claude CLI (scripts/readme-shots/stage/fake-claude.js).${json.aborted ? ` The run was cut short: ${json.aborted}.` : ''}`)
   md.push('')
-  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter ran at ${h.cyclesPerSec ? f0(h.cyclesPerSec / 1e6) + ' million cycles per second' : '(not measured: an older sampler)'}${h.mhz ? ` (Windows reports ${h.mhz} MHz)` : ''}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s${json.load ? ` (with the probes' load knobs, ${json.load}, at their rates instead: "The beta.33 probes" below)` : ''}, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
+  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter: ${rateSentence(json.cycleRate)}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s${json.load ? ` (with the probes' load knobs, ${json.load}, at their rates instead: "The beta.33 probes" below)` : ''}, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
   md.push('')
   md.push('Caveats: session 0 forces DOM terminals (`--dom-terminals`) and the VM has no GPU (software GL), so renderer and GPU figures are not comparable to a desktop with WebGL terminals. The fake CLI is not Claude Code (no hook events, its own output rate), so read the numbers as relative between windows, not absolute. Defender is on but the VM does not reproduce desktop file churn; I/O ops/s (read + write operations, which include pipe and socket I/O, not only files) is the proxy.')
   md.push('')
@@ -468,7 +592,7 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
     row('**App total (Electron, helper, vision)**', (cell) => markGroup(groupCpu(cell, 'app'))),
     row('**Terminals total (shell, console host, CLI)**', (cell) => markGroup(groupCpu(cell, 'terminals'))),
     ...roles.map((role) => row(roleLabel(role), (cell) => markCpu(cpuOf(cell, role)))),
-    row('Sessions live (CLIs running at once, fewest to most)', (cell) => (cell.sessionsLive.min === cell.sessionsLive.max ? String(cell.sessionsLive.min) : `${cell.sessionsLive.min} to ${cell.sessionsLive.max}`)),
+    row('Sessions live (CLIs running at once, fewest to most)', (cell) => sessionsLiveWord(cell)),
     row('Main JS thread busy % (CPU profile, where taken)', (cell) => f1(profileOf(cell.tag).mainBusyPct)),
     row('Renderer main thread busy % (CDP task time)', (cell) => f1(cell.renderer && cell.renderer.taskBusyPct)),
     row('Tokenomics full sweep in the window (estimated)', (cell) => sweepWord(cell.sweeps)),
@@ -798,8 +922,187 @@ function renderSpread(folders) {
   return md
 }
 
+// ---- The stable-notes table (--builds) ----
+
+/** The app's CPU in a window, % of one core, or null when the window gave none (never 0 for a window
+ *  that has no process figure). */
+function appCpuValue(cell) {
+  if (!cell || !tabsAllLive(cell)) return null
+  const g = groupCpu(cell, 'app')
+  return g.sources.length ? g.value : null
+}
+
+/** The app's private memory in a window, MB, summed over its own processes (the terminals are not the
+ *  app's); null when no role of the app has a reading. */
+function appPrivateMb(cell) {
+  if (!cell) return null
+  const mbs = (cell.roles || []).filter((r) => groupOf(r.role) === 'app' && Number.isFinite(r.privateMb)).map((r) => r.privateMb)
+  return mbs.length ? mbs.reduce((a, b) => a + b, 0) : null
+}
+
+/** The runs' values as { runs, mean, spread (largest minus smallest, null for one) }; null when none is a number. */
+function summarise(values) {
+  const v = (values || []).filter(Number.isFinite)
+  if (!v.length) return null
+  return { runs: v.length, mean: A.mean(v), spread: v.length > 1 ? Math.max(...v) - Math.min(...v) : null }
+}
+
+const SPREAD_LIMIT = 0.25
+/** The spread is a quarter of the mean or more: the figure is not to be quoted. */
+const tooNoisy = (s) => !!s && s.spread !== null && s.mean !== 0 && s.spread >= Math.abs(s.mean) * SPREAD_LIMIT
+
+const windowOf = (json, tag) => ((json && json.windows) || []).find((c) => c.tag === tag)
+/** A run's day, unless it lost tabs: with fewer CLIs than tabs it is not the day it claims to be, and would read as a saving. */
+const dayOf = (j) => (j && j.day && !(j.day.tabsLost || []).length ? j.day : null)
+const workingReadings = (day) => ((day && day.readings) || []).filter((r) => r.mode === 'busy')
+/** The rows of the table and of the lines beside it: where each run's value comes from. */
+const STABLE_ROWS = Object.freeze([
+  { key: 'cpuRest', label: 'Processor at rest, 10 tabs open (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-idle')) },
+  { key: 'cpu10', label: 'Processor with 10 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-busy')) },
+  { key: 'cpu25', label: 'Processor with 25 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n25-busy')) },
+  { key: 'memStart', label: 'Memory after start (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).startMb : null) },
+  { key: 'memEnd', label: 'Memory after the day (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).endMb : null) },
+  { key: 'mbPerHour', label: 'MB an hour from minute 30 to the end of the day', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).mbPerHour : null) },
+  { key: 'logPerHour', label: 'Lines added to app.log an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).logLinesPerHour : null) },
+  { key: 'filePerHour', label: 'File calls an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileCallsPerHour : null) },
+])
+/** What else the day counted, beside the table. */
+const EXTRA_ROWS = Object.freeze([
+  { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncCallsPerHour : null) },
+  { key: 'fileFd', label: 'Calls an hour on an open file (read, write, flush, close), counted apart from the file calls', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileFdCallsPerHour : null) },
+  { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncMsPerHour : null) },
+  { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).messagesPerSec : null) },
+  { key: 'hookEvents', label: 'Hook events that reached the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).hookEventsPerSec : null) },
+  { key: 'started', label: 'Processes started an hour under the app (helpers and held sessions included)', digits: 1, from: 'day', get: (j) => (dayOf(j) && dayOf(j).processesStarted ? dayOf(j).processesStarted.perHour : null) },
+  { key: 'memRest', label: 'Memory after 10 minutes at rest (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).restMb : null) },
+  { key: 'rendererHeapStart', label: "The window's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j))[0]; return r ? r.rendererHeapMb : null } },
+  { key: 'rendererHeapEnd', label: "The window's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j)).slice(-1)[0]; return r ? r.rendererHeapMb : null } },
+  { key: 'mainHeapStart', label: "Main's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j))[0]; return r ? r.mainHeapMb : null } },
+  { key: 'mainHeapEnd', label: "Main's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j)).slice(-1)[0]; return r ? r.mainHeapMb : null } },
+])
+
+/** A build's cell for a row: its runs' summary and how many runs there should have been. */
+function stableCell(build, row) {
+  const runs = row.from === 'probes' ? build.probes : build.day
+  const s = summarise((runs || []).map((j) => row.get(j)))
+  return s ? { ...s, expected: (runs || []).length } : null
+}
+
+/** The table as data: the builds in the order given, then each row's cell per build. */
+function stableTable(builds) {
+  const unlike = probesProcessorsDiffer(builds)
+  const mark = (row, c) => (unlike && row.from === 'probes' && c ? { ...c, unlike: true } : c)
+  const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
+  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
+}
+
+/** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
+ *  "one run", or how many of the expected runs it has; a star when the spread is a quarter of the mean or more;
+ *  and "(!)" when it is a processor cell and the builds' probes did not all run on the same processor. */
+function stableText(c, digits) {
+  if (!c) return 'not measured'
+  const mean = A.fixed(c.mean, digits)
+  const unlike = c.unlike ? ' (!)' : ''
+  if (c.runs < c.expected) return `${mean} (${c.runs} of ${c.expected} runs)${unlike}`
+  if (c.runs === 1) return `${mean} (one run)${unlike}`
+  return `${mean} (spread ${A.fixed(c.spread, digits)})${tooNoisy(c) ? ' *' : ''}${unlike}`
+}
+
+/** The kind of machine the builds were measured on, from their runs' records. */
+function machineLine(builds) {
+  const kinds = [...new Set(builds.flatMap((b) => b.machines || []))]
+  if (!kinds.length) return 'Measured on: not recorded.'
+  if (kinds.length === 1) return `Measured on: ${kinds[0]}.`
+  return `Measured on: ${kinds.join(', ')} (the builds were not all measured on the same kind of machine: their figures do not compare).`
+}
+
+/** stable-notes.md: the table, and beside it what it is and is not. */
+function renderStable(builds, { quick = false } = {}) {
+  const t = stableTable(builds)
+  const md = ['# Stable notes: the app\'s processor, memory, log and file calls, build against build', '']
+  if (quick) md.push('**A quick check of the harness: these figures are not to be quoted.** The plan was shortened to see that it runs.', '')
+  md.push(machineLine(builds), '')
+  for (const [part, word] of [['probes', 'probes'], ['day', 'days']]) {
+    if (!builds.some((b) => b.processors && b.processors[part] && b.processors[part].length)) continue
+    md.push(`Processors of the ${word}: ${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors[part])}`).join('; ')}.`, '')
+  }
+  md.push(A.markdownTable([
+    { label: 'Figure', align: 'left', get: (r) => r.label },
+    ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
+  ], t.rows))
+  if (t.processorsDiffer) md.push('', `(!) The builds' probes did not all run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}), so their processor cells do not compare: the same build under the same load has read up to a fifth apart on two processors (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
+  const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
+  if (noisy.length) md.push('', '* The spread of the runs is a quarter of the mean or more: not a figure to quote. ' + noisy.join('; ') + '.')
+  // Windows and days in which fewer CLIs ran than the tabs they should have had are not quoted: a tab that died would make the build look cheaper.
+  const lostWindows = builds.map((b) => ({ label: b.label || b.version, tags: [...new Set((b.probes || []).flatMap((j) => (j.windows || []).filter((w) => !tabsAllLive(w)).map((w) => w.tag)))] })).filter((x) => x.tags.length)
+  for (const x of lostWindows) md.push('', `${x.label}: ${x.tags.join(', ')} had fewer CLIs running than tabs, so its processor figure is not quoted.`)
+  const lostDays = builds.map((b) => ({ label: b.label || b.version, tags: [...new Set((b.day || []).flatMap((j) => (j.day && j.day.tabsLost) || []))] })).filter((x) => x.tags.length)
+  for (const x of lostDays) md.push('', `${x.label} lost tabs in its day (${x.tags.join(', ')}): fewer CLIs were running than tabs, so its day figures are not quoted.`)
+  // The processes started are given only when the watcher covered the stretch; where it did not, the reason is here.
+  for (const b of builds) {
+    const why = [...new Set((b.day || []).map((j) => j.day && (j.day.startsNote || j.day.startsError)).filter(Boolean))]
+    if (why.length) md.push('', `${b.label || b.version}: processes started not measured: ${why.join('; ')}.`)
+  }
+  // The hook events that reached the window: a build that got under half of what the busiest did had a
+  // lighter day, so its log, file and memory figures do not compare with theirs.
+  const hookRow = t.extras.find((r) => r.key === 'hookEvents')
+  const hookRates = hookRow ? hookRow.cells.map((c) => (c ? c.mean : null)) : []
+  const hookMost = Math.max(0, ...hookRates.filter((v) => v !== null))
+  const hookLight = t.builds.filter((b, i) => hookRates[i] !== null && hookRates[i] < hookMost / 2).map((b) => b.label)
+  if (hookMost > 0 && hookLight.length) md.push('', `The day's figures are not like for like: ${hookLight.join(', ')} got fewer than half the hook events a second that the busiest build did ("Hook events that reached the window a second" below), so its log, file and memory figures carry a lighter load. The stand-in sends its hook events as the settings file the build gives it says (a POST to an http hook, or one start of the helper's hook command for a held session), so a build that got fewer was given a file that names neither, or the events did not arrive.`)
+  md.push('', 'Each processor cell is the mean of the build\'s two probe runs (10 tabs at rest, 10 and 25 tabs working), with the spread between them (largest minus smallest), in % of one core. "The app" in a row is the Electron processes (main, the window, graphics, network and utility), the session helper and its holders, and the vision browser it starts; the shells, console hosts and CLIs of the sessions are not in it. Memory and the hourly counts come from the day: one run of 10 tabs working for two hours, each at 30 pieces of output, 2 status updates and 2 hook events a second. Memory is the private memory of those processes in a one-minute reading; the MB an hour and the hourly counts are from the end of the reading at minute 30 to the end of the last reading, counted from outside the app, the same way for every build. The stand-in CLI sends its hook events as its own settings file says (a POST to an http hook, or one start of the helper\'s hook command for a held session, as Claude Code starts a command hook but without the shell), so a build whose file names neither gets none.')
+  md.push('', 'The processor cells come from the probes, which send no hook events (their load is status updates and output only), so no processor cell holds what a hook event costs. The day\'s sampler reads every 5 s and counts a process only when two readings hold it, so the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed. A build whose hook route starts a process for each event (2.1.3-beta.39 and the candidate, which hold a session through the session helper) is therefore not charged for it in the processor rows.')
+  md.push('', 'The runner draws terminals without a graphics card, so the window\'s figures compare builds and are not those of a desktop; Windows only.')
+  md.push('', '## Also counted by the day', '')
+  md.push(A.markdownTable([
+    { label: 'Figure', align: 'left', get: (r) => r.label },
+    ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
+  ], t.extras))
+  const tops = builds.map((b) => ({ label: b.label || b.version, tops: ((b.day || []).find((j) => dayOf(j)) || {}).day }))
+  const top = (list, name, unit) => (list && list.length ? list.slice(0, 5).map((x) => `${x[name]} ${A.fixed(x[unit], unit === 'perSec' ? 1 : 0)}${unit === 'perSec' ? ' a second' : ' an hour'}`).join('; ') : 'not measured')
+  md.push('', '## Commonest, minute 30 to the end of the day', '')
+  for (const b of tops) {
+    const tp = (b.tops && b.tops.tops) || null
+    md.push(`- ${b.label}: file names ${top(tp && tp.files, 'name', 'perHour')}. Log lines ${b.tops && b.tops.logLinesPerHour === 0 ? 'none' : top(tp && tp.logShapes, 'shape', 'perHour')}. Messages to the window ${top(tp && tp.messages, 'kind', 'perSec')}. Processes started ${top(tp && tp.started, 'name', 'perHour')}.`)
+  }
+  return md
+}
+
+/** One build folder as the table takes it: its results folders (each an immediate folder with a run.json)
+ *  analysed, the probes runs and the day runs apart, the label, the version and the machines. */
+function readBuild(dir, serviceMap) {
+  const subs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(dir, d.name, 'run.json'))).map((d) => d.name).sort()
+  const analysed = subs.map((s) => analyseFolder(path.join(dir, s), serviceMap).json)
+  const first = analysed[0] || {}
+  return {
+    label: first.label || path.basename(dir),
+    version: (first.app && first.app.productVersion) || first.appVersion || null,
+    machines: [...new Set(analysed.map((j) => j.machine && j.machine.kind).filter(Boolean))],
+    // The processors of the probes and of the day, as each results folder's own readings say: the builds' tables do not compare across them.
+    processors: { probes: distinctProcessors(analysed.filter((j) => j.kind === 'probes').map((j) => j.processor)), day: distinctProcessors(analysed.filter((j) => j.kind === 'day').map((j) => j.processor)) },
+    probes: analysed.filter((j) => j.kind === 'probes'),
+    day: analysed.filter((j) => j.kind === 'day'),
+    folders: subs,
+  }
+}
+
+function buildsCli(argv) {
+  const valueOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
+  const out = path.resolve(valueOf('--out') || 'stable-notes.md')
+  const dirs = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--out' && argv[i - 1] !== '--service-map')
+  if (dirs.length < 1 || dirs.length > 3 || dirs[0] !== argv[argv.indexOf('--builds') + 1]) throw new Error('usage: report.cjs --builds <build folder> [<build folder> [<build folder>]] [--out stable-notes.md] [--quick]')
+  const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
+  const builds = dirs.map((d) => readBuild(path.resolve(d), serviceMap))
+  const md = renderStable(builds, { quick: argv.includes('--quick') })
+  fs.mkdirSync(path.dirname(out), { recursive: true })
+  fs.writeFileSync(out, md.join('\n') + '\n')
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })) }, null, 1))
+  console.log(md.join('\n'))
+}
+
 function main() {
   const argv = process.argv.slice(2)
+  if (argv.includes('--builds')) return buildsCli(argv)
   const valueOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
   const dirs = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--')))
   const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
@@ -827,7 +1130,7 @@ function main() {
   })
 }
 
-module.exports = { renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS }
+module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }

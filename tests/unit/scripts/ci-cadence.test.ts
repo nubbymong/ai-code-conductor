@@ -504,9 +504,11 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     expect(ci.jobs['release-windows-install'].needs).toEqual(['release-windows-installer'])
     expect(ci.jobs['release-windows-update'].needs).toEqual(['release-windows-installer'])
     // Nothing the required checks wait for needs them, and the build job packages nothing now:
-    // only the test installer's own install and update-path jobs need it.
+    // only the test installer's own install and update-path jobs need it, and (2.1.3-beta.40, OPT40
+    // PR 1) the perf measure's legs, which measure the installer a same-dispatch `candidate` names:
+    // a dispatch-only job, started whether the installer ran or was skipped (perf-measure-job.test.ts).
     for (const [id, job] of Object.entries(ci.jobs)) {
-      if (!['release-windows-installer', 'release-windows-install', 'release-windows-update'].includes(id)) expect(([] as unknown[]).concat(job.needs ?? []), id).not.toContain('release-windows-installer')
+      if (!['release-windows-installer', 'release-windows-install', 'release-windows-update', 'perf-measure'].includes(id)) expect(([] as unknown[]).concat(job.needs ?? []), id).not.toContain('release-windows-installer')
     }
     for (const id of ['release-windows-install', 'release-windows-update']) {
       for (const [other, job] of Object.entries(ci.jobs)) expect(([] as unknown[]).concat(job.needs ?? []), `${other} needs ${id}`).not.toContain(id)

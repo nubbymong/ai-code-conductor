@@ -12,11 +12,20 @@
  * one window's figures (no fiber figure while a walk threw), the page's focus through each window,
  * and the before and after builds side by side.
  *
+ * Then the figures OPT40 PR 1 adds, counted from outside so a build that has no log of
+ * its own gives them too (2.1.2 has none): every file call of main by file name (the
+ * synchronous forms that hold its thread, the callback forms, the promises' forms; a
+ * call that throws counts and throws; each wrapped once; a call inside another counts
+ * once), the messages main sends the window by kind, the lines added to app.log an
+ * hour and their commonest shapes, and the hourly rates they become. A build that
+ * gives no reading gives "not measured", never 0.
+ *
  * Pure functions and stand-ins only: nothing is started, read from or written to disk.
  */
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
+import { readFileSync } from 'fs'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'report.cjs'))
@@ -30,6 +39,13 @@ const P = req('./lib/page-probes.cjs') as {
   call: (fn: (...a: any[]) => unknown, raw?: string[], json?: unknown[]) => string
 }
 const Q = req('./lib/probes.cjs') as Record<string, any>
+const AL = req('./lib/applog.cjs') as {
+  shapeOf: (line: string) => string
+  createLogTally: (dir: string, fsx?: unknown, clock?: () => number) => { snapshot: () => Record<string, any> }
+}
+type Files = { calls: number; sync: number; async: number; promise: number; syncMs: number; byName: Record<string, number>; fd: number; fdByName: Record<string, number> }
+type MainReading = { installedAt: number; claudeJson: { reads: number; bytes: number; ms: number }; files: Files; messages: { total: number; byChannel: Record<string, number>; wrapped: number } }
+const readMain = (g: Record<string, any>) => P.readMainProbe(g) as unknown as MainReading
 
 /** A stand-in for window.electronAPI: each onUpdate / onData keeps its listener, so a case can emit. */
 function bridgeStub() {
@@ -399,5 +415,556 @@ describe("a window's figures, and the before and after builds side by side", () 
     const order = Q.FIGURES.map((x: [string]) => x[0])
     expect(c.rows.map((r: { key: string }) => order.indexOf(r.key))).toEqual([...c.rows.map((r: { key: string }) => order.indexOf(r.key))].sort((x: number, y: number) => x - y))
     expect(Q.change(0, 5)).toEqual({ diff: 5, pct: null })
+  })
+})
+
+describe("main's counted file calls, by file name, on the thread or not", () => {
+  /** A stand-in for fs: every function records what it was called with and returns something of its own. */
+  function fsStub() {
+    const seen: Array<{ fn: string; self: unknown; args: unknown[] }> = []
+    const rec = (fn: string, ret: unknown = fn + ':ret') => function (this: unknown, ...args: unknown[]) { seen.push({ fn, self: this, args }); return ret }
+    const fsMod: Record<string, any> = {}
+    for (const n of ['readFileSync', 'writeFileSync', 'appendFileSync', 'statSync', 'existsSync', 'openSync', 'readdirSync', 'lstatSync', 'accessSync', 'mkdirSync', 'unlinkSync', 'renameSync', 'copyFileSync', 'rmSync']) fsMod[n] = rec(n)
+    for (const n of ['readFile', 'writeFile', 'stat', 'lstat', 'open', 'readdir', 'access', 'mkdir', 'unlink', 'rename', 'copyFile', 'rm']) fsMod[n] = rec(n, undefined)
+    fsMod.promises = {}
+    for (const n of ['readFile', 'writeFile', 'stat', 'open', 'readdir', 'access', 'mkdir', 'rename']) fsMod.promises[n] = rec('promises.' + n, Promise.resolve('p'))
+    fsMod.realpathSync = Object.assign(rec('realpathSync'), { native: rec('realpathSync.native') })
+    return { fsMod, seen }
+  }
+  const install = (fsMod: Record<string, any>, g: Record<string, any> = {}, now = () => 0) => { P.installMainProbe(fsMod, g, now); return g }
+
+  it('counts the synchronous forms, the callback forms and the promises\' forms apart, each by the file name', () => {
+    const { fsMod } = fsStub()
+    const g = install(fsMod)
+    fsMod.readFileSync('C:\\data\\settings.json', 'utf8')
+    fsMod.readFileSync('/home/a/settings.json')
+    fsMod.statSync('C:\\data\\debug\\app.log')
+    fsMod.existsSync('C:\\data\\sessions')
+    fsMod.openSync('C:\\data\\debug\\app.log', 'a')
+    fsMod.readFile('C:\\data\\settings.json', () => undefined)
+    fsMod.stat('C:\\data\\debug\\app.log', () => undefined)
+    fsMod.promises.readFile('C:\\data\\transcripts.db')
+    fsMod.promises.stat('C:\\data\\settings.json')
+    fsMod.realpathSync('C:\\data\\x')
+    fsMod.realpathSync.native('C:\\data\\x')
+    const f = readMain(g).files
+    expect(f).toMatchObject({ calls: 11, sync: 7, async: 2, promise: 2 })
+    expect(f.byName).toEqual({ 'settings.json': 4, 'app.log': 3, sessions: 1, 'transcripts.db': 1, x: 2 })
+  })
+
+  it('counts a call that throws, and throws what it threw; keeps what each call returns, its arguments and its this', () => {
+    const { fsMod, seen } = fsStub()
+    const boom = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    fsMod.statSync = function () { throw boom }
+    const g = install(fsMod)
+    expect(() => fsMod.statSync('C:\\gone.json', { throwIfNoEntry: true })).toThrow(boom)
+    expect(fsMod.readFileSync('C:\\a\\b.json', 'utf8')).toBe('readFileSync:ret')
+    expect(seen.at(-1)).toMatchObject({ fn: 'readFileSync', args: ['C:\\a\\b.json', 'utf8'] })
+    expect(seen.at(-1)!.self).toBe(fsMod)
+    expect(fsMod.promises.readFile('C:\\a\\c.json')).toBeInstanceOf(Promise)
+    expect(fsMod.realpathSync.native).toBeTypeOf('function')
+    const f = readMain(g).files
+    expect(f.byName['gone.json']).toBe(1)
+    expect(f.sync).toBe(2)
+    expect(f.promise).toBe(1)
+  })
+
+  it('names a file given as a Buffer, a URL, or a descriptor, and keeps the table bounded', () => {
+    const { fsMod } = fsStub()
+    const g = install(fsMod)
+    fsMod.readFileSync(Buffer.from('C:\\a\\buf.json'))
+    fsMod.readFileSync(new URL('file:///C:/a/url%20file.json'))
+    fsMod.readFileSync(7)
+    fsMod.readFileSync(undefined)
+    for (let i = 0; i < 3500; i++) fsMod.statSync('C:\\many\\file-' + i + '.json')
+    const f = readMain(g).files
+    expect(f.byName['buf.json']).toBe(1)
+    expect(f.byName['url file.json']).toBe(1)
+    expect(f.byName['(fd)']).toBe(1)
+    expect(f.byName['(other)']).toBe(1)
+    expect(Object.keys(f.byName).length).toBeLessThanOrEqual(3001)
+    expect(f.calls).toBe(3504)
+    // Past the bound the name is "(other names)", and the total still counts every call.
+    expect(f.byName['(other names)']).toBeGreaterThan(0)
+  })
+
+  it('counts a call made inside another counted call once, and wraps once however often it is installed', () => {
+    const { fsMod } = fsStub()
+    // fs.writeFile opens the file through fs.open, as Node does.
+    fsMod.writeFile = function (file: string, _d: unknown, cb: () => void) { fsMod.open(file, 'w', () => undefined); cb() }
+    const g = install(fsMod)
+    const wrapped = fsMod.readFileSync
+    install(fsMod, g)
+    expect(fsMod.readFileSync).toBe(wrapped)
+    fsMod.writeFile('C:\\a\\out.json', 'x', () => undefined)
+    expect(readMain(g).files).toMatchObject({ calls: 1, async: 1 })
+    fsMod.readFileSync('C:\\a\\out.json')
+    expect(readMain(g).files.calls).toBe(2)
+  })
+
+  it('times the synchronous calls, the time the thread was held, and not the callback or promise forms', () => {
+    const { fsMod } = fsStub()
+    let t = 0
+    const g = install(fsMod, {}, () => (t += 4))
+    fsMod.readFileSync('C:\\a\\b.json')
+    fsMod.readFileSync('C:\\a\\b.json')
+    fsMod.readFile('C:\\a\\b.json', () => undefined)
+    expect(readMain(g).files.syncMs).toBe(8)
+  })
+
+  it('leaves a function the stand-in does not have alone, and still counts the .claude.json reads as before', () => {
+    const fsMod: Record<string, any> = { readFileSync: () => 'x'.repeat(10) }
+    const g = install(fsMod)
+    expect(fsMod.promises).toBeUndefined()
+    fsMod.readFileSync('C:\\p\\.claude.json')
+    expect(readMain(g).claudeJson).toMatchObject({ reads: 1, bytes: 10 })
+    expect(readMain(g).files.byName['.claude.json']).toBe(1)
+  })
+})
+
+// Review finding: the probe's synchronous list had 19 of the app's own 31 (src/main/main-thread-timing.ts FS_SYNC). The
+// calls left out (fsync, write, read, close, chmod...) are the ones only the newer builds make: atomic-write.ts flushes with
+// fsyncSync on main's thread in beta.39 and 2.1.2 has none, so the milliseconds a build held the thread read low for the
+// build that pays them. A descriptor call is counted in a count of its own (one file call stays one per open), and its
+// time is always in syncMs.
+describe("main's synchronous file calls are all seen, and the time the thread was held with them", () => {
+  const appList = () => {
+    const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'main-thread-timing.ts'), 'utf8')
+    const body = /export const FS_SYNC = \[([^\]]*)\] as const/.exec(src)![1]
+    return [...body.matchAll(/'(\w+)'/g)].map((m) => m[1])
+  }
+  it('wraps every synchronous fs call the app times itself, so the two lists cannot drift apart', () => {
+    const names = appList()
+    expect(names.length).toBe(31)
+    const fsMod: Record<string, any> = {}
+    const originals: Record<string, unknown> = {}
+    for (const n of names) { originals[n] = () => undefined; fsMod[n] = originals[n] }
+    P.installMainProbe(fsMod, {}, () => 0)
+    expect(names.filter((n) => fsMod[n] === originals[n])).toEqual([])
+  })
+
+  /** fs stand-ins whose every call takes 1 ms of a clock the test advances, and an openSync that gives out descriptors. */
+  function fdStub() {
+    const fsMod: Record<string, any> = {}
+    let fd = 2
+    fsMod.openSync = () => ++fd
+    for (const n of appList()) if (n !== 'openSync') fsMod[n] = () => undefined
+    // fs.writeFileSync opens, writes and closes through the module's own functions, as Node does.
+    fsMod.writeFileSync = function (file: string) { const d = fsMod.openSync(file); fsMod.writeSync(d, 'x'); fsMod.closeSync(d) }
+    for (const n of ['write', 'read', 'fsync', 'fdatasync', 'close', 'fstat', 'ftruncate', 'chmod', 'cp', 'mkdtemp', 'rmdir', 'symlink']) fsMod[n] = () => undefined
+    fsMod.promises = { chmod: () => Promise.resolve(), cp: () => Promise.resolve(), mkdtemp: () => Promise.resolve(), rmdir: () => Promise.resolve(), symlink: () => Promise.resolve() }
+    let t = 0
+    const g: Record<string, any> = {}
+    P.installMainProbe(fsMod, g, () => (t += 1))
+    return { fsMod, g }
+  }
+
+  it('holds the thread through an open, a write, a flush and a close: all four are in the time, one of them is a file call', () => {
+    const { fsMod, g } = fdStub()
+    const fd = fsMod.openSync('C:/data/settings.json.tmp', 'wx')
+    fsMod.writeSync(fd, Buffer.alloc(1024 * 1024))
+    fsMod.fsyncSync(fd)
+    fsMod.closeSync(fd)
+    const f = readMain(g).files
+    expect(f.syncMs).toBe(4)
+    expect(f).toMatchObject({ calls: 1, sync: 1, fd: 3 })
+    // The descriptor calls are named by the file the open gave the descriptor to.
+    expect(f.fdByName).toEqual({ 'settings.json.tmp': 3 })
+    expect(f.byName).toEqual({ 'settings.json.tmp': 1 })
+  })
+
+  it('names a descriptor it was not given by an open it saw (fd), and forgets a descriptor at its close', () => {
+    const { fsMod, g } = fdStub()
+    fsMod.fsyncSync(99)
+    const fd = fsMod.openSync('C:/data/a.json', 'r')
+    fsMod.readSync(fd, Buffer.alloc(8))
+    fsMod.closeSync(fd)
+    fsMod.fstatSync(fd)
+    expect(readMain(g).files.fdByName).toEqual({ '(fd)': 2, 'a.json': 2 })
+  })
+
+  it('counts each of the twelve forms the first list left out', () => {
+    const { fsMod, g } = fdStub()
+    for (const n of ['chmodSync', 'cpSync', 'mkdtempSync', 'rmdirSync', 'symlinkSync']) fsMod[n]('C:/data/' + n)
+    for (const n of ['readSync', 'writeSync', 'fsyncSync', 'fdatasyncSync', 'fstatSync', 'ftruncateSync', 'closeSync']) fsMod[n](5)
+    const f = readMain(g).files
+    expect(f).toMatchObject({ calls: 5, sync: 5, fd: 7, syncMs: 12 })
+    expect(Object.keys(f.byName).sort()).toEqual(['chmodSync', 'cpSync', 'mkdtempSync', 'rmdirSync', 'symlinkSync'])
+  })
+
+  it('counts the callback and promise forms of the same calls, and does not time them', () => {
+    const { fsMod, g } = fdStub()
+    for (const n of ['chmod', 'cp', 'mkdtemp', 'rmdir', 'symlink']) fsMod[n]('C:/data/' + n, () => undefined)
+    for (const n of ['write', 'read', 'fsync', 'fdatasync', 'close', 'fstat', 'ftruncate']) fsMod[n](5, () => undefined)
+    for (const n of ['chmod', 'cp', 'mkdtemp', 'rmdir', 'symlink']) fsMod.promises[n]('C:/data/' + n)
+    const f = readMain(g).files
+    expect(f).toMatchObject({ calls: 10, async: 5, promise: 5, fd: 7, syncMs: 0 })
+  })
+
+  it('counts a descriptor call made inside another counted call once, as a part of it', () => {
+    const { fsMod, g } = fdStub()
+    fsMod.writeFileSync('C:/data/one.json', 'x')
+    expect(readMain(g).files).toMatchObject({ calls: 1, sync: 1, fd: 0, syncMs: 1 })
+  })
+
+  it('keeps the descriptor names bounded', () => {
+    const { fsMod, g } = fdStub()
+    for (let i = 0; i < 3500; i++) { const fd = fsMod.openSync('C:/many/f-' + i); fsMod.fsyncSync(fd); fsMod.closeSync(fd) }
+    expect(Object.keys(readMain(g).files.fdByName).length).toBeLessThanOrEqual(3001)
+    expect(readMain(g).files.fd).toBe(7000)
+  })
+})
+
+describe('the messages main sends the window, by kind', () => {
+  function electronStub() {
+    const sent: Array<{ channel: string; args: unknown[]; self: unknown }> = []
+    class WebContents { send(channel: string, ...args: unknown[]) { sent.push({ channel, args, self: this }); return 'sent' } }
+    const wcs = [new WebContents(), new WebContents()]
+    return { sent, wcs, electron: { webContents: { getAllWebContents: () => wcs } } }
+  }
+  const SID = 'a1b2c3d4e5f60718293a4b5c'
+  const install = (electron: unknown, g: Record<string, any> = {}) => { P.installMainProbe({ readFileSync: () => '' }, g, () => 0, electron); return g }
+
+  it('counts every send by its channel, with the ids of sessions folded into one kind, and sends it on unchanged', () => {
+    const { electron, wcs, sent } = electronStub()
+    const g = install(electron)
+    expect(wcs[0].send('pty:data:' + SID, 'abc', 1)).toBe('sent')
+    wcs[1].send('pty:data:' + 'f'.repeat(24), 'def')
+    wcs[0].send('serviceHealth:update', { a: 1 })
+    wcs[0].send('statusline:update', {})
+    wcs[1].send('statusline:update', {})
+    wcs[0].send('x:6d3f2a41-8c9e-4b17-9f52-0a1b2c3d4e5f:y')
+    const m = readMain(g).messages
+    expect(m.total).toBe(6)
+    expect(m.byChannel).toEqual({ 'pty:data:<id>': 2, 'serviceHealth:update': 1, 'statusline:update': 2, 'x:<id>:y': 1 })
+    expect(sent[0]).toMatchObject({ channel: 'pty:data:' + SID, args: ['abc', 1] })
+    expect(sent[0].self).toBe(wcs[0])
+  })
+
+  it('wraps once however often it is installed, and counts nothing where there is no electron to look at', () => {
+    const { electron, wcs } = electronStub()
+    const g = install(electron)
+    install(electron, g)
+    wcs[0].send('a')
+    expect(readMain(g).messages.total).toBe(1)
+    const g2 = install(undefined)
+    expect(readMain(g2).messages).toEqual({ total: 0, byChannel: {}, wrapped: 0 })
+  })
+
+  // Review finding: with no window wrapped (none listed yet, or a send that would not be wrapped) the counter stayed 0 and the
+  // table read 0.0 messages a second: a missing reading shown as an improvement.
+  it('keeps how many send functions it wrapped, and gives no message rate when it wrapped none', () => {
+    const { electron } = electronStub()
+    expect(readMain(install(electron)).messages.wrapped).toBe(1)
+    const none = install({ webContents: { getAllWebContents: () => [] } })
+    expect(readMain(none).messages.wrapped).toBe(0)
+    class Frozen { send() { return 1 } }
+    Object.freeze(Frozen.prototype)
+    const frozen = install({ webContents: { getAllWebContents: () => [new Frozen()] } })
+    expect(readMain(frozen).messages.wrapped).toBe(0)
+    const snap = (g: Record<string, any>, t: number) => ({ t, probe: readMain(g) })
+    expect(Q.messageRates(snap(none, 0), snap(none, 10_000))).toBeNull()
+    expect(Q.messageRates(snap(frozen, 0), snap(frozen, 10_000))).toBeNull()
+    // A wrapped window that was sent nothing is a count of 0, not a missing one.
+    const quiet = install(electronStub().electron)
+    expect(Q.messageRates(snap(quiet, 0), snap(quiet, 10_000))).toMatchObject({ perSec: 0, hookPerSec: 0 })
+  })
+})
+
+describe('the lines added to app.log, and their commonest shapes', () => {
+  /** A stand-in for fs over one folder of files held in memory. */
+  function logFs(files: Record<string, string>) {
+    const f = { ...files }
+    const key = (p: string) => p.replace(/\\/g, '/').split('/').pop() as string
+    return {
+      files: f,
+      statSync: (p: string) => { if (!(key(p) in f)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return { size: Buffer.byteLength(f[key(p)]) } },
+      openSync: (p: string) => { if (!(key(p) in f)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); return key(p) },
+      readSync: (fd: string, buf: Buffer, off: number, len: number, pos: number) => { const b = Buffer.from(f[fd]).subarray(pos, pos + len); b.copy(buf, off); return b.length },
+      closeSync: () => undefined,
+    }
+  }
+  const line = (n: number, msg: string) => `[2026-12-17T10:00:${String(n % 60).padStart(2, '0')}.123Z] [INFO] ${msg}\n`
+
+  it('turns a line into the shape that says what it is: no time, no numbers, no ids, no paths', () => {
+    expect(AL.shapeOf('[2026-12-17T10:00:01.123Z] [INFO] [hooks] feed ok sid=a1b2c3d4e5f60718293a4b5c took 12 ms path=C:\\Users\\x\\data\\app.log')).toBe('[INFO] [hooks] feed ok sid=<id> took # ms path=<path>')
+    expect(AL.shapeOf('2026-12-17 10:00:01 WARN the agent turn 7 reads open again')).toBe('WARN the agent turn # reads open again')
+    expect(AL.shapeOf('x'.repeat(300)).length).toBeLessThanOrEqual(120)
+  })
+
+  it('counts the lines added since it began, and ranks the commonest shapes', () => {
+    const fsx = logFs({ 'app.log': line(0, 'old line before the run') })
+    const tally = AL.createLogTally('C:\\data\\debug', fsx, () => 1000)
+    const a = tally.snapshot()
+    expect(a).toMatchObject({ lines: 0, rotations: 0, missing: false })
+    for (let i = 0; i < 6; i++) fsx.files['app.log'] += line(i, `the agent turn ${i} reads open again`)
+    for (let i = 0; i < 3; i++) fsx.files['app.log'] += line(i, `sign-in check ${i} for acct-${i}`)
+    fsx.files['app.log'] += '[2026-12-17T10:00:09.000Z] [INFO] half a li'
+    const b = tally.snapshot()
+    expect(b.lines).toBe(9)
+    expect(b.shapes).toMatchObject({ '[INFO] the agent turn # reads open again': 6, '[INFO] sign-in check # for acct-#': 3 })
+    // The unfinished line is counted when it is finished, once.
+    fsx.files['app.log'] += 'ne\n'
+    expect(tally.snapshot().lines).toBe(10)
+  })
+
+  it('says not measured, never zero, for a build with no app.log or a log that rotated through the window', () => {
+    const none = AL.createLogTally('C:\\data\\debug', logFs({}), () => 1).snapshot()
+    expect(none).toMatchObject({ missing: true })
+    expect(Q.logRates(none, none)).toBeNull()
+    const fsx = logFs({ 'app.log': line(0, 'a') + line(1, 'b') + line(2, 'c') })
+    const tally = AL.createLogTally('C:\\data\\debug', fsx, () => 1)
+    const a = tally.snapshot()
+    fsx.files['app.log'] = line(5, 'fresh')
+    const b = tally.snapshot()
+    expect(b.rotations).toBe(1)
+    expect(Q.logRates(a, b)).toBeNull()
+  })
+})
+
+describe('the hourly rates of the new counters', () => {
+  const files = (calls: number, sync: number, syncMs: number, byName: Record<string, number>) => ({ calls, sync, async: calls - sync, promise: 0, syncMs, byName })
+  const main = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>, installedAt = 5) => ({ t, probe: { installedAt, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel, wrapped: 1 } } })
+
+  it('turns two readings of main into file calls an hour, the part that held its thread, its time, and the commonest names', () => {
+    const a = main(0, files(100, 60, 10, { 'settings.json': 40, 'app.log': 10 }), 0, {})
+    const b = main(60_000, files(160, 90, 40, { 'settings.json': 90, 'app.log': 20, 'sessions.json': 5 }), 0, {})
+    const r = Q.fileCallRates(a, b)
+    expect(r).toMatchObject({ callsPerHour: 3600, syncPerHour: 1800, asyncPerHour: 1800, syncMsPerHour: 1800 })
+    expect(r.top.map((x: { name: string }) => x.name)).toEqual(['settings.json', 'app.log', 'sessions.json'])
+    expect(r.top[0]).toEqual({ name: 'settings.json', perHour: 3000 })
+  })
+
+  it('turns two readings into messages a second and by kind', () => {
+    const a = main(0, files(0, 0, 0, {}), 100, { 'pty:data:<id>': 90, 'serviceHealth:update': 10 })
+    const b = main(10_000, files(0, 0, 0, {}), 700, { 'pty:data:<id>': 640, 'serviceHealth:update': 60 })
+    const r = Q.messageRates(a, b)
+    expect(r.perSec).toBe(60)
+    expect(r.top[0]).toEqual({ kind: 'pty:data:<id>', perSec: 55 })
+    // No hook event among them: counted, and none (the counter ran), never "not measured".
+    expect(r.hookPerSec).toBe(0)
+  })
+
+  it('counts the hook events that reached the window a second, whatever else is commoner', () => {
+    const a = main(0, files(0, 0, 0, {}), 100, { 'pty:data:<id>': 90, 'hooks:event': 4 })
+    const b = main(10_000, files(0, 0, 0, {}), 700, { 'pty:data:<id>': 640, 'hooks:event': 44 })
+    expect(Q.messageRates(a, b).hookPerSec).toBe(4)
+  })
+
+  it('turns the descriptor calls into an hourly count of their own, apart from the file calls', () => {
+    const a = main(0, { ...files(100, 60, 10, {}), fd: 0, fdByName: {} }, 0, {})
+    const b = main(60_000, { ...files(160, 90, 40, {}), fd: 30, fdByName: { 'settings.json': 30 } }, 0, {})
+    expect(Q.fileCallRates(a, b)).toMatchObject({ callsPerHour: 3600, fdPerHour: 1800 })
+    // A build whose counters never held one (or an older probe) has none, which is a count and not a missing one.
+    expect(Q.fileCallRates(main(0, files(1, 1, 0, {}), 0, {}), main(1000, files(2, 1, 0, {}), 0, {})).fdPerHour).toBe(0)
+  })
+
+  it('gives no rate across a reinstall, with no time between, or from a build with no counter', () => {
+    const a = main(0, files(1, 1, 1, {}), 1, {}, 5)
+    expect(Q.fileCallRates(a, main(1000, files(2, 1, 1, {}), 1, {}, 6))).toBeNull()
+    expect(Q.fileCallRates(a, main(0, files(2, 1, 1, {}), 1, {}, 5))).toBeNull()
+    expect(Q.fileCallRates(a, { t: 1000, probe: { installedAt: 5, claudeJson: { reads: 0, bytes: 0, ms: 0 } } })).toBeNull()
+    expect(Q.messageRates(a, { t: 1000, probe: null })).toBeNull()
+  })
+
+  it('puts them in a window\'s flat figures, null where nothing was read, and never a zero for a missing log', () => {
+    const w = {
+      mainStart: main(0, files(0, 0, 0, {}), 0, {}),
+      mainEnd: main(60_000, files(60, 30, 6, { 'a.json': 60 }), 60, { x: 60 }),
+      log: { start: { t: 0, lines: 10, shapes: {}, rotations: 0, missing: false }, end: { t: 60_000, lines: 70, shapes: { 'a b #': 60 }, rotations: 0, missing: false } },
+    }
+    const f = Q.windowFigures(w, {})
+    expect(f).toMatchObject({ fileCallsPerHour: 3600, fileSyncCallsPerHour: 1800, fileSyncMsPerHour: 360, messagesPerSec: 1, logLinesPerHour: 3600 })
+    const bare = Q.windowFigures({ mainStart: w.mainStart, mainEnd: w.mainEnd, log: { start: { missing: true }, end: { missing: true } } }, {})
+    expect(bare.logLinesPerHour).toBeNull()
+    expect(Q.windowFigures({}, {}).fileCallsPerHour).toBeNull()
+  })
+})
+
+describe("the day's figures: what grew from the reading at minute 30 to the end", () => {
+  const files = (calls: number, sync: number, syncMs: number, byName: Record<string, number>) => ({ calls, sync, async: calls - sync, promise: 0, syncMs, byName })
+  const snap = (t: number, f: ReturnType<typeof files>, total: number, byChannel: Record<string, number>) => ({ t, probe: { installedAt: 5, claudeJson: { reads: 0, bytes: 0, ms: 0 }, files: f, messages: { total, byChannel, wrapped: 1 } } })
+  const T0 = 1_800_000_000_000
+  const MIN = 60_000
+  const log = (t: number, lines: number, shapes: Record<string, number> = {}) => ({ t, lines, bytes: lines * 100, shapes, rotations: 0, missing: false })
+  /** One reading as report.cjs hands it over: the window's times, the app's private MB, the heaps, the log and main's counters at its end. */
+  const reading = (tag: string, mode: string, minute: number, privateMb: number | null, o: Record<string, any> = {}) => ({
+    tag, mode, from: T0 + minute * MIN, to: T0 + (minute + 1) * MIN, privateMb,
+    heap: { renderer: { usedMb: 70 + minute / 10 }, main: { usedMb: 40 + minute / 20 } },
+    log: { start: log(T0 + minute * MIN, 0), end: log(T0 + (minute + 1) * MIN, minute * 10) },
+    mainEnd: snap(T0 + (minute + 1) * MIN, files(minute * 100, minute * 40, minute, { 'settings.json': minute * 60, 'app.log': minute * 40 }), minute * 30, { 'pty:data:<id>': minute * 25, 'serviceHealth:update': minute * 5, 'hooks:event': minute * 2 }),
+    ...o,
+  })
+  const day = () => [
+    reading('day-5m', 'busy', 5, 1000),
+    reading('day-30m', 'busy', 30, 1200),
+    reading('day-2h', 'busy', 119, 1500),
+    reading('day-rest', 'idle', 140, 1400),
+  ]
+  const starts = (mainPid: number, rows: Array<[number, number, number, string]>, o: { armedAt?: number; lastSeen?: number | null } = {}) => ({ header: { source: 'Win32_ProcessStartTrace', armedAt: o.armedAt ?? T0 }, lastSeen: o.lastSeen === undefined ? T0 + 130 * MIN : o.lastSeen, starts: rows.map(([t, pid, ppid, name]) => ({ t, pid, ppid, name })) })
+
+  it('is the MB an hour from the reading at minute 30 to the end, from the app\'s private memory, with the memory after the start and after the day', () => {
+    const f = Q.dayFigures(day(), { starts: null, mainPid: 1 })
+    expect(f).toMatchObject({ startMb: 1000, baseMb: 1200, endMb: 1500, restMb: 1400 })
+    // 300 MB over the 89 minutes from the end of the 30-minute window to the end of the last.
+    expect(f.hours).toBeCloseTo(89 / 60, 6)
+    expect(f.mbPerHour).toBeCloseTo(300 / (89 / 60), 6)
+    expect(f.readings.map((r: { tag: string }) => r.tag)).toEqual(['day-5m', 'day-30m', 'day-2h', 'day-rest'])
+  })
+
+  it('reads the heaps after a forced collection at each reading and what each grew an hour', () => {
+    const f = Q.dayFigures(day(), { starts: null, mainPid: 1 })
+    const renderer = f.readings.map((r: { rendererHeapMb: number }) => r.rendererHeapMb)
+    ;[70.5, 73, 81.9, 84].forEach((v, i) => expect(renderer[i]).toBeCloseTo(v, 6))
+    expect(f.readings[0].mainHeapMb).toBeCloseTo(40.25, 6)
+    expect(f.rendererHeapMbPerHour).toBeCloseTo((81.9 - 73) / (89 / 60), 6)
+    expect(f.mainHeapMbPerHour).toBeCloseTo((40 + 119 / 20 - (40 + 30 / 20)) / (89 / 60), 6)
+  })
+
+  it('counts the log lines, the file calls and the messages an hour over the same stretch', () => {
+    const f = Q.dayFigures(day(), { starts: null, mainPid: 1 })
+    // 30-minute window ended at minute 31, the last at minute 120: 89 minutes.
+    expect(f.logLinesPerHour).toBeCloseTo(((119 - 30) * 10) / (89 / 60), 6)
+    expect(f.fileCallsPerHour).toBeCloseTo(((119 - 30) * 100) / (89 / 60), 6)
+    expect(f.fileSyncCallsPerHour).toBeCloseTo(((119 - 30) * 40) / (89 / 60), 6)
+    expect(f.messagesPerSec).toBeCloseTo(((119 - 30) * 30) / (89 * 60), 6)
+    expect(f.hookEventsPerSec).toBeCloseTo(((119 - 30) * 2) / (89 * 60), 6)
+    expect(f.tops.files[0]).toMatchObject({ name: 'settings.json' })
+    expect(f.tops.messages[0]).toMatchObject({ kind: 'pty:data:<id>' })
+  })
+
+  it('counts what the app started in that stretch, by name, from the process-start trace, and not what the harness did', () => {
+    const base = T0 + 31 * MIN
+    const trace = starts(10, [
+      [base - 1000, 11, 10, 'reg.exe'],
+      [base + 1000, 12, 10, 'reg.exe'],
+      [base + 2000, 13, 12, 'conhost.exe'],
+      [base + 3000, 14, 10, 'powershell.exe'],
+      [base + 4000, 99, 4, 'powershell.exe'],
+      [T0 + 121 * MIN, 15, 10, 'reg.exe'],
+    ])
+    const f = Q.dayFigures(day(), { starts: trace, mainPid: 10 })
+    expect(f.processesStarted).toEqual({ total: 3, perHour: 3 / (89 / 60), names: { 'reg.exe': 1, 'conhost.exe': 1, 'powershell.exe': 1 } })
+  })
+
+  // Review finding: the table gave 141,431 processes started an hour without saying which; the names were already counted.
+  it('gives the commonest processes started, an hour, by name and biggest first, over the same stretch', () => {
+    const base = T0 + 31 * MIN
+    const trace = starts(10, [
+      [base + 1000, 11, 10, 'aicc-helper.exe'], [base + 1100, 12, 10, 'aicc-helper.exe'], [base + 1200, 13, 10, 'aicc-helper.exe'],
+      [base + 2000, 14, 10, 'conhost.exe'], [base + 2100, 15, 10, 'conhost.exe'],
+      [base + 3000, 16, 10, 'reg.exe'],
+      [base + 4000, 99, 4, 'powershell.exe'],
+    ])
+    const f = Q.dayFigures(day(), { starts: trace, mainPid: 10 })
+    const hours = 89 / 60
+    expect(f.tops.started).toEqual([{ name: 'aicc-helper.exe', perHour: 3 / hours }, { name: 'conhost.exe', perHour: 2 / hours }, { name: 'reg.exe', perHour: 1 / hours }])
+    // The five commonest only, and none when the starts were not measured.
+    const many = starts(10, ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n, i) => [base + 1000 + i, 20 + i, 10, `${n}.exe`] as [number, number, number, string]))
+    expect(Q.dayFigures(day(), { starts: many, mainPid: 10 }).tops.started.length).toBe(5)
+    expect(Q.dayFigures(day(), { starts: null, mainPid: 10 }).tops.started).toEqual([])
+  })
+
+  // Review finding: the figure was unreliable over 90 minutes. A pid stays in the tree after its process ended, so a reused pid pulled
+  // in strangers (cvtres.exe under a foreign csc.exe, in the quick day); the tree began at main alone, so what a long-lived child
+  // (a holder, the helper) started was never counted; and a watcher that stopped early gave a lower figure, not not measured.
+  it('does not count a stranger whose parent pid an ended process of the tree once had', () => {
+    const base = T0 + 31 * MIN
+    const trace = starts(10, [
+      [base + 1000, 4688, 10, 'conhost.exe'],
+      [base + 2000, 4688, 77, 'csc.exe'],
+      [base + 3000, 5000, 4688, 'cvtres.exe'],
+      [base + 4000, 5001, 10, 'reg.exe'],
+    ])
+    expect(Q.dayFigures(day(), { starts: trace, mainPid: 10 }).processesStarted).toMatchObject({ total: 2, names: { 'conhost.exe': 1, 'reg.exe': 1 } })
+    expect(Q.appChildren(trace.starts, 10, base, base + MIN)).toEqual({ total: 2, names: { 'conhost.exe': 1, 'reg.exe': 1 } })
+  })
+
+  it('counts what a long-lived child of the app starts: from the processes the samples knew, and from the starts before the stretch', () => {
+    const rows: Array<[number, number, number, string]> = [
+      [500, 301, 300, 'conhost.exe'],
+      [2000, 302, 301, 'pwsh.exe'],
+      [2100, 303, 300, 'aicc-helper.exe'],
+      [2200, 304, 77, 'reg.exe'],
+    ]
+    const trace = starts(10, rows)
+    // 300 is a holder that was running before the watcher: the samples know it.
+    expect(Q.appChildren(trace.starts, 10, 1000, 5000, [300])).toEqual({ total: 2, names: { 'pwsh.exe': 1, 'aicc-helper.exe': 1 } })
+    expect(Q.appChildren(trace.starts, 10, 1000, 5000)).toEqual({ total: 0, names: {} })
+    const f = Q.dayFigures([{ ...reading('day-5m', 'busy', 5, 1000), appPids: [300] }, reading('day-30m', 'busy', 30, 1200), reading('day-2h', 'busy', 119, 1500)], { starts: starts(10, [[T0 + 40 * MIN, 400, 300, 'aicc-helper.exe'], [T0 + 41 * MIN, 401, 400, 'conhost.exe']]), mainPid: 10 })
+    expect(f.processesStarted).toMatchObject({ total: 2, names: { 'aicc-helper.exe': 1, 'conhost.exe': 1 } })
+  })
+
+  it('reads the last time the watcher was heard, from its ticks and its starts', () => {
+    const t = Q.parseStartTrace(['{"kind":"header","source":"Win32_ProcessStartTrace","armedAt":999}', '{"kind":"tick","t":5000}', '{"kind":"start","t":7000,"pid":1,"ppid":2,"name":"a.exe"}', '{"kind":"tick","t":6000}'].join('\n'))
+    expect(t.lastSeen).toBe(7000)
+    expect(Q.parseStartTrace('').lastSeen).toBeNull()
+    expect(Q.parseStartTrace('{"kind":"header","armedAt":1}').lastSeen).toBeNull()
+  })
+
+  it('says not measured, with the reason, when the watcher stopped before the end of the stretch or armed after its start', () => {
+    const rows: Array<[number, number, number, string]> = [[T0 + 40 * MIN, 12, 10, 'reg.exe']]
+    const early = Q.dayFigures(day(), { starts: starts(10, rows, { lastSeen: T0 + 60 * MIN }), mainPid: 10 })
+    expect(early.processesStarted).toBeNull()
+    expect(early.startsNote).toMatch(/stopped|ended/i)
+    const late = Q.dayFigures(day(), { starts: starts(10, rows, { armedAt: T0 + 45 * MIN }), mainPid: 10 })
+    expect(late.processesStarted).toBeNull()
+    expect(late.startsNote).toMatch(/armed after/i)
+    const none = Q.dayFigures(day(), { starts: starts(10, rows, { lastSeen: null }), mainPid: 10 })
+    expect(none.processesStarted).toBeNull()
+    // A watcher heard to the end of the day gives the figure and no note.
+    const whole = Q.dayFigures(day(), { starts: starts(10, rows), mainPid: 10 })
+    expect(whole.processesStarted).toMatchObject({ total: 1 })
+    expect(whole.startsNote).toBeNull()
+    // No trace at all is not a note: it was not asked for.
+    expect(Q.dayFigures(day(), { starts: null, mainPid: 10 }).startsNote).toBeNull()
+  })
+
+  it('says not measured, never zero, where a reading or a counter is missing', () => {
+    const f = Q.dayFigures([reading('day-5m', 'busy', 5, null), reading('day-30m', 'busy', 30, 1200, { log: { start: { missing: true }, end: { missing: true } }, mainEnd: { error: 'inspector refused' } }), reading('day-2h', 'busy', 119, 1500)], { starts: null, mainPid: 1 })
+    expect(f.startMb).toBeNull()
+    expect(f.restMb).toBeNull()
+    expect(f.logLinesPerHour).toBeNull()
+    expect(f.fileCallsPerHour).toBeNull()
+    expect(f.processesStarted).toBeNull()
+    expect(f.mbPerHour).toBeCloseTo(300 / (89 / 60), 6)
+    // One working reading is no stretch: no growth, and no rate.
+    const one = Q.dayFigures([reading('day-2h', 'busy', 119, 1500)], { starts: null, mainPid: 1 })
+    expect([one.mbPerHour, one.hours, one.fileCallsPerHour, one.baseMb]).toEqual([null, null, null, null])
+    expect(one.endMb).toBe(1500)
+    expect(Q.dayFigures([], { starts: null, mainPid: 1 }).endMb).toBeNull()
+  })
+
+  it('names the readings in which fewer CLIs ran than the tabs the day should have had, so a day that lost tabs is known', () => {
+    expect(Q.dayFigures(day(), { starts: null, mainPid: 1 }).tabsLost).toEqual([])
+    const d = day()
+    d[1] = { ...d[1], tabsAll: false }
+    d[3] = { ...d[3], tabsAll: false }
+    expect(Q.dayFigures(d, { starts: null, mainPid: 1 }).tabsLost).toEqual(['day-30m', 'day-rest'])
+  })
+
+  it('keeps a heap reading that failed as a failure, never as a number', () => {
+    const d = day()
+    d[2] = reading('day-2h', 'busy', 119, 1500, { heap: { renderer: { error: 'the page did not answer' }, main: { usedMb: 44 } } })
+    const f = Q.dayFigures(d, { starts: null, mainPid: 1 })
+    expect(f.readings[2].rendererHeapMb).toBeNull()
+    expect(f.readings[2].mainHeapMb).toBe(44)
+    expect(f.rendererHeapMbPerHour).toBeNull()
+  })
+})
+
+describe("a day that stopped before its end gives no end figure", () => {
+  const MIN = 60_000
+  const T0 = 1_800_000_000_000
+  const r = (tag: string, minute: number, mb: number) => ({ tag, mode: 'busy', from: T0 + minute * MIN, to: T0 + (minute + 1) * MIN, privateMb: mb, heap: null, log: null, mainEnd: null })
+
+  it('does not call the last reading it has the end of the day when the plan had more working readings', () => {
+    const got = [r('day-5m', 5, 1000), r('day-30m', 30, 1200)]
+    const stopped = Q.dayFigures(got, { starts: null, mainPid: 1, plannedBusy: 3 })
+    expect(stopped).toMatchObject({ startMb: 1000, endMb: null, baseMb: null, mbPerHour: null, hours: null })
+    // The same readings of a plan of two are a whole day.
+    expect(Q.dayFigures(got, { starts: null, mainPid: 1, plannedBusy: 2 })).toMatchObject({ startMb: 1000, baseMb: 1000, endMb: 1200 })
+    // No plan given: what there is.
+    expect(Q.dayFigures(got, { starts: null, mainPid: 1 }).endMb).toBe(1200)
   })
 })

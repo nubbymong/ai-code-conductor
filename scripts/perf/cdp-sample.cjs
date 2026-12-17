@@ -243,6 +243,22 @@ async function installBridge(p = port()) {
   })()`), p)
 }
 
+/**
+ * The heap of whatever `cdp` is attached to, in MB, after a forced collection (OPT40 PR 1: what is
+ * still held once nothing is garbage, the figure that tells a leak from a heap that has not been
+ * collected yet). Throws when the heap could not be read, so a failure is never a number.
+ */
+async function heapAfterGc(cdp) {
+  await cdp.send('HeapProfiler.enable')
+  await cdp.send('HeapProfiler.collectGarbage')
+  const u = await cdp.send('Runtime.getHeapUsage')
+  if (!u || !Number.isFinite(u.usedSize) || !Number.isFinite(u.totalSize)) throw new Error('the heap usage was not given')
+  return { at: Date.now(), usedMb: u.usedSize / 1048576, totalMb: u.totalSize / 1048576 }
+}
+
+/** The app window's renderer heap after a forced collection, over a session of its own. */
+async function pageHeapAfterGc(p = port(), { open = null } = {}) { return withPage((cdp) => heapAfterGc(cdp), p, open) }
+
 /** A sampling CPU profile of the app window's renderer (1 ms interval). */
 async function profile(seconds, p = port()) {
   return withPage(async (cdp) => {
@@ -388,7 +404,7 @@ async function pageOpen(view, selector, { timeoutSec = 30, press = undefined } =
   }, p, open)
 }
 
-module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, profile, reducedMotionAB, pageOpen, resume, openAllSessions, state, installReactHook, installBridge, sleep }
+module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, heapAfterGc, pageHeapAfterGc, profile, reducedMotionAB, pageOpen, resume, openAllSessions, state, installReactHook, installBridge, sleep }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

@@ -76,6 +76,8 @@ const M = HARNESS ? require(path.join(__dirname, 'fake-mode.js')) : null
 const readMode = HARNESS ? M.modeReader(path.join(__dirname, 'fake-stage.json'), STAGE.mode) : () => 'busy'
 let mode = HARNESS ? STAGE.mode : 'busy'
 const LOAD = HARNESS && STAGE.load ? M.loadKnobs(STAGE.load) : null
+// The hooks knob (OPT40 PR 1) sends hook events as the settings file the app passed (--settings) says: an http hook or the helper's hook command.
+const SETTINGS_FILE = argAfter('--settings')
 
 // ── terminal geometry + palette ────────────────────────────────────────────
 const cols = Math.max(60, Math.min(process.stdout.columns || 120, 160))
@@ -278,6 +280,13 @@ function writeStatus() {
   } catch { /* the capture must not die on a status write */ }
 }
 
+function ownTranscriptPath() {
+  if (!session.status) return ''
+  const p = C.statusFor(session, Date.now(), HOME, { seconds: 0, ctxPlus: 0 }).transcriptPath
+  if (typeof p !== 'string') return ''
+  return isCopy ? p.split(session.resumeUuid).join(resumeUuid) : p
+}
+
 // ── main ───────────────────────────────────────────────────────────────────
 ;(async () => {
   try { if (process.stdin.isTTY) process.stdin.setRawMode(true) } catch { /* not a tty */ }
@@ -295,6 +304,48 @@ function writeStatus() {
       if (Date.now() - statusAt >= (mode === 'busy' ? 2000 : 30000) - 100) { statusAt = Date.now(); writeStatus() }
     }, 2000)
     if (FINE_STATUS) setInterval(() => { if (mode === 'busy') writeStatus() }, Math.round(1000 / LOAD.statusPerSec))
+    if (LOAD && LOAD.hooksPerSec > 0 && SETTINGS_FILE) {
+      // Hook events as Claude Code sends them, read from the settings file the app passed (read when the first is
+      // due, and again while it names none: the app writes the file as it spawns the CLI). A session the app holds
+      // through the http gateway has an http hook: one POST each, with that hook's headers. A session the session
+      // helper holds has the helper's hook command in place of it (switchHooksToHelper): one start of that command
+      // each, with the event as JSON on its stdin, as Claude Code starts a command hook (without the shell it goes
+      // through). A request or a start that fails or hangs is dropped, never queued: at most MAX_HOOK_PROCS of the
+      // helper's processes run at once.
+      const MAX_HOOK_PROCS = 8
+      let target = null
+      let n = 0
+      let running = 0
+      // The transcript this CLI's status file names (a copy's own), as Claude Code's events carry it: an
+      // empty one is dropped by a build that checks it, with a warning line on every event.
+      const transcriptPath = ownTranscriptPath()
+      setInterval(() => {
+        if (mode !== 'busy') return
+        if (!target) { try { target = M.hookTarget(fs.readFileSync(SETTINGS_FILE, 'utf8'), LOAD.root) } catch { target = null } }
+        if (!target) return
+        const ev = M.hookEvent(n++, { sessionId: CCC_SESSION || '', cwd: scenario.cwd, transcriptPath })
+        if (target.kind === 'command') {
+          if (running >= MAX_HOOK_PROCS) return
+          running++
+          let ended = false
+          const end = () => { if (!ended) { ended = true; running-- } }
+          try {
+            const child = require('child_process').spawn(target.program, target.args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: target.timeoutMs })
+            child.on('error', end)
+            child.on('exit', end)
+            child.stdin.on('error', () => {})
+            child.stdin.end(ev.body)
+          } catch { end() }
+          return
+        }
+        const http = require('http')
+        const u = new URL(target.url)
+        const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', agent: false, timeout: 5000, headers: { ...target.headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(ev.body) } }, (res) => res.resume())
+        req.on('error', () => {})
+        req.on('timeout', () => req.destroy())
+        req.end(ev.body)
+      }, Math.round(1000 / LOAD.hooksPerSec))
+    }
     if (LOAD && LOAD.profileJsonBytes > 0 && LOAD.profileJsonEverySec > 0) {
       // The profile home this CLI runs in (the app sets it as USERPROFILE and
       // HOME): an absolute one only, inside the staging root only (the rewriter).
