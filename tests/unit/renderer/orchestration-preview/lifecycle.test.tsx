@@ -14,6 +14,10 @@
  *  - Hiding the pane's box (display none on any ancestor) disposes the stage and
  *    removes the canvas; showing it again makes ONE new stage. Over five cycles
  *    there is never more than one live stage.
+ *  - The app's page host hides a page with React Activity, which lets every
+ *    effect go and sets every effect up again at a show (display none on an
+ *    ancestor does not): at each show the pane makes ONE stage, not two, none
+ *    is live while the page is hidden, and the board stays where it was scrolled.
  *  - A lost context shows the SVG paths; a restored one the canvas again.
  *  - Unmount disposes once and disconnects every observer and listener it set up.
  *  - Idle means idle: no paint, no frame request, over five seconds.
@@ -22,7 +26,7 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import { click, cleanup, mount, allByRole } from './dom'
+import { click, cleanup, mount, allByRole, type Mounted } from './dom'
 
 const rig = vi.hoisted(() => ({ stages: [] as Array<{ draw: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn>; disposed: boolean }>, maxLive: 0, failNext: false }))
 vi.mock('../../../../src/renderer/components/orchestration-preview/scene', () => ({
@@ -35,6 +39,7 @@ vi.mock('../../../../src/renderer/components/orchestration-preview/scene', () =>
   },
 }))
 const { OrchestrationPreview } = await import('../../../../src/renderer/components/orchestration-preview/OrchestrationPreview')
+const { PageHost } = await import('../../../../src/renderer/components/PageHost')
 
 // ---------------------------------------------------------------- the browser
 interface Seen { resize: Set<object>; intersection: Set<object>; mutation: Set<object> }
@@ -200,6 +205,57 @@ describe('the stage follows what can be seen', () => {
     } finally {
       delete (document as any).hidden
     }
+  })
+})
+
+describe('the page host hides and shows the pane', () => {
+  const host = (shown: boolean) => <PageHost shown={shown}><OrchestrationPreview /></PageHost>
+  const turn = async (pane: Mounted, shown: boolean) => { await act(async () => { pane.root.render(host(shown)) }); await flush() }
+
+  it('makes exactly one stage at each show, holds none while hidden, and never has two live', async () => {
+    const pane = mount(host(true))
+    await flush()
+    expect(rig.stages).toHaveLength(1)
+    expect(live()).toHaveLength(1)
+    for (let n = 2; n <= 5; n++) {
+      await turn(pane, false)
+      expect(live(), 'a stage live while the page is hidden').toHaveLength(0)
+      expect(canvas()).toBeNull()
+      await turn(pane, true)
+      expect(live(), 'live stages after show ' + (n - 1)).toHaveLength(1)
+      expect(rig.stages, 'stages made by show ' + (n - 1) + ' (one each, none thrown away)').toHaveLength(n)
+      expect(canvas()).not.toBeNull()
+    }
+    expect(rig.maxLive).toBe(1)
+    // Each stage but the last was disposed once, and the last is the live one.
+    expect(rig.stages.slice(0, -1).every((s) => s.dispose.mock.calls.length === 1)).toBe(true)
+  })
+
+  it('makes none at a show when the pane is not in view then, and one when it comes into view', async () => {
+    const pane = mount(host(true))
+    await flush()
+    await turn(pane, false)
+    await turn(pane, true)
+    expect(rig.stages).toHaveLength(2)
+    await settle(() => intersecting(false))
+    expect(live()).toHaveLength(0)
+    await settle(() => intersecting(true))
+    expect(live()).toHaveLength(1)
+  })
+
+  it('keeps the board where it was scrolled at a show, and puts it back to the top for another chapter', async () => {
+    const pane = mount(host(true))
+    await flush()
+    const board = document.querySelector<HTMLElement>('.nc-scroll')!
+    let top = 0
+    Object.defineProperty(board, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = v } })
+    top = 40
+    await turn(pane, false)
+    await turn(pane, true)
+    expect(document.querySelector('.nc-scroll')).toBe(board)
+    expect(top).toBe(40)
+    click(button(/3.*Assignments/))
+    expect(top).toBe(0)
   })
 })
 
