@@ -23,7 +23,7 @@
 // ride in the notice or its report.
 import type { HangNotice } from '../shared/service-health'
 
-/** The shortest span the next start speaks of (the Froze toast's bound). */
+/** The shortest span the next start speaks of. */
 export const NOTICE_MIN_MS = 5_000
 /** The shortest when the app was quitting: a slow quit is not a hang. */
 export const QUIT_NOTICE_MIN_MS = 30_000

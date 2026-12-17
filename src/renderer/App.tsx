@@ -121,53 +121,49 @@ import { loggingConsentDue } from './utils/logging-consent'
 import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
+import { usePageTabs } from './hooks/usePageTabs'
 
 declare const __APP_VERSION__: string
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [view, setViewRaw] = useState<ViewType>('sessions')
+  // The pages (Tokenomics, Logs, Feature Guide, …) share ONE tab at the right
+  // end of the strip, and a pin keeps a page as a tab of its own (page-tabs.ts,
+  // through the one hook). A page that holds unfinished work (a part-filled
+  // form, a running sign-in) is pinned, not closed, when another page opens: the
+  // pane tells the hook (PageHost's onKept) and hands it a way to ask what the
+  // page holds now (onKeptReader). `view` is what is on screen:
+  // 'sessions' means a session tab is active, any other value means that
+  // page's tab is. In memory only, never saved.
+  const { view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, keep: keepPage, keepReader: keepPageReader } = usePageTabs()
   // The native panes (browser, claude.ai account) are painted by main above all
   // HTML, so they have to be TOLD when a page tab is on top of the session
   // area; this is the one publication of the active tab they read. A LAYOUT
   // effect, so the store update is flushed before the browser paints the new
   // tab -- a passive effect would let one frame show the pane over the page.
   useLayoutEffect(() => { usePaneOcclusionStore.getState().setActiveView(view) }, [view])
-  // Pages (Tokenomics, Logs, Feature Guide, …) open as TABS in the main strip
-  // alongside sessions, in open order, and persist until closed. `view` is the
-  // active tab: 'sessions' means a session tab is active, any other value means
-  // that page tab is active. Opening a page adds it here if not already open.
-  const [openPageTabs, setOpenPageTabs] = useState<ViewType[]>([])
   // One function for the life of the window: the page pane hands it to pages
-  // that must not be given a new callback on every render (PageBody).
+  // that must not be given a new callback on every render (PageBody). A page
+  // opens in its own tab if it is pinned, else in the page tab, which then
+  // shows it.
   const setView = useCallback((v: ViewType) => {
-    setViewRaw(v)
-    if (v !== 'sessions') setOpenPageTabs((prev) => (prev.includes(v) ? prev : [...prev, v]))
+    show(v)
     // Track view usage for the tips system. The map lives in the tips store
     // beside the prune that has to know which ids are still live -- a copy here
     // would drift, and a drifted id gets its usage row deleted on next launch.
     const featureId = VIEW_FEATURE_IDS[v]
     if (featureId) trackUsage(featureId)
-  }, [])
+  }, [show])
   // A machine the Accounts page's Machines row asked the Machines page to
-  // show (null: This computer). Forgotten when that tab is closed, so a tab
-  // opened later opens on its default.
+  // show (null: This computer). Forgotten when that tab leaves (closed, or
+  // replaced in the page tab), so a tab opened later opens on its default.
   const machineFocus = useMachineFocus(() => setView('machines'))
-  // Close a page tab. If it was the active tab, fall back to the last remaining
-  // page tab, else the sessions view.
-  const closePageTab = (v: ViewType) => {
-    if (v === 'machines') machineFocus.clear()
-    setOpenPageTabs((prev) => prev.filter((x) => x !== v))
-    setViewRaw((cur) => {
-      if (cur !== v) return cur
-      const remaining = openPageTabs.filter((x) => x !== v)
-      return remaining.length ? remaining[remaining.length - 1] : 'sessions'
-    })
-  }
+  const machinesOpen = openPageTabs.includes('machines')
+  useEffect(() => { if (!machinesOpen) machineFocus.clear() }, [machinesOpen, machineFocus.clear])
   // Activate a session tab: switch the pane back to sessions and select it.
   const activateSessionTab = (id: string) => {
     useSessionStore.getState().setActiveSession(id)
-    setViewRaw('sessions')
+    show('sessions')
   }
   const [setupComplete, setSetupComplete] = useState<boolean | null>(null)
   const [configLoaded, setConfigLoaded] = useState(false)
@@ -1100,6 +1096,7 @@ export default function App() {
   // so a page that is not on screen is not rendered again when App is.
   const pageActions = useMemo<PageActions>(() => ({
     onNavigateToSessions: () => setView('sessions'),
+    onClosePage: closePageTab,
     onOpenTokenomics: () => setView('tokenomics'),
     onOpenMachine: machineFocus.open,
     onJumpToSession: (sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') },
@@ -1107,7 +1104,7 @@ export default function App() {
     onUpdateRequested: handleUpdateRequested,
     onGuideCardShown: () => setGuideCard(null),
     onStartTour: () => { setShowTrainingAll(true); setShowTraining(true) },
-  }), [setView, machineFocus.open, handleUpdateRequested])
+  }), [setView, closePageTab, machineFocus.open, handleUpdateRequested])
 
   // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
   // active. The same condition tells TabOnScreen whether the session area is
@@ -1790,15 +1787,18 @@ export default function App() {
           <div className="flex flex-1 overflow-hidden">
             <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
-              {/* One tab strip for the whole main window: session tabs + any open
-                  page tabs (Tokenomics, Logs, Feature Guide, …). Always visible so
-                  a page is a peer of a session, never a full-pane takeover. */}
+              {/* One tab strip for the whole main window: the session tabs, then the
+                  page tabs at its right end (the pinned pages, and the one page tab
+                  that shows the rest). Always visible so a page is a peer of a
+                  session, never a full-pane takeover. */}
               <TabBar
                 activeView={view}
                 openPageTabs={openPageTabs}
+                pinnedPages={pages.pinned}
                 onActivateSession={activateSessionTab}
                 onActivatePage={(v) => setView(v)}
                 onClosePage={closePageTab}
+                onPinPage={pinPageTab}
               />
               <div className="flex-1 flex flex-col overflow-hidden min-h-0 relative">
                 {/* The live app is always what's behind — the first-config flow is
@@ -1807,15 +1807,17 @@ export default function App() {
                     (The old full-column GuidedConfigView is retired.) */}
                 <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
                 {/* Every open page tab is kept (PageHost): switching to a session
-                    and back preserves its state, but a page that is not on
+                    and back preserves its state; the page the page tab held is
+                    closed when another replaces it, unless it holds unfinished
+                    work (then it is pinned). A page that is not on
                     screen runs nothing. The one condition that shows a page also
                     tells TabOnScreen it is on screen: a drawer or popover left
                     open on a page the user switched away from holds no flag over
                     a session's pane. */}
-                {openPageTabs.map((v) => {
+                {panes.map((v) => {
                   const pageShown = view === v
                   return (
-                    <PageHost key={`page-pane:${v}`} shown={pageShown}>
+                    <PageHost key={`page-pane:${v}`} shown={pageShown} onKept={(on) => keepPage(v, on)} onKeptReader={(read) => keepPageReader(v, read)}>
                       <PageBody
                         page={v}
                         shown={pageShown}

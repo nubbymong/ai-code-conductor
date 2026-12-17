@@ -376,10 +376,9 @@ export interface ElectronAPI {
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
      *  with a local agent tab's configured folder, for the canvas roots its
-     *  kept session is served with meanwhile; 2.1.3-beta.19: a restored SSH
-     *  Persistent tab with no mark with its config id, which main then reads
-     *  as under tmux before the tab spawns). */
-    tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+     *  kept session is served with meanwhile; an SSH tab is named by its id
+     *  alone). */
+    tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => void
     /** The ids of the tabs an after-update restore brings
      *  back, named at the startup load, before any is restored. */
     tabsComingBack: (sessionIds: string[]) => void
@@ -393,8 +392,8 @@ export interface ElectronAPI {
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
      *  Codex session's Plan mode /plan on another machine. */
     onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
-    /** 2.1.3-beta.30: why this SSH tab's start took the
-     *  usual SSH path while the session helper switch is on, as one line. */
+    /** 2.1.3-beta.30: why this SSH tab's start started
+     *  nothing, as one line (its reason key and sentence). */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** A held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
@@ -405,6 +404,10 @@ export interface ElectronAPI {
      *  computer that the session helper holds says its link to its holder
      *  (utils/heldLink.ts). One channel for every tab. */
     onHeldLink: (callback: (word: import('../../shared/held-link').HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.40 (Title bar statuses): a tab's own terminal, here or on
+     *  another machine, starts to attach again, is attached again, or gave up
+     *  (lib/linkRetry.ts). One channel for every tab. */
+    onLinkRetry: (callback: (word: import('../../shared/link-retry').LinkRetryWord) => void) => () => void
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off: its terminal attaches again to the
      *  session its holder kept; nothing is ended or started. */
@@ -432,8 +435,9 @@ export interface ElectronAPI {
      *  reconnects to from the SAVED config (Phase 3.5). Resolves with what End
      *  did once its exec finishes; read it with readSshEndRemoteResult. */
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../../shared/types').SshEndRemoteResult>
-    /** SSH Persistent (resume liveness): ask main whether a config's detached
-     *  `ccc-<sessionId>` tmux sessions are still alive on the host. */
+    /** SSH Persistent (resume liveness): ask main whether a config's
+     *  left-running sessions (the ones the session helper keeps, asked through
+     *  its list mode) are still alive on the host. */
     checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../../shared/types').DetachedRemoteLiveness>
     /** SSH Persistent (resume liveness, tier 1): is a host answering at all?
      *  ICMP + TCP:22 fallback, no ssh/auth. Demote-only — see host-ping.ts. */
@@ -1009,7 +1013,11 @@ export interface ElectronAPI {
     answer: (req: import('../../shared/upgrade/move-types').UpgradeMoveRequest) => Promise<import('../../shared/upgrade/move-types').UpgradeMoveResult>
   }
   cli: {
-    check: () => Promise<boolean>
+    /** true: found; false: asked and not there; null: could not tell (the
+     *  PowerShell profile gave no answer and a retry is still to come, or the
+     *  login shell gave none), which is not a not-found: keep what is shown and
+     *  ask again. */
+    check: () => Promise<boolean | null>
     path: () => Promise<string | null>
     version: () => Promise<string | null | import('../../shared/providers').ProviderLaunchRefused>
   }

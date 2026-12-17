@@ -15,9 +15,8 @@
 //     loads a module only for a command named with its module, before its
 //     first cmdlet: Get-Command makes the same look for a name it does not
 //     find), the Codex process table query, the vision browser's three
-//     scripts, the registry PATH script and the Windows SSH host's setup
-//     lines: every Verb-Noun command outside quoted text, in any case, is
-//     named with the module that cmdlet lives in.
+//     scripts and the registry PATH script: every Verb-Noun command outside
+//     quoted text, in any case, is named with the module that cmdlet lives in.
 //   - The two owner-only fallback scripts (Constrained Language Mode) name
 //     their cmdlets bare, and import every module those cmdlets live in by
 //     name first, so no bare name makes the look either.
@@ -50,7 +49,6 @@ const { powerShellProfileLookupCommand } = await import('../../../src/main/windo
 const { WINDOWS_PROCESS_QUERY } = await import('../../../src/main/providers/codex/cli-runner')
 const { WINDOWS_BROWSERS_SCRIPT, windowsFactsOfPidScript, windowsEndScript } = await import('../../../src/main/vision-browser-owner')
 const { REGISTRY_PATH_SCRIPT } = await import('../../../src/main/windows-registry-path')
-const { getWindowsRemoteSetupCommand } = await import('../../../src/main/providers/claude/ssh-shim')
 
 const PICKER = 'C:\\ccc\\scripts\\resume-picker.js'
 const NODE = 'C:\\Program Files\\nodejs\\node.exe'
@@ -110,8 +108,6 @@ const MODULE_OF: Record<string, string> = {
   'Add-Type': 'Microsoft.PowerShell.Utility',
   'Set-Location': 'Microsoft.PowerShell.Management',
   'Join-Path': 'Microsoft.PowerShell.Management',
-  'New-Item': 'Microsoft.PowerShell.Management',
-  'Add-Content': 'Microsoft.PowerShell.Management',
   'Get-Content': 'Microsoft.PowerShell.Management',
   'Remove-Item': 'Microsoft.PowerShell.Management',
   'Test-Path': 'Microsoft.PowerShell.Management',
@@ -205,7 +201,6 @@ describe('every other script the app runs in Windows PowerShell names every cmdl
     ["the vision browser's facts of one process", () => windowsFactsOfPidScript(4242)],
     ["the vision browser's end", () => windowsEndScript(4242, '134079480000000000')],
     ['the registry PATH script', () => REGISTRY_PATH_SCRIPT],
-    ["the Windows SSH host's setup lines", () => getWindowsRemoteSetupCommand('winsid', { includeStatusLine: true, includeConductorMcp: true }, 'winnonce123')],
   ]
   for (const [label, script] of SCRIPTS) {
     it(label, () => { expectEveryCmdletQualified(label, script()) })
@@ -224,11 +219,6 @@ describe('every other script the app runs in Windows PowerShell names every cmdl
     expect(firstCmdlet).toBeGreaterThan(unquoted(command).indexOf("$PSModuleAutoLoadingPreference = ''"))
     expect(statements(command).filter((s) => /PSModuleAutoLoadingPreference/i.test(s))).toEqual(["$PSModuleAutoLoadingPreference = 'ModuleQualified'"])
     expect(new Set(expectEveryCmdletQualified('profile lookup', command))).toEqual(new Set(['Where-Object', 'Get-Command', 'Select-Object']))
-  })
-
-  it("the Windows SSH host's setup lines still create, append, read and remove the file", () => {
-    const names = expectEveryCmdletQualified('ssh', getWindowsRemoteSetupCommand('winsid', { includeStatusLine: true, includeConductorMcp: true }, 'winnonce123'))
-    expect(new Set(names)).toEqual(new Set(['New-Item', 'Out-Null', 'Add-Content', 'Get-Content', 'Remove-Item']))
   })
 })
 

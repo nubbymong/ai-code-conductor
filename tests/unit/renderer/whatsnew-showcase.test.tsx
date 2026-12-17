@@ -819,9 +819,12 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     // Claude Code off: the Memory page and the session name need it, the rest do not.
     expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.34')).toEqual(expect.arrayContaining(['Freezes are recorded.', 'One Restart.', 'A notice after an update.']))
     for (const t of ['Memory, as one tree.', 'Tab name, session name.']) expect(titlesAt({ ...view, withClaude: false }, '2.1.3-beta.34'), t).not.toContain(t)
-    // A stable build shows no Froze toast, so the line says where it applies.
+    // Since beta.40 a freeze is never a toast, on any build: the row says Slow, and no longer says where
+    // a Froze toast applies (anyone upgrading from before beta.34 reads it, stable users included).
     const freeze = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).find((i) => i.title === 'Freezes are recorded.')!
-    expect(freeze.desc).toContain('on a beta')
+    expect(freeze.desc).not.toContain('on a beta')
+    expect(freeze.desc).not.toContain('Froze')
+    expect(freeze.desc).toContain('Slow')
   })
 
   // 2.1.3-beta.36 (the release sweep before the cut): its headline features,

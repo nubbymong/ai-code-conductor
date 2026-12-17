@@ -130,9 +130,13 @@ let clock = Date.now()
 const poll = () => identity.recheckAllAsync()
 const tick = () => new Promise<void>((r) => setImmediate(r))
 /** Ticks until `seen` says so. The follower reads a real file stamp before it asks for a proof, and
- *  how many ticks that read takes is the machine's business. Bounded: the caller asserts after it. */
-async function ticksUntil(seen: () => boolean): Promise<void> {
-  for (let i = 0; i < 20_000 && !seen(); i++) await tick()
+ *  how long that read takes is the machine's business, so the wait is bounded by real time (about 5 s),
+ *  not by a count of turns: a count of turns is over in a few milliseconds on a fast machine and can end
+ *  before the file read has. Only for a case that fakes no clock (Date is the real one). The caller asserts
+ *  after it. */
+async function ticksUntil(seen: () => boolean, limitMs = 5_000): Promise<void> {
+  const end = Date.now() + limitMs
+  while (!seen() && Date.now() < end) await tick()
 }
 
 beforeEach(() => {

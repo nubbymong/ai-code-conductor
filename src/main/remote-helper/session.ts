@@ -94,7 +94,7 @@
  * field each start reads on the host (./host-reads.ts readHostForStart), and
  * its per-model weekly buckets and extra usage from this computer's own usage
  * reading of that account, through the usage source its provider package
- * hands (statusline-watcher.ts setHelperAccount); the helper reads no
+ * hands (session-signals/helper-status.ts setHelperAccount); the helper reads no
  * credential and calls no network. Prompt buttons and broadcast type into it by the
  * usual rule for a Claude Code tab.
  *
@@ -554,7 +554,7 @@ function windowsCmdExe(m: RemoteMachineRecord): string {
  * PowerShell 7 and Git Bash by the program the record keeps for them
  * (machines.ts outerShellPath). A record that keeps none (one of an earlier
  * build), or no ssh shell read, is refused with a sentence that says to
- * press Check (the tab keeps the usual path).
+ * press Check (the tab starts nothing and says so).
  */
 export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
   if (m.outerShell === 'cmd') return windowsCmdExe(m)
@@ -567,7 +567,7 @@ export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): why a post-connect command cannot
  *  run through the session helper on machine `m`, whose shell runs none
- *  (route.ts postConnectShell; the route keeps such a tab on the usual path). */
+ *  (route.ts postConnectShell; the route refuses such a tab with its reason). */
 function postConnectShellRefused(m: RemoteMachineRecord): string {
   return hostFlavour(m) === 'windows'
     ? 'its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card'
@@ -640,7 +640,7 @@ const WINDOWS_LINE_VALUE_REFUSED = /["%\x00-\x1f\x7f]/
  *   a `"` would end them.
  *
  * Anything else, or a path that is not a full Windows path, is refused with
- * a sentence (the tab keeps the usual path).
+ * a sentence (the tab starts nothing and says so).
  */
 export function windowsProgramStart(m: RemoteMachineRecord, program: string, args: readonly string[]): { argv: string[]; line?: string } {
   const shim = windowsProgramIsShim(m, program)
@@ -1301,7 +1301,7 @@ const loginShellArgv = (m: Pick<RemoteMachineRecord, 'shell'>, kind: 'fish' | 'c
  *   that ended before its last lines (the command ran `exit`, or read the
  *   lines a pipe still held: a command that reads the keyboard) leaves no
  *   marker: the line ends too, with that status, as `exit` in the command
- *   ends the tab on the usual path.
+ *   typed at a login shell's prompt ends the tab.
  *
  * The path of the session's own folder rides in STEP_FOLDER_ENV, never the
  * line (a folder may hold `%`), cleared once the step has run (a Ctrl-C that
@@ -2283,7 +2283,7 @@ export class RemoteDriver implements HelperPtyDriver {
    * event or status line and within SUDO_ANSWER_WINDOW_MS of the start.
    * Every other ask is declined, and the asker then asks in the terminal
    * (helper/src/sudo.rs tty::ask), so a wrong saved
-   * password or a second sudo is typed in the tab, as on the usual SSH path.
+   * password or a second sudo is typed in the tab, as at any terminal.
    * The password, the token and sudo's prompt are never logged.
    */
   answerSudo(conn: Pick<HolderConnection, 'answerSudo'>, a: SudoAskFrame): void {
@@ -2495,7 +2495,7 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     const own = this.o.ownFiles ?? this.current.plan?.ownFiles ?? []
     // Launch or attach, now that the holder answered: which account the
-    // tab's usage is filed under (statusline-watcher.ts noteHelperStart).
+    // tab's usage is filed under (session-signals/helper-status.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
     if (launch) {
       this.signals?.launched(launch)
@@ -3338,10 +3338,10 @@ export class RemoteDriver implements HelperPtyDriver {
     if (this.containerRefused) return new NoticePty(this.containerRefused, this.o.spec.cols, this.o.spec.rows)
     // 2.1.3-beta.20 section 3.1.7: a tab that started nothing for its account says only why, and its steps.
     if (this.accountRefused) return new NoticePty(this.accountRefused.text, this.o.spec.cols, this.o.spec.rows)
-    // A tab whose session the helper keeps never takes the usual path
-    // (2.1.3-beta.19): its note names only the steps that reach it again.
+    // A tab whose session the helper keeps never took the usual path
+    // (2.1.3-beta.19; deleted in 2.1.3-beta.40): its note names only the steps that reach it again.
     // A sign-in tab neither (2.1.3-beta.20 fix round, NIT-11): the usual
-    // path signs nothing in. Phase 5 rounds 4 and 5 (R4-2, R5-1): a why that
+    // path signed nothing in. Phase 5 rounds 4 and 5 (R4-2, R5-1): a why that
     // names its own steps (every note on a folder with another install's
     // mark) gets no others.
     const next = this.why !== '' && this.why === this.whySteps
@@ -3468,7 +3468,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   constructor(private readonly o: RemoteSessionOptions) {
     // 2.1.3-beta.30 (lane L6's fix round): a launch on a Windows machine that
     // needs a script its table does not have yet is refused before anything
-    // is made (the tab keeps the usual path). A tab on an account's other
+    // is made (the tab starts nothing and says why). A tab on an account's other
     // launch is the same provider's on the same machine, with the same needs.
     const gap = windowsStartGap(o.machine, o.plan, hasWindowsScript, o.ownFiles?.length ?? 0)
     // Lane L6's second fix round (review item 6a): a gap the table's scripts

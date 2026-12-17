@@ -428,20 +428,15 @@ interface TabComingBack {
  * launch is configured in (as its view passes it to pty.spawn), for the
  * canvas roots that session is served its Conductor tools with meanwhile.
  * Main refuses a list with a folder over 4096 characters, so one longer is
- * left out (none is real). 2.1.3-beta.19 section 1.2: an SSH Persistent tab
- * with no mark comes back on tmux, so it names its config (`tmuxConfigId`),
- * which main then reads as under tmux before this tab spawns (it spawns only
- * once shown): a new tab of that config meanwhile keeps the usual path too.
- * An id main's config id pattern refuses is left out (none is real). A tab
- * whose provider runs there through the session helper only
- * (runsOnHelperOnly: a Codex session) never runs on tmux, so none names its
- * config. The same list for a saved tab and for the record restored from it.
+ * left out (none is real). 2.1.3-beta.40 (lane LEG39, PR 6): an SSH tab names
+ * nothing but its id; the config id an unmarked SSH Persistent tab used to
+ * carry (`tmuxConfigId`) was read only by the old path and went with it.
+ * The same list for a saved tab and for the record restored from it.
  */
-export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ id: string; cwd?: string; tmuxConfigId?: string }> {
+export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ id: string; cwd?: string }> {
   return tabs.map((s) => ({
     id: s.id,
     ...(s.sessionType === 'local' && !s.shellOnly && s.workingDirectory && s.workingDirectory.length <= 4096 ? { cwd: s.workingDirectory } : {}),
-    ...(s.sessionType === 'ssh' && !runsOnHelperOnly(s) && s.sshConfig && s.sshConfig.detachable !== false && s.remoteVia !== 'helper' && typeof s.configId === 'string' && /^[A-Za-z0-9]{1,64}$/.test(s.configId) ? { tmuxConfigId: s.configId } : {}),
   }))
 }
 
@@ -836,8 +831,9 @@ export async function restoreSavedSessions(
 
     // SSH Persistent (resume liveness): app-restart auto-reattach is UNCHANGED
     // (each persistent SSH session already re-spawned above and reattaches
-    // optimistically). Reconcile ASYNC — never blocking restore: probe each
-    // restored persistent SSH session's own tmux target, and for any the host
+    // optimistically). Reconcile ASYNC — never blocking restore: ask whether each
+    // restored persistent SSH session is still kept on its machine (a left-running
+    // session the helper keeps, its list mode), and for any the host
     // CONFIRMS is gone, flag it so the pane shows the "remote session ended"
     // notice with Start new (rather than silently handing back a blank session
     // that looks like the one left running). Unverified hosts flag nothing.

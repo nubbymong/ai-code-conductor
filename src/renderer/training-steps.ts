@@ -400,13 +400,12 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
     highlights: [
       '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
       'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
       'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-      'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the spanner (Agent tools) on the left rail' },
@@ -424,13 +423,12 @@ export const trainingSteps: TrainingStep[] = [
     // through the session helper there, so this copy keeps that line too.
     withoutClaude: {
       summary:
-        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
       highlights: [
         '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
         'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
         'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-        'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',
@@ -883,7 +881,7 @@ export const trainingSteps: TrainingStep[] = [
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
       'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice. Each button\'s row gives its kind, where it runs and where it shows',
       'About -- version, build time, replay training, view What\'s New',
-      'Services -- **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server, whose menu also has **Start browser** and **Stop browser** for Vision\'s browser) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; on a beta, Advanced also lists today\'s freezes, and a freeze of 5 s or more shows **Froze** on your tab, with **Copy report**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. Its dot turns amber, with no word, while the helper on a machine you added needs you',
+      'Services -- **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server, whose menu also has **Start browser** and **Stop browser** for Vision\'s browser) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; Advanced also lists today\'s freezes, and a freeze that is slow now makes the part say **Slow**; a press opens **Freezes today**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. A machine you added that is lost shows in the title bar, with **Reconnect**, only while a tab is open on it',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  ⚙  in the sidebar nav' },
@@ -958,6 +956,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
       'Ctrl+1–9 -- jump directly to session N',
+      'Right-click a page tab -- **Pin tab** keeps that page as a tab of its own (a page with a form half filled or a sign-in running is kept for you); Ctrl+W closes the tab in front',
       'Shift+click a Global prompt button -- send that one press to every open Claude Code and Codex session, or the ones you pick; the app asks first',
       'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
       'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',
@@ -971,6 +970,7 @@ export const trainingSteps: TrainingStep[] = [
       highlights: [
         'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
         'Ctrl+1-9 -- jump directly to session N',
+        'Right-click a page tab -- **Pin tab** keeps that page as a tab of its own (a page with a form half filled or a sign-in running is kept for you); Ctrl+W closes the tab in front',
         'Shift+click a Global prompt button -- send it to every open session, or the ones you pick; the app asks first',
         'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
         'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',

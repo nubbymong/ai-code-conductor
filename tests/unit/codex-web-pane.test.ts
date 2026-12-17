@@ -543,7 +543,8 @@ describe('[host] an email that arrives after the grace is still recorded, a boun
 })
 
 describe('[host] a page load that fails is logged by host and code, and never rejects unhandled', () => {
-  const failure = () => Object.assign(new Error("ERR_ABORTED (-3) loading 'https://chatgpt.com/?code=OAUTH-SECRET#state=SECRET'"), { code: 'ERR_ABORTED', errno: -3 })
+  // A refused connection: a replaced load (ERR_ABORTED, -3) is not logged at all since 2.1.3-beta.40 (account-web-pane-view.test.ts).
+  const failure = () => Object.assign(new Error("ERR_CONNECTION_REFUSED (-102) loading 'https://chatgpt.com/?code=OAUTH-SECRET#state=SECRET'"), { code: 'ERR_CONNECTION_REFUSED', errno: -102 })
   const unhandled: unknown[] = []
   const onUnhandled = (r: unknown) => { unhandled.push(r) }
 
@@ -570,7 +571,7 @@ describe('[host] a page load that fails is logged by host and code, and never re
       expect(lines.length).toBeGreaterThanOrEqual(3)
       for (const l of lines) {
         expect(l).toContain('chatgpt.com')
-        expect(l).toContain('ERR_ABORTED -3')
+        expect(l).toContain('ERR_CONNECTION_REFUSED -102')
         expect(l).not.toMatch(/SECRET|\?|#|loading '/)
       }
       expect(unhandled).toEqual([])

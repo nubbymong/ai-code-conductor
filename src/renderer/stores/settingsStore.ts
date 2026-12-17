@@ -111,27 +111,23 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
 }
 
 /** Conductor MCP built-in tool toggles (onboarding / the Agent tools page). Each
- *  key filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
- *  hostTransfer (Host screenshots) has its switch on the Agent tools page
- *  alone (a row of its own since 2.1.3-beta.39), no longer in Settings or
- *  onboarding; main reads it, so an off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
- *  (always on under the master); migrateCanvasAlwaysOn drops one saved before. */
+ *  key filters a tool group on the conductor MCP server's tool list.
+ *  2.1.3-beta.39: Agent Canvas has no switch (always on under the master);
+ *  migrateCanvasAlwaysOn drops one saved before. 2.1.3-beta.40: Host
+ *  screenshots (hostTransfer) is gone with its tool; a value saved for it is
+ *  left in the file and read by nothing. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
   codexReview: boolean
   /** Codex sessions may ask Claude for a review (claude_review). */
   claudeReview: boolean
-  /** Sessions may fetch an image from this computer's screenshots folder
-   *  (fetch_host_screenshot). */
-  hostTransfer: boolean
 }
 
 export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
   vision: true,
   codexReview: true,
   claudeReview: true,
-  hostTransfer: true,
 }
 
 export type UpdateChannel = 'stable' | 'beta'
@@ -385,6 +381,11 @@ export interface AppSettings {
    *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
+  /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
+   *  Slow for and Services was opened on, kept so a restart does not say them again. A cause is
+   *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
+   *  seenOf and nextSeen). Absent = none seen. */
+  servicesWeekSeen?: string[]
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   /** 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): one-time

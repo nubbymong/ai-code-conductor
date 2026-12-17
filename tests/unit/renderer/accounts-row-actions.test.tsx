@@ -23,7 +23,7 @@ import { act } from 'react'
 import type { AccountsPageActions, AccountKey } from '../../../src/renderer/components/accounts/model'
 import type { AccountsPageSource } from '../../../src/renderer/components/accounts/useAccountsPageData'
 import type { AccountView, AccountsSnapshot, IdentityView } from '../../../src/shared/providers'
-import { ownerSeed, pid, rid, registryKey, PROFILES, REGISTRY } from './fixtures/accounts-page-seeds'
+import { NOW, ownerSeed, pid, rid, registryKey, PROFILES, REGISTRY } from './fixtures/accounts-page-seeds'
 import { sentencesIn } from './no-sentence-harness'
 import { ACCOUNT_VIEWS_MAX } from '../../../src/shared/account-views'
 
@@ -80,7 +80,7 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
-const { AccountsPage } = await import('../../../src/renderer/components/accounts/AccountsPage')
+const { AccountsPage, resetAccountsPageMemory } = await import('../../../src/renderer/components/accounts/AccountsPage')
 
 const seed = ownerSeed()
 const { initialOpen: _o, reloadProfiles: _r, ...data } = seed
@@ -631,6 +631,130 @@ describe("the bar's add for a provider whose own sign-in adds the account", () =
     await addThenLand({ name: DEFAULT_NAME, nameIsDefault: true, colourKey: 'pink', throwaway: false }, landed(fresh(), true))
     expect(api.providerAccounts.updateIdentity).toHaveBeenCalledTimes(1)
     expect(api.providerAccounts.updateIdentity.mock.calls[0][0]).toEqual({ identityId: 'ident-c0de0007', colourKey: 'pink' })
+  })
+})
+
+// 2.1.3-beta.40 (the Accounts harness chips): with one assistant's chip
+// pressed, an add for the other lets the chip go, so the new card is not
+// filtered out. For a provider whose own sign-in adds the account, that is
+// where the account is found (pendingAdd), not where the sign-in opens: a
+// sign-in left without an account keeps the chip. Through the page's real
+// onAdd and the real actions (the page's own fakes answer addWith at once).
+describe("the bar's add with an assistant's chip pressed: the chip is let go where the account is added", () => {
+  const hydrate = useProviderAccountsStore.getState().hydrate
+  const CLAUDE_CHIP = 'accounts-harness-filter-claude'
+  let update: ReturnType<typeof vi.spyOn>
+  function Host() {
+    const r = useAccountsPageActions(source, nav)
+    got = { actions: r.actions, dialog: r.dialog, closeDialog: r.closeDialog as never, openDialog: r.openDialog as never }
+    return <AccountsPage data={data} actions={r.actions} />
+  }
+  const q = (testId: string) => document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+  const press = async (testId: string) => {
+    await act(async () => { q(testId)!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+  }
+  const pressed = (testId: string) => q(testId)?.getAttribute('aria-pressed')
+  /** The context the page last saved (setContext writes accountContext). */
+  const saved = () => update.mock.calls.map((c) => c[0] as { accountContext?: unknown }).filter((c) => 'accountContext' in c).at(-1)?.accountContext
+  /** The registry's snapshot once the sign-in has added an account to Build's identity. */
+  const landed = (): AccountsSnapshot => {
+    const s = seed.accounts!
+    const build = s.accounts.find((a) => a.id === rid(1))!
+    return { ...s, accounts: [...s.accounts, { ...build, id: rid(7), isProviderDefault: false }] }
+  }
+  const land = async () => {
+    await act(async () => { useProviderAccountsStore.setState({ snapshot: landed() }) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
+  }
+  const CHOICE = { name: 'Spare', colourKey: 'pink' as const, throwaway: false }
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    resetAccountsPageMemory()
+    useProviderAccountsStore.setState({ hydrate: vi.fn(async () => {}) } as never)
+    update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
+    await act(async () => { root.render(<Host />) })
+    await act(async () => { await Promise.resolve() })
+  })
+  afterEach(() => {
+    update.mockRestore()
+    useProviderAccountsStore.setState({ hydrate } as never)
+    vi.useRealTimers()
+  })
+
+  it("a registry provider's sign-in opens: the chip stays pressed and nothing is saved; the account lands: the chip is let go and the saved filter cleared", async () => {
+    await press(CLAUDE_CHIP)
+    expect(pressed(CLAUDE_CHIP)).toBe('true')
+    expect(saved()).toEqual({ kind: 'availability', providerId: 'claude' })
+    await press('accounts-add')
+    await press('accounts-add-provider-codex')
+    await press('accounts-add-sign-in')
+    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
+    expect(q('accounts-bar-host')).toBeNull()
+    // The sign-in is open and has added nothing: the filter is as it was.
+    expect(pressed(CLAUDE_CHIP)).toBe('true')
+    expect(saved()).toEqual({ kind: 'availability', providerId: 'claude' })
+    await land()
+    expect(pressed(CLAUDE_CHIP)).toBe('false')
+    expect(saved()).toEqual({ kind: 'availability' })
+  })
+
+  it('a sign-in left without an account keeps the chip pressed and the saved filter', async () => {
+    await press(CLAUDE_CHIP)
+    await press('accounts-add')
+    await press('accounts-add-provider-codex')
+    await press('accounts-add-sign-in')
+    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
+    await act(async () => { got!.closeDialog() })
+    expect(got!.dialog).toBeNull()
+    expect(pressed(CLAUDE_CHIP)).toBe('true')
+    expect(saved()).toEqual({ kind: 'availability', providerId: 'claude' })
+  })
+
+  it('the third argument of addWith: not called when the sign-in opens, once when its account lands, never for a sign-in left past its grace', async () => {
+    const added = vi.fn()
+    let why: string | null = 'not called'
+    await act(async () => { why = await A().addWith(REGISTRY, CHOICE, added) })
+    expect(why).toBeNull()
+    expect(added).not.toHaveBeenCalled()
+    await land()
+    expect(added).toHaveBeenCalledTimes(1)
+    // The same add's later arrivals do not call it again.
+    await act(async () => { useProviderAccountsStore.setState({ snapshot: { ...landed(), accounts: [...landed().accounts, { ...landed().accounts[0], id: rid(8) }] } }) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(added).toHaveBeenCalledTimes(1)
+  })
+
+  it('an add whose sign-in was left: once its grace has passed, an account that lands is not that add', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+    const added = vi.fn()
+    await act(async () => { await A().addWith(REGISTRY, CHOICE, added) })
+    await act(async () => { got!.closeDialog() })
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_001) })
+    await land()
+    expect(added).not.toHaveBeenCalled()
+  })
+
+  it('a Claude Code profile: the chip for the other assistant is let go as the profile is made, before the answer; a failed add leaves it', async () => {
+    await press('accounts-harness-filter-codex')
+    expect(saved()).toEqual({ kind: 'availability', providerId: 'codex' })
+    await press('accounts-add')
+    await press('accounts-add-provider-claude')
+    addProfile.mockRejectedValueOnce(new Error('The accounts list could not be read.'))
+    addProfile.mockResolvedValueOnce({ profile: { id: 'profile-n3w', name: 'Spare', accountEmail: '', createdAt: 0 }, sessionId: 's-new' } as never)
+    await press('accounts-add-sign-in')
+    // Refused: nothing was made, so the chip stays and the bar stays open.
+    expect(pressed('accounts-harness-filter-codex')).toBe('true')
+    expect(saved()).toEqual({ kind: 'availability', providerId: 'codex' })
+    expect(q('accounts-bar-host')).not.toBeNull()
+    await press('accounts-add-sign-in')
+    expect(addProfile).toHaveBeenCalledTimes(2)
+    expect(nav.toSessions).toHaveBeenCalledTimes(1)
+    expect(pressed('accounts-harness-filter-codex')).toBe('false')
+    expect(saved()).toEqual({ kind: 'availability' })
+    expect(q('accounts-bar-host')).toBeNull()
   })
 })
 

@@ -60,7 +60,6 @@ beforeEach(() => {
     buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }), detectUiRunning: () => false,
     ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
     resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-    getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
   })
   spawned.length = 0
 })

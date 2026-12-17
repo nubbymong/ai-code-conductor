@@ -34,7 +34,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   useSettingsStore.getState = () => state()
   return {
     DEFAULT_STATUS_LINE,
-    DEFAULT_CONDUCTOR_TOOLS: { vision: true, codexReview: true, claudeReview: true, hostTransfer: true },
+    DEFAULT_CONDUCTOR_TOOLS: { vision: true, codexReview: true, claudeReview: true },
     useSettingsStore,
   }
 })

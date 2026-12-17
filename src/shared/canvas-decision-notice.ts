@@ -152,7 +152,7 @@ export const DECISION_FAILURE_REASONS: ReadonlySet<string> = new Set([
 /** The reasons a decision waits on its way, each with its own words below:
  *  the route's (S21, S25) and the holder's two. */
 export const DECISION_WAITING_REASONS: ReadonlySet<string> = new Set([
-  'usual-ssh', 'gateway-off', 'gateway-no-reply', 'no-gateway-hooks', 'restart-once', 'holder-no-inbox', 'composer',
+  'gateway-off', 'gateway-no-reply', 'no-gateway-hooks', 'restart-once', 'holder-no-inbox', 'composer',
   'holder-unconfirmed', 'holder-put-failed',
 ])
 
@@ -181,7 +181,6 @@ export const DECISION_REASON_WORDS: Readonly<Record<string, string>> = {
   'app-restarted': 'the app closed, or was updated, before it got there',
   // The route's reasons (S25): no delivery at the turn's end on this tab, and
   // how to get it where there is a way.
-  'usual-ssh': 'this tab is on the usual SSH path, which has no delivery at the turn\'s end. It goes in at the session\'s idle prompt; remote sessions through the session helper get it at the turn\'s end',
   'gateway-off': 'the app\'s hooks gateway was off when this tab started, so the tab has no delivery at the turn\'s end. It goes in at the session\'s idle prompt; turn the hooks gateway on and restart the tab to get it at the turn\'s end',
   'gateway-no-reply': 'the app\'s hooks gateway cannot hand it in at the turn\'s end for this tab, so it goes in at the session\'s idle prompt',
   'no-gateway-hooks': 'this tab\'s hooks reach neither its session helper nor the app\'s hooks gateway, so the tab has no delivery at the turn\'s end. It goes in at the session\'s idle prompt',

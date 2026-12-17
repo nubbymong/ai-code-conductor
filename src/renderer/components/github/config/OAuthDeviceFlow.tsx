@@ -8,7 +8,7 @@ import {
   DialogButton,
   useDialogEscape,
 } from '../../ui/Dialog'
-import { usePageCloseEffect, useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
+import { usePageCloseEffect, usePageKeep, useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
 import { useContainFocus } from '../../../onboarding/contain-focus'
 
 /** Main's answer to a sign-in poll. */
@@ -185,6 +185,9 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
   // screen to say so. Not when its page is merely hidden: the sign-in goes on
   // while the user looks at a session.
   usePageCloseEffect(() => scheduleCancel(flowIdRef.current))
+  // The card exists only while a sign-in runs, so its page is pinned, not
+  // closed, when another page opens: closing it would cancel the sign-in.
+  usePageKeep(true)
 
   const copy = async () => {
     // Clipboard access can reject when the window isn't focused or OS policy

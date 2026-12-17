@@ -1,9 +1,10 @@
 // Every SSH start finds ssh.exe the way the app finds its other programs on
 // Windows: the full path of the first ssh.exe in the folders PATH names in
 // full (findOnWindowsPath), never a bare name, and nothing starts when there
-// is none. The three places an SSH start happens are driven for real here: a
-// session (spawnPty), its End exec (endSshRemote, both the key exec and the
-// password PTY), and the liveness probe (probeTmuxLive, both shapes).
+// is none. The start the machine pages make (the `ssh -G` read, through
+// sshConfigReader) is driven for real here. 2.1.3-beta.40 (lane LEG39, PR 6):
+// a session, its End exec and the liveness probe were the old SSH path's, and
+// are deleted with it.
 //
 // findOnWindowsPath is the real one, watched, with a fake file system: the
 // file test answers "a file" for the candidates a case puts there (or for
@@ -74,7 +75,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({
   getWatchdogManager: () => ({ stopWatchdog: vi.fn(), noteRedrawTrigger: vi.fn() }),
 }))
-// The SSH session keeps the system ConPTY on every runner (ssh-spawn-callsite.test.ts).
+// The bundled ConPTY is offered on every runner.
 vi.mock('../../../src/main/bundled-conpty', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/bundled-conpty')>()),
   bundledConptyChoice: () => ({ kind: 'bundled', options: { useConpty: true, useConptyDll: true }, dir: '/np/prebuilds/win32-x64' }),
@@ -108,7 +109,7 @@ vi.mock('../../../src/main/windows-registry-path', async (importOriginal) => {
   }
 })
 
-const { spawnPty, endSshRemote, probeTmuxLive } = await import('../../../src/main/pty-manager')
+const { sshConfigReader } = await import('../../../src/main/remote-helper/askpass')
 const {
   sshProgram, SSH_NOT_ON_PATH, SSH_PROGRAM_RECHECK_MS, SSH_PROGRAM_KEEP_MS, lookForSshProgram, _keptSshProgramForTest,
   startSshProgramLookup, lookForSshProgramAfterPathRefresh, _resetSshProgramForTest,
@@ -119,10 +120,6 @@ const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 registerProvider(new ClaudeProvider())
 
-const fakeWin = { webContents: { send() {} }, isDestroyed: () => false } as never
-const SSH = { username: 'me', host: 'box.example.com', port: 2222, remotePath: '~/proj' }
-const KEY = { username: 'me', host: 'box.example.com', port: 2222 }
-const PASSWORD = { ...KEY, password: 'pw' }
 
 const TRUSTED = 'C:\\Tools\\OpenSSH'
 const TRUSTED_SSH = 'C:\\Tools\\OpenSSH\\ssh.exe'
@@ -141,13 +138,15 @@ function holdTheLook(): void {
   h.openLook = open
 }
 
+/** The ssh start the machine pages make (`ssh -G`, ipc/remote-machines-handlers.ts): the reader is handed `() => sshProgram()`,
+ *  as there. */
+const readSshConfig = async (): Promise<unknown> => {
+  const reader = sshConfigReader((file, args, _o, cb) => { h.execFiles.push({ file, args }); cb(new Error('exit 255'), '', '') }, () => sshProgram(), () => ({}))
+  return reader.names({ user: 'me', host: 'box.example.com', port: 2222 } as never)
+}
 /** Every SSH start, each as a function that runs it and returns how it ended. */
 const sites: Array<[string, () => Promise<unknown>]> = [
-  ['a session', async () => { try { spawnPty(fakeWin, 'ssh-lookup-session', { ssh: SSH } as never); return 'started' } catch (e) { return (e as Error).message } }],
-  ['End, key exec', () => endSshRemote('ssh-lookup-end-key', KEY)],
-  ['End, password PTY', () => endSshRemote('ssh-lookup-end-pw', PASSWORD)],
-  ['liveness probe, key exec', () => probeTmuxLive(KEY, ['a'])],
-  ['liveness probe, password PTY', () => probeTmuxLive(PASSWORD, ['a'])],
+  ['an ssh -G read', readSshConfig],
 ]
 /** The program each start was handed, in order. */
 const started = (): string[] => [...h.ptySpawns, ...h.execFiles].map((s) => s.file)
@@ -206,7 +205,7 @@ describe('on Windows every SSH start runs ssh.exe by the full path found in the 
   it('PATH order decides between two fully qualified folders that both hold ssh.exe', async () => {
     setPath('D:\\Git\\usr\\bin', TRUSTED)
     h.files = new Set(['D:\\Git\\usr\\bin\\ssh.exe', TRUSTED_SSH])
-    await probeTmuxLive(KEY, ['a'])
+    await readSshConfig()
     expect(started()).toEqual(['D:\\Git\\usr\\bin\\ssh.exe'])
   })
 })
@@ -214,22 +213,15 @@ describe('on Windows every SSH start runs ssh.exe by the full path found in the 
 describe('what a start with no ssh.exe to run says', () => {
   beforeEach(() => { setPath(...UNTRUSTED); h.every = true })
 
-  it('a session fails with the not-found message, before anything starts', async () => {
-    expect(() => spawnPty(fakeWin, 'ssh-lookup-msg', { ssh: SSH } as never)).toThrow(SSH_NOT_ON_PATH)
+  it('the program is asked for with the not-found message, before anything starts', async () => {
+    expect(() => sshProgram()).toThrow(SSH_NOT_ON_PATH)
     expect(SSH_NOT_ON_PATH).toMatch(/^ssh was not found in a folder PATH names \(ssh\.exe\)\./)
     expect(started()).toEqual([])
   })
 
-  it('End resolves failed (never rejects) and logs why', async () => {
-    await expect(endSshRemote('ssh-lookup-end-msg', KEY)).resolves.toBe('failed')
-    await expect(endSshRemote('ssh-lookup-end-msg-pw', PASSWORD)).resolves.toBe('failed')
-    expect(h.logs.filter((l) => l.includes(SSH_NOT_ON_PATH))).toHaveLength(2)
-  })
-
-  it('the liveness probe resolves unverified (never rejects, never "all dead") and logs why', async () => {
-    await expect(probeTmuxLive(KEY, ['a'])).resolves.toEqual({ outcome: 'unverified', liveSessionIds: [] })
-    await expect(probeTmuxLive(PASSWORD, ['a'])).resolves.toEqual({ outcome: 'unverified', liveSessionIds: [] })
-    expect(h.logs.filter((l) => l.includes(SSH_NOT_ON_PATH))).toHaveLength(2)
+  it('an ssh -G read answers nothing (never rejects) and starts nothing', async () => {
+    await expect(readSshConfig()).resolves.toEqual([])
+    expect(started()).toEqual([])
   })
 })
 
@@ -237,7 +229,7 @@ describe('off Windows nothing changes', () => {
   it.each(['linux', 'darwin'] as const)('%s: every SSH start runs ssh by name, and no Windows lookup is made', async (platform) => {
     h.platform = platform
     for (const [, run] of sites) await run()
-    expect(started()).toEqual(['ssh', 'ssh', 'ssh', 'ssh', 'ssh'])
+    expect(started()).toEqual(['ssh'])
     expect(findOnWindowsPath).not.toHaveBeenCalled()
   })
 })
@@ -298,7 +290,7 @@ describe('the answer kept from the look made off the main thread', () => {
     expect(_keptSshProgramForTest()).toBe(TRUSTED_SSH)
     noteWindowsPathRefresh()
     expect(_keptSshProgramForTest()).toBeUndefined()
-    await probeTmuxLive(KEY, ['a'])
+    await readSshConfig()
     expect(started()).toEqual([TRUSTED_SSH])
     expect(findOnWindowsPath).toHaveBeenCalledTimes(1)
   })
@@ -311,7 +303,7 @@ describe('the answer kept from the look made off the main thread', () => {
     await lookForSshProgram()
     setPath('D:\\Other', TRUSTED)
     expect(_keptSshProgramForTest()).toBeUndefined()
-    await probeTmuxLive(KEY, ['a'])
+    await readSshConfig()
     expect(started()).toEqual(['D:\\Other\\ssh.exe'])
     expect(findOnWindowsPath).toHaveBeenCalledTimes(1)
   })
@@ -323,8 +315,8 @@ describe('the answer kept from the look made off the main thread', () => {
     holdTheLook()
     const look = lookForSshProgram()
     for (const [, run] of sites) await run()
-    expect(started()).toEqual([TRUSTED_SSH, TRUSTED_SSH, TRUSTED_SSH, TRUSTED_SSH, TRUSTED_SSH])
-    expect(findOnWindowsPath).toHaveBeenCalledTimes(5)
+    expect(started()).toEqual([TRUSTED_SSH])
+    expect(findOnWindowsPath).toHaveBeenCalledTimes(1)
     // The walk in place keeps nothing: only the look does, once it ends.
     expect(_keptSshProgramForTest()).toBeUndefined()
     h.openLook()
@@ -338,7 +330,7 @@ describe('the answer kept from the look made off the main thread', () => {
     h.every = true
     await lookForSshProgram()
     expect(_keptSshProgramForTest()).toBeUndefined()
-    expect(() => spawnPty(fakeWin, 'ssh-kept-none', { ssh: SSH } as never)).toThrow(SSH_NOT_ON_PATH)
+    expect(() => sshProgram()).toThrow(SSH_NOT_ON_PATH)
     expect(findOnWindowsPath).toHaveBeenCalledTimes(1)
     expect(started()).toEqual([])
   })
@@ -426,7 +418,7 @@ describe('the answer kept from the look made off the main thread', () => {
     await lookForSshProgram() // joins the look the refresh started
     expect(findOnWindowsPathAsync).toHaveBeenCalledTimes(2)
     expect(_keptSshProgramForTest()).toBe(`${NEW}\\ssh.exe`)
-    await probeTmuxLive(KEY, ['a'])
+    await readSshConfig()
     expect(started()).toEqual([`${NEW}\\ssh.exe`])
     expect(findOnWindowsPath).not.toHaveBeenCalled()
   })
@@ -478,7 +470,7 @@ describe('the answer kept from the look made off the main thread', () => {
     await lookForSshProgram() // joins the recheck
     expect(findOnWindowsPathAsync).toHaveBeenCalledTimes(2)
     expect(_keptSshProgramForTest()).toBeUndefined()
-    expect(() => spawnPty(fakeWin, 'ssh-recheck-gone', { ssh: SSH } as never)).toThrow(SSH_NOT_ON_PATH)
+    expect(() => sshProgram()).toThrow(SSH_NOT_ON_PATH)
     expect(started()).toEqual([])
   })
 
@@ -496,7 +488,7 @@ describe('the answer kept from the look made off the main thread', () => {
     await lookForSshProgram() // joins the recheck
     expect(findOnWindowsPathAsync).toHaveBeenCalledTimes(2)
     expect(_keptSshProgramForTest()).toBe(`${LATER}\\ssh.exe`)
-    await probeTmuxLive(KEY, ['a'])
+    await readSshConfig()
     expect(started()).toEqual([`${LATER}\\ssh.exe`])
     expect(findOnWindowsPath, 'read from the kept answer').not.toHaveBeenCalled()
   })
@@ -539,7 +531,7 @@ describe('the answer kept from the look made off the main thread', () => {
     // Windows' OpenSSH feature added, with no PATH change.
     h.files = new Set([TRUSTED_SSH])
     holdTheLook()
-    await probeTmuxLive(KEY, ['a'])
+    await readSshConfig()
     expect(started()).toEqual([TRUSTED_SSH])
     expect(findOnWindowsPath, 'that start walked in place').toHaveBeenCalledTimes(1)
     expect(findOnWindowsPathAsync, 'and started a look').toHaveBeenCalledTimes(2)
@@ -548,7 +540,7 @@ describe('the answer kept from the look made off the main thread', () => {
     h.openLook()
     await look
     expect(_keptSshProgramForTest()).toBe(TRUSTED_SSH)
-    await probeTmuxLive(KEY, ['a'])
+    await readSshConfig()
     expect(started()).toEqual([TRUSTED_SSH, TRUSTED_SSH])
     expect(findOnWindowsPath, 'the next start walked nothing in place').toHaveBeenCalledTimes(1)
   })

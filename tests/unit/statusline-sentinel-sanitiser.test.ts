@@ -1,14 +1,13 @@
-// The /status ingest and the OSC sentinel both land in
-// dispatchSSHStatuslineUpdate -> sanitiseSentinelPayload before anything is
+// The /status ingest lands in
+// deliverStatusPost -> sanitiseStatusPayload before anything is
 // fanned out to the renderer, telemetry or the transcript binder. The payload is
 // REMOTE-CONTROLLED: the host you connected to decides its contents.
 //
 // ADR-009 adversarial review found the sanitiser bounded exactly one field
 // (sessionId) and copied the rest verbatim. Two consequences, both fixed here:
 //
-//  - `accountEmail` had NO validator on this path, while the setup-sentinel path
-//    (parseSetupAccountSentinel, pty-manager.ts) has had a strict email +
-//    length gate since item 10. Every render site reads
+//  - `accountEmail` had NO validator on this path, while the setup account read
+//    had a strict email + length gate (since deleted with the old SSH path). Every render site reads
 //    `accountEmail || sshRemoteAccount`, so where both existed the UNVALIDATED
 //    one won: a hostile remote's arbitrary string beat the validated snapshot.
 //  - Every other string was unbounded, on a payload that arrives once or twice
@@ -43,12 +42,8 @@ vi.mock('../../src/main/providers/claude/statusline', () => ({
   healGlobalStatusline: () => {},
 }))
 
-const {
-  dispatchSSHStatuslineUpdate,
-  startStatuslineWatcher,
-  sanitiseRemoteAccountEmail,
-  REMOTE_ACCOUNT_MAX,
-} = await import('../../src/main/statusline-watcher')
+const { deliverStatusPost, sanitiseRemoteAccountEmail, REMOTE_ACCOUNT_MAX } = await import('../../src/main/session-signals/status-post')
+const { startStatuslineWatcher } = await import('../../src/main/session-signals/status-file')
 
 const sent: Array<Record<string, unknown>> = []
 const fakeWin = {
@@ -56,14 +51,14 @@ const fakeWin = {
   webContents: { send: (_ch: string, data: Record<string, unknown>) => { sent.push(data) } },
 } as never
 
-// Registers the window getter dispatchSSHStatuslineUpdate needs. The file watch
+// Registers the window getter deliverStatusPost needs. The file watch
 // it also starts is harmless here (a temp resources dir, no writers).
 const stop = startStatuslineWatcher(() => fakeWin)
 
 /** Push one payload through the real sanitiser; returns what reached the window. */
 function dispatch(payload: unknown): Record<string, unknown> | undefined {
   sent.length = 0
-  dispatchSSHStatuslineUpdate(JSON.stringify(payload))
+  deliverStatusPost(JSON.stringify(payload))
   return sent[0]
 }
 

@@ -22,7 +22,7 @@ import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
-import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../statusline-watcher'
+import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
@@ -76,7 +76,7 @@ import { appWindowSender } from './trusted-sender'
  * only). A run with no folder for the machine records (a dev or end-to-end
  * data root that is not a full path: session-helper/install.ts
  * instanceRecordPath) plugs in none of it: there the state says so, every
- * action is refused, and every SSH tab takes the usual path.
+ * action is refused, and no SSH tab of that run starts.
  */
 
 /** A tab through the helper: its status line, hook events and tool streams. */

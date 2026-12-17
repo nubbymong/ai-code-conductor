@@ -314,18 +314,13 @@ const KINDS = {
   terminal: () => ({ cwd: project, shellOnly: true, plainTerminal: true }),
 } as const
 type Kind = keyof typeof KINDS
-/** A legacy SSH tab (node-pty runs ssh). */
-const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
 /** An account lease the second provider's launch holds (its account is its lease). */
 const lease = () => ({ id: 1, accountId: 'acct-holes', providerId: SECOND, kind: 'session', ownerId: 'holes', released: false, releases: 0, release() { this.releases++ } })
-/** H1 and H3 on the other kinds of this computer's node-pty: legacy SSH (a Claude Code tab on another machine; it
- *  holds no run key: no run of the logs is registered for it, and it writes no file, mints no token and captures no
- *  account here) and the second provider's own tab (its gateway token its one key, with logging off). The tabs through
+/** H1 and H3 on the other kind of this computer's node-pty: the second provider's own tab (its gateway token its one key, with logging off). The tabs through
  *  the session helper, here and on another machine: teardown-ledger-helpers.test.ts (RUN_KEYS_HELD, restartedAsTerminal,
  *  throwsAfterAdoption). */
 const MORE = {
-  ssh: () => ({ ssh: SSH }),
   second: () => ({ cwd: project, provider: SECOND, [`${SECOND}Launch`]: { lease: lease(), executable: path.join(h.root, 'bin', 'agent'), env: { PATH: '/usr/bin' }, sessionsDir: path.join(h.root, 'realm', 'sessions') } }),
 } as const
 type More = keyof typeof MORE
@@ -464,8 +459,6 @@ describe('H3: a launch that throws after its process was adopted ends that proce
   const AT: Record<Kind | More, string[]> = {
     agent: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'registerRun', 'debug onData', 'markPtySessionAlive'],
     terminal: ['onExit', 'guardSessionPty', 'updateSessionMeta', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
-    // Legacy SSH: no launch provider here, its Watchdog arms later, in its flow, and no run of the logs is registered.
-    ssh: ['onExit', 'guardSessionPty', 'updateSessionMeta', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
     // The second provider's tab: its own log binder (off here), not the transcript binder's run.
     second: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
   }
@@ -722,23 +715,6 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     expect(atEnd, 'and every key is let go of').toHaveLength(9)
   })
 
-  it('legacy SSH: a Claude Code tab holds no run key, so a Restart to an agent tab and its old exit leave the new run\'s keys', async () => {
-    const id = sid('h1-ssh')
-    h.settings = { loggingEnabled: true }
-    spawnPty(win, id, MORE.ssh() as never)
-    const old = h.runs[h.runs.length - 1]
-    expect(heldKeys(id), 'no key: nothing of a run is acquired here for it').toEqual([])
-    killPty(id, { reason: 'restart' })
-    await start(id)
-    const keys = heldKeys(id)
-    expect(keys.length, 'the agent run\'s keys').toBeGreaterThan(0)
-    const from = h.journal.length
-    old.exit(0)
-    expect(keyed(from), 'nothing let go of').toEqual([])
-    expect(heldKeys(id), 'the new run\'s keys stay').toEqual(keys)
-    expect(exitsOf(id), 'still stale: the tab is told nothing').toEqual([])
-  })
-
   const holdsToken = (id: string): boolean => (launchBindings[`holds${SECOND[0].toUpperCase()}${SECOND.slice(1)}GatewayToken`] as (sid: string) => boolean)(id)
   const startSecond = async (id: string): Promise<StandIn> => {
     h.settings = { loggingEnabled: true }
@@ -790,24 +766,6 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     expect(getRememberedName(id), 'the pending name stays').not.toBeNull()
     expect(reviewUsage.getUsage(id), 'the review usage stays').not.toBeNull()
     expect(canvasCwdForSession(id), 'the canvas link stays').toBeDefined()
-  })
-
-  it('a Restart to a tab on another machine (legacy SSH), its old exit stale: the account mark the newer run noted stays', async () => {
-    const id = sid('h1-remote')
-    const old = await start(id)
-    killPty(id, { reason: 'restart' })
-    spawnPty(win, id, { ssh: SSH } as never)
-    await started(id)
-    // Its status line names the account it is signed in as, one this computer holds (account-usage.ts, through the
-    // identity module's own door).
-    noteRemoteSessionProfile(id, 'profile-remote')
-    const from = h.journal.length
-    old.exit(0)
-    expect(remoteSessionsOnProfile('profile-remote'), 'the newer run\'s account mark stays').toEqual([id])
-    expect(keyed(from), 'the old run\'s capture goes, and only what it took').toContain('fx forgetClaudeAccountCapture')
-    // The session's own end, later, lets go of it with the rest.
-    h.runs[h.runs.length - 1].exit(0)
-    expect(remoteSessionsOnProfile('profile-remote'), 'gone at the session\'s end').toEqual([])
   })
 
   it('a Restart to another kind whose old exit parks on a start that then lands: the old run\'s keys go when it lands', async () => {

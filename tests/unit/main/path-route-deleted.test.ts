@@ -23,10 +23,6 @@
 //    and the fetch request's helper-tab branch (a helper tab is answered by
 //    main's remote route, never `fetch`; Snap on the path route was the
 //    branch's last caller).
-// Not part of the deletion, and covered where it lives: the old SSH path's
-// tool route (paste-module.test.ts, the fetch answer;
-// image-transfer-fetch-request.test.ts, the request the renderer types
-// naming the saved file).
 // Red on 34417bb1 (2.1.3-beta.21, the route still there), each case.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
@@ -170,7 +166,6 @@ describe('Alt+V in a session on this computer goes the clipboard route, switch c
       fileSize: () => null,
       decodeFile: () => null,
       write: async () => 'written',
-      savePicture: async () => ({ error: 'no-image' }),
       door: async (sessionId, key, sentence) => { door.push({ sessionId, key, sentence }); return { outcome: 'sent' } },
       takeSnap: () => null,
     })
@@ -220,17 +215,14 @@ describe('the route\'s code is gone from the source', () => {
   })
 
   it('[host] the renderer defines no typed "sentence path" line and no plain terminal typed path', () => {
-    const transfer = read('src/renderer/utils/imageTransfer.ts')
-    for (const name of ['composeLocalPathPrompt', 'sendImageToSession', 'sendImageToCodexSession', 'pasteImageByPathRoute', 'composeShellImagePath', 'typeImagePathIntoShell']) {
-      expect(transfer, name).not.toMatch(new RegExp(`function ${name}\\b`))
-    }
+    // imageTransfer.ts held the typed lines; it is gone altogether (2.1.3-beta.40).
+    expect(existsSync(resolve(ROOT, 'src/renderer/utils/imageTransfer.ts'))).toBe(false)
     expect(read('src/renderer/lib/codexComposer.ts')).not.toMatch(/function sendImagePathToCodex\b/)
     expect(read('src/renderer/utils/imagePaste.ts')).not.toMatch(/'path-route'/)
   })
 
-  it('[host] what only the route read is gone too: Codex\'s draft placeholder reading, the image door\'s own waits, and the fetch request\'s helper-tab branch', () => {
+  it('[host] what only the route read is gone too: Codex\'s draft placeholder reading, the image door\'s own waits, and the fetch request (its file is gone)', () => {
     expect(read('src/shared/codex-image-screen.ts')).not.toMatch(/codexDraftIsImagePlaceholder/)
     expect(read('src/main/session-input/index.ts')).not.toMatch(/IMAGE_ENTER_DELAY_MS|IMAGE_CODEX_READY_WAIT_MS|IMAGE_PASTE_SETTLE_MS/)
-    expect(read('src/renderer/utils/imageTransfer.ts')).not.toMatch(/SSH_THROUGH_HELPER|HELPER_ENTER_DELAY_MS|onFlowState/)
   })
 })

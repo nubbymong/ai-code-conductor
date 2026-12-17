@@ -2,8 +2,8 @@
 // the session helper notes its config's account in the config accounts
 // record, keyed by that machine's device id, from remoteHelperPty once the tab
 // is open there. Only a start that names an account and a config writes: one
-// on the machine's own sign-in, a sign-in tab, a plain terminal and the usual
-// SSH path write nothing. A kept tab's re-attach (a marked tab) only fills a
+// on the machine's own sign-in, a sign-in tab, a plain terminal and a tab
+// that starts nothing write nothing. A kept tab's re-attach (a marked tab) only fills a
 // key that has no entry. The same config on This computer keeps its own.
 //
 // End to end against a FAKE host and a FakeHolder; the record is the real one
@@ -24,7 +24,6 @@ import { _resetConfigAccountsForTest, configAccountEntries, initConfigAccounts, 
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { FakeHolder } from './session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from '../remote-helper/fake-ssh'
-import { restoreUsualPaths, takeTheUsualPath } from '../remote-helper/old-path-seam'
 
 const [PROFILES] = PROVIDER_IDS
 const SHA = 'a'.repeat(64)
@@ -201,24 +200,9 @@ describe('what writes nothing', () => {
     expect(configAccountEntries()).toEqual([])
   })
 
-  // 2.1.3-beta.38 (the remote cutover): reached through a config on the
-  // NOT-YET list, as the switch off reached it until then. 2.1.3-beta.39: a
-  // container is no longer on it (it goes through the helper placed in the
-  // container), and (LEG39, PR 4 and PR 5) neither is a command that opens a shell nor a saved password the app cannot sign in with, so
-  // the list is empty: that password starts nothing (the first test below), and the usual SSH path is taken for one start
-  // through old-path-seam.ts (the second) until the deletion lane removes it.
+  // A saved password the app cannot sign in with starts nothing (2.1.3-beta.39, lane LEG39, PR 5), and writes no account entry.
   it('a saved password the app cannot sign in with starts nothing, and writes nothing', () => {
     expect(start('t1', { ...HELPER_TAB, password: 'pw' }, { configId: CFG, profileId: 'profile-a' })).not.toBeNull()
-    expect(configAccountEntries()).toEqual([])
-  })
-
-  it('the usual SSH path (a saved password the app cannot sign in with, taken for one start: nothing through the helper)', () => {
-    takeTheUsualPath('password')
-    try {
-      expect(start('t1', { ...HELPER_TAB, password: 'pw' }, { configId: CFG, profileId: 'profile-a' })).toBeNull()
-    } finally {
-      restoreUsualPaths()
-    }
     expect(configAccountEntries()).toEqual([])
   })
 })

@@ -643,7 +643,6 @@ describe('the paste module, a Claude Code session on Linux', () => {
       fileSize: () => null,
       decodeFile: () => null,
       write: async () => { written++; return 'written' },
-      savePicture: async () => ({ error: 'no-image' }),
       door: async (_s: string, key: string, sentence: string | null) => { door.push({ key, sentence }); return { outcome: 'sent' } as never },
       takeSnap: (token: string) => { const k = snaps.get(token) ?? null; snaps.delete(token); return k },
     } as never)

@@ -311,7 +311,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   isActiveRef.current = isActive
   // ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.4): whether main says this SSH
   // tab runs through the session helper, read fresh by the image paste's
-  // take rule (a tab on the old SSH path keeps Alt+V as xterm's).
+  // take rule (a tab not through the helper keeps Alt+V as xterm's).
   const throughHelper = useThroughHelper(sessionId, !!ssh && !shellOnly && parentOfPartnerPtyId(sessionId) === null)
   const throughHelperRef = useRef(throughHelper)
   throughHelperRef.current = throughHelper
@@ -2192,13 +2192,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (!disposed) sayStartNote(sessionId, planModeNote(why))
         })
       }
-      // 2.1.3-beta.30: an SSH tab whose start took the usual
-      // SSH path says why in its toast, outside its buffer (a tmux screen or
-      // a CLI's first frame would hide a line written into it). Main sends it
-      // before the usual path starts, so this listens from the view's start.
-      // 2.1.3-beta.38 (the remote cutover, ADR-046): a tab that started
-      // nothing gets one too; each is its reason key's state and action
-      // (lib/routeStateToast.ts), the sentence on the toast's title.
+      // 2.1.3-beta.30: an SSH tab whose start started nothing says why in
+      // its toast, outside its buffer (a tmux screen or a CLI's first frame
+      // would hide a line written into it). Main sends it with the start's
+      // answer, so this listens from the view's start. Each is its reason
+      // key's state and action (lib/routeStateToast.ts), the sentence on the
+      // toast's title (2.1.3-beta.38, the remote cutover, ADR-046; the older
+      // usual-path start it also named was deleted in 2.1.3-beta.40).
       if (ssh && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
           if (!disposed && !sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)

@@ -24,6 +24,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
+import { takeFreezesFocus, takeWeekFocus } from '../lib/week-raise'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -67,8 +68,10 @@ const APP_READ = 'app'
 const machineRead = (key: string) => `m:${key}`
 
 /** What a press may land on without closing the panel: the pill that
- *  toggles it, and a menu of the panel beside it. */
-const SERVICES_KEEP = ['[data-conductor-pill]', '[data-item-menu]'] as const
+ *  toggles it, the machine part that opens it (2.1.3-beta.40; it toggles it
+ *  too, so a press while it is open closes it rather than closing and reopening
+ *  it), and a menu of the panel beside it. */
+const SERVICES_KEEP = ['[data-conductor-pill]', '[data-services-opener]', '[data-item-menu]'] as const
 
 /** What a Restart says after the press, and what the MCP server's Relaunch says. */
 const RESTART_SAY = { ok: 'Restarting', failed: 'Not restarted' } as const
@@ -228,6 +231,17 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     fadeNote()
   }, [fadeNote])
 
+  /** Text as it is, to the clipboard (This week's Copy). */
+  const copyText = useCallback(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      say('Copied')
+    } catch (err) {
+      console.error('[services] copy failed', err)
+      say('Not copied', false)
+    }
+  }, [say])
+
   const copy = useCallback(async (value: unknown) => {
     try {
       await navigator.clipboard.writeText(JSON.stringify(value, null, 2))
@@ -244,6 +258,27 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     // config-saver retries a failed write and records it itself; the switch holds either way.
     void updateSettings({ servicesView: v })
   }
+
+  // 2.1.3-beta.40: opened from Slow (the title bar), it opens in Advanced at This week (a cause the
+  // week raised, FRZ40 PR 4) or at Freezes today (a freeze that is slow now, STAT40). The view is
+  // not kept: it is the user's to choose.
+  const [focusAt, setFocusAt] = useState<'week' | 'freezes' | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const freezes = takeFreezesFocus()
+    const week = takeWeekFocus()
+    if (!freezes && !week) return
+    setViewState('advanced')
+    setFocusAt(freezes ? 'freezes' : 'week')
+  }, [open])
+  const focusShown = focusAt === 'week' ? (snap?.week?.length ?? 0) > 0 : focusAt === 'freezes' ? (snap?.freezes?.length ?? 0) > 0 : false
+  useEffect(() => {
+    if (!focusAt || !focusShown) return
+    const el = ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
+    if (!el) return
+    el.scrollIntoView?.({ block: 'nearest' })
+    setFocusAt(null)
+  }, [focusAt, focusShown, view])
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {
@@ -625,7 +660,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
           </div>
         </div>
 
-        <AdvancedColumn snap={snap} lines={lines} scope={advanced ? scope : null} sessionName={sessionName} />
+        <AdvancedColumn snap={snap} lines={lines} scope={advanced ? scope : null} sessionName={sessionName} onCopyText={(t) => void copyText(t)} />
       </div>
       {menu && <ItemMenu label={menu.label} items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
     </>

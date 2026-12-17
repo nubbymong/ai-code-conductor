@@ -764,11 +764,16 @@ input[type="range"] {
 /* ---------- the harness pill, on every page (sidebar/Badges.tsx HarnessPill) ---------- */
 /* One flat dark capsule, the harness's logo itself in its colour (the
    [data-harness] rules below decide it): no gradient and no ring (a ring only
-   for more contrast). The Accounts cards, the Add panel and the Machines bar
-   draw it as the mark, the logo alone in an 18px round pill; the session card
-   grows its model and effort from it (.hp below). */
+   for more contrast). The Add panel, the Accounts page's harness chips and the
+   Machines bar draw it as the mark, the logo alone in an 18px round pill; the
+   Accounts cards draw it named (.hpill--named: the same 18px, a 12px logo and
+   the assistant's one word after it); the session card grows its model and
+   effort from it (.hp below). */
 .hpill { --h: var(--h-other); flex: none; display: inline-flex; align-items: center; height: 18px; border-radius: 999px; overflow: hidden; background: var(--pill-dark); }
 .hpill--mark { justify-content: center; width: 18px; }
+.hpill--named { gap: 5px; padding: 0 8px 0 6px; }
+.hpill--named .hpill-logo svg { width: 12px; height: 12px; }
+.hpill-name { font-size: 11px; line-height: 18px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
 .hpill-logo { flex: none; display: inline-flex; color: var(--h); }
 .hpill-logo svg { display: block; width: 10px; height: 10px; }
 @media (prefers-contrast: more) {
@@ -840,6 +845,17 @@ input[type="range"] {
    L19's mark, TabNeedsYouMark). A tab with an alert wears its mark there. A
    page tab has no colour of its own: it takes the accent. */
 .tab-strip { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-end; height: 38px; padding: 0 8px 0 5px; background: var(--strip-surface); box-shadow: inset 0 1px 0 rgba(0,0,0,.3), inset 0 -1px 0 var(--border-subtle); user-select: none; }
+/* The page tabs (One page tab): the pinned pages, then the one page tab, in a block of their own at the strip's right edge, after More tabs. It does not scroll, and the row of session tabs takes what is left. A page tab takes the accent (.tab[data-page]).
+   The page tab alone has a fixed width (136px), so opening another page moves nothing; a pinned tab is as wide as its name (a short name is a short tab). The block takes half the strip at most; past that the pinned tabs shrink first, down to their icon (56px), the page tab last (it gives up its name at 99px and under, named container pagetab), and if even that does not fit, the pinned tabs give way at the left and the page tab, the last, stays. The page tab is the one that is replaced by the next page, so its name is italic (.tab-nm); a pinned one is upright. */
+.tab-pages { flex: 0 1 auto; min-width: 0; max-width: 50%; align-self: stretch; display: flex; justify-content: flex-end; align-items: flex-end; gap: 3px; margin-left: 6px; overflow-x: clip; }
+.tab-pages > .tab { flex: 0 1 auto; min-width: 56px; }
+.tab-pages > .tab:not([data-pinned]) { flex: 0 0.001 auto; width: 136px; container: pagetab / inline-size; }
+.tab-pages > .tab:not([data-pinned]) .tab-nm { font-style: italic; }
+/* A pinned tab shows its name whole or not at all: the name is a flex item that wraps to a second line, under the tab's clip, when the tab is narrower than icon and name, so there is never a sliver of it (the first line is the icon's, as tall as the tab). */
+.tab-pages > .tab[data-pinned] .tab-main { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.tab-pages > .tab[data-pinned] .tab-ico { height: 100%; }
+.tab-pages > .tab[data-pinned] .tab-tx { flex: 0 0 auto; }
+@container pagetab (max-width: 99px) { .tab-pages .tab-tx { display: none; } }
 /* The tabs that do not fit (mockup v7 .tabs and .over): the strip scrolls,
    by a plain wheel too, and has no bar; it fades at an end with more behind
    it (TabBar.tsx measureTabRow), and the button at its end counts and lists
@@ -1019,13 +1035,6 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
    do (lib/windowMotion.ts PROGRESS_SIGNALS); none under reduced motion. */
 .cap-part[data-s="wait"] .cap-dot { background-color: var(--color-overlay0); animation: cap-wait 1.6s ease-in-out 4; }
 @keyframes cap-wait { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-/* A helper that needs the user (the title bar's Services, as Services v3 and
-   v8 draw it): the amber dot alone, untinted, and it beats, as every
-   needs-you signal does: three beats, then still; it beats again when the
-   window has focus back (lib/windowMotion.ts ASKING_SIGNALS); none under
-   reduced motion. */
-.cap-part[data-needs] .cap-dot { animation: cap-needs-beat 2s ease-in-out 3; }
-@keyframes cap-needs-beat { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
 .cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
 /* The name's line box is taller than its 10px text, so the clip that keeps
    the ellipsis does not cut a descender (the p of an address, an
@@ -1045,6 +1054,26 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-mini svg { display: block; width: 9px; height: 9px; }
 .cap-mini:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
 .cap-mini:disabled { opacity: .4; cursor: default; }
+/* 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a machine whose link is news,
+   while a session of the user's is open there, in front of Services in the app's group: its mark,
+   then its session, which opens that tab, and Reconnect while it is Unreachable. Colours come from
+   the tokens, so the light theme flips them. */
+.cap-machine-mark { flex: none; display: block; width: 10px; height: 10px; margin: 0 -1px 0 0; opacity: .86; }
+.cap-machine-mark svg { display: block; width: 10px; height: 10px; }
+.cap-part.cap-sess { gap: 0; padding-right: 8px; }
+.cap-go { min-width: 0; max-width: 150px; height: 16px; margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; line-height: 16px; color: inherit; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: color var(--m) var(--m-ease); }
+.cap-go:hover { color: var(--text-primary); }
+/* Inside the capsule (it clips), as every other part's ring: a 16px button is nearly the 18px capsule. */
+.cap-go:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+/* The app's group is at most 560px and clips. Services and Sentinel are what the user must always reach,
+   so they never shrink; the lost-session parts give way first, their names ending in an ellipsis, and the
+   state word and Reconnect stay whole. Two machines or more are one part (lib/linkRetry.ts foldParts). */
+.cap-aicc > .cap-logo, .cap-aicc > .cap-part { flex: none; }
+.cap-aicc > .cap-part.cap-lost { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.cap-lost > .cap-name { flex: 0 1 auto; min-width: 0; }
+.cap-lost > .cap-word, .cap-lost > .cap-act, .cap-lost > .cap-dot, .cap-lost > .cap-machine-mark { flex: none; }
+.cap-sess > .cap-act { margin: 0 -4px 0 7px; color: var(--status-info); background: color-mix(in srgb, var(--status-info) 20%, transparent); }
+.cap-sess > .cap-act:hover { color: var(--text-on-brand); background: var(--status-info); }
 .cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
 /* 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
    2db7e0ab91292cecba6c3577, its .jg-part[data-s="void"] and .jg-mark):
@@ -1069,7 +1098,6 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-mark:focus-visible { outline: 1px dashed color-mix(in srgb, var(--text-primary) 70%, transparent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .cap-part[data-s="wait"] .cap-dot { animation: none; }
-  .cap-part[data-needs] .cap-dot { animation: none; }
 }
 /* The tab header's groups (SessionHeader.tsx): one row that never wraps and
    never moves the terminal; the path gives way first, then the name. */
@@ -1560,6 +1588,12 @@ button.grp-tw:hover { color: var(--text-primary); }
 @media (prefers-reduced-motion: reduce) {
   .rr-host-check { animation: none; }
 }
+/* The bottom bar's CLI dot while it has no settled answer (2.1.3-beta.40,
+   CLIC40) is this same dot and beat: a solid neutral fill (var(--text-muted),
+   set in BottomBar.tsx as the Machines dot's is), never a ring, because the
+   app draws "off" as a ring and "not known yet" as a solid grey dot. The beat,
+   its stop under reduced motion, its rest without focus and its pause while
+   the window is hidden are the rules above and below. */
 
 /* Presence-chip fade (RC8): the moon and working pill enter/exit softly
    instead of popping. The FadeSlot wrapper fades opacity AND collapses width
@@ -1785,7 +1819,6 @@ html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
 html[data-window-motion='unfocused'] .tab-toast-beat,
-html[data-window-motion='unfocused'] .cap-part[data-needs] .cap-dot,
 html[data-window-motion='unfocused'] .browser-page-waiting {
   animation: none;
 }

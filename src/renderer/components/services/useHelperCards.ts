@@ -10,8 +10,9 @@ import { useLatestHelperCards } from './latestHelperCards'
 
 /**
  * 2.1.3-beta.32 (round F5n): the helper cards the Services
- * overlay draws, for the title bar's Services cap, which has to say when one
- * needs you with the overlay shut. The cards are servicesModel's own
+ * overlay draws, for the title bar, whose machine part has to say when the
+ * machine of a session that is open is lost with the overlay shut (2.1.3-beta.40:
+ * the Services part itself no longer reads them). The cards are servicesModel's own
  * (helperCards: the one rule for each state); only the reads are this
  * hook's, taken from the same sources the overlay reads: the helpers'
  * reports as main holds them (no wait, and not as the overlay's watch, so

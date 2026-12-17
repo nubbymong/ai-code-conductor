@@ -41,7 +41,6 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import type { DetachedRemote } from '../../../src/shared/types'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 import { FakeSsh, result, type FakeChild } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
@@ -257,7 +256,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   it('a restored one with no mark goes through the helper there (no tmux session the app started outlived its connection) and carries on its conversation', async () => {
     const id = 'nr-restored'
     forgetRemoteHelperTab(id)
-    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-rocky' }])
+    noteRestoredRemoteTabs([{ id }])
     const tab = await started(id)
     try {
       expect(argv(tab.holder)).toContain('--continue')
@@ -271,28 +270,18 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux holds no new tab of
   // its config to the usual path; it is attached to by its own tab (by its
   // session id), through the helper, not kept.
-  it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry of another session, goes through the helper there, as one started on the usual path this run does', async () => {
+  it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry of another session, goes through the helper there', async () => {
     forgetRemoteHelperTab('nr-unshown')
-    noteRestoredRemoteTabs([{ id: 'nr-unshown', tmuxConfigId: 'cfg-rocky' }])
+    noteRestoredRemoteTabs([{ id: 'nr-unshown' }])
     registry = [{ sessionId: 'left-1', configId: 'cfg-rocky', host: 'rocky.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'tmux', label: 'Rocky', detachedAt: 1 }]
     const tab = await started('nr-fresh')
     tab.pty.kill()
     forgetRemoteHelperTab('nr-fresh')
-    // A tab of the config started on the usual path this run. Nothing the route gives takes that path now (the NOT-YET list is empty,
-    // LEG39 PR 4 and PR 5), so a saved password the app cannot sign in with takes it for this one start (old-path-seam.ts); the
-    // switch off took it until 2.1.3-beta.38, a command that opens a shell until LEG39 PR 4.
-    takeTheUsualPath('password')
-    try {
-      expect(rhPty(win, 'nr-usual', { ssh: { ...PERSISTENT, password: 'pw' }, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
-    } finally {
-      restoreUsualPaths()
-    }
     logs = []
     const after = await started('nr-after')
     expect(after.pty.untilEnded).toBe(false)
     after.pty.kill()
-    expect(logs.some((l) => l.includes('the usual SSH path') && l.includes('nr-after'))).toBe(false)
-    for (const id of ['nr-unshown', 'nr-usual', 'nr-after']) forgetRemoteHelperTab(id)
+    for (const id of ['nr-unshown', 'nr-after']) forgetRemoteHelperTab(id)
   })
 
   // No loginctl there, or no logind, where
@@ -321,7 +310,6 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
       expect(argv(restored.holder)[3]).toContain('has-session')
       expect(restored.pty.untilEnded).toBe(false)
       expect(remoteHelperFlowState('nr-unread-restored')).toMatchObject({ state: 'through-helper', noReattach: true })
-      expect(logs.some((l) => l.includes('nr-unread-restored') && l.includes('the usual SSH path'))).toBe(false)
     } finally {
       restored.pty.kill()
       forgetRemoteHelperTab('nr-unread-restored')

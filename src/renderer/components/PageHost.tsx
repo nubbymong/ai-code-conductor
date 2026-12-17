@@ -1,5 +1,6 @@
 import { Activity, memo, useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import type { ViewType } from '../types/views'
+import type { PageView } from '../page-tabs'
 import { PageCloseScope, TabOnScreen } from '../stores/paneOcclusionStore'
 import SettingsPage, { type SettingsTabRequest } from './SettingsPage'
 import GlobalLogsView from './GlobalLogsView'
@@ -38,7 +39,11 @@ import type { GuideCardRequest } from '../utils/openGuide'
  *  - What a page does that must END only when the page really closes (a
  *    sign-in the user started) is not a plain cleanup: it uses
  *    usePageCloseEffect (stores/paneOcclusionStore.ts), which does not run at a
- *    hide.
+ *    hide. And what such a page HOLDS (a part-filled form, a running sign-in) is
+ *    said with usePageKeep: `onKept` hears it, `onKeptReader` lets App ask what
+ *    it holds now (work that ends while the page is hidden is never heard), and
+ *    opening another page pins a page that holds work instead of closing it
+ *    (page-tabs.ts).
  *  - What a page portals onto document.body is not hidden with it by React (it
  *    hides the page's own boxes), though its effects are let go. So a page's
  *    body portals are drawn in a box that goes with the page (PortalOnScreen's
@@ -50,8 +55,11 @@ import type { GuideCardRequest } from '../utils/openGuide'
  * two steps, so those rules run before the effects are let go: the tab leaves the
  * screen first (a menu open on the page closes, its hold on the native panes is
  * released), and the Activity is hidden in the step after. A show is one step.
+ * The page's close scope is told it is hidden only in that second step, when
+ * React really hides the page: work that ends in the first step (a question
+ * sent, an account added) has ended, it is not work the hide interrupted.
  */
-export function PageHost({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
+export function PageHost({ shown, onKept, onKeptReader, children }: { shown: boolean; onKept?: (holds: boolean) => void; onKeptReader?: (read: (() => boolean) | null) => void; children?: ReactNode }): ReactElement {
   // False for the one render that follows a hide: the page is off screen and its
   // layers have heard it, but its effects are still set up.
   const [settled, setSettled] = useState(!shown)
@@ -60,7 +68,7 @@ export function PageHost({ shown, children }: { shown: boolean; children?: React
     // display: none here as well as in the Activity, so a hidden page takes no
     // room in the column (the Activity hides the page's own boxes only).
     <div className="flex-1 flex flex-col min-h-0" style={{ display: shown ? 'flex' : 'none' }}>
-      <PageCloseScope shown={shown}>
+      <PageCloseScope shown={shown || !settled} onKept={onKept} onKeptReader={onKeptReader}>
         <Activity mode={shown || !settled ? 'visible' : 'hidden'}>
           <TabOnScreen shown={shown}>{children}</TabOnScreen>
         </Activity>
@@ -71,8 +79,10 @@ export function PageHost({ shown, children }: { shown: boolean; children?: React
 
 /** What App hands every page: one object, made once, every member stable. */
 export interface PageActions {
-  /** Close the page and show the sessions. */
+  /** Show the sessions; the page stays open in its tab. */
   onNavigateToSessions: () => void
+  /** Close a page's tab and show the sessions: a page's own close button, which the tab above it also carries. */
+  onClosePage: (page: PageView) => void
   onOpenTokenomics: () => void
   /** Show a machine (null: This computer) on the Machines page. */
   onOpenMachine: (did: string | null) => void
@@ -108,18 +118,22 @@ export interface PageBodyProps {
  * this a hidden page would repaint on every App render.
  */
 export const PageBody = memo(function PageBody({ page, shown, actions, logsSession, settingsTab, updateBusy, machineFocus, guideCard }: PageBodyProps): ReactElement | null {
+  // A page's own close button closes its tab, as the tab's own does (it used to
+  // show the sessions and leave the tab open, so two buttons both named Close
+  // sat one above the other and did different things).
+  const closeThis = (): void => { if (page !== 'sessions') actions.onClosePage(page) }
   switch (page) {
     case 'logs': return <GlobalLogsView initialSessionId={logsSession} onInitialSessionConsumed={actions.onLogsSessionConsumed} />
     case 'settings': return <SettingsPage initialTab={settingsTab?.tab} tabRequest={settingsTab?.n} onNavigateToSessions={actions.onNavigateToSessions} onUpdateRequested={actions.onUpdateRequested} updateBusy={updateBusy} />
     case 'insights': return <InsightsPage onNavigateToSessions={actions.onNavigateToSessions} />
-    case 'cloud-agents': return <CloudAgentsPage onClose={actions.onNavigateToSessions} />
+    case 'cloud-agents': return <CloudAgentsPage onClose={closeThis} />
     case 'tokenomics': return <TokenomicsPage />
     // `active` is kept as it was: it costs nothing beside the host.
-    case 'machines': return <MachinesPage active={shown} focusMachine={machineFocus} onClose={actions.onNavigateToSessions} />
-    case 'vision': return <AgentToolsPage active={shown} onClose={actions.onNavigateToSessions} />
-    case 'memory': return <MemoryPage onClose={actions.onNavigateToSessions} onJumpToSession={actions.onJumpToSession} />
-    case 'accounts': return <AccountsRoute onClose={actions.onNavigateToSessions} onNavigateToSessions={actions.onNavigateToSessions} onOpenTokenomics={actions.onOpenTokenomics} onOpenMachine={actions.onOpenMachine} />
-    case 'help': return <FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown} onNavigateToSessions={actions.onNavigateToSessions} onStartTour={actions.onStartTour} />
+    case 'machines': return <MachinesPage active={shown} focusMachine={machineFocus} onClose={closeThis} />
+    case 'vision': return <AgentToolsPage active={shown} onClose={closeThis} />
+    case 'memory': return <MemoryPage onClose={closeThis} onJumpToSession={actions.onJumpToSession} />
+    case 'accounts': return <AccountsRoute onClose={closeThis} onNavigateToSessions={actions.onNavigateToSessions} onOpenTokenomics={actions.onOpenTokenomics} onOpenMachine={actions.onOpenMachine} />
+    case 'help': return <FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown} onClose={closeThis} onNavigateToSessions={actions.onNavigateToSessions} onStartTour={actions.onStartTour} />
     case 'sessions': return null
     // A view added to ViewType with no page here fails the typecheck.
     default: { const unreachable: never = page; return unreachable }

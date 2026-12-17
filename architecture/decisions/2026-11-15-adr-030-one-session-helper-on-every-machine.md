@@ -256,13 +256,17 @@ Rows are numbered so that "does not own" can name the owner.
   every saved shape is mapped in one tested table, with no switch and no old
   path one click away; a shape the helper cannot run yet starts on the old
   path and says so on its tab, on a closed list that can only shrink.
+  **As built in 2.1.3-beta.39 and beta.40 (ADR-046, ADR-059):** the list is
+  empty (PR 5) and the old path's code is deleted (PR 6).
 - **D15 Release spacing.** Each half goes dormant, opt-in, default, delete. A
   cutover and its deletion are at least one beta apart, with at least 2 days
   of daily use and no regression in between. Soak time is separate from
   building pace. **As built in 2.1.3-beta.38 (ADR-046):** superseded for the
   remote half: the remote sessions setting went from preview to gone in one
   step, with no default stage; the old path's deletion waits for the NOT-YET
-  list to be empty, not for a spacing of betas.
+  list to be empty, not for a spacing of betas. **As built in 2.1.3-beta.40
+  (ADR-059):** the list was empty in beta.39 and the deletion is one PR of
+  the next beta.
 - **D16 Upgrade assistant.** On the first start after updating to 2.1.3
   stable, an assistant walks an existing user through what changed: the
   Machines page built from their saved SSH configs, consent to install the

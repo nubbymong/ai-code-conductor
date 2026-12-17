@@ -21,7 +21,9 @@ function usagePathFiles(): string[] {
     'src/main/providers/claude/remote-launch.ts',
     'src/main/providers/claude/statusline.ts',
     'src/main/providers/claude/statusline-gather.ts',
-    'src/main/statusline-watcher.ts',
+    'src/main/session-signals/status-post.ts',
+    'src/main/session-signals/helper-status.ts',
+    'src/main/session-signals/status-file.ts',
     'src/main/session-signals/status.ts',
   ]
 }

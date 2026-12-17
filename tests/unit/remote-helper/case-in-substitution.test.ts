@@ -19,7 +19,7 @@
  *
  * The shell texts read here are every fixed script (scripts.ts), with the
  * text the probe and the sign-out hand a login shell (`${v}(`, where
- * `v="$"`), and the tmux stage script (ssh-tmux-stage.ts). A `case` needs
+ * `v="$"`). A `case` needs
  * its `esac`, so a source file under src/ whose code (its comments aside)
  * holds an `esac` must have its texts on this list: a new one cannot be left
  * out. sweep-earlier-helpers-sh.test.ts runs the sweep on a real /bin/sh,
@@ -29,7 +29,6 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { SCRIPT_NAMES, scriptText } from '../../../src/main/remote-helper/scripts'
-import { buildTmuxStageScript } from '../../../src/main/ssh-tmux-stage'
 import { LOGIN_CLI_TAIL, OTHER_POST_CONNECT_CLI_WRAPPER, POST_CONNECT_CLI_WRAPPER } from '../../../src/main/remote-helper/session'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
@@ -155,7 +154,6 @@ function bareInSubstitutions(text: string): string[] {
  *  source file it is written in. */
 const TEXTS: Record<string, Array<[string, string]>> = {
   'src/main/remote-helper/scripts.ts': SCRIPT_NAMES.map((n) => [n, scriptText(n)]),
-  'src/main/ssh-tmux-stage.ts': [['tmux stage', buildTmuxStageScript('abc123')]],
   // 2.1.3-beta.26: a CLI tab's post-connect wrapper, run by the machine's login shell.
   // 2.1.3-beta.39 (lane LEG39, PR 2): the tail a fish or csh login shell hands to the machine's sh, and the wrapper a login shell of any other kind runs there.
   'src/main/remote-helper/session.ts': [['post-connect CLI wrapper', POST_CONNECT_CLI_WRAPPER], ['post-connect login-shell CLI tail', LOGIN_CLI_TAIL], ['post-connect CLI wrapper, other login shell', OTHER_POST_CONNECT_CLI_WRAPPER]],

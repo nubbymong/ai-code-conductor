@@ -32,7 +32,7 @@ describe('pr-numbers: the live SSH matrix is retired', () => {
     expect('RADIUS_FILES' in prNumbers).toBe(false)
     expect(PTY_MANAGER).toBe('src/main/pty-manager.ts')
     expect(() => readFileSync(resolve(ROOT, PTY_MANAGER))).not.toThrow()
-    for (const paths of [['src/main/ssh-tmux.ts'], [PTY_MANAGER, 'src/main/ansi-strip.ts'], null]) {
+    for (const paths of [['src/main/ssh-program.ts'], [PTY_MANAGER, 'src/main/ansi-strip.ts'], null]) {
       const text = renderSummary(report({ paths }))
       expect(text, String(paths)).not.toMatch(/blast radius|SSH matrix|test:live/i)
     }
@@ -81,7 +81,7 @@ describe('pr-numbers: the table over fixed path lists', () => {
   })
 
   it('a PR that touches an SSH file but not pty-manager.ts: no failure, and the same two rows', () => {
-    const r = report({ paths: ['src/main/ssh-tmux.ts', 'tests/unit/ssh-tmux.test.ts'] })
+    const r = report({ paths: ['src/main/ssh-program.ts', 'tests/unit/ssh-program.test.ts'] })
     expect(r.ptyTouched).toBe(false)
     expect(r.failed).toBe(false)
     expect(renderSummary(r).split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| Check') && !l.startsWith('| ---'))).toHaveLength(2)
@@ -228,8 +228,8 @@ describe('pr-numbers: main() in a job', () => {
     expect(r.writes[0][1]).toContain('| Cap | at the cap |')
   })
 
-  it('a PR that adds a line to src/main/ssh-tmux.ts: exit 0, and no matrix is asked for', () => {
-    const r = run({ paths: ['src/main/ssh-tmux.ts'], lines: CAP })
+  it('a PR that adds a line to src/main/ssh-program.ts: exit 0, and no matrix is asked for', () => {
+    const r = run({ paths: ['src/main/ssh-program.ts'], lines: CAP })
     expect(r.code).toBe(0)
     expect(r.writes[0][1]).not.toMatch(/SSH matrix|test:live/i)
   })

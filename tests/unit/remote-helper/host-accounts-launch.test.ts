@@ -67,7 +67,7 @@ const K = CLAUDE_REMOTE_ACCOUNTS.keys
 const provider = {
   id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   // The Claude package's remote launch, its accounts listing this test's profiles.
   remoteLaunch: { ...claudeRemoteLaunch, accounts: () => VIA },
   runScreen: CLAUDE_RUN_SCREEN,

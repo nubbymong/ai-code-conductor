@@ -51,20 +51,19 @@ import { spawnPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
 import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab, readRemoteAccounts, remoteAccountsState, signOutRemoteAccount, adoptRemoteAccounts, WINDOWS_LAUNCH_LATER_STEP } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { ROUTE_WHY, MARKED_STEP, HELPER_ONLY_STEP, PASSWORD_SIGN_IN_ABSENT } from '../../../src/main/remote-helper/route'
+import { ROUTE_WHY, MARKED_STEP, HELPER_ONLY_STEP } from '../../../src/main/remote-helper/route'
 import { routeStateLine } from '../../../src/shared/remote-machines'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import type { DetachedRemote } from '../../../src/shared/types'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
-import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 import { FakeSsh } from './fake-ssh'
 import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const fakeProvider = {
   id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   remoteLaunch: claudeRemoteLaunch,
   runScreen: CLAUDE_RUN_SCREEN,
 } as unknown as SessionProvider
@@ -109,14 +108,6 @@ function spawnSsh(id: string, s: SSHOptions, extra: Record<string, unknown> = {}
     if ((err as Error).message !== '__spawn_captured__') throw err
   }
   return captured
-}
-
-/** What node-pty gets for this tab with no remote helper at all. */
-function usualOf(id: string, s: SSHOptions, extra: Record<string, unknown> = {}) {
-  setRemoteHelperDeps(null)
-  const before = spawnSsh(id, s, extra)
-  expect(before, 'the usual path reached node-pty').not.toBeNull()
-  return before
 }
 
 async function until(ok: () => boolean, ms = 4000): Promise<void> {
@@ -167,7 +158,6 @@ describe('switch on: an SSH Persistent tab', () => {
       expect(spawnSsh('psr-restored', PERSISTENT, { configId: 'cfg-ubuntu' })).toBeNull()
       expect(await holdKind()).toBe('away')
       expect(logs.some((l) => l.startsWith('[remote-helper] psr-restored: through the session helper') && l.includes('attaches to its session under tmux'))).toBe(true)
-      expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
       // Its Restart: a new start through the helper, kept as a new tab is; it never attaches.
       forgetRemoteHelperTab('psr-restored', true)
       ssh.calls.length = 0
@@ -207,24 +197,22 @@ describe('switch on: an SSH Persistent tab', () => {
     logs = []
     expect(spawnSsh('psr-open-b', PERSISTENT, { configId: 'cfg-ubuntu' })).toBeNull()
     expect(await holdKind()).toBe('until-ended')
-    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
     forgetRemoteHelperTab('psr-open-a')
     forgetRemoteHelperTab('psr-open-b')
   })
 
-  // D13: a restored unmarked tab not on screen spawns only once shown, so main
-  // learns its config at the restore (tmuxConfigId), not at its spawn. Since
-  // 2.1.3-beta.39 that holds no new tab of the config to anything.
+  // D13: a restored unmarked tab not on screen spawns only once shown. Since
+  // 2.1.3-beta.39 that holds no new tab of its config to anything, and since
+  // 2.1.3-beta.40 main is not told that config at the restore at all.
   it('a new tab of a config whose restored unmarked tab has not spawned yet goes through the helper, kept', async () => {
     forgetRemoteHelperTab('psr-unshown')
     forgetRemoteHelperTab('psr-unshown-new')
     plugIn(true)
     answers()
-    noteRestoredRemoteTabs([{ id: 'psr-unshown', tmuxConfigId: 'cfg-ubuntu' }])
+    noteRestoredRemoteTabs([{ id: 'psr-unshown' }])
     logs = []
     expect(spawnSsh('psr-unshown-new', PERSISTENT, { configId: 'cfg-ubuntu' })).toBeNull()
     expect(await holdKind()).toBe('until-ended')
-    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
     forgetRemoteHelperTab('psr-unshown')
     forgetRemoteHelperTab('psr-unshown-new')
   })
@@ -276,7 +264,6 @@ describe('a marked tab never starts on the usual path', () => {
     forgetRemoteHelperTab('psr-marked')
     plugIn(true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } })
     expect(spawnSsh('psr-marked', PERSISTENT, { configId: 'cfg-ubuntu', remoteVia: 'helper' })).toBeNull()
-    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
     expect(logs.some((l) => l.includes('psr-marked: waits while the session helper on'))).toBe(true)
     forgetRemoteHelperTab('psr-marked')
   })
@@ -290,7 +277,6 @@ describe('a marked tab never starts on the usual path', () => {
       expect(spawnSsh('psr-marked', PERSISTENT, { configId: 'cfg-ubuntu', remoteVia: 'helper' })).toBeNull()
       expect(ssh.calls).toHaveLength(0)
       expect(logs).toContain(`[remote-helper] psr-marked: nothing started, because its session is kept by the session helper and ${why}`)
-      expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
       // The step is framed as the next thing to do (End does not open it).
       await until(() => (shown.get('psr-marked') ?? '').includes(step))
       expect(shown.get('psr-marked')).toContain(`it cannot be opened now: ${why}. Next: ${step}.`)
@@ -299,40 +285,9 @@ describe('a marked tab never starts on the usual path', () => {
   }
 })
 
-// 2.1.3-beta.38 (the remote cutover): the switch off took every unmarked
-// config here until then; then only a shape on the NOT-YET list did, a
-// saved password the app cannot sign in with (the other shapes go through the
-// helper, above; 2.1.3-beta.39: a container too, placed in it; LEG39 PR 4: a command that opens a shell starts nothing; LEG39 PR 5:
-// the saved password starts nothing too, so the list is empty and the shape takes the usual path only through old-path-seam.ts).
-describe('the usual path, taken for one start (old-path-seam.ts): an unmarked config with a saved password takes cc36c7f3\'s spawn exactly', () => {
-  const table: Array<[string, SSHOptions, Record<string, unknown>]> = [
-    ['a saved password the app cannot sign in with', { ...PERSISTENT, password: 'pw' }, {}],
-  ]
-  for (const [name, s, extra] of table) {
-    it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and no ssh exec runs`, () => {
-      forgetRemoteHelperTab('psr-off')
-      const before = usualOf('psr-off', s, extra)
-      plugIn(true)
-      // Nothing the route gives takes the usual path now (the NOT-YET list is empty, LEG39 PR 4 and PR 5): the shape takes it for this
-      // one start (old-path-seam.ts), so the path's own spawn stays pinned until the deletion lane removes it.
-      takeTheUsualPath('password')
-      try {
-        expect(spawnSsh('psr-off', s, extra)).toEqual(before)
-        expect(ssh.calls).toHaveLength(0)
-        expect(logs).toContain(`[remote-helper] psr-off: the usual SSH path, because ${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`)
-      } finally {
-        restoreUsualPaths()
-      }
-      forgetRemoteHelperTab('psr-off')
-    })
-  }
-})
-
 // 2.1.3-beta.30 (plan step L5.6; fix round, review MAJOR): a Windows machine
-// has no tmux (the usual path starts its tabs with none, ssh-tmux.ts), so no
-// session of its is under tmux to keep a tab on the usual path for: a restored
-// tab with no mark, and a Restart of a tab started on the usual path, are
-// routed past the three standing rules there. From plan lane L6 (L5's
+// has no tmux, so no session of its is under tmux to keep a tab for: a
+// restored tab with no mark is routed past the standing rules there. From plan lane L6 (L5's
 // hand-off 5), which builds the Windows launch, the route sends such a tab to
 // the helper. Lane L6's fix round (review MAJOR): its Claude Code launch reads
 // settings files there and writes the session's files, scripts the Windows
@@ -349,7 +304,7 @@ describe('a Windows machine: no session there is under tmux', () => {
     claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', path: '', flavour: 'windows', outerShell: 'powershell', systemRoot: 'C:\\Windows', jobReading: 'left',
   }
   const LOCAL = 'C:\\Users\\ops\\AppData\\Local'
-  const STANDING = [ROUTE_WHY.sessionUnderTmux, ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
+  const STANDING = [ROUTE_WHY.restoredUnmarked, ROUTE_WHY.configUnderTmux]
   /** The one reason the tab keeps the usual path (the fake provider's name
    *  is Claude) in this build: the record keeps no local folder. */
   const GAP = 'Claude\'s launch names files in the session helper\'s folder on ubuntu.lan, and its record does not keep where that folder is (its local application data folder); press Check on its card'
@@ -393,7 +348,6 @@ describe('a Windows machine: no session there is under tmux', () => {
           continue
         }
         expect(got, said).toBeNull()
-        expect(said, said).not.toContain('the usual SSH path')
         expect(isRemoteHelperTab(id), said).toBe(true)
         // Its first exec on the machine is the Windows table's: this fake reads only the sh one, so it gets no further.
         await until(() => logs.some((l) => l.includes(id) && /could not|was not|did not/.test(l)) || ssh.calls.length > 0, 2000).catch(() => {})
@@ -428,7 +382,6 @@ describe('a Windows machine: no session there is under tmux', () => {
           continue
         }
         expect(got, said).toBeNull()
-        expect(said, said).not.toContain('the usual SSH path')
         expect(isRemoteHelperTab(id), said).toBe(true)
         await until(() => runner.calls.length > 0, 2000)
         expect(runner.windows[0], said).toBe(true)
@@ -568,31 +521,5 @@ describe('a Windows machine: no session there is under tmux', () => {
     const posixAdopt = await adoptRemoteAccounts({ did: MACHINE.did, profileIds: ['profile-personal'] })
     expect(posixAdopt).toEqual({ ok: false, message: adopt.message, adopted: [] })
     expect(fake.calls).toHaveLength(2)
-  })
-
-  // 2.1.3-beta.38 (the remote cutover): its first start reaches the usual
-  // path with a saved password the app cannot sign in with (a container on a Windows
-  // machine itself goes through the helper from 2.1.3-beta.39, CON39 PR 4, a container config's own
-  // command runs on the machine as a step from CPC39, a command that opens a shell starts nothing from LEG39 PR 4,
-  // and the saved password starts nothing from LEG39 PR 5, so none is a way to the usual path any more: the first start takes it
-  // through old-path-seam.ts for its own length), as the switch off did until then.
-  it('a Restart of a tab started on the usual path (a saved password the app cannot sign in with) is not kept there for a tmux session', () => {
-    forgetRemoteHelperTab('psr-win-restart')
-    plugIn(true, WINDOWS)
-    takeTheUsualPath('password')
-    try {
-      expect(spawnSsh('psr-win-restart', { ...PERSISTENT, password: 'pw' }, { configId: 'cfg-win' })).not.toBeNull()
-    } finally {
-      restoreUsualPaths()
-    }
-    forgetRemoteHelperTab('psr-win-restart', true)
-    plugIn(true, WINDOWS)
-    registry = [tmuxEntry({ configId: 'cfg-win', sessionId: 'left-win' })]
-    logs = []
-    try {
-      pastStanding('psr-win-restart', spawnSsh('psr-win-restart', PERSISTENT, { configId: 'cfg-win' }))
-    } finally {
-      forgetRemoteHelperTab('psr-win-restart')
-    }
   })
 })

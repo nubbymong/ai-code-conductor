@@ -254,7 +254,7 @@ level on beta, and pre-release on stable — not per PR.**
   driven the release in the running app, not just watched CI go green.
 - **`runtime-validated`** — **automated** runtime validation passed: VM Playwright
   E2E (the live SSH statusline matrix, which also counted, is retired: owner,
-  2026-11-22). This is the automation route (so it
+  2026-11-22; its packs are deleted). This is the automation route (so it
   no longer borrows `desktop-tested`), and it is strong enough to open the gate on
   its own — a separate human pass is then optional. See the Master Test Process
   (in the private planning workspace) for what each automated pack covers.

@@ -1,9 +1,9 @@
 /**
  * Shared statusline data-gathering (harmonise-remote slice: local unification).
  *
- * ONE source embedded by all three statusline bridges — the POSIX remote shim,
- * the Windows remote shim (both in ssh-shim.ts) and the LOCAL bridge script
- * (statusline.ts) — so the account/usage logic cannot drift between them:
+ * ONE source embedded by the statusline bridges (the LOCAL bridge script,
+ * statusline.ts, and the helper tab's status line command), so the account/usage
+ * logic cannot drift between them:
  * read the signed-in account from ~/.claude.json (5 MB cap), then fetch the
  * account's usage from the Anthropic OAuth usage endpoint with the machine's
  * own token (5 minute on-disk cache per account, 5 s timeout, fail-to-null —
@@ -62,7 +62,7 @@
  * watched status file locally) exactly as a torn tunnel already does.
  *
  * The charset guard is the SAME one statusPostUrl asserts before writing the
- * file (ssh-shim.ts), re-applied at the read: the file is 0600 in a 0700 dir, so
+ * file (statusline.ts), re-applied at the read: the file is 0600 in a 0700 dir, so
  * this is defence in depth, not the primary control.
  *
  * Contract with the embedding script: expects `fs` in the prologue; declares

@@ -5,7 +5,7 @@
 // and the disposer removes exactly the listener it added, nothing else.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../src/shared/ipc-channels'
-import { REMOTE_USUAL_PATH_NOTE_MAX } from '../../src/shared/remote-machines'
+import { REMOTE_ROUTE_NOTE_MAX } from '../../src/shared/remote-machines'
 
 const el = vi.hoisted(() => {
   const exposed: Record<string, any> = {}
@@ -220,7 +220,7 @@ describe("pty.onPlanModeNote -- only a Plan mode reason reaches the tab's callba
 // 2.1.3-beta.30: main says on the tab's own channel why its
 // start took the usual SSH path while the session helper switch is on, and
 // the note above its terminal says so. Only a line of text of 1 to
-// REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback, and only on
+// REMOTE_ROUTE_NOTE_MAX characters reaches the callback, and only on
 // that session's channel.
 describe("pty.onUsualPathNote -- only a bounded line of text reaches the tab's callback", () => {
   it('a non-string, an empty string and one over the bound do not; a line within it does, as the payload only, on its own session only; the disposer removes exactly its own listener', () => {
@@ -232,10 +232,10 @@ describe("pty.onUsualPathNote -- only a bounded line of text reaches the tab's c
     expect(el.ipcRenderer.on).toHaveBeenCalledTimes(2)
     expect(el.ipcRenderer.on).toHaveBeenCalledWith(ch, expect.any(Function))
     expect(el.ipcRenderer.on).toHaveBeenCalledWith(ptyUsualPathNoteChannel('sess-2'), expect.any(Function))
-    for (const bad of [undefined, null, 42, true, { note: 'x' }, ['x'], '', 'x'.repeat(REMOTE_USUAL_PATH_NOTE_MAX + 1)]) deliver(ch, bad)
+    for (const bad of [undefined, null, 42, true, { note: 'x' }, ['x'], '', 'x'.repeat(REMOTE_ROUTE_NOTE_MAX + 1)]) deliver(ch, bad)
     expect(cb).not.toHaveBeenCalled()
     const line = 'This tab took the usual SSH path, not the session helper, because its machine is not added on the Machines page.'
-    const longest = 'x'.repeat(REMOTE_USUAL_PATH_NOTE_MAX)
+    const longest = 'x'.repeat(REMOTE_ROUTE_NOTE_MAX)
     deliver(ch, line)
     deliver(ch, longest)
     // One argument each: the line, never the IpcRendererEvent.

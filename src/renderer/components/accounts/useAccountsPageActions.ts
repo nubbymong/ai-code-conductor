@@ -126,6 +126,8 @@ interface PendingAdd {
   before: ReadonlySet<string>
   identities: ReadonlySet<string>
   dialogColour: IdentityColorKey
+  /** The page's own step for an account that is there (AccountsPageActions.addWith). */
+  onAdded?: () => void
 }
 
 /** Whether the dialog left the added account's name at its default: none,
@@ -254,7 +256,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         } catch { return DID_NOT_WORK }
       },
 
-      addWith: async (providerId, choice) => {
+      addWith: async (providerId, choice, onAdded) => {
         if (managedListProviders(snapshot()).some((p) => p.providerId === providerId)) {
           // The provider's own sign-in, with its key-safe path
           // (AddProviderAccountDialog): the bar's throwaway mark goes to the
@@ -267,6 +269,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
             before: new Set(selectProviderAccounts(snap, providerId).map((a) => a.id)),
             identities: new Set((snap?.identities ?? []).map((i) => i.id)),
             dialogColour: firstUnusedColour(new Set((snap?.identities ?? []).map((i) => i.colourKey))),
+            onAdded,
           }
           setDialog({ kind: 'add', providerId })
           return null
@@ -286,6 +289,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         pendingColours.set(id, choice.colourKey)
         if (choice.throwaway) await writeThrowaway({ source: 'profile', id }, true, choice.until).catch(() => null)
         await listChanged().catch(() => {})
+        onAdded?.()
         navRef.current.toSessions()
         return null
       },
@@ -528,6 +532,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
     const added = selectProviderAccounts(snap, p.providerId).find((a) => !p.before.has(a.id))
     if (!added) return
     pendingAdd.current = null
+    p.onAdded?.()
     void (async () => {
       const patch = addedIdentityPatch(snap, added, p)
       if (patch) await providerAccountActions.updateIdentity(patch).catch(() => null)

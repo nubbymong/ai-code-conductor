@@ -50,8 +50,9 @@ import { logInfo } from './debug-logger'
 import { attachHangLabel, driveOf, HANG_LABEL, HANG_LABEL_BYTES, hangLateDrives, hangLogDriveStuck, hangStuckDrives, setQuittingFlag } from './main-thread-ops'
 import { FS_SYNC } from './main-thread-timing'
 import { noticeOf } from './hang-notice'
-import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine } from './sync-call-counts'
+import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine, type HourlyExtras } from './sync-call-counts'
 import type { HangNotice } from '../shared/service-health'
+import type { PcLoad } from './freeze-record'
 
 /** How often the main thread moves the beat. */
 export const BEAT_MS = 250
@@ -139,6 +140,10 @@ let appVersion = ''
 let log: (m: string) => void = (m) => logInfo(m)
 let stateAsks = 0
 const stateWaits = new Map<number, (v: unknown) => void>()
+let loadAsks = 0
+const loadWaits = new Map<number, (v: PcLoad | null) => void>()
+/** How long the worker's word on a span is waited for. */
+export const LOAD_WAIT_MS = 1_000
 
 const MAX_TEXT = 160
 
@@ -277,6 +282,12 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
       const w = stateWaits.get(a.id)
       stateWaits.delete(a.id)
       w?.(a)
+    } else if (a.kind === 'load' && typeof a.id === 'number') {
+      const w = loadWaits.get(a.id)
+      loadWaits.delete(a.id)
+      const ok = typeof a.lateMs === 'number' && Number.isFinite(a.lateMs) && a.lateMs >= 0
+        && (a.pcPct === null || (typeof a.pcPct === 'number' && Number.isFinite(a.pcPct) && a.pcPct >= 0 && a.pcPct <= 100))
+      w?.(ok ? { lateMs: a.lateMs as number, pcPct: a.pcPct as number | null } : null)
     }
   })
   worker.on('error', (e: unknown) => {
@@ -293,7 +304,7 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   beatTimer = setInterval(() => { Atomics.add(beat, HANG_LABEL.beat, 1) }, BEAT_MS)
   beatTimer.unref?.()
   if (isPrereleaseVersion(opts.version)) {
-    countsTimer = setInterval(() => { flushSyncCounts() }, COUNTS_EVERY_MS)
+    countsTimer = setInterval(() => { flushSyncCounts(true) }, COUNTS_EVERY_MS)
     countsTimer.unref?.()
   }
   if (opts.onQuit) {
@@ -313,12 +324,43 @@ export function appendLine(file: 'freezes.jsonl' | 'freeze-counts.jsonl', line: 
   try { w.postMessage({ kind: 'append', file, line }); return true } catch { return false }
 }
 
+/** What the hourly line adds from outside (2.1.3-beta.40: the app's
+ *  processes and the window's minutes, hourly-processes.ts), asked on the
+ *  hourly flush only. */
+let hourlyExtras: (() => HourlyExtras | null) | null = null
+export function setHourlyExtras(fn: (() => HourlyExtras | null) | null): void {
+  hourlyExtras = fn
+}
+
 /** The sync-call counts since the last write, as one line of
  *  freeze-counts.jsonl (betas; once an hour, at the quit, after a recorded
- *  stall). */
-export function flushSyncCounts(): void {
-  const line = takeSyncCountsLine(appVersion)
+ *  stall). `hourly`: the hour's own flush, which also reads the app's
+ *  processes and the window's minutes (once an hour, never at a stall or the
+ *  quit); a source that throws leaves them out and the line is written. */
+export function flushSyncCounts(hourly = false): void {
+  let extras: HourlyExtras | undefined
+  if (hourly && hourlyExtras) {
+    try { extras = hourlyExtras() ?? undefined } catch { extras = undefined }
+  }
+  const line = takeSyncCountsLine(appVersion, Date.now(), extras)
   if (line) appendLine(COUNTS_FILE as 'freeze-counts.jsonl', line)
+}
+
+/** What the watchdog's worker says of the span from `fromMs` to `toMs`
+ *  (Date.now() times): its own worst late look in it, and the PC's load in
+ *  it. Null when it does not run, does not answer in LOAD_WAIT_MS, or answers
+ *  with nothing usable. The worker is its own thread, so it answers once the
+ *  loop runs again whatever the main thread was doing. */
+export function readPcLoad(fromMs: number, toMs: number): Promise<PcLoad | null> {
+  const w = worker
+  if (!w?.postMessage) return Promise.resolve(null)
+  const id = ++loadAsks
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { loadWaits.delete(id); resolve(null) }, LOAD_WAIT_MS)
+    t.unref?.()
+    loadWaits.set(id, (v) => { clearTimeout(t); resolve(v) })
+    try { w.postMessage?.({ kind: 'load', id, fromMs, toMs }) } catch { clearTimeout(t); loadWaits.delete(id); resolve(null) }
+  })
 }
 
 /** The window stopped answering at `sinceMs`, or answers again (null): the
@@ -436,7 +478,9 @@ export function _stopFreezeWatchdogForTest(): void {
   shared = null
   latest = null
   hang = null
+  hourlyExtras = null
   state = 'off'
   log = (m) => logInfo(m)
   stateWaits.clear()
+  loadWaits.clear()
 }

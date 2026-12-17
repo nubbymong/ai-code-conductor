@@ -378,15 +378,6 @@ describe('through the paste module\'s seam', () => {
     noPath()
   })
 
-  it('a tab on the old SSH path is unchanged (Q9): today\'s request by file name, and the route is not asked', async () => {
-    let saves = 0
-    paste.setPasteDeps({ where: () => 'ssh', savePicture: async () => { saves++; return { path: join(SHOTS, 'clipboard-1-abcd.jpg') } } } as never)
-    expect(await paste.pasteImageKey({ sessionId: 's1', chord: 'image', focused: false })).toEqual({ outcome: 'fetch', filename: 'clipboard-1-abcd.jpg' })
-    expect(await paste.pasteImageKey({ sessionId: 's1', chord: 'image', focused: true })).toEqual({ outcome: 'not-pasted', reason: 'no-picture', note: PASTE_NOTES['no-picture'] })
-    expect(saves).toBe(1)
-    expect(puts).toEqual([])
-    expect(door).toEqual([])
-  })
 })
 
 // 2.1.3-beta.25 plan phase 5 (ADR-032 R4): a Codex tab on a Linux machine,

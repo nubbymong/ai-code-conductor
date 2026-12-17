@@ -46,7 +46,6 @@ vi.mock('../../../src/main/session-input', () => ({
 vi.mock('../../../src/main/clipboard-image', () => ({ readClipboardImageWithRetry: async () => ({ isEmpty: () => false, toPNG: () => Buffer.from([0x89, 0x50]) }) }))
 vi.mock('../../../src/main/clipboard-file', async (orig) => ({ ...(await orig<typeof import('../../../src/main/clipboard-file')>()), readClipboardFilePaths: async () => [] }))
 vi.mock('../../../src/main/paste/clipboard-writer', () => ({ writeClipboardPicture: async () => 'written' }))
-vi.mock('../../../src/main/ipc/clipboard-handlers', () => ({ saveClipboardImage: async () => ({ error: 'no-image' }) }))
 vi.mock('../../../src/main/claude-account-identity', () => ({ getClaudeProfileId: () => h.profileId ?? undefined }))
 vi.mock('../../../src/main/screenshot-capture', () => ({ takeSnapForPaste: () => null }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))

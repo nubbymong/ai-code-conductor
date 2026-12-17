@@ -5,8 +5,8 @@
  * session launched while CCC is in light mode keeps Claude's dark theme and its
  * user-message blocks render black on a light terminal. Book item 34: only the
  * local Claude path ever set it — SSH and Codex sessions came up dark. ONE
- * definition here, used by all three launch paths (local Claude env, Codex env,
- * SSH remote launch line), and by a fourth: a remote tab through the session helper.
+ * definition here, used by every launch path (local Claude env, Codex env, and a
+ * remote tab through the session helper).
  */
 
 export type HostColorScheme = 'light' | 'dark'
@@ -34,16 +34,4 @@ export function resolveHostColorScheme(
  */
 export function colorFgBgValue(scheme: HostColorScheme): string {
   return scheme === 'light' ? '0;15' : '15;0'
-}
-
-/**
- * The `NAME=value` token for a REMOTE launch line, per remote shell. The value
- * carries a `;`, which ends a command in POSIX sh -- so the POSIX token is
- * single-quoted (`COLORFGBG='0;15' claude ...`); the Windows cmd token is bare
- * because buildWindowsClaudeCommand wraps every var as `set "NAME=value"&&`,
- * where the double quotes already cover the `;`.
- */
-export function colorFgBgEnvToken(scheme: HostColorScheme, remote: 'posix' | 'windows-cmd'): string {
-  const value = colorFgBgValue(scheme)
-  return remote === 'posix' ? `COLORFGBG='${value}'` : `COLORFGBG=${value}`
 }

@@ -82,9 +82,11 @@ export const Dialog = ({ open }: { open: () => void }) => <button type="button" 
 
 /** The menus moved onto the part (PR 1, then PR 2, 41: the Start session
  *  dialog's Account menu, 42: the status strip's Effort menu, lane PICKM38,
- *  then PR 3: the command bar's and Snap's, then 43 and 44: the Logs page's More and the open conversation's, lane LOGS40), by their number in the lane's
- *  inventory: every live menu, nothing is owed. */
-const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44]
+ *  then PR 3: the command bar's and Snap's; 43: a page tab's, One page tab,
+ *  2.1.3-beta.40; 44 and 45: the Logs page's More and the open conversation's,
+ *  lane LOGS40), by their number in the lane's inventory: every live menu,
+ *  nothing is owed. */
+const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45]
 
 /** The menus of the inventory that are gone, with why. 14, the tab header's
  *  conversation caret (CXF38 part 2, 2.1.3-beta.38): Pick a conversation is
@@ -100,7 +102,7 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string; ag
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/sidebar/RemoteResumableSection.tsx': { mounts: 1, menus: [8], what: "a resumable remote's card's" },
   'src/renderer/components/sidebar/SessionContextMenu.tsx': { mounts: 1, menus: [1], what: "a session row's, Switch account's accounts in its layer to the side" },
-  'src/renderer/components/TabBar.tsx': { mounts: 2, menus: [10, 11], what: "a tab's own, and More tabs" },
+  'src/renderer/components/TabBar.tsx': { mounts: 2, menus: [10, 11, 43], what: "a session tab's own, More tabs, and a page tab's (the tab's mount, drawn with the page tab's entries: Pin tab or Unpin tab, Close)" },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
   'src/renderer/components/strip/ModelEffortControls.tsx': { mounts: 2, menus: [15, 42], what: "the status strip's Model menu (its models, the older under More versions) and its Effort menu (the levels the model runs)" },
@@ -121,8 +123,8 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string; ag
   'src/renderer/components/config-editor/AccountField.tsx': { mounts: 1, menus: [41], again: true, what: "the config editor's Account menu: the Start session dialog's menu, drawn again in the editor" },
   'src/renderer/components/AccountLaunchGate.tsx': { mounts: 1, menus: [41], what: "the Start session dialog's Account menu" },
   'src/renderer/components/ScreenshotButton.tsx': { mounts: 1, menus: [23], what: "Snap's Rectangle and Window…" },
-  'src/renderer/components/GlobalLogsView.tsx': { mounts: 1, menus: [43], what: "the Logs page's More (Delete all)" },
-  'src/renderer/components/logs/OpenConversation.tsx': { mounts: 1, menus: [44], what: "the open conversation's More (Delete, off while it is live)" },
+  'src/renderer/components/GlobalLogsView.tsx': { mounts: 1, menus: [44], what: "the Logs page's More (Delete all)" },
+  'src/renderer/components/logs/OpenConversation.tsx': { mounts: 1, menus: [45], what: "the open conversation's More (Delete, off while it is live)" },
   'src/renderer/components/CommandBar.tsx': { mounts: 7, menus: [16, 17, 18, 19, 20, 21, 22], what: "a command button's (its chip's, and its row's in a band's N more), a core tool's, the Partner tool's two places, a section label's, the bar's own, a band's, and the Add caret's" },
 }
 
@@ -151,7 +153,7 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/CommandBar.tsx': { count: 7, what: "the command bar's menus open at the pointer: a band's (21), a section label's and its chip's (19), a command button's and its row's in N more (16), a core tool's (17), the bar's own (20)" },
   'src/renderer/components/CommandDialog.tsx': { count: 1, what: 'the command dialog keeps a right-click from reaching what is under it' },
   'src/renderer/components/Sidebar.tsx': { count: 9, what: "the sidebar's menus open at the pointer: its own (6), a config row's (2), a saved group's (3), a Running group's (5), a session row's (1)" },
-  'src/renderer/components/TabBar.tsx': { count: 1, what: "a session tab hands its right-click to its menu (10)" },
+  'src/renderer/components/TabBar.tsx': { count: 2, what: "a session tab hands its right-click to its menu (10), a page tab to its menu (43)" },
   'src/renderer/components/command-bar/AnnounceBox.tsx': { count: 2, what: "Announce's compose box: a right-click on its backdrop is an inert dismiss, one inside it stays there" },
   'src/renderer/components/command-bar/ArgsPopover.tsx': { count: 2, what: "the arguments popover: a right-click on its backdrop is an inert dismiss, one inside it is swallowed" },
   'src/renderer/components/command-bar/BandOverflow.tsx': { count: 2, what: "a band's N more: a right-click on its backdrop is an inert dismiss; a row hands its right-click to its button's menu (16)" },
@@ -421,10 +423,10 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     expect(respelledWords(app), 'use MENU_WORDS (asks() for the ellipsis) rather than spelling the word again').toEqual([])
   })
 
-  it('every menu of the inventory, 1 to 44 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 and 44 the Logs page\'s More and the open conversation\'s), is on the part or retired, each once: nothing is owed', () => {
+  it('every menu of the inventory, 1 to 45 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu, 44 and 45 the Logs page\'s More and the open conversation\'s), is on the part or retired, each once: nothing is owed', () => {
     const retired = Object.keys(RETIRED).map(Number)
     const all = [...MOVED, ...retired].sort((a, b) => a - b)
-    expect(all, 'a menu missing, listed twice, or both on the part and retired').toEqual(Array.from({ length: 44 }, (_, i) => i + 1))
+    expect(all, 'a menu missing, listed twice, or both on the part and retired').toEqual(Array.from({ length: 45 }, (_, i) => i + 1))
     for (const [n, why] of Object.entries(RETIRED)) expect(why.length, `retired ${n}`).toBeGreaterThan(10)
   })
 })

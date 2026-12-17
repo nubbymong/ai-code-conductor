@@ -24,7 +24,7 @@ const MACHINE: RemoteMachineRecord = {
 }
 const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
-const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const NEW: PersistentStanding = { marked: false, configUnderTmux: false }
 
 const route = (platform: NodeJS.Platform, o: Partial<RouteInput> = {}) =>
   routeSshTab({ platform, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })

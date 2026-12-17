@@ -24,9 +24,11 @@ export const CARD_SIGN_IN_NOW = 'sign in'
 /** The roles a card names beside the account's name (the mockup: Primary,
  *  and a provider's Default); every role is in the bar's Roles row. */
 export const CARD_ROLE_WORDS: readonly string[] = ['Primary', 'Default']
-/** A card's accessible name: "Work, Primary: open details". */
-export function cardLabel(name: string, role: string | null): string {
-  return `${name}${role ? `, ${role}` : ''}: open details`
+/** A card's accessible name: "Claude, Work, Primary: open details". It leads
+ *  with the assistant (the card's harness pill is a picture, and a screen
+ *  reader reads this name in place of what is inside the card). */
+export function cardLabel(name: string, role: string | null, harness: string): string {
+  return `${harness}, ${name}${role ? `, ${role}` : ''}: open details`
 }
 /** A card's sessions pill: "1 session", "3 sessions". */
 export function sessionsWord(n: number): string {

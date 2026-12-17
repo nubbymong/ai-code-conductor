@@ -44,7 +44,7 @@ const FISH: RemoteMachineRecord = { ...MACHINE, shell: '/usr/bin/fish', shellIsS
 const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const COMMAND = 'cd /srv/app && source .venv/bin/activate && export AICC_E2E_MARK=from-command'
-const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const NEW: PersistentStanding = { marked: false, configUnderTmux: false }
 const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
 const KEPT = { via: 'helper', machine: MACHINE, kind: 'until-ended' }
 

@@ -15,7 +15,7 @@
  * before. The account read never does: the account is display text only, and
  * a read that did not answer says so on the tab instead. Its answer is the
  * host's and untrusted: one line of at most 1 KiB with no control character,
- * or nothing; the app's display gate (statusline-watcher.ts
+ * or nothing; the app's display gate (session-signals/status-post.ts
  * sanitiseRemoteAccountEmail) decides what of it is shown.
  *
  * This file imports nothing of Electron.

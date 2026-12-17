@@ -7,7 +7,7 @@
  * forms the app already took stay taken (DOMAIN\user, user@domain).
  */
 import { describe, it, expect } from 'vitest'
-import { REMOTE_USER_MAX, REMOTE_USER_RULE, launchFolderProblem, posixFolderOperand, remoteFolderProblem, remoteFolderRefusal, remoteUserNameProblem, usualPathUserNameProblem } from '../../../src/shared/remote-names'
+import { REMOTE_USER_MAX, REMOTE_USER_RULE, launchFolderProblem, remoteFolderProblem, remoteFolderRefusal, remoteUserNameProblem, usualPathUserNameProblem } from '../../../src/shared/remote-names'
 
 const C = (n: number): string => String.fromCharCode(n)
 
@@ -157,72 +157,3 @@ describe('launchFolderProblem: the whole folder a launch starts in, the machine\
   })
 })
 
-describe('posixFolderOperand: a folder of the rule\'s set as one operand of the usual SSH path\'s `cd --` (lane L7 part 2g, item F)', () => {
-  it.each([
-    ['~', '~'],
-    ['~/', '~/'],
-    ['~/repo', '~/repo'],
-    ['/srv/app', '/srv/app'],
-    ['./rel/path', './rel/path'],
-    ['-dash', '-dash'],
-    ['/srv/foo-bar_1.2', '/srv/foo-bar_1.2'],
-  ])('leaves %j bare, as the old bare set wrote it', (folder, operand) => {
-    expect(posixFolderOperand(folder)).toBe(operand)
-  })
-
-  it.each([
-    ['~/My Work', "~/'My Work'"],
-    ["~/Sean's work", "~/'Sean'\\''s work'"],
-    // A character outside ASCII is given as printf's octal bytes, so the typed line is ASCII only (the fix round's MINOR 4).
-    ['/home/zoë/x', "'/home/zo'\"$(printf '\\303\\253')\"'/x'"],
-    ['~/日本語', "~/\"$(printf '\\346\\227\\245\\346\\234\\254\\350\\252\\236')\""],
-    ["~/Zoë O'Brien", "~/'Zo'\"$(printf '\\303\\253')\"' O'\\''Brien'"],
-    ['~/a\u0301 b', "~/'a'\"$(printf '\\314\\201')\"' b'"],
-    ['~/\u{20000}', "~/\"$(printf '\\360\\240\\200\\200')\""],
-    ['ë', "\"$(printf '\\303\\253')\""],
-    ['~bob/work', "'~bob/work'"],
-    ['~/a~b', "~/'a~b'"],
-    ['my work', "'my work'"],
-    ["'", "''\\'''"],
-  ])('quotes %j as %s', (folder, operand) => {
-    expect(posixFolderOperand(folder)).toBe(operand)
-  })
-
-  it('gives every folder of the rule\'s set (a POSIX machine) back whole when a shell reads it: a model of sh\'s quote removal and of printf\'s octal bytes', () => {
-    /** sh's reading of one word made of bare characters, '...' runs and "$(printf '\ooo...')" runs (what printf writes is UTF-8 bytes, read back), with a leading ~ or ~/ left as the home. */
-    const read = (w: string): string => {
-      let out = ''
-      for (let i = 0; i < w.length;) {
-        if (w[i] === "'") { const j = w.indexOf("'", i + 1); expect(j, w).toBeGreaterThan(i); out += w.slice(i + 1, j); i = j + 1 }
-        else if (w[i] === '"') {
-          const open = "\"$(printf '"
-          expect(w.startsWith(open, i), `${w}: a double-quoted run is a printf substitution`).toBe(true)
-          const close = w.indexOf("')\"", i + open.length)
-          expect(close, w).toBeGreaterThan(i)
-          const escapes = w.slice(i + open.length, close)
-          expect(escapes, w).toMatch(/^(?:\\[0-3][0-7]{2})+$/)
-          out += new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(escapes.split('\\').slice(1).map((o) => parseInt(o, 8))))
-          i = close + 3
-        }
-        else if (w[i] === '\\') { out += w[i + 1]; i += 2 }
-        else { expect(/[A-Za-z0-9_./~-]/.test(w[i]), `${w}: ${w[i]} bare`).toBe(true); out += w[i]; i++ }
-      }
-      return out
-    }
-    // The BMP up to the CJK block, then some characters outside it (a letter, a digit, a mark's neighbour).
-    const codePoints = [...Array.from({ length: 0x3100 - 0x20 }, (_, k) => 0x20 + k), 0x10400, 0x1d7ce, 0x20000, 0x2a6df]
-    for (const c of codePoints) {
-      if (c >= 0xd800 && c <= 0xdfff) continue
-      for (const folder of [`~/a${String.fromCodePoint(c)}b`, `a${String.fromCodePoint(c)}b`, `/x/${String.fromCodePoint(c)}y`]) {
-        if (remoteFolderProblem(folder, false) !== null) continue
-        const op = posixFolderOperand(folder)
-        // The line a person types, or the app types, holds ASCII only: no readline Meta key, no code page, no console conversion can change it.
-        expect(/^[\x20-\x7e]*$/.test(op), `U+${c.toString(16)}: ${op} is not printable ASCII`).toBe(true)
-        expect(read(op), `U+${c.toString(16)}`).toBe(folder)
-        // `~` keeps its meaning only bare at the start, before a `/` or the end.
-        if (folder.startsWith('~/')) expect(op.startsWith('~/'), folder).toBe(true)
-        else expect(op.startsWith('~'), folder).toBe(false)
-      }
-    }
-  })
-})

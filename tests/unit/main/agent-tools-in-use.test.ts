@@ -145,7 +145,6 @@ async function listed(client: Client): Promise<string[]> {
 /** The arguments each called tool takes here (its handler answers at once). */
 function argsFor(name: string): Record<string, unknown> {
   if (AGENT_TOOL_ROWS[REVIEW_FIRST].includes(name) || AGENT_TOOL_ROWS[REVIEW_SECOND].includes(name)) return { mode: 'working' }
-  if (name === 'fetch_host_screenshot') return { filename: 'not-there.png' }
   if (name === 'open_in_app_browser') return { url: 'https://example.invalid/' }
   return {}
 }
@@ -229,12 +228,12 @@ describe('a tool call notes its row on the session\'s record', () => {
     }
   })
 
-  it('app_state, fetch_host_screenshot and a tool under the master alone note nothing', async () => {
+  it('app_state and a tool under the master alone note nothing', async () => {
     markAskLaunch('at-none-ask', null)
     const s = await firstSession('at-none-ask')
     try {
       const names = await listed(s.client)
-      for (const name of ['app_state', 'fetch_host_screenshot', 'open_in_app_browser']) {
+      for (const name of ['app_state', 'open_in_app_browser']) {
         expect(names, name).toContain(name)
         await call(s, name)
       }

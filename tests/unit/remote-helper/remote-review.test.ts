@@ -97,7 +97,7 @@ describe('a Claude Code tab through the helper registers its folder there at its
   const fakeProvider = {
     id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
     detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-    resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+    resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
     remoteLaunch: claudeRemoteLaunch,
     runScreen: CLAUDE_RUN_SCREEN,
   } as unknown as SessionProvider

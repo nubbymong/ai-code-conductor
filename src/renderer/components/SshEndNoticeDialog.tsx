@@ -135,25 +135,41 @@ export default function SshEndNoticeDialog() {
   const host = notice.host
     ? <span className={mono} style={strong}>{notice.host}</span>
     : <>the SSH host</>
+  // 2.1.3-beta.40 (lane LEG39, PR 6): the second kind of notice, a session left running under tmux that Remove of its
+  // card could not end (sshEndNoticeStore SshTmuxEndNotice). Same dialog, same guards; its own words.
+  const tmux = notice.kind === 'tmux'
 
   return (
     <DialogOverlay z={WINDOW_CLOSE_Z} testId="ssh-end-notice">
       <DialogPanel width="w-[500px]" labelledBy="ssh-end-notice-title" role="alertdialog" testId="ssh-end-notice-panel" panelRef={panelRef} tabIndex={-1}>
         <DialogHeader
           titleId="ssh-end-notice-title"
-          title="Claude may still be running in a container"
+          title={tmux ? 'A session may still be running' : 'Claude may still be running in a container'}
           onClose={close}
           closeTestId="ssh-end-notice-close"
         />
         <DialogBody>
-          <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-text">
-            The remote session was ended and its files on {host} removed, but Claude may still be running
-            inside container <span className={mono} style={strong}>{notice.container}</span>: stopping it needs
-            sudo, and no sudo password was saved in the config when this session started.
-          </p>
-          <p className="text-xs leading-relaxed mt-2" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-run">
-            To stop Claude and remove its files in the container, run this on {host} (sudo asks for your password):
-          </p>
+          {notice.kind === 'tmux' ? (
+            <>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-text">
+                The card is removed, but the session left running on {host} was not ended: Claude may still be running there.
+              </p>
+              <p className="text-xs leading-relaxed mt-2" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-run">
+                To end it, run this on {host}:
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-text">
+                The remote session was ended and its files on {host} removed, but Claude may still be running
+                inside container <span className={mono} style={strong}>{notice.container}</span>: stopping it needs
+                sudo, and no sudo password was saved in the config when this session started.
+              </p>
+              <p className="text-xs leading-relaxed mt-2" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-run">
+                To stop Claude and remove its files in the container, run this on {host} (sudo asks for your password):
+              </p>
+            </>
+          )}
           <pre
             className={`${mono} mt-2 px-2.5 py-2 rounded-md whitespace-pre-wrap break-all select-all`}
             style={{ background: 'var(--surface-sunken)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}
@@ -161,12 +177,14 @@ export default function SshEndNoticeDialog() {
           >
             {notice.command}
           </pre>
-          <p className="text-xs leading-relaxed mt-2" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-save">
-            To let End do this itself, save the sudo password in the config: <span style={strong}>Edit</span> the
-            config, and in <span style={strong}>Runtime</span>, under <span style={strong}>The container engine needs sudo</span>,
-            enter the <span style={strong}>Sudo password</span> with <span style={strong}>Save password</span> left
-            ticked, then <span style={strong}>Save changes</span>. It applies to sessions started after that.
-          </p>
+          {!tmux && (
+            <p className="text-xs leading-relaxed mt-2" style={{ color: 'var(--text-secondary)' }} data-testid="ssh-end-notice-save">
+              To let End do this itself, save the sudo password in the config: <span style={strong}>Edit</span> the
+              config, and in <span style={strong}>Runtime</span>, under <span style={strong}>The container engine needs sudo</span>,
+              enter the <span style={strong}>Sudo password</span> with <span style={strong}>Save password</span> left
+              ticked, then <span style={strong}>Save changes</span>. It applies to sessions started after that.
+            </p>
+          )}
         </DialogBody>
         <DialogFooter>
           <DialogButton onClick={() => void copy()} testId="ssh-end-notice-copy">{copied ? 'Copied' : 'Copy command'}</DialogButton>

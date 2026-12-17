@@ -160,19 +160,41 @@ function loginShellPathRun(shell: string, env: NodeJS.ProcessEnv): { file: strin
  *  PATH it builds (loginShellPathAsync, the launch's own question). */
 export const LOGIN_SHELL_PATH_TIMEOUT_MS = 8000
 
+/** What the PATH question got from a login shell: `path` its PATH; `none`
+ *  an answer with no PATH in it (it exited with a status, or printed no PATH the
+ *  app can read); `silent` no answer (stopped at the limit, killed, or it did
+ *  not start). The same line the CLI check draws: an exit status is the shell's
+ *  answer, a stop or a start that failed is not. */
+export type LoginShellPathRead = { outcome: 'path'; path: string } | { outcome: 'none' } | { outcome: 'silent' }
+
 /** The PATH `shell` (a login shell outside the sh family) builds, asked off
- *  the event loop (at most `timeoutMs`); null when it did not answer. */
-export function loginShellPathAsync(shell: string, env: NodeJS.ProcessEnv, timeoutMs = LOGIN_SHELL_PATH_TIMEOUT_MS): Promise<string | null> {
+ *  the event loop (at most `timeoutMs`), with what the question got
+ *  (LoginShellPathRead). Never rejects. */
+export function loginShellPathReadAsync(shell: string, env: NodeJS.ProcessEnv, timeoutMs = LOGIN_SHELL_PATH_TIMEOUT_MS): Promise<LoginShellPathRead> {
   const run = loginShellPathRun(shell, env)
   return new Promise((resolve) => {
     try {
       execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf8', timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
-        resolve(err ? null : extractLoginShellPath(String(stdout ?? '')))
+        if (err) {
+          const e = err as { code?: unknown; killed?: unknown }
+          resolve(typeof e.code === 'number' && e.killed !== true ? { outcome: 'none' } : { outcome: 'silent' })
+          return
+        }
+        const path = extractLoginShellPath(String(stdout ?? ''))
+        resolve(path === null ? { outcome: 'none' } : { outcome: 'path', path })
       })
     } catch {
-      resolve(null)
+      resolve({ outcome: 'silent' })
     }
   })
+}
+
+/** The PATH `shell` (a login shell outside the sh family) builds, asked off
+ *  the event loop (at most `timeoutMs`); null when it did not answer or gave
+ *  none (loginShellPathReadAsync tells the two apart). */
+export async function loginShellPathAsync(shell: string, env: NodeJS.ProcessEnv, timeoutMs = LOGIN_SHELL_PATH_TIMEOUT_MS): Promise<string | null> {
+  const read = await loginShellPathReadAsync(shell, env, timeoutMs)
+  return read.outcome === 'path' ? read.path : null
 }
 
 /** A plain program name (no separator, not `.` or `..`). */

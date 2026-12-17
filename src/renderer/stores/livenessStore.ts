@@ -82,7 +82,7 @@ export async function refreshAllDetachedLiveness(configs: LaunchableConfig[]): P
 
 // ── The event hooks: every place a full SSH verify is allowed to happen ──
 //
-// The SSH `tmux ls` probe authenticates and spends a connection, so it runs on
+// The SSH liveness check (the helper's list mode) authenticates and spends a connection, so it runs on
 // EVENTS and never on a clock. That list is closed, and it is exactly these
 // four plus the app-start pass (App.tsx) and the tier-1 recovery transition
 // (hostReachability.ts). The repeating cheap check is the host ping, which can
@@ -122,8 +122,10 @@ export function resetDetachedLiveness(): void {
 }
 
 /**
- * App-restart path: probe the restored persistent-SSH sessions' OWN tmux targets
- * and return the ids whose remote is CONFIRMED gone (verified, not alive). Grouped
+ * App-restart path: ask whether the restored persistent-SSH sessions are still
+ * kept on their machines (a left-running session the helper keeps, asked through
+ * its list mode) and return the ids whose remote is CONFIRMED gone (verified,
+ * not alive). Grouped
  * by configId (only sessions with a configId can be probed — the target is built
  * from the saved config). Unverified hosts contribute nothing (fail-open: no
  * notice for a host that is merely asleep). Never throws.

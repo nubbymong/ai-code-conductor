@@ -1,7 +1,6 @@
 // Direct unit coverage of stripAnsiForSentinel (src/main/ansi-strip.ts). The
-// parser-level tests (pty-manager-ssh-tmux, ssh-tmux-push) exercise it through
-// the four SSH sentinel parsers with OSC+CSI glue; this file covers the strip
-// itself — every escape class, the two escape families the parser fixtures do
+// parser-level tests of the old SSH sentinel parsers (deleted in 2.1.3-beta.40)
+// exercised it with OSC+CSI glue; this file covers the strip itself — every escape class, the two escape families the parser fixtures do
 // NOT reach (DCS/APC/PM and the nF/Fe two-byte forms), the deliberate
 // \r\n-abort deviation from ui-detection's OSC class, and the linearity that
 // keeps it off the ReDoS list. Added 2026-08-27 after an adversarial review

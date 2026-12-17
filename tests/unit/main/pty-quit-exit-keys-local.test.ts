@@ -10,8 +10,8 @@
 // whose second Ctrl-C came at 1,100 ms), and none of the rest once its
 // terminal has ended. A terminal tab (and a session's partner
 // terminal, which is one too) runs whatever the user started in it: it is
-// closed, and nothing is typed into it. The SSH side of the same rule is in
-// pty-ssh-terminal-only.test.ts.
+// closed, and nothing is typed into it. The remote side of the same rule is in
+// tests/unit/sessions/teardown-ledger-helpers.test.ts.
 //
 // The real spawnPty and gracefulExitPty over the real registry, with the
 // Claude Code package as the app ships it and a stand-in session that hands

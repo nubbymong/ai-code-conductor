@@ -46,6 +46,22 @@ instance of it. You can run many sessions from the same config.
   `Ctrl+Tab` / `Ctrl+1`–`Ctrl+9`.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
+- **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
+  (Tokenomics, Logs, Memory, Settings and the others) opens in the page tab, at
+  the right end of the tab strip after your sessions, and the next page you open
+  takes its place and closes the page it replaces (switching to a session tab
+  keeps the page as it was). A page with a form half filled or a sign-in running
+  is not closed: it is kept as a pinned tab of its own, with no question asked,
+  and you close it when you are done. Nothing closes a page by itself. The page
+  tab's name is in italics. Right-click a page tab for its menu: **Pin tab**
+  keeps that page as a tab of its own (its name is upright, and the page tab is
+  then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
+  page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
+  A pinned tab's menu is **Close** alone. Page tabs are never in the scrolling
+  row of session tabs and never in **More tabs**; the page tab has one width, a
+  pinned tab is as wide as its name, and together they take no more than half
+  the strip (the pinned tabs shrink to their icons first). Pages are not saved:
+  after a restart the app opens on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
@@ -425,7 +441,7 @@ its own) and the session helper on each machine a card: This computer, then
 every machine you added, with its sessions and the CPU and memory its helper
 reports. **Advanced** opens them all, with each helper's last half hour,
 PTY integrity, the Session Watchdog and the event log; on a beta it also lists
-*Freezes today* (see below). The overlay opens in the view you chose last.
+*Freezes today* and *This week* (see below). The overlay opens in the view you chose last.
 
 In **Advanced**, a card's line of figures starts with **Helper**: those are
 its session helper's own. The chevron after **App**, or after a machine's
@@ -442,8 +458,15 @@ is short, the sections scroll under the overlay's head.
 
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
-  that needs you has **Reconnect**, and the Services dot then turns amber,
-  with no word.
+  that needs you has **Reconnect**. While a tab is open on it, the title bar
+  also shows the machine (**Reconnecting**, **Unreachable**, **Disconnected** on This computer, or **Not
+  reporting**) and the session, with **Reconnect** when it is unreachable (it
+  leaves a tab whose link is up alone); with more than one machine lost, one part says how many (*2 machines*);
+  with no tab open, only its card says so. Services in the title bar says
+  **Down**, **Degraded** or **Fallback** only after 10 seconds. A session
+  helper that keeps tabs for you after the app closes says **Kept** and their
+  names on This computer's card (a count, with the names in its fold, beyond
+  three).
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page, **Show log** and **Copy report**.
 - **A server that could not start** says why (for example *Port 19333 is in
@@ -470,12 +493,22 @@ is short, the sections scroll under the overlay's head.
   record. When the app was ended during one, the next start says **Not
   responding** with how long and from when (for example *Not responding 9 min
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
-  report**. On a beta, Advanced lists today's under *Freezes today* (time,
-  length, what was in flight), a freeze of 5 s or more shows **Froze** with
-  its length on the tab you are in, with **Copy report**, and
-  `freeze-counts.jsonl` counts each hour's file calls by file name and drive.
-  A stable build records freezes too, and shows only the next start's **Not
-  responding**.
+  report**. On every build, Advanced lists today's under *Freezes today* (time,
+  length, what was in flight; with nothing in flight, **App**, **PC busy** or
+  **Not tracked** says whose it was; **Copy report** in its header copies the freezes listed), and a freeze that is slow now (20 s or
+  more, or three of 5 s or more within 10 minutes) makes **Services** in the
+  title bar say **Slow**, never a toast; press it to open *Freezes today*. On
+  a beta, `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
+  the programs the app started, each of its processes' CPU and memory by kind,
+  and the minutes the window was hidden, unfocused and in front. *This week*,
+  under *Freezes today*, groups the last seven days by cause: how many times
+  each came and how long it held the app, **New** on a cause the week before
+  did not have, and **Copy** for the rows. A cause seen 3 times or for 60 s in
+  the week, or a background process of the app over 5 percent of a core for
+  six hours in a row, makes **Services** in the title bar say **Slow**, once
+  for each cause until you open it; press it to open Advanced at *This week*.
+  A stable build also shows the next start's **Not responding**, and has no
+  *This week*.
 
 ### The tray icon (Windows)
 
@@ -696,16 +729,20 @@ ends at it, the tab offers **Start a new conversation**, and **Switch back**
 when the account it came from can still be used.
 
 **The Accounts page** (Accounts on the left rail) shows every account as a
-card: one pie of its week with the share used beside it (a red **5h** mark
-only while the 5-hour window is used up and the week is not), the hours to
-its reset as one number (**Resets 100 h**) and its sign-in. The cards are
+card: its assistant, **Claude** or **Codex**, in its harness pill, one pie of
+its week with the share used beside it (a red **5h** mark only while the
+5-hour window is used up and the week is not), the hours to its reset as one
+number (**Resets 100 h**) and its sign-in. The cards are
 grouped **In use**, **Available** and **Not usable now**, each group in the
 order of the week; **Availability** (with **Hide in use**), **All** and your
 own saved views (**New view**: a name and rules such as **Weekly left**,
-**Throwaway** or **Expires within**) choose what is listed. Click a card for
-its details in the right bar, among them **Machines**, the machines it is
-signed in on; right-click it (or press **Shift+F10**) for **Open details**,
-**Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**.
+**Throwaway** or **Expires within**) choose what is listed; while you have
+accounts of both assistants, two chips after the views, **Claude** and
+**Codex**, list only that assistant's (press the pressed one again for both).
+Click a card for its details in the right bar, among them **Machines**, the
+machines it is signed in on; right-click it (or press **Shift+F10**) for
+**Open details**, **Rename**, **Make active** or **Make inactive**, and
+**Mark as throwaway**.
 A state that needs a sentence shows as a word or two, such as **Needs
 attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
@@ -1246,7 +1283,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot and review: the Agent Canvas render and its other tools, Vision, the
-  push to the in-app browser, the host screenshot fetch and the Claude review.
+  push to the in-app browser and the Claude review.
   Auto starts Codex with no prompts, so it cannot ask before them. Use
   *Standard*, where Codex asks before each one, or *Unrestricted*.
 - **CCC copies its three canvas skills into your own Codex skills folder** for
@@ -1537,7 +1574,9 @@ until the system clears it.
 
 ## Troubleshooting
 
-- **CLI not found:** click the CLI indicator at the foot of the window to install
+- **CLI not found:** the CLI indicator at the foot of the window is grey while
+  the app checks, green when Claude Code is found, and red when it is not.
+  Click the red indicator to install
   Claude Code (see [Installing from setup](#installing-from-setup)), ensure
   `claude` is on your PATH (Onboarding → *Find Claude*), or choose
   **Use Codex only** if you do not use Claude Code. For Codex, see

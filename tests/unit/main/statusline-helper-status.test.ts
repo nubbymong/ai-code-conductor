@@ -1,7 +1,7 @@
 /**
  * The status line of a tab through the session helper on another machine
  * (plan 2.1.3-beta.18, section 3.2),
- * statusline-watcher.ts dispatchHelperStatus: it is the tab's own (the
+ * session-signals/helper-status.ts dispatchHelperStatus: it is the tab's own (the
  * session id is set from the tab, never taken from the host), a path on that
  * host never reaches the transcript binder and no usage buckets reach the
  * usage sink, whatever the provider's mapping gave, and the shape filter
@@ -31,7 +31,9 @@ vi.mock('../../../src/main/providers', () => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { dispatchHelperStatus, setTranscriptPathSink, setStatuslineUsageSink, startStatuslineWatcher } = await import('../../../src/main/statusline-watcher')
+const { dispatchHelperStatus } = await import('../../../src/main/session-signals/helper-status')
+const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
+const { setTranscriptPathSink, setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
 
 let sent: Array<Record<string, unknown>> = []
 const fakeWin = { isDestroyed: () => false, webContents: { send: (_ch: string, payload: Record<string, unknown>) => { sent.push(payload) } } }

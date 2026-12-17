@@ -916,10 +916,10 @@ describe('the route is decided at each put', () => {
     let reading: RouteReading = { route: 'gateway' }
     const inbox = new DecisionInbox(makeDeps(() => reading).deps)
     expect(inbox.routeOf(SID)).toEqual({ route: 'gateway' })
-    reading = { route: 'none', why: 'usual-ssh' }
-    expect(inbox.routeOf(SID)).toEqual({ route: 'none', why: 'usual-ssh' })
+    reading = { route: 'none', why: 'gateway-off' }
+    expect(inbox.routeOf(SID)).toEqual({ route: 'none', why: 'gateway-off' })
     const { key } = inbox.file(SID, reviewLine(1), CANVAS)
-    expect(inbox.get(SID, key)?.reason).toBe('usual-ssh')
+    expect(inbox.get(SID, key)?.reason).toBe('gateway-off')
     reading = { route: 'gateway' }
     inbox.noteRoute(SID, 'no-gateway-hooks')
     expect(inbox.routeOf(SID)).toEqual({ route: 'none', why: 'no-gateway-hooks' })

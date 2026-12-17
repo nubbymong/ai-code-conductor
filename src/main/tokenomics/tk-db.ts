@@ -353,6 +353,7 @@ export interface TkDb {
    *  spend permanently. The supervisor hard-kills the worker on app quit, so
    *  that window is hit in normal use, not only in a crash. */
   insertEventsWithCursor(events: TkEvent[], cursor: TkFileCursor): number
+  /** The stored events: counted once, at the first ask, then kept (moved by what a committed write inserted, counted again after a delete or a write that threw). */
   eventCount(): number
   insertEvents(events: TkEvent[]): number
   upsertConfigs(configs: Array<{ configId: string; label: string; workingDirectory: string }>): void
@@ -602,6 +603,47 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   })
   const countStmt = sqlite.prepare('SELECT COUNT(*) AS n FROM tk_events')
 
+  // 2.1.3-beta.40 (FRZ40 PR 4): the number of stored events is COUNTED ONCE (the
+  // first time it is asked for), then kept. The worker used to run the COUNT
+  // after every pass, which walks a whole index: on one install 23,719 pages
+  // (97 MB) for 4.5 million rows, about one every 2.5 s with the page open and
+  // nearly all of the worker's reads and CPU. The kept number moves by the rows
+  // a COMMITTED transaction inserted, and is dropped (counted again at the next
+  // ask) after any delete on this connection and after a write that threw.
+  //  - First ask, not the open: the open's own time is unchanged, and the first
+  //    ask is the worker's `ready`, straight after it.
+  //  - Any delete: a TEMP trigger (this connection only, never written to the
+  //    file) calls forgetEventCount, so a delete added later, by anyone, cannot
+  //    leave a stale number; no one has to remember to reset it.
+  //  - Another process writing the same file is not seen: one worker owns it.
+  let eventTotal: number | null = null
+  /** Rows the transaction under way has inserted; added to the total only once it committed. */
+  let uncommittedInserts = 0
+  const eventCount = (): number => {
+    if (eventTotal === null) eventTotal = (countStmt.get() as { n: number }).n
+    return eventTotal
+  }
+  const forgetEventCount = (): void => { eventTotal = null }
+  sqlite.function('tk_forget_event_count', () => { forgetEventCount(); return 0 })
+  sqlite.exec('CREATE TEMP TRIGGER IF NOT EXISTS tk_events_forget_count AFTER DELETE ON tk_events BEGIN SELECT tk_forget_event_count(); END')
+  /** Runs a write that inserts events and keeps the total with its outcome. */
+  const countingInserts = <R>(write: () => R): R => {
+    // A transaction of the caller's own: its commit is not seen from here, so the number is counted again.
+    const callerOwns = sqlite.inTransaction
+    uncommittedInserts = 0
+    try {
+      const result = write()
+      if (callerOwns) forgetEventCount()
+      else if (eventTotal !== null) eventTotal += uncommittedInserts
+      return result
+    } catch (err) {
+      forgetEventCount()
+      throw err
+    } finally {
+      uncommittedInserts = 0
+    }
+  }
+
   const insEvent = sqlite.prepare(`INSERT OR IGNORE INTO tk_events
     (dedupKey,sessionId,provider,model,priceModel,ts,day,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey)
     VALUES (@dedupKey,@sessionId,@provider,@model,@priceModel,@ts,@day,@configId,@projectDir,@inTok,@outTok,@cacheReadTok,@cacheCreateTok,@accountKey)`)
@@ -694,6 +736,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     // Once per transaction (MP9 round 1, Q-3).
     if (restamped) { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }
     if (lastRowid > 0) setMetaStmt.run('rollupRowid', String(lastRowid))
+    uncommittedInserts += inserted
     return inserted
   })
 
@@ -863,7 +906,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     sqlite.exec(`DROP TABLE IF EXISTS ${DAILY}_next; DROP TABLE IF EXISTS ${HEAT}_next;
       ${dailyTable(`${DAILY}_next`)}
       ${heatmapTable(`${HEAT}_next`)}`)
-    rebuild = { lastRid: 0, done: 0, total: (countStmt.get() as { n: number }).n, epoch: dirtyEpoch, upD: sqlite.prepare(dailyUpsert(`${DAILY}_next`)), upH: sqlite.prepare(heatmapUpsert(`${HEAT}_next`)) }
+    rebuild = { lastRid: 0, done: 0, total: eventCount(), epoch: dirtyEpoch, upD: sqlite.prepare(dailyUpsert(`${DAILY}_next`)), upH: sqlite.prepare(heatmapUpsert(`${HEAT}_next`)) }
   }
   const stepRebuildTxn = sqlite.transaction((maxRows: number): TkRebuildStep => {
     const r = rebuild
@@ -1025,9 +1068,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     setMeta: (key, value) => { setMetaStmt.run(key, value) },
     getFileCursor: (path) => (getCursorStmt.get(path) as TkFileCursor | undefined) ?? null,
     setFileCursor: (c) => { setCursorStmt.run(cursorRow(c)) },
-    insertEventsWithCursor: (events, cursor) => insertEventsWithCursorTxn(events as any, cursor),
-    eventCount: () => (countStmt.get() as { n: number }).n,
-    insertEvents: (events) => insertEventsTxn(events as any),
+    insertEventsWithCursor: (events, cursor) => countingInserts(() => insertEventsWithCursorTxn(events as any, cursor)),
+    eventCount,
+    insertEvents: (events) => countingInserts(() => insertEventsTxn(events as any)),
     upsertConfigs: (configs) => { const txn = sqlite.transaction((cs: any[]) => { for (const c of cs) upConfig.run(c) }); txn(configs) },
     getSessionCwd: (sessionId) => { const r = getCwd.get(sessionId) as { projectDir: string } | undefined; return r?.projectDir || null },
     querySummary(pricing, filter = {}, nowMs) {

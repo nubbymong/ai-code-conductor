@@ -3,7 +3,7 @@
  *
  * The resume layer has two tiers, and only the CHEAP one may repeat:
  *
- *   tier 2 — the full SSH `tmux ls` verify (ssh-liveness.ts / probeTmuxLive).
+ *   tier 2 — the full SSH verify (the session helper's liveness read: its list mode, remote-helper/index.ts).
  *            Authenticates, spends a connection, and is the ONLY thing that can
  *            say a remote is live or dead. It runs on EVENTS only, never a timer.
  *   tier 1 — this module. "Is the host answering at all?" No SSH, no auth, no

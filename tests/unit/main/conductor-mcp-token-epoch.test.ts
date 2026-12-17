@@ -24,7 +24,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ reviewReady: () => false }) }))
 vi.mock('../../../src/main/update-watcher', () => ({ isPackagedApp: () => false, getProjectRootPath: vi.fn(() => ''), hasSourcePath: vi.fn(() => false) }))
-vi.mock('../../../src/main/statusline-watcher', () => ({ dispatchSSHStatuslineUpdate: vi.fn() }))
+vi.mock('../../../src/main/session-signals/status-post', () => ({ deliverStatusPost: vi.fn() }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodeFs = require('node:fs') as typeof import('node:fs')
   const nodeOs = require('node:os') as typeof import('node:os')

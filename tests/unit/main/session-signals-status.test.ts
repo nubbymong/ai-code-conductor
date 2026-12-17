@@ -1,10 +1,10 @@
 // What a status line means, once it has been parsed and sanitised: the
-// fan-out that decides it. Written against src/main/statusline-watcher.ts
+// fan-out that decides it. Written against the old status watcher
 // BEFORE the fan-out moved into the session signals module (2.1.3-beta.8,
 // section A2), and green after the move too, so the move is shown to change
 // nothing. Every case but the last eight drives the real fan-out through the
-// watcher's own string entry (dispatchSSHStatuslineUpdate), the path the MCP
-// /status ingest and the SSH sentinel take. The cases where a part throws
+// string entry (deliverStatusPost), the path the MCP
+// /status ingest takes. The cases where a part throws
 // call deliverStatus itself: the watcher's entry catches any throw, so only a
 // direct call shows that the fan-out's own guards hold (the window send and
 // the provider's step joined the three sinks in 2.1.3-beta.9,
@@ -71,8 +71,9 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: () => {}, logError: () => {}, logDebug: () => {},
 }))
 
-const { dispatchSSHStatuslineUpdate, setTranscriptPathSink, setStatuslineUsageSink, startStatuslineWatcher } =
-  await import('../../../src/main/statusline-watcher')
+const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')
+const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
+const { setTranscriptPathSink, setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
 const { deliverStatus, _resetStatusThrowLogForTest } = await import('../../../src/main/session-signals/status')
 
 const TP = '/profiles/p1/projects/x/00000000-0000-4000-8000-000000000000.jsonl'
@@ -112,7 +113,7 @@ afterAll(() => {
 })
 
 const dispatch = (payload: Record<string, unknown>) =>
-  dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: 'sess-1', ...payload }))
+  deliverStatusPost(JSON.stringify({ sessionId: 'sess-1', ...payload }))
 /** The fan-out itself, on a payload as the watcher hands it over. */
 const deliver = (payload: Record<string, unknown>) =>
   deliverStatus({ sessionId: 'sess-1', ...payload } as never, () => fakeWin as never)

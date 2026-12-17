@@ -48,7 +48,7 @@ export type WindowMotion = 'hidden' | 'unfocused' | null
 /** Loops that run for ever, each only while the thing it marks runs, and each
  *  stopped while the window has no focus. */
 export const ALLOWED_LOOPS: Readonly<Record<string, string>> = {
-  '.rr-host-check': 'the host-check dot, while a check of a kept session is in flight',
+  '.rr-host-check': 'the host-check dot, while a check of a kept session is in flight; also the bottom bar\'s CLI dot while it has no settled answer (CLIC40, BottomBar.tsx)',
   '.indexing-spin': 'the usage index spinner, while the index the user asked for is built',
   '.ob-root .sv-wd-dot': 'the tour art, while the tour is open',
   '.ob-root .sv-caret': 'the tour art, while the tour is open',
@@ -71,9 +71,6 @@ export const ASKING_SIGNALS: Readonly<Record<string, number>> = {
   '.browser-page-waiting': 3,
   // Lane L19: the needs-you icon of a tab's toast.
   '.tab-toast-beat': 3,
-  // 2.1.3-beta.33 (lane V3): the title bar's Services dot while a session
-  // helper needs the user (Services v3 and mockup v8: the amber dot alone).
-  '.cap-part[data-needs] .cap-dot': 3,
 }
 
 /** Signals that report progress, with their run count: they run once each

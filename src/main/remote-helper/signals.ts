@@ -50,7 +50,7 @@ import { keepFields } from './session-files'
 export interface RemoteSignalDeps {
   /** The app serves its tools now: the built-in tools are on and their server is started. */
   toolsServed(): boolean
-  /** One status line for the tab `appPtyId` (statusline-watcher.ts
+  /** One status line for the tab `appPtyId` (session-signals/helper-status.ts
    *  dispatchHelperStatus: the sanitiser's bounds, then deliverStatus). */
   status(appPtyId: string, line: RemoteStatusLine): void
   /** One hook event of the tab (session-signals/hooks.ts helperHookEvent, its
@@ -61,7 +61,7 @@ export interface RemoteSignalDeps {
    *  False when it was refused: the link is closed then. */
   serve(appPtyId: string, provider: ProviderId, link: HelperToolLink): boolean
   /** 2.1.3-beta.19 section 3: the account one start of
-   *  the tab read on its host, launch or attach (statusline-watcher.ts
+   *  the tab read on its host, launch or attach (session-signals/helper-status.ts
    *  setHelperAccount: the label through the display gate), and `usage`, the
    *  source of the weekly bars and extra usage: the provider package's
    *  (ProviderRemoteLaunch.accountUsage, this computer's own usage read of
@@ -70,7 +70,7 @@ export interface RemoteSignalDeps {
   account?(appPtyId: string, read: HostAccountRead, usage: RemoteAccountUsage | undefined): void
   /** Whether this start of the tab launched its session or attached to one
    *  kept for it, on the machine `machineId` (its did), once its holder
-   *  answered (owner, 12 Dec 2026; statusline-watcher.ts noteHelperStart:
+   *  answered (owner, 12 Dec 2026; session-signals/helper-status.ts noteHelperStart:
    *  which account the tab's usage is filed under). Absent: not told. */
   started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
   /** The tab's session is over and its holder ended: its hook state goes

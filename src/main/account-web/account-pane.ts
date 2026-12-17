@@ -513,10 +513,21 @@ function loadErrorCode(err: unknown): string {
   return typeof errno === 'number' && Number.isInteger(errno) ? `${c} ${errno}` : c
 }
 
+/** A load another navigation replaced (Electron's ERR_ABORTED, -3): the page
+ *  that took its place is the one that matters, so it is not a failure. */
+function isReplacedLoad(err: unknown): boolean {
+  const code = (err as { code?: unknown })?.code
+  const errno = (err as { errno?: unknown })?.errno
+  return code === 'ERR_ABORTED' || errno === -3
+}
+
 /** Load a URL into a view. A failure is logged by host and error code, never
- *  the URL, and never rejects unhandled. */
+ *  the URL, and never rejects unhandled. A load that was replaced
+ *  (ERR_ABORTED, -3) is not logged (it was an error line on every recall and
+ *  every start); the load itself is made as before. */
 function loadQuietly(wc: { loadURL: (url: string) => Promise<void> }, url: string, what: string): void {
   const report = (err: unknown): void => {
+    if (isReplacedLoad(err)) return
     logError(`[account-pane] ${what} could not load ${diagHost(url)} (${loadErrorCode(err)})`)
   }
   try {

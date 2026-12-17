@@ -34,6 +34,15 @@
  *   grey dots. Their stand-ins' first output is the attach: every lamp is
  *   solid again, which is read, not shot. Shot in the tab headers' test,
  *   after its own shot.
+ * - page-tabs-dark.png, page-tabs-light.png, page-tabs-session-dark.png,
+ *   page-tabs-session-light.png and page-tabs-narrow.png (2.1.3-beta.40, One
+ *   page tab, PAGE39 PR 2): the strip with two pinned pages and the page tab at
+ *   its right end, and More tabs counting the session tabs that do not fit, in
+ *   the built app with its real stylesheet, dark and light; the same strip
+ *   with a session tab on screen beside them (the pins upright, the page tab
+ *   italic, none of them lit), dark and light; then squeezed until the pinned
+ *   tabs are down to their icons. Shot in the tab headers' test, after its own
+ *   shots, and every page is closed again.
  * - sidebar-saved.png, sidebar-search.png, sidebar-compact-saved.png and
  *   sidebar-compact.png (2.1.3-beta.33, lane SB): the approved "Sidebar and
  *   title bar" mockup v8 (canvas 5b62f2d2c19a90a247b94b0e). Saved as one-line
@@ -559,6 +568,124 @@ test.describe('The sidebar, beside mockup v8', () => {
       const dot = document.querySelector(`.session-tab-shell[data-tab-key="${id}"] .tab-dot`) as HTMLElement | null
       return { id, ring: dot ? getComputedStyle(dot).getPropertyValue('--ring').trim() : null }
     }), [SHOWN, LONG]))
+
+    // 2.1.3-beta.40 (PAGE39 PR 2; the review of it, finding 14): the strip with
+    // two pinned pages, the page tab and More tabs, in the built app. The main
+    // column is held to 760px, as a stand-in for a window at its 1280px minimum
+    // with the sidebar at its widest, so the session tabs do not all fit and
+    // More tabs counts the rest. (860px was the stand-in while every page tab
+    // was 136px wide; with the pinned tabs as wide as their names the first CI
+    // read at 860px was Insights 106px, Logs 89px, the page tab 136px, and the
+    // session tabs all fit, so More tabs was off.) Then 540px: the pinned tabs
+    // give way first. Every page is closed again for the shots after.
+    const main = page().locator('main').first()
+    const pageTab = (v: string) => page().locator(`[data-testid="tab-pages"] [data-testid="page-tab"][data-page="${v}"]`)
+    const rail = (v: string) => page().locator(`aside [data-tour="nav-${v}"]`)
+    const pin = async (v: string) => {
+      await rail(v).click()
+      await expect(pageTab(v)).toHaveAttribute('aria-current', 'page')
+      await pageTab(v).click({ button: 'right' })
+      await expect(page().getByTestId('page-tab-menu')).toBeVisible({ timeout: 5_000 })
+      await page().getByTestId('page-tab-menu-pin').click()
+      await expect(pageTab(v)).toHaveAttribute('aria-label', /, pinned$/)
+    }
+    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '760px' })
+    await pin('insights')
+    await pin('logs')
+    await rail('tokenomics').click()
+    await expect(pageTab('tokenomics')).toHaveAttribute('aria-current', 'page')
+    const readPages = () => page().evaluate(() => {
+      const strip = document.querySelector('.tab-strip')!.getBoundingClientRect()
+      const tabs = Array.from(document.querySelectorAll('[data-testid="tab-pages"] > .tab')) as HTMLElement[]
+      const box = tabs.map((t) => t.getBoundingClientRect())
+      const over = document.querySelector('[data-testid="tab-over"]') as HTMLElement
+      return {
+        stripRight: Math.round(strip.right),
+        lastRight: Math.round(box[box.length - 1].right),
+        widths: box.map((b) => Math.round(b.width)),
+        pinned: tabs.map((t) => t.hasAttribute('data-pinned')),
+        fontStyle: tabs.map((t) => getComputedStyle(t.querySelector('.tab-nm')!).fontStyle),
+        names: tabs.map((t) => t.querySelector('[data-testid="page-tab"]')!.getAttribute('aria-label')),
+        nameShown: tabs.map((t) => getComputedStyle(t.querySelector('.tab-tx')!).display !== 'none'),
+        // Whole, hidden (icon only) or cut: a pinned tab shows its name whole or not at all, never a sliver.
+        nameState: tabs.map((t) => {
+          const nm = t.querySelector('.tab-nm') as HTMLElement
+          if (getComputedStyle(t.querySelector('.tab-tx')!).display === 'none' || nm.getBoundingClientRect().top >= t.getBoundingClientRect().bottom - 1) return 'hidden'
+          return nm.scrollWidth > nm.clientWidth + 1 ? 'cut' : 'whole'
+        }),
+        moreOff: over.hasAttribute('data-off'),
+        moreCount: document.querySelector('[data-testid="tab-over-count"]')?.textContent ?? null,
+      }
+    })
+    const shoot = async (name: string): Promise<void> => {
+      await page().mouse.move(900, 500)
+      await page().waitForTimeout(500)
+      await page().locator('.tab-strip').first().screenshot({ path: path.join(OUT, name), animations: 'disabled' })
+    }
+    const wide = await readPages()
+    record('page-tabs', wide)
+    expect(wide.pinned).toEqual([true, true, false])
+    expect(wide.names).toEqual(['Insights, pinned', 'Logs, pinned', 'Tokenomics'])
+    // The page tab, the one the next page replaces, is italic; a pinned tab is upright.
+    expect(wide.fontStyle).toEqual(['normal', 'normal', 'italic'])
+    // The page tab alone has the fixed width (136px); a pinned tab is as wide as its name, so
+    // a short name is a short tab. Whole names, ending at the strip's edge; More tabs counts the rest.
+    expect(wide.widths[2], JSON.stringify(wide)).toBeGreaterThanOrEqual(135)
+    expect(wide.widths[2], JSON.stringify(wide)).toBeLessThanOrEqual(136)
+    for (const w of wide.widths.slice(0, 2)) {
+      expect(w, JSON.stringify(wide)).toBeGreaterThanOrEqual(56)
+      expect(w, JSON.stringify(wide)).toBeLessThan(wide.widths[2])
+    }
+    expect(wide.nameShown).toEqual([true, true, true])
+    expect(wide.nameState.slice(0, 2), JSON.stringify(wide)).toEqual(['whole', 'whole'])
+    expect(wide.lastRight, JSON.stringify(wide)).toBeLessThanOrEqual(wide.stripRight)
+    expect(wide.moreOff, JSON.stringify(wide)).toBe(false)
+    expect(Number(wide.moreCount)).toBeGreaterThan(0)
+    const was = await page().evaluate(() => document.documentElement.dataset.theme ?? 'dark')
+    const theme = (t: string) => page().evaluate((v) => { document.documentElement.dataset.theme = v }, t)
+    await theme('dark')
+    await shoot('page-tabs-dark.png')
+    await theme('light')
+    await shoot('page-tabs-light.png')
+    await theme('dark')
+    // A session tab on screen beside the pins and the page tab (review round 2,
+    // finding 6): which of them is the page tab, and that none of them is the
+    // open one, read from the strip alone.
+    await card(SHOWN).click()
+    await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
+    await expect(pageTab('tokenomics')).not.toHaveAttribute('aria-current', 'page')
+    const session = await readPages()
+    record('page-tabs-session', session)
+    expect(session.fontStyle, JSON.stringify(session)).toEqual(['normal', 'normal', 'italic'])
+    expect(session.widths, 'opening a session moves nothing').toEqual(wide.widths)
+    expect(session.nameState.slice(0, 2), JSON.stringify(session)).toEqual(['whole', 'whole'])
+    await shoot('page-tabs-session-dark.png')
+    await theme('light')
+    await shoot('page-tabs-session-light.png')
+    await theme('dark')
+    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '540px' })
+    await page().waitForTimeout(400)
+    const narrow = await readPages()
+    record('page-tabs-narrow', narrow)
+    // Half the strip at most: the pinned tabs shrank first (they were wide enough to hold their names
+    // a moment ago, and none is under its icon), the page tab is whole and last.
+    expect(Math.min(...narrow.widths.slice(0, 2)), JSON.stringify(narrow)).toBeGreaterThanOrEqual(56)
+    expect(narrow.widths[0] + narrow.widths[1], JSON.stringify(narrow)).toBeLessThan(wide.widths[0] + wide.widths[1])
+    expect(narrow.widths[2], JSON.stringify(narrow)).toBeGreaterThanOrEqual(130)
+    expect(narrow.nameShown[2], JSON.stringify(narrow)).toBe(true)
+    // No sliver of a name on a pinned tab (the first read at 540px was Insights at 66px with an "I" and an ellipsis): the pins are down to their icons (the page tab's name is read above).
+    expect(narrow.nameState.slice(0, 2), JSON.stringify(narrow)).toEqual(['hidden', 'hidden'])
+    expect(narrow.lastRight, JSON.stringify(narrow)).toBeLessThanOrEqual(narrow.stripRight)
+    await shoot('page-tabs-narrow.png')
+    await theme(was)
+    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '' })
+    // Every page closed, the sessions back, for the shots after this one.
+    for (const v of ['tokenomics', 'logs', 'insights']) {
+      await pageTab(v).click()
+      await page().keyboard.press('Control+w')
+    }
+    await expect(page().getByTestId('tab-pages')).toHaveCount(0)
+    await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
   })
 
   test('Quick Start: its label at 10px, a running pin with its count, a ready one and a terminal (v7 frame q)', async () => {

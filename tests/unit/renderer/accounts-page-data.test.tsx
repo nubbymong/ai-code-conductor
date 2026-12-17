@@ -797,26 +797,29 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     useSessionStore.setState({ sessions: [] } as never)
   })
 
-  it('a saved provider context (a beta.31 tile press) is read back when the page opens: that provider\'s cards, a token; its x clears it and saves that', async () => {
+  it('a saved provider context (a beta.31 tile press) is read back when the page opens: that provider\'s cards, its chip pressed; a press on the chip clears it and saves that', async () => {
     modes({ claude: true, withCodex: true }, [cxAccount('w')], { accountContext: { kind: 'all', providerId: 'codex' } })
     list.mockResolvedValue([profile('a')])
     await mount()
     latest().emit(usage('a', 30)); latest().done(); latestCx().emit(cxView('w', 18)); latestCx().done()
     await flush()
     expect(order()).toEqual(['codex:w'])
-    expect(one('accounts-provider-token')).not.toBeNull()
-    await click(one('accounts-provider-token-clear'))
+    expect(one('accounts-provider-token')).toBeNull()
+    expect(one('accounts-harness-filter-codex')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
+    await click(one('accounts-harness-filter-codex'))
     await flush()
     expect(order()).toEqual(['codex:w', 'claude:a'])
     expect(useSettingsStore.getState().settings.accountContext).toEqual({ kind: 'all' })
     expect(configSave).toHaveBeenCalledWith('settings', expect.objectContaining({ accountContext: { kind: 'all' } }))
   })
 
-  it('a saved provider context for a provider switched off shows every line and no token, and is kept for when it is back', async () => {
+  it('a saved provider context for a provider switched off shows every line and no chip, and is kept for when it is back', async () => {
     modes({ claude: true, withCodex: false }, [cxAccount('w')], { accountContext: { kind: 'all', providerId: 'codex' } })
     list.mockResolvedValue([profile('a')])
     await mount()
     expect(one('accounts-provider-token')).toBeNull()
+    expect(document.querySelector('[role="group"][aria-label="Assistant"]')).toBeNull()
     expect(order()).toEqual(['claude:a'])
     expect(useSettingsStore.getState().settings.accountContext).toEqual({ kind: 'all', providerId: 'codex' })
     latest().done()
