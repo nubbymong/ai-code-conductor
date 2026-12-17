@@ -103,7 +103,8 @@ windows_installer (run 49953767545); this note is the only commit after it.
   1280 by 720. Over the whole spec 69 WebGL contexts were made, 45 of them the
   pane's, never more than one pane context live at once and none live after the
   tab was left, and no terminal canvas on the page lost its context in twenty
-  visits. The built entry script index-CSnnyyIi.js (9,109,174 B) holds no
+  visits (the 45 is what the page host's double build showed: a return made two, see Review
+  round 1). The built entry script index-CSnnyyIi.js (9,109,174 B) holds no
   isWebGLRenderer; the one chunk that does is OrchestrationPreview-CZzRDfBM.js
   (1,275,467 B raw; gzip was not read from the CI build).
 - Windows installer job: the test installer AI-Code-Conductor-2.1.3-beta.38.exe is
@@ -125,10 +126,14 @@ tests: (1) the tab opens on the preview, ArrowRight and Home walk the eight chap
 no http or https request is made, and the built entry script holds no isWebGLRenderer
 while one other chunk does; (2) after a WebGL probe, at most one live pane context,
 a theme flip repaints the same canvas, a forced loss shows the SVG paths and a restore
-the canvas, leaving the tab leaves no live pane context and coming back makes one; (3)
-four shell tabs, twenty visits to the tab and back, no terminal canvas on the page
-holds a lost context, then Earlier agents lists both saved agents at 1280 by 720 with
-400 lines of output and the saved file is byte for byte as it was. The spec names which
+the canvas, leaving the tab leaves no live pane context and coming back makes EXACTLY one
+(paneMade rises by one; the first build only asserted the live count, which is why a
+second, thrown-away context per return went unseen); (3) four shell tabs, twenty visits to
+the tab and back, no terminal canvas on the page holds a lost context and the visits make
+exactly twenty pane contexts, the header keeps Close as its rightmost control on its row
+(and the chapter strip inside its width where the pane is 1024 px or wider, always at 1366
+by 768), then Earlier agents lists both saved agents at 1280 by 720 with 400 lines of
+output and the saved file is byte for byte as it was. The spec names which
 path ran (WebGL or SVG) in its log and its annotations. The shell tabs are made through
 the config editor (createLocalTerminalConfig), not seeded in session-state.json: a seed
 comes back behind the Resume previous sessions prompt (session-restore.spec.ts). The old third case (a start or retry refused with
@@ -140,7 +145,70 @@ WP1 legacy Codex gate. Red by this PR's own move, to be settled by the merge as 
 beta.37 and beta.38: MANIFEST DRIFT, and two UNMATCHED paths, src/renderer/components/
 orchestration-preview/scenario.ts [P11] (seven lines with the word, the accounts' and
 models' harness ids as data) and tests/unit/renderer/orchestration-preview/
-scenario.test.ts [P13] (three lines). The ledger and the manifest are not edited here.
+scenario.test.ts [P13] (three lines). The ledger and the manifest are not edited here. Read on this tree after the review fixes (scripts/wp1/legacy-codex-manifest.mjs --write, to a
+scratch file outside the repo): 1277 paths matched of 4560 scanned (5588 tracked), and
+  pathDigest      063f2eb43c8f39254995a86bfd11158e23bf988062c07832d446cede22d0574d
+  predicateDigest 100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153
+The ledger is bound to manifestPathDigest 815f6fe32bef62ee13944d3c3f5814550a3c8f5ca176574322a7d83df8334f67.
+The review fixes added no matched path (none of the new files holds the word) and removed none.
+
+Review round 1 (an independent review of 9d43f9807; each finding fixed as a red test, then
+its fix, in new commits on top).
+- Escape in the Earlier agents dialog (major): the dialog is drawn on the body, but React
+  bubbles its keys up the React tree to the pane's root handler, which closed the detail behind
+  it and kept the key from the focus trap. The root handler now ignores a key whose target is
+  not inside the pane. A case selects a card, opens the dialog, sends Escape from the focused
+  control in it, and expects the dialog gone, the detail kept and focus back on the entry.
+- A return made two WebGL contexts (major): the page host hides a page with React Activity, which
+  runs every effect again at a show. The surface built a stage, then the visibility effect began
+  with 'not in view', dropped it, and the observer's first report built a second (1, 3, 5
+  stages over the shows; the first dispatch's 45 pane contexts for the spec's visits). Whether the
+  board was in view is now kept in a ref that outlives a hide. The lifecycle tests now run the pane
+  under the real PageHost (four shows: one stage each, none live while hidden, never two live), and
+  the page check asserts paneMade rises by exactly one per return and twenty over twenty visits.
+  The earlier sentence in this fragment, that coming back makes one, is true now and was not before.
+- The board's scroll went back to the top at each show: that effect is now useOnChangeLayout on the
+  chapter; the chapter strip is still centred again at each show (a hidden strip loses its scroll).
+- page-hidden-idle drew only the Suspense fallback for this page and passed on 'more than 50
+  characters'. The case now waits for the lazy import and asserts the pane's .nc box at the show
+  and at the return; with the pane drawn the hidden page still sets no timer, interval or frame,
+  observes with no ResizeObserver, makes no WebGL context and commits nothing (60 of 60).
+- The short pane's header (major, found twice): under 710 px of height the title bar and the
+  chapter strip share one row and the page's actions sat inside the title bar. Measured in headless
+  Chromium with the real stylesheet and tokens and the app's Inter (a scratch harness outside the
+  repo), with two saved agents: at a 1024 by 600 pane Close was at x 361 to 387 (247 to 273 with none
+  saved), the title wrapped to three lines (120 by 45 px) and the strip had 625 px for the 691 it
+  needs, so chapter 8 was off screen with its scrollbar hidden. Now the title bar's own box is
+  taken away in that layout (display contents), so the title, the Guide chip, the strip, then
+  Earlier agents and Close share the row in that order: Close ends at 1012 of 1024, the title is two
+  lines (134 by 30), the strip has 660 px for 647 (13 spare), and the header is 43 px. The Guide
+  chip is its icon with an aria-label in that layout, the strip and the entry are tightened, and a
+  hairline sets the actions apart (here, and from the 'Guided walkthrough' label in the tall
+  layout). Also measured: 1110 by 668 and 1280 by 640 fit with room; at 900 and 790 px wide with
+  agents the strip still scrolls (the active chapter is centred, as the round 5 build did) and has
+  no cue for the chapters off screen: a limit, not fixed here. jsdom lays nothing out, so the unit
+  file header-layout.test.ts pins the stylesheet's rules for that layout and the page check measures
+  it in the app (Close is the rightmost control on its row and within 24 px of the pane's edge at
+  1280 by 720 and 1366 by 768; the strip does not scroll where the pane is 1024 px or wider, and
+  always at 1366 by 768; the numbers are logged).
+- A failing pane reached the app's error screen, which replaces the whole window: the page now holds
+  it in a boundary of its own and draws the shipped PageFrame with the page's title, Earlier agents,
+  Close and 'Preview unavailable' (a throw while drawing, and a chunk that will not load: both
+  cases). The lazy import's rejection is kept by React.lazy, so there is no retry; Close is the
+  action.
+- Smaller ones: chapter 6's lead reads 'Codex hands off to Claude.' (it said Claude Code, which no
+  pill shows; the word stays in scenario.ts, already a matched file); the project button is named
+  Project, a dot, Sample project; the pane's content box is a div (one main landmark); a weekly
+  reading is role img with one spoken name (harness, Weekly usage, share, Resets in N h) and the
+  session inspector heads its pill with the board's overline; an open row of Earlier agents whose place
+  is gone from a shorter list (the folder changed between shows) is closed, not read; the What's New
+  line drops the sentence about WebGL and loading; the Font and Size hint for Panels (SettingsPage.tsx)
+  and two PageFrame comments no longer name Cloud Agents or Vision (now Agent tools); the retired words'
+  comment and Earlier agents' comment no longer say they are on the Cloud Agents page.
+Reasons for files outside the brief's list: SettingsPage.tsx and PageFrame.tsx (the hint and two comments
+that named the page, from the review), tests/unit/renderer/page-hidden-idle.test.tsx (the case that
+proved a box and not the pane), PageHost is read and not edited.
+Not changed, with reason: nothing of the review was dismissed.
 
 User-facing surfaces, each done or recorded as needing nothing: changelog.ts (two
 lines in the beta.39 entry, and Earlier agents' line now says it is in the preview's
@@ -169,5 +237,5 @@ AgentHubOnboarding.tsx still holds the cloud glyph path); cloudAgentStore.ts; th
 seven bridge methods; the five write handlers; seven channel constants;
 cloud-agents-retired.ts; fifteen stale store mocks; the provider-name ceilings.
 
-Review owed. Spec compliance and code quality, by separate reviewers, before this is
-called complete.
+Review owed. The round 1 fixes need a re-review (spec compliance and code quality, by separate
+reviewers) before this is called complete.
