@@ -447,6 +447,51 @@ function nothingAfter(text: string): boolean {
 const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'hash', 'false', 'grep', 'egrep', 'fgrep', 'pgrep', 'pidof', 'getent', 'cmp'])
 
 /**
+ * The program a simple command runs, for the test check: past the reserved words and assignments, and past the programs that run another
+ * (`time`, `builtin`, `nohup`, `nice`, `env`, `ssh-agent`, `sudo`, `doas`), their options read as opensShell reads them, so `time [ -f x ]`,
+ * `env test -f x`, `builtin test -f x` and `sudo test -f /x` are the tests they run. A wrapper with nothing after it is the program.
+ */
+function programRun(words: readonly string[]): string {
+  let rest = [...words]
+  for (;;) {
+    let p = 0
+    while (p < rest.length - 1 && (RESERVED.has(rest[p]) || ASSIGNMENT.test(rest[p]))) p++
+    rest = rest.slice(p)
+    const name = nameOf(rest[0])
+    const args = rest.slice(1)
+    let next: string[]
+    switch (name) {
+      case 'builtin':
+      case 'nohup':
+        next = args
+        break
+      case 'time':
+        next = args[0] === '-p' ? args.slice(1) : args
+        break
+      case 'nice':
+        next = runsNext(args, NICE)
+        break
+      case 'env':
+        next = runsNext(args.filter((a) => a !== '-'), ENV)
+        break
+      case 'ssh-agent':
+        next = runsNext(args, SSH_AGENT)
+        break
+      case 'sudo':
+        next = runsNext(args, SUDO)
+        break
+      case 'doas':
+        next = runsNext(args, DOAS)
+        break
+      default:
+        return name
+    }
+    if (next.length === 0) return name
+    rest = next
+  }
+}
+
+/**
  * Whether the command's last simple command (the shell) may be skipped: it follows a `||`, or a `&&` after a test (`[ -f flake.nix ]`,
  * `command -v nix`, `[[ -f x ]]`, `(( n > 1 ))`), anywhere back along its list (up to a `;`, a newline that ends a line or a lone `&`). Skipped, the shell never
  * opens, the CLI never starts, and the tab ends with the test's status and nothing on screen. A `&&` after a step that says why it failed
@@ -455,11 +500,13 @@ const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'h
  * The walk is over the pieces scanCommands made, which also splits at `(`, `)`, backquotes and `|`, so a test that holds a substitution
  * (`[ $(uname) = Linux ]`, `test \`hostname\` = a`) or a redirection (`command -v nix &>/dev/null`) is several pieces. It fails closed:
  * - the gaps between pieces are read right to left with their brackets counted (`( )` and `{ }`), so a `;` or a newline INSIDE a
- *   substitution or a group that was walked past does not end the list, and only one at the list's own level does;
+ *   substitution or a group that was walked past does not end the list, and only one at the list's own level does; a group's closing brace
+ *   counts whenever it starts its piece, so `{ ...; } >/dev/null 2>&1` is read as the group it is;
  * - `&>` and `&>>` (the next piece starts with the `>` right after the `&`) and `|&` are redirections and pipes, not the end of a list;
  * - a newline that goes on is not the end of a list: one right after `&&` or `||` (blanks and comments between), or after a backslash;
- * - every piece back along the list, whatever it is split from, is looked at for a test program (`[`, `test`, `command`...), or for `((`,
- *   which opens an arithmetic test (not `$((`, an expansion), once a `&&` lies between it and the shell.
+ * - every piece back along the list, whatever it is split from, is looked at for a test program (`[`, `test`, `command`...), past the programs
+ *   that run another (`time [ -f x ]`, `env test -f x`, `builtin test -f x`, `sudo test -f /x`: programRun), or for `((` and any opening
+ *   brackets that follow it, which opens an arithmetic test (not `$((`, an expansion), once a `&&` lies between it and the shell.
  */
 function mayBeSkipped(command: string, commands: readonly ScannedWord[][], at: number): boolean {
   /** Whether the newline at `k` of the gap goes on with the same list: a backslash before it, or an `&&` or `||` (or a pipe) before it past blanks. */
@@ -492,13 +539,13 @@ function mayBeSkipped(command: string, commands: readonly ScannedWord[][], at: n
       else if (c === '\n' && depth <= 0 && !continues(gap, k)) return false
     }
     const before = commands[i - 1]
-    // A `{ ...; }` group is the status of its last command, as a `( ... )` one is: the `;` inside it is not the end of the list either.
-    if (before.length === 1 && before[0].text === '}') depth++
+    // A `{ ...; }` group is the status of its last command, as a `( ... )` one is: the `;` inside it is not the end of the list either. The
+    // closing brace starts its piece, with or without a redirection after it (`{ ...; } >/dev/null 2>&1`).
+    if (before[0].text === '}') depth++
     else if (before[0].text === '{') depth--
     if (!chain) continue
-    let p = 0
-    while (p < before.length - 1 && (RESERVED.has(before[p].text) || ASSIGNMENT.test(before[p].text))) p++
-    if (TEST_PROGRAMS.has(before[p].text.slice(before[p].text.lastIndexOf('/') + 1)) || /(?<!\$)\(\(\s*$/.test(command.slice(0, before[0].start))) return true
+    // `((` opens an arithmetic test, whatever opening brackets follow it (`(( (x) > 1 ))`: the piece after them starts past them).
+    if (TEST_PROGRAMS.has(programRun(before.map((w) => w.text))) || /(?<!\$)\(\([\s(]*$/.test(command.slice(0, before[0].start))) return true
   }
   return false
 }
