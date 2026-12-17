@@ -20,6 +20,10 @@
 //                        (profileJsonRewriter), so each profile's file
 //                        changes once a period whatever N is.
 //   fillLines            fill: the lines printed once on entering the mode
+//   hooksPerSec          busy: hook events POSTed this many times a second
+//                        (hookTarget, hookEvent): as Claude Code does, to the
+//                        http hook of its own settings file (--settings), a
+//                        6 KB body each, PreToolUse then PostToolUse
 'use strict'
 
 const fs = require('fs')
@@ -31,6 +35,8 @@ const MODES = Object.freeze(['idle', 'busy', 'fill'])
 const FILL_LINES = 10000
 /** The most chunks one tick of the busy loop writes when it is behind. */
 const MAX_CHUNKS_PER_TICK = 4
+/** One hook event's body, in bytes (OPT40 PR 1: the size the 8 KB bound keeps). */
+const HOOK_BYTES = 6144
 
 /**
  * A reader of the mode in `file`: each call returns 'idle', 'busy' or
@@ -68,6 +74,7 @@ function loadKnobs(raw) {
   return Object.freeze({
     statusPerSec: num(o.statusPerSec, 0.1, 20),
     chunksPerSec: num(o.chunksPerSec, 1, 240),
+    hooksPerSec: num(o.hooksPerSec, 0.1, 20),
     profileJsonBytes: Math.round(num(o.profileJsonBytes, 1024, 64 * 1024 * 1024)),
     profileJsonEverySec: num(o.profileJsonEverySec, 1, 3600),
     root: typeof o.root === 'string' ? o.root : '',
@@ -197,6 +204,60 @@ function profileJsonRewriter({ file, root, bytes, everyMs = 0, fsx = fs, now = (
   }
 }
 
+/**
+ * Where Claude Code would POST a hook event, from the text of the settings file it was started with
+ * (--settings): the first hook of type http, in any event, whose address is plain http to this
+ * machine (localhost, 127.0.0.1 or [::1]; no credentials in it), with its headers (string values
+ * only). Null for anything else: a file that is not JSON, a command hook, another host.
+ */
+function hookTarget(text) {
+  let doc
+  try { doc = JSON.parse(text) } catch { return null }
+  const hooks = doc && typeof doc === 'object' ? doc.hooks : null
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null
+  for (const entries of Object.values(hooks)) {
+    if (!Array.isArray(entries)) continue
+    for (const entry of entries) {
+      const list = entry && Array.isArray(entry.hooks) ? entry.hooks : []
+      for (const h of list) {
+        if (!h || h.type !== 'http' || typeof h.url !== 'string') continue
+        let u
+        try { u = new URL(h.url) } catch { continue }
+        if (u.protocol !== 'http:' || u.username || u.password || !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) continue
+        const headers = {}
+        for (const [k, v] of Object.entries(h.headers && typeof h.headers === 'object' ? h.headers : {})) if (typeof v === 'string') headers[k] = v
+        return { url: h.url, headers }
+      }
+    }
+  }
+  return null
+}
+
+/** Letters, digits and plain punctuation a JSON writer leaves as they are: the filler of a hook body. */
+const HOOK_FILLER = 'const step = await runStep(context, options) // the module reads its callers; '
+
+/**
+ * Hook event `i` (from 0): a PreToolUse for an even `i`, the PostToolUse of the same tool call for the
+ * odd one after it, each a JSON body of HOOK_BYTES in Claude Code's shape (session id, transcript,
+ * working folder, event, tool and its input, and for PostToolUse the response). { kind, body }.
+ */
+function hookEvent(i, { sessionId, cwd, transcriptPath }) {
+  const kind = i % 2 === 0 ? 'PreToolUse' : 'PostToolUse'
+  const call = Math.floor(i / 2)
+  const n = String(call).padStart(5, '0')
+  const o = {
+    session_id: String(sessionId || ''), transcript_path: String(transcriptPath || ''), cwd: String(cwd || ''), permission_mode: 'default', hook_event_name: kind,
+    tool_name: 'Read', tool_use_id: `toolu_perf_${n}`, tool_input: { file_path: `src/perf/module-${n}.ts` },
+  }
+  if (kind === 'PostToolUse') o.tool_response = { type: 'text', content: '' }
+  const bare = Buffer.byteLength(JSON.stringify(o))
+  const pad = Math.max(0, HOOK_BYTES - bare)
+  const filler = HOOK_FILLER.repeat(Math.ceil(pad / HOOK_FILLER.length)).slice(0, pad)
+  if (kind === 'PostToolUse') o.tool_response.content = filler
+  else o.tool_input.note = filler.slice(0, Math.max(0, pad - '"note":"",'.length))
+  return { kind, body: JSON.stringify(o) }
+}
+
 /** Line `i` (from 1) of the fill: a numbered line of tool output, coloured
  *  as Claude Code colours a result, about 90 characters on the screen. */
 function fillLine(i) {
@@ -204,4 +265,4 @@ function fillLine(i) {
   return `\x1b[2m${n}\x1b[0m \x1b[38;2;205;214;244msrc/perf/fill-${n}.ts: const value${n} = computeTheNextValue(previous, options) // filler\x1b[0m`
 }
 
-module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine }
+module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, HOOK_BYTES, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine, hookTarget, hookEvent }

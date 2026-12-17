@@ -18,7 +18,7 @@
 // fill (the beta.33 probes) prints the fill lines once, then rests at the prompt as idle does.
 // --load writes the fake CLIs' load knobs into the same file (read by each CLI when it starts, so
 // before the app starts): a spec of key=value pairs, e.g. status=2,chunks=30,profile-mb=2.5,
-// profile-every=10,fill=10000 (parseLoadSpec; fake-mode.js says what each does), with the staging
+// profile-every=10,fill=10000,hooks=2 (parseLoadSpec; fake-mode.js says what each does), with the staging
 // root as the only folder a CLI may rewrite its profile's .claude.json in. --load off removes them.
 // --off switches one service off in the staging settings (Tokenomics, session logging or the hooks
 // gateway) for an ablation run; none switches all three on.
@@ -43,6 +43,7 @@ const LOAD_KEYS = Object.freeze({
   'profile-mb': ['profileJsonBytes', (v) => Math.round(v * 1024 * 1024)],
   'profile-every': ['profileJsonEverySec', (v) => v],
   fill: ['fillLines', (v) => v],
+  hooks: ['hooksPerSec', (v) => v],
 })
 
 /**
