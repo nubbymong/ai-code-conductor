@@ -107,6 +107,56 @@ describe('ChatTranscriptView (presentational)', () => {
     expect([...container.querySelectorAll('[data-msgkey]')].map((n) => n.getAttribute('data-msgkey'))).toEqual(['1:0', '1:1', '1:2', '1:3', '1:4'])
   })
 
+  // LOGS40: the rows the user did not type are no longer drawn as "you": a slash
+  // command, a background result, an interruption, a compaction summary and the
+  // harness's own context are each one quiet line, named for its kind, with the
+  // time. Their text is not drawn.
+  it('a command, a background result, an interruption, a compaction and a context row are one quiet line each, by name and time, and their text is not drawn', async () => {
+    const T = new Date(2026, 11, 14, 9, 46, 0).getTime()
+    const quiet: Logs2Message[] = [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'a real prompt', ts: T }),
+      msg({ idx: 1, kind: 'command', role: 'user', content: '<command-name>/model</command-name> SECRET-A', ts: T }),
+      msg({ idx: 2, kind: 'background', role: 'user', content: '<task-notification>SECRET-B</task-notification>', ts: T }),
+      msg({ idx: 3, kind: 'interrupt', role: 'user', content: '[Request interrupted by user] SECRET-C', ts: T }),
+      msg({ idx: 4, kind: 'compaction', role: 'user', content: 'This session is being continued SECRET-D', ts: T }),
+      msg({ idx: 5, kind: 'context', role: 'user', content: '<user-prompt-submit-hook>SECRET-E', ts: T }),
+    ]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(quiet))) })
+    await flush()
+    const lines = [...container.querySelectorAll('[data-quiet]')]
+    expect(lines.map((l) => l.getAttribute('data-quiet'))).toEqual(['command', 'background', 'interrupt', 'compaction', 'context'])
+    expect(lines.map((l) => l.textContent)).toEqual(['Command09:46', 'Background09:46', 'Interrupted09:46', 'Compacted09:46', 'Context09:46'])
+    expect(container.textContent).not.toMatch(/SECRET/)
+    // Only the typed prompt is "you".
+    expect(container.querySelectorAll('[data-role="user"]')).toHaveLength(1)
+    expect([...container.querySelectorAll('[data-msgkey]')].map((n) => n.getAttribute('data-msgkey'))).toEqual(['1:0', '1:1', '1:2', '1:3', '1:4', '1:5'])
+  })
+
+  it('a first page that is on its way is grey bars: no spinner, no words; an older page on its way is grey bars at the top', async () => {
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), loading: true })) })
+    await flush()
+    expect(container.querySelector('.lg-skel')).toBeTruthy()
+    expect(container.textContent).toBe('')
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), loadingOlder: true })) })
+    await flush()
+    expect(container.querySelector('[data-sentinel="top"] .lg-skel')).toBeTruthy()
+    expect(container.textContent).not.toMatch(/loading/i)
+  })
+
+  it('a first page that failed says "Could not load" and offers Retry; with no way to retry given, it says only that', async () => {
+    const retry = vi.fn()
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), error: new Error('x'), retry })) })
+    await flush()
+    expect(container.textContent).toContain('Could not load')
+    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Retry') as HTMLElement
+    await act(async () => { btn.click() })
+    expect(retry).toHaveBeenCalledTimes(1)
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), error: new Error('x') })) })
+    await flush()
+    expect(container.textContent).toContain('Could not load')
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'Retry')).toBe(false)
+  })
+
   it('P3.12: an assistant turn of a Codex run reads codex with the Codex mark; a Claude run\'s still reads claude', async () => {
     const mixed: Logs2Message[] = [
       msg({ idx: 0, kind: 'message', role: 'assistant', content: 'from claude', provider: 'claude' }),

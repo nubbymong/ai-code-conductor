@@ -219,6 +219,72 @@ describe('useWindowedTurns', () => {
     expect(readMessages.mock.calls.length).toBe(callsBefore)
   })
 
+  // LOGS40: the page reads a conversation, not a config. A push names the
+  // conversation its rows went into; a session's own pane still reads by session.
+  it('retry reads the first page again after it failed, and the error is over when it lands', async () => {
+    readMessages.mockRejectedValueOnce(new Error('worker down'))
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    expect(result.current.error).not.toBeNull()
+    expect(result.current.messages).toHaveLength(0)
+    expect(readMessages).toHaveBeenCalledTimes(1)
+    await act(async () => { result.current.retry() })
+    await flush()
+    expect(readMessages).toHaveBeenCalledTimes(2)
+    expect(readMessages.mock.calls[1][0].anchor).toBe('tail')
+    expect(result.current.error).toBeNull()
+    expect(result.current.loading).toBe(false)
+    expect(result.current.messages.length).toBeGreaterThan(0)
+  })
+
+  it('a conversation scope reads that conversation, and only a push for it makes it read again', async () => {
+    const CONV = { conversationId: 12 } as const
+    const { result } = renderHook(() => useWindowedTurns(CONV))
+    await flush()
+    expect(readMessages.mock.calls[0][0].scope).toEqual({ conversationId: 12 })
+    expect(result.current.follow).toBe(true)
+    const callsBefore = readMessages.mock.calls.length
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 99 } as never) })
+    await flush()
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1 }) })
+    await flush()
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: null } as never) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(callsBefore)
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 12 } as never) })
+    await flush()
+    const newCalls = readMessages.mock.calls.slice(callsBefore).map((c) => c[0])
+    expect(newCalls.some((a) => a.anchor === 'tail' && a.scope.conversationId === 12)).toBe(true)
+  })
+
+  it('a session scope still follows its own session, whatever conversation the push names', async () => {
+    renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    const callsBefore = readMessages.mock.calls.length
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1, conversationId: 5 } as never) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBeGreaterThan(callsBefore)
+  })
+
+  it('a conversation and a session of the same number are not the same scope: the hook reads again for the new one', async () => {
+    const Host: React.FC<{ scope: Parameters<typeof useWindowedTurns>[0] }> = ({ scope }) => {
+      useWindowedTurns(scope)
+      return null
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => { root.render(<Host scope={{ conversationId: 7 }} />) })
+    await flush()
+    const callsBefore = readMessages.mock.calls.length
+    act(() => { root.render(<Host scope={{ sessionId: '7' }} />) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBeGreaterThan(callsBefore)
+    expect(readMessages.mock.calls.at(-1)![0].scope).toEqual({ sessionId: '7' })
+    act(() => root.unmount())
+    container.remove()
+  })
+
   it('jumpTo loads a window that CONTAINS the target idx and turns follow OFF', async () => {
     const { result } = renderHook(() => useWindowedTurns(SCOPE))
     await flush()
