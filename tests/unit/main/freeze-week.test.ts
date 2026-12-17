@@ -484,6 +484,19 @@ describe('the reader the app uses, when a file cannot be opened', () => {
     expect(w.read).toBe(false)
   })
 
+  it('the first file unopenable while its rotation and the counts file are read: their rows stay, and the week is not said to be read whole', async () => {
+    const counts = Array.from({ length: 7 }, (_, k) => hourLine(NOW - H - k * H, [['Utility tokenomics', 200, 150]])).reverse().join('\n') + '\n'
+    opens((name) => name === 'freezes.jsonl' ? failure('EBUSY')
+      : name === 'freezes.jsonl.1' ? handleOf(lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)]))
+      : name === 'freeze-counts.jsonl' ? handleOf(counts)
+      : failure('ENOENT'))
+    await start()
+    const w = W.freezeWeekNow()!
+    expect(w.week.map((r) => r.cause).sort()).toEqual(['Utility tokenomics CPU', 'readFileSync of configs.json, no stack'])
+    expect(w.raise).toEqual(['Utility tokenomics CPU'])
+    expect(w.read, 'a file was never read: the week is not whole').toBe(false)
+  })
+
   it('every file read, the rotations not there: the week is read whole', async () => {
     opens((name) => name === 'freezes.jsonl' ? handleOf(lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)])) : failure('ENOENT'))
     await start()

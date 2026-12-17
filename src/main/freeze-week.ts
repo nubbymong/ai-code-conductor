@@ -373,12 +373,16 @@ function addHour(h: HourlyProcs): void {
   version++
 }
 
-/** Every line of a file and its rotations whose time is within the 14 days, handed to `take`. */
-async function readFiles(d: FreezeWeekDeps, name: string, since: number, timeOf: RegExp, take: (line: string, at: number) => void): Promise<void> {
+/** Every line of a file and its rotations whose time is within the 14 days, handed to `take`.
+ *  A file that fails to read is passed over, and the next file is read: the answer is false when any file failed
+ *  (the week is then not whole), and what the others held stays. */
+async function readFiles(d: FreezeWeekDeps, name: string, since: number, timeOf: RegExp, take: (line: string, at: number) => void): Promise<boolean> {
   const read = d.readTail ?? readTailAsync
   const dir = d.logDir()
+  let whole = true
   for (let n = 0; n <= ROTATIONS; n++) {
-    const tail = await read(path.join(dir, n === 0 ? name : `${name}.${n}`), READ_TAIL_MAX)
+    let tail: Awaited<ReturnType<typeof readTailAsync>>
+    try { tail = await read(path.join(dir, n === 0 ? name : `${name}.${n}`), READ_TAIL_MAX) } catch { whole = false; continue }
     if (!tail) continue
     let text = tail.text
     // A tail cut from a longer file starts inside a line.
@@ -393,10 +397,11 @@ async function readFiles(d: FreezeWeekDeps, name: string, since: number, timeOf:
       take(line, at)
     }
     // The older files hold older lines still.
-    if (sawOld) return
+    if (sawOld) return whole
     // The file's parse is on this thread: give the loop a turn between files.
     await new Promise<void>((resolve) => setImmediate(resolve))
   }
+  return whole
 }
 
 /** Start the week: read the files once (betas), then keep what comes after. Settles once read. */
@@ -407,15 +412,17 @@ export async function startFreezeWeek(d: FreezeWeekDeps): Promise<void> {
   const since = wall() - 2 * WEEK_MS
   const mine = d
   try {
-    await readFiles(d, FREEZES_FILE, since, ATMS, (line) => {
+    // Each file that cannot be read is passed over (readFiles), and the rest is read: what the other files
+    // held stays, and the week is said to be read whole only when no file failed.
+    const freezesWhole = await readFiles(d, FREEZES_FILE, since, ATMS, (line) => {
       const rec = readRecordLine(line)
       if (rec) addFreeze(lightOf(rec))
     })
-    await readFiles(d, COUNTS_FILE, since, AT, (line, at) => {
+    const countsWhole = await readFiles(d, COUNTS_FILE, since, AT, (line, at) => {
       const h = hourlyOf(line, at)
       if (h) addHour(h)
     })
-    if (deps === mine) { weekRead = true; version++ }
+    if (deps === mine && freezesWhole && countsWhole) { weekRead = true; version++ }
   } catch {
     // What could not be read leaves the week as it was.
   }
