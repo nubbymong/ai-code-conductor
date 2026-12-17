@@ -133,6 +133,8 @@ function readPageProbes(win) {
  *  - every message main sends the window (OPT40 PR 1): webContents.send, by channel, with the ids
  *    of sessions and the like folded into "<id>" (at most MESSAGE_KINDS kinds). Only when `electron`
  *    is given: the prototype that holds `send` is wrapped, so a window made later is counted too.
+ *    `wrapped` is how many send functions were wrapped: with none, nothing is counted and the rate
+ *    is not measured (messageRates), never 0.
  * Every other call passes straight through.
  */
 function installMainProbe(fsMod, g, clock, electron) {
@@ -144,7 +146,7 @@ function installMainProbe(fsMod, g, clock, electron) {
     installedAt: Date.now(),
     claudeJson: { reads: 0, bytes: 0, ms: 0 },
     files: { calls: 0, sync: 0, async: 0, promise: 0, syncMs: 0, byName: {}, fd: 0, fdByName: {} },
-    messages: { total: 0, byChannel: {} },
+    messages: { total: 0, byChannel: {}, wrapped: 0 },
   }
   const IDENTITY = /[\\/]\.claude\.json$/i
   const base = (s) => { const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\')); return i >= 0 ? s.slice(i + 1) : s }
@@ -268,6 +270,7 @@ function installMainProbe(fsMod, g, clock, electron) {
             return send.call(this, channel, ...rest)
           }, send),
         })
+        c.messages.wrapped++
       } catch { /* a send that cannot be wrapped is not counted */ }
     }
   }
@@ -278,7 +281,7 @@ function installMainProbe(fsMod, g, clock, electron) {
 /** Main's counters now (null when not installed). */
 function readMainProbe(g) {
   const c = g.__cccPerfMain
-  return c ? { installedAt: c.installedAt, claudeJson: { ...c.claudeJson }, files: { ...c.files, byName: { ...c.files.byName }, fdByName: { ...c.files.fdByName } }, messages: { total: c.messages.total, byChannel: { ...c.messages.byChannel } } } : null
+  return c ? { installedAt: c.installedAt, claudeJson: { ...c.claudeJson }, files: { ...c.files, byName: { ...c.files.byName }, fdByName: { ...c.files.fdByName } }, messages: { total: c.messages.total, byChannel: { ...c.messages.byChannel }, wrapped: c.messages.wrapped } } : null
 }
 
 /** The expression that runs `fn` where it is sent: `raw` are expressions there (`window`,

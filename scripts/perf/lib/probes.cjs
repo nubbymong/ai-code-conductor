@@ -200,6 +200,8 @@ function messageRates(a, b) {
   const seconds = (b.t - a.t) / 1000
   const total = grew(A.total, B.total)
   if (!(seconds > 0) || total === null) return null
+  // No send function was wrapped (no window listed when the probe went in, or one that would not be wrapped): nothing was counted, which is not 0.
+  if (!(B.wrapped > 0)) return null
   // The hook events among them (the channel a build's hook gateway sends): 0 when the counters ran and
   // none came, which is a count, not a missing one.
   const hooks = grew((A.byChannel || {})[HOOK_CHANNEL] || 0, (B.byChannel || {})[HOOK_CHANNEL] || 0)
