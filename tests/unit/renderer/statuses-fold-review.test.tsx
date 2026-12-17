@@ -452,3 +452,81 @@ describe('opening Sentinel marks seen only what is shown', () => {
     expect(q('sentinel-cap')!.hasAttribute('data-gone')).toBe(false)
   })
 })
+
+// Third review round (the recheck and the escalated review): the tone of a check that has not run, one tone for the part
+// and the button, a pinned bar that stays as it was, and focus that is never given to a count that is shut.
+describe('a check that has not run, and one that failed: one tone, on the part and on the button', () => {
+  it('a check that has not been made yet is the grey waiting dot, never red, and slides nothing out', async () => {
+    await mount({ sentinel: { findings: [], harness: { checkedAt: null } } })
+    expect(dotTone()).toBe('wait')
+    expect(q('status-group-aicc')!.hasAttribute('data-gone')).toBe(true)
+  })
+
+  it('an assistant with no record yet is the same: grey, not red', async () => {
+    await mount({ settings: { [`${O}Enabled`]: true }, sentinel: { findings: [], harness: {} } })
+    expect(dotTone()).toBe('wait')
+  })
+
+  it('a check that could not run, once Sentinel has been opened on it, is red in the fly-out as it is on the button', async () => {
+    await mount({ sentinel: { findings: [], harness: { failed: 'unreachable' } } })
+    await press(q('sentinel-cap')!)
+    await press(q('sentinel-cap')!)
+    await fade()
+    expect(dotTone()).toBe('down')
+    await press(button())
+    expect(q('status-sentinel')!.getAttribute('data-s')).toBe('down')
+  })
+
+  it('control: a check that has not been made yet is the same ring in the fly-out, not red', async () => {
+    await mount({ sentinel: { findings: [], harness: { checkedAt: null } } })
+    await press(button())
+    expect(q('status-sentinel')!.getAttribute('data-s')).toBe('void')
+  })
+})
+
+describe('a pinned bar behaves as it did before the fold', () => {
+  it('a check that could not run is the ring on a pinned bar, before and after Sentinel is opened: red is for the part that slid out', async () => {
+    await mount({ pins: { '*': true }, sentinel: { findings: [], harness: { failed: 'unreachable' } } })
+    expect(q('sentinel-cap')!.getAttribute('data-s')).toBe('void')
+    await press(q('sentinel-cap')!)
+    await press(q('sentinel-cap')!)
+    await fade()
+    expect(q('sentinel-cap')!.getAttribute('data-s')).toBe('void')
+  })
+
+  it('control: the same check on a folded bar slides the part out red', async () => {
+    await mount({ sentinel: { findings: [], harness: { failed: 'unreachable' } } })
+    expect(q('sentinel-cap')!.getAttribute('data-s')).toBe('down')
+  })
+
+  it('control: a breaking finding is red on a pinned bar, as it always was', async () => {
+    await mount({ pins: { '*': true }, sentinel: { findings: [breaking('f1')] } })
+    expect(q('sentinel-cap')!.getAttribute('data-s')).toBe('down')
+  })
+})
+
+describe('Escape gives focus to nothing that is shut', () => {
+  it('a count pressed on a pinned bar, its finding then dismissed: focus goes to the Sentinel part, not to the count that is shut', async () => {
+    await mount({ pins: { '*': true }, sentinel: { findings: [breaking('f1')] } })
+    const count = q('sentinel-mark-claude')!
+    count.focus()
+    await press(count)
+    expect(q('sentinel-panel')).not.toBeNull()
+    // The finding is dismissed in the overlay: the count has nothing to say, and is shut in its place.
+    await act(async () => { useSentinelStore.setState({ snap: snapOf([]) }) })
+    await settle()
+    expect(count.hasAttribute('data-off')).toBe(true)
+    await key(q('sentinel-panel')!, 'Escape')
+    expect(document.activeElement).not.toBe(count)
+    expect(document.activeElement).toBe(q('sentinel-cap'))
+  })
+
+  it('control: a count that still has something to say gets focus back', async () => {
+    await mount({ pins: { '*': true }, sentinel: { findings: [breaking('f1')] } })
+    const count = q('sentinel-mark-claude')!
+    count.focus()
+    await press(count)
+    await key(q('sentinel-panel')!, 'Escape')
+    expect(document.activeElement).toBe(count)
+  })
+})
