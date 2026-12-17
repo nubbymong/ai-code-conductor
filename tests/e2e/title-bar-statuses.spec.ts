@@ -237,7 +237,8 @@ async function closeFlyout(): Promise<void> {
 }
 
 test.describe('The title bar statuses: the button, its fly-out and the fold (beta.40 lane STAT40)', () => {
-  test.describe.configure({ mode: 'serial' })
+  // Each test shoots at two widths and waits on the eases (the app's --m), so the default 30 s is tight.
+  test.describe.configure({ mode: 'serial', timeout: 90_000 })
   test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner')
 
   test.beforeAll(async () => {
@@ -400,11 +401,13 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
 async function clipOfBar(): Promise<{ x: number; y: number; width: number; height: number }> {
   const bar = (await page().locator('[data-testid="status-bar"]').boundingBox())!
   const width = await page().evaluate(() => window.innerWidth)
-  const left = Math.max(0, bar.x - 12)
+  let left = bar.x
   let bottom = bar.y + bar.height + 12
+  // The fly-out stands under the button and reaches left of it: the clip takes all of it.
   if (await flyout().count()) {
     const f = await flyout().boundingBox()
-    if (f) bottom = Math.max(bottom, f.y + f.height + 12)
+    if (f) { left = Math.min(left, f.x); bottom = Math.max(bottom, f.y + f.height + 12) }
   }
+  left = Math.max(0, left - 12)
   return { x: left, y: 0, width: width - left, height: bottom }
 }
