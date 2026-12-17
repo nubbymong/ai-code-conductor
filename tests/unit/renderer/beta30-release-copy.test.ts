@@ -271,8 +271,8 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       expect(tip(id).variants.primary.body, id).not.toMatch(/\(Windows, a preview|\*\*off by default\*\* \(Windows\)|a preview in the app on Windows/)
     }
     const attention = tip('tip.remote-attention').variants.primary.body
-    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about it is gone.
-    expect(attention).toContain('On a Windows host, a Claude Code tab through the session helper on a Windows machine you added (a preview) lights it, through its hooks.')
+    // 2.1.3-beta.39: every remote tab goes through the session helper, so one sentence covers a Linux machine, a Mac and a Windows machine.
+    expect(attention).toContain('A session on another machine lights the attention indicator when it is waiting on you, just like a local one: a Linux machine, a Mac or a Windows machine.')
     expect(attention).not.toContain('the usual SSH path')
     expect(attention).not.toContain('Windows hosts are not covered yet.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')

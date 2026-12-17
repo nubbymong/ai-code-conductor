@@ -266,8 +266,8 @@ describe('app knowledge and tips after P3.15', () => {
     // (release review: a preview in the app on Windows only).
     // 2.1.3-beta.30 (plan section 7, L9): in the app on every system, and to a Windows machine too.
     expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine or a Windows machine you added \(a preview\) works the same way: the image goes to the machine first/)
-    // Over SSH on the usual path (ADR-032 decision 9) the fetch request stays, from outside the terminal.
-    expect(t.body).toMatch(/On an SSH tab that does not run through the session helper, press \*\*Alt\+V\*\* with focus outside the terminal and the app asks Claude to fetch the image over the connection/)
+    // 2.1.3-beta.39: every SSH tab runs through the session helper, so the fetch request over the connection is no way in any more.
+    expect(t.body).not.toMatch(/does not run through the session helper|fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
     const guide = trainingSteps.flatMap((s) => s.highlights ?? []).find((l) => l.startsWith('Alt+V'))!
     expect(guide).not.toMatch(/Claude.s prompt/)
@@ -1357,16 +1357,16 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(top.highlights).toMatch(/What's New shows what is new since the release you came from, and every prerelease of 2\.1\.1 shows the whole 2\.1\.1 story\./)
     expect(top.highlights).not.toMatch(/only what is new since the version you came from/)
   })
-  it('the remote attention tip names the host classes it covers, as the changelog and the known issues do', () => {
+  it('the remote attention tip names the machines it covers and how the signal comes', () => {
     const b = tip('tip.remote-attention').body
-    expect(b).toMatch(/An SSH session to a Linux or macOS host lights the attention indicator when Claude is waiting on you, just like a local one\./)
-    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about it is gone.
-    expect(b).toMatch(/On a Windows host, a Claude Code tab through the session helper on a Windows machine you added \(a preview\) lights it, through its hooks\./)
+    // 2.1.3-beta.39: one way for every machine, the session helper; a tab still under tmux is the one that has no signal.
+    expect(b).toContain('A session on another machine lights the attention indicator when it is waiting on you, just like a local one: a Linux machine, a Mac or a Windows machine.')
+    expect(b).toContain('The signal comes through the session helper on the machine, so there is nothing to set up there. (A tab that says **Under tmux** has none until you end it and start it again.)')
     expect(b).not.toContain('the usual SSH path')
-    expect(b).not.toMatch(/Windows hosts are not covered yet\./)
+    expect(b).not.toMatch(/over the session's own terminal|Windows hosts are not covered yet/)
   })
   it('the partner, SSH and Node.js tips say what the code does', () => {
-    expect(tip('tip.partner-terminal').body).toMatch(/On an SSH session it is a plain shell on the host, in the config's remote folder there/)
+    expect(tip('tip.partner-terminal').body).toContain("On an SSH session it is a plain shell on the host, in the config's folder there (your home folder if that folder is not there), and a second one on **This computer** sits beside it")
     expect(tip('tip.partner-terminal').body).not.toMatch(/home for SSH sessions/)
     expect(tip('tip.ssh-persistence').body).not.toMatch(/for a plain one/)
     expect(tip('tip.resume-list-needs-node').body).toMatch(/Without Node\.js the session starts Claude Code or Codex directly instead/)
@@ -1671,7 +1671,8 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
 
   it("the partner tip and the Combined Mode card say an SSH partner opens in the remote folder once it recognises the host's prompt", () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.partner-terminal')!.variants.primary.body
-    expect(tip).toContain("If it does not recognise the host's shell prompt, or you type in it before that prompt shows (a password typed by hand counts), it opens in your home folder there instead (see Known issues in the Feature Guide).")
+    expect(tip).toContain("in the config's folder there (your home folder if that folder is not there)")
+    expect(tip).not.toMatch(/recognise|password typed by hand/)
     const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
     expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt")
   })
@@ -3329,7 +3330,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.34 (Restart session v2): the header's caret keeps Pick a conversation only.
     expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its machine keeps the session it is on.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, and a session whose config has **Persistent** on has no such choice: its machine keeps the session it is on.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4: on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")

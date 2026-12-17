@@ -157,10 +157,11 @@ describe('the tips name the Agent tools page, not Settings, General', () => {
     expect(tip).not.toContain('Settings, General')
   })
 
-  it('the remote status tip says the Agent tools page, not "the spanner page"', () => {
+  it('the remote status tip says where the line comes from, and no longer sends anyone to the Agent tools page', () => {
     const tip = body('What a Remote Session Reports Back')
-    expect(tip).toContain('It needs **Agent tools** left on (the Agent tools page)')
-    expect(tip).not.toContain('the spanner page')
+    // 2.1.3-beta.39: the status line comes through the session helper whatever Agent tools says (remote-helper/signals.ts asks: only the tools follow it).
+    expect(tip).toContain('All of this comes through the **session helper** on the machine. If a remote status line is the only one missing, press **Check** for its machine on the **Machines** page, then **Restart** the tab.')
+    expect(tip).not.toMatch(/Agent tools|the spanner page/)
   })
 
   it('no tip body sends anyone to Settings, General for the built-in or Conductor tools', () => {

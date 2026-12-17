@@ -238,9 +238,9 @@ describe('the lines brought up to date', () => {
 
   it('where a Terminal only SSH tab opens: the tip, and the guide on every system', () => {
     const body = tip('tip.terminal-only-ssh')!.variants.primary.body
-    expect(body).toContain('It opens in the config\'s remote folder there, or in your home folder when the config has an **After connecting** command')
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so the words below are the cutover's.
-    expect(body).toContain('goes through the session helper instead (a preview, with no setting from 2.1.3-beta.38), in the config\'s remote folder there (your home folder when that folder is not on the machine)')
+    // 2.1.3-beta.39: there is one way, so the tip no longer tells the old route's first.
+    expect(body).toContain('It goes through the session helper on its machine, in the config\'s folder there (your home folder when that folder is not on the machine). Its **After connecting** command, if it has one, runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked')
+    expect(body).not.toContain('types it for you at the first shell prompt')
     expect(knowledge).not.toContain('With the remote sessions preview on (Windows; see The Machines page)')
     expect(knowledge).not.toContain('(Windows; see The Machines page), a Terminal only tab')
     expect(knowledge).toContain('From 2.1.3-beta.38 (see The Machines page), a Terminal only tab')
