@@ -413,6 +413,18 @@ outside the sh family keeps the usual path (route-plain-terminal, route-post-con
 of the pty-manager route tests) say what it does now. Not changed: the comment before the folder-gate describe in pty-manager-route.test.ts
 that calls a container "on the NOT-YET list" (a container lane's wording, not this lane's).
 
+### Citations at the integration merge
+
+This fragment cites no line. The line citations of other beta.39 fragments into files this PR changed (the cited lines of
+`route.ts` moved +16 to +24, those of `session.ts` +106, the one of `index.ts` after the comment on `plainTerminalLaunchOf` +5, those of
+`docs/USER_GUIDE.md` +15) were moved at the merged tree: the
+two container fragments (`routeSshTab` :573, `routeOf` :589, the container's return :748, the route's `containerTargetOf` read :642,
+`CONTAINER_REF_WHY` :782, `ContainerStart` :2059, `openContainerTab` :2417, `plainTerminalPty` :1635) and the Agent tools page 2 fragment
+(`USER_GUIDE.md` :1256). `index.ts` :1177 and :1531 of the container fragments and `app-knowledge.ts` :232, :447 and :453 of the Agent tools
+page 2 fragment did not move. The "were" lines of the Windows container fragment name earlier numbers on purpose, and no ADR from 054 on
+cites a line. One citation that was already stale before this PR is left: `docs/remote/helper-protocol.md` section 15 cites
+`session.ts:139`, now an import line, for the host account's variables of a helper tab's launch (a document, not a fragment).
+
 ### Known limits added
 
 - The skip check's list of test programs is closed: `[`, `[[`, `test`, `command`, `type`, `which`, `hash`, `false`, `grep` and
