@@ -369,10 +369,11 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the app's window only (`machines:remote:sessions`; `endSession` with a device
   id and an `rm` plus 30 hex helper session id; `endTab` with an app session id
   and an optional device id), each input pattern-checked before any exec. The
-  renderer's session mark (`remoteVia`) (the usual SSH path it once kept a tab
-  off is deleted from 2.1.3-beta.40) lets it skip the two checks made for a new session only (logind, and its
-  config under tmux), because its session is held already
-  (remote-helper/route.ts); every other check of the route still applies to it.
+  renderer's session mark (`remoteVia`) lets it skip the two checks made for a
+  new session only (logind, and its config under tmux), because its session is
+  held already (remote-helper/route.ts); every other check of the route still
+  applies to it. (The mark's other use, keeping a tab off the usual SSH path,
+  ended with that path in 2.1.3-beta.40.)
   The start-up list removes no session folder and no helper copy (from
   2.1.3-beta.25; until then it deleted private session
   folders whose holder had no record, on a connection the user did not start
@@ -557,9 +558,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   host's hook read (`ccc-attn-<session>.key`), the shell shim and the
   attention hook the app wrote into the host's Claude folder, the edits it
   made to the host's user settings and `~/.claude.json`, and the
-  `fetch_host_screenshot` tool, which asked a host for a picture and wrote it
-  to a temporary file here (its switch, `hostTransfer`, is read by nothing;
-  a saved value stays in the file). The status line and the attention signal
+  `fetch_host_screenshot` tool, which served a picture from this computer's
+  screenshots folder to the session that asked, a remote session included (its
+  switch, `hostTransfer`, is read by nothing; a saved value stays in the file). The status line and the attention signal
   come from the helper, bounded as protocol section 11 says. The app types
   no tmux command, sudo answer or setup line into a host's terminal any more.
   Nothing was added to the surface: no IPC channel, no tool, no argument.

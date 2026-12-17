@@ -47,7 +47,7 @@ export const changelog: ChangelogEntry[] = [
     date: '2026-12-17',
     highlights: 'The older way of starting a tab on another machine is removed. Every tab there runs through the session helper on its machine, so the app no longer types setup into a host\'s terminal or opens a reverse tunnel. Your saved configs are read as before and nothing in them is rewritten.',
     warnings: [
-      'The Host screenshots switch in Agent tools is gone, with the tool it turned on: a session on another machine can no longer ask this computer for a picture from there. A choice saved in your settings stays in the file and does nothing. Alt+V and Snap are unchanged: they put the picture on the machine through the session helper.',
+      'The Host screenshots switch in Agent tools is gone, with the tool it turned on: a session, one on another machine included, can no longer read a picture from this computer\'s screenshots folder. A choice saved in your settings stays in the file and does nothing. Alt+V and Snap are unchanged: they put the picture on the machine through the session helper.',
     ],
     changes: [
       { type: 'improvement', description: 'The ssh and tmux way of starting a tab on another machine is removed from the app. A tab there starts through its machine\'s session helper, or starts nothing and says why on the tab. The update still reads every field of an older config, and a session an older version left running under tmux is still ended from the update\'s Machines page.' },

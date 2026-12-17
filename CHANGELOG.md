@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.3-beta.40] - 2026-12-17
 
 ### Warnings
-- The Host screenshots switch in Agent tools is gone, with the tool it turned on: a session on another machine can no longer ask this computer for a picture from there. A choice saved in your settings stays in the file and does nothing. Alt+V and Snap are unchanged: they put the picture on the machine through the session helper.
+- The Host screenshots switch in Agent tools is gone, with the tool it turned on: a session, one on another machine included, can no longer read a picture from this computer's screenshots folder. A choice saved in your settings stays in the file and does nothing. Alt+V and Snap are unchanged: they put the picture on the machine through the session helper.
 
 > The older way of starting a tab on another machine is removed. Every tab there runs through the session helper on its machine, so the app no longer types setup into a host's terminal or opens a reverse tunnel. Your saved configs are read as before and nothing in them is rewritten.
 
