@@ -641,6 +641,7 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
           {(key === 'api' || key === 'reviewer') &&
             pair(states.accepted, states.consent + people[a.person].short)}
           {pair(ui.account, people[a.person].short + ' · ' + harnessName(a.harness))}
+          <span className="nc-overline">{states.usage}</span>
           <Usage id={s.account} />
           {person(a.person)}
           {group(ui.machine, machine(s.host))}

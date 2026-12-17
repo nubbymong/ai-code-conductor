@@ -84,7 +84,7 @@ export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) 
           ))}
         </nav>
       </div>
-      <main className="nc-main">
+      <div className="nc-main">
         <div className="nc-centre" inert={modal}>
           <div className="nc-project">
             <button
@@ -92,7 +92,7 @@ export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) 
               aria-controls={inspectorId}
               aria-expanded={selection === 'summary'}
               onClick={() => select('summary')}
-              aria-label={project.name + ' ' + ui.project.toLowerCase()}
+              aria-label={ui.project + ' · ' + project.name}
             >
               <span className="nc-emblem">
                 <Icon name="layers" size={24} />
@@ -128,7 +128,7 @@ export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) 
           </div>
         </div>
         <Inspector {...common} {...{ close, back, nested }} />
-      </main>
+      </div>
       <div className="nc-bottom">
         <div className="nc-controls">
           <button

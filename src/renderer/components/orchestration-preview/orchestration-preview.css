@@ -85,6 +85,7 @@
 .nc .nc-mark {display:flex;flex:none}
 .nc .nc-pinline {font-size:12px;color:var(--text-secondary);margin:-2px 0 8px}
 .nc aside .nc-usage {margin:7px 0;padding:8px 10px}
+.nc aside .nc-overline+.nc-usage {margin-top:0}
 .nc .nc-header,.nc .nc-bottom {display:contents}
 .nc .nc-runner {position:relative;padding:7px 10px;gap:6px;font-size:12px;color:var(--text-secondary);background:var(--surface-panel);border:1px solid var(--border-strong);border-radius:8px}
 .nc .nc-runner b {color:var(--text-primary)}

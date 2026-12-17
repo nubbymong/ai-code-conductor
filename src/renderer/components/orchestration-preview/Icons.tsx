@@ -5,6 +5,7 @@ import { ResetHours } from '../switch-account/SwitchRows'
 import { ragFor } from '../usage-dots'
 import {
   resetLabel,
+  ui,
   people,
   accounts,
   hosts,
@@ -100,11 +101,13 @@ export function Harness({ id }: { id: SessionId }) {
   )
 }
 // A weekly reading: the app's pie in the band the app's one rule gives its share, the share, and the hours as the Switch account list draws them.
+// It is one picture with one spoken name (harness, share, when it resets), not a hover title on its hours.
 export function Usage({ id }: { id: Account }) {
   const a = accounts[id]
   const band = ragFor(a.usage)
+  const said = harnessName(a.harness) + ' · ' + ui.weeklyUsage + ' ' + a.usage + '% · ' + resetLabel(id)
   return (
-    <span className="nc-usage" data-band={band}>
+    <span className="nc-usage" data-band={band} role="img" aria-label={said}>
       <UsagePie used={a.usage} band={band} size={16} testId="preview-usage-pie" />
       <span>{harnessName(a.harness)}</span>
       <b>{a.usage}%</b>

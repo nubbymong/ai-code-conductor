@@ -306,7 +306,7 @@ export const chapters = [
     label: 'Handoffs',
     title: 'Hand the dashboard to a Reviewer',
     focus: 'What the team shares',
-    lead: 'Codex hands off to Claude Code. You pin Leo’s test case for the integration test.',
+    lead: 'Codex hands off to Claude. You pin Leo’s test case for the integration test.',
     wires: ['web-review'],
   },
   {
@@ -779,6 +779,7 @@ export const ui = {
   message: 'Message',
   connection: 'Connection',
   weeklyUsageByAccount: 'Weekly usage by account',
+  weeklyUsage: 'Weekly usage',
   tasksOwned: 'Tasks owned',
   approvalsWaiting: 'Approvals waiting',
   startSession: 'Start session',
