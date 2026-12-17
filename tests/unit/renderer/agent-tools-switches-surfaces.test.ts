@@ -77,7 +77,11 @@ describe('the Agent Canvas has no switch: what every surface says', () => {
   // the tools they were given must still be true today.
   it('What\'s New names no switch for the Agent Canvas, in the 2.0.0 line or the beta.38 one', () => {
     const src = read('src/renderer/onboarding/WhatsNewV2Step.tsx')
-    expect(src).toContain("Vision, code review and host screenshots each get a real switch, and the Agent Canvas is always on.")
+    // 2.1.3-beta.40: the Host screenshots tool and its switch are gone, and this page is read by every
+    // new install and by anyone coming from before 2.0.0, so it names the two switches that remain.
+    expect(src).toContain("Vision and code review each get a real switch, and the Agent Canvas is always on.")
+    expect(src).not.toContain('Vision, code review and host screenshots')
+    expect(src.toLowerCase()).not.toContain('host screenshots')
     // One line of at most 110 characters (upgrade-flow.test.ts): it says the canvas has none.
     expect(src).toContain('behind a spanner, with a switch for each tool but the Agent Canvas.')
     expect(src).not.toContain('host screenshots and the Agent Canvas each get a real switch')
