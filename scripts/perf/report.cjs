@@ -21,6 +21,18 @@
 // writes compare.md and compare.json into the after folder (and prints them): each figure of each
 // window both builds measured, before, after and the change, and the cold starts.
 //
+// Three builds side by side, for the stable release notes (2.1.3-beta.40, OPT40 PR 1):
+//
+//   node scripts/perf/report.cjs --builds <build folder> <build folder> [<build folder>] [--out stable-notes.md] [--quick]
+//
+// Each build folder holds that build's results folders (the CI job's layout: probes-1, probes-2 and
+// day, each a run-matrix.cjs results folder, the probes with --n 1,10,25 and the day with --day).
+// It writes one table, in the order the folders are given: the app's processor at rest and with 10 and
+// with 25 working tabs, its memory after the start and after the day, the MB an hour it grew from
+// minute 30 to the end, and the log lines and file calls an hour, each cell the mean of the build's
+// runs with their spread; a cell a build cannot give reads "not measured", never 0. --quick marks a
+// shortened plan's table as not to be quoted. The table is stable-notes.md (and stable-notes.json).
+//
 // CPU comes from the sampler's cycle counts for every process (QueryProcessCycleTime, charged
 // exactly), mean and p95 alike. A cell without them is marked: `a` when it is the app's own figure
 // (app.getAppMetrics between the window's two snapshots, its own processes only), `w` when it is
@@ -36,6 +48,12 @@ const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
+
+/** What kind of run a run.json is: the day (--day), the probes grid (--probes) or the B1 grid. */
+function runKind(record) {
+  const o = (record && record.options) || {}
+  return o.day ? 'day' : o.probes ? 'probes' : 'grid'
+}
 
 /** The main-profile functions the probes read in every profile (inclusive ms per second): the
  *  Services publish, every .claude.json read and parse, and the identity poll's own per-session
@@ -333,6 +351,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     dir, appVersion: record.options && record.options.appVersion, checkout: record.checkout || null, started: record.started, finished: record.finished,
     aborted: record.aborted || null, header: null, windows: [], profiles: [], ab: [], failed: failedRuns(record), cleanup: [],
     probes: !!(record.options && record.options.probes), label: record.label || null, app: record.app || null, load: (record.options && record.options.load) || null, probeSetup: [], starts: null,
+    kind: runKind(record), machine: record.machine || null, day: null,
   }
   const raw = new Map()
   for (const runRec of record.runs) {
@@ -398,7 +417,23 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     cell.pageFocus = P.windowPageFocus(w)
     cell.probes = cellProbeFigures(w, cell, json.profiles.find((p) => p.tag === cell.tag), serviceIds)
   }
+  if (json.kind === 'day') json.day = analyseDay(dir, record, json, raw)
   return { record, json }
+}
+
+/** The day's figures (lib/probes.cjs dayFigures) from its analysed windows and their records, with the
+ *  process-start trace the run kept (read when it is there). */
+function analyseDay(dir, record, json, raw) {
+  const runRec = (record.runs || []).find((r) => r.kind === 'day') || {}
+  const readings = json.windows.map((cell) => {
+    const w = raw.get(cell.tag) || {}
+    return { tag: cell.tag, mode: cell.mode, from: cell.from, to: cell.to, privateMb: appPrivateMb(cell), heap: w.heap || null, log: w.log || null, mainEnd: w.mainEnd || null }
+  })
+  let starts = null
+  if (runRec.startsTrace && fs.existsSync(path.join(dir, runRec.startsTrace))) starts = P.parseStartTrace(fs.readFileSync(path.join(dir, runRec.startsTrace), 'utf8'))
+  const plan = ((record.plan || []).find((r) => r.kind === 'day') || { phases: [] }).phases
+  const plannedBusy = plan.filter((p) => p.mode === 'busy').length || null
+  return { ...P.dayFigures(readings, { starts, mainPid: runRec.appPid || null, plannedBusy }), errors: runRec.errors || [], startsError: runRec.startsError || null }
 }
 
 function rendererDelta(w) {
@@ -798,8 +833,153 @@ function renderSpread(folders) {
   return md
 }
 
+// ---- The stable-notes table (--builds) ----
+
+/** The app's CPU in a window, % of one core, or null when the window gave none (never 0 for a window
+ *  that has no process figure). */
+function appCpuValue(cell) {
+  if (!cell) return null
+  const g = groupCpu(cell, 'app')
+  return g.sources.length ? g.value : null
+}
+
+/** The app's private memory in a window, MB, summed over its own processes (the terminals are not the
+ *  app's); null when no role of the app has a reading. */
+function appPrivateMb(cell) {
+  if (!cell) return null
+  const mbs = (cell.roles || []).filter((r) => groupOf(r.role) === 'app' && Number.isFinite(r.privateMb)).map((r) => r.privateMb)
+  return mbs.length ? mbs.reduce((a, b) => a + b, 0) : null
+}
+
+/** The runs' values as { runs, mean, spread (largest minus smallest, null for one) }; null when none is a number. */
+function summarise(values) {
+  const v = (values || []).filter(Number.isFinite)
+  if (!v.length) return null
+  return { runs: v.length, mean: A.mean(v), spread: v.length > 1 ? Math.max(...v) - Math.min(...v) : null }
+}
+
+const SPREAD_LIMIT = 0.25
+/** The spread is a quarter of the mean or more: the figure is not to be quoted. */
+const tooNoisy = (s) => !!s && s.spread !== null && s.mean !== 0 && s.spread >= Math.abs(s.mean) * SPREAD_LIMIT
+
+const windowOf = (json, tag) => ((json && json.windows) || []).find((c) => c.tag === tag)
+const workingReadings = (day) => ((day && day.readings) || []).filter((r) => r.mode === 'busy')
+/** The rows of the table and of the lines beside it: where each run's value comes from. */
+const STABLE_ROWS = Object.freeze([
+  { key: 'cpuRest', label: 'Processor at rest, 10 tabs open (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-idle')) },
+  { key: 'cpu10', label: 'Processor with 10 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-busy')) },
+  { key: 'cpu25', label: 'Processor with 25 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n25-busy')) },
+  { key: 'memStart', label: 'Memory after start (private MB, the app)', digits: 0, from: 'day', get: (j) => (j.day ? j.day.startMb : null) },
+  { key: 'memEnd', label: 'Memory after the day (private MB, the app)', digits: 0, from: 'day', get: (j) => (j.day ? j.day.endMb : null) },
+  { key: 'mbPerHour', label: 'MB an hour from minute 30 to the end of the day', digits: 1, from: 'day', get: (j) => (j.day ? j.day.mbPerHour : null) },
+  { key: 'logPerHour', label: 'Lines added to app.log an hour', digits: 0, from: 'day', get: (j) => (j.day ? j.day.logLinesPerHour : null) },
+  { key: 'filePerHour', label: 'File calls an hour', digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileCallsPerHour : null) },
+])
+/** What else the day counted, beside the table. */
+const EXTRA_ROWS = Object.freeze([
+  { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncCallsPerHour : null) },
+  { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncMsPerHour : null) },
+  { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (j.day ? j.day.messagesPerSec : null) },
+  { key: 'started', label: 'Processes the app started an hour', digits: 1, from: 'day', get: (j) => (j.day && j.day.processesStarted ? j.day.processesStarted.perHour : null) },
+  { key: 'memRest', label: 'Memory after 10 minutes at rest (private MB, the app)', digits: 0, from: 'day', get: (j) => (j.day ? j.day.restMb : null) },
+  { key: 'rendererHeapStart', label: "The window's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day)[0]; return r ? r.rendererHeapMb : null } },
+  { key: 'rendererHeapEnd', label: "The window's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day).slice(-1)[0]; return r ? r.rendererHeapMb : null } },
+  { key: 'mainHeapStart', label: "Main's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day)[0]; return r ? r.mainHeapMb : null } },
+  { key: 'mainHeapEnd', label: "Main's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(j.day).slice(-1)[0]; return r ? r.mainHeapMb : null } },
+])
+
+/** A build's cell for a row: its runs' summary and how many runs there should have been. */
+function stableCell(build, row) {
+  const runs = row.from === 'probes' ? build.probes : build.day
+  const s = summarise((runs || []).map((j) => row.get(j)))
+  return s ? { ...s, expected: (runs || []).length } : null
+}
+
+/** The table as data: the builds in the order given, then each row's cell per build. */
+function stableTable(builds) {
+  const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => stableCell(b, row)) }))
+  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null })), rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
+}
+
+/** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
+ *  "one run", or how many of the expected runs it has; and a star when the spread is a quarter of the mean or more. */
+function stableText(c, digits) {
+  if (!c) return 'not measured'
+  const mean = A.fixed(c.mean, digits)
+  if (c.runs < c.expected) return `${mean} (${c.runs} of ${c.expected} runs)`
+  if (c.runs === 1) return `${mean} (one run)`
+  return `${mean} (spread ${A.fixed(c.spread, digits)})${tooNoisy(c) ? ' *' : ''}`
+}
+
+/** The kind of machine the builds were measured on, from their runs' records. */
+function machineLine(builds) {
+  const kinds = [...new Set(builds.flatMap((b) => b.machines || []))]
+  if (!kinds.length) return 'Measured on: not recorded.'
+  if (kinds.length === 1) return `Measured on: ${kinds[0]}.`
+  return `Measured on: ${kinds.join(', ')} (the builds were not all measured on the same kind of machine: their figures do not compare).`
+}
+
+/** stable-notes.md: the table, and beside it what it is and is not. */
+function renderStable(builds, { quick = false } = {}) {
+  const t = stableTable(builds)
+  const md = ['# Stable notes: the app\'s processor, memory, log and file calls, build against build', '']
+  if (quick) md.push('**A quick check of the harness: these figures are not to be quoted.** The plan was shortened to see that it runs.', '')
+  md.push(machineLine(builds), '')
+  md.push(A.markdownTable([
+    { label: 'Figure', align: 'left', get: (r) => r.label },
+    ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
+  ], t.rows))
+  const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
+  if (noisy.length) md.push('', '* The spread of the runs is a quarter of the mean or more: not a figure to quote. ' + noisy.join('; ') + '.')
+  md.push('', 'Each processor cell is the mean of the build\'s two probe runs (10 tabs at rest, 10 and 25 tabs working), with the spread between them (largest minus smallest), in % of one core, the app\'s own processes. Memory and the hourly counts come from the day: one run of 10 tabs working for two hours, each at 30 pieces of output, 2 status updates and 2 hook events a second. Memory is the private memory of the app\'s own processes in a one-minute reading; the MB an hour and the hourly counts are from the end of the reading at minute 30 to the end of the last reading, counted from outside the app, the same way for every build. The stand-in CLI posts its hook events to the address in its own settings file, so a build that gives it none gets none.')
+  md.push('', 'The runner draws terminals without a graphics card, so the window\'s figures compare builds and are not those of a desktop; Windows only.')
+  md.push('', '## Also counted by the day', '')
+  md.push(A.markdownTable([
+    { label: 'Figure', align: 'left', get: (r) => r.label },
+    ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
+  ], t.extras))
+  const tops = builds.map((b) => ({ label: b.label || b.version, tops: ((b.day || []).find((j) => j.day) || {}).day }))
+  const top = (list, name, unit) => (list && list.length ? list.slice(0, 5).map((x) => `${x[name]} ${A.fixed(x[unit], unit === 'perSec' ? 1 : 0)}${unit === 'perSec' ? ' a second' : ' an hour'}`).join('; ') : 'not measured')
+  md.push('', '## Commonest, minute 30 to the end of the day', '')
+  for (const b of tops) {
+    const tp = (b.tops && b.tops.tops) || null
+    md.push(`- ${b.label}: file names ${top(tp && tp.files, 'name', 'perHour')}. Log lines ${top(tp && tp.logShapes, 'shape', 'perHour')}. Messages to the window ${top(tp && tp.messages, 'kind', 'perSec')}.`)
+  }
+  return md
+}
+
+/** One build folder as the table takes it: its results folders (each an immediate folder with a run.json)
+ *  analysed, the probes runs and the day runs apart, the label, the version and the machines. */
+function readBuild(dir, serviceMap) {
+  const subs = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(dir, d.name, 'run.json'))).map((d) => d.name).sort()
+  const analysed = subs.map((s) => analyseFolder(path.join(dir, s), serviceMap).json)
+  const first = analysed[0] || {}
+  return {
+    label: first.label || path.basename(dir),
+    version: (first.app && first.app.productVersion) || first.appVersion || null,
+    machines: [...new Set(analysed.map((j) => j.machine && j.machine.kind).filter(Boolean))],
+    probes: analysed.filter((j) => j.kind === 'probes'),
+    day: analysed.filter((j) => j.kind === 'day'),
+    folders: subs,
+  }
+}
+
+function buildsCli(argv) {
+  const valueOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
+  const out = path.resolve(valueOf('--out') || 'stable-notes.md')
+  const dirs = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--out' && argv[i - 1] !== '--service-map')
+  if (dirs.length < 2 || dirs.length > 3 || dirs[0] !== argv[argv.indexOf('--builds') + 1]) throw new Error('usage: report.cjs --builds <build folder> <build folder> [<build folder>] [--out stable-notes.md] [--quick]')
+  const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
+  const builds = dirs.map((d) => readBuild(path.resolve(d), serviceMap))
+  const md = renderStable(builds, { quick: argv.includes('--quick') })
+  fs.writeFileSync(out, md.join('\n') + '\n')
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, folders: b.folders })) }, null, 1))
+  console.log(md.join('\n'))
+}
+
 function main() {
   const argv = process.argv.slice(2)
+  if (argv.includes('--builds')) return buildsCli(argv)
   const valueOf = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
   const dirs = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--')))
   const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
@@ -827,7 +1007,7 @@ function main() {
   })
 }
 
-module.exports = { renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS }
+module.exports = { renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }
