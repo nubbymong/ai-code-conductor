@@ -186,7 +186,7 @@ async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
   const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: helper } : r)) }
   await answer({ 'serviceHealth:get': rows })
   await ctx!.app.evaluate(({ BrowserWindow }, state) => {
-    const g = globalThis as unknown as { svcHelperState?: string }
+    const g = globalThis as unknown as { svcHelperState?: string; svcExtra?: Record<string, unknown> }
     g.svcHelperState = state
     for (const w of BrowserWindow.getAllWindows()) {
       const wc = w.webContents as unknown as { send: (channel: string, ...args: unknown[]) => void; svcKept?: boolean }
@@ -195,7 +195,8 @@ async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
       wc.send = (channel: string, ...args: unknown[]) => {
         const p = args[0] as { services?: Array<{ id: string }> } | undefined
         if (channel === 'serviceHealth:update' && p && Array.isArray(p.services)) {
-          args[0] = { ...p, services: p.services.map((r) => (r.id === 'helper' ? { ...r, state: g.svcHelperState } : r)) }
+          // svcExtra: the fields a test stands in for (a freeze list, a week), kept in what main sends next.
+          args[0] = { ...p, ...(g.svcExtra ?? {}), services: p.services.map((r) => (r.id === 'helper' ? { ...r, state: g.svcHelperState } : r)) }
         }
         sendOn(channel, ...args)
       }
@@ -461,8 +462,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await pill().click()
     await expect(panel()).toHaveCount(0, { timeout: 10_000 })
   }
-  /** The rows main sends, with a week and a freeze list, as the snapshot carries them. */
-  async function slowRows(extra: Record<string, unknown>): Promise<void> {
+  /** The rows main sends, with a week and a freeze list, as the snapshot carries them. Main sends the rows
+   *  again whenever a figure moves, so the same fields are kept in each push after this one (svcExtra,
+   *  read by the wrapper serviceRows set up), and a press minutes later still finds the part saying Slow. */
+  async function slowRows(extra: Record<string, unknown> | null): Promise<void> {
+    await ctx!.app.evaluate((_e, x) => { (globalThis as unknown as { svcExtra?: unknown }).svcExtra = x ?? undefined }, extra)
+    if (extra === null) return
     const snap = await readRows()
     const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: 'listening' } : r)), ...extra }
     await answer({ 'serviceHealth:get': rows })
@@ -528,5 +533,6 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await theme('light')
     await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-light.png') })
     await theme('dark')
+    await slowRows(null)
   })
 })
