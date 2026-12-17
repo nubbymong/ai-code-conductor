@@ -1,0 +1,79 @@
+// 2.1.3-beta.40 (lane STAT40, PR 1): what the user-facing surfaces say of the title bar's
+// status signals. Only CHANGELOG.md is guarded by CI; the Feature Guide, what Ask Conductor
+// knows, the tips, the guided tour's Settings card, the README and the user guide drift
+// silently. This pins that each says the same five things (a lost machine is a part of the
+// bar only while a tab is open there, Slow is on every build with its thresholds, a wrong
+// service waits 10 s, Freezes today is listed on every build, the card names the tabs its
+// helper keeps), and that none still says the dot beats or the Froze toast.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { changelog } from '../../../src/renderer/changelog'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { trainingSteps } from '../../../src/renderer/training-steps'
+
+const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t) => t.id === id)!.variants))
+const read = (p: string): string => flat(readFileSync(resolve(ROOT, p), 'utf8'))
+
+describe('the 2.1.3-beta.40 changelog lines for the title bar signals', () => {
+  const lines = flat(changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.map((c) => c.description).join(' '))
+  it('says the lost machine, Slow on every build, the 10 s wait, app.log and the keepers', () => {
+    for (const w of [
+      'names a machine whose link is lost, and the session that needs it, while a tab is open on that machine',
+      'Reconnecting', 'Unreachable', 'Not reporting',
+      'says Slow for a freeze that is slow now, on every build, in place of the beta Froze toast',
+      '20 seconds or more, or three of 5 seconds or more ending within 10 minutes',
+      'says Down, Degraded or Fallback only after 10 seconds',
+      'app.log says each change of a service\'s state once',
+      'says which tabs its session helper keeps running',
+    ]) expect(lines, w).toContain(w)
+    expect(lines).not.toContain('\u2014')
+  })
+})
+
+describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README and the user guide', () => {
+  it('Services says the lost machine part, Slow on every build, the 10 s wait and the keepers', () => {
+    const s = section('services')
+    for (const w of [
+      'On every build it also lists Freezes today',
+      'one freeze of 20 s or more, or three of 5 s or more ending within 10 minutes of each other',
+      'Down, Degraded and Fallback show only after 10 seconds',
+      'A machine whose link is lost is a part of its own, first in the group',
+      'It shows only while a tab is open on that machine',
+      'reads Not reporting',
+      'the card says Kept and their names, up to three',
+    ]) expect(s, w).toContain(w)
+    expect(s).not.toContain('beats a few times')
+  })
+
+  it('Troubleshooting says Slow in place of a toast, and that a stable build has no This week', () => {
+    const t = section('troubleshooting')
+    expect(t).toContain('makes Services in the title bar say Slow, not a toast')
+    expect(t).not.toContain('shows Froze N s')
+  })
+
+  it('the freeze tip, the services tip and the Settings card say it too, and none says Froze', () => {
+    expect(tipText('tip.freeze-report')).toContain('say **Slow**; press it to open **Freezes today**')
+    expect(tipText('tip.freeze-report')).not.toContain('Froze 8 s')
+    expect(tipText('tip.services-panel')).toContain('A machine you added that is lost shows in the title bar')
+    const settings = flat(JSON.stringify(trainingSteps.find((c) => c.id === 'settings')))
+    expect(settings).toContain('a freeze that is slow now makes the part say **Slow**')
+    expect(settings).not.toContain('**Froze**')
+  })
+
+  it('the README and the user guide say the same, and neither says the dot beats', () => {
+    const readme = read('README.md')
+    const guide = read('docs/USER_GUIDE.md')
+    expect(readme).toContain('a freeze that is slow now makes Services in the title bar say **Slow**')
+    expect(guide).toContain('say **Slow**, never a toast; press it to open *Freezes today*')
+    expect(guide).toContain('**Down**, **Degraded** or **Fallback** only after 10 seconds')
+    for (const t of [readme, guide]) {
+      expect(t).not.toContain('shows **Froze**')
+      expect(t).not.toContain('then turns amber, with no word')
+    }
+  })
+})

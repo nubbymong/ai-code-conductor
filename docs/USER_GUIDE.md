@@ -442,8 +442,14 @@ is short, the sections scroll under the overlay's head.
 
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
-  that needs you has **Reconnect**, and the Services dot then turns amber,
-  with no word.
+  that needs you has **Reconnect**. While a tab is open on it, the title bar
+  also shows the machine (**Reconnecting**, **Unreachable** or **Not
+  reporting**) and the session, with **Reconnect** when it is unreachable;
+  with no tab open, only its card says so. Services in the title bar says
+  **Down**, **Degraded** or **Fallback** only after 10 seconds. A session
+  helper that keeps tabs for you after the app closes says **Kept** and their
+  names on This computer's card (a count, with the names in its fold, beyond
+  three).
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page, **Show log** and **Copy report**.
 - **A server that could not start** says why (for example *Port 19333 is in
@@ -470,11 +476,12 @@ is short, the sections scroll under the overlay's head.
   record. When the app was ended during one, the next start says **Not
   responding** with how long and from when (for example *Not responding 9 min
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
-  report**. On a beta, Advanced lists today's under *Freezes today* (time,
+  report**. On every build, Advanced lists today's under *Freezes today* (time,
   length, what was in flight; with nothing in flight, **App**, **PC busy** or
-  **Not tracked** says whose it was), a freeze of 5 s or more shows **Froze**
-  with its length on the tab you are in, with **Copy report**, and
-  `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
+  **Not tracked** says whose it was), and a freeze that is slow now (20 s or
+  more, or three of 5 s or more within 10 minutes) makes **Services** in the
+  title bar say **Slow**, never a toast; press it to open *Freezes today*. On
+  a beta, `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
   the programs the app started, each of its processes' CPU and memory by kind,
   and the minutes the window was hidden, unfocused and in front. *This week*,
   under *Freezes today*, groups the last seven days by cause: how many times
@@ -483,8 +490,8 @@ is short, the sections scroll under the overlay's head.
   the week, or a background process of the app over 5 percent of a core for
   six hours in a row, makes **Services** in the title bar say **Slow**, once
   for each cause until you open it; press it to open Advanced at *This week*.
-  A stable build records freezes too, and shows only the next start's **Not
-  responding**.
+  A stable build also shows the next start's **Not responding**, and has no
+  *This week*.
 
 ### The tray icon (Windows)
 

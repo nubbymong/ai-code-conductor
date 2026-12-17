@@ -348,7 +348,10 @@ describe('pass 2: the Services overlay v3', () => {
     expect(s).toContain('then has Open machine, which closes the overlay and shows that machine on the Machines page')
     // 2.1.3-beta.33 (lane V3, finding 21): the pill's hover is the state in
     // words now; the card is named in the overlay, not on the pill.
-    expect(s).toContain('a session helper card that needs you turns its dot amber, and the dot beats a few times, with no word. Point at the pill and it says the state in words (Services: needs you, Services: down, and so on); the overlay shows which card.')
+    // Moved (STAT40, 2.1.3-beta.40): the dot no longer turns amber or beats for a card that needs you; a lost machine is its own part of the bar, only while a tab is open on it.
+    expect(s).toContain('A session helper that needs you no longer turns the Services dot or makes it beat. A machine whose link is lost is a part of its own, first in the group:')
+    expect(s).toContain('It shows only while a tab is open on that machine; with none open, the machine\'s card in the overlay says so and the bar says nothing. Point at the pill and it says the state in words (Services: down, Services: slow, and so on); the overlay shows which card.')
+    expect(s).not.toContain('and the dot beats a few times, with no word')
     expect(s).not.toContain('point at the pill for which card')
     expect(s).not.toMatch(/one card for each service|Restart on a card|The Session logging card/)
     expect(knowledge).not.toMatch(/Services panel|with the card showing disabled/)
@@ -367,12 +370,16 @@ describe('pass 2: the Services overlay v3', () => {
     const tip = tipText('tip.services-panel')
     expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
     // 2.1.3-beta.33 (the surface sweep): v8 draws the Services part's dot, not a pill, amber.
-    expect(tip).toContain('Its dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you')
+    // Moved (STAT40, 2.1.3-beta.40): a lost machine shows in the title bar only while a tab is open on it; the dot no longer beats.
+    expect(tip).toContain('A machine you added that is lost shows in the title bar, with its session and **Reconnect**, only while a tab is open on it')
+    expect(tip).not.toContain('beats a few times')
     expect(tip).toContain('A card\'s menu has **Open machine**')
     expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
     expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
-    expect(card('settings')).toContain('Its dot turns amber, with no word, while the helper on a machine you added needs you')
+    // Moved (STAT40, 2.1.3-beta.40): the Settings card says the title bar's lost-machine part, not an amber dot.
+    expect(card('settings')).toContain('A machine you added that is lost shows in the title bar, with **Reconnect**, only while a tab is open on it')
+    expect(card('settings')).not.toContain('Its dot turns amber')
     expect(card('settings')).not.toContain('session helper) with its real state')
     // 2.1.3-beta.33 (the surface sweep's review): Services is named the one way everywhere, a part of the title bar's first group.
     expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
@@ -384,11 +391,14 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).toContain('The overlay opens in the view you chose last.')
     expect(g).toContain('**A card\'s menu** has **Open machine**, which shows that machine on the Machines page')
     // 2.1.3-beta.33 (lane V3, the surface sweep's review): the Services dot's hover names no machine.
-    expect(g).toContain('A failed helper on this computer has **Start**, and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**, and the Services dot then turns amber, with no word.')
+    // Moved (STAT40, 2.1.3-beta.40): the guide says the title bar's machine part in place of an amber dot.
+    expect(g).toContain('A failed helper on this computer has **Start**, and Services in the title bar reads **Down** in red; a machine that needs you has **Reconnect**. While a tab is open on it, the title bar also shows the machine')
+    expect(g).not.toContain('the Services dot then turns amber')
     expect(g).not.toContain('point at it for which card')
     expect(g).not.toContain('with its one action')
     const r = read('README.md')
-    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. Its dot turns amber while the helper on a machine you added needs you.')
+    // Moved (STAT40, 2.1.3-beta.40): the README says the title bar's lost-machine part, not an amber dot.
+    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. A machine you added that is lost shows in the title bar, with its session, only while a tab is open on it.')
     expect(r).not.toContain('has a card for each background service')
   })
 })
