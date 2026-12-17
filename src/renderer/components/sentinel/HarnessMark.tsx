@@ -16,7 +16,14 @@ import { harnessMark } from '../../../shared/sentinel-result'
  * nothing to say it is there all the same, shut and out of reach, so it
  * eases in and out in its place.
  */
-export default function HarnessMark({ harness }: { harness: SentinelProvider }) {
+export default function HarnessMark({ harness, testId, shut = false }: {
+  harness: SentinelProvider
+  /** The mark's test id, when it is not the bar's own (`sentinel-mark-<assistant>`): the fly-out row's copy has its own. */
+  testId?: string
+  /** The mark is on the bar's copy of the group, or the group is inside and this is the bar's: shut in its place and out
+   *  of reach, as it is while it has nothing to say (2.1.3-beta.40, the title bar's fold: each is in one place). */
+  shut?: boolean
+}) {
   const snap = useSentinelStore((s) => s.snap)
   const openAt = useSentinelStore((s) => s.openAt)
   const enabled = useSettingsStore((s) => isSentinelEnabled(s.settings.sentinelEnabled))
@@ -25,20 +32,23 @@ export default function HarnessMark({ harness }: { harness: SentinelProvider }) 
   const last = React.useRef(mark)
   if (mark) last.current = mark
   const shown = mark ?? last.current
+  const live = mark !== null && !shut
   return (
     <button
       type="button"
       className="cap-mark titlebar-no-drag"
       data-sen-mark={harness}
       data-tone={shown?.tone === 'warn' ? 'warn' : undefined}
-      data-off={mark ? undefined : ''}
-      tabIndex={mark ? 0 : -1}
-      aria-hidden={mark ? undefined : true}
+      data-off={live ? undefined : ''}
+      tabIndex={live ? 0 : -1}
+      aria-hidden={live ? undefined : true}
       aria-haspopup="dialog"
-      aria-label={mark?.tip}
-      title={mark?.tip}
-      data-testid={`sentinel-mark-${harness}`}
-      onClick={() => { if (mark) openAt(harness) }}
+      aria-label={live ? mark.tip : undefined}
+      title={live ? mark.tip : undefined}
+      data-testid={testId ?? `sentinel-mark-${harness}`}
+      data-ux-id={testId}
+      data-opens="sentinel"
+      onClick={() => { if (live) openAt(harness) }}
     >
       {shown ? String(shown.count) : ''}
     </button>

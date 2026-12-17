@@ -57,6 +57,12 @@ export function isServicesNews(reading: Pick<Reading, 'word'>): boolean {
   return reading.word === 'Down' || reading.word === 'Degraded' || reading.word === 'Fallback' || reading.word === SLOW_WORD
 }
 
+/** Whether a reading is the one before anything has been read (no snapshot yet, or the read failed): the fold's button is grey
+ *  until Services has been read, and is green only for "read and well" (2.1.3-beta.40). */
+export function isServicesUnread(reading: Pick<Reading, 'tone' | 'tip'>): boolean {
+  return reading.tone === 'grey' && reading.tip === SERVICES_TIP.unknown
+}
+
 /** What the part says: the services' worst row, or Slow (`slow`: lib/services-slow.ts) where
  *  that ranks above it. Slow ranks below Down, Degraded and Fallback, which decide first, and
  *  above Starting, Restarting, running and off. Before the rows are read it says nothing. A

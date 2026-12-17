@@ -3,8 +3,9 @@ import React from 'react'
 /**
  * 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): a group's pin, in its row of the
  * fly-out. Pinned, the group sits on the bar as it always has; not pinned, only its news does. A real
- * button that says whether it is pressed and what a press does ('Pin Claude', 'Unpin Claude'), so the state is not
- * only a colour.
+ * button with one name ('Pin Claude') that says whether it is pressed with aria-pressed, as the approved screen has
+ * it (a toggle that renames itself is read as another button), so the state is not only a colour. Its hover says what
+ * a press does: Pin, Unpin.
  */
 export function StatusPin({ id, label, pinned, onToggle }: { id: string; label: string; pinned: boolean; onToggle: () => void }) {
   return (
@@ -12,7 +13,7 @@ export function StatusPin({ id, label, pinned, onToggle }: { id: string; label: 
       type="button"
       className="st-pin titlebar-no-drag"
       aria-pressed={pinned}
-      aria-label={`${pinned ? 'Unpin' : 'Pin'} ${label}`}
+      aria-label={`Pin ${label}`}
       title={pinned ? 'Unpin' : 'Pin'}
       onClick={onToggle}
       data-testid={`status-pin-${id}`}

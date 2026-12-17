@@ -7,6 +7,8 @@ export interface FlyRow {
   id: string
   label: string
   pinned: boolean
+  /** What the group says on hover, as the bar's own copy of it does (each part, and when it was read). */
+  title?: string
   logo: React.ReactNode
   parts: React.ReactNode
 }
@@ -84,7 +86,7 @@ export function StatusFlyout({ id, open, rows, onTogglePin, onClose, buttonRef }
     >
       {rows.map((r) => (
         <div key={r.id} className="st-row" data-pinned={r.pinned ? '' : undefined} data-testid={`status-row-${r.id}`} data-ux-id={`status-row-${r.id}`}>
-          <span className="cap" role="group" aria-label={r.label}>
+          <span className="cap" role="group" aria-label={r.label} title={r.title}>
             {r.logo}
             {r.parts}
           </span>

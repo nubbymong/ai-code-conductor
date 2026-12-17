@@ -70,6 +70,8 @@ export interface StatusPillProps {
   gone?: boolean
   /** Its test id, when it is not the bar's own (`status-pill-<label>`): the fly-out's copy of a part has its own. */
   testId?: string
+  /** Its name in the approved screen's ids (data-ux-id). */
+  uxId?: string
 }
 
 /**
@@ -78,7 +80,7 @@ export interface StatusPillProps {
  * not operational it is tinted in its tone and says how (styles.css .cap);
  * the word eases in and out (CapWord).
  */
-export function StatusPill({ label, word = label, status, onlyWhenNotWell = false, gone: folded = false, testId }: StatusPillProps) {
+export function StatusPill({ label, word = label, status, onlyWhenNotWell = false, gone: folded = false, testId, uxId }: StatusPillProps) {
   const dot = status ? STATUS_COLORS[status] || 'bg-overlay0' : 'bg-overlay0'
   const say = status ? STATUS_LONG_LABELS[status] || status : 'status unknown'
   const well = statusIsWell(status)
@@ -92,6 +94,7 @@ export function StatusPill({ label, word = label, status, onlyWhenNotWell = fals
       inert={folded || undefined}
       title={`${label}: ${say}`}
       data-testid={testId ?? `status-pill-${label}`}
+      data-ux-id={uxId}
     >
       <span className={`cap-dot ${dot}`} />
       <span>{word}</span>

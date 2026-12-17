@@ -20,7 +20,7 @@ import { ProviderCap, ProviderLogo, ProviderParts, type ProviderSpec } from './s
 import { STATUS_LONG_LABELS, STATUS_PART_TONE, statusIsWell, statusWord, type ComponentStatus } from './statuses/StatusPill'
 import { useAnnouncer } from './statuses/useAnnouncer'
 import { announcementsOf, dotOf, groupOnBar, isPinned, partOnBar, type PartTone, type StatusGroup, type StatusPart } from '../lib/titleStatus'
-import { isServicesNews, type Tone } from '../lib/services-reading'
+import { isServicesNews, isServicesUnread, type Tone } from '../lib/services-reading'
 
 interface Props {
   sidebarOpen: boolean
@@ -54,9 +54,10 @@ function formatRelative(iso: string): string {
   return `${hours}h ago`
 }
 
-// What a Services reading and a Sentinel dot are, as the fold counts them.
+// What a Services reading and a Sentinel dot are, as the fold counts them. A check that could not run (void) is red, as the
+// approved slide-out table says: the part slides out red, and the button's dot carries the same tone after it goes back.
 const SERVICES_TONE: Record<Tone, PartTone> = { green: 'ok', amber: 'warn', red: 'down', grey: 'off' }
-const SENTINEL_TONE = { ok: 'ok', wait: 'wait', down: 'down', warn: 'warn', void: 'warn', off: 'off' } as const satisfies Record<string, PartTone>
+const SENTINEL_TONE = { ok: 'ok', wait: 'wait', down: 'down', warn: 'warn', void: 'down', off: 'off' } as const satisfies Record<string, PartTone>
 
 /** The two closing fades of the overlays and the fly-out. */
 const CLOSE_FADE_MS = 200
@@ -87,19 +88,26 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   // part when that is the button that opened it (2.1.3-beta.40).
   const servicesRef = useRef<HTMLButtonElement | null>(null)
   const servicesOpener = useRef<HTMLElement | null>(null)
-  // Where Escape gives focus back to: the button that opened Services while it is still on the page, else the
-  // Services part while it is on the bar, else the Statuses button, which always is. The machine part comes and goes
-  // (its link comes back, or a second machine is lost and its key becomes the folded one), and focus on a removed or
-  // folded element does nothing.
+  // Whether each part stays on the bar once its overlay has closed: pinned, or still news (set at each render, from what is
+  // news now: opening an overlay marks what brought its part out as seen, so a part held out only by its overlay folds
+  // away as it closes). Focus given to a part that is about to fold is lost, so Escape does not give it there.
+  const servicesStays = useRef(false)
+  const sentinelStays = useRef(false)
+  const sentinelOpener = useRef<HTMLElement | null>(null)
+  const usable = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && el.isConnected && !el.closest('[inert]')
+  // Where Escape gives focus back to: the button that opened Services while it is still on the page (and is not a part
+  // that folds as the overlay closes), else the Services part while it stays on the bar, else the Statuses button, which
+  // always is. The machine part comes and goes (its link comes back, or a second machine is lost and its key becomes the
+  // folded one), and focus on a removed or folded element does nothing.
   const servicesReturn = useMemo<React.RefObject<HTMLElement | null>>(() => ({
     get current() {
-      const opener = servicesOpener.current
-      if (opener && opener.isConnected && !opener.closest('[inert]')) return opener
       const part = servicesRef.current
-      return part && part.isConnected && !part.closest('[inert]') ? part : statusButtonRef.current
+      const folds = (el: HTMLElement) => el === part && !servicesStays.current
+      const opener = servicesOpener.current
+      if (usable(opener) && !folds(opener)) return opener
+      return usable(part) && !folds(part) ? part : statusButtonRef.current
     },
   }), [])
-
   // 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4): Sentinel's
   // overlay opens here too, under the same group, from its part or from an
   // assistant's mark (sentinelStore.panelOpen), and kept mounted through its
@@ -108,6 +116,26 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const setSentinelOpen = useSentinelStore((s) => s.setPanelOpen)
   const [sentinelMounted, setSentinelMounted] = useState(false)
   const sentinelRef = useRef<HTMLButtonElement | null>(null)
+  // The same for Sentinel: the part or the assistant's count it was opened from, while it is on the page and stays; else the
+  // Sentinel part while it stays on the bar; else the Statuses button (an overlay opened from the fly-out, whose copy of the
+  // part is inert as soon as the fly-out closes, or from a part that folds as the overlay closes).
+  const sentinelReturn = useMemo<React.RefObject<HTMLElement | null>>(() => ({
+    get current() {
+      const part = sentinelRef.current
+      const folds = (el: HTMLElement) => el === part && !sentinelStays.current
+      const opener = sentinelOpener.current
+      // Opened from the fly-out (its copy of the part, or an assistant's count in its row): back to the button.
+      if (opener?.closest('.st-fly')) return statusButtonRef.current
+      if (usable(opener) && !folds(opener)) return opener
+      return usable(part) && !folds(part) ? part : statusButtonRef.current
+    },
+  }), [])
+  // What opened Sentinel, recorded as the press goes by (the parts and the counts say so with data-opens), before the press
+  // is handled: the store opens the overlay and does not say from where.
+  const noteSentinelOpener = (e: React.MouseEvent) => {
+    const from = (e.target as HTMLElement | null)?.closest?.('[data-opens="sentinel"]')
+    if (from) sentinelOpener.current = from as HTMLElement
+  }
 
   const closeFlyout = (giveFocusBack: boolean) => {
     setFlyOpen(false)
@@ -203,20 +231,20 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const provider = (harness: ProviderSpec['harness'], rest: Omit<ProviderSpec, 'id' | 'harness'>): ProviderSpec => ({ id: harness, harness, ...rest })
   const providers: ProviderSpec[] = [
     provider('claude', {
-      label: 'Claude', glyphLabel: 'Claude Code', readAt: claudeReadAt,
+      label: 'Claude', glyphLabel: 'Claude Code', on: claudeOn, readAt: claudeReadAt,
       tooltip: claudeReadAt ? tooltipOf([['Claude Code', serviceStatus?.claudeCode], ['Claude.ai', serviceStatus?.claudeAi], ['API', serviceStatus?.api]], claudeReadAt) : '',
       parts: [
-        { label: 'Code', status: serviceStatus?.claudeCode?.status },
-        { label: 'Claude.ai', status: serviceStatus?.claudeAi?.status },
-        { label: 'API', status: serviceStatus?.api?.status, onlyWhenNotWell: true },
+        { label: 'Code', name: 'Claude Code', ux: 'code', status: serviceStatus?.claudeCode?.status },
+        { label: 'Claude.ai', name: 'Claude.ai', ux: 'ai', status: serviceStatus?.claudeAi?.status },
+        { label: 'API', name: 'Claude API', ux: 'api', status: serviceStatus?.api?.status, onlyWhenNotWell: true },
       ],
     }),
     provider('codex', {
-      label: 'Codex', glyphLabel: 'Codex', readAt: codexReadAt,
+      label: 'Codex', glyphLabel: 'Codex', on: codexOn, readAt: codexReadAt,
       tooltip: codexReadAt ? tooltipOf([['Codex CLI', serviceStatus?.codexCli], ['Codex API', serviceStatus?.codexApi]], codexReadAt) : '',
       parts: [
-        { label: 'Codex', word: 'CLI', status: serviceStatus?.codexCli?.status },
-        { label: 'Codex API', word: 'API', status: serviceStatus?.codexApi?.status, onlyWhenNotWell: true },
+        { label: 'Codex', name: 'Codex CLI', ux: 'cli', word: 'CLI', status: serviceStatus?.codexCli?.status },
+        { label: 'Codex API', name: 'Codex API', ux: 'api', word: 'API', status: serviceStatus?.codexApi?.status, onlyWhenNotWell: true },
       ],
     }),
   ]
@@ -231,7 +259,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const sentinelNow = useTitleStatusStore((s) => s.sentinel)
   const servicesPart: StatusPart = {
     id: 'services',
-    tone: SERVICES_TONE[services.reading.tone],
+    // Grey until Services has been read: the button is green only for "read and well".
+    tone: isServicesUnread(services.reading) ? 'wait' : SERVICES_TONE[services.reading.tone],
     news: isServicesNews(services.reading),
     word: services.reading.word,
     say: `Services ${services.reading.word}`,
@@ -260,15 +289,17 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
     ...providers.map((p): StatusGroup => ({
       id: p.id,
       label: p.label,
-      on: p.readAt !== null,
+      // A provider that is on has its row and its pin before its status page has been read; the bar waits for the read.
+      on: p.on,
       parts: p.parts.map((part): StatusPart => {
         const well = statusIsWell(part.status)
         return {
           id: `${p.id}:${part.label}`,
-          tone: well ? 'ok' : STATUS_PART_TONE[part.status as string] ?? 'warn',
+          // Not read yet: it says nothing, either way (no dot to count).
+          tone: p.readAt === null ? 'off' : well ? 'ok' : STATUS_PART_TONE[part.status as string] ?? 'warn',
           news: !well,
           word: statusWord(part.status),
-          say: `${p.label} ${statusWord(part.status)}`,
+          say: `${part.name} ${statusWord(part.status)}`,
         }
       }),
     })),
@@ -289,12 +320,14 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   if (!sentinelOpen) sentinelHeld.current = sentinelNewsOut
   const servicesOnBar = servicesNewsOut || (panelOpen && servicesHeld.current)
   const sentinelOnBar = sentinelNewsOut || (sentinelOpen && sentinelHeld.current)
+  servicesStays.current = servicesNewsOut
+  sentinelStays.current = sentinelNewsOut
   const togglePin = (id: string) => { void updateSettings?.({ statusPins: { ...(pins ?? {}), [id]: !isPinned(pins, id) } }) }
 
   const overlays = (
     <>
       {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesReturn} />}
-      {sentinelMounted && <SentinelPanel open={sentinelOpen} onClose={closeSentinel} returnFocusTo={sentinelRef} inUse={sentinelInUse} />}
+      {sentinelMounted && <SentinelPanel open={sentinelOpen} onClose={closeSentinel} returnFocusTo={sentinelReturn} inUse={sentinelInUse} />}
     </>
   )
   const aiccHostsOverlays = overlayHost.current === 'aicc'
@@ -307,7 +340,9 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
         id: g.id,
         label: g.label,
         pinned: isPinned(pins, g.id),
-        logo: <ProviderLogo spec={provider} mark={false} testId={`status-${g.id}-logo`} />,
+        title: provider.tooltip || undefined,
+        // Sentinel's count is in the row while the group is inside; on the bar while it is out (each in one place).
+        logo: <ProviderLogo spec={provider} markTestId={`status-${g.id}-sentinel`} markShut={groupOnBar(g, pins)} testId={`status-${g.id}-logo`} />,
         parts: <ProviderParts spec={provider} inFlyout onBar={(label) => partOnBar(g, g.parts.find((p) => p.id === `${g.id}:${label}`) ?? { id: '', tone: 'ok', news: false, word: null }, pins)} />,
       }
     }
@@ -323,7 +358,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
       parts: (
         <>
           <ConductorHealthPill flyout open={panelOpen} onOpen={() => toggleServices(statusButtonRef.current)} gone={servicesOnBar} />
-          <SentinelDot flyout gone={sentinelOnBar} />
+          <SentinelDot flyout gone={sentinelOnBar} news={sentinelPart.news} />
         </>
       ),
     }
@@ -394,7 +429,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
           and font (styles.css .cap), as the approved mockup v8 draws the
           title bar. A group that is folded away is shut in its place and
           takes back its gap (styles.css the fold). */}
-      <div className="titlebar-no-drag flex items-center gap-2" data-testid="status-bar" data-ux-id="status-bar">
+      <div className="titlebar-no-drag flex items-center gap-2" data-testid="status-bar" data-ux-id="status-bar" onClickCapture={noteSentinelOpener}>
         {/* 2.1.3-beta.33 (lane V3; the owner, 2026-12-09: "We can join it
             with sentintel and tag the AICC logo on it like you ahve done with
             claude"; the approved mockup v8): the app's own group, its logo,
@@ -418,7 +453,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             </span>
             <MachineOutPart onOpenServices={toggleServices} servicesOpen={panelOpen} />
             <ConductorHealthPill open={panelOpen} onOpen={() => toggleServices()} buttonRef={servicesRef} gone={!servicesOnBar} />
-            <SentinelDot buttonRef={sentinelRef} gone={!sentinelOnBar} />
+            <SentinelDot buttonRef={sentinelRef} gone={!sentinelOnBar} news={sentinelPart.news} />
           </span>
           {aiccHostsOverlays && overlays}
         </div>
@@ -427,7 +462,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             otherwise, so it eases in and out). Folded away unless it is pinned or a part of it is news. */}
         {providerGroups.map((g) => {
           const provider = providers.find((p) => p.id === g.id)!
-          if (!g.on) return null
+          // On the bar once it is on and its status page has been read (the fly-out has its row before).
+          if (!g.on || provider.readAt === null) return null
           return (
             <ProviderCap
               key={g.id}
@@ -445,6 +481,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             flyoutId={flyoutId}
             buttonRef={statusButtonRef}
             onToggle={() => (flyOpen ? closeFlyout(false) : openFlyout())}
+            onEscape={() => closeFlyout(true)}
+            onLeave={(next) => { if (!(next && document.getElementById(flyoutId)?.contains(next))) closeFlyout(false) }}
           />
           {flyMounted && (
             <StatusFlyout id={flyoutId} open={flyOpen} rows={flyRows} onTogglePin={togglePin} onClose={closeFlyout} buttonRef={statusButtonRef} />
@@ -457,7 +495,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
         <WindowControls />
       </div>
       {/* What the bar says when it changes (2.1.3-beta.40): each incident once, politely, never a toast. */}
-      <div role="status" aria-live="polite" className="sr-only" data-testid="status-live">{said}</div>
+      <div role="status" aria-live="polite" className="sr-only" data-testid="status-live"><span key={said.n}>{said.text}</span></div>
     </div>
   )
 }

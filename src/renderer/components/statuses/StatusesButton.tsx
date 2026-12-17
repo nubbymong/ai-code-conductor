@@ -5,12 +5,20 @@ import { buttonTitle, type PartTone } from '../../lib/titleStatus'
  * 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): the one button of the fold, just left of the
  * theme toggle: a dot in the worst state still inside, and a caret. It opens the fly-out of every group, each with
  * its pin. A real button that names its popup, says it is expanded, and in its hover says the worst word.
+ *
+ * With the fly-out open, the button hears Escape (it closes, focus stays here) and closes it when focus leaves the button
+ * for anything that is not in the fly-out: the fly-out's own handlers only hear what happens inside it, and a keyboard
+ * user who steps back from its first control onto the button would otherwise leave it open behind them.
  */
-export function StatusesButton({ dot, open, flyoutId, onToggle, buttonRef }: {
+export function StatusesButton({ dot, open, flyoutId, onToggle, onEscape, onLeave, buttonRef }: {
   dot: { tone: PartTone; word: string | null }
   open: boolean
   flyoutId: string
   onToggle: () => void
+  /** Escape pressed on the button. */
+  onEscape?: () => void
+  /** Focus left the button for `next` (null: for nothing on the page). */
+  onLeave?: (next: Node | null) => void
   buttonRef: React.Ref<HTMLButtonElement>
 }) {
   return (
@@ -26,6 +34,13 @@ export function StatusesButton({ dot, open, flyoutId, onToggle, buttonRef }: {
         aria-label="Statuses"
         title={buttonTitle(dot)}
         onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || !open) return
+          e.stopPropagation()
+          e.preventDefault()
+          onEscape?.()
+        }}
+        onBlur={(e) => { if (open) onLeave?.(e.relatedTarget as Node | null) }}
         data-testid="status-button"
         data-tour="statuses"
         data-ux-id="status-button"
