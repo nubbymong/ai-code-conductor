@@ -175,7 +175,13 @@ statusline-watcher.ts are untouched), so the live SSH matrix does not apply.
   real tray, the 11 s and 20 s waits, and a dark and a light read of the real window) run in
   the Helper job: the first file on all four legs, the second on the two Windows legs. The
   colour read takes the surface and band from the window's own device context, and the title
-  bar (which is not in that area) from the screen, waiting for the screen to show the notice.
+  bar (which is not in that area) from the screen, waiting four seconds for the screen to show
+  the notice. The stall form's test carries the change-while-open check (dark, light, dark)
+  and the closed form's test the dark first showing. This matters for time: the windows-11-arm
+  Helper job's Test step has a 15 minute limit and ran 14 minutes 14 s with this lane's tests;
+  a run with a 10 s title bar wait in each of five checks timed out at the limit. The Windows
+  tests that wait for the tray (the stall waits are now 20 s) are most of that; a longer limit
+  for that step would be a change to ci.yml, which this lane does not make.
   On the windows-11-arm runner the screen shows a Windows setup page over the desktop (its
   picture of the notice is that page: the first colour check read the page and failed), so
   there the title bar is not read and the test says so; the dark title bar is read on

@@ -23,9 +23,12 @@
 //! 2.1.3-beta.39 (FRZ39) the stall form comes only once the app has been
 //! silent for NOTICE_AFTER, 20 s (the icon says it sooner), and in Windows'
 //! dark mode (the signed-in user's AppsUseLightTheme, which these tests set
-//! and put back) the window is dark with a dark title bar, read back from the
-//! screen, and follows a change of the setting while it is open. A PNG
-//! of the real window, each form, goes beside the Windows helper build
+//! and put back) the window is dark with a dark title bar and follows a
+//! change of the setting while it is open: its colours are read from its own
+//! device context, its title bar from the screen where the screen shows it
+//! (a runner's setup page can cover the desktop). A PNG of the real window,
+//! each form, a PNG of its own client area, and a note of what each colour
+//! check read (`notice-colours.txt`) go beside the Windows helper build
 //! (`target/helper-windows`, the Helper job's upload) when the desktop lets
 //! the screen be read.
 #![cfg(windows)]
@@ -823,6 +826,22 @@ fn the_stall_form_says_not_responding_with_close_only_and_goes_when_the_app_answ
     assert_eq!(text_of(item(window, CLOSE_ID)), "Close");
     assert_eq!(mouse_activate(window), MA_NOACTIVATE);
     keep_picture(window, "notice-stall.png");
+    // 2.1.3-beta.39 (FRZ39): the owner's 17 Dec freeze showed this notice white
+    // and yellow beside a dark app. Windows' apps go dark while it is open: the
+    // notice follows, the app's dark set and a dark title bar, then goes light
+    // and back as the setting does (WM_SETTINGCHANGE). (Dark from its first
+    // showing is the closed form's test below.)
+    let theme = AppsTheme::set(0);
+    settings_changed(window);
+    check_drawn(window, notice::DARK, true);
+    keep_picture(window, "notice-stall-dark.png");
+    AppsTheme::write(Some(1));
+    settings_changed(window);
+    check_drawn(window, notice::LIGHT, false);
+    AppsTheme::write(Some(0));
+    settings_changed(window);
+    check_drawn(window, notice::DARK, true);
+    drop(theme);
     // The app answers again: the notice goes by itself.
     held.attached(true);
     assert!(until(Duration::from_secs(10), || !visible(window)), "the notice stayed once the app answered");
@@ -1048,10 +1067,10 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
         return;
     };
     assert!(drawn, "the notice is not drawn in {:06x} over {:06x}: its surface {:02x?}, its band {:02x?}. {}", set.surface, set.band, p[0], p[1], describe(window));
-    // The title bar: only where the screen shows this window (its surface and band are what the window drew), waited for a while.
+    // The title bar: only where the screen shows this window (its surface and band are what the window drew), waited for four seconds.
     let on_screen = |s: &[[u8; 3]]| is_colour(s[0], set.surface) && is_colour(s[1], set.band);
     let mut bar = None;
-    let bar_right = until(Duration::from_secs(10), || {
+    let bar_right = until(Duration::from_secs(4), || {
         bar = pixels_at(window, &[(4, 4), (4, 150), (300, -6)]);
         match &bar {
             None => true,
@@ -1072,46 +1091,10 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
     }
 }
 
-/// 2.1.3-beta.39 (FRZ39): the owner's 17 Dec freeze showed the stall notice
-/// white and yellow beside a dark app. In Windows' dark mode (the apps'
-/// setting) the window is the app's dark set with a dark title bar, from its
-/// first showing, and it follows the setting while it is open, to light and
-/// back (WM_SETTINGCHANGE), window and title bar alike.
-#[test]
-fn the_stall_notice_is_dark_in_windows_dark_mode_and_follows_a_change_while_it_is_open() {
-    let _one = serial();
-    physical_pixels();
-    let root = Root::new("dark");
-    let app = App::start();
-    let mut held = Held::write(&root.store, SESSION_A, "Terminal 1", true);
-    let theme = AppsTheme::set(0);
-    let store_arg = root.store_arg();
-    let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &app.pid().to_string()]);
-    std::thread::sleep(Duration::from_secs(2));
-    held.attached(false);
-    let window = shown_notice(tray.0, Duration::from_secs(45));
-    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
-    // Dark from its first showing.
-    check_drawn(window, notice::DARK, true);
-    keep_picture(window, "notice-stall-dark.png");
-    // Apps go light while it is open: the notice follows, title bar included.
-    AppsTheme::write(Some(1));
-    settings_changed(window);
-    check_drawn(window, notice::LIGHT, false);
-    // And dark again.
-    AppsTheme::write(Some(0));
-    settings_changed(window);
-    check_drawn(window, notice::DARK, true);
-    drop(theme);
-    held.attached(true);
-    assert!(until(Duration::from_secs(10), || !visible(window)), "the notice stayed once the app answered");
-    drop(app);
-    drop(held);
-    drop(tray);
-}
-
-/// The closed form is dark in Windows' dark mode too, Open app included, and
-/// light again once apps are light (the approved design, as before).
+/// The closed form is dark from its first showing in Windows' dark mode, Open
+/// app included, and light again once apps are light (the approved design, as
+/// before). The stall form's follow of a change while it is open is in its
+/// own test above.
 #[test]
 fn the_closed_notice_is_dark_in_windows_dark_mode_and_light_in_light_mode() {
     let _one = serial();
