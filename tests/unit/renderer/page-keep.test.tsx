@@ -13,7 +13,7 @@
 // gone, so nothing is kept). The cases below are the hook (A), the parts that
 // call it (B), and the sites that are pinned by their text (C): every page
 // that holds work of its own is listed there, so one added later is a choice.
-import React, { act, type ReactElement } from 'react'
+import React, { act, useSyncExternalStore, type ReactElement } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -28,6 +28,7 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTh
 // ---------------------------------------------------------------- the bridge
 const oauthCancel = vi.fn(async (_flowId: string) => ({ ok: true }))
 const oauthPoll = vi.fn(() => new Promise(() => {}))
+const oauthStart = vi.fn(() => new Promise<unknown>(() => {}))
 const ok = () => Promise.resolve({ ok: true })
 let finishSignIn: (r: unknown) => void = () => {}
 const pa = {
@@ -45,13 +46,14 @@ const pa = {
   addToPath: vi.fn(),
 }
 const bridge = () => new Proxy({
-  github: { oauthPoll, oauthCancel, ghcliDetect: vi.fn(async () => ({ users: [] })) },
+  github: { oauthStart, oauthPoll, oauthCancel, ghcliDetect: vi.fn(async () => ({ users: [] })) },
   providerAccounts: pa,
 }, {
   get: (t: any, ns: string) => t[ns] ?? new Proxy(() => Promise.resolve(undefined), { get: () => () => Promise.resolve(undefined) }),
 })
 
 const { PageHost } = await import('../../../src/renderer/components/PageHost')
+const { usePageTabs } = await import('../../../src/renderer/hooks/usePageTabs')
 const { usePageKeep } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: OAuthDeviceFlow } = await import('../../../src/renderer/components/github/config/OAuthDeviceFlow')
 const { AccountsDialogs } = await import('../../../src/renderer/components/accounts/AccountsRoute')
@@ -76,6 +78,8 @@ beforeEach(() => {
   ;(window as any).electronPlatform = 'win32'
   ;(window as any).electronAPI = bridge()
   oauthCancel.mockClear()
+  oauthStart.mockReset()
+  oauthStart.mockImplementation(() => new Promise<unknown>(() => {}))
   for (const fn of Object.values(pa)) fn.mockReset()
   pa.onChanged.mockImplementation(() => () => {})
   pa.onSignInOutput.mockImplementation(() => () => {})
@@ -213,6 +217,25 @@ describe('usePageKeep', () => {
     expect(reader!()).toBe(false)
   })
 
+  // This test was written in the red commit a17e30a17 and dropped, without a word, by its
+  // green commit c93375805. A part that is NEW in a page that is hidden runs no effect of its
+  // own until the show, so it was never counted: the merge check of the page tab found a
+  // GitHub sign-in card that mounts in a hidden Settings page and was lost to the next page.
+  it('the page is told it is hidden when React hides it, not a step before: a cleanup in between is a real one', async () => {
+    await show(<Part on />, true)
+    await settle()
+    // The page leaves, and in the same step its part goes. Then the part is back (the page is hidden by now).
+    await show(<span />, false)
+    await settle()
+    await show(<Part on />, false)
+    await settle()
+    expect(reader!()).toBe(true)
+    // Shown with it back: the page holds it, and tells so.
+    await show(<Part on />, true)
+    await settle()
+    expect(holds()).toBe(true)
+  })
+
   // What App asks when another page opens (usePageTabs): the work as it is NOW.
   // A hidden page runs no effect, so work that ends while it is hidden is never
   // told; each part keeps what it holds as it renders, and the page answers from that.
@@ -256,21 +279,64 @@ describe('usePageKeep', () => {
       expect(reader!()).toBe(false)
     })
 
-    // A known limit, said in the fragment: a part removed while its page is hidden
-    // runs no cleanup (every effect was let go at the hide), so what it held at the
-    // hide is counted until the page is shown, when the show lets it go.
-    it('limit: a part removed while the page is hidden is still counted until the page is shown again', async () => {
+    // Once a known limit (a part removed while its page is hidden stayed counted until the page was
+    // shown): React runs an insertion effect's cleanup when a component is deleted, hidden or not,
+    // and not at a hide, so a part that is gone is let go at once.
+    it('a part removed while the page is hidden is let go at once, not at the next show', async () => {
       await show(<Part on />, true)
       await settle()
       await show(<Part on />, false)
       await settle()
+      expect(reader!()).toBe(true)
       await show(<span />, false)
       await settle()
-      expect(reader!()).toBe(true)
+      expect(reader!(), 'it is gone: nothing is held, though the page is still hidden').toBe(false)
       await show(<span />, true)
       await settle()
       expect(reader!()).toBe(false)
       expect(holds()).toBe(false)
+    })
+
+    it('a part that is new in a hidden page is counted, and let go when it goes while the page is still hidden', async () => {
+      await show(<span />, true)
+      await settle()
+      await show(<span />, false)
+      await settle()
+      await show(<Part on />, false)
+      await settle()
+      expect(reader!()).toBe(true)
+      await show(<span />, false)
+      await settle()
+      expect(reader!()).toBe(false)
+    })
+
+    it('a part that is new in a hidden page and holds nothing counts for nothing, and one that begins to hold counts from then', async () => {
+      await show(<span />, true)
+      await settle()
+      await show(<span />, false)
+      await settle()
+      await show(<Part on={false} />, false)
+      await settle()
+      expect(reader!()).toBe(false)
+      await show(<Part on />, false)
+      await settle()
+      expect(reader!()).toBe(true)
+    })
+
+    it('a part that is new in a hidden page tells the page at the show, once, and holds it from then like any part', async () => {
+      await show(<span />, true)
+      await settle()
+      await show(<span />, false)
+      await settle()
+      await show(<Part on />, false)
+      await settle()
+      expect(told, 'a hidden page tells nothing').toEqual([])
+      await show(<Part on />, true)
+      await settle()
+      expect(told).toEqual([true])
+      await show(<span />, true)
+      await settle()
+      expect(told).toEqual([true, false])
     })
 
     it('a page that is shown answers from its parts as they are', async () => {
@@ -477,6 +543,169 @@ describe('Add GitHub auth (AddProfileModal) holds work once a token, a label or 
     expect(holds()).toBe(false)
     await typeInto(field('Label'), 'work')
     expect(holds()).toBe(true)
+  })
+})
+
+// ------------------------------- B2: the real parts, in the real page tabs
+// The merge check of the page tab ran these flows with the real parts. A part
+// that FINISHES its work finishes by being removed, and a part that is removed in
+// a hidden page ran no cleanup, so the finished page was pinned by the next page
+// opened (no Unpin, and What's New says any other page is replaced). A part that
+// MOUNTS in a hidden page was never counted, so a sign-in card that began while
+// the user looked at a session was lost to the next page. Each case uses the real
+// part, the real usePageKeep, the real PageHost and the real usePageTabs, and asks
+// what the strip holds after Logs opens.
+describe('the real parts in the real page tabs: what a finished or a begun flow does to the next page', () => {
+  type Pages = { page: string | null; pinned: string[] }
+  let ctl: { view: string; pages: Pages; show: (v: any) => void }
+  let scene: Record<string, ReactElement | null> = {}
+  /** What each page's pane lets App ask (usePageTabs' keepReader): does the page hold work right now. */
+  const readers: Record<string, (() => boolean) | null> = {}
+  const listeners = new Set<() => void>()
+  /** What each page draws (by its name), changed from outside as a parent changes it: a bar closes, a dialog goes. */
+  const setScene = async (next: Record<string, ReactElement | null>) => {
+    scene = next
+    await act(async () => { listeners.forEach((l) => l()) })
+    await settle()
+  }
+  function Tabs() {
+    const t = usePageTabs()
+    ctl = t as never
+    const now = useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l) } }, () => scene)
+    return <>{t.panes.map((v) => (
+      <PageHost key={`page-pane:${v}`} shown={t.view === v} onKept={(on) => t.keep(v, on)} onKeptReader={(r) => { readers[v] = r; t.keepReader(v, r) }}>{now[v] ?? null}</PageHost>
+    ))}</>
+  }
+  const mountTabs = async (first: Record<string, ReactElement | null>) => {
+    scene = first
+    await act(async () => { root.render(<Tabs />) })
+    await settle()
+  }
+  const go = async (v: string) => { await act(async () => { ctl.show(v) }); await settle() }
+  const logs = <span data-testid="logs-page" />
+  afterEach(() => { scene = {}; listeners.clear(); for (const k of Object.keys(readers)) delete readers[k] })
+
+  describe('a flow that finishes while its page is hidden removes its part: the next page replaces the page', () => {
+    it('Machines: the add panel is filled, a session shows, the install finishes and the panel closes, Logs opens', async () => {
+      const panel = (
+        <AddMachinePanel
+          fill={[]} passwordConfigs={new Set()} addedAt={() => undefined} nameOf={() => undefined}
+          onConnect={async () => null} onInstall={async () => ({ ok: true, message: '' })} onRename={async () => ({ ok: true, message: '' })}
+          onOpen={() => {}} onAdded={() => {}} onCancel={() => {}} onPickKeyFile={async () => null}
+        />
+      )
+      await mountTabs({ machines: panel, logs })
+      await go('machines')
+      await type('machines-add-host', 'build-box.example')
+      await type('machines-add-user', 'dev')
+      await go('sessions')
+      await setScene({ machines: <span data-testid="machines-bar-closed" />, logs })
+      await go('logs')
+      expect(ctl.pages).toEqual({ page: 'logs', pinned: [] })
+    })
+
+    it('Accounts, an account being signed in (the Codex sign-in dialog): the sign-in finishes and the dialog goes, Logs opens', async () => {
+      const cap = { enabled: true, labelExperimental: false }
+      const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+      const provider: ProviderInstallationView = {
+        providerId, displayName: 'Second provider', enabled: true, preference: 'on', discoveryState: 'found', version: '0.155.1', compatibility: 'supported', managedAccounts: true,
+        signInMethods: { browser: cap, device: cap, apiKey: cap }, status: cap, logout: cap, inUse: 0,
+      }
+      useProviderAccountsStore.setState({ snapshot: { revision: 1, registry: { mode: 'ready' }, providers: [provider], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [] } as AccountsSnapshot, loaded: true })
+      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(() => Promise.resolve()) } as never)
+      pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+      pa.signIn.mockImplementation(() => new Promise(() => {}))
+      await mountTabs({ accounts: <AccountsDialogs dialog={{ kind: 'add', providerId }} closeDialog={() => {}} openDialog={() => {}} />, logs })
+      await go('accounts')
+      expect(readers.accounts!(), 'the dialog holds its page while it is open').toBe(true)
+      await go('sessions')
+      // The sign-in finishes: the dialog calls onClose, and the page takes the dialog away (closeDialog).
+      await setScene({ accounts: <span data-testid="accounts-dialog-closed" />, logs })
+      await go('logs')
+      expect(ctl.pages).toEqual({ page: 'logs', pinned: [] })
+    })
+
+    it('Accounts, Add account: a name typed, a session shows before the add answers, the bar closes, Logs opens', async () => {
+      const providers = [PROVIDER_IDS[0]]
+      const bar = <AddAccount providers={providers} items={[]} now={Date.now()} theme="dark" onAdd={async () => null} onAccent={() => {}} />
+      await mountTabs({ accounts: bar, logs })
+      await go('accounts')
+      await type('accounts-add-name', 'Spare box')
+      await go('sessions')
+      await setScene({ accounts: <span data-testid="accounts-bar-closed" />, logs })
+      await go('logs')
+      expect(ctl.pages).toEqual({ page: 'logs', pinned: [] })
+    })
+  })
+
+  describe('a flow that begins while its page is hidden is counted: the next page pins the page', () => {
+    const flow = { flowId: 'flow-1', userCode: 'ABCD-1234', verificationUri: 'https://example.invalid/device', interval: 5, expiresIn: 900 }
+    const signInButton = () => Array.from(document.body.querySelectorAll('button')).find((b) => /sign in with github|starting/i.test(b.textContent ?? ''))!
+    const press = async () => { await act(async () => { signInButton().dispatchEvent(new MouseEvent('click', { bubbles: true })) }); await settle() }
+
+    it('Settings: the GitHub sign-in card mounts in the hidden page (the code arrives while a session shows); Logs pins Settings, and the card is still there', async () => {
+      let answer: (v: unknown) => void = () => {}
+      oauthStart.mockImplementation(() => new Promise((r) => { answer = r }))
+      await mountTabs({ settings: <AddProfileModal onClose={() => {}} />, logs })
+      await go('settings')
+      await press()
+      await go('sessions')
+      await act(async () => { answer(flow) })
+      await settle()
+      expect(document.getElementById('gh-device-flow-title'), 'the card mounted in the hidden page').not.toBeNull()
+      await go('logs')
+      expect(ctl.pages).toEqual({ page: 'logs', pinned: ['settings'] })
+      expect(document.getElementById('gh-device-flow-title'), 'the card is still there').not.toBeNull()
+      expect(oauthCancel, 'nothing cancelled the sign-in').not.toHaveBeenCalled()
+    })
+
+    it('Settings: the sign-in that is only being asked for (no code yet) holds its page', async () => {
+      oauthStart.mockImplementation(() => new Promise(() => {}))
+      await mountTabs({ settings: <AddProfileModal onClose={() => {}} />, logs })
+      await go('settings')
+      expect(readers.settings!(), 'nothing asked yet').toBe(false)
+      await press()
+      expect(readers.settings!(), 'being asked for').toBe(true)
+      await go('sessions')
+      await go('logs')
+      expect(ctl.pages).toEqual({ page: 'logs', pinned: ['settings'] })
+    })
+
+    it('Settings: a sign-in that was asked for and fails ends the hold', async () => {
+      oauthStart.mockImplementation(async () => { throw new Error('no network') })
+      await mountTabs({ settings: <AddProfileModal onClose={() => {}} />, logs })
+      await go('settings')
+      await press()
+      expect(readers.settings!()).toBe(false)
+    })
+  })
+
+  describe('work that is still running while its page is hidden is still pinned', () => {
+    it('the GitHub sign-in card, there before the page was left', async () => {
+      const card = <OAuthDeviceFlow flow={{ flowId: 'flow-2', userCode: 'WXYZ-9876', verificationUri: 'https://example.invalid/device', interval: 5, expiresIn: 900 }} onDone={() => {}} onCancel={() => {}} />
+      await mountTabs({ settings: card, logs })
+      await go('settings')
+      await go('sessions')
+      await go('logs')
+      expect(ctl.pages).toEqual({ page: 'logs', pinned: ['settings'] })
+      expect(document.getElementById('gh-device-flow-title')).not.toBeNull()
+    })
+
+    it('an add panel with a field filled that stays', async () => {
+      const panel = (
+        <AddMachinePanel
+          fill={[]} passwordConfigs={new Set()} addedAt={() => undefined} nameOf={() => undefined}
+          onConnect={async () => null} onInstall={async () => ({ ok: true, message: '' })} onRename={async () => ({ ok: true, message: '' })}
+          onOpen={() => {}} onAdded={() => {}} onCancel={() => {}} onPickKeyFile={async () => null}
+        />
+      )
+      await mountTabs({ machines: panel, logs })
+      await go('machines')
+      await type('machines-add-host', 'build-box.example')
+      await go('sessions')
+      await go('logs')
+      expect(ctl.pages).toEqual({ page: 'logs', pinned: ['machines'] })
+    })
   })
 })
 
