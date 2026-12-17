@@ -32,6 +32,25 @@
 //                  first newline, 0 when it has none: the line before it is cut)
 //         `read` is the bytes this job read.
 //   peek  does this path exist, as lstat says (a link counts as there).
+//   read  a whole small file: { kind: 'text', identity, size, bytes } when it is a
+//         regular file no bigger than `max` (held to MAX_SPAN_BYTES), { kind:
+//         'toolong', size } when it is bigger (no byte of it leaves), and an error
+//         answer when it is missing or is not a file. The identity is read from the
+//         OPENED file. For a branch's HEAD file, and for the text of a kept store.
+//   save  a whole file written beside its name and renamed over it (2.1.3-beta.40,
+//         FRZ40 pull request 2): the text staged under `<name>.<uuid>.tmp` with an
+//         exclusive create and the mode given, flushed, closed, then renamed over the
+//         file (waiting out a rename that a scanner holds: EBUSY everywhere, EPERM and
+//         EACCES on Windows, at most 155 ms), no handle held after the job. The
+//         folder is checked FIRST, by lstat: it must be a plain folder (no link) and
+//         its file identity must be the one the main process proved
+//         (`folder.identity`; a Windows folder with none is refused), and for
+//         `folder.ownerOnly` on POSIX its mode must carry no group or other bit and it
+//         must be ours. Otherwise nothing is written and the answer is
+//         { kind: 'refused', why: 'folder' }, so the main thread's own path decides.
+//         `sweep` removes this name's own staging files left an hour ago (a killed
+//         write). Answers { kind: 'saved', size } or { kind: 'error', name, stage }
+//         with the staging file removed.
 // An error (the file is missing, the drive reports one) is answered
 // { kind: 'error', name } with the errno name, and nothing else.
 //
@@ -111,6 +130,120 @@ function peek(fs, job) {
   }
 }
 
+/** The largest text a save job writes (a usage file is kilobytes). */
+const MAX_SAVE_BYTES = 32 * 1024 * 1024
+const RENAME_RETRY_DELAYS_MS = [5, 10, 20, 40, 80]
+const STAGING_RE = /\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/
+const STALE_STAGING_MS = 60 * 60 * 1000
+
+function read(fs, job) {
+  const max = num(job.max, 0)
+  let fd = null
+  try {
+    fd = fs.openSync(job.file, 'r')
+    const opened = fs.fstatSync(fd, { bigint: true })
+    if (!opened.isFile()) return { kind: 'error', name: 'EISDIR' }
+    const size = Number(opened.size)
+    if (size > max) return { kind: 'toolong', size }
+    const bytes = readSpan(fs, fd, 0, size)
+    return { kind: 'text', identity: `${opened.dev}:${opened.ino}`, size: bytes.length, bytes }
+  } catch (err) {
+    return { kind: 'error', name: nameOf(err) }
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd) } catch { /* already closed */ } }
+  }
+}
+
+/** Is `dir` the plain folder the main process proved? lstat, never a followed link. */
+function folderIsProven(fs, dir, folder) {
+  try {
+    const st = fs.lstatSync(dir, { bigint: true })
+    if (st.isSymbolicLink() || !st.isDirectory()) return false
+    const identity = folder && typeof folder.identity === 'string' ? folder.identity : null
+    if (identity === null) {
+      // No identity was recorded: a Windows folder is never written to on that footing.
+      if (process.platform === 'win32') return false
+    } else if (`${st.dev}:${st.ino}` !== identity) {
+      return false
+    }
+    if (folder && folder.ownerOnly === true && process.platform !== 'win32') {
+      if ((Number(st.mode) & 0o077) !== 0) return false
+      if (typeof process.getuid === 'function' && Number(st.uid) !== process.getuid()) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+const transient = (code) => code === 'EBUSY' || (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES'))
+
+/** This name's own staging files left an hour ago by a write that was killed (never a link, never another name's). */
+function sweepStaging(fs, path, dir, name) {
+  try {
+    const cutoff = Date.now() - STALE_STAGING_MS
+    for (const entry of fs.readdirSync(dir)) {
+      const suffix = STAGING_RE.exec(entry)
+      if (!suffix || entry.slice(0, entry.length - suffix[0].length) !== name) continue
+      const full = path.join(dir, entry)
+      try {
+        const st = fs.lstatSync(full)
+        if (st.isSymbolicLink()) continue
+        if (st.mtimeMs < cutoff) fs.unlinkSync(full)
+      } catch { /* best effort */ }
+    }
+  } catch { /* the folder is not listable: nothing to sweep */ }
+}
+
+function save(fs, path, job) {
+  if (typeof job.text !== 'string' || job.text.length > MAX_SAVE_BYTES) return { kind: 'error', name: 'EINVAL' }
+  const file = job.file
+  const dir = path.dirname(file)
+  const name = path.basename(file)
+  const mode = Number.isInteger(job.mode) && job.mode >= 0 && job.mode <= 0o777 ? job.mode : null
+  if (!folderIsProven(fs, dir, job.folder)) return { kind: 'refused', why: 'folder' }
+  if (job.sweep === true) sweepStaging(fs, path, dir, name)
+  let tmp = ''
+  let staged = false
+  for (let attempt = 0; attempt < 3 && !staged; attempt++) {
+    tmp = `${file}.${require('node:crypto').randomUUID()}.tmp`
+    let fd = null
+    try {
+      fd = mode !== null ? fs.openSync(tmp, 'wx', mode) : fs.openSync(tmp, 'wx')
+      fs.writeFileSync(fd, job.text, { encoding: 'utf8' })
+      fs.fsyncSync(fd)
+      const closing = fd
+      fd = null
+      fs.closeSync(closing)
+      staged = true
+    } catch (err) {
+      if (fd !== null) { try { fs.closeSync(fd) } catch { /* the write's error is the one answered */ } }
+      const code = err && err.code
+      if (code === 'EEXIST' && attempt < 2) continue
+      if (code !== 'EEXIST') { try { fs.unlinkSync(tmp) } catch { /* best effort */ } }
+      return { kind: 'error', name: nameOf(err), stage: 'write' }
+    }
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(tmp, file)
+      return { kind: 'saved', size: Buffer.byteLength(job.text, 'utf8') }
+    } catch (err) {
+      const code = err && err.code
+      if (!transient(code) || attempt >= RENAME_RETRY_DELAYS_MS.length) {
+        try { fs.unlinkSync(tmp) } catch { /* best effort */ }
+        return { kind: 'error', name: nameOf(err), stage: 'rename' }
+      }
+      sleepMs(RENAME_RETRY_DELAYS_MS[attempt])
+    }
+  }
+}
+
+
 /** Run one job with `fs` and `path`; the answer to post (without its id). Never throws. */
 function runJob(job, fs, path) {
   try {
@@ -121,6 +254,8 @@ function runJob(job, fs, path) {
     switch (job.kind) {
       case 'gain': return gain(fs, job)
       case 'peek': return peek(fs, job)
+      case 'read': return read(fs, job)
+      case 'save': return save(fs, path, job)
       default: return { kind: 'error', name: 'EINVAL' }
     }
   } catch (err) {

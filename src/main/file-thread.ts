@@ -83,7 +83,27 @@ export interface PeekJob {
   kind: 'peek'
   file: string
 }
-export type FileJob = GainJob | PeekJob
+/** A whole small file, read on the thread (file-thread-worker.cjs `read`): at most `max` bytes. */
+export interface ReadJob {
+  kind: 'read'
+  file: string
+  max: number
+}
+/**
+ * A whole file written beside its name and renamed over it (file-thread-worker.cjs `save`),
+ * after the folder has been checked there against what the main process proved: see the
+ * worker's head for the rules. `mode` is the staged file's POSIX mode (null: the default).
+ */
+export interface SaveJob {
+  kind: 'save'
+  file: string
+  text: string
+  mode: number | null
+  folder: { identity: string | null; ownerOnly: boolean }
+  /** The first save of this name in the run: its own old staging files are swept. */
+  sweep: boolean
+}
+export type FileJob = GainJob | PeekJob | ReadJob | SaveJob
 
 export type FileAnswer =
   | { kind: 'same'; identity: string; size: number }
@@ -92,7 +112,11 @@ export type FileAnswer =
   | { kind: 'grew'; identity: string; size: number; bytes: Buffer; read: number }
   | { kind: 'changed'; identity: string }
   | { kind: 'peek'; exists: boolean }
-  | { kind: 'error'; name: string }
+  | { kind: 'text'; identity: string; size: number; bytes: Buffer }
+  | { kind: 'toolong'; size: number }
+  | { kind: 'saved'; size: number }
+  | { kind: 'refused'; why: 'folder' }
+  | { kind: 'error'; name: string; stage?: 'write' | 'rename' }
 
 /** What the main thread asks of the file thread. */
 export interface FileThreads {

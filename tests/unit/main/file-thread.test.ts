@@ -225,6 +225,178 @@ describe('the worker\'s peek job (real files)', () => {
   })
 })
 
+describe('the worker\'s read job (real files)', () => {
+  const read = (file: string, max = 4096): Answer => run({ kind: 'read', file, max })
+
+  it('a file no longer than the bound: its bytes, its identity and size', () => {
+    const f = join(folder(), 'HEAD')
+    writeFileSync(f, 'ref: refs/heads/main\n')
+    const a = read(f)
+    expect(a.kind).toBe('text')
+    expect(Buffer.from(a.bytes).toString()).toBe('ref: refs/heads/main\n')
+    expect(a.size).toBe(Buffer.byteLength('ref: refs/heads/main\n'))
+    expect(typeof a.identity).toBe('string')
+  })
+
+  it('a file over the bound: its size and no bytes', () => {
+    const f = join(folder(), 'big.json')
+    writeFileSync(f, 'x'.repeat(5000))
+    expect(read(f, 4096)).toEqual({ kind: 'toolong', size: 5000 })
+  })
+
+  it('a missing file is an error answer with its errno name, and never a throw', () => {
+    expect(read(join(folder(), 'nope'))).toEqual({ kind: 'error', name: 'ENOENT' })
+  })
+
+  it('a folder in the file\'s place is an error answer, and a handle the job opened is closed', () => {
+    expect(read(folder()).kind).toBe('error')
+    const closed: number[] = []
+    const opened: number[] = []
+    const spy = {
+      ...realFs,
+      openSync: (...args: unknown[]) => { const fd = (realFs.openSync as (...a: unknown[]) => number)(...args); opened.push(fd); return fd },
+      closeSync: (fd: number) => { closed.push(fd); return realFs.closeSync(fd) },
+    }
+    const f = join(folder(), 'x.json')
+    writeFileSync(f, '{}')
+    run({ kind: 'read', file: f, max: 100 }, spy)
+    expect(opened).toHaveLength(1)
+    expect(closed).toEqual(opened)
+  })
+
+  it('the numbers a job names are held, and a path that is not absolute is refused', () => {
+    expect(run({ kind: 'read', file: 'relative/HEAD', max: 10 })).toEqual({ kind: 'error', name: 'EINVAL' })
+    const f = join(folder(), 'a.json')
+    writeFileSync(f, 'abc')
+    expect(run({ kind: 'read', file: f, max: 2 })).toEqual({ kind: 'toolong', size: 3 })
+    expect(run({ kind: 'read', file: f, max: Number.MAX_SAFE_INTEGER }).kind).toBe('text')
+  })
+})
+
+describe('the worker\'s save job (real files)', () => {
+  const idOf = (dir: string): string => { const st = realFs.lstatSync(dir, { bigint: true }); return `${st.dev}:${st.ino}` }
+  const save = (file: string, text: string, over: Record<string, unknown> = {}, fs: unknown = realFs): Answer =>
+    run({ kind: 'save', file, text, mode: 0o600, folder: 'folder' in over ? over.folder : { identity: idOf(dirname(file)), ownerOnly: false }, sweep: false, ...over }, fs)
+
+  it('the text lands whole under its name, with no staging file left', () => {
+    const d = folder()
+    const f = join(d, 'usage.json')
+    expect(save(f, '{"a":1}')).toEqual({ kind: 'saved', size: 7 })
+    expect(realFs.readFileSync(f, 'utf8')).toBe('{"a":1}')
+    expect(realFs.readdirSync(d)).toEqual(['usage.json'])
+  })
+
+  it('a second save replaces the first (the newest text wins)', () => {
+    const f = join(folder(), 'usage.json')
+    save(f, 'one')
+    save(f, 'two')
+    expect(realFs.readFileSync(f, 'utf8')).toBe('two')
+  })
+
+  it('the staging file is created with an exclusive create and the mode, and is flushed before the rename', () => {
+    const f = join(folder(), 'usage.json')
+    const calls: string[] = []
+    const spy = {
+      ...realFs,
+      openSync: (p: string, flags: string, mode?: number) => { calls.push(`open ${basename(p).replace(/[0-9a-f-]{36}/, 'ID')} ${flags} ${mode}`); return (realFs.openSync as (...a: unknown[]) => number)(p, flags, mode) },
+      fsyncSync: (fd: number) => { calls.push('fsync'); return realFs.fsyncSync(fd) },
+      renameSync: (a: string, b: string) => { calls.push(`rename ${basename(b)}`); return realFs.renameSync(a, b) },
+    }
+    save(f, 'x', {}, spy)
+    expect(calls).toEqual(['open usage.json.ID.tmp wx 384', 'fsync', 'rename usage.json'])
+  })
+
+  it('a link at the staging path is never followed: the exclusive create refuses it and the target is untouched', () => {
+    const f = join(folder(), 'usage.json')
+    const target = join(folder(), 'victim.txt')
+    writeFileSync(target, 'keep')
+    // A stand-in for a link planted at every staging name: the create says EEXIST, as O_EXCL does for a link.
+    const spy = { ...realFs, openSync: (p: string, flags: string, mode?: number) => {
+      if (/\.tmp$/.test(p) && flags === 'wx') throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' })
+      return (realFs.openSync as (...a: unknown[]) => number)(p, flags, mode)
+    } }
+    const a = save(f, 'new', {}, spy)
+    expect(a.kind).toBe('error')
+    expect(realFs.readFileSync(target, 'utf8')).toBe('keep')
+    expect(realFs.existsSync(f)).toBe(false)
+  })
+
+  it('a folder that is not the one that was proven is refused, and nothing is written', () => {
+    const d = folder()
+    const f = join(d, 'usage.json')
+    expect(save(f, 'x', { folder: { identity: idOf(folder()), ownerOnly: false } })).toEqual({ kind: 'refused', why: 'folder' })
+    expect(realFs.readdirSync(d)).toEqual([])
+  })
+
+  it('a folder that is gone, a file in the folder\'s place and (on Windows) no recorded identity are refused', () => {
+    const d = folder()
+    expect(save(join(d, 'gone', 'usage.json'), 'x', { folder: { identity: 'a:b', ownerOnly: false } })).toEqual({ kind: 'refused', why: 'folder' })
+    writeFileSync(join(d, 'afile'), 'x')
+    expect(save(join(d, 'afile', 'usage.json'), 'x', { folder: { identity: 'a:b', ownerOnly: false } })).toEqual({ kind: 'refused', why: 'folder' })
+    if (process.platform === 'win32') expect(save(join(d, 'usage.json'), 'x', { folder: { identity: null, ownerOnly: false } })).toEqual({ kind: 'refused', why: 'folder' })
+  })
+
+  it.skipIf(process.platform === 'win32')('POSIX: a folder open to the group is refused when the owner-only check is asked for', () => {
+    const d = folder()
+    realFs.chmodSync(d, 0o755)
+    expect(save(join(d, 'u.json'), 'x', { folder: { identity: idOf(d), ownerOnly: true } })).toEqual({ kind: 'refused', why: 'folder' })
+    realFs.chmodSync(d, 0o700)
+    expect(save(join(d, 'u.json'), 'x', { folder: { identity: idOf(d), ownerOnly: true } }).kind).toBe('saved')
+  })
+
+  it('a failed write leaves no staging file and answers the stage and the errno name', () => {
+    const d = folder()
+    const spy = { ...realFs, writeFileSync: () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }) } }
+    expect(save(join(d, 'usage.json'), 'x', {}, spy)).toEqual({ kind: 'error', name: 'ENOSPC', stage: 'write' })
+    expect(realFs.readdirSync(d)).toEqual([])
+  })
+
+  it('a rename that loses a race to a scanner is tried again; one that never wins is an error with the staging file removed', () => {
+    const d = folder()
+    const f = join(d, 'usage.json')
+    let n = 0
+    const flaky = { ...realFs, renameSync: (a: string, b: string) => { if (n++ < 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return realFs.renameSync(a, b) } }
+    expect(save(f, 'ok', {}, flaky).kind).toBe('saved')
+    expect(realFs.readFileSync(f, 'utf8')).toBe('ok')
+    const never = { ...realFs, renameSync: () => { throw Object.assign(new Error('busy'), { code: 'EBUSY' }) } }
+    expect(save(join(d, 'other.json'), 'x', {}, never)).toEqual({ kind: 'error', name: 'EBUSY', stage: 'rename' })
+    expect(realFs.readdirSync(d)).toEqual(['usage.json'])
+  })
+
+  it('twenty saves in a row each replace the file whole (no handle of ours is held between jobs)', () => {
+    const f = join(folder(), 'usage.json')
+    for (let i = 0; i <= 20; i++) {
+      expect(save(f, `v${i}`).kind).toBe('saved')
+      expect(realFs.readFileSync(f, 'utf8')).toBe(`v${i}`)
+    }
+  })
+
+  it('the first save of a name sweeps the staging files it left an hour ago, and only that name\'s', () => {
+    vi.useRealTimers() // file times are real ones
+    const d = folder()
+    const f = join(d, 'usage.json')
+    const oldTmp = join(d, 'usage.json.00000000-0000-4000-8000-000000000000.tmp')
+    const otherTmp = join(d, 'other.json.00000000-0000-4000-8000-000000000000.tmp')
+    const freshTmp = join(d, 'usage.json.11111111-1111-4111-8111-111111111111.tmp')
+    for (const t of [oldTmp, otherTmp, freshTmp]) writeFileSync(t, 'x')
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000)
+    realFs.utimesSync(oldTmp, old, old)
+    realFs.utimesSync(otherTmp, old, old)
+    expect(save(f, 'x', { sweep: true }).kind).toBe('saved')
+    expect(realFs.existsSync(oldTmp)).toBe(false)
+    expect(realFs.existsSync(otherTmp)).toBe(true)
+    expect(realFs.existsSync(freshTmp)).toBe(true)
+  })
+
+  it('a path that is not absolute, a text that is not text and a name with a NUL are refused', () => {
+    const f = join(folder(), 'u.json')
+    const folderOf = { identity: null, ownerOnly: false }
+    expect(run({ kind: 'save', file: 'usage.json', text: 'x', mode: 0o600, folder: folderOf, sweep: false })).toEqual({ kind: 'error', name: 'EINVAL' })
+    expect(run({ kind: 'save', file: f, text: 5, mode: 0o600, folder: folderOf, sweep: false })).toEqual({ kind: 'error', name: 'EINVAL' })
+    expect(run({ kind: 'save', file: `${f}\0x`, text: 'x', mode: 0o600, folder: folderOf, sweep: false })).toEqual({ kind: 'error', name: 'EINVAL' })
+  })
+})
+
 describe('the worker block the app runs (its message loop, from its text)', () => {
   // The app runs FILE_THREAD_WORKER_SOURCE as a worker; the tests above call runJob as a module, so
   // the part that is not exported (the parentPort branch and its { id, answer } envelope) is run
