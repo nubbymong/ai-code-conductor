@@ -11,6 +11,7 @@ import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
+import { normaliseClaudeFolder } from '../../../src/main/logging/claude-folder-key'
 import type { TranscriptsDb } from '../../../src/main/logging/transcripts-db'
 
 type Msg = {
@@ -1141,6 +1142,356 @@ describe('transcripts-db', () => {
       db.appendMessages(r1, [msg(9, { content: 'the one real row' })])
       const page = db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })
       expect(page.map((m) => m.content)).toEqual(['the one real row'])
+    })
+  })
+
+  // -------------------------------------------------------------------------
+  // LOGS40: the conversation reads (groups, list, outline, page, search, delete)
+  // -------------------------------------------------------------------------
+
+  describe('LOGS40: the conversation reads', () => {
+    const D0 = Date.UTC(2026, 5, 6, 12, 0, 0)
+    const DAY = 86_400_000
+    const fileOf = (n: number): string => `/home/dev/.claude/projects/x/00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}.jsonl`
+    const keyOf = (path: string): string => path.split('/').pop()!.replace(/\.jsonl$/, '')
+    const deps = { classify: (_p: string, t: string): string => (t.startsWith('<command-name>') ? 'command' : 'message'), fileKey: keyOf }
+    const dayKey = (ts: number): string => {
+      const d = new Date(ts)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    type Row = [number, string, string, string]
+    const rowsOf = (list: Row[]): Msg[] => list.map(([t, role, kind, content], i) => ({ idx: i, ts: D0 + t, role, kind, content }))
+
+    const PROMPT0 = 'Please add a login form to the settings page now'
+    const runIds: Record<string, number> = {}
+    /** One run as an older build stored it (user rows all kind 'message'); `live` leaves it running. */
+    function seedRun(name: string, o: { sessionId: string; at: number; cwd: string; account: string; provider?: string; files: number[]; rows: Row[]; live?: boolean }): void {
+      const runId = db.insertRun({ sessionId: o.sessionId, configLabel: `CFG_${name}`, projectCwd: o.cwd, accountEmail: o.account, provider: o.provider ?? 'claude', startedAt: D0 + o.at })
+      for (const f of o.files) db.bindTranscript(runId, fileOf(f), { confidence: 'exact', parserVersion: 3 })
+      db.appendMessages(runId, rowsOf(o.rows))
+      if (!o.live) db.closeRun(o.sessionId, D0 + o.at + 900_000, 'exited')
+      runIds[name] = runId
+    }
+    const A_ROWS: Row[] = [
+      [100_010, 'user', 'message', PROMPT0],
+      [100_020, 'assistant', 'message', 'Sure, I will add it'],
+      [100_021, 'assistant', 'tool_call', ''],
+      [100_030, 'user', 'message', '<command-name>/clear</command-name>'],
+      [100_040, 'user', 'message', 'ok thanks for that'],
+      [100_050, 'assistant', 'message', 'welcome'],
+    ]
+    const conv = (name: string): number => {
+      const row = inspect((raw) => raw.prepare('SELECT s.convId AS convId FROM conversation_spans s WHERE s.runId = ? ORDER BY s.fromIdx LIMIT 1').get(runIds[name])) as { convId: number }
+      return row.convId
+    }
+    const buildAll = (): void => {
+      for (let i = 0; i < 40 && db.buildStep(3, deps).state !== 'done'; i++) { /* step */ }
+      expect(db.conversationsBuilt()).toBe(true)
+    }
+
+    beforeEach(() => {
+      seedRun('r1', { sessionId: 's1', at: 100_000, cwd: '/work/alpha', account: 'a@example.test', files: [1], rows: A_ROWS })
+      // run 2 reads file A again from its start (the replay: copies) and adds two rows
+      seedRun('r2', { sessionId: 's2', at: 2_000_000, cwd: '/work/alpha', account: 'b@example.test', files: [1], rows: [
+        ...A_ROWS,
+        [2_000_010, 'user', 'message', 'now add tests for it please thanks'],
+        [2_000_020, 'assistant', 'message', 'added the tests'],
+      ] })
+      seedRun('r3', { sessionId: 's3', at: 2 * DAY, cwd: '/work/beta', account: 'c@example.test', files: [3], rows: [
+        [2 * DAY + 10, 'user', 'message', 'the zebra crossing needs a new sign'],
+        [2 * DAY + 20, 'assistant', 'message', 'zebra noted'],
+      ] })
+      seedRun('r0', { sessionId: 's4', at: 3 * DAY, cwd: '/work/alpha', account: 'a@example.test', files: [4], rows: [
+        [3 * DAY + 10, 'user', 'message', 'start the database migration plan please'],
+        [3 * DAY + 20, 'assistant', 'message', 'ok migration'],
+      ] })
+      seedRun('r4', { sessionId: 's4', at: 3 * DAY + 1_000_000, cwd: '/work/alpha', account: 'a@example.test', files: [4], live: true, rows: [
+        [3 * DAY + 1_002_010, 'user', 'message', 'also add a rollback step to it'],
+        [3 * DAY + 1_002_020, 'assistant', 'message', 'ok rollback'],
+      ] })
+      seedRun('r5', { sessionId: 's5', at: 4 * DAY, cwd: '/work/gamma', account: 'd@example.test', provider: 'other', files: [5], rows: [
+        [4 * DAY + 10, 'user', 'message', 'summarise the open questions in the notes'],
+        [4 * DAY + 20, 'assistant', 'message', 'two remain'],
+      ] })
+      seedRun('r6', { sessionId: 's6', at: 4 * DAY, cwd: '/work/gamma', account: 'd@example.test', provider: 'other', files: [6], rows: [
+        [4 * DAY + 10, 'user', 'message', 'plan the release notes for friday please'],
+        [4 * DAY + 20, 'assistant', 'message', 'drafted'],
+      ] })
+      // run 7 rotates from file E to file H: a conversation with a reply and one without
+      seedRun('r7', { sessionId: 's7', at: 5 * DAY, cwd: '/work/alpha', account: 'a@example.test', files: [7, 8], rows: [
+        [5 * DAY + 10, 'user', 'message', 'refactor the settings store for clarity'],
+        [5 * DAY + 20, 'assistant', 'message', 'done'],
+        [5 * DAY + 25, 'system', 'clear', ''],
+        [5 * DAY + 30, 'user', 'message', 'one prompt and no reply yet'],
+      ] })
+      buildAll()
+    })
+
+    const lastOf = (name: string): number => (inspect((raw) => raw.prepare('SELECT lastTs FROM conversations WHERE convId = ?').get(conv(name))) as { lastTs: number }).lastTs
+
+    describe('the groups', () => {
+      it('a file that is not built answers nothing, and the build is said to be unfinished', () => {
+        const fresh = join(dir, 'fresh.db')
+        const f = openTranscriptsDb(fresh)
+        try {
+          expect(f.conversationsBuilt()).toBe(false)
+          expect(f.conversationGroups('recent')).toEqual([])
+        } finally {
+          f.close()
+        }
+      })
+
+      it('recent: the live ones first as one group, then a group a day, newest first, each conversation once', () => {
+        const g = db.conversationGroups('recent')
+        expect(g.map((x) => x.key)).toEqual(['live', dayKey(lastOf('r7')), dayKey(lastOf('r5')), dayKey(lastOf('r3')), dayKey(lastOf('r1'))])
+        expect(g[0]).toMatchObject({ key: 'live', name: null, count: 1, live: 1 })
+        expect(g.slice(1).map((x) => x.count)).toEqual([1, 2, 1, 1])
+        // the live conversation is not counted in its day
+        expect(g.slice(1).some((x) => x.key === dayKey(lastOf('r4')))).toBe(false)
+      })
+
+      it('dates: a group a day with the live one in its own day, and how many of it are live', () => {
+        const g = db.conversationGroups('dates')
+        expect(g.map((x) => [x.key, x.count, x.live])).toEqual([
+          [dayKey(lastOf('r7')), 1, 0],
+          [dayKey(lastOf('r5')), 2, 0],
+          [dayKey(lastOf('r4')), 1, 1],
+          [dayKey(lastOf('r3')), 1, 0],
+          [dayKey(lastOf('r1')), 1, 0],
+        ])
+      })
+
+      it('projects: by project folder, named by the folder, newest first, a conversation with no reply not counted', () => {
+        const g = db.conversationGroups('projects')
+        expect(g.map((x) => [x.name, x.count])).toEqual([['/work/alpha', 3], ['/work/gamma', 2], ['/work/beta', 1]])
+        expect(g[0].key).toBe(normaliseClaudeFolder('/work/alpha'))
+        expect(g[0].lastTs).toBe(lastOf('r7'))
+      })
+
+      it('machines: one group for this computer, with no name', () => {
+        expect(db.conversationGroups('machines')).toMatchObject([{ key: '', name: null, count: 6 }])
+      })
+
+      it('accounts: by the account of the conversation\'s last run', () => {
+        const g = db.conversationGroups('accounts')
+        expect(g.map((x) => [x.key, x.count])).toEqual([['a@example.test', 2], ['d@example.test', 2], ['c@example.test', 1], ['b@example.test', 1]])
+      })
+    })
+
+    describe('the list', () => {
+      const list = (by: string, key: string, extra: Record<string, unknown> = {}) => db.conversations({ by: by as 'recent', key, limit: 10, ...extra })
+
+      it('a project\'s conversations, newest first, with what a row shows', () => {
+        const rows = list('projects', normaliseClaudeFolder('/work/alpha'))
+        expect(rows.map((r) => r.conversationId)).toEqual([conv('r7'), conv('r4'), conv('r1')])
+        expect(rows[2]).toEqual({
+          conversationId: conv('r1'), title: PROMPT0, provider: 'claude', projectCwd: '/work/alpha', machineId: null, accountEmail: 'b@example.test', sessionId: 's2',
+          nPrompt: 3, nReply: 3, nTool: 1, firstTs: D0 + 100_010, lastTs: D0 + 2_000_020, live: false,
+        })
+        expect(rows[1]).toMatchObject({ live: true, nPrompt: 2, nReply: 2 })
+      })
+
+      it('the live group and a day: the live conversation is in one only', () => {
+        expect(list('recent', 'live').map((r) => r.conversationId)).toEqual([conv('r4')])
+        expect(list('recent', dayKey(lastOf('r4')))).toEqual([])
+        expect(list('dates', dayKey(lastOf('r4'))).map((r) => r.conversationId)).toEqual([conv('r4')])
+      })
+
+      it('the account and the machine groups', () => {
+        expect(list('accounts', 'd@example.test').map((r) => r.conversationId).sort()).toEqual([conv('r5'), conv('r6')].sort())
+        expect(list('machines', '')).toHaveLength(6)
+      })
+
+      it('a conversation with no reply is in no list', () => {
+        const all = list('machines', '')
+        expect(all.map((r) => r.conversationId)).not.toContain(inspect((raw) => (raw.prepare("SELECT convId FROM conversations WHERE nReply = 0").get() as { convId: number }).convId))
+      })
+
+      it('the title is the name, else the harness title, else the first prompt, else the last run\'s label', () => {
+        const id = conv('r5')
+        const titleOf = (): string => list('projects', normaliseClaudeFolder('/work/gamma')).find((r) => r.conversationId === id)!.title
+        expect(titleOf()).toBe('summarise the open questions in the notes')
+        inspect((raw) => raw.prepare('UPDATE conversations SET firstPrompt = NULL WHERE convId = ?').run(id))
+        expect(titleOf()).toBe('CFG_r5')
+        inspect((raw) => raw.prepare("UPDATE conversations SET harnessTitle = 'Auto title' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('Auto title')
+        inspect((raw) => raw.prepare("UPDATE conversations SET name = 'My name' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('My name')
+        inspect((raw) => raw.prepare("UPDATE conversations SET name = '' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('Auto title')
+      })
+
+      it('pages by (last time, id): no repeat and no gap, ties on the time break by id', () => {
+        const key = normaliseClaudeFolder('/work/gamma')
+        const first = list('projects', key, { limit: 1 })
+        expect(first).toHaveLength(1)
+        // the two conversations of that project have the same last time
+        expect(lastOf('r5')).toBe(lastOf('r6'))
+        const second = list('projects', key, { limit: 1, before: { lastTs: first[0].lastTs, conversationId: first[0].conversationId } })
+        expect(second).toHaveLength(1)
+        expect(new Set([first[0].conversationId, second[0].conversationId])).toEqual(new Set([conv('r5'), conv('r6')]))
+        expect(first[0].conversationId).toBeGreaterThan(second[0].conversationId)
+        expect(list('projects', key, { limit: 1, before: { lastTs: second[0].lastTs, conversationId: second[0].conversationId } })).toEqual([])
+      })
+
+      it('an unknown key is empty, and the most a page holds is 200', () => {
+        expect(list('projects', 'nowhere')).toEqual([])
+        expect(db.conversations({ by: 'machines', key: '', limit: 0 })).toEqual([])
+        expect(db.conversations({ by: 'machines', key: '', limit: 100_000 }).length).toBe(6)
+      })
+    })
+
+    describe('the outline', () => {
+      it('a tick for each of the user\'s own prompts, one for each resume, in reading order', () => {
+        const items = db.outline(conv('r1'))
+        expect(items.map((i) => [i.kind, i.runId, i.idx])).toEqual([
+          ['prompt', runIds.r1, 0],
+          ['prompt', runIds.r1, 4],
+          ['resume', runIds.r2, 6],
+          ['prompt', runIds.r2, 6],
+        ])
+        expect(items[0].ts).toBe(D0 + 100_010)
+        expect(items[2].ts).toBe(D0 + 2_000_010)
+      })
+
+      it('a conversation of one span has no resume, and an unknown one has no item', () => {
+        expect(db.outline(conv('r3')).map((i) => i.kind)).toEqual(['prompt'])
+        expect(db.outline(999_999)).toEqual([])
+      })
+    })
+
+    describe('reading a conversation', () => {
+      const page = (a: number, p: { anchor: 'tail' | { runId: number; idx: number }; dir: 'older' | 'newer'; limit: number }) => db.readMessagesPage({ conversationId: a }, p)
+
+      it('its rows through the spans that are shown, in order, with a relaunch where the run changes and no copy', () => {
+        const rows = page(conv('r1'), { anchor: 'tail', dir: 'older', limit: 50 })
+        expect(rows.map((r) => [r.runId, r.idx, r.kind])).toEqual([
+          [runIds.r1, 0, 'message'], [runIds.r1, 1, 'message'], [runIds.r1, 2, 'tool_call'], [runIds.r1, 3, 'command'], [runIds.r1, 4, 'message'], [runIds.r1, 5, 'message'],
+          [runIds.r2, -1, 'relaunch'],
+          [runIds.r2, 6, 'message'], [runIds.r2, 7, 'message'],
+        ])
+      })
+
+      it('the tail is the last rows; older and newer pages continue from an anchor without a repeat or a gap', () => {
+        const a = conv('r1')
+        const tail = page(a, { anchor: 'tail', dir: 'older', limit: 3 })
+        expect(tail.map((r) => [r.runId, r.idx])).toEqual([[runIds.r1, 5], [runIds.r2, -1], [runIds.r2, 6], [runIds.r2, 7]])
+        const older = page(a, { anchor: { runId: runIds.r2, idx: 6 }, dir: 'older', limit: 2 })
+        expect(older.map((r) => [r.runId, r.idx])).toEqual([[runIds.r1, 4], [runIds.r1, 5], [runIds.r2, -1]])
+        const newer = page(a, { anchor: { runId: runIds.r1, idx: 4 }, dir: 'newer', limit: 3 })
+        expect(newer.filter((r) => r.kind !== 'relaunch').map((r) => [r.runId, r.idx])).toEqual([[runIds.r1, 5], [runIds.r2, 6], [runIds.r2, 7]])
+        expect(page(a, { anchor: 'tail', dir: 'newer', limit: 5 })).toEqual([])
+        expect(page(a, { anchor: { runId: runIds.r1, idx: 0 }, dir: 'older', limit: 5 })).toEqual([])
+      })
+
+      it('a run that holds two conversations gives each its own part', () => {
+        expect(page(conv('r7'), { anchor: 'tail', dir: 'older', limit: 10 }).map((r) => [r.idx, r.kind])).toEqual([[0, 'message'], [1, 'message'], [2, 'clear']])
+      })
+
+      it('a conversation that is live reads through its open span', () => {
+        expect(page(conv('r4'), { anchor: 'tail', dir: 'older', limit: 10 }).map((r) => [r.runId, r.idx, r.kind])).toEqual([
+          [runIds.r0, 0, 'message'], [runIds.r0, 1, 'message'], [runIds.r4, -1, 'relaunch'], [runIds.r4, 0, 'message'], [runIds.r4, 1, 'message'],
+        ])
+      })
+
+      it('an unknown conversation is empty, and a session is still read by its session', () => {
+        expect(page(999_999, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+        expect(db.readMessagesPage({ sessionId: 's2' }, { anchor: 'tail', dir: 'older', limit: 50 }).map((r) => r.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+      })
+    })
+
+    describe('searching', () => {
+      it('a hit is placed: where it is, in which conversation, with no copy of a row that was read again', () => {
+        const hits = db.searchMessages('login')
+        expect(hits).toHaveLength(1) // the replay of the prompt in run 2 is a copy
+        expect(hits[0]).toMatchObject({ runId: runIds.r1, idx: 0, conversationId: conv('r1'), ts: D0 + 100_010, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null })
+        expect(hits[0].snippet).toContain('[login]')
+        expect(Object.keys(hits[0]).sort()).toEqual(['conversationId', 'idx', 'machineId', 'projectCwd', 'provider', 'role', 'runId', 'snippet', 'ts'])
+      })
+
+      it('the limit counts hits that are placed, not the copies the index also holds', () => {
+        expect(db.searchMessages('login', 1)).toHaveLength(1)
+        expect(db.searchMessages('zebra').map((h) => h.conversationId)).toEqual([conv('r3'), conv('r3')])
+      })
+
+      it('a blank query is empty, and a failure is thrown, not an empty answer', () => {
+        expect(db.searchMessages('   ')).toEqual([])
+        expect(() => db.searchMessages('AND OR NOT (')).not.toThrow()
+        db.close()
+        expect(() => db.searchMessages('login')).toThrow()
+      })
+    })
+
+    describe('deleting', () => {
+      const count = (sql: string, ...a: unknown[]): number => (inspect((raw) => raw.prepare(sql).get(...a)) as { c: number }).c
+
+      it('a conversation takes every row of its spans, copies too, and the runs they leave empty', () => {
+        const a = conv('r1')
+        const res = db.deleteConversation(a)
+        expect(res).toEqual({ deleted: true, deletedRuns: 2, deletedMessages: 6 + 8 })
+        expect(count('SELECT COUNT(*) AS c FROM messages WHERE runId IN (?, ?)', runIds.r1, runIds.r2)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM runs WHERE runId IN (?, ?)', runIds.r1, runIds.r2)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', a)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM conversation_files WHERE convId = ?', a)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM conversation_spans WHERE convId = ?', a)).toBe(0)
+        expect(db.searchMessages('login')).toEqual([])
+        // the others are as they were
+        expect(db.conversations({ by: 'machines', key: '', limit: 10 })).toHaveLength(5)
+      })
+
+      it('a run that holds another conversation stays, with that one\'s rows', () => {
+        const e = conv('r7')
+        expect(db.deleteConversation(e)).toMatchObject({ deleted: true, deletedRuns: 0, deletedMessages: 3 })
+        expect(count('SELECT COUNT(*) AS c FROM messages WHERE runId = ?', runIds.r7)).toBe(1)
+        expect(count('SELECT COUNT(*) AS c FROM runs WHERE runId = ?', runIds.r7)).toBe(1)
+      })
+
+      it('a conversation that is live is not deleted, and an unknown one is not either', () => {
+        const d = conv('r4')
+        const before = count('SELECT COUNT(*) AS c FROM messages')
+        expect(db.deleteConversation(d)).toEqual({ deleted: false, deletedRuns: 0, deletedMessages: 0 })
+        expect(db.deleteConversation(999_999)).toEqual({ deleted: false, deletedRuns: 0, deletedMessages: 0 })
+        expect(count('SELECT COUNT(*) AS c FROM messages')).toBe(before)
+        expect(count('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', d)).toBe(1)
+      })
+
+      it('clear all removes what is not running, the conversations left with no span, and counts the rest again', () => {
+        const res = db.clearAll()
+        expect(res.deletedRuns).toBe(7)
+        expect(count('SELECT COUNT(*) AS c FROM conversations')).toBe(1)
+        const d = conv('r4')
+        expect(inspect((raw) => raw.prepare('SELECT nPrompt, nReply, firstPrompt, lastRunId FROM conversations WHERE convId = ?').get(d))).toEqual({
+          nPrompt: 1, nReply: 1, firstPrompt: 'also add a rollback step to it', lastRunId: runIds.r4,
+        })
+        expect(db.conversations({ by: 'machines', key: '', limit: 10 }).map((r) => r.conversationId)).toEqual([d])
+      })
+    })
+
+    describe('a conversation for a session', () => {
+      it('is the conversation of the session\'s latest run, and none for a session that has none', () => {
+        expect(db.conversationForSession('s2')).toBe(conv('r1'))
+        expect(db.conversationForSession('s1')).toBe(conv('r1'))
+        expect(db.conversationForSession('s4')).toBe(conv('r4'))
+        expect(db.conversationForSession('nope')).toBeNull()
+      })
+    })
+
+    describe('the facts a live batch brings', () => {
+      it('a custom title is kept against an automatic one from a later batch, even a later tail', () => {
+        const runId = db.insertRun({ sessionId: 'live1', configLabel: 'L', projectCwd: '/work/alpha', provider: 'claude', startedAt: D0 + 9 * DAY })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(40), { confidence: 'exact', parserVersion: 3 })
+        const put = (facts: { harnessTitle?: string; titleIsCustom?: boolean }) => db.appendBatch(runId, transcriptId, [], 1, undefined, { fileKey: keyOf(fileOf(40)), facts })
+        put({ harnessTitle: 'Auto one', titleIsCustom: false })
+        const id = db.conversationForSession('live1')
+        const row = () => inspect((raw) => raw.prepare("SELECT harnessTitle, titleIsCustom FROM conversations WHERE convId = (SELECT convId FROM conversation_files WHERE fileKey = ?)").get(keyOf(fileOf(40))))
+        expect(id).toBeNull() // no row yet: no span, but the facts have a conversation to live in
+        expect(row()).toEqual({ harnessTitle: 'Auto one', titleIsCustom: 0 })
+        put({ harnessTitle: 'Mine', titleIsCustom: true })
+        put({ harnessTitle: 'Auto two', titleIsCustom: false })
+        expect(row()).toEqual({ harnessTitle: 'Mine', titleIsCustom: 1 })
+        put({ harnessTitle: 'Mine again', titleIsCustom: true })
+        expect(row()).toEqual({ harnessTitle: 'Mine again', titleIsCustom: 1 })
+      })
     })
   })
 })
