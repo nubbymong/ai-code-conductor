@@ -8,10 +8,14 @@
  * account and never by its name.
  *
  * Why this can be trusted to be what the installer put there:
- *   - the folder is made owner-only (the app's own rule, injected as
- *     `secure`: owner-only-folders.ts secureOwnerOnlyFolders, which reads the
- *     rights back) before anything is put in it, and no copy is made where
- *     that does not pass;
+ *   - the folder is made owner-only (the app's own rule for folders of
+ *     programs, injected as `secure`: owner-only-folders.ts
+ *     secureScriptFoldersRule, which reads the rights back and also reads what
+ *     is directly inside the folder) before anything is trusted in it, and no
+ *     copy is made where that does not pass. ProgramData lets every local
+ *     account put a file into a folder made there before its rights are
+ *     written, so an entry that another account made first is taken over by
+ *     this account or refuses the folder, never accepted as it stands;
  *   - the copy is written whole into a staging file in that folder, checked
  *     against the SHA-256 of the program it came from, and only then moved to
  *     its name (`aicc-helper-<12 hex of that SHA-256>.exe`), so ssh never
@@ -22,7 +26,8 @@
  *     is not run: ssh signs in by key, with a note;
  *   - a copy of an older build goes when this build's is in place.
  * The check and ssh's own start are two steps: what stands between them is
- * the folder's owner-only rights, which keep every other account out.
+ * the folder's owner-only rights, which keep every other account out, and the
+ * copy inside it, which no other account owns or can write (the rule above).
  *
  * Nothing here reads or writes a password, a passphrase or a token.
  */

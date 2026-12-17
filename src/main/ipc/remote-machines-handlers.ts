@@ -43,7 +43,7 @@ import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelpe
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { askpassCopyFolder, askpassCopyMaker } from '../remote-helper/askpass-copy'
-import { secureOwnerOnlyFolders } from '../owner-only-folders'
+import { secureScriptFoldersRule } from '../owner-only-folders'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
 import { deleteMachineCredential, machineCredentialStoreAvailable, readCredential, readMachineCredential, saveMachineCredential } from '../credential-store'
@@ -295,12 +295,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
               return root && /^[A-Za-z]:\\/.test(root) ? path.win32.join(root, 'System32', 'cmd.exe') : null
             }),
             // 2.1.3-beta.39 (lane LEG39, PR 5): where Windows keeps no plain short name for that folder, an owner-only copy of the program
-            // in this account's folder under ProgramData (askpass-copy.ts), made owner-only by the app's own rule, which reads its rights back.
+            // in this account's folder under ProgramData (askpass-copy.ts), made owner-only by the app's own rule for folders of programs, which
+            // reads its rights back and also what is directly inside it (an entry another account made there first is taken over, or refuses the folder).
             copyProgram: askpassCopyMaker({
               folder: () => askpassCopyFolder({ env: process.env, user: os.userInfo().username, home: os.homedir() }),
               secure: async (dir) => {
                 try {
-                  const r = await secureOwnerOnlyFolders([dir])
+                  const r = await secureScriptFoldersRule([dir])
                   return r.length === 1 && r[0].ok
                 } catch {
                   return false

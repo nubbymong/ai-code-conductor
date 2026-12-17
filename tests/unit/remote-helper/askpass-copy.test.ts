@@ -3,7 +3,7 @@
  * outside plain ASCII, with no Windows short name for it, signs in with a
  * password through an owner-only copy of the session helper program in a
  * folder of plain ASCII (src/main/remote-helper/askpass-copy.ts). The folder is
- * made owner-only before anything is put in it, the copy is named by its
+ * made owner-only (and what is inside it read) before anything is put in it, the copy is named by its
  * SHA-256 and checked against it before each use (a changed copy is made again
  * once, and is not run when it does not match), and an old copy goes when a new
  * one is in place. The files here are real, in a folder of the test's own; the
