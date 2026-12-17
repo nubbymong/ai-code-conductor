@@ -64,7 +64,16 @@ That is how the index is written, not how a person remembers their work.
    context. A command, a background result, an interruption, a compaction and a context
    line are drawn as one quiet line (which opens to its text on a press, and when it is
    the match the reader picked); only a message counts as a prompt and gives the outline
-   a tick. A prompt typed while a reply runs is the reader's and is counted once.
+   a tick. A message another agent sent to the session is `background` (it can wait in
+   the queue as a prompt does; a label of its own is the other reading). A prompt typed
+   while a reply runs is the reader's and is counted once, from the queue's own records
+   (`processQueueRecord`, `transcript-normalizer.ts`): an `enqueue` record is the
+   prompt's row (when the prompt is absorbed into the running reply it is the only place
+   its words are written); a `dequeue` owes one user entry with queued words, and only
+   such an entry is taken for the repeat; a `remove` takes out that prompt (the oldest
+   when it has no words); a `popAll` empties the queue; a reply of the assistant ends
+   what is owed. A user entry with the same words that no dequeue announced is a prompt of
+   its own, so a short prompt typed again later ('yes', 'continue') keeps its row.
    Both harnesses' parsers record the kind from now on (parser version 3 in each).
    Nothing compares a stored file's parser version with the current one, so an older
    file is NOT read again: its rows were stored with kind `message`, and the one-time
@@ -73,16 +82,32 @@ That is how the index is written, not how a person remembers their work.
 6. **Built once, in the background, asking nothing.** The worker starts the build as soon
    as it is ready (`BUILD_START_MS` 0), and arms the LOG1 clean-up 10 s after the build
    has ended (`CLEANUP_START_MS`), so the build is never waiting behind a VACUUM and the
-   clean-up never runs under the build. The build goes in steps (`buildStep`): four
-   runs a step, oldest first, 10 ms between steps, each step one transaction. A run
+   clean-up never runs under the build. The build goes in steps (`buildStep`): each
+   step takes runs, oldest first, until its 40 ms (`BUILD_STEP_MS`) are used (at least
+   one, at most 64), each step one transaction, and the next step is armed at once with
+   `setImmediate`, not a timer: on Windows a timer of 0 or 10 ms is 15.6 ms (200
+   chained `setTimeout(0)` took 3 s), so the first draft's four runs and 10 ms spent most
+   of a long history's wait on timers. A query posted meanwhile is answered in the loop's
+   next poll, between two steps; the longest it can wait is one step, which a single long
+   run sets (a run is never split). A run
    whose step throws is stepped past, so one bad run cannot hold back the others; a
    build that stops on an error says so (`failed`), the page shows "Could not load" with
    Retry, and Retry (the `retry` flag of the groups channel) arms it again. The page
    shows grey bars until a `built` notice ends them, and a search typed meanwhile waits
    for it rather than answering "No matches" from an empty table. Afterwards the worker
-   keeps the tables up as rows arrive and a run ends; nothing is rebuilt. Cost: about
-   0.5 s of worker time for 2,501 made-up runs on a development PC in the review round; a
-   real history has longer runs and was not read, so it is not a measure of one.
+   keeps the tables up as rows arrive and a run ends; nothing is rebuilt. Cost, measured on
+   made-up data shaped like a long history (1,357 runs, 1,027,816 rows, 907 files, the
+   user rows mixed as the UX review counted a real install: 34% typed, 53% background
+   results, 6% commands; no real record was read), in one process on a development PC
+   (Windows 11, 24 logical cores, Electron's Node 24, the database a file in the OS temp
+   folder with a warm cache; a cold disk and a slower machine will take longer):
+   four runs a step and a 10 ms timer, the first draft, 341 steps, 4.1 s of work and
+   10.1 s from first step to last; 40 ms a step and `setImmediate`, 38 steps, 3.1 s of
+   work and 3.1 s from first to last (2.4 s in a second run, 2.25 s on a lighter mix of
+   957,092 rows). The wait is now the work, and it stays above two seconds on this shape;
+   the page shows grey bars until it ends. A query posted meanwhile waited a median of 43
+   ms and 208 ms at the 95th percentile (the first draft: 6 ms and 104 ms), and 334 ms at
+   the worst, which is the longest single run; the first draft's worst was 479 ms.
 7. **The rail is gone.** `rail_buckets` and its trigger are dropped, and the full-text
    trigger is narrowed to `AFTER UPDATE OF content`, so a change to a column nothing
    searches no longer rewrites the index (the build reclassifies a row's `kind` and does
@@ -105,7 +130,9 @@ That is how the index is written, not how a person remembers their work.
    outline beside it, search matches in the list in place of the groups. Recent is
    Live, the days of the last 7, and one Earlier fold that opens Dates; Dates is days
    (the last 7 and the rest of this month), then one fold for each month; Machines puts
-   this computer first. It is made of existing parts: the page frame, the shared dialog
+   this computer first. A row says the time of day where its group is one day (Recent's
+   days, a day of Dates) and its day and month everywhere else, a month included, whose
+   rows span many days. It is made of existing parts: the page frame, the shared dialog
    and item menu, the harness mark and the accounts chip. The page's own CSS names its own
    classes and does not reset every button of the page: it is unlayered, so a rule over
    every button beat the utilities of the chip and the transcript's own buttons.
@@ -145,7 +172,8 @@ That is how the index is written, not how a person remembers their work.
 - A resumed conversation is one row, found once. A conversation is called by what
   it was about.
 - The first start after the update spends background time on the build, and none on a
-  later start. A long history takes longer; nothing is asked.
+  later start. A long history takes longer (about 3 s of work for a million rows on a
+  fast PC, see decision 6); nothing is asked.
 - A file whose first rows do not equal an older conversation's rows (for example, a
   resume that began from a summary) is a conversation of its own. That is the safe
   error: nothing is hidden that should be shown.
