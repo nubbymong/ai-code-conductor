@@ -83,7 +83,8 @@ export interface OffThreadSaver {
    * holds for it is answered, sent or written at a quit any more. A job that is already out on the thread
    * may still land an older text; `after` is called with its answer once it has, so the writer can put
    * the file right again (check `kind === 'saved'`: only then did the job change the file). Nothing is
-   * called when no job is out. Never throws.
+   * called when no job is out. The last writer has the only word: a later forget of the same file
+   * replaces the hook of an earlier one (a forget with none leaves none). Never throws.
    */
   forget(file: string, after?: (landed: FileAnswer) => void): void
   /** The quit: the newest text of every file not known to be on the disk is written now, on this thread; later saves go that way too. Answers how many were written. */
@@ -105,7 +106,7 @@ interface FileState {
   swept: boolean
   /** A failure was said and no save has landed since. */
   failedSaid: boolean
-  /** What to call when the job that is out now has landed (forget). */
+  /** What to call when the job that is out now has landed (forget): the last writer's hook, or none. */
   after: Array<(landed: FileAnswer) => void>
 }
 
@@ -223,7 +224,7 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
       }
       if (req.keep === false) lose(st, req)
     }
-    // What somebody else asked to follow this landing (forget) goes first, in the order it was asked.
+    // What the last writer asked to follow this landing (forget) goes first.
     const hooks = st.after
     st.after = []
     for (const hook of hooks) { try { hook(answer) } catch { /* the writer's own failure never stops the saver */ } }
@@ -246,7 +247,9 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
         if (st.unconfirmed) forgotten.add(st.unconfirmed)
         if (st.onThread) {
           forgotten.add(st.onThread)
-          if (after) st.after.push(after)
+          // The LAST writer made the file what it should be, so its hook is the only one that matters: an
+          // earlier writer's rewrite run after a later one's removal would make the removed folder again.
+          st.after = after ? [after] : []
         }
         st.waiting = null
         st.unconfirmed = null
