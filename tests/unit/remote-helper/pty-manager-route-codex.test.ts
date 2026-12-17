@@ -529,7 +529,7 @@ describe('a Codex SSH tab through the session helper', () => {
       },
       bridge: () => (holder.ended ? null : holder.connect()),
     }
-    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-codex' }])
+    noteRestoredRemoteTabs([{ id }])
     captured = null
     spawnPty(tabWin, id, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex', resume: { uuid: ID, cwd: '/home/ops' } })
     expect(captured).toBeNull()
@@ -549,7 +549,7 @@ describe('a Codex SSH tab through the session helper', () => {
       answer: (c) => (c.script === 'anchor' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...second.record(), endpoint: `/tmp/aicc-1000/${second.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${c.values[0]} ${ANCHOR_HELD}\n` } : answer(c)),
       bridge: () => (second.ended ? null : second.connect()),
     }
-    noteRestoredRemoteTabs([{ id: id2, tmuxConfigId: 'cfg-codex' }])
+    noteRestoredRemoteTabs([{ id: id2 }])
     spawnPty(tabWin, id2, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex' })
     await until(() => second.attached !== null && second.launch !== null)
     expect((second.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '--last'])

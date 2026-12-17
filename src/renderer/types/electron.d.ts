@@ -377,7 +377,7 @@ export interface ElectronAPI {
      *  kept session is served with meanwhile; 2.1.3-beta.19: a restored SSH
      *  Persistent tab with no mark with its config id, which main then reads
      *  as under tmux before the tab spawns). */
-    tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+    tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => void
     /** The ids of the tabs an after-update restore brings
      *  back, named at the startup load, before any is restored. */
     tabsComingBack: (sessionIds: string[]) => void
@@ -391,8 +391,8 @@ export interface ElectronAPI {
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
      *  Codex session's Plan mode /plan on another machine. */
     onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
-    /** 2.1.3-beta.30: why this SSH tab's start took the
-     *  usual SSH path while the session helper switch is on, as one line. */
+    /** 2.1.3-beta.30: why this SSH tab's start started
+     *  nothing, as one line (its reason key and sentence). */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** A held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts

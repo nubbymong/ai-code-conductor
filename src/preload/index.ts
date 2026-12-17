@@ -339,7 +339,7 @@ export interface ElectronAPI {
      *  kept session is served with meanwhile; 2.1.3-beta.19: a restored SSH
      *  Persistent tab with no mark with its config id, which main then reads
      *  as under tmux before the tab spawns). */
-    tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+    tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => void
     /** The ids of the tabs an after-update restore brings
      *  back, named at the startup load, before any is restored: a session the
      *  update kept for one waits for it with no time limit from then. */
@@ -355,9 +355,9 @@ export interface ElectronAPI {
      *  Codex session's Plan mode /plan on another machine; only one of
      *  RemotePlanModeWhy's words reaches the callback. */
     onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
-    /** 2.1.3-beta.30: why this SSH tab's start took the
-     *  usual SSH path, and from 2.1.3-beta.38 (the remote cutover) why it
-     *  started nothing, as one line led by the reason's key
+    /** 2.1.3-beta.30: why this SSH tab's start started
+     *  nothing (from 2.1.3-beta.38, the remote cutover; until 2.1.3-beta.39 it
+     *  also said why a start took the usual SSH path), as one line led by the reason's key
      *  (shared/remote-machines.ts routeNoteOf); only a string of 1 to
      *  REMOTE_ROUTE_NOTE_MAX characters reaches the callback. */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
@@ -381,7 +381,7 @@ export interface ElectronAPI {
     report: (report: import('../shared/service-health').PtyIntegrityReport) => void
   }
   /** 2.1.3-beta.34 (Restart session v2): what main has read of the harnesses' updates, and a restart's
-   *  install step where the tab runs (the tab, its harness and, for an SSH tab on the usual path, its
+   *  install step where the tab runs (the tab, its harness and, for an SSH tab, its
    *  machine; never a program, a path or a version). */
   programUpdate: {
     reading: () => Promise<import('../shared/program-update').ProgramUpdateReading | null>

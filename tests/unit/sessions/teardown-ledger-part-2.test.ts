@@ -780,7 +780,7 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('review usage', () => { reviewUsage.recordReview(id, { inputTokens: 1, outputTokens: 1, rateLimit: null }) })
   take('vision sessions', () => {})
   // The restored-tabs message the renderer sends at its start (pty:kill's and the remote helper's marks).
-  take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }]) })
+  take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id }]) })
   take('remote restoredTabs', () => {})
   // The tab's browser pane opens its view (the webview:open handler's own call).
   take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })

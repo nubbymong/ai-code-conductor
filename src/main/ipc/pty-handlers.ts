@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { endRemoteTmuxTab, forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness, remoteTmuxLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
@@ -38,7 +38,7 @@ import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTab
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
-import { detachedDestinationAgrees, type SshDestinationSource } from '../../shared/detached-destination'
+import { detachedDestinationAgrees, normalizeSshPort, type SshDestinationSource } from '../../shared/detached-destination'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
 import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
@@ -441,7 +441,7 @@ export const spawnOptionsSchema = z.object({
   askPrompt: z.string().max(8000).optional(),
   // 2.1.3-beta.19 section 1.2: the tab's saved mark, its session kept by the
   // session helper until it is ended (session-persistence.ts SavedSession.remoteVia).
-  // It keeps a tab off the usual SSH path, and lets it skip the two checks made
+  // It lets the tab skip the two checks made
   // for a new session only (logind, and its config under tmux), because its
   // session is held already (remote-helper/route.ts); every other check of the
   // route still applies to it.
@@ -449,7 +449,7 @@ export const spawnOptionsSchema = z.object({
   // 2.1.3-beta.20 section 3.1.4 (shared/host-accounts.ts HOST_SIGN_IN_SPAWN_FIELD):
   // a sign-in tab, the CLI's own sign-in for `profileId` in that account's folder
   // on the tab's machine, through the session helper only (remote-helper/index.ts
-  // signInPty: never the usual SSH path). Only `true`; it does nothing without `ssh`.
+  // signInPty). Only `true`; it does nothing without `ssh`.
   remoteAccountSignIn: z.literal(true).optional(),
   // A sign-in tab on this computer (useAddAccount,
   // useReauthAccount). With shellOnly and no SSH, main starts the installed
@@ -814,11 +814,11 @@ const sessionGuidanceSchema = z.object({ sessionId: z.string().regex(/^[A-Za-z0-
 /** `pty:tabsRestored`'s payload: the tabs Resume restored,
  *  each its id and (B1d) a local agent tab's configured folder, a bounded
  *  string as pty:spawn's resume folder is (main resolves it as a launch's
- *  folder: resolveCwd, then the canvas store's own floors). 2.1.3-beta.19
- *  section 1.2: a restored SSH Persistent tab with no mark with its config's
- *  id (`tmuxConfigId`), so that config reads as under tmux before the tab
- *  spawns (remote-helper/index.ts noteRestoredRemoteTabs). */
-const tabsRestoredSchema = z.array(z.object({ id: sessionIdSchema, cwd: z.string().min(1).max(4096).optional(), tmuxConfigId: configIdSchema.optional() }).strict()).max(1000)
+ *  folder: resolveCwd, then the canvas store's own floors). 2.1.3-beta.40
+ *  (lane LEG39, PR 6): no config id (`tmuxConfigId`) is taken any more, which
+ *  named a restored SSH Persistent tab's config for the old path's tmux
+ *  reading; this strict schema refuses a payload that carries one. */
+const tabsRestoredSchema = z.array(z.object({ id: sessionIdSchema, cwd: z.string().min(1).max(4096).optional() }).strict()).max(1000)
 
 /** `pty:tabsComingBack`'s payload: the ids of the tabs an
  *  after-update restore brings back, named at the startup load, bounded as
@@ -1993,17 +1993,38 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return remoteHelperFlowState(sessionId) ?? { state: 'connecting' }
   })
 
-  // End of a session left running: the session helper's own tab attached to its session under tmux has that session ended
-  // through the ender (endRemoteTmuxTab), over the machine's own sign-in. The invoke is ORDER-SENSITIVE: nothing may yield
-  // (no await) before the question is answered, or the renderer's pty kill, sent right after the End call, is handled first
-  // and the tab's standing is gone (end-remote-helper-tab.test.ts pins this). Any other tab has nothing to end here: a tab
-  // the helper holds ends with its own close, and 2.1.3-beta.40 (lane LEG39, PR 6) deleted the old SSH path, whose End
-  // reached a host over a second connection, so the answer is 'no-target'. The renderer supplies a session id (and,
-  // for a Restart's End, `restart`) and nothing else; it can neither name a host nor a session to kill.
+  // End of a session left running. Two cases, both through the migration's ender (upgrade/end-left-tmux.ts) over the machine's
+  // own sign-in, and nothing else is ended here:
+  //  1. the session helper's own tab attached to its session under tmux (endRemoteTmuxTab, by the tab's standing);
+  //  2. a session an earlier build (or an Under tmux tab's Leave running) left under tmux with NO tab open, named by the
+  //     Remote Resumable card's Remove with the saved config's id: the machine is the added one that config reaches (never
+  //     a host the renderer names), refused where the config now reaches a different destination than the session was left
+  //     on (#54), and answered 'no-target' where that machine is not added (the window then says how to end it by hand).
+  // The invoke is ORDER-SENSITIVE: nothing may yield (no await) before case 1's question is answered, or the renderer's pty
+  // kill, sent right after the End call, is handled first and the tab's standing is gone (end-remote-helper-tab.test.ts and
+  // end-remote-tmux-tab.test.ts pin this); case 2 reads the saved config and the registry in the same turn. A tab the helper
+  // holds ends with its own close, and 2.1.3-beta.40 (lane LEG39, PR 6) deleted the old SSH path, whose End reached a host
+  // over a second connection (and, for a container, its own way in by name): nothing of that is rebuilt here, so the answer
+  // for such a tab, or for a Restart's End of any other tab, is 'no-target'. The renderer supplies a session id (and, for a
+  // Restart's End, `restart`; for a left-running card, the config id) and nothing else; it can neither name a host nor a
+  // session to kill.
   ipcMain.handle(IPC.SSH_END_REMOTE, async (_event, payload: unknown): Promise<SshEndRemoteResult> => {
     const parsed = endRemoteSchema.parse(payload)
     const sessionId = typeof parsed === 'string' ? parsed : parsed.sessionId
-    return endRemoteTmuxTab(sessionId) ?? { outcome: 'no-target' }
+    const underTmux = endRemoteTmuxTab(sessionId)
+    if (underTmux) return underTmux
+    const configId = typeof parsed === 'string' ? undefined : parsed.configId
+    if (!configId || isRemoteHelperTab(sessionId) || (typeof parsed !== 'string' && parsed.restart === true)) return { outcome: 'no-target' }
+    const saved = findSavedConfig(readConfig('configs'), configId)
+    if (!saved || saved.sessionType !== 'ssh' || !saved.sshConfig) return { outcome: 'no-target' }
+    const s = saved.sshConfig
+    if (recordedDestinationMoved(sessionId, s)) {
+      // The config no longer points where this session was left (#54): ending through it would reach the machine it points
+      // at NOW. Nothing runs; the resume surface's dialog says where the session is and how to end it there.
+      logWarn(`[ssh] endRemote refused for session ${sessionId}: config ${configId} now reaches a different destination than the one the session was left on`)
+      return { outcome: 'no-target' }
+    }
+    return endLeftTmuxSession({ host: s.host, port: normalizeSshPort(s.port), username: s.username }, sessionId)
   })
 
   // SSH Persistent (resume liveness): is a set of DETACHED `ccc-<sessionId>` tmux
@@ -2011,7 +2032,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // ENTIRELY from the SAVED config named by `configId` (host/user/port) with the
   // password from that config's keychain slot — never from the renderer, which
   // supplies only the config id and the candidate session ids. The ids reach the
-  // remote host only through the helper's own list mode, never a command.
+  // remote host only through the helper's own list mode, or (a session an earlier
+  // build left under tmux) as safeSid's output inside an exact tmux target.
   // Fail-open: an unknown/non-SSH config, or any exec failure, returns
   // 'unverified' (not "dead"), so a host that is merely asleep is never mistaken
   // for a wiped session.
@@ -2035,13 +2057,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
     // 2.1.3-beta.19 section 1.2: a session the session helper keeps (a 'helper' entry) is asked of its machine's list
     // mode, one exec. 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path's second check, tmux over a connection of its
-    // own, is deleted: a session left under tmux by an earlier build cannot be verified, so it answers 'unverified'
-    // (fail-open: nothing is pruned, the End and the update's own handling of it stay).
+    // own, is deleted; a session an earlier build left under tmux (any other entry) is asked of its machine in one exec
+    // through the migration's runner (remoteTmuxLiveness). Each part is asked only when the question holds ids of its
+    // kind, and both are asked at once; either part not answering makes the whole answer 'unverified' (fail-open:
+    // nothing is pruned, and the End and the update's own handling stay).
     const kept = new Set(registry.filter((e) => e.mux === 'helper').map((e) => e.sessionId))
     const keptIds = sessionIds.filter((id) => kept.has(id))
-    if (keptIds.length < sessionIds.length) return { outcome: 'unverified', liveSessionIds: [] }
-    if (keptIds.length === 0) return { outcome: 'verified', liveSessionIds: [] }
-    return (await remoteHelperLiveness({ username: s.username, host: s.host, port: Number(s.port) }, keptIds)) ?? { outcome: 'unverified', liveSessionIds: [] }
+    const tmuxIds = sessionIds.filter((id) => !kept.has(id))
+    const target = { username: s.username, host: s.host, port: Number(s.port) }
+    const none: DetachedRemoteLiveness = { outcome: 'verified', liveSessionIds: [] }
+    const [helperPart, tmuxPart] = await Promise.all([
+      keptIds.length === 0 ? none : remoteHelperLiveness(target, keptIds),
+      tmuxIds.length === 0 ? none : remoteTmuxLiveness(target, tmuxIds),
+    ])
+    if (helperPart.outcome !== 'verified' || tmuxPart.outcome !== 'verified') return { outcome: 'unverified', liveSessionIds: [] }
+    return { outcome: 'verified', liveSessionIds: [...helperPart.liveSessionIds, ...tmuxPart.liveSessionIds] }
   })
 
   // SSH Persistent (resume liveness, TIER 1): is a host answering at all? No ssh,

@@ -76,7 +76,7 @@ import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps 
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
-import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
+import { endTmuxSession, liveTmuxSessions, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { codexModelNames } from '../../shared/model-registry'
@@ -495,6 +495,50 @@ export function endRemoteTmuxTab(sessionId: string): Promise<SshEndRemoteResult>
   return typeof path === 'object' ? path.end() : null
 }
 
+/**
+ * 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): End for a session an
+ * earlier build left running under tmux with no tab open (Remove of a Remote
+ * Resumable card): ended through the migration's ender on the machine `target`
+ * names, over its own sign-in. No exec for a target that is not an added
+ * machine, or is a Windows machine (no tmux there): 'no-target', said in the
+ * log, and the window tells the user how to end it by hand. Never throws.
+ */
+export async function endLeftTmuxSession(target: { host: string; port: number; username: string }, sessionId: string): Promise<SshEndRemoteResult> {
+  const d = deps
+  if (!d) return { outcome: 'no-target' }
+  let m: RemoteMachineRecord | undefined
+  try { m = d.machines.findByTarget(target) } catch { m = undefined }
+  if (!m || m.flavour === 'windows') {
+    d.log(`[remote-helper] ${sessionId}: its tmux session was not ended: ${target.username}@${target.host}:${target.port} is ${m ? 'a Windows machine' : 'not an added machine'}`)
+    return { outcome: 'no-target' }
+  }
+  return endTmuxOf(d, m, sessionId)
+}
+
+/**
+ * 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): which of `sessionIds`, left
+ * running under tmux by an earlier build, still run on the machine `target`
+ * names (one exec through the migration's runner and sign-in). 'unverified'
+ * (fail-open: nothing is pruned) when the machine is not added, is a Windows
+ * machine, was not reached, or no tmux answered there.
+ */
+export async function remoteTmuxLiveness(target: { host: string; port: number; username: string }, sessionIds: readonly string[]): Promise<DetachedRemoteLiveness> {
+  const d = deps
+  const unverified: DetachedRemoteLiveness = { outcome: 'unverified', liveSessionIds: [] }
+  if (!d) return unverified
+  let m: RemoteMachineRecord | undefined
+  try { m = d.machines.findByTarget(target) } catch { m = undefined }
+  if (!m || m.flavour === 'windows') return unverified
+  try {
+    const r = await liveTmuxSessions({ runner: d.runner }, sessionIds, { host: m.host, port: m.port, user: m.user })
+    if (r.kind === 'checked') return { outcome: 'verified', liveSessionIds: r.live }
+    d.log(`[remote-helper] the tmux sessions left on ${m.user}@${m.host}:${m.port} were not checked (${r.why})`)
+  } catch (err) {
+    d.log(`[remote-helper] the tmux sessions left on ${m.user}@${m.host}:${m.port} were not checked (${(err as Error).message})`)
+  }
+  return unverified
+}
+
 /** A Restart of tab `sessionId` (forgetRemoteHelperTab): where it is still attached to its session under tmux (no End has completed), that session is ended (the End in flight, or a new try where one failed), the window is told the tab is not under tmux, and the tab's next start waits for the End. */
 function endUnderTmuxAtRestart(sessionId: string): void {
   const path = lastPath.get(sessionId)
@@ -588,10 +632,9 @@ export async function updateRemoteProgram(sessionId: string, providerId: string,
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
  *  Persistent one that starts with no mark is attached to its session under
- *  tmux through the helper (2.1.3-beta.39). `tmuxConfigId` (a restored SSH
- *  Persistent tab with no mark, by its config) is read by nothing since the
- *  old path's deletion (2.1.3-beta.40). */
-export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string; tmuxConfigId?: string }>): void {
+ *  tmux through the helper (2.1.3-beta.39; restoredTabs is what tells such a
+ *  tab from a new one). */
+export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string }>): void {
   for (const t of tabs) restoredTabs.add(t.id)
 }
 

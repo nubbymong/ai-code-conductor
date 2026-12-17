@@ -203,10 +203,16 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
    * The configId is what makes the kill actually land (Phase 3.5). Main has no
    * captured target for a DETACHED remote — `killPty` dropped it, and "Leave
    * running" is a killPty — so the bare-id call resolved 'no-target' and left
-   * the remote tmux + claude alive. Naming the config lets main rebuild the
-   * connection from the saved config on disk. Prefer the id of the config this
-   * entry currently PAIRS with (which follows a re-created config to its new
-   * id) over the one recorded at detach time.
+   * the remote tmux + claude alive. Naming the config lets main find the
+   * machine that saved config reaches and end the session there through the
+   * migration's ender. Prefer the id of the config this entry currently PAIRS
+   * with (which follows a re-created config to its new id) over the one
+   * recorded at detach time.
+   *
+   * 2.1.3-beta.40 (lane LEG39, PR 6): a session that was NOT ended ('failed',
+   * or 'no-target': the machine is not added, or the config no longer reaches
+   * it) is said, with the command that ends it by hand (sshEndNoticeStore); the
+   * card goes either way.
    */
   const removeRemote = useCallback(async (entry: DetachedRemote, mightBeLive: boolean) => {
     const pairing = pairDetachedEntry(entry, configs)
@@ -223,7 +229,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
       // Not awaited: main reads the target as the call arrives, and the result
       // only surfaces when it needs the user (the End notice). Best-effort: the
       // remote is at worst still detached, and the card goes.
-      endRemoteAndReport(entry.sessionId, { sessionId: entry.sessionId, configId })
+      endRemoteAndReport(entry.sessionId, { sessionId: entry.sessionId, configId }, { host: entry.host, username: entry.username })
     }
     dropEntry(entry.sessionId)
   }, [dropEntry, configs])

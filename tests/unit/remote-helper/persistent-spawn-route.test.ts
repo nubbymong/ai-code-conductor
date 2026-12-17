@@ -201,15 +201,15 @@ describe('switch on: an SSH Persistent tab', () => {
     forgetRemoteHelperTab('psr-open-b')
   })
 
-  // D13: a restored unmarked tab not on screen spawns only once shown, so main
-  // learns its config at the restore (tmuxConfigId), not at its spawn. Since
-  // 2.1.3-beta.39 that holds no new tab of the config to anything.
+  // D13: a restored unmarked tab not on screen spawns only once shown. Since
+  // 2.1.3-beta.39 that holds no new tab of its config to anything, and since
+  // 2.1.3-beta.40 main is not told that config at the restore at all.
   it('a new tab of a config whose restored unmarked tab has not spawned yet goes through the helper, kept', async () => {
     forgetRemoteHelperTab('psr-unshown')
     forgetRemoteHelperTab('psr-unshown-new')
     plugIn(true)
     answers()
-    noteRestoredRemoteTabs([{ id: 'psr-unshown', tmuxConfigId: 'cfg-ubuntu' }])
+    noteRestoredRemoteTabs([{ id: 'psr-unshown' }])
     logs = []
     expect(spawnSsh('psr-unshown-new', PERSISTENT, { configId: 'cfg-ubuntu' })).toBeNull()
     expect(await holdKind()).toBe('until-ended')

@@ -561,3 +561,57 @@ describe('every End caller routes the result to the notice, calls End before the
     expect(useSshEndNoticeStore.getState().notices).toEqual([])
   })
 })
+
+/**
+ * 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): a session an earlier build
+ * left running under tmux that Remove of its Remote Resumable card could not
+ * end (End answered 'failed', or 'no-target' for a machine not added or a
+ * config that no longer reaches it). The card goes either way; the notice says
+ * the session may still run, and the command that ends it by hand: tmux's own,
+ * on the session's exact target, built from the session id only.
+ *
+ * Mutants this must catch: the notice shown for a tab the helper holds (its End
+ * answers 'no-target' by design); no notice for a failed End; the command built
+ * from the raw session id; the container's sudo paragraph on a tmux notice.
+ */
+describe('the End notice of a session left under tmux that Remove could not end', () => {
+  const LEFT = { host: 'pi.local', username: 'ops' }
+  const kill = (sid: string) => `tmux kill-session -t '=ccc-${sid}'`
+
+  it.each(['failed', 'no-target'])('an End that answered %s for a left-running card queues the notice, with the exact target of its session', (outcome) => {
+    reportSshEndResult(ODD_SID, { outcome }, LEFT)
+    expect(useSshEndNoticeStore.getState().notices).toMatchObject([{ kind: 'tmux', host: 'ops@pi.local', command: kill('odd_id___x_') }])
+  })
+
+  it('completed shows nothing; nor does any answer when the call named no left-running session (a tab the helper holds answers no-target)', () => {
+    reportSshEndResult(ODD_SID, { outcome: 'completed' }, LEFT)
+    reportSshEndResult(ODD_SID, { outcome: 'no-target' })
+    reportSshEndResult(ODD_SID, { outcome: 'failed' })
+    reportSshEndResult(ODD_SID, 'not a result', LEFT)
+    expect(useSshEndNoticeStore.getState().notices).toEqual([])
+  })
+
+  it('endRemoteAndReport hands the entry to the report: the invoke answers failed, the notice is queued', async () => {
+    setEndRemote(async () => ({ outcome: 'failed' }))
+    endRemoteAndReport('tab-left-1', { sessionId: 'tab-left-1', configId: 'cfgA' }, LEFT)
+    await flush()
+    expect(useSshEndNoticeStore.getState().notices).toMatchObject([{ kind: 'tmux', host: 'ops@pi.local', command: kill('tab-left-1') }])
+  })
+
+  it('the dialog says the card is gone and the session may still run, shows the command, and has no sudo paragraph', async () => {
+    reportSshEndResult('tab-left-1', { outcome: 'no-target' }, LEFT)
+    await act(async () => { root.render(<SshEndNoticeDialog />) })
+    expect(byTest('ssh-end-notice-panel')!.getAttribute('aria-labelledby')).toBe('ssh-end-notice-title')
+    expect(document.getElementById('ssh-end-notice-title')!.textContent).toBe('A session may still be running')
+    expect(byTest('ssh-end-notice-text')!.textContent).toBe('The card is removed, but the session left running on ops@pi.local was not ended: Claude may still be running there.')
+    expect(byTest('ssh-end-notice-run')!.textContent).toBe('To end it, run this on ops@pi.local:')
+    expect(byTest('ssh-end-notice-command')!.textContent).toBe(kill('tab-left-1'))
+    expect(byTest('ssh-end-notice-save')).toBeNull()
+    // The same guards as the container notice: the button does nothing inside the arming delay.
+    await act(async () => { byTest('ssh-end-notice-ok')!.click() })
+    expect(useSshEndNoticeStore.getState().notices).toHaveLength(1)
+    arm()
+    await act(async () => { byTest('ssh-end-notice-ok')!.click() })
+    expect(useSshEndNoticeStore.getState().notices).toEqual([])
+  })
+})

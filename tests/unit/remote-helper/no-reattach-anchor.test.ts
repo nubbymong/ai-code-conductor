@@ -256,7 +256,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   it('a restored one with no mark goes through the helper there (no tmux session the app started outlived its connection) and carries on its conversation', async () => {
     const id = 'nr-restored'
     forgetRemoteHelperTab(id)
-    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-rocky' }])
+    noteRestoredRemoteTabs([{ id }])
     const tab = await started(id)
     try {
       expect(argv(tab.holder)).toContain('--continue')
@@ -272,7 +272,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   // session id), through the helper, not kept.
   it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry of another session, goes through the helper there', async () => {
     forgetRemoteHelperTab('nr-unshown')
-    noteRestoredRemoteTabs([{ id: 'nr-unshown', tmuxConfigId: 'cfg-rocky' }])
+    noteRestoredRemoteTabs([{ id: 'nr-unshown' }])
     registry = [{ sessionId: 'left-1', configId: 'cfg-rocky', host: 'rocky.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'tmux', label: 'Rocky', detachedAt: 1 }]
     const tab = await started('nr-fresh')
     tab.pty.kill()

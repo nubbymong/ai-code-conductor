@@ -233,3 +233,59 @@ export async function endTmuxSession(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>
   if (r.failure || r.code !== 0) return { kind: 'notReached', why: r.failure ?? `the end exited ${r.code}` }
   return { kind: 'ended' }
 }
+
+// ── Which left sessions still run ──────────────────────────────────────────
+
+/** The line the probe prints for each session that still runs, then the session's safeSid. */
+export const TMUX_LIVE_MARK = 'CCC_TMUX_LIVE'
+/** The line the probe prints when a tmux answered at all: without it nothing is said about any session. */
+export const TMUX_CHECKED_MARK = 'CCC_TMUX_CHECKED'
+
+/**
+ * 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): one command that asks the
+ * machine which of `sessionIds` still have a tmux session, through the first
+ * tmux location that answers (the same places as the End and the re-attach).
+ * Under `sh -c`, so a login shell outside the sh family (fish, csh) reads the
+ * same words; the ids reach it only as safeSid's output inside an exact
+ * target. Empty for no id.
+ */
+export function tmuxLiveCommand(sessionIds: readonly string[]): string {
+  if (sessionIds.length === 0) return ''
+  const asks = sessionIds.map((id) => {
+    const sid = safeSid(id)
+    return `if "$t" has-session -t "=ccc-${sid}" 2>/dev/null; then echo ${TMUX_LIVE_MARK} ${sid}; fi`
+  }).join('; ')
+  const script = `f=0; for t in ${TMUX_LOCATIONS.join(' ')}; do if "$t" -V >/dev/null 2>&1; then f=1; ${asks}; break; fi; done; if [ "$f" = 1 ]; then echo ${TMUX_CHECKED_MARK}; fi; true`
+  return `sh -c '${script}'`
+}
+
+export type TmuxLiveOutcome =
+  /** tmux answered: `live` is the ids (as given) whose session runs. */
+  | { kind: 'checked'; live: string[] }
+  /** The machine was not reached, or no tmux answered there: nothing is known. */
+  | { kind: 'notChecked'; why: string }
+
+/** Reads the probe's output: the ids whose session runs, or null where no tmux answered. */
+export function tmuxLiveFrom(output: string, sessionIds: readonly string[]): string[] | null {
+  const lines = output.split(/\r?\n/).map((l) => l.trim())
+  if (!lines.includes(TMUX_CHECKED_MARK)) return null
+  const running = new Set<string>()
+  for (const l of lines) if (l.startsWith(`${TMUX_LIVE_MARK} `)) running.add(l.slice(TMUX_LIVE_MARK.length + 1))
+  return sessionIds.filter((id) => running.has(safeSid(id)))
+}
+
+/**
+ * Asks `target`, a machine added to the app, which of `sessionIds` still have
+ * a tmux session (the Remote Resumable list's check of a session an earlier
+ * build left under tmux): one exec, signed in by the machine's own record. A
+ * POSIX machine only. Fail-open: anything but a tmux's own answer is
+ * `notChecked`, never "none run".
+ */
+export async function liveTmuxSessions(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, sessionIds: readonly string[], target: SshTarget): Promise<TmuxLiveOutcome> {
+  if (sessionIds.length === 0) return { kind: 'checked', live: [] }
+  const r = await execEnd(deps, target, tmuxLiveCommand(sessionIds), false)
+  if (!r.ran) return { kind: 'notChecked', why: r.why }
+  if (r.failure || r.code !== 0) return { kind: 'notChecked', why: r.failure ?? `the check exited ${r.code}` }
+  const live = tmuxLiveFrom(r.out, sessionIds)
+  return live ? { kind: 'checked', live } : { kind: 'notChecked', why: 'no tmux answered on the machine' }
+}

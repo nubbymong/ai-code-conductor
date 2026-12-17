@@ -657,7 +657,7 @@ function remoteKinds(): Kind[] {
       await until(() => held.attached !== null && held.launch !== null, `${id} attached`)
       writePty(id, 'hello\r')
       // The renderer's restore names the tab; the helper's hook feed carries one of its events.
-      handlers.get('pty:tabsRestored')!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }])
+      handlers.get('pty:tabsRestored')!(fromWindow, [{ id }])
       // An agent tab's hook feed (a terminal has none: remote-helper/index.ts plainTerminalPty): a prompt from its holder,
       // then through the feed's own door one event saying the holder dropped some, and enough to overflow its ring.
       if (o.hooks) {

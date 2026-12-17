@@ -1087,7 +1087,7 @@ describe('2.1.3-beta.26: a plain terminal holds no config under tmux', () => {
   it('a restored plain tab the restore named under tmux (noteRestoredRemoteTabs) holds its config there no more once it starts through the helper', async () => {
     const id = 'route-plain-restored'
     forgetRemoteHelperTab(id)
-    noteRestoredRemoteTabs([{ id, tmuxConfigId: 'cfg-plain-restored' }])
+    noteRestoredRemoteTabs([{ id }])
     // 2.1.3-beta.39 (lane LEG39, PR 1): the restore's word holds no new tab of the config to the usual path (only the restored tab itself attaches, by its own id).
     expect(claudeTabOf('cfg-plain-restored', 'route-plain-restored-before').underTmux).toBe(false)
     store = mkdtempSync(join(tmpdir(), 'rh-plain-'))

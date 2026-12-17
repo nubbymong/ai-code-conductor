@@ -468,9 +468,9 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
   })
 
   // D13: a restored unmarked SSH Persistent tab not on screen spawns only once
-  // shown, so main is told its config at the restore, to keep a new tab of
-  // that config off the helper meanwhile.
-  it('main is told the config of each restored SSH Persistent tab with no mark (tmuxConfigId), and of no other tab', async () => {
+  // shown. 2.1.3-beta.40 (lane LEG39, PR 6): main was told its config at the
+  // restore, for the old path's tmux reading; nothing reads it, so no tab names one.
+  it('main is told the id of each restored tab, and the folder of a local agent tab; no SSH tab names its config', async () => {
     tabsToldRestored.length = 0
     await restoreSavedSessions(state([
       ssh('ssh-tmux', {}, 'cfg0tmux'),
@@ -480,27 +480,11 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
       saved({ id: 'local-a', configId: 'cfg0local' }),
     ]), ref(), deps())
     expect(tabsToldRestored[0].tabs).toEqual([
-      { id: 'ssh-tmux', tmuxConfigId: 'cfg0tmux' },
+      { id: 'ssh-tmux' },
       { id: 'ssh-kept' },
       { id: 'ssh-plain' },
       { id: 'ssh-noconfig' },
       { id: 'local-a', cwd: 'C:/work' },
-    ])
-  })
-
-  // 2.1.3-beta.25 plan phase 2: a Codex tab runs through
-  // the session helper only, never on tmux, so a restored one with no mark
-  // (its start started nothing) names no config: it would hold a new Codex
-  // tab of that config back for a tmux session that is not there.
-  it('a restored SSH Persistent Codex tab with no mark names no config', async () => {
-    tabsToldRestored.length = 0
-    await restoreSavedSessions(state([
-      { ...ssh('ssh-codex', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
-      ssh('ssh-claude', {}, 'cfg0claude'),
-    ]), ref(), deps())
-    expect(tabsToldRestored[0].tabs).toEqual([
-      { id: 'ssh-codex' },
-      { id: 'ssh-claude', tmuxConfigId: 'cfg0claude' },
     ])
   })
 
@@ -538,7 +522,7 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
       tabsToldRestored.length = 0
       const d = deps()
       await restoreSavedSessions(state([{ ...ssh('ssh-codex-3', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }]), ref(), d)
-      expect(tabsToldRestored[0].tabs).toEqual([{ id: 'ssh-codex-3', tmuxConfigId: 'cfg0codex' }])
+      expect(tabsToldRestored[0].tabs).toEqual([{ id: 'ssh-codex-3' }])
       await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledWith([{ id: 'ssh-codex-3', configId: 'cfg0codex' }]))
     } finally {
       _resetRendererProviderRegistryForTest()
@@ -591,7 +575,7 @@ describe('restoreSavedSessions -- main hears at the startup load which tabs an a
         { id: 'a', cwd: 'C:/work' },
         { id: 'b', cwd: 'D:/repo' },
         { id: 'c' },
-        { id: 'd', tmuxConfigId: 'cfg0tmux' },
+        { id: 'd' },
         { id: 'e' },
         { id: 'f' },
         { id: 'g' },
