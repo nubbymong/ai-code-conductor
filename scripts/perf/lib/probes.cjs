@@ -161,7 +161,8 @@ function topGrown(a, b, seconds, key, unit, n = 5) {
 /**
  * Main's file calls between two snapshots (their `probe` is readMainProbe's; OPT40 PR 1): calls an
  * hour, the part that were synchronous (held main's thread), the callback and promise forms, the time
- * the synchronous ones took (ms an hour), and the commonest file names. Null without both counters,
+ * the synchronous ones took (ms an hour: the descriptor calls' too), the calls that work on an open
+ * descriptor an hour (a count of their own), and the commonest file names. Null without both counters,
  * across a reinstall of the probe, with no time between, or when a counter went back.
  */
 function fileCallRates(a, b) {
@@ -174,9 +175,13 @@ function fileCallRates(a, b) {
   const sync = grew(A.sync, B.sync)
   const syncMs = grew(A.syncMs, B.syncMs)
   if (calls === null || sync === null) return null
+  // The calls that work on an open descriptor are a count of their own (one file call stays one per open): 0 for a
+  // counter that never held one, which is a count, not a missing one.
+  const fd = grew(A.fd || 0, B.fd || 0)
   return {
     seconds,
     callsPerHour: perHour(calls, seconds),
+    fdPerHour: perHour(fd, seconds),
     syncPerHour: perHour(sync, seconds),
     asyncPerHour: perHour(calls - sync, seconds),
     syncMsPerHour: perHour(syncMs, seconds),
@@ -261,6 +266,7 @@ function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = nul
     logLinesPerHour: logs ? logs.linesPerHour : null,
     fileCallsPerHour: files ? files.callsPerHour : null,
     fileSyncCallsPerHour: files ? files.syncPerHour : null,
+    fileFdCallsPerHour: files ? files.fdPerHour : null,
     fileSyncMsPerHour: files ? files.syncMsPerHour : null,
     messagesPerSec: messages ? messages.perSec : null,
     hookEventsPerSec: messages ? messages.hookPerSec : null,

@@ -878,6 +878,7 @@ const STABLE_ROWS = Object.freeze([
 /** What else the day counted, beside the table. */
 const EXTRA_ROWS = Object.freeze([
   { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncCallsPerHour : null) },
+  { key: 'fileFd', label: 'Calls an hour on an open file (read, write, flush, close), counted apart from the file calls', digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileFdCallsPerHour : null) },
   { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (j.day ? j.day.fileSyncMsPerHour : null) },
   { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (j.day ? j.day.messagesPerSec : null) },
   { key: 'hookEvents', label: 'Hook events that reached the window a second', digits: 1, from: 'day', get: (j) => (j.day ? j.day.hookEventsPerSec : null) },
