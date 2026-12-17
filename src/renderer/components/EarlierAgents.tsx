@@ -103,8 +103,10 @@ function EarlierAgentsDialog({ rows, onClose }: { rows: EarlierAgentRow[]; onClo
   }, [])
   // Let go when the dialog closes or its page is hidden (the page host lets every effect go): the clock stops, and a Copied that was waiting for it reads the button's own words again.
   useEffect(() => () => { if (copiedTimer.current !== null) { clearTimeout(copiedTimer.current); copiedTimer.current = null; setCopied(null) } }, [])
-  // On the row's own change, not at each show of the page: a page shown again does not scroll again.
-  useOnChange(() => { if (open !== null) openItem.current?.scrollIntoView?.({ block: 'nearest' }) }, [open])
+  // The open row's output as it stands: absent while it is being read, then its text, or null when it could not be read. Another row's late answer is not this one's change.
+  const openOutput = open === null ? undefined : outputs[rows[open].id]
+  // On the row's own change and when its output settles (the block grows below the fold, with Copy output in it), not at each show of the page: a page shown again does not scroll again.
+  useOnChange(() => { if (open !== null) openItem.current?.scrollIntoView?.({ block: 'nearest' }) }, [open, openOutput])
 
   /** Asked for only for an agent that saved an output, so an empty answer or a failure is a read that did not work: the row asks again when it is opened again. */
   const readOutput = useCallback(async (id: string) => {
@@ -166,7 +168,7 @@ function EarlierAgentsDialog({ rows, onClose }: { rows: EarlierAgentRow[]; onClo
                 >
                   <span className="flex-1 min-w-0 truncate text-[12.5px]" style={{ color: 'var(--text-primary)' }} title={name}>{name}</span>
                   <span className="shrink-0 w-[68px] text-right text-[11px]" style={{ color: row.status === 'failed' ? 'var(--status-danger)' : 'var(--text-muted)' }}>{STATUS_WORD[row.status] ?? STATUS_WORD.stopped}</span>
-                  <span className="shrink-0 w-[84px] text-right text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{date}</span>
+                  <span className="shrink-0 min-w-[84px] whitespace-nowrap text-right text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{date}</span>
                 </button>
                 {isOpen && (
                   <div className="px-3 pt-1 pb-3 flex flex-col gap-1.5" data-testid="earlier-agent-detail">

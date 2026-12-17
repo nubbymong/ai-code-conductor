@@ -259,15 +259,25 @@ describe('opening a row', () => {
   })
 
   it('brings the opened row into view when it opens, and does not scroll when it closes', async () => {
+    answer([{ ...TIDY, hasOutput: false }, DOCS])
     await mount()
     await openDialog()
     expect(scrolled).not.toHaveBeenCalled()
-    await openRow(1)
+    await openRow(0)
     expect(scrolled).toHaveBeenCalledTimes(1)
-    expect(scrolled.mock.contexts[0]).toBe(all('earlier-agent-item')[1])
+    expect(scrolled.mock.contexts[0]).toBe(all('earlier-agent-item')[0])
     expect(scrolled.mock.calls[0][0]).toEqual({ block: 'nearest' })
-    await openRow(1)
+    await openRow(0)
     expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('brings a row with an output into view on the click and again when the output is read, and not when it closes', async () => {
+    await mount()
+    await openDialog()
+    await openRow(1)
+    expect(scrolled).toHaveBeenCalledTimes(2)
+    await openRow(1)
+    expect(scrolled).toHaveBeenCalledTimes(2)
   })
 
   it('brings the open row into view again when its output arrives, so the block and Copy output are in view', async () => {
