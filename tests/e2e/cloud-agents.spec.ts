@@ -13,10 +13,14 @@
  *  2. the pane holds at most one live WebGL context, repaints in place when
  *     the theme flips, shows its SVG paths on a forced loss and the canvas
  *     again on a restore, and leaves no live context when the tab is left;
+ *     coming back makes exactly ONE new context (paneMade rises by one);
  *  3. with four shell tabs open, twenty visits to the tab and back lose no
- *     terminal context and leave no terminal blank; Earlier agents then lists
- *     both saved agents read-only (at 1280 by 720, with the long output), and
- *     the saved file is byte for byte as it was.
+ *     terminal context and leave no terminal blank, and make exactly twenty
+ *     pane contexts (one per visit, none thrown away); the header keeps Close
+ *     as its rightmost control and the eight chapters inside their strip
+ *     (at 1280 by 720, where the pane is wide enough, and at 1366 by 768);
+ *     Earlier agents then lists both saved agents read-only (at 1280 by 720,
+ *     with the long output), and the saved file is byte for byte as it was.
  *
  * Whether the runner gives WebGL at all is probed first, before the page is
  * instrumented. When it does not, test 2 asserts the SVG path, logs that it was
@@ -110,6 +114,34 @@ async function visit(): Promise<void> {
 async function leave(): Promise<void> {
   await pagePanel().getByTestId('orchestration-preview-close').click()
   await expect(pagePanel()).toBeHidden({ timeout: 10_000 })
+}
+
+/** The header as it stands: where Close is against every other control on its row and the pane's edge, and
+ *  whether the chapter strip holds all eight chapters without scrolling. */
+const headerFacts = () => pane().evaluate((nc) => {
+  const right = (el: Element | null) => el?.getBoundingClientRect().right ?? Number.NaN
+  const strip = nc.querySelector('.nc-chapters') as HTMLElement
+  const close = nc.querySelector('.nc-bar [aria-label=Close]')!.getBoundingClientRect()
+  // The controls on Close's own row: in the tall layout the chapters are a second row, which has no bearing.
+  const controls = [...nc.querySelectorAll('.nc-bar button, .nc-chapters button')].filter((c) => {
+    const r = c.getBoundingClientRect()
+    return r.top < close.bottom && r.bottom > close.top
+  })
+  return {
+    paneWidth: Math.round(nc.getBoundingClientRect().width),
+    paneHeight: Math.round(nc.getBoundingClientRect().height),
+    closeRight: Math.round(right(nc.querySelector('.nc-bar [aria-label=Close]'))),
+    otherRight: Math.round(Math.max(...controls.filter((c) => c.getAttribute('aria-label') !== 'Close').map(right))),
+    paneRight: Math.round(nc.getBoundingClientRect().right),
+    stripScroll: strip.scrollWidth,
+    stripClient: strip.clientWidth,
+  }
+})
+
+/** Close is the header's rightmost control and sits at the pane's edge, as on every other page. */
+function expectCloseAtTheEnd(f: Awaited<ReturnType<typeof headerFacts>>, where: string): void {
+  expect(f.closeRight, where + ': the header\'s controls end at Close, which is the rightmost').toBeGreaterThanOrEqual(f.otherRight)
+  expect(f.paneRight - f.closeRight, where + ': Close sits at the pane\'s right edge').toBeLessThanOrEqual(24)
 }
 
 /** What the layout was, for the message of a canvas that never came. */
@@ -245,11 +277,14 @@ test.describe('Orchestration preview page', () => {
     await expect(svg).toHaveCount(0)
 
     // Leaving the tab leaves no live context of the pane; coming back makes exactly one.
+    const madeBeforeLeaving = (await gl()).paneMade
     await leave()
     await expect.poll(async () => (await gl()).paneLive, { message: 'live pane contexts with the tab left' }).toBe(0)
     await visit()
     await expect(canvas).toBeVisible({ timeout: 15_000 })
     await expect.poll(async () => (await gl()).paneLive, { message: 'live pane contexts on coming back' }).toBe(1)
+    // One made for the return, none made and thrown away: the page host sets every effect up again at a show.
+    expect((await gl()).paneMade - madeBeforeLeaving, 'pane contexts made by one return').toBe(1)
     expect((await gl()).panePeak, 'live pane contexts at once, over the whole test').toBe(1)
     await leave()
     await expect.poll(async () => (await gl()).paneLive).toBe(0)
@@ -281,6 +316,7 @@ test.describe('Orchestration preview page', () => {
     console.log(`[orchestration-preview e2e] contexts: before ${JSON.stringify(before)}; after ${JSON.stringify(after)}`)
     expect(after.otherLostOnPage - before.otherLostOnPage, 'losses seen by a terminal canvas on the page').toBe(0)
     if (webgl) {
+      expect(after.paneMade - before.paneMade, 'pane contexts made over twenty visits (one each)').toBe(20)
       expect(after.panePeak, 'live pane contexts at once').toBeLessThanOrEqual(1)
       await expect.poll(async () => (await gl()).paneLive).toBe(0)
     }
@@ -288,6 +324,18 @@ test.describe('Orchestration preview page', () => {
     // Earlier agents: both saved agents, read-only; the long output stays inside the dialog.
     await visit()
     await expect(pagePanel().getByTestId('earlier-agents-count')).toHaveText('2')
+    // The header with Earlier agents in it: Close is its rightmost control. The strip holds all eight chapters
+    // where the pane is wide enough for them (1024 px), and always at 1366 by 768.
+    const small = await headerFacts()
+    console.log(`[orchestration-preview e2e] header at ${drawn.width}x${drawn.height}: ${JSON.stringify(small)}`)
+    expectCloseAtTheEnd(small, '1280 by 720')
+    if (small.paneWidth >= 1024) expect(small.stripScroll, 'the chapter strip scrolls (pane ' + small.paneWidth + ' px wide)').toBeLessThanOrEqual(small.stripClient + 1)
+    const wide = await size(1366, 768)
+    const bigger = await headerFacts()
+    console.log(`[orchestration-preview e2e] header at ${wide.width}x${wide.height}: ${JSON.stringify(bigger)}`)
+    expectCloseAtTheEnd(bigger, '1366 by 768')
+    expect(bigger.stripScroll, 'the chapter strip scrolls (pane ' + bigger.paneWidth + ' px wide)').toBeLessThanOrEqual(bigger.stripClient + 1)
+    await size(1280, 720)
     await pagePanel().getByTestId('earlier-agents-open').click()
     const dialog = page.getByTestId('earlier-agents-dialog')
     await expect(dialog).toBeVisible()
