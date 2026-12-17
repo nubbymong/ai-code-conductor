@@ -17,6 +17,7 @@ import { act } from 'react'
 import {
   useWindowedTurns,
   PAGE_SIZE,
+  MAX_PAGES,
   type Logs2Message,
 } from '../../../../src/renderer/hooks/useWindowedTurns'
 import { TabOnScreen } from '../../../../src/renderer/stores/paneOcclusionStore'
@@ -62,6 +63,8 @@ function makeMsg(idx: number): Logs2Message {
 }
 
 const ALL: Logs2Message[] = Array.from({ length: TOTAL }, (_, i) => makeMsg(i))
+// What the mock serves: the whole synthetic run, unless a test swaps it (a short one, a longer one).
+let DATA: Logs2Message[] = ALL
 
 // Serve a window of the synthetic transcript according to anchor/dir. This
 // MIRRORS the real backend's strict-exclusive tuple semantics (transcripts-db.ts
@@ -82,17 +85,17 @@ function serve(args: {
   if (!args.anchor || args.anchor === 'tail') {
     // 'tail' + 'newer' is empty in the backend (nothing after the tail); the
     // hook never issues it, so this branch only needs the older/default case.
-    return ALL.slice(Math.max(0, TOTAL - limit))
+    return DATA.slice(Math.max(0, DATA.length - limit))
   }
   const { idx } = args.anchor
   if (args.dir === 'newer') {
     // Strictly AFTER idx → first returned row is idx+1. For idx:-1 that's row 0.
     const start = idx + 1
-    return ALL.slice(Math.max(0, start), Math.max(0, start) + limit)
+    return DATA.slice(Math.max(0, start), Math.max(0, start) + limit)
   }
   // 'older' (or no dir, which the backend coerces to 'older'): strictly BEFORE idx.
   const end = idx
-  return ALL.slice(Math.max(0, end - limit), Math.max(0, end))
+  return DATA.slice(Math.max(0, end - limit), Math.max(0, end))
 }
 
 let readMessages: ReturnType<typeof vi.fn>
@@ -100,6 +103,7 @@ let onNewCb: ((e: { sessionId: string; configId: string | null; count: number })
 let unsub: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
+  DATA = ALL
   onNewCb = null
   unsub = vi.fn()
   readMessages = vi.fn(async (args: any) => serve(args))
@@ -496,5 +500,211 @@ describe('useWindowedTurns: the live follow is for the pane on screen (LG1)', ()
     await flush()
     expect(subs.size).toBe(1)
     t.unmount()
+  })
+})
+
+// ---- LOGS40 PR 2: pages of 200, both ways ----------------------------------
+describe('useWindowedTurns: pages both ways (LOGS40)', () => {
+  const key = (m: Logs2Message) => m.idx
+  const idxs = (r: { current: ReturnType<typeof useWindowedTurns> }) => r.current.messages.map(key)
+
+  it('three pages are held (control: unchanged by this lane)', () => {
+    expect(MAX_PAGES).toBe(3)
+  })
+
+  it('a page is 200 rows', async () => {
+    expect(PAGE_SIZE).toBe(200)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    expect(readMessages.mock.calls[0][0].limit).toBe(200)
+    expect(result.current.messages.length).toBe(200)
+  })
+
+  it('opens at the end, and at the start only when the whole conversation fits one page', async () => {
+    const a = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    expect(a.result.current.atEnd).toBe(true)
+    expect(a.result.current.atStart).toBe(false)
+    a.unmount()
+    DATA = ALL.slice(0, 40)
+    const b = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    expect(b.result.current.atStart).toBe(true)
+    expect(b.result.current.atEnd).toBe(true)
+  })
+
+  it('loadOlder at the very start reads nothing more, and says it is at the start', async () => {
+    DATA = ALL.slice(0, 40)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    const before = readMessages.mock.calls.length
+    await act(async () => { await result.current.loadOlder() })
+    expect(readMessages.mock.calls.length).toBe(before)
+  })
+
+  it('a jump reads 100 rows before the line and 100 after it, and lands it in the middle', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    const from = readMessages.mock.calls.length
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 500 }) })
+    await flush()
+    const calls = readMessages.mock.calls.slice(from).map((c) => c[0])
+    const older = calls.find((a) => a.dir === 'older')
+    const newer = calls.find((a) => a.dir === 'newer')
+    expect(older.limit).toBe(100)
+    expect(older.anchor).toEqual({ runId: RUN, idx: 500 })
+    expect(newer.limit).toBe(101) // the line and 100 after it
+    expect(newer.anchor).toEqual({ runId: RUN, idx: 499 })
+    const ids = idxs(result)
+    expect(ids[0]).toBe(400)
+    expect(ids[ids.length - 1]).toBe(600)
+    expect(ids.indexOf(500)).toBe(100)
+    expect(result.current.atStart).toBe(false)
+    expect(result.current.atEnd).toBe(false)
+    expect(result.current.follow).toBe(false)
+  })
+
+  it('a jump near the start or the end knows it is there', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 30 }) })
+    await flush()
+    expect(result.current.atStart).toBe(true)
+    expect(result.current.atEnd).toBe(false)
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: TOTAL - 10 }) })
+    await flush()
+    expect(result.current.atStart).toBe(false)
+    expect(result.current.atEnd).toBe(true)
+  })
+
+  it('loadNewer reads the page after the last row held, and appends it', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 300 }) })
+    await flush()
+    const last = result.current.messages[result.current.messages.length - 1]
+    const from = readMessages.mock.calls.length
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    const call = readMessages.mock.calls[from][0]
+    expect(call.dir).toBe('newer')
+    expect(call.limit).toBe(200)
+    expect(call.anchor).toEqual({ runId: RUN, idx: last.idx })
+    const ids = idxs(result)
+    expect(ids[ids.length - 1]).toBe(last.idx + 200)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(result.current.atEnd).toBe(false)
+  })
+
+  it('loadNewer reaching the end says so, and then reads nothing', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: TOTAL - 250 }) })
+    await flush()
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(TOTAL - 1)
+    const from = readMessages.mock.calls.length
+    await act(async () => { await result.current.loadNewer() })
+    expect(readMessages.mock.calls.length).toBe(from)
+  })
+
+  it('holds three pages going down too: the oldest goes, the start is no longer held, and the view is told', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 100 }) })
+    await flush()
+    expect(result.current.atStart).toBe(false)
+    const token = result.current.trimToken
+    for (let i = 0; i < 3; i++) {
+      await act(async () => { await result.current.loadNewer() })
+      await flush()
+    }
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(result.current.messages.length).toBeLessThanOrEqual(MAX_PAGES * PAGE_SIZE)
+    expect(result.current.trimToken).toBeGreaterThan(token)
+    expect(result.current.atStart).toBe(false)
+  })
+
+  it('loading older until the newest page goes means the end is no longer held', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    for (let i = 0; i < 3; i++) {
+      await act(async () => { await result.current.loadOlder() })
+      await flush()
+    }
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(result.current.atEnd).toBe(false)
+    const from = readMessages.mock.calls.length
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 1 }) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from) // no live read away from the end
+  })
+
+  it('live follow is at the end and only while followed: a push while scrolled up reads nothing but says there is more below', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    act(() => result.current.setFollow(false))
+    const from = readMessages.mock.calls.length
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 2 }) })
+    await flush()
+    expect(readMessages.mock.calls.length).toBe(from)
+    expect(result.current.atEnd).toBe(false)
+    // reading down to the new lines is Newer's job, and it ends at the end again
+    DATA = [...ALL, makeMsg(TOTAL), makeMsg(TOTAL + 1)]
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    expect(result.current.atEnd).toBe(true)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(TOTAL + 1)
+  })
+
+  it('a reader away from the end cannot be made to follow', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 300 }) })
+    await flush()
+    act(() => result.current.setFollow(true))
+    expect(result.current.follow).toBe(false)
+  })
+
+  it('a live refresh of the tail joins what is held: no gap and no row twice', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(idxs(result)[0]).toBe(TOTAL - 2 * PAGE_SIZE)
+    DATA = [...ALL, makeMsg(TOTAL), makeMsg(TOTAL + 1), makeMsg(TOTAL + 2)]
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 3 }) })
+    await flush()
+    const ids = idxs(result)
+    expect(ids[ids.length - 1]).toBe(TOTAL + 2)
+    expect(ids[0]).toBe(TOTAL - 2 * PAGE_SIZE) // the older page is still held
+    for (let i = 1; i < ids.length; i++) expect(ids[i]).toBe(ids[i - 1] + 1) // contiguous
+    expect(result.current.pageCount).toBeLessThanOrEqual(MAX_PAGES)
+  })
+
+  it('a live refresh keeps memory flat: rows beyond three pages are let go from the top', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    for (let n = 1; n <= 8; n++) {
+      DATA = [...ALL, ...Array.from({ length: n * 150 }, (_, i) => makeMsg(TOTAL + i))]
+      act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 150 }) })
+      await flush()
+    }
+    expect(result.current.messages.length).toBeLessThanOrEqual(MAX_PAGES * PAGE_SIZE)
+    const ids = idxs(result)
+    expect(ids[ids.length - 1]).toBe(TOTAL + 8 * 150 - 1)
+    expect(result.current.atEnd).toBe(true)
+  })
+
+  it('a conversation scope pages the same way (the page asks by conversation)', async () => {
+    const { result } = renderHook(() => useWindowedTurns({ conversationId: 7 }))
+    await flush()
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(readMessages.mock.calls[1][0].scope).toEqual({ conversationId: 7 })
+    expect(result.current.messages.length).toBe(2 * PAGE_SIZE)
   })
 })
