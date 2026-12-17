@@ -1046,6 +1046,7 @@ describe('useWindowedTurns: fills, and where following comes back (LOGS40 second
   })
 
   it('a newer page that lands at the end for a reader who jumped there does not make them follow: the end was never held', async () => {
+    DATA = rowsTo(500)
     const { result } = renderHook(() => useWindowedTurns(SCOPE))
     await flush()
     await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 350 }) })
