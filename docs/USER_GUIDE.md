@@ -733,7 +733,8 @@ accounts of both assistants, two chips after the views, **Claude** and
 **Codex**, list only that assistant's (press the pressed one again for both).
 Click a card for its details in the right bar, among them **Machines**, the
 machines it is signed in on; right-click it (or press **Shift+F10**) for
-**Open details**, **Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**.
+**Open details**, **Rename**, **Make active** or **Make inactive**, and
+**Mark as throwaway**.
 A state that needs a sentence shows as a word or two, such as **Needs
 attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):

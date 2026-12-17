@@ -8,8 +8,10 @@
 // one-word name); a press lists only that assistant's accounts, a press on the
 // pressed one lists both again. The chip is the saved context's providerId,
 // the field beta.31's overview tile pressed; the tile went in beta.32 and the
-// token that named it goes with these chips.
-import React from 'react'
+// token that named it goes with these chips. A hairline sets the group apart
+// (a second choice, not another view); the last chip let go takes the group
+// with it, and the focus goes on to the row's last chip, not to the body.
+import React, { useLayoutEffect, useRef } from 'react'
 import type { AccountContext, AccountView as SavedView } from '../../../shared/account-views'
 import type { ProviderId } from '../../../shared/providers'
 import { harnessName } from '../sidebar/Badges'
@@ -50,9 +52,24 @@ export function Contexts({ context, views, harnesses, editingId, onChange, onNew
   onEditView: (id: string) => void
 }) {
   const kind = context.kind
+  const rowRef = useRef<HTMLDivElement>(null)
+  const groupRef = useRef<HTMLDivElement>(null)
+  // A chip pressed with the focus on it, and the group gone once the page has
+  // drawn again (an assistant that holds nothing, let go): the focus was on
+  // that chip, so it goes to the row's last chip.
+  const focusBack = useRef(false)
+  useLayoutEffect(() => {
+    if (!focusBack.current) return
+    focusBack.current = false
+    if (!groupRef.current) rowRef.current?.querySelector<HTMLElement>('[data-testid="accounts-new-view"]')?.focus()
+  })
+  const press = (id: ProviderId) => {
+    focusBack.current = !!groupRef.current?.contains(document.activeElement)
+    onChange({ ...context, providerId: context.providerId === id ? undefined : id })
+  }
   return (
     <div className="flex items-center gap-2 min-w-0" data-testid="accounts-contexts">
-      <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto py-0.5" role="group" aria-label="Contexts" data-testid="accounts-contexts-row">
+      <div ref={rowRef} className="flex items-center gap-1.5 min-w-0 overflow-x-auto py-0.5" role="group" aria-label="Contexts" data-testid="accounts-contexts-row">
         <Chip pressed={kind === 'availability'} onClick={() => onChange({ ...context, kind: 'availability', viewId: undefined })} testId="accounts-context-availability">Availability</Chip>
         {kind === 'availability' && (
           <button
@@ -92,21 +109,24 @@ export function Contexts({ context, views, harnesses, editingId, onChange, onNew
         <Chip pressed={editingId === 'new'} onClick={onNewView} testId="accounts-new-view">New view</Chip>
       </div>
       {harnesses.length >= 2 && (
-        <div className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Assistant" data-testid="accounts-harness-filters">
-          {harnesses.map((id) => (
-            <Chip
-              key={id}
-              pressed={context.providerId === id}
-              onClick={() => onChange({ ...context, providerId: context.providerId === id ? undefined : id })}
-              testId={`accounts-harness-filter-${id}`}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <AccountsHarnessMark providerId={id} decorative />
-                {harnessName(id)}
-              </span>
-            </Chip>
-          ))}
-        </div>
+        <>
+          <span aria-hidden className="w-px h-4 shrink-0" style={{ background: 'var(--border-subtle)' }} data-testid="accounts-harness-divider" />
+          <div ref={groupRef} className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Assistant" data-testid="accounts-harness-filters">
+            {harnesses.map((id) => (
+              <Chip
+                key={id}
+                pressed={context.providerId === id}
+                onClick={() => press(id)}
+                testId={`accounts-harness-filter-${id}`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <AccountsHarnessMark providerId={id} decorative />
+                  {harnessName(id)}
+                </span>
+              </Chip>
+            ))}
+          </div>
+        </>
       )}
     </div>
   )

@@ -6,8 +6,8 @@
 // assistant's accounts at a time.
 //
 //  - The list: the contexts (Contexts.tsx: Availability with "Hide in use",
-//    All, the saved views, New view, and the assistant chips) over one card per account
-//    (AccountCard.tsx), each CARD_WIDTH_PX wide, in two left-aligned
+//    All, the saved views, New view, and the assistant chips) over one card
+//    per account (AccountCard.tsx), each CARD_WIDTH_PX wide, in two left-aligned
 //    columns from CARD_TWO_COLUMNS_PAGE_PX of PAGE (one under it: the
 //    page's width decides, so opening the bar never moves a card; the
 //    approved mockup v2 of 2.1.3-beta.33), in the Account usage page's groups: In use, Available, Not
@@ -199,6 +199,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const context: AccountContext = chosenContext.providerId && !providersOn.includes(chosenContext.providerId)
     ? (({ providerId: _p, ...rest }) => rest)(chosenContext)
     : chosenContext
+  // What an add that finishes later sees: the context now, not the one of the
+  // drawing that started it.
+  const contextNow = useRef(context)
+  contextNow.current = context
   const setContext = (next: AccountContext) => {
     const clean: AccountContext = { kind: next.kind }
     if (next.kind === 'view' && next.viewId) clean.viewId = next.viewId
@@ -410,7 +414,16 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     : bar.mode === 'details'
       ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onMenuItems={onMenuItems} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
       : bar.mode === 'add'
-        ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => { const why = await actions.addWith(p, choice); if (!why) closeBar(); return why }} onAccent={setAddAccent} />
+        ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => {
+          const why = await actions.addWith(p, choice)
+          if (!why) {
+            // The new card must be on the list: a chip for another assistant is let go with the bar.
+            const now = contextNow.current
+            if (now.providerId && now.providerId !== p) setContext({ ...now, providerId: undefined })
+            closeBar()
+          }
+          return why
+        }} onAccent={setAddAccent} />
         : <ViewEditor view={bar.view} saved={bar.saved} providers={providersOn} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
 
   const empty = settled && items.length === 0 && !data.profiles.loadError
@@ -489,7 +502,12 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                   views={views}
                   harnesses={harnesses}
                   editingId={bar?.mode === 'view' ? (bar.saved ? bar.view.id : 'new') : null}
-                  onChange={(c) => { if (bar?.mode === 'view') closeBar(); setContext(c) }}
+                  onChange={(c) => {
+                    // The bar goes with its subject: the view editor, and the details of
+                    // an account the other assistant's chip leaves off the list.
+                    if (bar?.mode === 'view' || (bar?.mode === 'details' && c.providerId && shownItem && shownItem.providerId !== c.providerId)) closeBar()
+                    setContext(c)
+                  }}
                   onNewView={() => setBar({ mode: 'view', view: { id: newViewId(), name: '', rules: [] }, saved: false })}
                   onEditView={(id) => { const v = views.find((x) => x.id === id); if (v) setBar({ mode: 'view', view: v, saved: true }) }}
                 />
