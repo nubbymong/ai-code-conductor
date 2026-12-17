@@ -105,15 +105,33 @@ describe('src/main/remote-helper keeps no rule to the app on Windows', () => {
 
 // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): what is and is not known of a Windows ssh older than 8.4 is said as it is. The older askpass rule
 // is held on OpenSSH 8.2 on Linux (the askpass-older-ssh CI job); on Windows it was not probed, and probe P2 (ADR-030) did not measure it: P2 ran a
-// 9.5 ssh with a hidden console, no DISPLAY and no SSH_ASKPASS_REQUIRE, which waited on that console.
+// 9.5 ssh with a hidden console, no DISPLAY and no SSH_ASKPASS_REQUIRE, which waited on that console. Round 2: the fallback (Update ssh, with Check)
+// is accepted for beta.39 as an unprobed one, so no file may say the rule cannot run there, as if it had been tried and had failed.
 describe('what is said of a Windows ssh older than 8.4', () => {
   /** A file's text on one line, its comment marks left out, so a sentence that wraps is still one. */
   const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8').replace(/\s+/g, ' ').replace(/ (\*|\/\/) /g, ' ')
   // Written in parts, so this file does not hold the sentences it looks for.
-  const CREDITS = [new RegExp(['hidden console \\((probe )?', 'P2\\)'].join('')), new RegExp(['has no way ', 'into'].join(''))]
+  const CREDITS = [
+    new RegExp(['hidden console \\((probe )?', 'P2\\)'].join('')),
+    new RegExp(['has no way ', 'into'].join('')),
+    // Round 2: the same credit in other words, and the claim itself.
+    new RegExp(['hidden console, (\\(?probe )?', 'P2'].join(''), 'i'),
+    new RegExp(['waits? on its (hidden )?', 'console'].join(''), 'i'),
+    new RegExp(['rule ', 'cannot run'].join(''), 'i'),
+  ]
+  /** Every file that speaks of the older rule on Windows: the broker, the protocol, the tests of the route, the shape map and the update's table, and this lane's log. */
+  const SAYS = [
+    'src/main/remote-helper/askpass.ts',
+    'docs/remote/helper-protocol.md',
+    'tests/unit/remote-helper/askpass.test.ts',
+    'tests/unit/remote-helper/route-password.test.ts',
+    'tests/unit/remote-helper/saved-shape-map.test.ts',
+    'tests/unit/upgrade/config-types.test.ts',
+    'CONTEXT.d/2026-12-16-b39-leg39-pr5-password-askpass.md',
+  ]
 
-  it('no sentence credits probe P2 with the older rule\'s failure on Windows, or says its client cannot take a session of its own', () => {
-    for (const rel of ['src/main/remote-helper/askpass.ts', 'docs/remote/helper-protocol.md', 'tests/unit/remote-helper/askpass.test.ts', 'CONTEXT.d/2026-12-16-b39-leg39-pr5-password-askpass.md']) {
+  it('no sentence credits probe P2 with the older rule\'s failure on Windows, says its client cannot take a session of its own, or says the rule cannot run there', () => {
+    for (const rel of SAYS) {
       const text = read(rel)
       for (const re of CREDITS) expect(text, `${rel}: ${re}`).not.toMatch(re)
     }
@@ -125,5 +143,13 @@ describe('what is said of a Windows ssh older than 8.4', () => {
       expect(text, rel).toContain('not probed')
       expect(text, rel).toMatch(/P2 (ran|measured) a 9\.5 ssh/)
     }
+  })
+
+  // Round 2: the fragment records that the fallback was accepted for beta.39, and that a probe of a Windows ssh older than 8.4 is on the beta.40 list.
+  it('the lane\'s log records the acceptance for beta.39 and the Windows probe on the beta.40 list', () => {
+    const text = read('CONTEXT.d/2026-12-16-b39-leg39-pr5-password-askpass.md')
+    expect(text).toMatch(/accepted for beta\.39/i)
+    expect(text).toMatch(/beta\.40 list/i)
+    expect(text).toMatch(/Win32-OpenSSH 8\.1/)
   })
 })
