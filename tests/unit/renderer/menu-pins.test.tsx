@@ -13,7 +13,8 @@
 // PR 1 pins the 20 menus it moves (Services, Sentinel, Accounts, Machines, the
 // canvas menus and the notices); PR 2 the sidebar's (1 to 9), a tab's (10),
 // the terminal's (13) and the Model pill's (15); PR 3 the command bar's (16
-// to 22) and Snap's (23). 41, the Start session dialog's Account menu, joined
+// to 22) and Snap's (23). 43, a page tab's menu (One page tab, 2.1.3-beta.40),
+// is pinned beside the tab's own (10). 41, the Start session dialog's Account menu, joined
 // with the dialog's move off its native dropdown (lane PICKA38). The Model and
 // Effort controls (lane PICKM38) make 15 the Model menu and add 42, the Effort
 // menu, pinned here on Claude Code; the other harness's states are pinned
@@ -1038,6 +1039,33 @@ const PINS: Pin[] = [
     }],
   },
   {
+    n: 43, menu: 'Page tab',
+    states: [
+      {
+        state: 'the page tab: Pin tab, then Close (none of it red: closing a page ends nothing)',
+        open: async () => {
+          useSessionStore.setState({ sessions: [tabSession('s1')], activeSessionId: 's1', renamingSessionId: null } as never)
+          await draw(<TabBar activeView="sessions" openPageTabs={['insights']} pinnedPages={[]} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} onUnpinPage={() => {}} />)
+          await rightClick(byTest('page-tab'))
+          return byTest('page-tab-menu')
+        },
+        read: menuLines,
+        lines: ['Pin tab', 'Close'],
+      },
+      {
+        state: 'a pinned tab: Unpin tab, then Close',
+        open: async () => {
+          useSessionStore.setState({ sessions: [tabSession('s1')], activeSessionId: 's1', renamingSessionId: null } as never)
+          await draw(<TabBar activeView="sessions" openPageTabs={['insights', 'logs']} pinnedPages={['insights']} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} onUnpinPage={() => {}} />)
+          await rightClick(document.querySelectorAll('[data-testid="page-tab"]')[0])
+          return byTest('page-tab-menu')
+        },
+        read: menuLines,
+        lines: ['Unpin tab', 'Close'],
+      },
+    ],
+  },
+  {
     n: 13, menu: 'Terminal',
     states: (['text selected, a link under the pointer', 'nothing selected'] as const).map((state) => ({
       state,
@@ -1311,10 +1339,10 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('every live menu of the inventory, 1 to 42 (14, the conversation caret, is retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu), is pinned, each once', () => {
+  it('every live menu of the inventory, 1 to 43 (14, the conversation caret, is retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu), is pinned, each once', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
-    expect(ns.sort((a, b) => a - b)).toEqual(Array.from({ length: 42 }, (_, i) => i + 1).filter((n) => n !== 14))
+    expect(ns.sort((a, b) => a - b)).toEqual(Array.from({ length: 43 }, (_, i) => i + 1).filter((n) => n !== 14))
   })
 
   for (const pin of PINS) {

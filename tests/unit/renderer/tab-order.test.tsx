@@ -89,13 +89,14 @@ describe('the tab bar in the sidebar\'s order', () => {
     container.remove()
     useConfigStore.setState({ sections: [], groups: [], configs: [] } as never)
   })
-  const render = (pages: ViewType[] = []) => act(() => { root.render(<TabBar activeView="sessions" openPageTabs={pages} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} />) })
-  const tabs = () => Array.from(container.querySelectorAll('[data-testid="session-tab"], [data-testid="page-tab"]')).map((b) => (b.getAttribute('data-testid') === 'page-tab' ? 'page' : b.getAttribute('aria-label')))
+  // `pages` as App hands them (tabs() of page-tabs.ts: the pinned pages, then the page tab), `pinned` the first of them.
+  const render = (pages: ViewType[] = [], pinned: ViewType[] = []) => act(() => { root.render(<TabBar activeView="sessions" openPageTabs={pages as never} pinnedPages={pinned as never} onActivateSession={() => {}} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} onUnpinPage={() => {}} />) })
+  const tabs = () => Array.from(container.querySelectorAll('[data-testid="session-tab"], [data-testid="page-tab"]')).map((b) => (b.getAttribute('data-testid') === 'page-tab' ? `page:${b.getAttribute('data-page')}` : b.getAttribute('aria-label')))
 
-  it('draws the tabs left to right as the sidebar lists them top to bottom, grouped, then ungrouped; pages after', () => {
+  it('draws the tabs left to right as the sidebar lists them top to bottom, grouped, then ungrouped; then the pinned pages, then the page tab', () => {
     useSessionStore.setState({ sessions: [s('loose1', 'c-loose'), s('g2a', 'c-g2'), s('a1', 'c-a'), s('g1a', 'c-g1')], activeSessionId: 'g1a', renamingSessionId: null })
-    render(['tokenomics'])
-    expect(tabs()).toEqual(['g1a', 'a1', 'g2a', 'loose1', 'page'])
+    render(['insights', 'tokenomics'], ['insights'])
+    expect(tabs()).toEqual(['g1a', 'a1', 'g2a', 'loose1', 'page:insights', 'page:tokenomics'])
   })
 
   it('follows a move at once: a drag within a group, and a session whose config changes group', () => {
@@ -115,7 +116,7 @@ describe('the tab bar in the sidebar\'s order', () => {
     useSessionStore.setState({ sessions: [s('g1a', 'c-g1'), s('loose1', 'c-loose')], activeSessionId: 'g1a', renamingSessionId: null })
     render(['tokenomics'])
     act(() => { useSessionStore.setState({ sessions: [...useSessionStore.getState().sessions, s('g1new', 'c-g1')] }) })
-    expect(tabs()).toEqual(['g1a', 'g1new', 'loose1', 'page'])
+    expect(tabs()).toEqual(['g1a', 'g1new', 'loose1', 'page:tokenomics'])
   })
 })
 
@@ -150,7 +151,7 @@ describe('Ctrl+1 to 9 and Ctrl+Tab walk the strip\'s order', () => {
     const [view, setView] = useState<ViewType>('sessions')
     currentView = view
     const activeSessionId = useSessionStore((st) => st.activeSessionId)
-    useKeyboardShortcuts(activeSessionId, () => {}, setView, view, ['tokenomics'], () => {})
+    useKeyboardShortcuts(activeSessionId, () => {}, setView, view, ['insights', 'tokenomics'], () => {})
     return null
   }
   beforeEach(() => {
@@ -170,12 +171,14 @@ describe('Ctrl+1 to 9 and Ctrl+Tab walk the strip\'s order', () => {
   const press = (key: string, shift = false) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey: shift, bubbles: true })) })
   const active = () => (currentView === 'sessions' ? useSessionStore.getState().activeSessionId : `page:${currentView}`)
 
-  it('Ctrl+1 is the first tab drawn (the grouped one), Ctrl+2 the next, Ctrl+3 the page', () => {
+  it('Ctrl+1 is the first tab drawn (the grouped one), Ctrl+2 the next, Ctrl+3 the pinned page, Ctrl+4 the page tab', () => {
     press('1')
     expect(active()).toBe('g1a')
     press('2')
     expect(active()).toBe('loose1')
     press('3')
+    expect(active()).toBe('page:insights')
+    press('4')
     expect(active()).toBe('page:tokenomics')
   })
 
@@ -183,6 +186,8 @@ describe('Ctrl+1 to 9 and Ctrl+Tab walk the strip\'s order', () => {
     press('1')
     press('Tab')
     expect(active()).toBe('loose1')
+    press('Tab')
+    expect(active()).toBe('page:insights')
     press('Tab')
     expect(active()).toBe('page:tokenomics')
     press('Tab')
