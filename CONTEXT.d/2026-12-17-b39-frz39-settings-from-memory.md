@@ -20,27 +20,49 @@ author's PC: the Rust half is written, reviewed by reading and proved by the Hel
 
 `readConfig('settings')` answers from the text kept after its last good read or write.
 config-kept.ts imports nothing and holds the rules; config-manager.ts decides which key
-(`KEPT_CONFIG_KEYS`, `config-manager.ts:261`: `settings` only) and gives it the async file
-calls (`keptIo`, `:264`). What a caller gets is a fresh `JSON.parse` of the kept text each
+(`KEPT_CONFIG_KEYS`, `config-manager.ts:264`: `settings` only) and gives it the async file
+calls (`keptIo`, `:273`). What a caller gets is a fresh `JSON.parse` of the kept text each
 time, so no caller can change what is kept (rule f, by construction; all 27 one-line
 `readConfig('settings')` call sites in src/main were read, none writes into its result).
 
-- (a) The first read of a run reads the file, as before (`config-manager.ts:312` keeps it).
-- (b) `writeConfig` keeps the text it wrote only after the write succeeded (`:485`).
+- (a) The first read of a run reads the file, as before (`config-manager.ts:322` keeps it).
+- (b) `writeConfig` keeps the text it wrote only after the write succeeded (`:495`).
 - (c) A changed resources folder drops it: the kept entry names its file path and a read
   for another path is a first read. The old first-run bug (a kept value of the old folder
   served for the new one) is proved by a mutant (M2 below).
 - (d) An outside change is noticed by an async stat: one in flight at most, one every
-  `KEPT_CHECK_EVERY_MS` (5 s, `config-kept.ts:60`) at most, started by a read. If the
-  modified time or size moved, an async read replaces the kept text if it parses and keeps
-  the old one if not. A clock set back makes a check due. A result of a check that an own
-  write or a folder change overtook is discarded.
+  `KEPT_CHECK_EVERY_MS` (5 s, `config-kept.ts:86`) at most, started by a read. If the
+  modified time or size moved, a READ ON A WORKER THREAD (`config-read-offthread.ts`, the
+  worker's own text in `config-read-worker.cjs`) replaces the kept text if it parses and
+  keeps the old one if not. A clock set back makes a check due. A result of a check that an
+  own write or a folder change overtook is discarded. See "Review round" for why the read is
+  on a worker thread and not `fs.promises.readFile`.
+  THE BOUND, as it is (the first version of this note said "a few seconds behind", which was
+  only true while something reads every few seconds): a check starts only when something
+  reads, at the first read at least 5 s after the last one began, and that read is answered
+  with the text from before. An outside change shows from the first read after a check that
+  began after the change has ended. While something reads every few seconds (the watchdog's
+  timer does, but only while the watchdog is on, and it is off by default) that is one
+  interval plus the check's own time. When nothing reads for a long time there is no bound:
+  the first read after a quiet hour is answered with text as old as the last check, so one
+  launch after a hand edit can use the setting from before it (hooks on or off, logging,
+  Sentinel read settings this way: `hooks/index.ts:86`, `pty-manager.ts:1492`,
+  `logging/logging-service.ts:60`, `sessions/launch-bindings.ts:337`, `sentinel/index.ts:193`). A change made
+  in this app is never behind: the save replaces what is kept (b). The readConfigChecked
+  callers (list under g) see an outside edit at once, so the two can disagree for that
+  while. A slow timer that starts the same stat on its own would give a true bound; it was
+  not built (it keeps a timer alive for a rare hand edit, and the owner's incident was the
+  hot reads); beta.40 may add it.
 - (e) A failed, absent or unparseable read is never kept; the same bad stamp is not tried
-  or logged twice.
+  or logged twice. A kept file that is GONE later (its stat says ENOENT) is dropped when
+  its volume still answers (an asynchronous stat of the path's root), so the next read
+  looks for the file as a first read does and says absent, as the file does; a volume that
+  does not answer, or any other error (EIO, EACCES), keeps the last copy and logs ONE line,
+  not one per check (a later good check resets that).
 - (f) See above. `logs-wipe.ts:82` is the one read-modify-write of settings and reads
   `{ fresh: true }`, so it never writes back a copy a few seconds old.
 - (g) `readConfigChecked` is unchanged except that it drops the kept entry when it moves an
-  unparseable file aside (`config-manager.ts:436`). It does not use memory: its callers
+  unparseable file aside (`config-manager.ts:446`). It does not use memory: its callers
   need the outcome (ok, absent, unparseable, failed), so they stay on a direct read:
   conductor-tools-switch.ts:66, index.ts:801, provider-accounts.ts:42 and :84,
   providers/compose.ts:49, session-helper/app-wiring.ts:81, tokenomics-service.ts:108,
@@ -141,12 +163,69 @@ the settings fix, the dark window and the 20 s wait (`src/renderer/changelog.ts`
   hour (`HOOK_FEED_SUMMARY_EVERY_MS`). Nothing reads the line (searched src, scripts,
   helper, docs and tests: only its own unit test).
 
+### Review round (an independent Opus review of 39983d7d7, all findings answered)
+
+- MAJOR, a save lost to the check's read (Windows). `fs.promises.readFile` opens, reads and
+  closes in separate turns of the event loop, so the main thread's own handle on
+  settings.json stays open between them. A rename over a file with ANY open handle fails
+  with EPERM on Windows (reproduced here on ReFS, Node 24.18: no handle OK; a plain
+  synchronous handle EPERM; a promise handle EPERM), and `atomicWriteFileSync` waits out the
+  rename with the main thread blocked, so the handle could never close and the save was
+  lost (the review measured 150 of 150 first attempts). The base had no asynchronous reader
+  of this file, so "every write path keeps its behaviour" (g) was not met. Fixed two ways:
+  (1) the check's read runs on a worker thread (`config-read-worker.cjs`, run by
+  `config-read-offthread.ts` as an eval worker with a 30 s end), where the file is opened,
+  read and closed inside ONE synchronous call: the main thread holds no handle at any time,
+  and a save that meets the worker's millisecond waits it out in the rename retry. (2) The
+  routine re-read is gone: right after an own write or a first read, one asynchronous stat
+  names the file's time and size (`adoptStamp`; taken only when the size is the text's own
+  size), so the first check after the app's own save is a stat and not a read. The gap that
+  leaves is written in `adoptStamp`: another program replacing the file in the few
+  milliseconds between our read or write and that stat, with text of exactly the same size.
+  Regression test `tests/unit/config-manager-save-while-checking.test.ts` (real
+  config-manager, real folder, real atomic writer; the unit-test isolation guard refuses a
+  worker thread, so the worker's own unchanged text runs in a child process, which is also a
+  separate thread of control that reads in one synchronous call): 16 rounds, each lets the
+  check run k turns (0 to 7), blocks the main thread 3 ms as a rename retry does, and saves.
+  RED without the fix (the read made `fs.promises.readFile` again): 25 saves lost; with it,
+  none. Also `tests/unit/main/config-read-offthread.test.ts` (the worker body on real files,
+  the wrapper with a stand-in worker: answers, errno, shapes, time-out, one answer).
+- MAJOR, What's New said more than the data supports. `readConfigChecked` still reads
+  settings.json on the main thread (521 to 970 reads an hour in the 23 full hour rows before
+  the incident), so a stall can still meet one of those. The line now says the most common
+  cause is gone (the watchdog's read, behind 29 of the 44 recorded freezes), that a hand
+  edit can take a while to show, and that other reads can still wait on a stalled drive.
+- MINOR, the "few seconds" bound: stated as it is under (d) above and in the comments of
+  `config-kept.ts` and `config-manager.ts`.
+- MINOR, a deleted settings.json was served for the rest of the run: now dropped when its
+  volume answers (see (e)); a volume that does not answer keeps the copy and says so once.
+  Tests in `config-kept.test.ts` (gone and volume up, gone and volume down, another error,
+  a read that fails, said once, said again after a good check) and `config-manager-memory.test.ts`
+  (a real file deleted: the next read says none and agrees with `readConfigChecked`; a drive
+  that answers ENOENT everywhere keeps the copy and logs once).
+- MINOR, the windows-11-arm Helper Test step (14 min 20 s of its 15 min limit with the
+  final head; an earlier run of this lane timed out there): `.github/workflows/ci.yml` is not
+  this lane's file, so it is NOT changed here. RECOMMENDATION to the orchestrator: raise that
+  step's `timeout-minutes` (the job's own limit is 30; 20 for the step) when this lane is
+  merged. Any other helper test, or a slow runner, turns the aggregate red at the present limit.
+- NIT, the comment lines of `write_mark` that had landed above `struct AppsTheme` in
+  `helper/tests/notice_window.rs` are back above `fn write_mark` (comment only).
+- NIT, the ratchet fails when a count FALLS or a listed file has none left or is gone, and
+  says to lower the number (`SYNC_FS_RATCHET_WRITE=1`), so the room a removed call leaves
+  cannot let a new one in unseen (as `provider-name-ratchet.test.ts` already does). Shown red
+  by raising one number and listing a file that does not exist.
+
 ### ADR-009 note (for the pre-stable round)
 
 config-manager serves settings that switch hooks and logging, so this is read as touching
 a security-adjacent module, but it adds no IPC channel, no credential or keychain code, no
 PTY argument construction, no change to the updater's verification path and no Electron
-`webPreferences`; no runtime dependency changed. Settings are not served to anything that
+`webPreferences`; no runtime dependency changed. The review round adds one worker thread:
+the app's own fixed text (`config-read-worker.cjs`, inlined at build time like the other
+workers, nothing loaded from the app archive at run time), started from the main process
+only, with an empty environment, given one path the main process built from its resources
+folder, and answering one message whose shape is checked (a text, or an errno-shaped code).
+It reads one file and nothing else, and no renderer can reach it. Settings are not served to anything that
 did not read them before; the kept text is the file's own text. The Rust half loads two
 system libraries from the system folder only (`LOAD_LIBRARY_SEARCH_SYSTEM32`) and reads one
 per-user registry value. No SSH statusline file was touched (pty-manager.ts,
@@ -163,7 +242,12 @@ statusline-watcher.ts are untouched), so the live SSH matrix does not apply.
   M2 no drop on a folder change (5, the first-run bug), M3 keep before the write succeeded
   (1), M5 no drop when a file is quarantined (1), M6 no keep on an own write (5), M7 no
   one-in-flight guard (1), M8 no interval (5), M9 the hook feed always writing (4), M10
-  logs-wipe not fresh (1). One mutant
+  logs-wipe not fresh (1). Review round, each red then restored green (config-kept and
+  config-manager-memory together unless named): M11 no stamp named after a write or first
+  read (6 failed), M12 a gone file not dropped (2), M13 a failure said at every check (6),
+  M14 the volume's answer ignored (3), M16 a stamp taken without the size check (1), M15 the
+  check's read made `fs.promises.readFile` again (`config-manager-save-while-checking`: 25
+  of its 32 saves lost; none lost with the worker). One mutant
   survived: M4, keeping unparsed text. It is equivalent: a defensive `dropKept` in
   `readConfig` (the `catch` after `JSON.parse`) makes the same read fall through to the
   file, so no observable difference exists.
