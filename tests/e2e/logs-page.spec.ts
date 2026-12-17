@@ -5,8 +5,13 @@
  *
  * - logs-list.png: Recent, the live conversation in its tray, then a day with
  *   its rows (a harness mark, the title, the project, the prompts, the time),
- *   a day with nothing in the last seven days folded to a name and a count, the
+ *   one Earlier fold for everything older than the last seven days (a name and
+ *   a count, as the store answers it: it never answers a day that old), the
  *   latest finished conversation open on the right with its outline beside it.
+ * - logs-dates.png: the Dates grouping, reached by pressing the Earlier fold:
+ *   the days of the last week, then a month as a name and a count; the month
+ *   opened, its row saying its day (not a time, a month holds many days) while a
+ *   day's rows say their time.
  * - logs-search.png: the search field with a word in it, the matches in place of
  *   the groups (the line with the word marked, the time, the project) and the
  *   open conversation kept on the right.
@@ -83,16 +88,37 @@ const ROWS = {
     row(4, 'Draft the release notes', { nPrompt: 9, lastTs: noon(1, 16, 5), firstTs: noon(1, 13) }),
     row(5, 'Review the parser change', { machineId: 'pi', nPrompt: 5, lastTs: noon(1, 10, 30), firstTs: noon(1, 9, 50) }),
   ],
-  old: [row(6, 'Tidy the settings page', { projectCwd: '/work/beta', lastTs: noon(20, 15), firstTs: noon(20, 14) })],
+  // 45 days ago is always in an earlier month than today's, and past the last seven days
+  old: [row(6, 'Tidy the settings page', { projectCwd: '/work/beta', lastTs: noon(45, 15), firstTs: noon(45, 14) })],
 }
+/** A month's key (YYYY-MM), as Dates names the months before this one. */
+const monthKey = (ts: number): string => dayKey(ts).slice(0, 7)
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** What the page calls that month: its name, with the year when it is not this one. */
+const monthLabel = (ts: number): string => {
+  const d = new Date(ts)
+  return d.getFullYear() === new Date().getFullYear() ? MONTH_NAMES[d.getMonth()] : `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`
+}
+// What the store answers: Recent is Live, the days of the last seven, then ONE 'earlier' group for all the rest
+// (the page never gets a day that old by name); Dates is days for the last seven and a month for each before.
 const GROUPS = {
-  building: false,
-  groups: [
-    { key: 'live', name: null, count: 1, live: 1, lastTs: ROWS.live[0].lastTs },
-    { key: dayKey(noon(0)), name: null, count: 2, live: 0, lastTs: noon(0, 11, 20) },
-    { key: dayKey(noon(1)), name: null, count: 2, live: 0, lastTs: noon(1, 16, 5) },
-    { key: dayKey(noon(20)), name: null, count: 1, live: 0, lastTs: noon(20, 15) },
-  ],
+  recent: {
+    building: false,
+    groups: [
+      { key: 'live', name: null, count: 1, live: 1, lastTs: ROWS.live[0].lastTs },
+      { key: dayKey(noon(0)), name: null, count: 2, live: 0, lastTs: noon(0, 11, 20) },
+      { key: dayKey(noon(1)), name: null, count: 2, live: 0, lastTs: noon(1, 16, 5) },
+      { key: 'earlier', name: null, count: 1, live: 0, lastTs: noon(45, 15) },
+    ],
+  },
+  dates: {
+    building: false,
+    groups: [
+      { key: dayKey(noon(0)), name: null, count: 2, live: 0, lastTs: noon(0, 11, 20) },
+      { key: dayKey(noon(1)), name: null, count: 2, live: 0, lastTs: noon(1, 16, 5) },
+      { key: monthKey(noon(45)), name: null, count: 1, live: 0, lastTs: noon(45, 15) },
+    ],
+  },
 }
 /** The open conversation: the latest finished one (id 2), over two runs and two days. */
 const MESSAGES = [
@@ -141,9 +167,9 @@ async function size(width: number, height: number): Promise<void> {
 async function takeOver(): Promise<void> {
   await ctx!.app.evaluate(({ ipcMain }, data) => {
     const answers: Record<string, (args: Record<string, any>) => unknown> = {
-      'logs2:conversationGroups': () => data.groups,
+      'logs2:conversationGroups': (a) => (a.by === 'dates' ? data.groups.dates : data.groups.recent),
       'logs2:conversations': (a) => {
-        const byKey: Record<string, unknown[]> = { live: data.rows.live, [data.keys.today]: data.rows.today, [data.keys.yesterday]: data.rows.yesterday, [data.keys.old]: data.rows.old }
+        const byKey: Record<string, unknown[]> = { live: data.rows.live, [data.keys.today]: data.rows.today, [data.keys.yesterday]: data.rows.yesterday, [data.keys.month]: data.rows.old }
         return (byKey[a.key] ?? []).slice(0, a.limit)
       },
       'logs2:outline': () => data.outline,
@@ -155,7 +181,7 @@ async function takeOver(): Promise<void> {
       ipcMain.removeHandler(channel)
       ipcMain.handle(channel, (_e, args) => answer(args ?? {}))
     }
-  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), old: dayKey(noon(20)) } })
+  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
 }
 
 /** The pointer off everything and the focus off the rows, so a shot shows no hover or focus fill. */
@@ -186,21 +212,22 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await closeIsolatedApp(ctx)
   })
 
-  test('the list: Recent, a live tray, days, an old day folded; the latest finished conversation open', async () => {
+  test('the list: Recent, a live tray, days, one Earlier fold; the latest finished conversation open', async () => {
     await expect(count()).toHaveText('6 conversations')
     // The chips, Recent pressed.
     const chips = page().locator('[role="group"][aria-label="Group by"] button')
     expect(await chips.evaluateAll((els) => els.map((e) => [e.textContent, e.getAttribute('aria-pressed')]))).toEqual([
       ['Recent', 'true'], ['Projects', 'false'], ['Machines', 'false'], ['Accounts', 'false'], ['Dates', 'false'],
     ])
-    // Live in its tray, then two days with their rows, then the old day as a name and a count.
+    // Live in its tray, then two days with their rows, then everything older as ONE Earlier fold (a name and a count).
     const groups = page().locator('[data-testid="log-group"]')
     await expect(groups).toHaveCount(4)
-    expect(await groups.locator('[data-testid="log-group-name"]').allTextContents()).toEqual(['Live', 'Today', 'Yesterday', expect.stringMatching(/^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}( \d{4})?$/)])
+    expect(await groups.locator('[data-testid="log-group-name"]').allTextContents()).toEqual(['Live', 'Today', 'Yesterday', 'Earlier'])
     await expect(list().locator('[data-testid="log-conversation"]')).toHaveCount(5)
-    const old = groups.nth(3)
-    await expect(old.locator('[data-testid="log-group-fold"]')).toHaveAttribute('aria-expanded', 'false')
-    await expect(old.locator('[data-testid="log-conversation"]')).toHaveCount(0)
+    const earlier = groups.nth(3).locator('[data-testid="log-group-earlier"]')
+    await expect(earlier).toContainText('Earlier')
+    await expect(earlier).toContainText('1')
+    await expect(groups.nth(3).locator('[data-testid="log-conversation"]')).toHaveCount(0) // it reads no rows: it leads to Dates
     // The live row: a green dot with its label, and its age.
     const live = list().locator('[data-testid="log-conversation"]', { hasText: 'Plan the cache migration' })
     await expect(live.locator('[role="img"][aria-label="Live"]')).toBeVisible()
@@ -232,11 +259,42 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     expect(chip.height).toBeGreaterThanOrEqual(26)
     const tool = await page().locator('[data-testid="chat-transcript"] button[aria-expanded]').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
     expect(tool.left).toBeGreaterThanOrEqual(8)
-    const fold = await list().locator('[data-testid="log-group-fold"]').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
+    const fold = await list().locator('[data-testid="log-group-earlier"]').evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
     expect(fold.left).toBeGreaterThanOrEqual(8)
     await atRest()
     record('list', { padding: { row, chip, tool, fold }, rows: await list().locator('[data-testid="log-conversation"]').count(), head: await page().locator('[data-testid="logs-count"]').textContent() })
     await page().screenshot({ path: path.join(OUT, 'logs-list.png') })
+
+    // A step and not a test of its own: the Snap e2e job's timeout is summed from the specs' tests.
+    await test.step('Dates: the Earlier fold leads to it; days, then a month that opens to rows saying their day', async () => {
+      await list().locator('[data-testid="log-group-earlier"]').click()
+      await expect(page().locator('[data-testid="logs-by-dates"]')).toHaveAttribute('aria-pressed', 'true')
+      const dateGroups = page().locator('[data-testid="log-group"]')
+      await expect(dateGroups).toHaveCount(3)
+      expect(await dateGroups.locator('[data-testid="log-group-name"]').allTextContents()).toEqual(['Today', 'Yesterday', monthLabel(noon(45))])
+      // A month is a name and a count until it is pressed.
+      const month = dateGroups.nth(2).locator('[data-testid="log-group-fold"]')
+      await expect(month).toHaveAttribute('aria-expanded', 'false')
+      await expect(dateGroups.nth(2).locator('[data-testid="log-conversation"]')).toHaveCount(0)
+      await month.click()
+      await expect(month).toHaveAttribute('aria-expanded', 'true')
+      const monthRow = dateGroups.nth(2).locator('[data-testid="log-conversation"]')
+      await expect(monthRow).toHaveCount(1)
+      // A month holds many days, so its row says its day; a day's rows say their time.
+      const d = new Date(noon(45, 15))
+      const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+      const monthAge = (await monthRow.locator('.lg-age').textContent())?.trim()
+      expect(monthAge).toBe(`${d.getDate()} ${MON[d.getMonth()]}`)
+      const dayAge = (await dateGroups.nth(0).locator('[data-conversation="2"] .lg-age').textContent())?.trim()
+      expect(dayAge).toBe('11:20')
+      await atRest()
+      record('dates', { groups: await dateGroups.locator('[data-testid="log-group-name"]').allTextContents(), monthRowAge: monthAge, dayRowAge: dayAge })
+      await page().screenshot({ path: path.join(OUT, 'logs-dates.png') })
+      // Back to Recent for the shots that follow.
+      await page().locator('[data-testid="logs-by-recent"]').click()
+      await expect(page().locator('[data-testid="logs-by-recent"]')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page().locator('[data-testid="log-group"]')).toHaveCount(4)
+    })
   })
 
   test('the search: matches in place of the groups, the open conversation kept', async () => {
