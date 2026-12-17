@@ -330,7 +330,8 @@ the table, and the four refusals on every system).
 4. **LANG, TERM, COLORTERM (NIT).** The start sets each only where the shell has none (`[ -n "${LANG-}" ] || LANG=...`, then
    `export LANG TERM COLORTERM`); the provider's and the terminal's are exported outright. A user's `export LANG=de_DE.UTF-8
    && nix develop` now reaches the CLI as it does on the step path; a shell that clears its environment (`nix-shell --pure`,
-   `nix develop -i`) still gives the CLI the account's locale and keeps the TERM it passes on.
+   `nix develop -i`) still gives the CLI the account's locale; `nix-shell --pure` keeps the TERM it passes on, and `nix develop -i`
+   drops TERM, so the account's is set (round 4: `dumb` reads as none for TERM).
 5. **Surface pins (NIT).** `tests/unit/shared/post-connect-opens-surfaces.test.ts`: the Remote sessions points, the known issue,
    the user guide and the Feature Guide each say that a failed or stopped command ends the tab with its status and what it
    printed, and each says the fish, csh and tcsh refusal (the known issue did not; it does now, with its way through).
@@ -379,10 +380,44 @@ Mutants applied by hand to the committed source and restored byte for byte (`git
 | a surface without "ends the tab with its status and what it printed" (each of 4) | its pin |
 | the known issue without the fish, csh, tcsh sentence | its pin |
 
+### Round 4: the recheck of round 3, folded in at the integration merge
+
+Three findings, each fixed red first. The merge into the beta.39 aggregate was a plain merge (the lane already carried the aggregate at its
+tip); the fixes are commits of the integration branch.
+
+1. **TERM=dumb under `nix develop -i` (MINOR, a regression of round 3's finding 4).** bash gives itself `TERM=dumb` where its environment
+   has none; `nix develop -i` drops TERM and the `sh` of a nix shell is bash, so the start's `[ -n "${TERM-}" ] || TERM=...` saw a value and
+   handed `dumb` to the CLI (current Codex warns and asks to continue on it; a CLI loses its colours). TERM is now set with
+   `case ${TERM-} in ''|dumb) TERM='xterm-256color' ;; esac` (`opensCliStart`); LANG and COLORTERM, which bash does not touch, keep the
+   empty test. A `dumb` the user's own command exported is read as none too. Proof here, on bash 5.2 with a cleared environment: the old
+   form gave `TERM=dumb`, the new `xterm-256color`; dash gave `xterm-256color` with both; a `TERM=screen` the command exported is kept.
+   The launch rows went red first (`d7fe3bb5e`, 15 rows) and green (`1c8e3c0e7`). The stand-in `nix` of the real-shell file (CI only,
+   host-quarantined, not run here) now drops TERM under `-i` and runs its command's `sh` as bash where the runner has bash, so its
+   "clears its environment" row is red on the old form on a runner with bash; `nix-shell --pure` keeps TERM, as the real one does. The
+   stand-in's old comment and the file header said both keep TERM; the header and the protocol document are corrected.
+2. **The skip check, three forms still open (MINOR; open before round 3 too).** (a) A group whose closing brace carries a redirection:
+   the brace was counted only as the sole word of its piece, so the `;` inside `{ command -v nix; } >/dev/null 2>&1 && nix develop` was
+   read as the end of the list; it is counted whenever the piece starts with it. (b) A test behind `time`, `env`, `builtin` or `sudo`
+   (`time [ -f x ] && bash`): the program a piece runs is read past those, and past `nohup`, `nice`, `ssh-agent` and `doas`, with the
+   options `opensShell` reads (`programRun`). (c) `(( (x) > 1 ))`: `((` followed by more opening brackets is an arithmetic test.
+   All three fail closed. Seventeen reader rows red first (`a7ed707d3`), green (`6b5d6e924`); the rows that must still be rewritten
+   (a group with a redirection then a `;`, `time`, `env` or `sudo` before `make`, `builtin cd`, an arithmetic expansion with brackets)
+   stay green. Class sweep: a probe over about 25 forms around the three (Node, on the TypeScript file) before and after.
+3. **The pin file's header (NIT).** It said the tips library has no entry on a failed command ending the tab; `tip.terminal-only-ssh`
+   carries the sentence ("ends the tab with its status instead"). The header is corrected and the first describe asserts the tip
+   (`d4807b65d`).
+
+Also folded in, comments and headers only (`ced1d1c19`): the comment on `plainTerminalLaunchOf` names `sudoAnswerFor` and the one case that
+still throws (a Windows machine whose ssh shell the record does not read), and the test headers and notes that still said a login shell
+outside the sh family keeps the usual path (route-plain-terminal, route-post-connect-cli, saved-shape-map, the NOT-YET list in the header
+of the pty-manager route tests) say what it does now. Not changed: the comment before the folder-gate describe in pty-manager-route.test.ts
+that calls a container "on the NOT-YET list" (a container lane's wording, not this lane's).
+
 ### Known limits added
 
 - The skip check's list of test programs is closed: `[`, `[[`, `test`, `command`, `type`, `which`, `hash`, `false`, `grep` and
-  its kin, `pgrep`, `pidof`, `getent`, `cmp`, and `((`. A program that fails with no word and is not on it still reads as a step.
+  its kin, `pgrep`, `pidof`, `getent`, `cmp`, and `((` (read past `time`, `env`, `builtin`, `sudo` and the like). A program that fails
+  with no word and is not on it still reads as a step.
 - Fish, csh and tcsh refuse a shell of the table (no wrapper hands the CLI to the shell they open); it is the way through
   that the known issue gives (a login shell of the sh family for that user).
 - The start text is in the process list (above); no secret may be added to it.

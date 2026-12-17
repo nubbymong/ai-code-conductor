@@ -1170,13 +1170,17 @@ redirection and no pipe into it, the program by its own name (not through `env`,
 `exec`, `sudo`, `command`, `time`, `nohup` or a path), and not one the command can
 skip: after a `||`, or after a test (`[`, `[[`, `test`, `command`, `type`, `which`,
 `hash`, `false`, the programs whose status says "not found" and nothing else, `grep`,
-`egrep`, `fgrep`, `pgrep`, `pidof`, `getent` and `cmp`, or `((`, an arithmetic test)
+`egrep`, `fgrep`, `pgrep`, `pidof`, `getent` and `cmp`, read past `time`, `builtin`, `nohup`,
+`nice`, `env`, `ssh-agent`, `sudo` and `doas`, so `time [ -f x ]` and `sudo test -f /x`
+are tests, or `((`, an arithmetic test, whatever opening brackets follow it)
 with `&&`, anywhere back along its list,
 where the shell would not open, the CLI would not start, and nothing would say why.
 That check fails closed: the list is read right to left with the brackets of a
 substitution, a `( )` and a `{ }` group counted, so a `;` or a newline INSIDE one
 does not end it (`[ $(uname) = Linux ] && bash`, ``test `hostname` = a && nix develop``,
-`[[ ( -f x ) ]] && bash` are refused), a `&>` or `&>>` is a redirection and `|&` a pipe
+`[[ ( -f x ) ]] && bash` are refused; a group's closing brace counts whether or not a
+redirection follows it, so `{ command -v nix; } >/dev/null 2>&1 && nix develop` is
+refused too), a `&>` or `&>>` is a redirection and `|&` a pipe
 (`command -v nix &>/dev/null && nix develop` is refused), a newline right after `&&`
 or `||` (blanks and comments between) or after a backslash goes on with the same
 list, and only a `;`, a newline that ends a line or a lone `&` at the list's own
@@ -1195,8 +1199,10 @@ in single quotes; a shell that clears its environment, `nix-shell --pure` or
 `nix develop -i`, would otherwise give the CLI none of them, an account's folder
 included; not `HOME`, `USER`, `LOGNAME`, `SHELL` or `PATH`, which the shell owns; a
 name a shell cannot set is refused at the launch), the account's `LANG`, `TERM` and
-`COLORTERM` set only where the shell has none (`[ -n "${LANG-}" ] || LANG=...`, then
-`export LANG TERM COLORTERM`), so what the user's own command exported before the
+`COLORTERM` set only where the shell has none (`[ -n "${LANG-}" ] || LANG=...`, and
+for `TERM` `case ${TERM-} in ''|dumb) TERM=... ;; esac`: bash gives itself
+`TERM=dumb` where its environment has none, as it has in `nix develop -i`, which drops
+`TERM`, so `dumb` reads as none too; then `export LANG TERM COLORTERM`), so what the user's own command exported before the
 shell, as `export LANG=de_DE.UTF-8 && nix develop`, is the value the CLI gets, as it
 is on the step path, the clipboard stand-in's folder first on `PATH` where there is one, and
 `exec` of the CLI's program and arguments, each in single quotes. The holder's own
