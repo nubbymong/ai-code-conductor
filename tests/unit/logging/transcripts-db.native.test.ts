@@ -1513,6 +1513,59 @@ describe('transcripts-db', () => {
       it('a conversation that is being written says so', () => {
         expect(db.conversationDetail(conv('r4'))!.facts).toMatchObject({ live: true, runs: 2, accounts: ['a@example.test'] })
       })
+
+      // The second run started at 3500 s and read the file again (copies), then went on at 3600 s: the stretch that is
+      // shown starts at 3600, and that is when the conversation was taken up again, not when the run started.
+      describe('where a divider stands: at the start of the stretch that is shown', () => {
+        const dividers = (rows: Array<{ runId: number; idx: number; ts: number; kind: string }>) => rows.filter((r) => r.kind === 'relaunch').map((r) => [r.runId, r.idx, r.ts])
+
+        it('read from the tail: the divider between the runs is dated by the stretch it opens', () => {
+          const rows = db.readMessagesPage({ conversationId: fid }, { anchor: 'tail', dir: 'older', limit: 100 })
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)]])
+        })
+
+        it('an Older page that ends at the first row of a run puts the divider at the end of the page, dated by the stretch', () => {
+          const rows = db.readMessagesPage({ conversationId: fid }, { anchor: { runId: runIds.f2, idx: 6 }, dir: 'older', limit: 3 })
+          expect(rows.map((r) => [r.runId, r.idx])).toEqual([[runIds.f1, 3], [runIds.f1, 4], [runIds.f1, 5], [runIds.f2, -1]])
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)]])
+        })
+
+        it('a Newer page that starts in the next run puts the divider at its start, dated by the stretch', () => {
+          const rows = db.readMessagesPage({ conversationId: fid }, { anchor: { runId: runIds.f1, idx: 5 }, dir: 'newer', limit: 5 })
+          expect(rows.map((r) => [r.runId, r.idx])).toEqual([[runIds.f2, -1], [runIds.f2, 6], [runIds.f2, 7]])
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)]])
+        })
+
+        it('a run that has a stretch before and after another run is dated by each stretch\'s own start', () => {
+          // run f1 wrote file 41 up to 300 s; run f3 (file 44) is a different conversation; a later run f5 reads file 41 again, then goes on at 9900 s
+          put('f5', { sessionId: 'f5', account: 'e@example.test', startedAt: at(9800), rows: [...FIRST, [9900, 'user', 'message', 'and one more thing please'], [9960, 'assistant', 'message', 'done again']] })
+          const id = db.conversationForSession('f5')!.conversationId
+          expect(id).toBe(fid)
+          const rows = db.readMessagesPage({ conversationId: id }, { anchor: 'tail', dir: 'older', limit: 100 })
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)], [runIds.f5, -1, at(9900)]])
+        })
+      })
+
+      it('the files are counted once each across the tools that edit them, and a path the app cut short is listed as it was kept', () => {
+        const runId = db.insertRun({ sessionId: 'f6', configLabel: 'F6', projectCwd: '/work/delta', provider: 'claude', startedAt: at(12000) })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(45), { confidence: 'exact', parserVersion: 3 })
+        const longPath = `/work/delta/${'d'.repeat(230)}/z.ts`
+        const cut = JSON.stringify({ file_path: longPath.slice(0, 200) })
+        const msgs = msgsOf([
+          [12000, 'user', 'message', 'edit and write the same file and a long one'],
+          [12010, 'assistant', 'tool_call', '', 'Edit', JSON.stringify({ file_path: '/work/delta/src/same.ts' })],
+          [12020, 'assistant', 'tool_call', '', 'Write', JSON.stringify({ file_path: '/work/delta/src/same.ts' })],
+          [12030, 'assistant', 'tool_call', '', 'MultiEdit', JSON.stringify({ file_path: '/work/delta/src/same.ts' })],
+          [12040, 'assistant', 'tool_call', '', 'Edit', cut],
+          [12050, 'assistant', 'tool_call', '', 'NotebookEdit', JSON.stringify({ notebook_path: '/work/delta/n.ipynb' })],
+          [12060, 'assistant', 'message', 'done'],
+        ])
+        db.appendBatch(runId, transcriptId, msgs, msgs.length, undefined, { fileKey: keyOf(fileOf(45)), facts: {} })
+        const d = db.conversationDetail(db.conversationForSession('f6')!.conversationId)!
+        expect(d.files).toEqual([{ path: '/work/delta/src/same.ts', count: 3 }, { path: longPath.slice(0, 200), count: 1 }])
+        expect(d.facts.nFile).toBe(2)
+        expect(d.tools).toEqual([{ name: 'Edit', count: 2 }, { name: 'MultiEdit', count: 1 }, { name: 'NotebookEdit', count: 1 }, { name: 'Write', count: 1 }])
+      })
     })
 
     describe('the facts a live batch brings', () => {

@@ -1137,10 +1137,17 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     const { container } = await mount(<GlobalLogsView />)
     const sw = byId(container, 'logs-view')!
     expect(sw.getAttribute('aria-label')).toBe('View')
+    // a group of two buttons, each one pressed or not, both reached by Tab (no arrow keys, no roving)
+    expect(sw.getAttribute('role')).toBe('group')
     expect(tabOf(container, 'chat').textContent).toBe('Chat')
     expect(tabOf(container, 'plain').textContent).toBe('Plain')
-    expect(tabOf(container, 'chat').getAttribute('aria-selected')).toBe('true')
-    expect(tabOf(container, 'plain').getAttribute('aria-selected')).toBe('false')
+    expect(tabOf(container, 'chat').getAttribute('aria-pressed')).toBe('true')
+    expect(tabOf(container, 'plain').getAttribute('aria-pressed')).toBe('false')
+    expect([tabOf(container, 'chat'), tabOf(container, 'plain')].map((b) => [b.getAttribute('role'), b.getAttribute('aria-selected'), b.getAttribute('tabindex')])).toEqual([[null, null, null], [null, null, null]])
+    updateSettings.mockClear()
+    await act(async () => { tabOf(container, 'chat').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await wait(10) })
+    expect(updateSettings).not.toHaveBeenCalled()
+    expect(sw.getAttribute('class')).toContain('t-switch')
     expect(byId(container, 'chat-transcript')!.getAttribute('data-mview')).toBe('chat')
     const more = byId(container, 'logs-conversation-more')!
     expect(sw.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1152,13 +1159,13 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     await click(tabOf(first.container, 'plain'))
     expect(updateSettings).toHaveBeenCalledWith({ logsView: 'plain' })
     expect(byId(first.container, 'chat-transcript')!.getAttribute('data-mview')).toBe('plain')
-    expect(tabOf(first.container, 'plain').getAttribute('aria-selected')).toBe('true')
+    expect(tabOf(first.container, 'plain').getAttribute('aria-pressed')).toBe('true')
     expect(first.container.querySelector('.lg-plain')).toBeTruthy()
     first.cleanup()
     // a new page reads the saved choice: Plain, with no press
     const again = await mount(<GlobalLogsView />)
     expect(byId(again.container, 'chat-transcript')!.getAttribute('data-mview')).toBe('plain')
-    expect(tabOf(again.container, 'plain').getAttribute('aria-selected')).toBe('true')
+    expect(tabOf(again.container, 'plain').getAttribute('aria-pressed')).toBe('true')
     await click(tabOf(again.container, 'chat'))
     expect(updateSettings).toHaveBeenLastCalledWith({ logsView: 'chat' })
     expect(byId(again.container, 'chat-transcript')!.getAttribute('data-mview')).toBe('chat')
@@ -1217,7 +1224,7 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
 
   it('the facts: prompts, replies and hours, with runs only when there is more than one', async () => {
     const { container } = await mount(<GlobalLogsView />)
-    expect(facts(container)).toEqual(['4prompts', '6replies', '2.5hours'])
+    expect(facts(container)).toEqual(['4prompts', '6replies', '2.5h'])
     conversationFn.mockResolvedValue(detail({ runs: 3, nPrompt: 1, nReply: 1, activeMs: 42 * 60_000 }))
     const again = await mount(<GlobalLogsView />)
     expect(facts(again.container)).toEqual(['1prompt', '1reply', '42min', '3runs'])
@@ -1229,16 +1236,16 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     const { container } = await mount(<GlobalLogsView />)
     expect(sessionDetail).toHaveBeenCalledWith('k1')
     expect(sessionDetail).toHaveBeenCalledWith('k2')
-    expect(facts(container)).toEqual(['4prompts', '6replies', '2.5hours', '$1.50'])
+    expect(facts(container)).toEqual(['4prompts', '6replies', '2.5h', '$1.50'])
     sessionDetail.mockReset()
     sessionDetail.mockResolvedValue(null)
     const none = await mount(<GlobalLogsView />)
-    expect(facts(none.container)).toEqual(['4prompts', '6replies', '2.5hours'])
+    expect(facts(none.container)).toEqual(['4prompts', '6replies', '2.5h'])
     expect(head(none.container).textContent).not.toMatch(/\$/)
     sessionDetail.mockReset()
     sessionDetail.mockRejectedValue(new Error('off'))
     const off = await mount(<GlobalLogsView />)
-    expect(facts(off.container)).toEqual(['4prompts', '6replies', '2.5hours'])
+    expect(facts(off.container)).toEqual(['4prompts', '6replies', '2.5h'])
   })
 
   it('the model is on the harness pill when Tokenomics knows it; with none the pill is the logo alone', async () => {
@@ -1261,6 +1268,63 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     await click(button(byId(container, 'logs-tools')!, 'Retry')!)
     expect(chip(container, 'tools').textContent).toBe('Tools9')
     expect(Array.from(byId(container, 'logs-tools')!.querySelectorAll('.lg-li'))).toHaveLength(3)
+  })
+
+  it('the model on the pill is the one of the file written last (by the time Tokenomics gives), not the last of the keys', async () => {
+    conversationFn.mockResolvedValue(detail({ fileKeys: ['k1', 'k2'] }))
+    sessionDetail.mockImplementation(async (k: string) => (k === 'k1'
+      ? { costUsd: 1, model: 'claude-opus-4-8', lastTs: TODAY_TS }
+      : { costUsd: 1, model: 'claude-haiku-4-5', lastTs: TODAY_TS - 5 * HOUR }))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(byId(container, 'logs-meta')!.querySelector('[data-testid="harness-model"]')?.textContent).toMatch(/opus/i)
+  })
+
+  it('a push that names the open conversation reads the cost again with the head; one that names another reads neither', async () => {
+    conversationFn.mockResolvedValue(detail({ fileKeys: ['k1'] }))
+    sessionDetail.mockResolvedValue({ costUsd: 1.5, model: 'claude-opus-4-8', lastTs: TODAY_TS })
+    const { container } = await mount(<GlobalLogsView />)
+    expect(conversationFn).toHaveBeenCalledTimes(1)
+    expect(outlineFn).toHaveBeenCalledTimes(1)
+    const costReads = sessionDetail.mock.calls.length
+    // another conversation moved on: the list reads again, the open one is left as it is
+    await act(async () => { push({ sessionId: 's9', configId: null, count: 2, conversationId: 3 }); await wait(LIST_REFRESH_MS + 150) })
+    expect(conversationFn).toHaveBeenCalledTimes(1)
+    expect(outlineFn).toHaveBeenCalledTimes(1)
+    expect(sessionDetail.mock.calls.length).toBe(costReads)
+    // the end of the one-time build is the list's, not the conversation's
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
+    expect(conversationFn).toHaveBeenCalledTimes(1)
+    // this one moved on: its head, its outline and the cost it has so far
+    sessionDetail.mockResolvedValue({ costUsd: 2.25, model: 'claude-opus-4-8', lastTs: TODAY_TS })
+    await act(async () => { push({ sessionId: 's2', configId: null, count: 2, conversationId: 2 }); await wait(LIST_REFRESH_MS + 150) })
+    expect(conversationFn).toHaveBeenCalledTimes(2)
+    expect(outlineFn).toHaveBeenCalledTimes(2)
+    expect(facts(container)).toContain('$2.25')
+  })
+
+  it('a conversation in the home folder is named Home folder in its head, as the list names its group', async () => {
+    conversationFn.mockResolvedValue(detail({ projectCwd: '/home/dev', projectIsHome: true }))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(byId(container, 'logs-meta')!.querySelector('.lg-where')?.textContent).toBe('Home folder')
+    expect(byId(container, 'logs-meta')!.querySelector('.lg-where')?.getAttribute('title')).toBe('/home/dev')
+  })
+
+  it('the files list: a path too long for its line is cut at its start (its name and its nearest folders stay) with the whole path in its title; the rest row has no number in the count column', async () => {
+    const LONG = '/work/alpha/src/renderer/components/logs/very/deeply/nested/folders/of/the/project/ConversationParts.tsx'
+    conversationFn.mockResolvedValue(detail({ nFile: 3 }, { files: [{ path: LONG, count: 2 }, { path: '/work/alpha/src/b.ts', count: 1 }] }))
+    const { container } = await mount(<GlobalLogsView />)
+    await click(chip(container, 'files'))
+    const rows = Array.from(byId(container, 'logs-files')!.querySelectorAll('.lg-li')) as HTMLElement[]
+    expect(rows).toHaveLength(3)
+    const first = rows[0].querySelector('.lg-nm') as HTMLElement
+    expect(first.textContent!.length).toBeLessThan(LONG.length)
+    expect(first.textContent!.startsWith('\u2026/')).toBe(true)
+    expect(first.textContent!.endsWith('ConversationParts.tsx')).toBe(true)
+    expect(first.getAttribute('title')).toBe(LONG)
+    expect(rows[1].querySelector('.lg-nm')?.textContent).toBe('src/b.ts')
+    // "1 more" says its number once, in its words
+    expect(rows[2].querySelector('.lg-nm')?.textContent).toBe('1 more')
+    expect(rows[2].querySelector('.ct')?.textContent).toBe('')
   })
 
   it('a push reads the head again (with the list), once; the counts follow', async () => {

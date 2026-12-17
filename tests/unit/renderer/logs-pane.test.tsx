@@ -302,7 +302,8 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
     const chrome = container.querySelector('[data-testid="logs-pane-chrome"]') as HTMLElement
     const sw = chrome.querySelector('[data-testid="logs-view"]') as HTMLElement
     expect(sw.getAttribute('aria-label')).toBe('View')
-    expect(tabOf(container, 'chat').getAttribute('aria-selected')).toBe('true')
+    expect(sw.getAttribute('role')).toBe('group')
+    expect(tabOf(container, 'chat').getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelector('[data-testid="chat-transcript"]')!.getAttribute('data-mview')).toBe('chat')
     await press(tabOf(container, 'plain'))
     expect(updateSettings).toHaveBeenCalledWith({ logsView: 'plain' })
@@ -316,7 +317,7 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
     logsView = 'plain'
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(container.querySelector('[data-testid="chat-transcript"]')!.getAttribute('data-mview')).toBe('plain')
-    expect(tabOf(container, 'plain').getAttribute('aria-selected')).toBe('true')
+    expect(tabOf(container, 'plain').getAttribute('aria-pressed')).toBe('true')
     cleanup()
   })
 
@@ -327,13 +328,25 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
     cleanup()
   })
 
-  it('indexing off is said in the pane\'s own words, and not as the page says it (control)', async () => {
+  it('logging off is said in the page\'s words, and with the page\'s Turn on when it is the global switch that is off', async () => {
     globalLogging = false
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
-    expect(emptyReason(container)).toBe('logging-off')
-    expect(container.querySelector('[data-testid="log-empty-state"] h3')!.textContent).toBe('Conversation indexing is off')
-    expect(container.textContent).not.toContain('Logging is off')
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
+    expect(container.textContent).not.toMatch(/indexing/i)
+    expect(container.querySelector('[data-testid="log-empty-state"]')).toBeNull()
     expect(conversationForSession).not.toHaveBeenCalled()
+    await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)) })
+    expect(updateSettings).toHaveBeenCalledWith({ loggingEnabled: true })
+    cleanup()
+  })
+
+  it('a session whose own configuration has logging off says so with no Turn on (the switch is not the page\'s)', async () => {
+    config = { ...config, claudeOptions: { loggingEnabled: false } }
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
+    expect(state.querySelector('button')).toBeNull()
     cleanup()
   })
 })
@@ -355,6 +368,29 @@ describe('LogsPane: the edges of its read of the tab\'s conversation', () => {
     expect(conversationForSession).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
     expect(scopesAsked()).toContain(JSON.stringify({ conversationId: 7 }))
+    cleanup()
+  })
+
+  it('a pane opened during the one-time build gets its conversation when the build ends (the end is announced with no session)', async () => {
+    conversationForSession.mockReset()
+    conversationForSession.mockResolvedValueOnce(null)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
+    expect(container.querySelector('.lg-skel, [data-testid="logs-skeleton"]')).toBeTruthy()
+    conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
+    await act(async () => { pushed({ sessionId: '', configId: null, count: 0, built: true }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(conversationForSession).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(scopesAsked().at(-1)).toBe(JSON.stringify({ conversationId: 7 }))
+    cleanup()
+  })
+
+  it('the end of the build changes nothing for a pane that already has its conversation', async () => {
+    conversationForSession.mockClear()
+    const { cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(conversationForSession).toHaveBeenCalledTimes(1)
+    await act(async () => { pushed({ sessionId: '', configId: null, count: 0, built: true }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(conversationForSession).toHaveBeenCalledTimes(1)
     cleanup()
   })
 

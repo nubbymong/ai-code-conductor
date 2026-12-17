@@ -719,6 +719,36 @@ describe('transcripts-worker', () => {
     expect(h.out.find((m) => m.type === 'error' && m.id === 2)).toBeDefined()
   })
 
+  it('the home folder is marked on an open conversation\'s facts, on a list row and on a match, as it is on a project group', () => {
+    const h = makeWorker()
+    h.send({ type: 'open', dbPath })
+    h.send({ type: 'run-start', meta: { sessionId: 'sh', configId: 'cfgH', configLabel: 'APP', provider: 'claude', projectCwd: homedir(), startedAt: 100 } })
+    h.send({ type: 'run-start', meta: { sessionId: 'sw', configId: 'cfgW', configLabel: 'APP', provider: 'claude', projectCwd: '/work/alpha', startedAt: 101 } })
+    writeFileSync(join(dir, 'h1.jsonl'), jl('user', 'one in the home folder zebra') + jl('assistant', 'ok'))
+    writeFileSync(join(dir, 'w1.jsonl'), jl('user', 'one in a work folder zebra') + jl('assistant', 'ok'))
+    h.send({ type: 'transcript-bind', sessionId: 'sh', path: join(dir, 'h1.jsonl'), confidence: 'exact' })
+    h.send({ type: 'transcript-bind', sessionId: 'sw', path: join(dir, 'w1.jsonl'), confidence: 'exact' })
+    h.worker.tickNow()
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    let id = 0
+    const ask = (kind: string, args: Record<string, unknown>): any[] => {
+      id++
+      h.send({ type: 'query', id, kind, args })
+      return (h.out.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] }).rows
+    }
+    const rows = ask('conversations', { by: 'recent', key: 'live', limit: 10 }) as Array<{ conversationId: number; sessionId: string | null; projectIsHome?: boolean }>
+    expect(rows).toHaveLength(2)
+    const home = rows.find((r) => r.sessionId === 'sh')!
+    const work = rows.find((r) => r.sessionId === 'sw')!
+    expect([home.projectIsHome === true, work.projectIsHome === true]).toEqual([true, false])
+    const detail = (n: number) => (ask('conversation-detail', { conversationId: n })[0] as { facts: { projectIsHome?: boolean } }).facts
+    expect(detail(home.conversationId).projectIsHome).toBe(true)
+    expect(detail(work.conversationId).projectIsHome === true).toBe(false)
+    const hits = ask('search', { query: 'zebra' }) as Array<{ conversationId: number; projectIsHome?: boolean }>
+    expect(hits.length).toBe(2)
+    expect(hits.map((x) => [x.conversationId === home.conversationId, x.projectIsHome === true]).sort()).toEqual([[false, false], [true, true]])
+  })
+
   it('the re-entrancy guard clears in finally even when a drain throws (next tick still runs)', () => {
     // fsImpl that throws on the FIRST readSync only, then delegates to real fs.
     // The throw escapes drainTail -> tickNow's per-tail catch marks that tail
