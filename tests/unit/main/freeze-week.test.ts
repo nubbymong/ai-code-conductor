@@ -14,7 +14,8 @@
 // causes, and the stack frames are the shapes the watchdog captured on the
 // installed app (a timer's `run` and `run2`, the timing wrappers in their own
 // chunk, an IPC handler's wrapper, the node internals).
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'node:fs'
 import * as W from '../../../src/main/freeze-week'
 import type { FreezeRecord } from '../../../src/main/freeze-record'
 
@@ -424,5 +425,57 @@ describe('reading seven days of the files, off the main thread', () => {
     for (let k = 6; k >= 1; k--) W.noteHourlyProcs({ atMs: NOW - k * H + H, fromMs: NOW - k * H, rows: [['Utility tokenomics', 200, 150]] })
     expect(W.freezeWeekNow()!.raise).toEqual(['Utility tokenomics CPU'])
     expect(changed).toBeGreaterThan(0)
+  })
+})
+
+// The reader the app really uses (no readTail given): an open that fails is told apart from a file that is not there.
+describe('the reader the app uses, when a file cannot be opened', () => {
+  const failure = (code: string) => Object.assign(new Error(`${code}: simulated`), { code })
+  /** A handle that holds `text`, as far as the reader asks of it (stat, read, close). */
+  const handleOf = (text: string) => {
+    const bytes = Buffer.from(text, 'utf8')
+    return {
+      stat: async () => ({ size: bytes.length }),
+      read: async (buf: Buffer, off: number, len: number, pos: number) => { bytes.copy(buf, off, pos, pos + len); return { bytesRead: len } },
+      close: async () => {},
+    }
+  }
+  /** The app's own async open, answered by file name: a handle, or the error that open gives. */
+  const opens = (by: (name: string) => ReturnType<typeof handleOf> | Error) =>
+    vi.spyOn(fs.promises, 'open').mockImplementation((async (file: string) => {
+      const r = by(file.split(/[\\/]/).pop() as string)
+      if (r instanceof Error) throw r
+      return r
+    }) as never)
+  const start = () => W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it.each(['EBUSY', 'EPERM', 'EACCES'])('an open that fails %s is not "the file is not there": the week is not said to be read whole', async (code) => {
+    const open = opens(() => failure(code))
+    await start()
+    expect(open).toHaveBeenCalled()
+    expect(W.freezeWeekNow()).toEqual({ week: [], raise: [], read: false })
+  })
+
+  it('a file that is not there (ENOENT) is nothing to read: the week is read whole and empty', async () => {
+    opens(() => failure('ENOENT'))
+    await start()
+    expect(W.freezeWeekNow()).toEqual({ week: [], raise: [], read: true })
+  })
+
+  it('one file read and the other unopenable: what was read stays, and the week is not said to be read whole', async () => {
+    opens((name) => name === 'freezes.jsonl' ? handleOf(lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)])) : name === 'freeze-counts.jsonl' ? failure('EBUSY') : failure('ENOENT'))
+    await start()
+    const w = W.freezeWeekNow()!
+    expect(w.week.map((r) => [r.cause, r.times])).toEqual([['readFileSync of configs.json, no stack', 1]])
+    expect(w.read).toBe(false)
+  })
+
+  it('every file read, the rotations not there: the week is read whole', async () => {
+    opens((name) => name === 'freezes.jsonl' ? handleOf(lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)])) : failure('ENOENT'))
+    await start()
+    const w = W.freezeWeekNow()!
+    expect(w.week.map((r) => r.times)).toEqual([1])
+    expect(w.read).toBe(true)
   })
 })

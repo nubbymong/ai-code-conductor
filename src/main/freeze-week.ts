@@ -303,9 +303,14 @@ const FREEZES_FILE = 'freezes.jsonl'
 const COUNTS_FILE = 'freeze-counts.jsonl'
 const ROTATIONS = 3
 
+/** Null only for a file that is not there. An open that fails any other way (a file held by another program, no right to it)
+ *  throws, so the week is not said to be read whole when a file was never read. */
 async function readTailAsync(file: string, maxBytes: number): Promise<{ text: string; truncated: boolean } | null> {
   let fh: Awaited<ReturnType<typeof fsp.open>>
-  try { fh = await fsp.open(file, 'r') } catch { return null }
+  try { fh = await fsp.open(file, 'r') } catch (e) {
+    if ((e as NodeJS.ErrnoException | null)?.code === 'ENOENT') return null
+    throw e
+  }
   try {
     const { size } = await fh.stat()
     const len = Math.min(size, maxBytes)
