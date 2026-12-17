@@ -425,6 +425,53 @@ describe('ChatTranscriptView (presentational)', () => {
   })
 
   // a 'jump' into a fold: the fold with the row opens (the row is what the reader asked to see)
+  // Added with the code, after it (not red first): the claim that a newer page that lets the oldest go keeps the line.
+  describe('a newer page that lets the oldest page go keeps the line at the top at the top', () => {
+    const proto = Element.prototype as any
+    const orig = proto.getBoundingClientRect
+    let top = 0
+    const rect = (t: number, h: number) => ({ top: t, bottom: t + h, height: h, left: 0, right: 100, width: 100, x: 0, y: t, toJSON: () => ({}) })
+    beforeEach(() => {
+      top = 0
+      proto.getBoundingClientRect = function (this: HTMLElement) {
+        if (this.getAttribute('data-testid') === 'chat-transcript') return rect(0, 300)
+        const s = this.getAttribute('data-seq')
+        return s === null ? rect(0, 0) : rect(Number(s) * 100 - top, 100)
+      }
+    })
+    afterEach(() => { proto.getBoundingClientRect = orig })
+
+    const rowsOf = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => msg({ idx: from + i, kind: 'message', role: (from + i) % 2 ? 'assistant' : 'user', content: `m${from + i}`, ts: at(9, from + i) }))
+
+    it('the message that was first in view is first in view, at the same height, once the window is drawn without the oldest rows', async () => {
+      const loadNewer = vi.fn(async () => {})
+      const props = { atStart: false, atEnd: false, loadNewer }
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rowsOf(0, 12)), ...props, trimToken: 0 })) })
+      const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+      Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v }, configurable: true })
+      top = 450 // message 4 is first in view, 50 px of it above the view
+      await press(container.querySelector('[data-sentinel="bottom"] button'))
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      // the hook's answer: three rows gone from the top, three new at the bottom, and its token moved
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rowsOf(3, 15)), ...props, trimToken: 1 })) })
+      expect(container.querySelector('[data-seq="1"]')!.getAttribute('data-msgkey')).toBe('1:4')
+      // message 4 is now the second line (100 px down) and keeps its 50 px above the view
+      expect(top).toBe(150)
+    })
+
+    it('without a new token the scroll is left alone', async () => {
+      const loadNewer = vi.fn(async () => {})
+      const props = { atStart: false, atEnd: false, loadNewer }
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rowsOf(0, 12)), ...props, trimToken: 0 })) })
+      const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+      Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v }, configurable: true })
+      top = 450
+      await press(container.querySelector('[data-sentinel="bottom"] button'))
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rowsOf(0, 15)), ...props, trimToken: 0 })) })
+      expect(top).toBe(450)
+    })
+  })
+
   it('a fold with the row that was jumped to or picked is open', async () => {
     const rows = [
       msg({ idx: 0, kind: 'message', role: 'user', content: 'q', ts: at(9, 25) }),
