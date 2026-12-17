@@ -5,7 +5,7 @@
 // v1.5.9 chip removal (whose source was the GLOBAL last-login at tick time).
 import fs, { promises as fsp } from 'node:fs'; import path from 'node:path'
 import { BrowserWindow } from 'electron'
-import { readProfileAccountEmail, getProfileConfigDir, sharedRoot, listProfiles, isValidProfileId, backupProfileHomeToCanonical, proveAccountIdentityFolder, credentialDirHardeningStartsIcacls, getAccountIdentityDir } from './account-profiles'
+import { readProfileAccountEmail, getProfileConfigDir, sharedRoot, listProfiles, isValidProfileId, backupProfileHomeToCanonicalOffThread, proveAccountIdentityFolder, credentialDirHardeningStartsIcacls, getAccountIdentityDir } from './account-profiles'
 import { logWarn } from './debug-logger'
 import { hasTransientProfileConsumer } from './profile-consumers'
 import { IPC } from '../shared/ipc-channels'
@@ -408,7 +408,7 @@ async function credentialRotationStamp(profileId: string): Promise<string | null
  * Keep the canonical backup current through a mid-session token rotation
  * (rc.14 review F6). Stat-only: the first observation just
  * records the stamp; a later change re-snapshots the profile home into
- * canonical. `backupProfileHomeToCanonical` is itself EMAIL-GUARDED, so a
+ * canonical. `backupProfileHomeToCanonicalOffThread` is EMAIL-GUARDED (as is the exit-time backup it follows), so a
  * /login that switched the home to a different account is refused there --
  * this only ever lands rotations of the profile's own account.
  *
@@ -436,8 +436,9 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   // it used to start one and wait from this 5 s poll while the drive did not
   // answer (15 Dec 2026, 22.9 s). What leaves the main thread is the wait for
   // the program to end; its start does not (execFile makes the process on the
-  // calling thread), and the backup's own file reads and writes are still
-  // here: a later change of the same lane moves the starts to a worker.
+  // calling thread). The backup's own file reads and writes are on the file
+  // thread (2.1.3-beta.40, FRZ40 pull request 2): the follower awaits them and
+  // makes no file call of its own beyond the stat.
   // Nothing is written into a folder that was not proven: the poll after this
   // one asks again, three times, then once in ten minutes.
   if (seen.holdUntil !== null && performance.now() < seen.holdUntil) return
@@ -458,7 +459,10 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   // look and the backup. Lapsed: stay armed, the next poll proves again.
   if (credentialDirHardeningStartsIcacls(getAccountIdentityDir(profileId))) return
   seen.armed = false
-  try { backupProfileHomeToCanonical(profileId) } catch { /* best-effort, like the exit-time backup */ }
+  let outcome: 'done' | 'nothing' | 'later' = 'done'
+  try { outcome = await backupProfileHomeToCanonicalOffThread(profileId) } catch { /* best-effort, like the exit-time backup */ }
+  // The proof lapsed while the files were read: nothing was written, and the next poll proves again.
+  if (outcome === 'later' && rotationStampByProfile.get(profileId) === seen) seen.armed = true
 }
 
 /** Polls in a row the proof may be asked at the poll's own pace. */

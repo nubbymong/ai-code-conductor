@@ -113,6 +113,11 @@ vi.mock('../../src/main/account-profiles', async (orig) => {
     getProfileConfigDir: (id: string) => (h.home ? h.home : real.getProfileConfigDir(id)),
     readProfileAccountEmail: (id: string) => (h.home ? 'same@account.test' : real.readProfileAccountEmail(id)),
     backupProfileHomeToCanonical: (id: string) => (h.backup ? h.backup(id) : real.backupProfileHomeToCanonical(id)),
+    // The follower asks for the off-thread backup (FRZ40 pull request 2): the test's own stands in for it the same way.
+    backupProfileHomeToCanonicalOffThread: async (id: string) => {
+      if (h.backup) { h.backup(id); return 'done' as const }
+      return real.backupProfileHomeToCanonicalOffThread(id)
+    },
     proveAccountIdentityFolder: (id: string) => (h.prove ? h.prove(id) : real.proveAccountIdentityFolder(id)),
     credentialDirHardeningStartsIcacls: (dir: string) => (h.lapsed !== null ? h.lapsed : h.prove ? false : real.credentialDirHardeningStartsIcacls(dir)),
   }

@@ -26,6 +26,8 @@ import { startWorkOffThreadOnly } from './start-off-thread'
 import { recordSettingsSanitise, recordAmbientStrip, clearSettingsSanitise } from './managed-launch-state'
 import { recordManagedLaunchPreflight } from './managed-launch-diagnostics'
 import { decodeSettingsText } from './settings-text'
+import { createOffThreadSaver, type SaveRequest } from './offthread-save'
+import { defaultFileThreads, type FileThreads } from './file-thread'
 // Via the neutral barrel, never a package entry point: the dependency boundary
 // (tests/wp1/dependency-boundaries.test.ts, R3/R4) keeps provider knowledge
 // behind the registry so a launch path cannot opt out of a provider's policy.
@@ -4438,6 +4440,156 @@ export function backupProfileHomeToCanonical(id: string): void {
   let credentials: string | undefined
   try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { credentials = undefined }
   writeCanonicalIdentity(id, { claudeJson, credentials })
+}
+
+// ── The rotation backup, off the main thread (2.1.3-beta.40, FRZ40 pull request 2) ──
+// The follower of a credential rotation (claude-account-identity.ts followCredentialRotation) runs
+// from a 5 s poll. Its backup read the profile's .claude.json twice, the accounts list and the
+// credentials, then wrote both files into the identity folder, every call on the main thread; one
+// poll waited 22.9 s on 15 Dec 2026 for that folder's rights check, which has been off the thread
+// since, and these calls were what was left. backupProfileHomeToCanonicalOffThread makes the same
+// backup with the same rules: its reads are read jobs of the file thread, its two writes are save
+// jobs (offthread-save.ts: staged beside the file, exclusive, owner-only, renamed; the newest text of
+// a file wins), into the identity folder the main process proved, whose file identity the thread
+// checks again at the moment it writes.
+
+/** The two canonical identity files are saved by their own saver: the proof it asks is the identity folder's. */
+const identitySaves = createOffThreadSaver({
+  proof: (dir) => provenIdentityFolderForOffThreadSave(dir),
+  failed: (dir) => forgetHardenedDir(dir),
+})
+
+/** The quit: a canonical identity save that is not known to be on the disk is written now, on this thread. */
+export function flushIdentitySavesAtQuit(): number {
+  return identitySaves.quit()
+}
+
+/** Test seam: the identity saver forgets everything. */
+export function _resetIdentitySavesForTest(): void {
+  identitySaves.reset()
+}
+
+/**
+ * What a save into an account's identity folder may rely on, from this run's memory alone: the
+ * folder's proof (provenFolderForOffThreadSave) and, where the owner-only folder rule is on, a
+ * passing verdict for the same folder (the one guardCredentialFolder asks before a write). No proof,
+ * or no verdict (none yet, one that refused, or one for another folder), gives null: the save takes
+ * today's path, which starts the check or refuses as it always did.
+ */
+function provenIdentityFolderForOffThreadSave(dir: string): { identity: string | null; ownerOnly: boolean } | null {
+  try {
+    const proof = provenFolderForOffThreadSave(dir)
+    if (!proof) return null
+    if (credentialFolderRule() && isProfileCredentialFolder(dir)) {
+      const verdict = credentialFolderVerdicts.get(folderKey(dir))
+      if (!verdict || !verdict.ok || verdict.id === '') return null
+      if (proof.identity !== null && verdict.id !== proof.identity) return null
+    }
+    return proof
+  } catch {
+    return null
+  }
+}
+
+/** A file the thread says is not there (or not a file): read as absent, as readFileSync's throw was. */
+const ABSENT_CODES = new Set(['ENOENT', 'ENOTDIR', 'EISDIR'])
+const BACKUP_READ_MAX_BYTES = 8 * 1024 * 1024
+const BACKUP_READ_TIMEOUT_MS = 30_000
+
+type BackupRead = { kind: 'text'; text: string } | { kind: 'absent' } | { kind: 'unknown' }
+
+/** One whole small file read on the file thread: its text, absent, or unknown (the thread did not take
+ *  it, it was too long, it failed another way, or it gave no answer in time). Never rejects. */
+function readOnFileThread(file: string, threads: () => FileThreads): Promise<BackupRead> {
+  return new Promise<BackupRead>((resolve) => {
+    let done = false
+    const finish = (r: BackupRead): void => { if (done) return; done = true; clearTimeout(timer); resolve(r) }
+    const timer = setTimeout(() => finish({ kind: 'unknown' }), BACKUP_READ_TIMEOUT_MS)
+    ;(timer as { unref?: () => void }).unref?.()
+    try {
+      const sent = threads().submit({ kind: 'read', file, max: BACKUP_READ_MAX_BYTES }, (a) => {
+        if (a.kind === 'text') finish({ kind: 'text', text: a.bytes.toString('utf8') })
+        else if (a.kind === 'error' && ABSENT_CODES.has(a.name)) finish({ kind: 'absent' })
+        else finish({ kind: 'unknown' })
+      })
+      if (!sent) finish({ kind: 'unknown' })
+    } catch {
+      finish({ kind: 'unknown' })
+    }
+  })
+}
+
+/** Dependencies of the off-thread backup; a test passes its own. */
+export interface RotationBackupDeps {
+  /** Whether hardening the identity folder would start a program now (a proof that lapsed). */
+  startsIcacls?: (dir: string) => boolean
+  /** Hands a file to be saved: true once written or handed on. */
+  save?: (request: SaveRequest) => boolean
+  /** The whole backup the old way, on this thread: for what the file thread cannot answer. */
+  fallback?: (id: string) => void
+  threads?: () => FileThreads
+}
+
+/**
+ * backupProfileHomeToCanonical with no file call on the calling thread. Answers 'done' (written or
+ * handed to be written, or the old way ran), 'nothing' (the home has no identity, or names another
+ * account than the profile's: the email guard) or 'later' (the identity folder's proof lapsed while
+ * the reads ran, so nothing was written and the caller asks again at its next poll).
+ *
+ * The email guard is the one of backupProfileHomeToCanonical: a home that names another account than
+ * the profile's is never backed up, an identity-less home never overwrites a profile that has an
+ * account, a profile with no account yet is a first capture. The identity file is read ONCE, and its
+ * text and its email are the same read. An accounts list that is not there, or does not read, names no
+ * profile (listProfiles reads it so).
+ */
+export async function backupProfileHomeToCanonicalOffThread(id: string, deps: RotationBackupDeps = {}): Promise<'done' | 'nothing' | 'later'> {
+  if (!isValidProfileId(id)) return 'nothing'
+  const threads = deps.threads ?? defaultFileThreads
+  const save = deps.save ?? ((r: SaveRequest) => identitySaves.save(r))
+  const startsAProgram = deps.startsIcacls ?? credentialDirHardeningStartsIcacls
+  const oldWay = (): 'done' => {
+    try { (deps.fallback ?? backupProfileHomeToCanonical)(id) } catch { /* best-effort, as the caller of the old way */ }
+    return 'done'
+  }
+  const home = getProfileConfigDir(id)
+  const identityRead = await readOnFileThread(path.join(home, '.claude.json'), threads)
+  if (identityRead.kind === 'absent') return 'nothing'
+  if (identityRead.kind === 'unknown') return oldWay()
+  const claudeJson = identityRead.text
+  // A null homeEmail (no parseable oauthAccount: a corrupt or in-progress login) counts as "does not
+  // match", so an identity-less home never overwrites a profile that already has a known account.
+  const homeEmail = (() => {
+    try {
+      const email = (JSON.parse(claudeJson) as { oauthAccount?: { emailAddress?: unknown } })?.oauthAccount?.emailAddress
+      return typeof email === 'string' && email ? email : null
+    } catch { return null }
+  })()
+  const listRead = await readOnFileThread(profilesMetaFile(), threads)
+  if (listRead.kind === 'unknown') return oldWay()
+  let profile: AccountProfile | undefined
+  if (listRead.kind === 'text') {
+    try {
+      const parsed = JSON.parse(listRead.text.charCodeAt(0) === 0xfeff ? listRead.text.slice(1) : listRead.text) as { profiles?: unknown }
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.profiles)) {
+        profile = (parsed.profiles.filter(isProfileRecord) as AccountProfile[]).find((p) => p.id === id)
+      }
+    } catch { /* a list that did not parse names no profile, as listProfiles reads it */ }
+  }
+  if (profile?.accountEmail && canonicaliseEmail(profile.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return 'nothing'
+  const credentialsRead = await readOnFileThread(path.join(home, '.claude', '.credentials.json'), threads)
+  if (credentialsRead.kind === 'unknown') return oldWay()
+  const credentials = credentialsRead.kind === 'text' ? credentialsRead.text : undefined
+  // The proof is good for ten minutes and the reads above can last as long as a stall does: a proof that
+  // lapsed meanwhile would make the write start a program and wait for it. Nothing awaits between this
+  // look and the hand-over below.
+  const dir = getAccountIdentityDir(id)
+  if (startsAProgram(dir)) return 'later'
+  const mode = IS_POSIX ? CRED_FILE_MODE : null
+  save({ file: path.join(dir, '.claude.json'), text: claudeJson, mode, now: (text) => { writeCanonicalIdentity(id, { claudeJson: text }); return true } })
+  if (credentials !== undefined) {
+    save({ file: path.join(dir, '.credentials.json'), text: credentials, mode, now: (text) => { writeCanonicalIdentity(id, { credentials: text }); return true } })
+  }
+  return 'done'
 }
 
 export type PrimaryCredentialSyncResult = 'none' | 'profile->global' | 'global->profile'

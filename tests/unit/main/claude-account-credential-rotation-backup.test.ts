@@ -29,13 +29,15 @@ import path from 'node:path'
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 
-const { tmp, backup } = vi.hoisted(() => {
+const { tmp, backup, answers } = vi.hoisted(() => {
   const fs = require('node:fs') as typeof import('node:fs')
   const os = require('node:os') as typeof import('node:os')
   const path = require('node:path') as typeof import('node:path')
   return {
     tmp: fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-vitest-rot-')),
     backup: vi.fn(),
+    /** What the off-thread backup answers, one per call; 'done' when none is left. */
+    answers: [] as Array<'done' | 'nothing' | 'later'>,
   }
 })
 vi.mock('../../../src/main/account-profiles', async (orig) => ({
@@ -43,6 +45,8 @@ vi.mock('../../../src/main/account-profiles', async (orig) => ({
   getProfileConfigDir: () => tmp,
   readProfileAccountEmail: () => 'same@account.test',
   backupProfileHomeToCanonical: (id: string) => backup(id),
+  // The follower asks for the off-thread backup (FRZ40 pull request 2); the test's own records it.
+  backupProfileHomeToCanonicalOffThread: async (id: string) => { backup(id); return answers.shift() ?? ('done' as const) },
   proveAccountIdentityFolder: async () => true,
   credentialDirHardeningStartsIcacls: () => false,
 }))
@@ -73,6 +77,7 @@ const poll = () => identity.recheckAllAsync()
 beforeEach(() => {
   identity._resetForTest()
   backup.mockClear()
+  answers.length = 0
   fs.rmSync(identityFile, { force: true })
 })
 afterAll(() => {
@@ -143,6 +148,37 @@ describe('canonical backup follows a credential rotation', () => {
     await poll()
     expect(backup).toHaveBeenCalledTimes(1)
     identity.stopWatchingAccountIdentity('s7')
+  })
+
+  it('a backup that answers "later" (the folder\'s proof lapsed while its files were read) stays armed: the next poll asks again, and only a done one ends it', async () => {
+    writeCreds('rt-40')
+    identity.startWatchingAccountIdentity('s8', 'profile-aaa111')
+    await poll()
+    writeCreds('rt-41')
+    await poll()
+    answers.push('later', 'later', 'done')
+    await poll()
+    expect(backup).toHaveBeenCalledTimes(1)
+    await poll()
+    expect(backup).toHaveBeenCalledTimes(2)
+    await poll()
+    expect(backup).toHaveBeenCalledTimes(3)
+    await poll()
+    expect(backup, 'done: nothing more until the credential moves again').toHaveBeenCalledTimes(3)
+    identity.stopWatchingAccountIdentity('s8')
+  })
+
+  it('a backup that throws is not asked again for the same rotation, as before', async () => {
+    writeCreds('rt-50')
+    identity.startWatchingAccountIdentity('s9', 'profile-aaa111')
+    await poll()
+    writeCreds('rt-51')
+    await poll()
+    backup.mockImplementationOnce(() => { throw new Error('the drive said no') })
+    await poll()
+    await poll()
+    expect(backup).toHaveBeenCalledTimes(1)
+    identity.stopWatchingAccountIdentity('s9')
   })
 
   it('a missing credentials file is simply not observed (no throw, no backup)', async () => {
