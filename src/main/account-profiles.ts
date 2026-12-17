@@ -4460,10 +4460,11 @@ export function removeProfileIdentityCredentials(id: string): boolean {
   // A rotation's backup may have a save of this file out on the file thread: it is dropped here, and a
   // job that lands after this removal is followed by the removal again, so the tokens of a signed-out
   // account are never back on the disk (nor written at a quit).
-  forgetIdentitySave(cred, () => { try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* the next sign-out or exit removes it */ } })
-  // `recursive` so a folder planted at the file's name goes too; rmSync on a
-  // link removes the link itself.
-  try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ }
+  // `recursive` so a folder planted at the file's name goes too; rmSync on a link removes the link itself.
+  // One removal, made now and again when that job lands (a lasting failure is reported below, by the first).
+  const removeCopy = (): void => { try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ } }
+  forgetIdentitySave(cred, removeCopy)
+  removeCopy()
   let left = false
   try { fs.lstatSync(cred); left = true } catch { left = false }
   if (left) logWarn(`[profiles] ${id}: the identity credential copy could not be removed`)
