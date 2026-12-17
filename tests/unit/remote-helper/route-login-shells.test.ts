@@ -11,7 +11,7 @@
  * dropped from a container tab's route (the step rows); a tmux standing on such a machine sent past the helper (the tmux row).
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, ROUTE_WHY, loginShellKind, postConnectShell, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, ROUTE_WHY, loginShellKind, postConnectShell, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 import { ROUTE_REASON_STATE } from '../../../src/main/update-handover'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -72,11 +72,29 @@ describe('LEG39 PR 2: every kind of tab on such a machine goes through the helpe
       expect(tab({ machine, ssh: { ...PLAIN, postCommand: ' \t ' } })).toEqual(AWAY)
     })
 
-    it(`${shell} (${kind}): a command that opens a shell of its own is still the opens-a-shell reason for a CLI tab (PR 4's), and a Terminal only tab's goes through`, () => {
+    // 2.1.3-beta.39 (lane LEG39, PR 4, with PR 2): a command that opens a shell the table does not take starts nothing on every kind of login shell,
+    // and a Terminal only tab's goes through.
+    it(`${shell} (${kind}): a command that opens a shell the table does not take is the opens-a-shell reason for a CLI tab (nothing starts), and a Terminal only tab's goes through`, () => {
+      const REFUSED = { via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens }
       for (const postCommand of ['su - deploy', 'tmux attach -t main']) {
-        expect(tab({ machine, ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
-        expect(tab({ machine, helperOnly: true, ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: HELPER_ONLY_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+        expect(tab({ machine, ssh: { ...PLAIN, postCommand } })).toEqual(REFUSED)
+        expect(tab({ machine, helperOnly: true, ssh: { ...PLAIN, postCommand } })).toEqual(REFUSED)
         expect(tab({ machine, shellOnly: true, ssh: { ...PLAIN, postCommand } })).toEqual(AWAY)
+      }
+    })
+
+    // The pair both lifts touch: a login shell outside the sh family AND a command that opens a shell of the closed table. The rewrite is sh
+    // text, so it is carried where an sh runs the command (any other login shell: the machine's own sh) and refused on fish and the csh family,
+    // whose own text the command is and which have no wrapper that hands the CLI to the shell it opens.
+    it(`${shell} (${kind}): a shell of the table (nix develop, a plain bash) is carried on 'other' and refused on fish and the csh family, for each kind of tab`, () => {
+      const REFUSED = { via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens }
+      const want = kind === 'other' ? AWAY : REFUSED
+      const wantKept = kind === 'other' ? KEPT : REFUSED
+      for (const postCommand of ['nix develop', 'cd /srv && bash', 'poetry shell']) {
+        expect(tab({ machine, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(want)
+        expect(tab({ machine, ssh: { ...PERSISTENT, postCommand } }), postCommand).toEqual(wantKept)
+        expect(tab({ machine, helperOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(want)
+        expect(tab({ machine, shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(AWAY)
       }
     })
 
@@ -108,7 +126,7 @@ describe('LEG39 PR 2: the reason postCommandShell is gone from every map', () =>
     }
   })
 
-  it('the NOT-YET list is the two that remain: a password sign-in the app\'s askpass cannot run, and a command that opens a shell of its own', () => {
-    expect([...REMOTE_NOT_YET].sort()).toEqual(['password', 'postCommandOpens'])
+  it('the NOT-YET list is the one that remains: a password sign-in the app\'s askpass cannot run (a command that opens a shell left it with LEG39 PR 4)', () => {
+    expect([...REMOTE_NOT_YET].sort()).toEqual(['password'])
   })
 })

@@ -47,6 +47,8 @@ export const SAVED = {
   winSudo: { cfg: { ...BASE, detachable: false, postCommand: 'cd C:\\work', hasSudoPassword: true }, sudo: true },
   /** A command that opens a shell of its own. */
   opens: { cfg: { ...BASE, detachable: false, postCommand: 'su - app' } },
+  /** A command that ends in a shell of the same user (2.1.3-beta.39, lane LEG39, PR 4): the helper starts the CLI inside it. */
+  nixDevelop: { cfg: { ...BASE, detachable: false, postCommand: 'cd /srv/app && nix develop' } },
   /** A cmd.exe command that takes the rest of its line. */
   cmdRem: { cfg: { ...BASE, detachable: false, postCommand: 'rem setup' } },
   /** A command that holds %. */

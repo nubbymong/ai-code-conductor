@@ -203,9 +203,10 @@ describe('what writes nothing', () => {
   // 2.1.3-beta.38 (the remote cutover): reached through a config on the
   // NOT-YET list, as the switch off reached it until then. 2.1.3-beta.39: a
   // container is no longer on it (it goes through the helper placed in the
-  // container), so a command that opens a shell of its own stands for it.
-  it('the usual SSH path (a command that opens a shell: nothing through the helper)', () => {
-    expect(start('t1', { ...HELPER_TAB, postCommand: 'su -' }, { configId: CFG, profileId: 'profile-a' })).toBeNull()
+  // container), and (LEG39, PR 4) neither is a command that opens a shell, so
+  // a saved password the app cannot sign in with stands for it.
+  it('the usual SSH path (a saved password the app cannot sign in with: nothing through the helper)', () => {
+    expect(start('t1', { ...HELPER_TAB, password: 'pw' }, { configId: CFG, profileId: 'profile-a' })).toBeNull()
     expect(configAccountEntries()).toEqual([])
   })
 })

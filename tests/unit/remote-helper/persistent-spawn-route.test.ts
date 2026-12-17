@@ -51,7 +51,7 @@ import { spawnPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
 import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab, readRemoteAccounts, remoteAccountsState, signOutRemoteAccount, adoptRemoteAccounts, WINDOWS_LAUNCH_LATER_STEP } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { ROUTE_WHY, MARKED_STEP, HELPER_ONLY_STEP } from '../../../src/main/remote-helper/route'
+import { ROUTE_WHY, MARKED_STEP, HELPER_ONLY_STEP, PASSWORD_SIGN_IN_ABSENT } from '../../../src/main/remote-helper/route'
 import { routeStateLine } from '../../../src/shared/remote-machines'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -300,11 +300,11 @@ describe('a marked tab never starts on the usual path', () => {
 
 // 2.1.3-beta.38 (the remote cutover): the switch off took every unmarked
 // config here until then; now only a shape on the NOT-YET list does, a
-// command that opens a shell of its own (the other shapes go through the
-// helper, above; 2.1.3-beta.39: a container too, placed in it).
-describe('a NOT-YET shape: an unmarked config whose command opens a shell takes cc36c7f3\'s spawn exactly', () => {
+// saved password the app cannot sign in with (the other shapes go through the
+// helper, above; 2.1.3-beta.39: a container too, placed in it; LEG39 PR 4: a command that opens a shell starts nothing).
+describe('a NOT-YET shape: an unmarked config with a saved password the app cannot sign in with takes cc36c7f3\'s spawn exactly', () => {
   const table: Array<[string, SSHOptions, Record<string, unknown>]> = [
-    ['a command that opens a shell', { ...PERSISTENT, postCommand: 'su -' }, {}],
+    ['a saved password the app cannot sign in with', { ...PERSISTENT, password: 'pw' }, {}],
   ]
   for (const [name, s, extra] of table) {
     it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and no ssh exec runs`, () => {
@@ -313,7 +313,7 @@ describe('a NOT-YET shape: an unmarked config whose command opens a shell takes 
       plugIn(true)
       expect(spawnSsh('psr-off', s, extra)).toEqual(before)
       expect(ssh.calls).toHaveLength(0)
-      expect(logs).toContain(`[remote-helper] psr-off: the usual SSH path, because ${ROUTE_WHY.postCommandOpens}`)
+      expect(logs).toContain(`[remote-helper] psr-off: the usual SSH path, because ${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`)
       forgetRemoteHelperTab('psr-off')
     })
   }
@@ -562,13 +562,14 @@ describe('a Windows machine: no session there is under tmux', () => {
   })
 
   // 2.1.3-beta.38 (the remote cutover): its first start reaches the usual
-  // path with a command that opens a shell of its own (on the NOT-YET list: a container on a Windows
-  // machine itself goes through the helper from 2.1.3-beta.39, CON39 PR 4, and a container config's own
-  // command runs on the machine as a step from CPC39, so neither is a way to the usual path any more), as the switch off did until then.
-  it('a Restart of a tab started on the usual path (a command that opens a shell) is not kept there for a tmux session', () => {
+  // path with a saved password the app cannot sign in with (on the NOT-YET list: a container on a Windows
+  // machine itself goes through the helper from 2.1.3-beta.39, CON39 PR 4, a container config's own
+  // command runs on the machine as a step from CPC39, and a command that opens a shell starts nothing from LEG39 PR 4,
+  // so none is a way to the usual path any more), as the switch off did until then.
+  it('a Restart of a tab started on the usual path (a saved password the app cannot sign in with) is not kept there for a tmux session', () => {
     forgetRemoteHelperTab('psr-win-restart')
     plugIn(true, WINDOWS)
-    expect(spawnSsh('psr-win-restart', { ...PERSISTENT, postCommand: 'Enter-PSSession dev' }, { configId: 'cfg-win' })).not.toBeNull()
+    expect(spawnSsh('psr-win-restart', { ...PERSISTENT, password: 'pw' }, { configId: 'cfg-win' })).not.toBeNull()
     forgetRemoteHelperTab('psr-win-restart', true)
     plugIn(true, WINDOWS)
     registry = [tmuxEntry({ configId: 'cfg-win', sessionId: 'left-win' })]

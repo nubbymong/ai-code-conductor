@@ -135,7 +135,7 @@ import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
 import { postConnectShell, type PostConnectShell } from './route'
-import { cmdCommandTakesTheLine } from '../../shared/post-connect-shape'
+import { cmdCommandTakesTheLine, postCommandOpensOn } from '../../shared/post-connect-shape'
 import { TMUX_REATTACH_STEP, TMUX_SID_RE } from './tmux-reattach'
 import { routeStateLine } from '../../shared/remote-machines'
 import { ContainerRefusal, type ContainerOpen, type ContainerReason } from './container'
@@ -464,6 +464,14 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe and Git Bash run the command from its file (postConnectFileOf), the step of a line of cmd.exe's own.
   const fileStep = fileStepShellOf(runsIn, false, command)
   const folder = sessionFolderOn(m, remotePath)
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell of the closed table is given the CLI's start as that shell's own command,
+  // and the machine's sh runs it (POST_CONNECT_OPENS_WRAPPER): the login shell for one of the sh family, `/bin/sh -il` for any other login shell
+  // outside it that is not fish or csh (PR 2 reads their command as sh text there too). Fish and the csh family read the command as their own text
+  // and have no wrapper that hands the CLI to a shell it opens, so a shell of the table is refused there as any other is (postCommandOpensOn):
+  // never started wrongly. Not for a start that attaches to a session left under tmux: the attach step never runs the command, so it is no reason
+  // to refuse that attach.
+  const opens = command !== undefined && (runsIn === 'sh' || runsIn === 'fish' || runsIn === 'csh' || runsIn === 'other') && tmuxName === undefined ? postCommandOpensOn(command, runsIn) : undefined
+  if (opens?.kind === 'refused') throw new Error(POST_CONNECT_OPENS_REFUSED)
   if (fileStep !== undefined && sessionFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
@@ -480,13 +488,15 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
         : windowsProgramStart(m, cli.program, cli.args)
   const argv = windows
     ? windows.argv
-    : login !== undefined
-      ? loginShellArgv(m, login)
-      : wrapped && runsIn === 'other'
-        ? ['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
-        : command !== undefined && runsIn === 'sh'
-          ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
-          : !m.shellIsSh
+    : opens?.kind === 'table'
+      ? [runsIn === 'other' ? '/bin/sh' : m.shell, '-il', '-c', step + POST_CONNECT_OPENS_WRAPPER, m.shell, ...sid]
+      : login !== undefined
+        ? loginShellArgv(m, login)
+        : wrapped && runsIn === 'other'
+          ? ['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
+          : command !== undefined && runsIn === 'sh'
+            ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
+            : !m.shellIsSh
         // A login shell outside the sh family runs no wrapper (the program starts itself); the step needs one, so the machine's sh runs it, as the wrapper's own text is the same one word.
         ? (tmuxName === undefined ? [cli.program, ...cli.args] : ['/bin/sh', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args])
         : bin
@@ -504,11 +514,19 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
+  // 2.1.3-beta.39 (lane LEG39, PR 4): the start the shell opened by the command runs sets the launch's own variables first (opensCliStart): a shell
+  // that clears its environment (nix-shell --pure, nix develop -i) would otherwise hand the CLI none of them, and a tab set to an account would start
+  // on the machine's own sign-in. The provider's and the terminal's are set outright; the account's LANG, TERM and COLORTERM only where the shell has
+  // none (what the user's command exported is kept). Not the account's HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's or the
+  // sudo answer's variables. The text is an argument of the opened shell's process: no secret goes in it (opensCliStart's note).
+  const opened = opens?.kind === 'table'
+    ? opens.rewrite(opensCliStart(folder, bin, cli.program, cli.args, { ...cli.env, ...terminalEnv }, { LANG: own.LANG, TERM: own.TERM, COLORTERM: own.COLORTERM }))
+    : undefined
   const loginEnv: Record<string, string> = login !== undefined ? { [POST_CONNECT_TAIL_ENV]: LOGIN_CLI_TAIL, [POST_CONNECT_HAND_ENV]: shWords([m.shell, folder, bin ?? '', name, cli.program, ...cli.args]) } : {}
   // 2.1.3-beta.39 (lane LEG39, PR 2): under tmux the step ends the launch, so a login shell outside the sh family (whose plain form
   // follows the step) is given no command; the sh family's wrapper follows the step as it always did, and keeps its.
   const carriesCommand = command !== undefined && fileStep === undefined && (wrapped || runsIn === 'sh')
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(carriesCommand ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}), ...loginEnv }
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(carriesCommand ? { [POST_CONNECT_ENV]: opened ?? command, ...sudoEnv } : {}), ...loginEnv }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
@@ -899,6 +917,91 @@ export const GIT_BASH_TAKE_WRAPPER = `eval "$${GIT_BASH_WRAPPER_ENV}"`
 
 /** 2.1.3-beta.39 (lane CPC39): MACHINE_STEP_WRAPPER for a Git Bash machine's step, in GIT_BASH_WRAPPER_ENV as GIT_BASH_PLAIN_WRAPPER is, its own variable unset first. It needs no file: it ends with the command's status and hands nothing on. */
 export const GIT_BASH_STEP_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${MACHINE_STEP_WRAPPER}`
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): the login shell's `-c` text for a CLI tab
+ * whose post-connect command opens a shell of the closed table (nix develop,
+ * nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh;
+ * shared/post-connect-shape.ts postCommandOpensRewrite). The command it runs
+ * has the CLI's start already made that shell's own command (opensCliStart:
+ * the session's folder, the launch's own variables, the stand-in's folder first on PATH, the CLI by
+ * `exec`), so the CLI runs INSIDE the shell the command opened, as the usual
+ * path typed it in, and nothing is left to start after the command: the text
+ * ends with the command's own status, as MACHINE_STEP_WRAPPER does. After the
+ * rc files it takes the command from POST_CONNECT_ENV and unsets that, makes
+ * SUDO_STEP's answer for a sudo the command calls by that name (its function
+ * goes with the wrapper's variables once the command ends), and runs the
+ * command (`eval`) with no positional parameters, in the home folder. Ctrl-C
+ * ends the wrapper as postConnectStopGuard does, with 130, after the CLI's own
+ * handling of it. The guard's own functions on bash are made with an rc file's
+ * `set -a` off, so none is exported into the CLI, which runs inside the
+ * command (the CLI wrapper's forgetOnBash does that for what runs after it).
+ * The command is the user's own saved text, never an argument of the login
+ * shell (it rides in POST_CONNECT_ENV); this text is fixed. The start text the
+ * rewrite put inside the command is NOT out of reach of the machine's other
+ * users: it is an argument of the process the command opens (opensCliStart's
+ * note says what it may and may not hold).
+ */
+export const POST_CONNECT_OPENS_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  SUDO_STEP,
+  'case $- in *a*) aicc_all=1; set +a ;; *) aicc_all= ;; esac',
+  postConnectStopGuard(`${SUDO_FORGET}; unset aicc_post_connect ${SUDO_VARIABLES}; exit 130`),
+  'case $aicc_all in 1) set -a ;; esac',
+  'unset aicc_all',
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  SUDO_FORGET,
+  `unset aicc_post_connect ${SUDO_VARIABLES}`,
+  'exit $aicc_status',
+].join('; ')
+
+/** 2.1.3-beta.39 (lane LEG39, PR 4): why a launch refuses a command that opens a shell the table does not take (route.ts gives `postCommandOpens` for it and never sends one). */
+const POST_CONNECT_OPENS_REFUSED = 'its post-connect command opens a shell the session helper cannot start the assistant inside'
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): the CLI's start as the shell its
+ * post-connect command opened is to run it (postCommandOpensRewrite's `start`),
+ * a shell text: the session's folder, the launch's own variables set by
+ * `export` with each value in single quotes (a shell that clears its
+ * environment, nix-shell --pure or nix develop -i, would give the CLI none of
+ * what the login shell's environment held), the clipboard stand-in's folder
+ * first on PATH where there is one (after what the shell's environment put
+ * there), and the CLI's program and arguments, each in single quotes, in the
+ * process's own place (`exec`). A folder that cannot be opened ends it with 1,
+ * the shell's own message above. A variable name a shell cannot set throws, as
+ * a name the launch itself sets does: none is dropped.
+ *
+ * `vars` are the provider's variables and the terminal's, set outright. `defaults` are the account's LANG, TERM and COLORTERM, set only
+ * where the shell has none: a value the user's own command exported, or the opened environment set (a locale, `export LANG=de_DE.UTF-8`),
+ * is the one the CLI gets, as it is on the step path (POST_CONNECT_CLI_WRAPPER hands on what the command exported); a shell that cleared
+ * them gets the account's. A name in `vars` is never also a default.
+ *
+ * SECURITY (ADR-009 note): this text is an ARGUMENT of the process the command opens (`bash -lc '<start>'`, `nix develop -c sh -c '<start>'`,
+ * `nix-shell --run '<start>'`, `poetry run sh -c '<start>'`, `scl enable <collections> '<start>'`), so it can be read from the machine's
+ * process list by its other users for as long as that process lives (with scl 1.x, the whole session). It is NOT confined to the holder's
+ * environment variable: only the command's own text, before the rewrite, is. The values today are paths, switches and ids (the account's folder,
+ * the terminal's colours, the locale, the CLI's own flags), never a credential. NO SECRET may be added to the launch's variables without moving
+ * it out of this text first (tests/unit/remote-helper/post-connect-opens.test.ts pins the names the Claude Code launch sets today and reads
+ * them for a secret's name; the other provider's names are its own launch tests' to keep).
+ */
+function opensCliStart(folder: string, bin: string | null, program: string, args: readonly string[], vars: Readonly<Record<string, string>>, defaults: Readonly<Record<string, string>>): string {
+  const names = Object.keys(vars)
+  const defaulted = Object.keys(defaults).filter((k) => !names.includes(k))
+  for (const k of [...names, ...defaulted]) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`the launch sets a variable name a shell cannot set (${JSON.stringify(k)}), which the shell its post-connect command opens is given by name`)
+  }
+  return [
+    `cd -- ${bashLiteral(folder)} || exit 1`,
+    ...defaulted.map((k) => `[ -n "\${${k}-}" ] || ${k}=${bashLiteral(defaults[k])}`),
+    ...(defaulted.length > 0 ? [`export ${defaulted.join(' ')}`] : []),
+    ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
+    ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
+    `exec ${[program, ...args].map(bashLiteral).join(' ')}`,
+  ].join('; ')
+}
 
 /**
  * 2.1.3-beta.26: the `-c` text that

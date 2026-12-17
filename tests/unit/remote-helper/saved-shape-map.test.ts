@@ -306,10 +306,32 @@ const ROWS: Row[] = [
   r('percent', 'terminal', 'winCmd', H('away')),
   r('percent', 'second', 'winCmd', H('away')),
   r('percent', 'cli', 'winPs', H('away')),
-  r('opens', 'cli', 'linuxOff', OLD('postCommandOpens')),
+  r('opens', 'cli', 'linuxOff', NONE('postCommandOpens')),
   r('opens', 'second', 'linuxOff', NONE('postCommandOpens')),
   r('opens', 'terminal', 'linuxOff', H('away')),
   r('opens', 'signIn', 'linuxOff', H('away')),
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that ends in a shell of the same user has the CLI start inside it, for each assistant; a login shell outside the sh family is still the first reason.
+  r('nixDevelop', 'cli', 'linuxOff', H('away')),
+  r('nixDevelop', 'second', 'linuxOff', H('away')),
+  r('nixDevelop', 'terminal', 'linuxOff', H('away')),
+  r('nixDevelop', 'signIn', 'linuxOff', H('away')),
+  r('nixDevelop', 'cli', 'linuxOn', H('away', { anchored: true })),
+  r('nixDevelop', 'cli', 'mac', H('away')),
+  // A login shell outside the sh family (PR 2) with a command that opens a shell: where an sh runs the command (any login shell but fish and the csh
+  // family: nu here, the machine's own sh) a shell of the table is carried as on the sh family; fish and the csh family read the command as their own
+  // text and have no wrapper that gives the CLI to a shell it opens, so a shell of the table is refused there as any other. A Terminal only tab's command is not read.
+  r('nixDevelop', 'cli', 'fish', NONE('postCommandOpens')),
+  r('nixDevelop', 'second', 'fish', NONE('postCommandOpens')),
+  r('nixDevelop', 'terminal', 'fish', H('away')),
+  r('nixDevelop', 'cli', 'tcsh', NONE('postCommandOpens')),
+  r('nixDevelop', 'second', 'tcsh', NONE('postCommandOpens')),
+  r('nixDevelop', 'terminal', 'tcsh', H('away')),
+  r('nixDevelop', 'cli', 'nu', H('away')),
+  r('nixDevelop', 'second', 'nu', H('away')),
+  r('nixDevelop', 'terminal', 'nu', H('away')),
+  r('opens', 'cli', 'fish', NONE('postCommandOpens')),
+  r('opens', 'cli', 'tcsh', NONE('postCommandOpens')),
+  r('opens', 'cli', 'nu', NONE('postCommandOpens')),
 
   // A saved sudo password.
   r('sudoNamed', 'cli', 'linuxOff', H('away')),
@@ -473,7 +495,6 @@ const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSud
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
-  postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
   password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
 }
 
@@ -492,9 +513,9 @@ describe('the closed lists', () => {
 
   it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // 2 (2.1.3-beta.39, lane LEG39 PR 2: `postCommandShell` left the list: a post-connect command on a login shell outside the sh family runs through the helper, in fish and the csh family by wrappers of their own, in any other through the machine's sh). Earlier: 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(2)
-    expect(REMOTE_NOT_YET).toHaveLength(2)
+    // 1 (2.1.3-beta.39, lane LEG39, PR 4: `postCommandOpens` left the list: a shell of the closed table has the CLI start inside it, any other starts nothing). Before it: 2 (2.1.3-beta.39, lane LEG39 PR 2: `postCommandShell` left the list: a post-connect command on a login shell outside the sh family runs through the helper, in fish and the csh family by wrappers of their own, in any other through the machine's sh). Earlier: 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(1)
+    expect(REMOTE_NOT_YET).toHaveLength(1)
     for (const k of REMOTE_NOT_YET) {
       expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
       expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)

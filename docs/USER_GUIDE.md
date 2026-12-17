@@ -67,10 +67,10 @@ instance of it. You can run many sessions from the same config.
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. A few saved shapes the helper cannot run yet (a post-connect command that opens a shell of its own, a
-  password sign-in the app cannot answer here) start on the usual SSH path as
-  before, and say *Usual SSH path* every time; the Feature Guide's Known issues
-  lists each, with what to change. A tab whose session an older version left
+  the whole reason. One saved shape the helper cannot run yet (a
+  password sign-in the app cannot answer here) starts on the usual SSH path as
+  before, and says *Usual SSH path* every time; the Feature Guide's Known issues
+  lists it, with what to change. A tab whose session an older version left
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
   no app tools, no image paste) until it is ended and started again, and a tab
@@ -215,15 +215,31 @@ instance of it. You can run many sessions from the same config.
   assistant then starts all the same; the line in the tab says so too.
   A login shell outside the sh family runs the command through the helper too,
   as for a Terminal only tab, and the assistant starts with what the command
-  exported. A command that
-  opens a shell or a session of its own keeps the usual SSH path, and says so (`su`,
-  `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
-  `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
-  where the helper would start it only once that shell ends. A Codex session
-  in any of those cases starts nothing and says what to change. A command
-  that opens a shell in a way the app does not recognise (a script of your
-  own, say) holds the assistant back until you leave that shell, and it then
-  starts on the machine you connected to, as your own user. Make such a
+  exported. A command that ends in a shell of the same
+  user on the same machine (`nix develop`, `nix-shell`, `poetry shell`,
+  `pipenv shell`, `scl enable <collections> bash`, or a plain `bash`, `zsh`
+  or `sh`, alone or with `-l` or `--login`), as the last thing it does, has
+  the assistant start inside that shell, as its own command, for Claude Code
+  and Codex alike (from 2.1.3-beta.39). There a command that fails or is
+  stopped (a folder that is not there, `nix` not installed, Ctrl-C) ends the
+  tab with its status and what it printed, and leaves you no shell; Restart
+  tries again. A shell that clears its environment (`nix-shell --pure`,
+  `nix develop -i`) still gives the assistant its own settings (the account's
+  folder, the terminal's colours), but not the display variables a Codex
+  session's picture paste uses: leave `--pure` and `-i` off for that. A command
+  that opens any other shell or session (`su`, `sudo -i` or `-u`, `ssh` to
+  another machine, `tmux attach`, `screen`, `exec`, a shell outside that few,
+  one that is not the last thing the command does, or one the command can skip,
+  after `||` or after a test with `&&`) starts nothing, and the tab says *Opens a shell*, with *Edit config*:
+  add that machine, or that user on it, as a machine of its own, point the
+  config at it and drop the command, or make the command one that ends. On a
+  machine whose login shell is fish, `csh` or `tcsh`, which read the command
+  as their own text, a shell of that few is refused the same way (a login
+  shell of the sh family, and any outside it that is not fish or csh, run it
+  as above). A
+  command that opens a shell in a way the app does not recognise (a script of
+  your own, say) holds the assistant back until you leave that shell, and it
+  then starts on the machine you connected to, as your own user. Make such a
   command one that ends, give the config the machine and the user the
   assistant should run as, or use a Terminal only tab for that command.
 - **Signing in to another machine through the session helper.** A config
@@ -269,8 +285,7 @@ instance of it. You can run many sessions from the same config.
   a tab ends with its connection and carries on its conversation at its next
   start. A post-connect command runs first in that shell, as that shell runs a
   line typed at its prompt (a cmd.exe command with %, rem or if included), and
-  the assistant starts with the folder and variables it left; the few cases the helper cannot run there (a post-connect command that opens a shell of its own, among them) keep the usual SSH path, and the tab's toast says so (point at it for
-  why and what to change); a saved sudo password with a post-connect command
+  the assistant starts with the folder and variables it left; a post-connect command that opens a shell of its own there (`cmd /k`, `powershell -NoExit`, Git Bash's own `bash`) starts nothing, and the tab says *Opens a shell*, with *Edit config*; a saved sudo password with a post-connect command
   goes through the helper, and that sudo asks in the terminal. A session's folder
   on such a machine is a drive path, with backslashes or forward slashes, or
   a folder under your home folder there, as in ~/My Work. A config needs no

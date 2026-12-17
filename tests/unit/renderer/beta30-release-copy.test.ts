@@ -329,17 +329,19 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
       'set the machine\'s OpenSSH DefaultShell to cmd.exe, PowerShell or Git Bash; or press Check on the Machines page; then Restart the tab.',
       // L9 fix round (the review's NIT 11): the Windows opens-a-shell reader
       // (post-connect-shape.ts windowsOpensShell) keeps the usual path too.
-      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example) keeps the usual SSH path',
-      'since the session helper starts the assistant only after that command ends.',
-      'Make a command that opens a shell one that ends (a cd, or an environment set up), or remove it;',
+      // 2.1.3-beta.39 (lane LEG39, PR 4): refused, no longer on the usual path: Opens a shell, with Edit config.
+      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing',
+      'the tab says Opens a shell, with Edit config (from 2.1.3-beta.39), since the session helper starts the assistant after that command ends, not inside the shell it opened.',
+      'Make a command that opens a shell one that ends (a cd, or an environment set up), or remove it, or add that user on it as a machine of its own;',
     ]) expect(i, part).toContain(part)
     expect(i).not.toContain('a config in a container')
     expect(i).not.toContain('set its Runtime to On the host')
     expect(i).not.toContain('the usual SSH path types the saved password')
     expect(i).not.toContain('Remove the saved sudo password')
-    expect(section('machines')).toContain(': a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts.')
+    expect(section('machines')).toContain('A post-connect command that opens a shell or a session of its own there (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing, and the tab says Opens a shell, with Edit config (from 2.1.3-beta.39;')
     expect(read('src/shared/post-connect-shape.ts')).toContain('PowerShell\'s interactive')
-    expect(read('src/main/remote-helper/route.ts')).toContain('windowsCommandOpensShell(own, runsIn))) return today(\'postCommandOpens\')')
+    // 2.1.3-beta.39 (lane LEG39, PR 4 with PR 2): a Windows machine's shell opened by the command is read by windowsCommandOpensShell, a POSIX machine's by postCommandOpensOn for its login shell's kind.
+    expect(read('src/main/remote-helper/route.ts')).toContain('(isWindowsShell(runsIn) ? windowsCommandOpensShell(own, runsIn) : postCommandOpensOn(own, runsIn ?? \'sh\').kind === \'refused\')) return today(\'postCommandOpens\')')
     const route = read('src/main/remote-helper/route.ts')
     expect(route).toContain('windowsSudo: \'remove its config\\\'s saved sudo password or its post-connect command, then Restart\'')
     // 2.1.3-beta.39 (containers under machines, PR 4): `windowsContainer` is lifted; the route holds no words for it.
@@ -450,7 +452,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       'Three files go into a private folder in your account\'s local application data folder there',
       'SSH shell: cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash. Git for Windows is not needed there.',
       // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-      'keep the usual SSH path, and the tab\'s toast says so (point at it for why and what to change)',
+      'a post-connect command that opens a shell of its own there (`cmd /k`, `powershell -NoExit`, Git Bash\'s own `bash`) starts nothing, and the tab says *Opens a shell*, with *Edit config*',
       // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
       'Add looks at the machine first, writing nothing there, so it knows a Windows machine before it asks',
       // 2.1.3-beta.31 (lane L11): the folder sentence now takes
@@ -507,7 +509,7 @@ describe('README: a Windows machine, the preview on every system, and one Window
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(r).toContain('A Windows machine\'s bar says whether it keeps them; where it does not, such a tab ends with its connection and carries on its conversation at its next start.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-    expect(r).toContain('keep the usual SSH path and the tab says so (a saved sudo password with a post-connect command goes through the helper, and that sudo asks in the terminal); Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
+    expect(r).toContain('starts nothing and the tab says Opens a shell (a saved sudo password with a post-connect command goes through the helper, and that sudo asks in the terminal); Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
     expect(r).not.toMatch(/A third preview on Windows|a preview in the app on Windows|On Windows, with remote sessions through the session helper on/)
   })
 
