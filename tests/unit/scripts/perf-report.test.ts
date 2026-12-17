@@ -623,6 +623,23 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(md).not.toContain("the app's own processes")
   })
 
+  // Review finding (the recheck's, the escalated review's): the table's words said the stand-in's processor cost was "a little lower than
+  // the real one", but no processor cell holds a hook event's cost at all: the probes send none, and the day's sampler counts a process
+  // only when two readings of 5 s hold it, so the short processes a hook event starts (about 39 a second in a held session) read 0.01 %.
+  it('says that no processor cell holds the cost of a hook event or of the short processes it starts, only their number', () => {
+    const md = table(three())
+    expect(md).toContain('The processor cells come from the probes, which send no hook events')
+    expect(md).toContain('the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed')
+    expect(md).not.toMatch(/a little lower/)
+  })
+
+  it('lists the commonest processes started beside the commonest file names, log lines and messages, and says not measured when there are none', () => {
+    const withStarted = (started: unknown): Build => ({ label: 'a', version: 'a', machines: ['GitHub-hosted runner'], probes: [], day: [{ day: { ...day().day!, tops: { files: [], messages: [], logShapes: [], started } } }] })
+    const md = table([withStarted([{ name: 'aicc-helper.exe', perHour: 70500 }, { name: 'conhost.exe', perHour: 70400 }])])
+    expect(md).toContain('Processes started aicc-helper.exe 70500 an hour; conhost.exe 70400 an hour.')
+    expect(table([withStarted([])])).toContain('Processes started not measured.')
+  })
+
   it('is the mean of the runs with their spread, from the values it has', () => {
     expect(S.summarise([10, 11])).toEqual({ runs: 2, mean: 10.5, spread: 1 })
     expect(S.summarise([7])).toEqual({ runs: 1, mean: 7, spread: null })

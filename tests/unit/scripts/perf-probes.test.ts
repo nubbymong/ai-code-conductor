@@ -847,6 +847,24 @@ describe("the day's figures: what grew from the reading at minute 30 to the end"
     expect(f.processesStarted).toEqual({ total: 3, perHour: 3 / (89 / 60), names: { 'reg.exe': 1, 'conhost.exe': 1, 'powershell.exe': 1 } })
   })
 
+  // Review finding: the table gave 141,431 processes started an hour without saying which; the names were already counted.
+  it('gives the commonest processes started, an hour, by name and biggest first, over the same stretch', () => {
+    const base = T0 + 31 * MIN
+    const trace = starts(10, [
+      [base + 1000, 11, 10, 'aicc-helper.exe'], [base + 1100, 12, 10, 'aicc-helper.exe'], [base + 1200, 13, 10, 'aicc-helper.exe'],
+      [base + 2000, 14, 10, 'conhost.exe'], [base + 2100, 15, 10, 'conhost.exe'],
+      [base + 3000, 16, 10, 'reg.exe'],
+      [base + 4000, 99, 4, 'powershell.exe'],
+    ])
+    const f = Q.dayFigures(day(), { starts: trace, mainPid: 10 })
+    const hours = 89 / 60
+    expect(f.tops.started).toEqual([{ name: 'aicc-helper.exe', perHour: 3 / hours }, { name: 'conhost.exe', perHour: 2 / hours }, { name: 'reg.exe', perHour: 1 / hours }])
+    // The five commonest only, and none when the starts were not measured.
+    const many = starts(10, ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n, i) => [base + 1000 + i, 20 + i, 10, `${n}.exe`] as [number, number, number, string]))
+    expect(Q.dayFigures(day(), { starts: many, mainPid: 10 }).tops.started.length).toBe(5)
+    expect(Q.dayFigures(day(), { starts: null, mainPid: 10 }).tops.started).toEqual([])
+  })
+
   // Review finding: the figure was unreliable over 90 minutes. A pid stays in the tree after its process ended, so a reused pid pulled
   // in strangers (cvtres.exe under a foreign csc.exe, in the quick day); the tree began at main alone, so what a long-lived child
   // (a holder, the helper) started was never counted; and a watcher that stopped early gave a lower figure, not not measured.
