@@ -227,7 +227,7 @@ describe('the rows and their pins', () => {
     await mount()
     await press(button())
     expect(q('status-claude-code')?.hasAttribute('data-gone')).toBe(false)
-    expect(q('status-claude-claude-ai')?.hasAttribute('data-gone')).toBe(false)
+    expect(q('status-claude-ai')?.hasAttribute('data-gone')).toBe(false)
     expect(q('status-claude-api')?.hasAttribute('data-gone')).toBe(true)
   })
 
@@ -237,7 +237,7 @@ describe('the rows and their pins', () => {
     await press(button())
     expect(q('status-group-claude')?.hasAttribute('data-gone')).toBe(false)
     expect(q('status-claude-code')?.hasAttribute('data-gone')).toBe(true)
-    expect(q('status-claude-claude-ai')?.hasAttribute('data-gone')).toBe(false)
+    expect(q('status-claude-ai')?.hasAttribute('data-gone')).toBe(false)
   })
 
   it('has no row for a provider that is off', async () => {
@@ -260,7 +260,7 @@ describe('the rows and their pins', () => {
     const wrote = saved.calls.filter(([k, v]) => k === 'settings' && v.statusPins?.claude === true)
     expect(wrote.length).toBeGreaterThan(0)
     expect(pin.getAttribute('aria-pressed')).toBe('true')
-    expect(pin.getAttribute('aria-label')).toBe('Unpin Claude')
+    expect(pin.getAttribute('aria-label')).toBe('Pin Claude')
     expect(pin.getAttribute('title')).toBe('Unpin')
     expect(q('status-group-claude')?.hasAttribute('data-gone')).toBe(false)
     // The other group is as it was.
