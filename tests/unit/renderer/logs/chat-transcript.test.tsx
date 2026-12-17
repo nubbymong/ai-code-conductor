@@ -5,10 +5,8 @@
 //   - ChatTranscriptView (PRESENTATIONAL): role headers (you/claude), a tool row
 //     and dividers render from injected props — NO hook, NO IPC. A row of an
 //     unknown kind (one an older build stored) draws nothing (LOG1).
-//   - ChatTranscript (CONTAINER): wires ONE useWindowedTurns to the view (we
-//     assert exactly one readMessages('tail') + one onNewMessages subscription,
-//     i.e. the hook is single-instanced, not double-mounted).
-// The heavy windowing logic is covered by use-windowed-turns.test.tsx.
+// The container that wrapped the hook for the view is gone (nothing used it: the Logs page and a tab's
+// pane each own their one useWindowedTurns). The windowing logic is covered by use-windowed-turns.test.tsx.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -16,7 +14,6 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-import ChatTranscript from '../../../../src/renderer/components/logs/ChatTranscript'
 import ChatTranscriptView from '../../../../src/renderer/components/logs/ChatTranscriptView'
 import type { Logs2Message } from '../../../../src/renderer/hooks/useWindowedTurns'
 
@@ -432,8 +429,8 @@ describe('ChatTranscriptView (presentational)', () => {
       // the fold holds seq 1..5 and is drawn at seq 1: the view goes to the fold's own top, not into the void
       const f = container.querySelector('[data-fold]') as HTMLElement
       expect(f.getAttribute('data-seq')).toBe('1')
-      expect(top).toBeGreaterThanOrEqual(0)
-      expect(top).toBeLessThanOrEqual(1 * 100 + 200)
+      // the fold is the second line of the Chat view (message 'q' above it), 100 px down: the view's top is the fold's top, exactly
+      expect(top).toBe(100)
     })
   })
 
@@ -861,28 +858,5 @@ describe('ChatTranscriptView — the review round', () => {
     expect(arg.stillAtBottom()).toBe(true)
     top = 100 // the reader has gone up since
     expect(arg.stillAtBottom()).toBe(false)
-  })
-})
-
-describe('ChatTranscript (container)', () => {
-  it('instantiates EXACTLY ONE windowing hook (one tail read, one subscription)', async () => {
-    const readMessages = vi.fn(async () => WINDOW)
-    const onNewMessages = vi.fn(() => () => {})
-    ;(globalThis as any).window.electronAPI = { logs2: { readMessages, onNewMessages } }
-
-    await act(async () => {
-      root.render(React.createElement(ChatTranscript, { scope: { conversationId: 1 } }))
-    })
-    await flush()
-
-    // Single instance: exactly one initial tail read and one new-messages sub.
-    const tailReads = readMessages.mock.calls.filter((c: any[]) => c[0]?.anchor === 'tail')
-    expect(tailReads.length).toBe(1)
-    expect(onNewMessages).toHaveBeenCalledTimes(1)
-
-    // And it renders the view content from that one window.
-    const text = container.textContent || ''
-    expect(text).toContain('claude')
-    expect(container.querySelector('[data-divider="clear"]')).toBeTruthy()
   })
 })

@@ -335,8 +335,8 @@ describe('useWindowedTurns', () => {
   it('clears jumpTarget when the scope re-initializes (no stale highlight target)', async () => {
     // A host that re-runs the hook with a SWAPPABLE scope so we exercise the
     // in-place scope re-init path (the conversation changes) WITHOUT a
-    // remount — the case GlobalLogsView's keyed panel hides but ChatTranscript /
-    // LogsPane allow. A stale jumpTarget here could scroll/flash the wrong row
+    // remount — the case GlobalLogsView's keyed panel hides but the
+    // tab's pane allows. A stale jumpTarget here could scroll/flash the wrong row
     // (runIds are per-transcript, not globally unique).
     const container = document.createElement('div')
     document.body.appendChild(container)
