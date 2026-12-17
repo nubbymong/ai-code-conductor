@@ -67,9 +67,8 @@ instance of it. You can run many sessions from the same config.
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. A few saved shapes the helper cannot run yet (a post-connect command that opens a shell of its own, a
-  password sign-in the app cannot answer here) start on the usual SSH path as
-  before, and say *Usual SSH path* every time; the Feature Guide's Known issues
+  the whole reason. A saved shape the helper cannot run yet (a post-connect command that opens a shell of its own) starts on the usual SSH path as
+  before, and says *Usual SSH path* every time; a password sign-in the app cannot run starts nothing and says why (*No password sign-in* or *Update ssh*); the Feature Guide's Known issues
   lists each, with what to change. A tab whose session an older version left
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
