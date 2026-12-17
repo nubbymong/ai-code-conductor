@@ -64,8 +64,9 @@ That is how the index is written, not how a person remembers their work.
    context. A command, a background result, an interruption, a compaction and a context
    line are drawn as one quiet line (which opens to its text on a press, and when it is
    the match the reader picked); only a message counts as a prompt and gives the outline
-   a tick. A message another agent sent to the session is `background` (it can wait in
-   the queue as a prompt does; a label of its own is the other reading). A prompt typed
+   a tick. A message another agent, another session or a teammate sent to the session
+   (`agent-message`, `cross-session-message`, `teammate-message`) is `background` (it can
+   wait in the queue as a prompt does; a label of its own is the other reading). A prompt typed
    while a reply runs is the reader's and is counted once, from the queue's own records
    (`processQueueRecord`, `transcript-normalizer.ts`): an `enqueue` record is the
    prompt's row (when the prompt is absorbed into the running reply it is the only place
@@ -97,8 +98,8 @@ That is how the index is written, not how a person remembers their work.
    for it rather than answering "No matches" from an empty table. Afterwards the worker
    keeps the tables up as rows arrive and a run ends; nothing is rebuilt. Cost, measured on
    made-up data shaped like a long history (1,357 runs, 1,027,816 rows, 907 files, the
-   user rows mixed as the UX review counted a real install: 34% typed, 53% background
-   results, 6% commands; no real record was read), in one process on a development PC
+   user rows mixed as a long real history mixes them: mostly background results, about a
+   third typed words, a few commands; no real record was read), in one process on a development PC
    (Windows 11, 24 logical cores, Electron's Node 24, the database a file in the OS temp
    folder with a warm cache; a cold disk and a slower machine will take longer):
    four runs a step and a 10 ms timer, the first draft, 341 steps, 4.1 s of work and
