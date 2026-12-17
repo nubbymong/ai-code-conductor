@@ -132,11 +132,12 @@ import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { shutdownFileThreads, fileThreadsHeldAtQuit } from './file-thread'
-import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
+import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, setHourlyExtras, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
+import { createProcessKeeper, createWindowTimeKeeper, windowStateOf } from './hourly-processes'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
@@ -409,6 +410,15 @@ function registerMainWindowIpc(): void {
   registerCliHandlers()
 }
 
+/** How long the window was hidden, unfocused and in front, for the hour's line
+ *  of freeze-counts.jsonl (2.1.3-beta.40, hourly-processes.ts). */
+const windowTime = createWindowTimeKeeper()
+function trackWindowTime(win: BrowserWindow): void {
+  const note = (): void => { try { windowTime.set(windowStateOf(win)) } catch { /* a state is a label only */ } }
+  for (const ev of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) win.on(ev as 'show', note)
+  note()
+}
+
 function createWindow(): void {
   const state = clampToVisibleDisplay(loadWindowState())
 
@@ -444,6 +454,7 @@ function createWindow(): void {
   // 2.1.3-beta.34 (freeze tracking): the window's own freezes (Electron's
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
+  trackWindowTime(mainWindow)
 
   // Prevent navigation away from the app
   mainWindow.webContents.on('will-navigate', (event) => {
@@ -1401,6 +1412,11 @@ if (!gotTheLock) {
         onQuit: (fn) => { app.once('quit', fn) },
         quitLog,
       })
+      // The hour's line of freeze-counts.jsonl also names each of the app's
+      // processes with its CPU and memory, and the window's minutes hidden,
+      // unfocused and in front (read once an hour, never at a stall or the quit).
+      const processKeeper = createProcessKeeper()
+      setHourlyExtras(() => ({ procs: processKeeper.take(app.getAppMetrics()), window: windowTime.take() }))
       // The same guard for the file threads (FRZ40), whatever the watchdog does: a thread still
       // holding a job at the teardown may be held in a file call on a drive the watchdog does not
       // probe (a rollout can be on another), and the process would wait for it at its end. At

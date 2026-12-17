@@ -50,7 +50,7 @@ import { logInfo } from './debug-logger'
 import { attachHangLabel, driveOf, HANG_LABEL, HANG_LABEL_BYTES, hangLateDrives, hangLogDriveStuck, hangStuckDrives, setQuittingFlag } from './main-thread-ops'
 import { FS_SYNC } from './main-thread-timing'
 import { noticeOf } from './hang-notice'
-import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine } from './sync-call-counts'
+import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine, type HourlyExtras } from './sync-call-counts'
 import type { HangNotice } from '../shared/service-health'
 import type { PcLoad } from './freeze-record'
 
@@ -304,7 +304,7 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
   beatTimer = setInterval(() => { Atomics.add(beat, HANG_LABEL.beat, 1) }, BEAT_MS)
   beatTimer.unref?.()
   if (isPrereleaseVersion(opts.version)) {
-    countsTimer = setInterval(() => { flushSyncCounts() }, COUNTS_EVERY_MS)
+    countsTimer = setInterval(() => { flushSyncCounts(true) }, COUNTS_EVERY_MS)
     countsTimer.unref?.()
   }
   if (opts.onQuit) {
@@ -324,11 +324,25 @@ export function appendLine(file: 'freezes.jsonl' | 'freeze-counts.jsonl', line: 
   try { w.postMessage({ kind: 'append', file, line }); return true } catch { return false }
 }
 
+/** What the hourly line adds from outside (2.1.3-beta.40: the app's
+ *  processes and the window's minutes, hourly-processes.ts), asked on the
+ *  hourly flush only. */
+let hourlyExtras: (() => HourlyExtras | null) | null = null
+export function setHourlyExtras(fn: (() => HourlyExtras | null) | null): void {
+  hourlyExtras = fn
+}
+
 /** The sync-call counts since the last write, as one line of
  *  freeze-counts.jsonl (betas; once an hour, at the quit, after a recorded
- *  stall). */
-export function flushSyncCounts(): void {
-  const line = takeSyncCountsLine(appVersion)
+ *  stall). `hourly`: the hour's own flush, which also reads the app's
+ *  processes and the window's minutes (once an hour, never at a stall or the
+ *  quit); a source that throws leaves them out and the line is written. */
+export function flushSyncCounts(hourly = false): void {
+  let extras: HourlyExtras | undefined
+  if (hourly && hourlyExtras) {
+    try { extras = hourlyExtras() ?? undefined } catch { extras = undefined }
+  }
+  const line = takeSyncCountsLine(appVersion, Date.now(), extras)
   if (line) appendLine(COUNTS_FILE as 'freeze-counts.jsonl', line)
 }
 
@@ -464,6 +478,7 @@ export function _stopFreezeWatchdogForTest(): void {
   shared = null
   latest = null
   hang = null
+  hourlyExtras = null
   state = 'off'
   log = (m) => logInfo(m)
   stateWaits.clear()
