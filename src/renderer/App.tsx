@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState, useRef } from 'react'
 import TitleBar from './components/TitleBar'
 import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
@@ -121,6 +121,7 @@ import { loggingConsentDue } from './utils/logging-consent'
 import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
+import { NO_PAGE_TABS, pageTabsReducer, tabs as pageTabList, viewAfterClose, type PageView } from './page-tabs'
 
 declare const __APP_VERSION__: string
 
@@ -133,16 +134,18 @@ export default function App() {
   // effect, so the store update is flushed before the browser paints the new
   // tab -- a passive effect would let one frame show the pane over the page.
   useLayoutEffect(() => { usePaneOcclusionStore.getState().setActiveView(view) }, [view])
-  // Pages (Tokenomics, Logs, Feature Guide, …) open as TABS in the main strip
-  // alongside sessions, in open order, and persist until closed. `view` is the
-  // active tab: 'sessions' means a session tab is active, any other value means
-  // that page tab is active. Opening a page adds it here if not already open.
-  const [openPageTabs, setOpenPageTabs] = useState<ViewType[]>([])
+  // The pages (Tokenomics, Logs, Feature Guide, …) share ONE tab at the right
+  // end of the strip, and a pin keeps a page as a tab of its own (page-tabs.ts).
+  // `view` is what is on screen: 'sessions' means a session tab is active, any
+  // other value means that page's tab is. In memory only, never saved.
+  const [pages, dispatchPages] = useReducer(pageTabsReducer, NO_PAGE_TABS)
+  const openPageTabs = useMemo(() => pageTabList(pages), [pages])
   // One function for the life of the window: the page pane hands it to pages
   // that must not be given a new callback on every render (PageBody).
   const setView = useCallback((v: ViewType) => {
     setViewRaw(v)
-    if (v !== 'sessions') setOpenPageTabs((prev) => (prev.includes(v) ? prev : [...prev, v]))
+    // Opens the page: its tab if it is pinned, else the page tab, which then shows it.
+    if (v !== 'sessions') dispatchPages({ type: 'open', page: v })
     // Track view usage for the tips system. The map lives in the tips store
     // beside the prune that has to know which ids are still live -- a copy here
     // would drift, and a drifted id gets its usage row deleted on next launch.
@@ -150,19 +153,17 @@ export default function App() {
     if (featureId) trackUsage(featureId)
   }, [])
   // A machine the Accounts page's Machines row asked the Machines page to
-  // show (null: This computer). Forgotten when that tab is closed, so a tab
-  // opened later opens on its default.
+  // show (null: This computer). Forgotten when that tab leaves (closed,
+  // replaced in the page tab, or unpinned off screen), so a tab opened later
+  // opens on its default.
   const machineFocus = useMachineFocus(() => setView('machines'))
-  // Close a page tab. If it was the active tab, fall back to the last remaining
-  // page tab, else the sessions view.
-  const closePageTab = (v: ViewType) => {
-    if (v === 'machines') machineFocus.clear()
-    setOpenPageTabs((prev) => prev.filter((x) => x !== v))
-    setViewRaw((cur) => {
-      if (cur !== v) return cur
-      const remaining = openPageTabs.filter((x) => x !== v)
-      return remaining.length ? remaining[remaining.length - 1] : 'sessions'
-    })
+  const machinesOpen = openPageTabs.includes('machines')
+  useEffect(() => { if (!machinesOpen) machineFocus.clear() }, [machinesOpen, machineFocus.clear])
+  // Close a page tab (the page tab, or a pinned one). Closing the page on
+  // screen shows the sessions; closing another leaves the view as it is.
+  const closePageTab = (v: PageView) => {
+    dispatchPages({ type: 'close', page: v })
+    setViewRaw((cur) => viewAfterClose(cur, v))
   }
   // Activate a session tab: switch the pane back to sessions and select it.
   const activateSessionTab = (id: string) => {
@@ -1790,9 +1791,10 @@ export default function App() {
           <div className="flex flex-1 overflow-hidden">
             <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
-              {/* One tab strip for the whole main window: session tabs + any open
-                  page tabs (Tokenomics, Logs, Feature Guide, …). Always visible so
-                  a page is a peer of a session, never a full-pane takeover. */}
+              {/* One tab strip for the whole main window: the session tabs, then the
+                  page tabs at its right end (the pinned pages, and the one page tab
+                  that shows the rest). Always visible so a page is a peer of a
+                  session, never a full-pane takeover. */}
               <TabBar
                 activeView={view}
                 openPageTabs={openPageTabs}
@@ -1807,7 +1809,8 @@ export default function App() {
                     (The old full-column GuidedConfigView is retired.) */}
                 <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
                 {/* Every open page tab is kept (PageHost): switching to a session
-                    and back preserves its state, but a page that is not on
+                    and back preserves its state; the page the page tab held is
+                    closed when another replaces it. A page that is not on
                     screen runs nothing. The one condition that shows a page also
                     tells TabOnScreen it is on screen: a drawer or popover left
                     open on a page the user switched away from holds no flag over

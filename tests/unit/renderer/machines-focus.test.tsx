@@ -134,14 +134,15 @@ describe('the app root passes it on', () => {
   const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8')
   const host = readFileSync(resolve(__dirname, '../../../src/renderer/components/PageHost.tsx'), 'utf8')
 
-  it('the Accounts route gets the open, the Machines page gets the request, and closing the Machines tab forgets it', () => {
+  it('the Accounts route gets the open, the Machines page gets the request, and the Machines tab leaving forgets it', () => {
     expect(app).toMatch(/const machineFocus = useMachineFocus\(\(\) => setView\('machines'\)\)/)
     // App hands the pages the open (in the one actions object) and the request (to the Machines page body only).
     expect(app).toMatch(/onOpenMachine: machineFocus\.open,/)
     expect(app).toMatch(/machineFocus=\{v === 'machines' \? machineFocus\.focus : undefined\}/)
     expect(host).toMatch(/case 'accounts': return <AccountsRoute [^\n]*onOpenMachine=\{actions\.onOpenMachine\}/)
     expect(host).toMatch(/case 'machines': return <MachinesPage [^\n]*focusMachine=\{machineFocus\}/)
-    expect(app).toMatch(/const closePageTab = \(v: ViewType\) => \{\s*if \(v === 'machines'\) machineFocus\.clear\(\)/)
+    // The request is forgotten when no tab holds Machines any more, however it left: closed, replaced in the page tab, unpinned off screen.
+    expect(app).toMatch(/const machinesOpen = openPageTabs\.includes\('machines'\)\s*useEffect\(\(\) => \{ if \(!machinesOpen\) machineFocus\.clear\(\) \}, \[machinesOpen, machineFocus\.clear\]\)/)
   })
 
   it('the title bar gets the open too, for the Services overlay\'s Open machine (round F5n)', () => {

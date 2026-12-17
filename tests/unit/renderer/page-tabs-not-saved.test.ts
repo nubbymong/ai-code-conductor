@@ -22,8 +22,8 @@ const session = (id: string): Session => ({
   id, label: id, workingDirectory: '/x', model: 'opus', color: '#89b4fa', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude',
 } as Session)
 
-/** A key that would hold a page tab or a pin. */
-const PAGE_KEY = /page|pin|openView|activeView|^view$/i
+/** A key that would hold a page tab or a pinned page (the config panel's own pin is another thing). */
+const PAGE_KEY = /pageTab|pinnedPage|pinnedView|openPage|openView|activeView|^view$/i
 
 describe('page tabs are not saved', () => {
   beforeEach(() => {

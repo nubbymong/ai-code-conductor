@@ -11,6 +11,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { ViewType } from '../types/views'
 import { PAGE_TAB_META } from '../page-tab-meta'
+import type { PageView } from '../page-tabs'
 import { BrandMark } from './BrandMark'
 import { useCanvasQueue } from '../lib/canvasQueue'
 import { useCanvasTotalsStore } from '../stores/canvasTotalsStore'
@@ -210,7 +211,7 @@ export function overWorst(states: readonly (CardState | undefined)[]): CardState
 }
 
 /** What the list of tabs out of sight says of one tab. */
-export interface TabInfo { key: string; name: string; state?: CardState; color?: string; page?: ViewType; ask?: boolean }
+export interface TabInfo { key: string; name: string; state?: CardState; color?: string; page?: PageView; ask?: boolean }
 
 /** A tab a tab's edge may stand past the strip's and still count as seen
  *  (mockup v7 overflow(): 10px). */
@@ -351,14 +352,14 @@ interface TabBarProps {
   /** The current main-pane view. When it is a page (not 'sessions'), no session
    *  tab is the active one — the active tab is a page tab. */
   activeView: ViewType
-  /** Pages currently open as tabs, in open order, rendered after the sessions. */
-  openPageTabs: ViewType[]
+  /** Pages currently open as tabs, in strip order (tabs() of page-tabs.ts), rendered after the sessions. */
+  openPageTabs: readonly PageView[]
   /** Activate a session tab (switches the pane back to sessions). */
   onActivateSession: (id: string) => void
   /** Activate an already-open page tab. */
-  onActivatePage: (v: ViewType) => void
+  onActivatePage: (v: PageView) => void
   /** Close a page tab. */
-  onClosePage: (v: ViewType) => void
+  onClosePage: (v: PageView) => void
 }
 
 export default function TabBar({ activeView, openPageTabs, onActivateSession, onActivatePage, onClosePage }: TabBarProps) {
