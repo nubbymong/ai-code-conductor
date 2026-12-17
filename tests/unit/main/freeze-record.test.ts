@@ -348,6 +348,36 @@ describe('one writer, the user\'s wait, and the worker\'s own lines', () => {
   })
 })
 
+describe('a freeze that ends just before midnight (Slow holds 10 minutes past it)', () => {
+  const MIDNIGHT = new Date(2026, 11, 11, 0, 0, 0).getTime()
+  const mk = (atMs: number, ms: number) => JSON.stringify({ v: 1, at: new Date(atMs).toISOString(), atMs, kind: 'main', ms, what: 'ipc x', window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: '2.1.3' })
+
+  it('the carry is the one Slow holds a freeze for', async () => {
+    const { SLOW_WINDOW_MS } = await import('../../../src/renderer/lib/services-slow')
+    expect(R.FREEZE_CARRY_MS).toBe(SLOW_WINDOW_MS)
+  })
+
+  it('stays listed for FREEZE_CARRY_MS after it ended, then goes; the day before it began does not drop it early', async () => {
+    // A 25 s freeze that began at 23:58:00 on the 10th, and one of 40 s at 23:40.
+    writeFileSync(join(dir, R.FREEZES_FILE), [mk(MIDNIGHT - 120_000, 25_000), mk(MIDNIGHT - 1_200_000, 40_000), ''].join('\n'))
+    wall = MIDNIGHT + 3 * 60_000
+    await R.startFreezeRecord(deps())
+    // 00:03: the first ended at 23:58:25, 4.6 minutes ago; the second ended at 23:40:40, 22 minutes ago.
+    expect(R.freezesToday(wall).map((e) => e.ms)).toEqual([25_000])
+    // 00:08:24 is still inside the 10 minutes; 00:08:25 is not.
+    const end = MIDNIGHT - 120_000 + 25_000
+    expect(R.freezesToday(end + R.FREEZE_CARRY_MS - 1).map((e) => e.ms)).toEqual([25_000])
+    expect(R.freezesToday(end + R.FREEZE_CARRY_MS)).toEqual([])
+  })
+
+  it('a freeze of yesterday that ended long before midnight is not listed', async () => {
+    writeFileSync(join(dir, R.FREEZES_FILE), [mk(MIDNIGHT - 7_200_000, 25_000), ''].join('\n'))
+    wall = MIDNIGHT + 60_000
+    await R.startFreezeRecord(deps())
+    expect(R.freezesToday(wall)).toEqual([])
+  })
+})
+
 describe('today\'s freezes, read back at start', () => {
   it('only today\'s, from the file\'s tail, and a bad line is skipped', async () => {
     const mk = (atMs: number, ms: number) => JSON.stringify({ v: 1, at: new Date(atMs).toISOString(), atMs, kind: 'main', ms, what: 'ipc x', window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: '2.1.3-beta.34' })
