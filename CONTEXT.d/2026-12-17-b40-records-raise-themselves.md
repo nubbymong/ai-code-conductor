@@ -74,7 +74,7 @@ log line only: what the pane may load, where it may go and what it records are u
 code reads two local files that the app wrote itself, read-only, bounded, and sends labels that name only
 the app's own fixed files and programs, with ids masked (never a folder, an account, a machine, a person's
 file or a session; a file or program that is not on the fixed lists reads as its kind). None of the files in the
-blast radius of the live SSH matrix is touched. The path table of ADR-009 does not list this change.
+blast radius of the live SSH matrix is touched. One path matches the table by concern: src/main/account-web/account-pane.ts (the account view's sandbox and navigation rules live there); only what loadQuietly logs changed.
 
 ### Defaults taken for the open questions
 
