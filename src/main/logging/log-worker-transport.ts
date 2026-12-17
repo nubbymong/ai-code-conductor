@@ -99,7 +99,9 @@ export type FromTranscriptsWorker =
       count: number
       /** LOGS40: the conversation the rows went into (absent when none was placed). */
       conversationId?: number | null
-      /** LOGS40: the one-time conversation build has finished (sessionId '', count 0). */
+      /** LOGS40: the conversation these rows joined into an older one (it is gone: a page that had it open follows). */
+      mergedFrom?: number | null
+      /** LOGS40: the one-time conversation build has ended, built or stopped on an error (sessionId '', count 0). */
       built?: true
     }
   | { type: 'error'; id?: number; message: string }

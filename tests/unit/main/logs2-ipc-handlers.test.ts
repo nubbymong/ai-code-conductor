@@ -95,6 +95,15 @@ describe('logs2 IPC handlers', () => {
     expect(out).toEqual({ building: false, groups: [{ key: 'live', name: null, count: 1, live: 1, lastTs: 5 }] })
   })
 
+  it('conversationGroups passes Retry on to the worker, and only when it is asked for', async () => {
+    querySpy.mockResolvedValue([{ building: true, failed: true, groups: [] }])
+    expect(await invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent', retry: true })).toEqual({ building: true, failed: true, groups: [] })
+    expect(querySpy).toHaveBeenCalledWith('conversation-groups', { by: 'recent', retry: true })
+    await invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent' })
+    expect(querySpy).toHaveBeenLastCalledWith('conversation-groups', { by: 'recent' })
+    await expect(invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent', retry: 'yes' })).rejects.toThrow()
+  })
+
   it('conversationGroups answers the build is not done when the worker answers nothing', async () => {
     querySpy.mockResolvedValue([])
     expect(await invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'projects' })).toEqual({ building: true, groups: [] })
@@ -113,15 +122,17 @@ describe('logs2 IPC handlers', () => {
     expect(querySpy).toHaveBeenCalledWith('conversations', { by: 'machines', key: '', limit: 5 })
   })
 
-  it('outline routes to query(outline) with the conversation', async () => {
-    querySpy.mockResolvedValue([{ kind: 'prompt', runId: 1, idx: 0, ts: 10 }])
-    expect(await invoke(IPC.LOGS2_OUTLINE, { conversationId: 7 })).toEqual([{ kind: 'prompt', runId: 1, idx: 0, ts: 10 }])
+  it('outline routes to query(outline) and answers its prompts and its resumes', async () => {
+    querySpy.mockResolvedValue([{ prompts: [{ runId: 1, idx: 0, ts: 10 }], resumes: [{ runId: 2, idx: 4, ts: 90 }] }])
+    expect(await invoke(IPC.LOGS2_OUTLINE, { conversationId: 7 })).toEqual({ prompts: [{ runId: 1, idx: 0, ts: 10 }], resumes: [{ runId: 2, idx: 4, ts: 90 }] })
     expect(querySpy).toHaveBeenCalledWith('outline', { conversationId: 7 })
+    querySpy.mockResolvedValue([])
+    expect(await invoke(IPC.LOGS2_OUTLINE, { conversationId: 7 })).toEqual({ prompts: [], resumes: [] })
   })
 
-  it('conversationForSession answers the id, or null when the session has none', async () => {
-    querySpy.mockResolvedValue([{ conversationId: 7 }])
-    expect(await invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, { sessionId: 'sess' })).toBe(7)
+  it('conversationForSession answers the conversation with its title and whether it is live, or null when the session has none', async () => {
+    querySpy.mockResolvedValue([{ conversationId: 7, title: 'Add a login form', live: true }])
+    expect(await invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, { sessionId: 'sess' })).toEqual({ conversationId: 7, title: 'Add a login form', live: true })
     expect(querySpy).toHaveBeenCalledWith('conversation-for-session', { sessionId: 'sess' })
     querySpy.mockResolvedValue([])
     expect(await invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, { sessionId: 'sess' })).toBeNull()
@@ -174,9 +185,11 @@ describe('logs2 IPC handlers', () => {
     expect(out).toEqual({ deleted: true, deletedRuns: 2, deletedMessages: 9 })
   })
 
-  it('deleteConversation answers not deleted when the worker answers nothing', async () => {
+  it('deleteConversation answers not deleted when the worker answers nothing, and says so when the conversation is live', async () => {
     querySpy.mockResolvedValue([])
-    expect(await invoke(IPC.LOGS2_DELETE_CONVERSATION, { conversationId: 7 })).toEqual({ deleted: false, deletedRuns: 0, deletedMessages: 0 })
+    expect(await invoke(IPC.LOGS2_DELETE_CONVERSATION, { conversationId: 7 })).toEqual({ deleted: false })
+    querySpy.mockResolvedValue([{ deleted: false, live: true }])
+    expect(await invoke(IPC.LOGS2_DELETE_CONVERSATION, { conversationId: 7 })).toEqual({ deleted: false, live: true })
   })
 
   it('clearAll routes to query(clear-all) and unwraps the single row', async () => {

@@ -17,7 +17,7 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
-import type { ConversationBy, ConversationGroups, ConversationPageBefore, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../shared/logs-conversations'
+import type { ConversationBy, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../shared/logs-conversations'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -480,10 +480,10 @@ export interface ElectronAPI {
     confirm: () => Promise<{ deletedPaths: string[]; clearedKeys: string[]; freedBytes: number }>
   }
   logs2: {
-    conversationGroups: (args: { by: ConversationBy }) => Promise<ConversationGroups>
+    conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => Promise<ConversationGroups>
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
-    outline: (args: { conversationId: number }) => Promise<OutlineItem[]>
-    conversationForSession: (args: { sessionId: string }) => Promise<number | null>
+    outline: (args: { conversationId: number }) => Promise<ConversationOutline>
+    conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
     readMessages: (args: {
       scope: { conversationId: number } | { sessionId: string }
       anchor?: 'tail' | { runId: number; idx: number }
@@ -1419,7 +1419,7 @@ const electronAPI: ElectronAPI = {
   // Logs v2 — the transcript-chat read surface (the conversation list, paged messages,
   // search, deletes, ingest status) + a live new-messages push.
   logs2: {
-    conversationGroups: (args: { by: ConversationBy }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_GROUPS, args),
+    conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_GROUPS, args),
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) =>
       ipcRenderer.invoke(IPC.LOGS2_CONVERSATIONS, args),
     outline: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_OUTLINE, args),

@@ -52,7 +52,7 @@ const scopeSchema = z
   )
 
 const bySchema = z.enum(CONVERSATION_BY)
-const conversationGroupsSchema = z.object({ by: bySchema }).strict()
+const conversationGroupsSchema = z.object({ by: bySchema, retry: z.boolean().optional() }).strict()
 const conversationsSchema = z
   .object({
     by: bySchema,
@@ -136,8 +136,8 @@ function handleFromApp(
 export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isCodexSession: (sessionId: string) => boolean): void {
   const handle = handleFromApp(getWindow)
   handle(IPC.LOGS2_CONVERSATION_GROUPS, async (_e, args: unknown) => {
-    const { by } = conversationGroupsSchema.parse(args)
-    const rows = await q('conversation-groups', { by })
+    const { by, retry } = conversationGroupsSchema.parse(args)
+    const rows = await q('conversation-groups', { by, ...(retry ? { retry: true } : {}) })
     return rows[0] ?? { building: true, groups: [] }
   })
 
@@ -147,13 +147,14 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
 
   handle(IPC.LOGS2_OUTLINE, async (_e, args: unknown) => {
     const { conversationId } = conversationIdSchema.parse(args)
-    return q('outline', { conversationId })
+    const rows = await q('outline', { conversationId })
+    return rows[0] ?? { prompts: [], resumes: [] }
   })
 
   handle(IPC.LOGS2_CONVERSATION_FOR_SESSION, async (_e, args: unknown) => {
     const { sessionId } = ingestStatusSchema.parse(args)
-    const rows = (await q('conversation-for-session', { sessionId })) as Array<{ conversationId: number }>
-    return rows[0]?.conversationId ?? null
+    const rows = await q('conversation-for-session', { sessionId })
+    return rows[0] ?? null
   })
 
   handle(IPC.LOGS2_READ_MESSAGES, async (_e, args: unknown) => {
@@ -174,7 +175,7 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   handle(IPC.LOGS2_DELETE_CONVERSATION, async (_e, args: unknown) => {
     const { conversationId } = conversationIdSchema.parse(args)
     const rows = await q('delete-conversation', { conversationId })
-    return rows[0] ?? { deleted: false, deletedRuns: 0, deletedMessages: 0 }
+    return rows[0] ?? { deleted: false }
   })
 
   handle(IPC.LOGS2_CLEAR_ALL, async () => {

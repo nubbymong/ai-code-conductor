@@ -62,8 +62,8 @@ import type {
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 import type { AgentToolsInUse } from '../../shared/agent-tools'
-import type { ConversationBy, ConversationGroups, ConversationPageBefore, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
-export type { ConversationBy, ConversationGroup, ConversationGroups, ConversationPageBefore, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
+import type { ConversationBy, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../../shared/logs-conversations'
+export type { ConversationBy, ConversationGroup, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -504,14 +504,15 @@ export interface ElectronAPI {
   }
   /** Logs v2 — the transcript-chat read surface (routes through the transcripts worker). */
   logs2: {
-    /** The groups of the list (Recent, Projects, Machines, Accounts, Dates); `building` while the one-time build of the conversations runs. */
-    conversationGroups: (args: { by: ConversationBy }) => Promise<ConversationGroups>
+    /** The groups of the list (Recent, Projects, Machines, Accounts, Dates); `building` while the one-time build of the conversations runs,
+     *  `failed` when it stopped on an error (`retry` starts it again). */
+    conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => Promise<ConversationGroups>
     /** One page of a group, newest first; `before` is the last row of the page before. */
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
-    /** The ticks of one conversation's outline, in reading order. */
-    outline: (args: { conversationId: number }) => Promise<OutlineItem[]>
-    /** The conversation of a session's latest run, or null. */
-    conversationForSession: (args: { sessionId: string }) => Promise<number | null>
+    /** Where one conversation's prompts stand, and where a run took it up again, each in reading order. */
+    outline: (args: { conversationId: number }) => Promise<ConversationOutline>
+    /** The conversation of a session's latest run, with its title and whether it is live; or null. */
+    conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
     readMessages: (args: {
       scope: { conversationId: number } | { sessionId: string }
       anchor?: 'tail' | { runId: number; idx: number }
@@ -530,7 +531,7 @@ export interface ElectronAPI {
     }>>
     /** Hits placed in their conversation; rejects when the search fails. */
     search: (args: { query: string; limit?: number }) => Promise<PlacedHit[]>
-    /** Refused (deleted false) while the conversation is being written. */
+    /** Refused ({ deleted: false, live: true }) while the conversation is being written. */
     deleteConversation: (args: { conversationId: number }) => Promise<DeleteConversationResult>
     renameSession: (args: { sessionId: string; configLabel: string; customName?: string }) => Promise<{ ok: boolean }>
     clearAll: () => Promise<{ deletedRuns: number; deletedMessages: number }>

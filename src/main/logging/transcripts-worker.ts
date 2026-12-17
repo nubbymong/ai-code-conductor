@@ -92,19 +92,20 @@ const READ_BUF_SIZE = 256 * 1024
  *  novel names cannot flood the log). */
 const UNKNOWN_TYPES_LOGGED_MAX = 64
 /** LOG1: the one-time clean-up of rows an earlier build stored for records the
- *  app does not read. The first step waits 10 s after ready (opening a transcript
- *  and the first page come first), each step is one transaction over at most
+ *  app does not read. The first step waits 10 s after the conversation build has
+ *  ended (the page's list and its first page come first), each step is one transaction over at most
  *  CLEANUP_CHUNK_IDS ids, and the next is armed CLEANUP_PAUSE_MS after the last,
  *  so a query posted meanwhile is answered between two steps. */
 const CLEANUP_START_MS = 10_000
 const CLEANUP_PAUSE_MS = 10
 const CLEANUP_CHUNK_IDS = 2048
 /** LOGS40: the one-time build of the conversation model, from what older
- *  builds stored. It starts a little after the clean-up (12 s after ready, never
- *  at open), each step is one transaction over at most BUILD_CHUNK_RUNS runs
- *  (oldest first), and the next is armed BUILD_PAUSE_MS after the last, so a
- *  query posted meanwhile is answered between two steps. */
-const BUILD_START_MS = 12_000
+ *  builds stored. The page waits on it, so it starts at once after ready (never
+ *  at open: the ready post goes first) and the clean-up, which is disk only,
+ *  waits for it to end. Each step is one transaction over at most
+ *  BUILD_CHUNK_RUNS runs (oldest first), and the next is armed BUILD_PAUSE_MS
+ *  after the last, so a query posted meanwhile is answered between two steps. */
+const BUILD_START_MS = 0
 const BUILD_PAUSE_MS = 10
 const BUILD_CHUNK_RUNS = 4
 const MIB = 1024 * 1024
@@ -293,9 +294,13 @@ export function createTranscriptsWorker(
   let cleanupTimer: ReturnType<typeof setTimeout> | null = null
   let cleanupEnded = false
   let cleanupRemoved = 0
-  /** LOGS40: the same for the conversation build. */
+  /** LOGS40: the same for the conversation build; buildFailed: it stopped on an error
+   *  (the list says so, and a Retry from the page arms it again). */
   let buildTimer: ReturnType<typeof setTimeout> | null = null
   let buildEnded = false
+  let buildFailed = false
+  /** LOGS40: the name a tab was given before its conversation had a row, by session. */
+  const pendingNames = new Map<string, string>()
 
   const post = (m: FromTranscriptsWorker): void => host.post(m)
   const log = (level: 'info' | 'warn' | 'error', message: string): void =>
@@ -322,7 +327,14 @@ export function createTranscriptsWorker(
         configId: tail.configId,
         count: msgs.length,
         ...(placed.conversationId !== null ? { conversationId: placed.conversationId } : {}),
+        ...(placed.mergedFrom !== null ? { mergedFrom: placed.mergedFrom } : {}),
       })
+      // a name given to the tab before its conversation had a row is the conversation's now
+      const named = pendingNames.get(tail.sessionId)
+      if (named !== undefined && placed.conversationId !== null) {
+        pendingNames.delete(tail.sessionId)
+        db!.nameLiveConversation(tail.sessionId, named)
+      }
     }
   }
 
@@ -879,6 +891,18 @@ export function createTranscriptsWorker(
     ;(buildTimer as { unref?: () => void }).unref?.()
   }
 
+  /** The build is over for this worker life (built, or stopped on an error): the clean-up may start. */
+  function endBuild(): void {
+    buildEnded = true
+    // (a clean-up chain that is already going, started by hand, is not put back to the start)
+    if (!cleanupEnded && !cleanupTimer) armCleanup(CLEANUP_START_MS)
+  }
+
+  /** The page that is open lists again: nothing else tells it the list was empty (or could not be made) while it was built. */
+  function postBuildEnded(): void {
+    post({ type: 'new-messages', sessionId: '', configId: null, count: 0, conversationId: null, built: true })
+  }
+
   function buildStepNow(): void {
     if (buildTimer) {
       clearTimeout(buildTimer)
@@ -887,19 +911,30 @@ export function createTranscriptsWorker(
     if (!db || buildEnded) return
     try {
       const step = db.buildStep(BUILD_CHUNK_RUNS, { classify: classifyUserRow, fileKey: codexConversationKey })
+      for (const f of step.failedRuns ?? []) log('warn', `[conversations] run ${f.runId} left out: ${f.message}`)
       if (step.state !== 'done') {
         armBuild(BUILD_PAUSE_MS)
         return
       }
-      buildEnded = true
+      endBuild()
       if (step.totals === undefined) return // it was done already: nothing to say
-      log('info', `[conversations] built ${step.totals.conversations} conversations from ${step.totals.runs} runs; ${step.totals.defaulted} parts paired by default`)
-      // The page that is open lists again: nothing else tells it the list was empty while it was built.
-      post({ type: 'new-messages', sessionId: '', configId: null, count: 0, conversationId: null, built: true })
+      const t = step.totals
+      log('info', `[conversations] built ${t.conversations} conversations from ${t.runs} runs; ${t.defaulted} parts paired by default${t.failed > 0 ? `; ${t.failed} runs left out` : ''}`)
+      postBuildEnded()
     } catch (err) {
-      buildEnded = true
+      buildFailed = true
+      endBuild()
       log('warn', `[conversations] stopped: ${err instanceof Error ? err.message : String(err)}`)
+      postBuildEnded()
     }
+  }
+
+  /** A Retry from the page: a build that stopped on an error is armed again, from where it stopped. */
+  function retryBuild(): void {
+    if (!db || !buildFailed || db.conversationsBuilt()) return
+    buildFailed = false
+    buildEnded = false
+    armBuild(0)
   }
 
   // -------------------------------------------------------------------------
@@ -965,12 +1000,13 @@ export function createTranscriptsWorker(
     healthLastAt = -Infinity
     healthTails = 0
     healthNow()
-    // LOG1: the clean-up starts 10 s after ready, never at open.
+    // LOGS40: the conversation build goes first and starts at once after ready, never at open;
+    // LOG1's clean-up (disk only) is armed when the build has ended, 10 s later.
     cleanupEnded = false
     cleanupRemoved = 0
-    armCleanup(CLEANUP_START_MS)
-    // LOGS40: the conversation build starts a little later, never at open.
     buildEnded = false
+    buildFailed = false
+    pendingNames.clear()
     armBuild(BUILD_START_MS)
 
     post({ type: 'ready' })
@@ -1066,9 +1102,11 @@ export function createTranscriptsWorker(
       case 'conversation-groups': {
         // The answer says whether the one-time build is still running (the page draws bars, no groups).
         const by = byFromArgs(args)
+        if (args.retry === true) retryBuild()
         const home = by === 'projects' ? homeFolderKey() : ''
         const groups = db!.conversationGroups(by).map((g) => (home !== '' && g.key === home ? { ...g, isHome: true } : g))
-        rows = [{ building: !db!.conversationsBuilt(), groups }]
+        const built = db!.conversationsBuilt()
+        rows = [{ building: !built, ...(buildFailed && !built ? { failed: true } : {}), groups }]
         break
       }
       case 'conversations': {
@@ -1084,11 +1122,11 @@ export function createTranscriptsWorker(
         break
       }
       case 'outline':
-        rows = db!.outline(typeof args.conversationId === 'number' ? args.conversationId : -1)
+        rows = [db!.outline(typeof args.conversationId === 'number' ? args.conversationId : -1)]
         break
       case 'conversation-for-session': {
-        const convId = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
-        rows = convId === null ? [] : [{ conversationId: convId }]
+        const ref = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
+        rows = ref === null ? [] : [ref]
         break
       }
       case 'delete-conversation': {
@@ -1246,6 +1284,7 @@ export function createTranscriptsWorker(
         }
         db.closeRun(msg.sessionId, msg.ts, msg.status)
         if (endingRunId !== null) db.closeRunSpans(endingRunId)
+        pendingNames.delete(msg.sessionId)
         return
       }
 
@@ -1255,8 +1294,11 @@ export function createTranscriptsWorker(
 
       case 'run-rename':
         db.renameRun(msg.sessionId, msg.configLabel)
-        // LOGS40: the name the user gave is the live conversation's name
-        if (typeof msg.customName === 'string' && msg.customName.trim() !== '') db.nameLiveConversation(msg.sessionId, msg.customName)
+        // LOGS40: the name the user gave is the live conversation's name; a tab renamed before
+        // its conversation has a row has it named by its first batch.
+        if (typeof msg.customName === 'string' && msg.customName.trim() !== '') {
+          if (!db.nameLiveConversation(msg.sessionId, msg.customName)) pendingNames.set(msg.sessionId, msg.customName)
+        }
         return
 
       case 'transcript-bind': {

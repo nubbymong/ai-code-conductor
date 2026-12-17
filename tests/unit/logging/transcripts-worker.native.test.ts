@@ -659,8 +659,8 @@ describe('transcripts-worker', () => {
     expect(list).toHaveLength(1)
     expect(list[0]).toMatchObject({ title: 'please look into the uniqueXYZneedle problem now', live: true })
     const convId = list[0].conversationId
-    expect(ask(4, 'outline', { conversationId: convId })).toMatchObject([{ kind: 'prompt', idx: 0 }])
-    expect(ask(5, 'conversation-for-session', { sessionId: 's1' })).toEqual([{ conversationId: convId }])
+    expect(ask(4, 'outline', { conversationId: convId })).toMatchObject([{ prompts: [{ idx: 0 }], resumes: [] }])
+    expect(ask(5, 'conversation-for-session', { sessionId: 's1' })).toEqual([{ conversationId: convId, title: 'please look into the uniqueXYZneedle problem now', live: true }])
     expect(ask(6, 'conversation-for-session', { sessionId: 'nope' })).toEqual([])
     expect(ask(7, 'read-messages', { conversationId: convId, anchor: 'tail', dir: 'older', limit: 10 }).map((r) => (r as { kind: string }).kind)).toEqual(['message', 'message'])
 
@@ -669,10 +669,10 @@ describe('transcripts-worker', () => {
 
     const hits = ask(9, 'search', { query: 'uniqueXYZneedle' })
     expect(hits).toHaveLength(1)
-    expect(hits[0]).toMatchObject({ conversationId: convId, idx: 0, role: 'user' })
+    expect(hits[0]).toMatchObject({ conversationId: convId, idx: 0, role: 'user', title: 'please look into the uniqueXYZneedle problem now', live: true })
 
     // a live conversation is not deleted; an ended one is
-    expect(ask(10, 'delete-conversation', { conversationId: convId })).toEqual([{ deleted: false, deletedRuns: 0, deletedMessages: 0 }])
+    expect(ask(10, 'delete-conversation', { conversationId: convId })).toEqual([{ deleted: false, live: true }])
     h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
     expect(ask(11, 'delete-conversation', { conversationId: convId })).toEqual([{ deleted: true, deletedRuns: 1, deletedMessages: 2 }])
     expect(ask(12, 'conversations', { by: 'recent', key: 'live', limit: 10 })).toEqual([])
@@ -1338,6 +1338,50 @@ describe('transcripts-worker', () => {
         { fromIdx: 3, toIdx: null, shown: 1, convId: convs()[0].convId },
       ])
       expect(convs()[0]).toMatchObject({ nPrompt: 3, nReply: 3, lastTs: ms(70) })
+    })
+
+    it('the push of a join says which conversation was merged away, so a page that had it open follows', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      const a = fileOf('0a')
+      const b = fileOf('0b')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20) + rec('user', 'ok thanks for that work', 30) + rec('assistant', 'welcome', 40))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      const first = convs()[0].convId as number
+      h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+      startRun(h, 's2', 300)
+      // the new file's first rows arrive one at a time: its own conversation exists before they are enough to join
+      writeFileSync(b, rec('user', P1, 10))
+      bind(h, 's2', b)
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(2)
+      const second = convs()[1].convId as number
+      appendFileSync(b, rec('assistant', 'Sure, here is the form', 20) + rec('user', 'ok thanks for that work', 30) + rec('user', 'continue with the docs for the form', 60))
+      h.worker.tickNow()
+      expect(convs()).toHaveLength(1)
+      const last = h.newMessages()[h.newMessages().length - 1]
+      expect(last).toMatchObject({ sessionId: 's2', conversationId: first, mergedFrom: second })
+      // a later push of the same file says nothing of a merge
+      appendFileSync(b, rec('assistant', 'docs written', 70))
+      h.worker.tickNow()
+      const after = h.newMessages()[h.newMessages().length - 1]
+      expect(after).toMatchObject({ sessionId: 's2', conversationId: first })
+      expect('mergedFrom' in after).toBe(false)
+    })
+
+    it('a tab named before its first row is named when the first row is placed', () => {
+      const h = makeWorker()
+      bootBuilt(h)
+      h.send({ type: 'run-rename', sessionId: 's1', configLabel: 'Renamed', customName: 'Named early' })
+      expect(convs()).toEqual([])
+      const a = fileOf('0a')
+      writeFileSync(a, rec('user', P1, 10) + rec('assistant', 'Sure, here is the form', 20))
+      bind(h, 's1', a)
+      h.worker.tickNow()
+      expect(convs()[0]).toMatchObject({ name: 'Named early' })
+      // and the name is spent: a later conversation of the tab is not named by it
+      expect(inspect((raw) => raw.prepare('SELECT COUNT(*) AS c FROM conversations WHERE name IS NOT NULL').get())).toEqual({ c: 1 })
     })
 
     it('the join is looked for on each flush until the file has fifty rows', () => {
