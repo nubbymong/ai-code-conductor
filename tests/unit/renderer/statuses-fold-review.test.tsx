@@ -4,7 +4,7 @@
  * real title bar, the real Services and Sentinel overlays and the real fly-out.
  *
  *  - Sentinel's count on an assistant's logo is in that assistant's row of the fly-out while the group is not on the bar
- *    (the approved screen draws it there: its Codex row shows the red 1), shut while the group is on the bar, and a press
+ *    (the approved screen draws it there: a second assistant's row shows the red 1), shut while the group is on the bar, and a press
  *    on it opens Sentinel at that row.
  *  - Escape in an overlay gives focus back to something that is still on the page: the Statuses button when the part it
  *    was opened from folds away as the overlay closes (a part that slid out for news and was pressed, a part pressed in
@@ -28,7 +28,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createInitialHealth, type DiagnosticsSnapshot, type HelperHealthSnapshot } from '../../../src/shared/service-health'
-import { emptyHarnessRecord, SENTINEL_LEGACY_PROVIDER, type SentinelHarnessRecord, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
+import { emptyHarnessRecord, SENTINEL_LEGACY_PROVIDER, SENTINEL_PROVIDERS, type SentinelHarnessRecord, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 
@@ -49,6 +49,8 @@ const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaSt
 const { _resetLinkRetryForTest } = await import('../../../src/renderer/lib/linkRetry')
 
 const H = SENTINEL_LEGACY_PROVIDER
+/** The other assistant, named from the providers the app knows (this file names none itself). */
+const O = SENTINEL_PROVIDERS.find((p) => p !== H)!
 const NOW = 1_765_200_000_000
 const CAUSE = 'existsSync of settings.json from silenceWindowMs'
 const listening = (): DiagnosticsSnapshot => ({
@@ -72,7 +74,7 @@ const well = (id: string) => ({ id, label: id, status: 'operational' })
 const READ_AT = new Date(NOW).toISOString()
 const providerStatus = (over: object = {}) => ({
   fetchedAt: READ_AT, claudeCode: well('code'), claudeAi: well('ai'), api: well('api'), claudeReadAt: READ_AT,
-  codexCli: well('cli'), codexApi: well('capi'), codexReadAt: READ_AT, worst: 'operational', ...over,
+  [`${O}Cli`]: well('cli'), [`${O}Api`]: well('capi'), [`${O}ReadAt`]: READ_AT, worst: 'operational', ...over,
 })
 const record = (over: Partial<SentinelHarnessRecord> = {}): SentinelHarnessRecord => ({ ...emptyHarnessRecord(), installed: '2.1.300', tested: '2.1.300', versionState: 'in range', checkedAt: NOW, ...over })
 const snapOf = (findings: unknown[] = [], harness: Partial<SentinelHarnessRecord> = {}): SentinelStateSnapshot => ({
@@ -352,9 +354,9 @@ describe('a row, and its pin', () => {
   })
 
   it('names its parts as the approved screen does, in the fly-out and on the bar', async () => {
-    await mount({ settings: { codexEnabled: true } })
+    await mount({ settings: { [`${O}Enabled`]: true } })
     await press(button())
-    for (const id of ['claude-code', 'claude-ai', 'claude-api', 'codex-cli', 'codex-api']) {
+    for (const id of ['claude-code', 'claude-ai', 'claude-api', `${O}-cli`, `${O}-api`]) {
       expect(q(`status-${id}`), `status-${id}`).not.toBeNull()
       expect(q(`status-${id}`)!.getAttribute('data-ux-id')).toBe(`status-${id}`)
       expect(ux(`status-bar-${id}`), `status-bar-${id}`).not.toBeNull()
@@ -429,23 +431,23 @@ describe('the fly-out from the keyboard', () => {
 })
 
 describe('opening Sentinel marks seen only what is shown', () => {
-  const codexFinding = breaking('f-codex', { provider: 'codex' })
+  const otherFinding = breaking('f-other', { provider: O })
 
   it('a finding of an assistant that is off is not marked, so it is still news when that assistant is turned on', async () => {
     await mount({
       pins: { '*': false, aicc: true },
-      sentinel: { findings: [breaking('f1'), codexFinding] },
+      sentinel: { findings: [breaking('f1'), otherFinding] },
     })
     useSentinelStore.setState({
-      snap: { ...snapOf([breaking('f1'), codexFinding]), harnesses: { [H]: record(), codex: record() } },
+      snap: { ...snapOf([breaking('f1'), otherFinding]), harnesses: { [H]: record(), [O]: record() } },
     })
     await settle()
     await press(q('sentinel-cap')!)
     expect(useAppMetaStore.getState().meta.sentinelSeen).toEqual(['f1'])
     await press(q('sentinel-cap')!)
     await fade()
-    // Codex is turned on: its finding was never shown, so it slides the part out.
-    await act(async () => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, codexEnabled: true, statusPins: { '*': false } } }) })
+    // The other assistant is turned on: its finding was never shown, so it slides the part out.
+    await act(async () => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, [`${O}Enabled`]: true, statusPins: { '*': false } } }) })
     await settle()
     expect(q('sentinel-cap')!.hasAttribute('data-gone')).toBe(false)
   })

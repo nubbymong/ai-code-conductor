@@ -19,7 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createInitialHealth, type DiagnosticsSnapshot, type HelperHealthSnapshot } from '../../../src/shared/service-health'
-import { emptyHarnessRecord, SENTINEL_LEGACY_PROVIDER, type SentinelHarnessRecord, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
+import { emptyHarnessRecord, SENTINEL_LEGACY_PROVIDER, SENTINEL_PROVIDERS, type SentinelHarnessRecord, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 import type { MachineStatus } from '../../../src/shared/machines'
 import {
   failedKey, nextSentinelSeen, sentinelCountingKeys, sentinelNewsKeys, sentinelSeenOf, SENTINEL_SEEN_MAX,
@@ -40,6 +40,8 @@ const { useSentinelStore } = await import('../../../src/renderer/stores/sentinel
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 
 const H = SENTINEL_LEGACY_PROVIDER
+/** The other assistant, named from the providers the app knows (this file names none itself). */
+const O = SENTINEL_PROVIDERS.find((p) => p !== H)!
 const NOW = 1_765_200_000_000
 const record = (over: Partial<SentinelHarnessRecord> = {}): SentinelHarnessRecord => ({ ...emptyHarnessRecord(), installed: '2.1.300', tested: '2.1.300', versionState: 'in range', checkedAt: NOW, ...over })
 const snapOf = (findings: unknown[] = [], over: Partial<SentinelStateSnapshot> = {}): SentinelStateSnapshot => ({
@@ -88,7 +90,7 @@ describe('what is news, and what opening Sentinel marks', () => {
     const snap = snapOf([breaking('f1'), f({ id: 'w' }), f({ id: 'm', status: 'muted' })], { harnesses: { [H]: record({ failed: 'notes', checkedAt: 3 }) } })
     expect(sentinelCountingKeys(snap, [H]).sort()).toEqual(['f1', failedKey(H, 3), 'w'].sort())
     // Only the assistants given: a finding of another is not shown, so it is not marked.
-    expect(sentinelCountingKeys(snapOf([breaking('f1'), f({ id: 'fc', severity: 'high', provider: 'codex' })]), [H])).toEqual(['f1'])
+    expect(sentinelCountingKeys(snapOf([breaking('f1'), f({ id: 'fc', severity: 'high', provider: O })]), [H])).toEqual(['f1'])
     expect(sentinelCountingKeys(null, [H])).toEqual([])
   })
 
@@ -126,11 +128,11 @@ describe('opening Sentinel writes what was seen', () => {
   })
 
   it('marks only what an assistant in use shows: a finding of an assistant that is off stays news', () => {
-    const codex = f({ id: 'fc', severity: 'high', provider: 'codex' })
-    useSentinelStore.setState({ snap: snapOf([breaking('f1'), codex], { harnesses: { [H]: record(), codex: record() } }), inUse: [H] })
+    const other = f({ id: 'fc', severity: 'high', provider: O })
+    useSentinelStore.setState({ snap: snapOf([breaking('f1'), other], { harnesses: { [H]: record(), [O]: record() } }), inUse: [H] })
     useSentinelStore.getState().setPanelOpen(true)
     expect(useAppMetaStore.getState().meta.sentinelSeen).toEqual(['f1'])
-    expect(sentinelNewsKeys(useSentinelStore.getState().snap, [H, 'codex'], new Set(useAppMetaStore.getState().meta.sentinelSeen))).toEqual(['fc'])
+    expect(sentinelNewsKeys(useSentinelStore.getState().snap, [H, O], new Set(useAppMetaStore.getState().meta.sentinelSeen))).toEqual(['fc'])
     // Not said yet: every assistant, as before the title bar's feed has told it.
     useAppMetaStore.setState({ meta: { lastSeenVersion: '2.1.3-beta.39' }, isLoaded: true })
     useSentinelStore.setState({ inUse: null })
