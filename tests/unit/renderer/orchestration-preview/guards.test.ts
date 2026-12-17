@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
-import { project } from '../../../../src/renderer/components/orchestration-preview/scenario'
+import { accounts, project } from '../../../../src/renderer/components/orchestration-preview/scenario'
 
 const ROOT = resolve(__dirname, '../../../..')
 const FOLDER = join(ROOT, 'src/renderer/components/orchestration-preview')
@@ -104,5 +104,34 @@ describe('the sample project has a neutral name', () => {
     expect(codeOf('Icons.tsx')).toMatch(/export function KeyMark\(\)/)
     expect(codeOf('Board.tsx')).toMatch(/import \{[^}]*\bKeyMark\b[^}]*\} from '\.\/Icons'/)
     expect(codeOf('Board.tsx')).toMatch(/<KeyMark \/>/)
+  })
+})
+
+describe('the pane compares no provider name', () => {
+  // The data holds the app's harness ids and the app's parts name them. A branch on one of
+  // those ids in the pane's own code would be one more place to touch when a harness is added.
+  const ids = [...new Set(Object.values(accounts).map((a) => a.harness)), 'shell']
+  const quoted = (id: string) => `['"\`]${id}['"\`]`
+  const COMPARED = (id: string) =>
+    new RegExp(
+      [
+        `[!=]==?\\s*${quoted(id)}`,
+        `${quoted(id)}\\s*[!=]==?`,
+        `\\bcase\\s+${quoted(id)}`,
+        `\\?\\?\\s*${quoted(id)}`,
+        `\\|\\|\\s*${quoted(id)}`,
+        `\\.(?:includes|has|startsWith|endsWith|indexOf)\\(\\s*${quoted(id)}`,
+      ].join('|'),
+    )
+  it('has the harness ids to look for', () => {
+    expect(ids.length).toBeGreaterThanOrEqual(3)
+  })
+  for (const file of codeFiles.filter((f) => f !== 'scenario.ts')) {
+    it(`${file} branches on no harness id`, () => {
+      expect(ids.filter((id) => COMPARED(id).test(codeOf(file)))).toEqual([])
+    })
+  }
+  it('scenario.ts holds the ids as values and keys, and compares none', () => {
+    expect(ids.filter((id) => COMPARED(id).test(codeOf('scenario.ts')))).toEqual([])
   })
 })

@@ -1,4 +1,5 @@
-import { Avatar, Harness, Usage, Icon, KeyMark, StageBar } from './Icons'
+import { harnessName } from '../sidebar/Badges'
+import { Avatar, Harness, Usage, Icon, KeyMark, Mark, StageBar } from './Icons'
 import { Paths } from './Paths'
 import {
   ui,
@@ -62,7 +63,7 @@ export function Board({ frame: f, select, selection, inspectorId }: PanelProps) 
     const h = hosts[id]
     return (
       <button key={id} className="nc-machine" {...props(id)}>
-        <Icon name={h.mark} size={20} />
+        <Mark host={id} size={20} />
         <span>
           <b>{h.name}</b>
           <small>
@@ -104,7 +105,7 @@ export function Board({ frame: f, select, selection, inspectorId }: PanelProps) 
           {owner ? ui.ownership : states.approval}
         </span>
         <b>{duty.title}</b>
-        <p>{duty.scope}</p>
+        {duty.scope && <p>{duty.scope}</p>}
         <div>
           {owner ? (
             items.map((k) => (
@@ -153,7 +154,7 @@ export function Board({ frame: f, select, selection, inspectorId }: PanelProps) 
           ' · ' +
           f.activity[id] +
           ' · ' +
-          a.harness +
+          harnessName(a.harness) +
           ' · ' +
           h.name
         }
@@ -172,16 +173,16 @@ export function Board({ frame: f, select, selection, inspectorId }: PanelProps) 
         <span className="nc-platform">
           <Harness id={id} />
           <span>
-            <Icon name={h.mark} size={14} />
+            <Mark host={s.host} size={14} />
             {h.name}
           </span>
         </span>
         {!f.started ? (
-          <span className="nc-model">
+          <span className="nc-model" data-started="false">
             {models[a.harness]} <span style={{ color: 'var(--effort-' + s.effort + ')' }}>{s.effort}</span>
           </span>
         ) : (
-          <span className="nc-model">
+          <span className="nc-model" data-started="true">
             <Icon name={request ? 'pull' : 'branch'} size={13} /> {request ? '#' + tasks[key].pr + ' · ' : ''}
             {key} {tasks[key].component}
           </span>
@@ -294,7 +295,7 @@ export function Board({ frame: f, select, selection, inspectorId }: PanelProps) 
               sessions.coordinator.role,
               f.status.coordinator,
               f.activity.coordinator,
-              accounts[sessions.coordinator.account].harness,
+              harnessName(accounts[sessions.coordinator.account].harness),
             ].join(' · ')}
           >
             <KeyMark />

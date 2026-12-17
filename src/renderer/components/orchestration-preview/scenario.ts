@@ -43,7 +43,7 @@ export const hosts = {
     owner: 'maya',
     name: 'This computer',
     os: 'Windows 11',
-    mark: 'windows',
+    kind: 'windows',
     via: 'This computer',
     helper: 'Local helper',
     network: 'This network',
@@ -52,7 +52,7 @@ export const hosts = {
     owner: 'maya',
     name: 'Office Linux',
     os: 'Linux',
-    mark: 'linux',
+    kind: 'linux',
     via: 'SSH · same network',
     helper: 'Remote helper',
     network: 'This network',
@@ -61,7 +61,7 @@ export const hosts = {
     owner: 'leo',
     name: 'Leo’s Mac',
     os: 'macOS',
-    mark: 'apple',
+    kind: 'macos',
     via: 'Tailscale',
     helper: 'Remote helper',
     network: 'Outside this network',
@@ -70,19 +70,19 @@ export const hosts = {
     owner: 'jess',
     name: 'Cloud node',
     os: 'Linux',
-    mark: 'linux',
+    kind: 'linux',
     via: 'Cloudflare tunnel',
     helper: 'Remote helper',
     network: 'Outside this network',
   },
 } as const
 export type Host = keyof typeof hosts
-// Example colours for these four readings only. The host owns the weekly band policy.
+// Sample readings only: the harness is the app's id for it, and the band comes from the app's own weekly rule.
 export const accounts = {
-  mayaCodex: { person: 'maya', harness: 'Codex', usage: 37, band: 'success', reset: 85 },
-  mayaClaude: { person: 'maya', harness: 'Claude Code', usage: 56, band: 'warning', reset: 112 },
-  leoCodex: { person: 'leo', harness: 'Codex', usage: 42, band: 'success', reset: 94 },
-  jessClaude: { person: 'jess', harness: 'Claude Code', usage: 29, band: 'success', reset: 101 },
+  mayaCodex: { person: 'maya', harness: 'codex', usage: 37, reset: 85 },
+  mayaClaude: { person: 'maya', harness: 'claude', usage: 56, reset: 112 },
+  leoCodex: { person: 'leo', harness: 'codex', usage: 42, reset: 94 },
+  jessClaude: { person: 'jess', harness: 'claude', usage: 29, reset: 101 },
 } as const
 export type Account = keyof typeof accounts
 export const taskIds = ['1.1', '2.1', '2.2', '3.1'] as const
@@ -95,7 +95,6 @@ type Task = {
   branch: string
   pr: number
   needs: TaskId[]
-  purpose: string
 }
 export const tasks: Record<TaskId, Task> = {
   '1.1': {
@@ -106,7 +105,6 @@ export const tasks: Record<TaskId, Task> = {
     branch: 'dashboard/format',
     pr: 218,
     needs: [],
-    purpose: 'Agree the response fields before work starts on the API.',
   },
   '2.1': {
     title: 'Build the API',
@@ -116,7 +114,6 @@ export const tasks: Record<TaskId, Task> = {
     branch: 'dashboard/api',
     pr: 219,
     needs: ['1.1'],
-    purpose: 'Return the fields specified in the approved data format.',
   },
   '2.2': {
     title: 'Build the dashboard',
@@ -126,7 +123,6 @@ export const tasks: Record<TaskId, Task> = {
     branch: 'dashboard/web',
     pr: 220,
     needs: [],
-    purpose: 'Show sample data and handle an empty response.',
   },
   '3.1': {
     title: 'Integration test',
@@ -136,15 +132,15 @@ export const tasks: Record<TaskId, Task> = {
     branch: 'dashboard/integration',
     pr: 221,
     needs: ['2.1', '2.2'],
-    purpose: 'Check the dashboard against the merged API.',
   },
 }
+// A role is a state line, not a sentence. The Reviewer runs on another harness than the Builder it checks.
 export const roles = {
-  Coordinator: 'Routes assignments and holds work until its dependencies clear.',
-  Planner: 'Divides the release into tasks for Maya to agree.',
-  Builder: 'Implements a change on its own branch.',
-  Reviewer: 'Checks another session’s change and reports findings.',
-  Verifier: 'Requests automated checks and sends the evidence to Jess.',
+  Coordinator: 'Routes work · holds blocked work',
+  Planner: 'Splits the release · Maya agrees',
+  Builder: 'Builds a change · own branch',
+  Reviewer: 'Review · other harness',
+  Verifier: 'Requests checks · sends evidence to Jess',
 }
 export type Role = keyof typeof roles
 export const sessionIds = ['coordinator', 'web', 'api', 'reviewer', 'verifier', 'planner'] as const
@@ -211,7 +207,7 @@ export const sessions: Record<SessionId, Session> = {
     tool: 'Plan editor',
   },
 }
-export const models = { 'Claude Code': 'Opus 5.5', Codex: 'GPT-6.3-Astra' }
+export const models = { claude: 'Opus 5.5', codex: 'GPT-6.3-Astra' }
 export const edges = {
   formatApi: { from: '1.1', to: '2.1', item: 'Approved data format' },
   apiSync: { from: '2.1', to: '3.1', item: 'API' },
@@ -234,9 +230,10 @@ export type Selection =
   | 'plan'
   | 'builders'
 
-export const duties = {
-  maya: { title: 'Lead the release', scope: 'Owns 1.1 · 2.2' },
-  leo: { title: 'Connect the API', scope: 'Owns 2.1 · 3.1' },
+// An owner's card is its title and its task buttons; only the approver's carries a scope line.
+export const duties: Record<Person, { title: string; scope?: string }> = {
+  maya: { title: 'Lead the release' },
+  leo: { title: 'Connect the API' },
   jess: { title: 'Approve each merge', scope: 'Independent review · passing checks' },
 }
 export const approvalRoute = [
@@ -257,7 +254,7 @@ export const states = {
   consent: 'Accepted by ',
   checks: 'Checks run by',
   runner: sessions.verifier.tool,
-  runnerRole: 'Runs automated checks and returns the results to the Verifier.',
+  runnerRole: 'Runs checks · reports to Verifier',
   guide: 'Walkthrough guide',
   approval: 'Human approval',
   connected: 'Connected',
@@ -317,10 +314,10 @@ export const chapters = [
     title: 'Nine checks passed. Jess still decides.',
     focus: 'Evidence for Jess',
     lead: 'The Builder fixed one finding. The Verifier requested checks from the CI runner.',
-    wires: ['review-verifier', 'request-checks', 'evidence-approval'],
+    wires: ['request-checks', 'evidence-approval'],
   },
   {
-    label: 'Mission control',
+    label: 'Status',
     title: 'The dashboard has merged',
     focus: 'One dependency left',
     lead: 'The Coordinator holds the integration test until Leo’s API also merges.',
@@ -328,6 +325,8 @@ export const chapters = [
   },
 ] as const
 export type Chapter = (typeof chapters)[number]['label']
+// The review loop is drawn, in the neutral line, in the chapters that name it. It is never one of a chapter's active wires.
+export const detours: readonly Chapter[] = ['Verification']
 type Message = {
   at: Chapter
   time: string
@@ -514,7 +513,7 @@ export const events: Message[] = [
     state: 'Requested',
   },
   {
-    at: 'Mission control',
+    at: 'Status',
     time: '09:45',
     from: 'jess',
     to: 'coordinator',
@@ -524,6 +523,9 @@ export const events: Message[] = [
     state: 'Approved',
   },
 ]
+// The approval rule is the one Decision. Its pin line is read from that event, never typed a second time.
+const rule = events.find((m) => m.kind === 'Decision')!
+export const rulePin = pinCaption(rule.from as Person, rule.time)
 export const ids = <T extends object>(o: T) => Object.keys(o) as Array<keyof T>
 export const runName = (id: SessionId) =>
   [sessions[id].role, sessions[id].specialty].filter(Boolean).join(' · ')
@@ -549,7 +551,7 @@ export function snapshot(step: number) {
     released = reached('Parallel work')
   const review = chapter === 'Handoffs',
     verified = reached('Verification'),
-    approved = chapter === 'Mission control'
+    approved = chapter === 'Status'
   const status: Record<SessionId, SessionStatus> = {
     planner: 'Ended',
     coordinator: started ? 'Working' : 'Planned',
@@ -697,7 +699,6 @@ export const nextLabel = (step: number) =>
 export const networkGroups = ['This network', 'Outside this network'] as const
 export const titleFor = (task: TaskId) => 'Task ' + task
 export const checkResult = (count: number) => count + ' checks passed'
-export const holderInfo = (a: Account) => 'Account holder · ' + accounts[a].usage + '% used this week'
 export const resetLabel = (a: Account) => states.reset + accounts[a].reset + ' h'
 export const ui = {
   step: 'Step',
@@ -794,7 +795,6 @@ export const ui = {
   firstChange: 'First change',
   sharedDecision: 'Shared decision',
   humanApprovalRequired: 'Human approval required',
-  pinnedBy: 'Pinned by',
   appliesTo: 'Applies to',
   messages: 'Messages',
   pinnedDecision: 'Pinned decision',

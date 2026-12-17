@@ -1,10 +1,17 @@
+import { HarnessPill, harnessName } from '../sidebar/Badges'
+import { UsagePie } from '../accounts/UsagePie'
+import { MachineGlyph } from '../MachineMark'
+import { ResetHours } from '../switch-account/SwitchRows'
+import { ragFor } from '../usage-dots'
 import {
   resetLabel,
   people,
   accounts,
+  hosts,
   sessions,
   project,
   type Account,
+  type Host,
   type SessionId,
   type Person,
   type Stage,
@@ -15,10 +22,6 @@ const paths = {
   plan: 'M4 4h4v4H4zM4 15h4v4H4zM12 6h9M12 17h9',
   arrow: 'M12 20v-8M4 12l8-9 8 9h-5v8H9v-8z',
   person: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21v-1a7 6 0 0 1 7-6h2a7 6 0 0 1 7 6v1',
-  windows: 'M3 5l18-3v20L3 19zM3 12h18M11 4v16',
-  apple: 'M12 7Q12 3 16 2Q16 6 12 7M11 8C6 5 2 10 5 17S10 20 12 20 16 25 20 16C16 14 16 10 19 9Q17 6 13 8Z',
-  linux:
-    'M8 8a4 5 0 0 1 8 0c0 5 5 6 4 11l-4 2-4-1-4 1-4-2c-1-5 4-7 4-11ZM10 9l2 1 2-1-2-1zM9 13l-2 4m8-4 2 4',
   shield: 'M12 2L3 6v5q0 6 9 11 9-5 9-11V6zM8 12l3 3 5-6',
   eye: 'M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
   pull: 'M6 8v8m12 0V9q0-3-3-3h-3m2-3-3 3 3 3M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm12 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
@@ -87,26 +90,34 @@ export function Avatar({ id }: { id: Person }) {
     </span>
   )
 }
+// A harness is the app's pill beside the app's name for it. The data holds the harness id.
 export function Harness({ id }: { id: SessionId }) {
   const harness = accounts[sessions[id].account].harness
-  return <span className="nc-harness">{harness}</span>
+  return (
+    <span className="nc-harness">
+      <HarnessPill harness={harness} mark decorative />
+      {harnessName(harness)}
+    </span>
+  )
 }
+// A weekly reading: the app's pie in the band the app's one rule gives its share, the share, and the hours as the Switch account list draws them.
 export function Usage({ id }: { id: Account }) {
   const a = accounts[id]
+  const band = ragFor(a.usage)
   return (
-    <span className="nc-usage" data-band={a.band}>
-      <i
-        aria-hidden="true"
-        style={{
-          background: 'conic-gradient(var(--status-' + a.band + ') ' + a.usage + '%, var(--border-strong) 0)',
-        }}
-      />
-      <span>{a.harness}</span>
+    <span className="nc-usage" data-band={band}>
+      <UsagePie used={a.usage} band={band} size={16} testId="preview-usage-pie" />
+      <span>{harnessName(a.harness)}</span>
       <b>{a.usage}%</b>
-      <span className="nc-reset" title={resetLabel(id)}>
-        <span aria-hidden="true">· {a.reset} h</span>
-        <span className="nc-sr-only">{resetLabel(id)}</span>
-      </span>
+      <ResetHours row={{ hours: a.reset, hoursTitle: resetLabel(id) }} />
+    </span>
+  )
+}
+// A machine: the app's flat glyph for its system, a picture beside the name that says it.
+export function Mark({ host, size }: { host: Host; size: number }) {
+  return (
+    <span className="nc-mark" aria-hidden="true">
+      <MachineGlyph kind={hosts[host].kind} size={size} />
     </span>
   )
 }

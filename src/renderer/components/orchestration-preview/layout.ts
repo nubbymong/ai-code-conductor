@@ -1,7 +1,11 @@
-import { chapters, ids, people } from './scenario'
+import { chapters, detours, ids, people } from './scenario'
 export type Point = { x: number; y: number }
 export type Wire = { id: string; points: Point[]; path: string; active: boolean }
 export type Layout = { w: number; h: number; wires: Wire[] }
+
+// One token draws every wire that is not in its chapter's list, in WebGL and in the SVG fallback alike,
+// so a lost context does not change the look. It is the name of the app's colour token, without its dashes.
+export const INACTIVE_WIRE = 'text-muted'
 
 // The same pixels drive WebGL, the SVG fallback and the one-shot handoff.
 function line(a: Point, b: Point, active: boolean, id: string, centre = (a.y + b.y) / 2): Wire {
@@ -57,7 +61,7 @@ function outside(start: Point, end: Point, width: number, y: number): Wire {
   points.push(end)
   return {
     id: 'review-verifier',
-    active: true,
+    active: false,
     points,
     path: 'M' + points.map((p) => p.x + ' ' + p.y).join(' L'),
   }
@@ -74,6 +78,7 @@ export function layout(el: HTMLElement, step: number): Layout {
   }
   const { label, wires: active } = chapters[step]
   const enabled = (id: string) => active.some((key) => key === id)
+  const detour = detours.includes(label)
   function connect(a: string, b: string, id = a + '-' + b) {
     wires.push(line(point(a, true), point(b, false), enabled(id), id))
   }
@@ -84,7 +89,7 @@ export function layout(el: HTMLElement, step: number): Layout {
         wires.push(line(point(person, false), point('head', true), true, 'approval-to-coordinator'))
       } else connect('head', person)
       connect(person, person + '-first')
-      if (label !== 'Plan' && label !== 'Machines' && (!enabled('review-verifier') || person === 'leo')) {
+      if (label !== 'Plan' && label !== 'Machines' && (!detour || person === 'leo')) {
         connect(person + '-first', person + '-last')
       }
     }
@@ -99,7 +104,7 @@ export function layout(el: HTMLElement, step: number): Layout {
       const route = (Math.max(a.y, b.y) + point('leo-last', false).y) / 2
       wires.push(line(a, b, true, 'web-review', route))
     }
-    if (enabled('review-verifier')) {
+    if (detour) {
       const side = (name: string, fraction: number) => {
         const p = point(name, false, fraction)
         return { x: p.x, y: p.y + box(name).height / 2 }
@@ -109,7 +114,7 @@ export function layout(el: HTMLElement, step: number): Layout {
       const bottom = Math.max(start.y, end.y, point('leo-last', true).y)
       wires.push(outside(side('jess-first', 1), side('maya-last', 0), bounds.width, bottom + 17))
       connect('maya-last', 'runner', 'request-checks')
-      wires.push(line(start, end, true, 'evidence-approval', bottom + 7))
+      wires.push(line(start, end, enabled('evidence-approval'), 'evidence-approval', bottom + 7))
     }
   }
   return { w: Math.ceil(bounds.width), h: Math.ceil(bounds.height), wires }

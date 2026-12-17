@@ -66,7 +66,7 @@
 .nc .nc-decision svg:last-child,.nc .nc-usage b,.nc .nc-msg time {margin-left:auto}
 .nc .nc-decision:hover {border-color:var(--blue)}
 .nc .nc-jump {margin:0 -7px;width:calc(100% + 14px);gap:10px;padding:8px 7px;font-size:13px;line-height:1.45;font-weight:540}
-.nc .nc-jump>svg:first-child {color:var(--text-secondary);margin:0 5px}
+.nc .nc-jump>:is(svg,.nc-mark):first-child {color:var(--text-secondary);margin:0 5px}
 .nc .nc-jump>svg:last-child {margin-left:auto;color:var(--text-muted)}
 .nc .nc-jump em {margin-left:auto}
 .nc .nc-jump em+svg {margin-left:0}
@@ -79,10 +79,11 @@
 .nc aside small {display:block;color:var(--text-muted);font-weight:425;font-size:12px;margin-top:2px}
 .nc .nc-actions {flex:none;gap:8px;padding:14px 19px;border-top:1px solid var(--rule)}
 .nc .nc-usage {color:var(--text-secondary);font-size:12px;border-radius:7px;background:var(--surface-raised);border:1px solid var(--rule);margin:0;padding:5px 8px;gap:7px;justify-content:flex-start}
-.nc .nc-usage b {font-variant-numeric:tabular-nums;font-weight:650;color:var(--status-success)}
-.nc .nc-usage[data-band=warning] b {color:var(--status-warning)}
-.nc .nc-usage i {border-radius:50%;height:16px;width:16px}
-.nc .nc-reset {white-space:nowrap}
+.nc .nc-usage b {font-variant-numeric:tabular-nums;font-weight:650;color:var(--color-green)}
+.nc .nc-usage[data-band=amber] b {color:var(--color-yellow)}
+.nc .nc-usage[data-band=red] b {color:var(--color-red)}
+.nc .nc-mark {display:flex;flex:none}
+.nc .nc-pinline {font-size:12px;color:var(--text-secondary);margin:-2px 0 8px}
 .nc aside .nc-usage {margin:7px 0;padding:8px 10px}
 .nc .nc-header,.nc .nc-bottom {display:contents}
 .nc .nc-runner {position:relative;padding:7px 10px;gap:6px;font-size:12px;color:var(--text-secondary);background:var(--surface-panel);border:1px solid var(--border-strong);border-radius:8px}
@@ -143,7 +144,6 @@
 .nc .nc-detail .nc-decision {width:100%}
 .nc .nc-msg code {font-size:11px}
 .nc .nc-tool {gap:6px}
-.nc .nc-usage i {flex:none}
 .nc .nc-intro,.nc .nc-workspace {flex-shrink:0}
 
 /* Stable columns. The coordinator routes work across the three people. */
@@ -199,7 +199,7 @@
 .nc .nc-devices {flex:1;align-items:stretch;display:flex;flex-direction:column;padding:0 var(--pad) var(--inner)}
 .nc .nc-devices .nc-pair {display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
 .nc .nc-machine {width:calc(100% + 8px);margin:0 -4px 4px;padding:8px 4px;gap:10px}
-.nc .nc-machine svg:first-child {color:var(--text-secondary)}
+.nc .nc-machine .nc-mark {color:var(--text-secondary)}
 .nc .nc-accounts {align-items:stretch;flex-direction:column;gap:9px;padding:12px 3px 4px;border-top:1px solid var(--border-strong);border-radius:0;margin-top:auto;min-height:101px;font-size:12.5px}
 .nc .nc-board button:hover,.nc .nc-board button[aria-expanded=true] {background:var(--surface-overlay);border-color:var(--brand)}
 .nc .nc-board button[aria-expanded=true] {box-shadow:inset 0 0 0 1px var(--brand)}
@@ -298,14 +298,14 @@
  .nc .nc-human {padding-block:5px}
  .nc .nc-human .nc-avatar {width:31px;height:31px;font-size:11px}
  .nc .nc-source .nc-key {width:36px;height:36px;padding:0}
- .nc .nc-unit .nc-model {display:none}
+ .nc .nc-unit .nc-model[data-started=true] {display:none}
  .nc .nc-unit .nc-row .nc-overline {font-size:10px}
  .nc .nc-unit .nc-work {font-size:12px}
  .nc .nc-event {min-height:27px;padding-block:2px}
  .nc .nc-strip {min-height:31px;padding-block:0}
 }
 @container canvas (height >= 525px) and (height < 630px) and (width >= 750px) {
- .nc .nc-unit .nc-model {display:flex}
+ .nc .nc-unit .nc-model[data-started=true] {display:flex}
  .nc .nc-board {margin-block-end:auto}
 }
 @container canvas (width < 750px) {
@@ -462,14 +462,13 @@
  .nc .nc-unit .nc-row {grid-area:1/2;justify-content:flex-end;gap:8px}
  .nc .nc-unit .nc-row .nc-overline {font-size:0;gap:0}
  .nc .nc-unit .nc-role-key {border:0;box-shadow:none}
- .nc .nc-unit :is(.nc-work,.nc-platform) {grid-column:1/-1}
+ .nc .nc-unit :is(.nc-work,.nc-platform,.nc-model) {grid-column:1/-1}
  .nc .nc-board .nc-record {gap:3px}
 }
 @container canvas (width >= 750px) and (height < 630px) {
  .nc .nc-source .nc-emblem {width:34px;height:34px}
 }
 
-.nc .nc-sr-only {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
 @container canvas (width >= 750px) and (height >= 555px) {
  .nc [data-chapter=Plan] .nc-board {--gap:clamp(30px,5.6cqh,60px);margin-top:clamp(10px,calc(20cqh - 91px),100px)}
  .nc [data-chapter=Plan] .nc-duty {padding-block:clamp(13px,2.5cqh,26px)}

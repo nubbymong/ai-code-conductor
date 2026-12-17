@@ -8,13 +8,12 @@ import {
   Scene,
   WebGLRenderer,
 } from 'three'
-import type { Layout, Point } from './layout'
+import { INACTIVE_WIRE, type Layout, type Point } from './layout'
 
 // An orthographic model in logical pixels. One batched mesh for all participant paths and junctions.
 // The SVG fallback and the GPU share the same rounded paths.
 type V = [number, number, number]
 type Ink = (key: string) => Color
-const mix = (a: Color, b: Color, t: number) => a.clone().lerp(b, t)
 class Batch {
   pos: number[] = []
   rgb: number[] = []
@@ -67,13 +66,13 @@ class Batch {
 }
 function build(l: Layout, ink: Ink) {
   const batch = new Batch()
-  const line = mix(ink('border-strong'), ink('text-secondary'), 0.29)
   for (const wire of l.wires) {
     const pts = wire.points
-    batch.line(pts, wire.active ? 2 : 1.5, 1, wire.active ? ink('brand') : line, false)
+    const colour = ink(wire.active ? 'brand' : INACTIVE_WIRE)
+    batch.line(pts, wire.active ? 2 : 1.5, 1, colour, false)
     for (const p of [pts[0], pts[pts.length - 1]]) {
       batch.disc(p.x, p.y, 2, 5, ink('surface-base'))
-      batch.disc(p.x, p.y, 3, 3, ink(wire.active ? 'brand' : 'text-secondary'))
+      batch.disc(p.x, p.y, 3, 3, colour)
     }
   }
   return batch.geometry()

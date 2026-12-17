@@ -7,7 +7,6 @@ import {
   stepCount,
   mergeCount,
   networkGroups,
-  holderInfo,
   titleFor,
   accounts,
   chapters,
@@ -20,6 +19,7 @@ import {
   roles,
   states,
   pinCaption,
+  rulePin,
   sessions,
   taskIds,
   tasks,
@@ -33,7 +33,8 @@ import {
   type EdgeId,
   type PanelProps,
 } from './scenario'
-import { Avatar, Usage, Icon, Harness, StageBar } from './Icons'
+import { harnessName } from '../sidebar/Badges'
+import { Avatar, Usage, Icon, Harness, Mark, StageBar } from './Icons'
 
 type Props = PanelProps & { close: () => void; back: () => void; nested: boolean }
 export function Inspector({ selection: id, select, inspectorId, frame: f, nested, close, back }: Props) {
@@ -87,7 +88,7 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
     jump(
       key,
       <>
-        <Icon name={hosts[key].mark} size={19} />
+        <Mark host={key} size={19} />
         <span>
           {hosts[key].name}
           <small>
@@ -422,7 +423,7 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
           )}
         </>
       ),
-      'Mission control': (
+      Status: (
         <>
           {group(
             ui.plan + ' · ' + mergeCount(f),
@@ -526,7 +527,6 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
           <StageBar stage={progress.stage} />
           <span>{open ? ui.waitingOn + ' ' + people[t.approver].short : progress.now}</span>
         </div>
-        <p>{t.purpose}</p>
         {group(
           ui.responsibility,
           <>
@@ -643,8 +643,9 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
           )}
           {(key === 'api' || key === 'reviewer') &&
             pair(states.accepted, states.consent + people[a.person].short)}
-          {pair(ui.account, people[a.person].short + ' · ' + a.harness)}
-          {person(a.person, holderInfo(s.account))}
+          {pair(ui.account, people[a.person].short + ' · ' + harnessName(a.harness))}
+          <Usage id={s.account} />
+          {person(a.person)}
           {group(ui.machine, machine(s.host))}
           {s.tasks.length
             ? group(
@@ -757,7 +758,7 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
     content = (
       <>
         <h4>
-          <Icon name={h.mark} size={23} />
+          <Mark host={key} size={23} />
           {h.name}
         </h4>
         <p>
@@ -827,15 +828,14 @@ export function Inspector({ selection: id, select, inspectorId, frame: f, nested
     heading = ui.sharedDecision
     content = (
       <>
-        <h4>{project.plan}</h4>
+        <h4>{ui.approvalRule}</h4>
+        <p className="nc-pinline">{rulePin}</p>
         <p>{project.decision}</p>
         {group(ui.approver, person('jess', ui.humanApprovalRequired))}
-        {group(ui.pinnedBy, person('maya'))}
         {group(
           ui.appliesTo,
           taskIds.map((k) => task(k)),
         )}
-        {note && group(pinLabel, jump('3.1', <span>{note.body}</span>))}
       </>
     )
   } else {

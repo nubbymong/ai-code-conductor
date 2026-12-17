@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createStage } from './scene'
-import { layout, type Wire, type Layout } from './layout'
+import { INACTIVE_WIRE, layout, type Wire, type Layout } from './layout'
 
 function Packet({ wire }: { wire: Wire }) {
   const dot = useRef<HTMLElement>(null)
@@ -108,7 +108,7 @@ function Surface({ drawing }: { drawing: Layout }) {
           {drawing.wires.map((w) => (
             <g
               key={w.id}
-              stroke={w.active ? 'var(--brand)' : 'var(--text-muted)'}
+              stroke={w.active ? 'var(--brand)' : 'var(--' + INACTIVE_WIRE + ')'}
               strokeWidth={w.active ? 2 : 1.5}
             >
               <path d={w.path} />
