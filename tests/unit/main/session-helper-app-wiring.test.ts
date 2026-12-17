@@ -61,7 +61,6 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => h.mcpPort, serveToolStream: h.serveStream }))
 vi.mock('../../../src/main/providers', () => ({ tryGetProvider: (id: string) => h.providers[id] }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ switchHooksToHelper: h.switchHooks }))
-vi.mock('../../../src/main/claude-cli-version', () => ({ peekClaudeCliVersion: h.peekCli }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ helperHookEvent: h.helperEvent, endHelperHooks: h.helperEnded, helperHooksTaken: h.helperTaking }))
 vi.mock('../../../src/main/session-helper/install', () => ({ helperRootDir: () => 'C:\\user\\helper', bundledHelperPath: () => 'C:\\app\\helper\\aicc-helper.exe' }))
 vi.mock('../../../src/main/session-state', () => ({
@@ -105,7 +104,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
 })
 
 import {
-  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
+  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, setClaudeVersionSource, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
   UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
@@ -133,6 +132,7 @@ beforeEach(() => {
   h.cleanUpGate = null
   h.cliVersion = null
   h.peekCli.mockClear()
+  setClaudeVersionSource(h.peekCli)
 })
 
 describe('session helper wiring', () => {
@@ -565,6 +565,23 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
     const onSwitched = vi.fn()
     c.useHelperHooks!('abcdef0123456789abcdef04', target, onSwitched, '2.1.150')
     expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef04.json', sessionId: 'abcdef0123456789abcdef04', target, claudeVersion: '2.1.150', onSwitched })
+  })
+
+  it('with no source handed over the version is unknown (the shell form), and main hands over the one it reads, before the helper starts', async () => {
+    const c = claude()
+    setClaudeVersionSource(() => null)
+    expect(c.claudeVersion!()).toBeNull()
+    // Main's own source line (index.ts reads the version already; this file names none of the harness code outside its package).
+    const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
+    const { resolve } = await vi.importActual<typeof import('path')>('path')
+    const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const set = src.indexOf('setClaudeVersionSource(peekClaudeCliVersion)')
+    const init = src.indexOf('initSessionHelper(pushDiagnostics)')
+    expect(set).toBeGreaterThan(0)
+    expect(init - set).toBeLessThan(200)
+    expect(src.match(/setClaudeVersionSource\(/g)).toHaveLength(1)
+    const wiring = readFileSync(resolve(__dirname, '../../../src/main/session-helper/app-wiring.ts'), 'utf8')
+    expect(wiring).not.toMatch(/claude-cli-version/)
   })
 
   it('Codex has no such question: its hooks go by its launch, not its settings file', () => {

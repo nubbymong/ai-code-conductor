@@ -14,7 +14,6 @@ import { getLocalSessionMcpConfigPath, getLocalSessionSettingsPath, switchMcpCon
 import { switchHooksToHelper } from '../hooks/session-hooks-writer'
 import { endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
-import { peekClaudeCliVersion } from '../claude-cli-version'
 import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
@@ -113,6 +112,20 @@ async function cleanUpOldCopies(): Promise<void> {
 }
 
 /**
+ * 2.1.3-beta.40 (OPT40 PR 8): where a Claude Code tab's hook entries get the
+ * version of Claude Code the tab will run: a function main hands over at start
+ * (index.ts, which already reads that version), so this file names no harness
+ * code outside its package. It answers at once from what the app has read so
+ * far and never waits or probes; null is unknown, and unknown (or nothing
+ * handed over) is the shell form, which every Claude Code starts.
+ */
+let claudeVersionSource: () => string | null = () => null
+
+export function setClaudeVersionSource(peek: () => string | null): void {
+  claudeVersionSource = peek
+}
+
+/**
  * A held session's hooks through its holder, for `provider`: while the hooks
  * gateway takes hook events (the signals module's live answer), its hooks are
  * switched to the helper's hook mode, and each event the holder passes on
@@ -148,10 +161,10 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   return {
     ...common,
     // 2.1.3-beta.40 (OPT40 PR 8): the Claude Code version the app has read so
-    // far (the cache the boot and on-demand `claude --version` probes fill;
-    // read at once, never waited for), null while it has none: the entries
-    // are a program and its arguments only for one known to be 2.1.139 or later.
-    claudeVersion: () => peekClaudeCliVersion(),
+    // far (setClaudeVersionSource), at once, never waited for, null while it
+    // has none: the entries are a program and its arguments only for one known
+    // to be 2.1.139 or later.
+    claudeVersion: () => claudeVersionSource(),
     useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(claudeVersion !== undefined ? { claudeVersion } : {}), ...(onSwitched ? { onSwitched } : {}) }),
   }
 }

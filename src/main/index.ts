@@ -47,7 +47,7 @@ import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
-import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
+import { probeClaudeCliVersion, peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
 import { profileReadWantedAfterStartLookup } from './profile-read-at-start'
@@ -112,7 +112,7 @@ import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
 import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
-import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
+import { initSessionHelper, setClaudeVersionSource, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
@@ -1182,6 +1182,8 @@ if (!gotTheLock) {
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
     // with the setting on, terminals a crash left held are kept for their tabs.
+    // The version of Claude Code its tabs' hook entries follow (read at once from what the app has, never waited for).
+    setClaudeVersionSource(peekClaudeCliVersion)
     try { initSessionHelper(pushDiagnostics) } catch (err) { logError('[main] session helper start failed:', err) }
     // Redirect ONLY SERVICE_HEALTH_UPDATE through the merge; every other channel
     // (HOOKS_STATUS, HOOKS_EVENT, ...) the supervisor/gateway emit passes through.
