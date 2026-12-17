@@ -87,12 +87,19 @@ branch chore/b40-perf-proof-in-ci; none quotes the app, they are the check that 
   at 2,596 MHz); the days ran on an EPYC 9V74, an EPYC 9V45 (also 2,596 MHz) and an EPYC 7763
   (2,445 MHz). A quick run's table is a check, not a figure.
 - 50107641451 (head 4b9acf86e, FULL, builds 2.1.2, 2.1.3-beta.39 and the candidate): the
-  first full run with the one-runner probes leg. It was still running at 18:17 UTC on 17 Dec (its
-  four perf jobs started at 17:04): its figures are not read yet, and none is quoted in this
-  file or in the README. Before they are used as the BEFORE table of the later OPT40 PRs, check that
-  all perf jobs are green, no tab was lost, hook events are about 20 a second for all three builds,
-  and the probes line names one processor with no cell starred (!). The table is then made again
-  from the run's uploaded readings, so that it carries the fixes of the third round below.
+  first full run with the one-runner probes leg, and the BEFORE table of the PRs after this one. All
+  perf jobs green, no tab lost, 19.9 to 20.0 hook events a second for all three builds, every build's
+  probes on one processor (a Xeon Platinum 8573C at 2,300 MHz), no cell starred. 2.1.2 / beta.39 /
+  candidate, the processor in % of one core (the mean of two runs, the spread at most 9.3):
+  - at rest with 10 tabs 7.6 / 10.3 / 10.1; 10 working tabs 103.6 / 171.3 / 170.6; 25 working tabs
+    171.8 / 218.1 / 214.0. The probes send no hook events. By process at 10 working tabs (first run):
+    the window 67 / 112 / 114, the graphics process 13 / 32 / 32, main 20 / 23 / 22, the holders 0 / 4 / 4.
+    So the beta uses more than 2.1.2, and the window's drawing is most of it: at one working tab the window
+    lays out 4,320 times a minute where 2.1.2 does it 1,873 times. Why is not known yet and has its own lane.
+  - one run each: memory after the start 1,251 / 1,257 / 1,143 MB and after the day 1,405 / 1,248 / 1,242 MB;
+    the growth an hour 28.3 / 3.0 / 5.9 MB; file calls an hour 458,857 / 243,663 / 243,177, of which
+    215,882 / 322 / 127 held main's thread, for 28.8 / 0.02 / 0.01 s; processes started an hour
+    0 / 79,617 / 81,834 (the hook events' helper and its console host), which no processor figure holds.
 - The runs after it are named in the PR, not here: this file is committed before them.
 
 The second review round, 17 Dec (an Opus recheck and an escalated review of 13f6d15ae; where

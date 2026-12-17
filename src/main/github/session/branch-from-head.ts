@@ -31,7 +31,7 @@ import type { RunGit } from './repo-detector'
 
 /** HEAD and a gitdir pointer are a line; more than this is not one. */
 export const HEAD_READ_MAX_BYTES = 4096
-/** A thread that has not answered by then is asked about no more: git is. */
+/** A thread that has not answered by then leaves the branch unknown for that look; git is not started. */
 export const HEAD_READ_TIMEOUT_MS = 10_000
 
 export type HeadBranch =

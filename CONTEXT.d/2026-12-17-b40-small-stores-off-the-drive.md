@@ -55,7 +55,8 @@ B. **Usage saves.** usage-snapshots.json and usage-history.json are saved by a `
    thread; the update install and SIGTERM exits do the same (hard-exit.ts `onHardExit`, below).
    A save that FAILS keeps the folder's proof (an error is not a reason to start icacls on the main thread at
    the next 30 s save: the next save goes to the thread again). The first load and persist-latch's recovery read stay synchronous (a file that could not be
-   read is never written over). A secret file is never staged on another thread. github-cache.json's
+   read is never written over). A secret CONFIG file (conductorSecret, sshCredentials) is never staged on
+   another thread; the rotation backup's credentials text is (see the ADR-009 note). github-cache.json's
    existence check (cache-store.ts `pathExists`) is asynchronous; the ratchet fell with it.
 C. **Git.** One kept git path per process (github/session/git-found-once.ts): the candidates are
    findGit's own, in its order, looked up asynchronously; shared while in flight; kept for the PATH it was
@@ -118,7 +119,7 @@ E. **Four small points**, each in its own commit.
 
 ### What differs from the plan, and why
 
-- A second saver (`identitySaves`) in account-profiles.ts for the rotation backup's three files, because
+- A second saver (`identitySaves`) in account-profiles.ts for the rotation backup's two files (three are read), because
   its proof is the identity folder's verdict as well as the CONFIG memo; the CONFIG saver's proof would
   not have covered it. `flushIdentitySavesAtQuit` runs inside `flushConfigSavesAtQuit`.
 - The rotation backup's saves are READINGS (`keep: false` in offthread-save.ts), not texts to keep. A text
@@ -141,10 +142,10 @@ E. **Four small points**, each in its own commit.
 - Quit: a normal quit flushes a waiting usage save on the main thread (flushConfigSavesAtQuit, after the
   usage checker's stop). The update-install and SIGTERM exits skip that teardown; they now run, last and each
   guarded on its own, the two steps index.ts registers with hard-exit.ts (`onHardExit`): end the file threads,
-  then write the saves that wait. A usage save still ON the thread at the moment of an exit is written by the
-  thread or not at all (the next readings repeat it; neither file is a source of truth), and a rotation backup
-  waiting at an exit is dropped (see the readings above), so the most an exit loses is the last 30 s of figures
-  and one rotation's backup, which the next rotation makes.
+  then write the saves that wait. A usage save still ON the thread at the moment of an exit is written again on
+  the main thread, as the waiting one is (the known limit: the thread's own job may land after it, with the same
+  or an older text). A rotation backup waiting at an exit is dropped (see the readings above), so the most an exit
+  loses is one rotation's backup, which the next rotation makes.
 - An unborn branch (a repository with no commit yet) is answered by its name from HEAD where git said
   "unknown revision" and the callers fell back to 'main' or none. The name is the truth.
 - A test or a script that edits configs.json by hand while the app runs sees it within 5 s (the stat check).
@@ -158,9 +159,11 @@ Betas skip the adversarial pass; this is the list a later pass starts from. Touc
 machines-handlers.ts, ipc/github-handlers.ts, account-profiles.ts (credential-folder hardening, the
 rotation backup, the whoami and access-list starts), claude-account-identity.ts (backup call site),
 owner-only-folders.ts (the native tools now start from the file thread), account web sessions answered
-from memory, two owner-only files written from a worker (mode 0600, exclusive create, staged name never
-followed through a link), the worker's folder identity check, the worker's `run` job (two system
-programs only, no shell, jobs from the main process alone; `notAfter` is checked before the start), the
+from memory, four owner-only files written from a worker (mode 0600, exclusive create, staged name never
+followed through a link): usage-snapshots.json, usage-history.json, and the rotation backup's copies of an account's
+.claude.json and .credentials.json, so the text of a credential is posted to the file thread and lies in
+<name>.<uuid>.tmp in the identity folder (0600 on POSIX, the proven owner-only folder on Windows) until the rename,
+the worker's folder identity check, the worker's `run` job (two system programs only, no shell, jobs from the main process alone; `notAfter` is checked before the start), the
 saver's `forget` (the last writer has the only hook, so a removal is never followed by an
 earlier writer's rewrite) and `keep: false` readings (a credential text is never replayed over a newer write or a
 sign-out), `store.read({ fresh: true })` for the machines' writes, and the hard exits' two registered steps. The worker itself checks that the path is
