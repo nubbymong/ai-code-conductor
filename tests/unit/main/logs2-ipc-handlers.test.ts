@@ -88,17 +88,49 @@ describe('logs2 IPC handlers', () => {
   // Happy paths — route to the correct worker query kind with mapped args
   // -------------------------------------------------------------------------
 
-  it('listSlots routes to query(list-slots) with empty args', async () => {
-    querySpy.mockResolvedValue([{ slotKey: 's' }])
-    const out = await invoke(IPC.LOGS2_LIST_SLOTS)
-    expect(querySpy).toHaveBeenCalledWith('list-slots', {})
-    expect(out).toEqual([{ slotKey: 's' }])
+  it('conversationGroups routes to query(conversation-groups) and unwraps the single row', async () => {
+    querySpy.mockResolvedValue([{ building: false, groups: [{ key: 'live', name: null, count: 1, live: 1, lastTs: 5 }] }])
+    const out = await invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent' })
+    expect(querySpy).toHaveBeenCalledWith('conversation-groups', { by: 'recent' })
+    expect(out).toEqual({ building: false, groups: [{ key: 'live', name: null, count: 1, live: 1, lastTs: 5 }] })
   })
 
-  it('readMessages (configId scope, tail) routes to query(read-messages)', async () => {
+  it('conversationGroups answers the build is not done when the worker answers nothing', async () => {
     querySpy.mockResolvedValue([])
-    await invoke(IPC.LOGS2_READ_MESSAGES, { scope: { configId: 'c1' }, anchor: 'tail', dir: 'older', limit: 200 })
-    expect(querySpy).toHaveBeenCalledWith('read-messages', { configId: 'c1', anchor: 'tail', dir: 'older', limit: 200 })
+    expect(await invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'projects' })).toEqual({ building: true, groups: [] })
+  })
+
+  it('conversations routes to query(conversations) with the group, the page before and the limit', async () => {
+    querySpy.mockResolvedValue([{ conversationId: 4 }])
+    const out = await invoke(IPC.LOGS2_CONVERSATIONS, { by: 'projects', key: 'folder:abc', before: { lastTs: 900, conversationId: 12 }, limit: 50 })
+    expect(querySpy).toHaveBeenCalledWith('conversations', { by: 'projects', key: 'folder:abc', before: { lastTs: 900, conversationId: 12 }, limit: 50 })
+    expect(out).toEqual([{ conversationId: 4 }])
+  })
+
+  it('conversations accepts the empty key (this computer, no account) and no page before', async () => {
+    querySpy.mockResolvedValue([])
+    await invoke(IPC.LOGS2_CONVERSATIONS, { by: 'machines', key: '', limit: 5 })
+    expect(querySpy).toHaveBeenCalledWith('conversations', { by: 'machines', key: '', limit: 5 })
+  })
+
+  it('outline routes to query(outline) with the conversation', async () => {
+    querySpy.mockResolvedValue([{ kind: 'prompt', runId: 1, idx: 0, ts: 10 }])
+    expect(await invoke(IPC.LOGS2_OUTLINE, { conversationId: 7 })).toEqual([{ kind: 'prompt', runId: 1, idx: 0, ts: 10 }])
+    expect(querySpy).toHaveBeenCalledWith('outline', { conversationId: 7 })
+  })
+
+  it('conversationForSession answers the id, or null when the session has none', async () => {
+    querySpy.mockResolvedValue([{ conversationId: 7 }])
+    expect(await invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, { sessionId: 'sess' })).toBe(7)
+    expect(querySpy).toHaveBeenCalledWith('conversation-for-session', { sessionId: 'sess' })
+    querySpy.mockResolvedValue([])
+    expect(await invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, { sessionId: 'sess' })).toBeNull()
+  })
+
+  it('readMessages (conversationId scope, tail) routes to query(read-messages)', async () => {
+    querySpy.mockResolvedValue([])
+    await invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 7 }, anchor: 'tail', dir: 'older', limit: 200 })
+    expect(querySpy).toHaveBeenCalledWith('read-messages', { conversationId: 7, anchor: 'tail', dir: 'older', limit: 200 })
   })
 
   it('readMessages (sessionId scope, pair anchor, newer) routes correctly', async () => {
@@ -119,14 +151,8 @@ describe('logs2 IPC handlers', () => {
 
   it('readMessages defaults anchor/dir/limit when omitted', async () => {
     querySpy.mockResolvedValue([])
-    await invoke(IPC.LOGS2_READ_MESSAGES, { scope: { configId: 'c1' } })
-    expect(querySpy).toHaveBeenCalledWith('read-messages', { configId: 'c1', anchor: 'tail', dir: 'older', limit: 200 })
-  })
-
-  it('turnSummary routes to query(turn-summary) with the scope', async () => {
-    querySpy.mockResolvedValue([])
-    await invoke(IPC.LOGS2_TURN_SUMMARY, { scope: { configId: 'c1' } })
-    expect(querySpy).toHaveBeenCalledWith('turn-summary', { configId: 'c1' })
+    await invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 7 } })
+    expect(querySpy).toHaveBeenCalledWith('read-messages', { conversationId: 7, anchor: 'tail', dir: 'older', limit: 200 })
   })
 
   it('search routes to query(search) with query/limit', async () => {
@@ -141,11 +167,16 @@ describe('logs2 IPC handlers', () => {
     expect(querySpy).toHaveBeenCalledWith('search', { query: 'needle', limit: 50 })
   })
 
-  it('deleteSlot routes to query(delete-slot) and unwraps the single row', async () => {
-    querySpy.mockResolvedValue([{ deletedRuns: 2, deletedMessages: 9 }])
-    const out = await invoke(IPC.LOGS2_DELETE_SLOT, { scope: { sessionId: 'sess' } })
-    expect(querySpy).toHaveBeenCalledWith('delete-slot', { sessionId: 'sess' })
-    expect(out).toEqual({ deletedRuns: 2, deletedMessages: 9 })
+  it('deleteConversation routes to query(delete-conversation) and unwraps the single row', async () => {
+    querySpy.mockResolvedValue([{ deleted: true, deletedRuns: 2, deletedMessages: 9 }])
+    const out = await invoke(IPC.LOGS2_DELETE_CONVERSATION, { conversationId: 7 })
+    expect(querySpy).toHaveBeenCalledWith('delete-conversation', { conversationId: 7 })
+    expect(out).toEqual({ deleted: true, deletedRuns: 2, deletedMessages: 9 })
+  })
+
+  it('deleteConversation answers not deleted when the worker answers nothing', async () => {
+    querySpy.mockResolvedValue([])
+    expect(await invoke(IPC.LOGS2_DELETE_CONVERSATION, { conversationId: 7 })).toEqual({ deleted: false, deletedRuns: 0, deletedMessages: 0 })
   })
 
   it('clearAll routes to query(clear-all) and unwraps the single row', async () => {
@@ -172,41 +203,43 @@ describe('logs2 IPC handlers', () => {
   // Validation — bad args REJECT before the supervisor is ever called
   // -------------------------------------------------------------------------
 
-  it('readMessages rejects a scope with NEITHER configId nor sessionId', async () => {
+  it('readMessages rejects a scope with NEITHER conversationId nor sessionId', async () => {
     await expect(invoke(IPC.LOGS2_READ_MESSAGES, { scope: {}, anchor: 'tail', dir: 'older', limit: 10 })).rejects.toThrow()
     expect(querySpy).not.toHaveBeenCalled()
   })
 
-  it('readMessages rejects a scope with BOTH configId and sessionId', async () => {
+  it('readMessages rejects a scope with BOTH conversationId and sessionId', async () => {
     await expect(
-      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { configId: 'c', sessionId: 's' }, anchor: 'tail', dir: 'older', limit: 10 }),
+      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 3, sessionId: 's' }, anchor: 'tail', dir: 'older', limit: 10 }),
     ).rejects.toThrow()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('readMessages rejects the scope by config that the page no longer uses, and an id that is not a whole number above 0', async () => {
+    for (const scope of [{ configId: 'c1' }, { conversationId: 0 }, { conversationId: -2 }, { conversationId: 1.5 }, { conversationId: '7' }]) {
+      await expect(invoke(IPC.LOGS2_READ_MESSAGES, { scope, anchor: 'tail', dir: 'older', limit: 10 })).rejects.toThrow()
+    }
     expect(querySpy).not.toHaveBeenCalled()
   })
 
   it('readMessages rejects a bad dir', async () => {
     await expect(
-      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { configId: 'c' }, anchor: 'tail', dir: 'sideways', limit: 10 }),
+      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 3 }, anchor: 'tail', dir: 'sideways', limit: 10 }),
     ).rejects.toThrow()
     expect(querySpy).not.toHaveBeenCalled()
   })
 
   it('readMessages rejects a limit over the bound', async () => {
     await expect(
-      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { configId: 'c' }, anchor: 'tail', dir: 'older', limit: 100000 }),
+      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 3 }, anchor: 'tail', dir: 'older', limit: 100000 }),
     ).rejects.toThrow()
     expect(querySpy).not.toHaveBeenCalled()
   })
 
   it('readMessages rejects a malformed pair anchor (missing idx)', async () => {
     await expect(
-      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { configId: 'c' }, anchor: { runId: 1 }, dir: 'older', limit: 10 }),
+      invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 3 }, anchor: { runId: 1 }, dir: 'older', limit: 10 }),
     ).rejects.toThrow()
-    expect(querySpy).not.toHaveBeenCalled()
-  })
-
-  it('turnSummary rejects an invalid scope', async () => {
-    await expect(invoke(IPC.LOGS2_TURN_SUMMARY, { scope: {} })).rejects.toThrow()
     expect(querySpy).not.toHaveBeenCalled()
   })
 
@@ -220,9 +253,34 @@ describe('logs2 IPC handlers', () => {
     expect(querySpy).not.toHaveBeenCalled()
   })
 
-  it('deleteSlot rejects an invalid scope', async () => {
-    await expect(invoke(IPC.LOGS2_DELETE_SLOT, { scope: {} })).rejects.toThrow()
+  it('conversationGroups rejects a grouping it does not know, and any extra field', async () => {
+    for (const args of [{ by: 'sideways' }, {}, { by: 'recent', extra: 1 }]) await expect(invoke(IPC.LOGS2_CONVERSATION_GROUPS, args)).rejects.toThrow()
     expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('conversations rejects a bad grouping, key, page before or limit (the most a page holds is 200)', async () => {
+    const good = { by: 'dates', key: '2026-06-06', limit: 20 }
+    for (const bad of [
+      { ...good, by: 'sideways' }, { ...good, key: 5 }, { ...good, key: 'k'.repeat(501) }, { ...good, limit: 0 }, { ...good, limit: 201 },
+      { ...good, limit: 1.5 }, { ...good, before: { lastTs: 1 } }, { ...good, before: { lastTs: 1, conversationId: 0 } },
+      { ...good, before: { lastTs: 1, conversationId: 2, extra: true } }, { ...good, extra: true },
+    ]) await expect(invoke(IPC.LOGS2_CONVERSATIONS, bad)).rejects.toThrow()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('outline, conversationForSession and deleteConversation reject a bad id', async () => {
+    for (const ch of [IPC.LOGS2_OUTLINE, IPC.LOGS2_DELETE_CONVERSATION]) {
+      for (const args of [{}, { conversationId: 0 }, { conversationId: -1 }, { conversationId: 2.5 }, { conversationId: '4' }, { conversationId: 4, extra: 1 }]) {
+        await expect(invoke(ch, args), ch).rejects.toThrow()
+      }
+    }
+    for (const args of [{}, { sessionId: '' }, { sessionId: 5 }, { sessionId: 's', extra: 1 }]) await expect(invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, args)).rejects.toThrow()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('the channels of the old page are gone: by slot, turn summary, delete slot and config of a session', () => {
+    for (const name of ['LOGS2_LIST_SLOTS', 'LOGS2_TURN_SUMMARY', 'LOGS2_DELETE_SLOT', 'LOGS2_SESSION_CONFIG']) expect(IPC, name).not.toHaveProperty(name)
+    for (const ch of ['logs2:listSlots', 'logs2:turnSummary', 'logs2:deleteSlot', 'logs2:sessionConfig']) expect(handlers.has(ch), ch).toBe(false)
   })
 
   it('ingestStatus rejects a missing sessionId', async () => {
@@ -236,12 +294,12 @@ describe('logs2 IPC handlers', () => {
 
   it('rejects when the logging supervisor is not running', async () => {
     supervisorPresent = false
-    await expect(invoke(IPC.LOGS2_LIST_SLOTS)).rejects.toThrow(/not running/)
+    await expect(invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent' })).rejects.toThrow(/not running/)
   })
 
   it('rethrows when the underlying query rejects (worker down)', async () => {
     querySpy.mockRejectedValue(new Error('logging worker not available (state=down)'))
-    await expect(invoke(IPC.LOGS2_LIST_SLOTS)).rejects.toThrow(/not available/)
+    await expect(invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent' })).rejects.toThrow(/not available/)
   })
 
   // -------------------------------------------------------------------------
@@ -256,6 +314,15 @@ describe('logs2 IPC handlers', () => {
   it('forwards a new-messages event to the window over LOGS2_NEW_MESSAGES', () => {
     newMessagesCb!({ sessionId: 'sess', configId: 'c1', count: 3 })
     expect(sent).toEqual([{ channel: IPC.LOGS2_NEW_MESSAGES, payload: { sessionId: 'sess', configId: 'c1', count: 3 } }])
+  })
+
+  it('forwards the conversation a batch went into, and the notice that the build is done, as they come', () => {
+    newMessagesCb!({ sessionId: 'sess', configId: 'c1', count: 2, conversationId: 4 } as never)
+    newMessagesCb!({ sessionId: '', configId: null, count: 0, conversationId: null, built: true } as never)
+    expect(sent).toEqual([
+      { channel: IPC.LOGS2_NEW_MESSAGES, payload: { sessionId: 'sess', configId: 'c1', count: 2, conversationId: 4 } },
+      { channel: IPC.LOGS2_NEW_MESSAGES, payload: { sessionId: '', configId: null, count: 0, conversationId: null, built: true } },
+    ])
   })
 
   it('does not throw when the window is gone during a push', () => {
@@ -280,7 +347,7 @@ describe('logs2 IPC handlers', () => {
   it('rename while BOUND writes the sidecar with customName and RETIRES the pending entry (no /clear bleed)', async () => {
     exactPathForRename = 'C:\\p\\aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl'
     await invoke(IPC.LOGS2_RENAME_SESSION, { sessionId: 's1', configLabel: 'Config A', customName: 'Auth Bug' })
-    expect(renameRunSpy).toHaveBeenCalledWith('s1', 'Config A')
+    expect(renameRunSpy).toHaveBeenCalledWith('s1', 'Config A', 'Auth Bug')
     expect(sidecar.writeNameSidecar).toHaveBeenCalledWith(exactPathForRename, 'Auth Bug', sidecar.nodeNameSidecarDeps)
     // The critical regression guard: an already-bound rename must NOT leave a
     // pending entry, or it bleeds onto the next conversation after a /clear.
@@ -305,6 +372,7 @@ describe('logs2 IPC handlers', () => {
     exactPathForRename = null
     await invoke(IPC.LOGS2_RENAME_SESSION, { sessionId: 's4', configLabel: 'Config A' })
     expect(sidecar.rememberSessionName).toHaveBeenCalledWith('s4', 'Config A')
+    expect(renameRunSpy).toHaveBeenCalledWith('s4', 'Config A', undefined)
   })
 
   // -------------------------------------------------------------------------
@@ -318,7 +386,7 @@ describe('logs2 IPC handlers', () => {
     exactPathForRename = 'C:\\claude\\aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl'
     codex.binder = { knows: (sid) => sid === 'cx1', exactRollout: () => ROLLOUT }
     await invoke(IPC.LOGS2_RENAME_SESSION, { sessionId: 'cx1', configLabel: 'Codex A', customName: 'Auth Bug' })
-    expect(renameRunSpy).toHaveBeenCalledWith('cx1', 'Codex A')
+    expect(renameRunSpy).toHaveBeenCalledWith('cx1', 'Codex A', 'Auth Bug')
     expect(sidecar.writeRealmNameSidecar).toHaveBeenCalledWith(ROLLOUT.path, ROLLOUT.sessionsDir, 'Auth Bug', sidecar.nodeRealmNameFs)
     expect(sidecar.forgetSessionName).toHaveBeenCalledWith('cx1')
     expect(sidecar.writeNameSidecar).not.toHaveBeenCalled()
@@ -354,15 +422,16 @@ describe('logs2 IPC handlers', () => {
 describe('logs2 IPC handlers: the sender (P3.12 round 1)', () => {
   let win: any
   const CALLS: Array<[string, unknown[]]> = [
-    [IPC.LOGS2_LIST_SLOTS, []],
-    [IPC.LOGS2_READ_MESSAGES, [{ scope: { configId: 'c1' } }]],
-    [IPC.LOGS2_TURN_SUMMARY, [{ scope: { configId: 'c1' } }]],
+    [IPC.LOGS2_CONVERSATION_GROUPS, [{ by: 'recent' }]],
+    [IPC.LOGS2_CONVERSATIONS, [{ by: 'recent', key: 'live', limit: 10 }]],
+    [IPC.LOGS2_OUTLINE, [{ conversationId: 7 }]],
+    [IPC.LOGS2_CONVERSATION_FOR_SESSION, [{ sessionId: 's' }]],
+    [IPC.LOGS2_READ_MESSAGES, [{ scope: { conversationId: 7 } }]],
     [IPC.LOGS2_SEARCH, [{ query: 'needle' }]],
-    [IPC.LOGS2_DELETE_SLOT, [{ scope: { sessionId: 's' } }]],
+    [IPC.LOGS2_DELETE_CONVERSATION, [{ conversationId: 7 }]],
     [IPC.LOGS2_CLEAR_ALL, []],
     [IPC.LOGS2_RENAME_SESSION, [{ sessionId: 'cx1', configLabel: 'A', customName: 'N' }]],
     [IPC.LOGS2_INGEST_STATUS, [{ sessionId: 's' }]],
-    [IPC.LOGS2_SESSION_CONFIG, [{ sessionId: 's' }]],
     [IPC.LOGS2_FOLLOW, [{ on: true }]],
     [IPC.LOGS2_WIPE_DETECT, []],
     [IPC.LOGS2_WIPE_CONFIRM, []],
