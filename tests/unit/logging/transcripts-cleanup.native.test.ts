@@ -149,14 +149,17 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     db = undefined
   })
 
+  // The folder holds a copy of an old index file: on a slow runner (the arm64 Windows one took 36 s for this file when it usually
+  // takes 9) its removal can pass the default 10 s of a hook, and Windows can hold a file a moment after it closes. A longer hook,
+  // and the removal tried again where Windows says the file is busy, are the whole change; the clean-up code is not involved.
   afterEach(() => {
     try {
       db?.close()
     } catch {
       // already closed by the test
     }
-    rmSync(dir, { recursive: true, force: true })
-  })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }, 60_000)
 
   it('the first open of an old file marks the clean-up pending with the cursor just above the newest id, and runs nothing else', () => {
     const top = maxId()
