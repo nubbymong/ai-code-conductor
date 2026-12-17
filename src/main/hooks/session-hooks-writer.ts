@@ -83,7 +83,7 @@ export function buildHooksBlock(
 // in ./helper-hook-commands.ts (2.1.3-beta.18 section 3.2: pure, so the Claude
 // package's remote launch can use them with no import that reaches Electron);
 // re-exported here for every caller that names this module.
-export { HELPER_HOOK_TIMEOUT_SECS, HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, concatHookMaps, helperHookCommand, helperHookEntry, helperStatusCommand, type HelperHookTarget, type HookLauncher } from './helper-hook-commands'
+export { HELPER_HOOK_TIMEOUT_SECS, concatHookMaps, helperHookCommand, helperStatusCommand, type HelperHookTarget, type HookLauncher } from './helper-hook-commands'
 
 /**
  * The `hooks` block of a Claude Code session whose hooks go through the

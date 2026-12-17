@@ -14,6 +14,7 @@ import { getLocalSessionMcpConfigPath, getLocalSessionSettingsPath, switchMcpCon
 import { switchHooksToHelper } from '../hooks/session-hooks-writer'
 import { endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
+import { peekClaudeCliVersion } from '../claude-cli-version'
 import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
@@ -146,7 +147,12 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   if (how === 'launch') return { ...common, byLaunch: true, keptOnGateway: true }
   return {
     ...common,
-    useHelperHooks: (appPtyId, target, onSwitched) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(onSwitched ? { onSwitched } : {}) }),
+    // 2.1.3-beta.40 (OPT40 PR 8): the Claude Code version the app has read so
+    // far (the cache the boot and on-demand `claude --version` probes fill;
+    // read at once, never waited for), null while it has none: the entries
+    // are a program and its arguments only for one known to be 2.1.139 or later.
+    claudeVersion: () => peekClaudeCliVersion(),
+    useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(claudeVersion !== undefined ? { claudeVersion } : {}), ...(onSwitched ? { onSwitched } : {}) }),
   }
 }
 

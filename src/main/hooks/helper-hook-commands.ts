@@ -215,6 +215,13 @@ export const HELPER_HOOK_TIMEOUT_SECS = 10
  */
 export const HOOK_ARGS_MIN_CLAUDE = '2.1.139'
 
+/** Whether `version` reads as a version at all: `compareVersions` takes a text
+ *  that does not for older than every version, so a version is known when it
+ *  compares at or above 0.0.0. */
+export function isClaudeVersion(version: unknown): version is string {
+  return typeof version === 'string' && compareVersions(version, '0.0.0') >= 0
+}
+
 /** Whether `version` is a Claude Code version at or above HOOK_ARGS_MIN_CLAUDE.
  *  Anything that is not a version (null, nothing, a text that does not parse, a
  *  prerelease of the floor itself) is not: the shell form is the safe answer
