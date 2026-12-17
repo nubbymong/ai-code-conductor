@@ -846,6 +846,10 @@ input[type="range"] {
 .tab-pages > .tab { flex: 0 1 auto; min-width: 56px; }
 .tab-pages > .tab:not([data-pinned]) { flex: 0 0.001 auto; width: 136px; container: pagetab / inline-size; }
 .tab-pages > .tab:not([data-pinned]) .tab-nm { font-style: italic; }
+/* A pinned tab shows its name whole or not at all: the name is a flex item that wraps to a second line, under the tab's clip, when the tab is narrower than icon and name, so there is never a sliver of it (the first line is the icon's, as tall as the tab). */
+.tab-pages > .tab[data-pinned] .tab-main { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.tab-pages > .tab[data-pinned] .tab-ico { height: 100%; }
+.tab-pages > .tab[data-pinned] .tab-tx { flex: 0 0 auto; }
 @container pagetab (max-width: 99px) { .tab-pages .tab-tx { display: none; } }
 /* The tabs that do not fit (mockup v7 .tabs and .over): the strip scrolls,
    by a plain wheel too, and has no bar; it fades at an end with more behind
