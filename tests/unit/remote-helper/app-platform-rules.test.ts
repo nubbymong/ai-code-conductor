@@ -101,3 +101,28 @@ describe('src/main/remote-helper keeps no rule to the app on Windows', () => {
     for (const line of gone) expect(APP_SYSTEM_RULE.some((re) => re.test(line)), line).toBe(true)
   })
 })
+
+// 2.1.3-beta.39 (lane LEG39, PR 5, fix round): what is and is not known of a Windows ssh older than 8.4 is said as it is. The older askpass rule
+// is held on OpenSSH 8.2 on Linux (the askpass-older-ssh CI job); on Windows it was not probed, and probe P2 (ADR-030) did not measure it: P2 ran a
+// 9.5 ssh with a hidden console, no DISPLAY and no SSH_ASKPASS_REQUIRE, which waited on that console.
+describe('what is said of a Windows ssh older than 8.4', () => {
+  /** A file's text on one line, its comment marks left out, so a sentence that wraps is still one. */
+  const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8').replace(/\s+/g, ' ').replace(/ (\*|\/\/) /g, ' ')
+  // Written in parts, so this file does not hold the sentences it looks for.
+  const CREDITS = [new RegExp(['hidden console \\((probe )?', 'P2\\)'].join('')), new RegExp(['has no way ', 'into'].join(''))]
+
+  it('no sentence credits probe P2 with the older rule\'s failure on Windows, or says its client cannot take a session of its own', () => {
+    for (const rel of ['src/main/remote-helper/askpass.ts', 'docs/remote/helper-protocol.md', 'tests/unit/remote-helper/askpass.test.ts', 'CONTEXT.d/2026-12-16-b39-leg39-pr5-password-askpass.md']) {
+      const text = read(rel)
+      for (const re of CREDITS) expect(text, `${rel}: ${re}`).not.toMatch(re)
+    }
+  })
+
+  it('the broker\'s header and the protocol say it was not probed, and what P2 did measure', () => {
+    for (const rel of ['src/main/remote-helper/askpass.ts', 'docs/remote/helper-protocol.md']) {
+      const text = read(rel)
+      expect(text, rel).toContain('not probed')
+      expect(text, rel).toMatch(/P2 (ran|measured) a 9\.5 ssh/)
+    }
+  })
+})

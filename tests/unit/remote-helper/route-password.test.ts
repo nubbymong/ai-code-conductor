@@ -132,7 +132,8 @@ describe('route: a tab whose config keeps a password, where this computer\'s ssh
   })
 
   it('names its fix in one place: update ssh to OpenSSH 8.4 or newer, then Check', () => {
-    expect(HELPER_ONLY_STEP.oldSsh).toBe('update the ssh on this computer to OpenSSH 8.4 or newer, press Check on the Machines page, then Restart')
+    // The step names which ssh is read: the first ssh.exe PATH names (a newer one beside Windows' own is not seen otherwise).
+    expect(HELPER_ONLY_STEP.oldSsh).toBe('update the ssh on this computer to OpenSSH 8.4 or newer (the app runs the first ssh.exe PATH names), press Check on the Machines page, then Restart')
     expect(ROUTE_WHY.oldSsh).toBe('it signs in with a password, which the ssh on this computer is too old for')
   })
 })
