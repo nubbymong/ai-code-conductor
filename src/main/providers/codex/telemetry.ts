@@ -23,6 +23,8 @@ import { computeCodexCostUsd } from './pricing'
 import { CODEX_CONVERSATION_ID_RE, codexDayFolders, codexFolderIdentity, findCodexRollout, isRealFolder, parseSessionMetaLine, readRolloutFirstLine, sameDirectory, sameFolderByRealPath } from './rollout-lookup'
 import type { FoundRollout, RolloutSessionMeta } from './rollout-lookup'
 import type { PickFolderIdentity, ResumePick } from '../types'
+import { defaultFileThreads } from '../../file-thread'
+import type { FileAnswer, FileThreads } from '../../file-thread'
 import { mergeRolloutRateLimits, readingToBuckets, isoFromEpochMs, zonedTimeMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
 import { conversationRunningTime, noteConversationRunningTime } from '../../conversation-running-time'
 import type { StatuslineData } from '../../../shared/types'
@@ -730,6 +732,10 @@ export interface CodexClaimOptions {
    *  let go. The session's logs, its name file and its GitHub Session Context
    *  read its conversation from this. */
   onRollout?: (rollout: { path: string; sessionsDir: string; exact: boolean; shared: boolean; identity?: string } | null) => void
+  /** FRZ40 (2.1.3-beta.40): where the tail's reads and the pick file's looks run. Default: the app's
+   *  file threads (src/main/file-thread.ts), one worker thread per drive, so a drive that does not
+   *  answer holds that thread and never the main thread. A test passes its own reader. */
+  fileThreads?: FileThreads
 }
 
 /** How often a claim by id walks the realm's sessions folder while unclaimed:
@@ -808,20 +814,6 @@ export const READ_STEP_MAX_BYTES = 1024 * 1024
 /** Bytes the watchers have read from rollouts after a claim (tests read it). */
 let rolloutBytesRead = 0
 export function __codexRolloutBytesReadForTests(): number { return rolloutBytesRead }
-
-/** Bytes [start, end) of an open file, counted. */
-function readSpan(fd: number, start: number, end: number): Buffer {
-  const len = Math.max(0, end - start)
-  const buf = Buffer.alloc(len)
-  let got = 0
-  while (got < len) {
-    const n = readSync(fd, buf, got, len - got, start + got)
-    if (n <= 0) break
-    got += n
-  }
-  rolloutBytesRead += got
-  return got === len ? buf : buf.subarray(0, got)
-}
 
 /** Whether every folder from `sessionsDir` down to `dir` is a real folder,
  *  not a link or junction to one. */
@@ -938,6 +930,18 @@ export function watchAndClaimRollout(
   }
   const sameSessionFolder = (cwd: string): boolean => cwd === sessionCwd || sameFolderByRealPath(cwd, sessionCwd, realOnce)
 
+  /** FRZ40: the file thread's reads and looks. */
+  const threads: FileThreads = claimOpts?.fileThreads ?? defaultFileThreads()
+  /** A number that goes up at every claim, every release and the stop: an answer
+   *  that comes back with another number is for a claim that is over, and is dropped. */
+  let claimSeq = 0
+  /** A read of the claimed rollout is out on the file thread: no second one is sent. */
+  let gainOut = false
+  /** A look at the pick file is out on the file thread: no second one is sent. */
+  let pickPeekOut = false
+  /** The decision a look at the pick file found, taken at the next tick. */
+  let pickFound: PickDecision | null = null
+
   let claimedPath: string | null = null
   let intervalHandle: ReturnType<typeof setInterval> | null = null
   let tailIntervalHandle: ReturnType<typeof setInterval> | null = null
@@ -1033,6 +1037,8 @@ export function watchAndClaimRollout(
    *  folder and time; `how.shared`: another session reads it too (P3.10: it
    *  is read here all the same, so both tabs show its figures). */
   function claim(fullPath: string, found: RolloutSessionMeta, certain: boolean, how: { exact: boolean; shared?: boolean; fromHook?: boolean }): void {
+    claimSeq++
+    gainOut = false
     claimShared = how.shared === true
     claimExact = how.exact
     claimFromHook = how.fromHook === true
@@ -1061,15 +1067,19 @@ export function watchAndClaimRollout(
       else sharedRunId = found.id
     }
 
-    // What is already there: all of it when small, else its head and its
-    // tail (a resumed conversation's rollout can be large; P3.5 fix round 1).
-    offset = 0
-    if (readNew(fullPath)) emit()
+    // Claimed -- the interval can stop polling
+    if (intervalHandle) {
+      clearInterval(intervalHandle)
+      intervalHandle = null
+    }
 
     // Replaced fs.watch with a polling interval -- fs.watch on Windows
     // misses append events when the Codex CLI writer holds the file open
-    // and appends progressively. Each poll looks at the size first and reads
-    // only what the rollout gained, so a quiet rollout costs one stat.
+    // and appends progressively. Each poll sends ONE job to the file thread
+    // (FRZ40): what the rollout gained since the last answer applied. The
+    // timer opens, stats and reads nothing itself, so a drive that does not
+    // answer holds that thread and never the main thread; a poll that finds
+    // a job still out sends nothing.
     tailIntervalHandle = setInterval(() => {
       if (stopped || !claimedPath) return
       // The picker can decide again after a claim (fix round 2): a resume
@@ -1077,21 +1087,31 @@ export function watchAndClaimRollout(
       // conversation. A new decision lets this claim go and claims again by
       // the protocol.
       if (pickFile && !resumeId) {
-        const next = readPick()
+        const next = pollPick()
         if (next) { release(); decision = next; startClaimPolling(); return }
       }
-      const read = readNew(claimedPath)
       // Another file at the claimed path (P3.5 final round): not read; the
       // claim is let go, as a new decision would, and claiming goes on.
       if (claimedFileChanged) { release(); startClaimPolling(); return }
-      if (read) emit()
+      requestRead()
     }, 500)
 
-    // Claimed -- the interval can stop polling
-    if (intervalHandle) {
-      clearInterval(intervalHandle)
-      intervalHandle = null
-    }
+    // What is already there: all of it when small, else its head and its
+    // tail (a resumed conversation's rollout can be large; P3.5 fix round 1).
+    // The claim was reported above; the figures arrive with the answer.
+    //
+    // Until that answer the rollout is unread, and the turns it proves are not
+    // counted: the read state is the run's own, marked as not counted. A claim
+    // that ends first (stop, a claim moved to another rollout, a thread that
+    // refuses or fails) settles the run without them and keeps its windows as
+    // gaps, for the next run to count, as a large rollout's unfinished count
+    // does. Before FRZ40 this read was made in the turn that claimed, so no
+    // run could be settled before it. The first whole or head and tail answer
+    // replaces this state, and the mark goes with it.
+    readState = newRolloutReadState(run ? run.windows : [])
+    turnsIncomplete.add(readState)
+    offset = 0
+    requestRead()
   }
 
   /** This launch's run of conversation `id`, launched at `launched`, from
@@ -1162,6 +1182,8 @@ export function watchAndClaimRollout(
    *  line no longer shows that conversation's figures (fix round 3): its
    *  tokens, cost and context go to zero until the next claim reports. */
   function release(): void {
+    claimSeq++
+    gainOut = false
     settleRun()
     if (tailIntervalHandle) { clearInterval(tailIntervalHandle); tailIntervalHandle = null }
     if (claimedPath) claimed.delete(claimedPath)
@@ -1248,15 +1270,27 @@ export function watchAndClaimRollout(
     return end
   }
 
-  /** Read what `file` gained since the last read: true when a line was read.
-   *  The size first: no growth, nothing read. From the start (a claim, a
-   *  rollout replaced by a smaller one, or a gain past READ_STEP_MAX_BYTES):
-   *  all of it when it is no bigger than its head and tail, else its head
-   *  (session_meta, the first task_started) and its tail (the newest
-   *  events), each bounded; the edits between them are counted in the
-   *  background (countBetween, P3.7). */
-  function readNew(file: string): boolean {
-    let fd: number | null = null
+  /** Ask the file thread what `claimedPath` gained since the last answer that
+   *  was applied (FRZ40). One job at a time per watch: a tick that finds one out
+   *  sends nothing. The job names the offset as it is now, and `offset` moves
+   *  only when an answer is applied (onGain), so a slow answer loses no line and
+   *  repeats none. A job the thread refuses (64 already wait on that drive, or it
+   *  cannot be started) is asked again at the next tick: the main thread never
+   *  reads the file itself instead. */
+  function requestRead(): void {
+    if (gainOut || stopped || !claimedPath) return
+    const file = claimedPath
+    const seq = claimSeq
+    gainOut = true
+    const accepted = threads.submit(
+      { kind: 'gain', file, offset, identity: claimedIdentity, head: CLAIM_HEAD_BYTES, tail: CLAIM_TAIL_BYTES, step: READ_STEP_MAX_BYTES },
+      (answer) => onGain(seq, file, answer),
+    )
+    if (!accepted && seq === claimSeq) gainOut = false
+  }
+
+  /** The allowance mark of `file`, asked once per answer that is read. */
+  function askAllowanceAfter(file: string): void {
     allowanceAfter = null
     if (typeof claimOpts?.allowanceAfter === 'function') {
       try {
@@ -1268,49 +1302,59 @@ export function watchAndClaimRollout(
         allowanceAfter = Number.MAX_SAFE_INTEGER
       }
     }
+  }
+
+  /** What the file thread answered for the read requestRead sent: the rollout's
+   *  new lines into the read state, and the status line when a line was read.
+   *  From the start (a claim, a rollout replaced by a smaller one, or a gain past
+   *  READ_STEP_MAX_BYTES): all of it when it is no bigger than its head and tail,
+   *  else its head (session_meta, the first task_started) and its tail (the
+   *  newest events), each bounded; the edits between them are counted in the
+   *  background (countBetween, P3.7). An answer for a claim that is over (its
+   *  number is not the claim's now), or after the stop, is dropped and changes
+   *  nothing. The identity is checked BEFORE any byte is used (P3.5 final round):
+   *  the file the thread opened must be the one claimed (device and file id,
+   *  recorded at the claim, or at the first answer when the claim could not
+   *  record it); another file at that path is not read, and the claim is let go
+   *  at the next tick. */
+  function onGain(seq: number, file: string, answer: FileAnswer): void {
+    if (seq !== claimSeq || stopped || claimedPath !== file) return
+    gainOut = false
+    if (answer.kind === 'error' || answer.kind === 'peek') return // try again next poll
+    if (answer.kind === 'changed') { claimedFileChanged = true; return }
+    if (claimedIdentity === null) claimedIdentity = answer.identity
+    else if (answer.identity !== claimedIdentity) { claimedFileChanged = true; return }
+    if (answer.kind === 'same') return
+    rolloutBytesRead += answer.read
+    let read = false
     try {
-      fd = openSync(file, 'r')
-      // The tail re-checks it is still reading the claimed file (P3.5 final
-      // round): the opened file must be the one claimed (device and file id,
-      // recorded at the claim, or at this first read when the claim could
-      // not record it); another file at that path is not read.
-      const opened = fstatSync(fd, { bigint: true })
-      const openedIdentity = `${opened.dev}:${opened.ino}`
-      if (claimedIdentity === null) claimedIdentity = openedIdentity
-      if (openedIdentity !== claimedIdentity) {
-        claimedFileChanged = true
-        return false
-      }
-      const size = Number(opened.size)
-      if (offset > 0 && size === offset) return false
-      if (offset === 0 || size < offset || size - offset > READ_STEP_MAX_BYTES) {
+      askAllowanceAfter(file)
+      if (answer.kind === 'grew') {
+        const used = applyLines(answer.bytes)
+        offset += used
+        read = used > 0
+      } else if (answer.kind === 'whole') {
         readState = newRolloutReadState(run ? run.windows : [])
-        if (size <= CLAIM_HEAD_BYTES + CLAIM_TAIL_BYTES) {
-          offset = applyLines(readSpan(fd, 0, size))
-          return offset > 0
-        }
-        const headUsed = applyLines(readSpan(fd, 0, CLAIM_HEAD_BYTES))
-        const tailStart = size - CLAIM_TAIL_BYTES
-        const tail = readSpan(fd, tailStart, size)
+        offset = applyLines(answer.bytes)
+        read = offset > 0
+      } else {
+        readState = newRolloutReadState(run ? run.windows : [])
+        const headUsed = applyLines(answer.head)
         // The tail's first line may be cut: it is skipped.
-        const first = tail.indexOf(0x0a) + 1
-        const used = first > 0 ? applyLines(tail.subarray(first)) : 0
-        offset = first > 0 ? tailStart + first + used : size
+        const first = answer.tailFirst
+        const used = first > 0 ? applyLines(answer.tail.subarray(first)) : 0
+        offset = first > 0 ? answer.tailStart + first + used : answer.size
         // The edits and completed turns between the head and the tail
         // (P3.7): counted in the background, whole lines only, so the lines
         // changed and the running time are the whole conversation's.
-        countBetween(file, openedIdentity, headUsed, tailStart + first)
-        return true
+        countBetween(file, answer.identity, headUsed, answer.tailStart + first)
+        read = true
       }
-      const used = applyLines(readSpan(fd, offset, size))
-      offset += used
-      return used > 0
     } catch {
-      // Read error -- try again next poll
-      return false
-    } finally {
-      if (fd !== null) { try { closeSync(fd) } catch { /* already closed */ } }
+      // A read that could not be used: try again next poll.
+      read = false
     }
+    if (read) emit()
   }
 
   /** The edits and completed turns in bytes [start, end) of the claimed
@@ -1446,6 +1490,30 @@ export function watchAndClaimRollout(
     return null
   }
 
+  /** The pick file's poll (FRZ40): a look at the path on the file thread, one at a
+   *  time, instead of an lstat at every tick on the main thread (every 250 ms
+   *  while a picker launch waits, and no limit while the picker is open). Only
+   *  when the thread says the path is there does readPick run, as it always did,
+   *  with its folder checks and its no-follow open. Returns the decision an
+   *  earlier look found, or the one this look found when the reader answers in
+   *  the same turn; null when there is none. */
+  function pollPick(): PickDecision | null {
+    if (!pickFile || !pickFolder || stopped) return null
+    if (!pickPeekOut) {
+      pickPeekOut = true
+      const accepted = threads.submit({ kind: 'peek', file: pickFile }, (answer) => {
+        pickPeekOut = false
+        if (stopped || answer.kind !== 'peek' || !answer.exists) return
+        const found = readPick()
+        if (found) pickFound = found
+      })
+      if (!accepted) pickPeekOut = false
+    }
+    const found = pickFound
+    pickFound = null
+    return found
+  }
+
   function tryClaim(): void {
     if (claimedPath || stopped) return
 
@@ -1469,7 +1537,7 @@ export function watchAndClaimRollout(
     // session writes in the same folder is never taken meanwhile.
     let since = spawnTimestamp - 5000
     if (pickFile) {
-      const next = readPick()
+      const next = pollPick()
       if (next) { decision = next; resetLookup() }
       if (!decision) return
       if (decision.kind === 'fresh') {
@@ -1721,6 +1789,8 @@ export function watchAndClaimRollout(
     },
     stop(opts?: { keepPickFolder?: boolean }): void {
       stopped = true
+      // An answer still on its way is for a claim that is over (FRZ40).
+      claimSeq++
       // The run is over with its process (P3.7): its running time is kept.
       settleRun()
       if (pending) pendingNewClaims.delete(pending)

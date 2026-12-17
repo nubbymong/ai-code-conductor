@@ -16,6 +16,14 @@ import { MOCK_RESOURCES, MOCK_USERDATA } from '../helpers/test-tmp'
 import { resetKeptConfig } from '../../src/main/config-kept'
 beforeEach(() => { resetKeptConfig() })
 
+// The file thread (src/main/file-thread.ts, FRZ40): a timer's file reads run on a worker thread
+// in the app. A unit test runs with fake timers and expects what a read gives in the turn that
+// asked for it, and the isolation guard refuses a worker thread made here, so the default is the
+// worker's own job function, called directly (tests/helpers/in-process-file-threads.ts). A test
+// that wants a reader that is late or never answers passes its own to the code under test.
+import { inProcessFileThreads } from '../helpers/in-process-file-threads'
+;(globalThis as Record<string, unknown>).__cccFileThreads = inProcessFileThreads()
+
 // Mock electron module for main process tests
 vi.mock('electron', () => ({
   app: {

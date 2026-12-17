@@ -43,6 +43,13 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.40',
+    date: '2026-12-17',
+    changes: [
+      { type: 'fix', description: 'A Codex session\'s transcript, once the app has found it, is no longer read on the main thread by a timer, so a drive that stops answering no longer freezes the app through it. The transcript was opened, checked and closed twice a second for as long as the session was open, and four freezes of 4 to 24 seconds on one day were that. It is now read on a thread of its own, one per drive. The eight places that read your saved settings and check the result answer from memory too, as the others did in beta.39. Other file reads can still wait on a stalled drive, among them the search that finds a new session\'s transcript.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.39',
     date: '2026-12-17',
     highlights: 'New config and Edit config open one editor, where you pick the machine and type none of its address. Every remote tab now runs through the session helper, and one it cannot run starts nothing and says why. On a Linux machine, a Mac or a Windows machine, a tab in a Linux container now starts through the session helper, and each machine keeps its containers. A config\'s own After connecting command beside its container now runs on the machine first, and the container opens only when it succeeds. The Agent tools page has a row for each tool, with its state and the machines using it. Logs opens a long conversation at once and no longer shows unsupported entry rows. Tokenomics does no work while its page is closed. The Cloud Agents page is now the Orchestration preview.',

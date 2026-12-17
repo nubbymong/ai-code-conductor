@@ -131,7 +131,8 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
-import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
+import { shutdownFileThreads, fileThreadsHeldAtQuit } from './file-thread'
+import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
@@ -798,7 +799,7 @@ if (!gotTheLock) {
         // announces. Settings that cannot be read do nothing.
         startCodexUserSkills({
           settings: () => {
-            const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+            const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
             return r.outcome === 'ok' && r.value && typeof r.value === 'object' ? r.value : null
           },
           codexOn: () => providerOnNow('codex'),
@@ -1381,6 +1382,9 @@ if (!gotTheLock) {
       const e2eHooks = e2eHooksOn(process.env, app.isPackaged)
       // The error box's wrap (main-thread-timing-install.ts) took, or one line says it did not.
       reportUserWaitFlag((m) => logInfo(m))
+      // The quit guard's one line, written at once (by then app.log's stream is closed, and the
+      // process ends right after it).
+      const quitLog = (m: string): void => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } }
       startFreezeWatchdog({
         version: app.getVersion(),
         logDir: getLogDir(),
@@ -1395,8 +1399,14 @@ if (!gotTheLock) {
         // drive that does not answer would never end (measured in the built
         // app), so at 'quit' the app ends its own process, after one line.
         onQuit: (fn) => { app.once('quit', fn) },
-        quitLog: (m) => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } },
+        quitLog,
       })
+      // The same guard for the file threads (FRZ40), whatever the watchdog does: a thread still
+      // holding a job at the teardown may be held in a file call on a drive the watchdog does not
+      // probe (a rollout can be on another), and the process would wait for it at its end. At
+      // 'quit' the app ends its own process then, after one line, as it does for a drive the
+      // watchdog sees. Nothing is held on an ordinary quit, and this ends nothing then.
+      app.once('quit', () => { quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog }) })
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
       // folder, an app that is not packaged): the hang record's spec reaches
       // these through Playwright's app.evaluate. No IPC channel, nothing the
@@ -1678,6 +1688,10 @@ if (!gotTheLock) {
     try { shutdownTokenomics() } catch { /* never init */ }
 try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { stopFreezeWatchdog() } catch { /* never started */ }
+    // The file threads end without waiting for a job (FRZ40): one held in a file call on a
+    // drive that does not answer cannot be ended, and the freeze watchdog's quit guard ends
+    // the process then, as it does for its own drive threads.
+    try { shutdownFileThreads() } catch { /* never started */ }
     try { stopFreezeRecord() } catch { /* never started */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.

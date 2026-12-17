@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.40] - 2026-12-17
+
+### Fixed
+- A Codex session's transcript, once the app has found it, is no longer read on the main thread by a timer, so a drive that stops answering no longer freezes the app through it. The transcript was opened, checked and closed twice a second for as long as the session was open, and four freezes of 4 to 24 seconds on one day were that. It is now read on a thread of its own, one per drive. The eight places that read your saved settings and check the result answer from memory too, as the others did in beta.39. Other file reads can still wait on a stalled drive, among them the search that finds a new session's transcript.
+
 ## [2.1.3-beta.39] - 2026-12-17
 
 ### Warnings
@@ -3030,6 +3035,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40
 [2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37

@@ -105,7 +105,7 @@ export function tokenomicsEnabledIn(settings: unknown): boolean {
  *  file is never moved aside from here. */
 function readSavedSettings(): Record<string, unknown> | null {
   try {
-    const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+    const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
     if (r.outcome === 'absent') return {}
     if (r.outcome !== 'ok' || !r.value || typeof r.value !== 'object') return null
     return r.value

@@ -256,7 +256,9 @@ describe('G8: the quit guard', () => {
   it('index.ts hands it to app.once(\'quit\'), and its line is appended to app.log at once', () => {
     const src = readFileSync(join(SRC, 'index.ts'), 'utf8')
     expect(src).toContain("onQuit: (fn) => { app.once('quit', fn) },")
-    expect(src).toMatch(/quitLog: \(m\) => \{ try \{ appendFileSync\(join\(getLogDir\(\), 'app\.log'\)/)
+    // FRZ40: the writer is one constant, handed to the watchdog and to the file threads' own guard.
+    expect(src).toMatch(/const quitLog = \(m: string\): void => \{ try \{ appendFileSync\(join\(getLogDir\(\), 'app\.log'\)/)
+    expect(src).toMatch(/\n\s+quitLog,\r?\n/) // a Windows checkout has CRLF line ends
   })
 
   it('none stuck: never', () => {

@@ -354,6 +354,13 @@ export interface CheckedRead<T> {
  * An unregistered key is `failed`, not `absent`: `writeConfig` already refuses
  * one, so answering "absent" would invite a caller to build an empty store for
  * a key it can never persist.
+ *
+ * `kept` (FRZ40, 2.1.3-beta.40): a caller that needs the value and the outcome
+ * but not a look at the file itself asks for the kept text, as readConfig does:
+ * no file call, outcome 'ok', a fresh parse each time. Only a key in
+ * KEPT_CONFIG_KEYS has one; with nothing kept it reads the file as it always did
+ * and keeps a good read. A caller that must SEE the file (persist-latch's
+ * recovery read, the renderer's bulk load) does not pass it.
  */
 /**
  * Is the volume the config store lives on actually there?
@@ -374,7 +381,7 @@ function configRootReachable(): boolean {
 
 export function readConfigChecked<T = unknown>(
   key: ConfigKey,
-  opts: { quarantineUnparseable?: boolean } = {},
+  opts: { quarantineUnparseable?: boolean; kept?: boolean } = {},
 ): CheckedRead<T> {
   const quarantine = opts.quarantineUnparseable !== false
   const fileName = CONFIG_FILES[key]
@@ -387,6 +394,24 @@ export function readConfigChecked<T = unknown>(
     return { value: null, outcome: 'failed' }
   }
   const filePath = join(getConfigDir(), fileName)
+  // FRZ40: a caller that only needs the value, and not a look at the file itself, asks for
+  // the kept text ({ kept: true }): answered with no file call, outcome 'ok', a fresh parse
+  // (config-kept.ts rule f). Only a key in KEPT_CONFIG_KEYS has one; anything else reads the
+  // file as before. With nothing kept (a first read, another folder, a file found gone) it
+  // reads the file as it always did, and a good read is kept below.
+  const fromMemory = opts.kept === true && KEPT_CONFIG_KEYS.has(key)
+  if (fromMemory) {
+    const text = keptText(key, filePath, keptIo)
+    if (text !== null) {
+      try {
+        return { value: JSON.parse(text) as T, outcome: 'ok' }
+      } catch {
+        // Only text that parsed is ever kept; reaching here means that was not so for this
+        // one. Read the file as a first read does.
+        dropKept(key)
+      }
+    }
+  }
   let data: string
   try {
     // `existsSync` answers false for ANY stat error, not just ENOENT — a denied
@@ -421,7 +446,9 @@ export function readConfigChecked<T = unknown>(
     return { value: null, outcome: 'failed' }
   }
   try {
-    return { value: JSON.parse(data) as T, outcome: 'ok' }
+    const value = JSON.parse(data) as T
+    if (fromMemory) keepText(key, filePath, data, keptIo)
+    return { value, outcome: 'ok' }
   } catch (parseErr) {
     // Log unconditionally: the renderer bulk-load path passes
     // `quarantineUnparseable: false`, and it is the path that latches every

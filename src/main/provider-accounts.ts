@@ -39,7 +39,7 @@ let service: AccountsService | null = null
 
 /** The saved settings, or null when they cannot be read (never "none"). */
 function readSettings(): Record<string, unknown> | null {
-  const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+  const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
   if (r.outcome === 'absent') return {}
   if (r.outcome !== 'ok' || !r.value || typeof r.value !== 'object') return null
   return r.value
@@ -81,7 +81,7 @@ function preferenceOf(providerId: ProviderId): ProviderPreference {
  *  until its first save; the refresh after that save picks the provider up. */
 export function providerOnNow(providerId: ProviderId): boolean {
   try {
-    const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+    const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
     if (r.outcome !== 'ok' || !r.value || typeof r.value !== 'object') return false
     const pkg = listProviderPackages().find((p) => p.id === providerId)
     if (providerPreferenceFromSettings(pkg?.enablement, r.value) !== 'on') return false
