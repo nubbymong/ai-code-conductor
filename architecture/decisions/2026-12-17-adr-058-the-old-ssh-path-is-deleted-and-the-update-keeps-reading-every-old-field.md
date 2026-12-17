@@ -103,6 +103,7 @@ path, and a set of tests whose only job is to keep dead code working.
   subjects are the code above, or moved with it (the fragment lists each). The
   gate that reads the inventory reports the deleted baseline files until the
   WP1 ledger is settled by its owner; this PR does not edit the ledger.
+- The CI job `ssh-smoke` (the reverse tunnel's multi-session regression gate) is removed with its pack; no ruleset required it.
 - The Feature Guide, the tips, the training steps, the README and the user guide
   stop describing the old setup (the remote attention hook, the settings
   changes it made on the host, the partner shell's typed `cd`). The 2.1.1

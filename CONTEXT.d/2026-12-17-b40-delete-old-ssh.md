@@ -174,6 +174,10 @@ The end-left-tmux parity test was rewritten around one sha256 of the matrix it u
 - `tests/unit/ssh-spawn-records-mcp-credential.test.ts`: deleted (above).
 - `tests/wp1/legacy-codex-gate.test.ts` (3 tests) is red on both Windows part 4 legs, as on this PC: manifest drift, evidence paths of deleted files, and 22 baseline test files removed without a mapping. The orchestrator settles WP1.
 
+### CI workflow
+
+- The `ssh-smoke` job (SSH multi-session smoke, #24) is removed from `.github/workflows/ci.yml`: it proved the per-session reverse-tunnel ports coexist, ran `tests/live/ssh-multisession.live.ts` (deleted in the third commit) against an ephemeral localhost sshd, and would have failed on every pull request once the pack was gone. It was not a required check: the three branch rulesets (`protect-beta`, `protect-main`, `protect-release-lines`) require only `Test (windows-2025)` and `Test (macos-latest)`, read with `gh api` on 2026-12-17. `ci-cadence.test.ts` no longer expects it, and two comments that named it are reworded. It ran on pull request and push events only, so the dispatched runs below show it as skipped.
+
 ### Designs dropped (fewer parts to maintain)
 
 - `sessionUnderTmux` as a refusal reason (nothing starts tmux for a tab).
