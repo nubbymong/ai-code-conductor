@@ -1128,6 +1128,10 @@ describe('the kind of a user row (LOGS40)', () => {
     ['background', 'a finished background task', '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>'],
     ['background', 'a message from another agent', '<agent-message from="helper">the build is green</agent-message>'],
     ['background', 'a message from another agent with no attributes', '<agent-message>the build is green</agent-message>'],
+    ['background', 'a message from another session', '<cross-session-message from="peer" from-session="s2">the build is green</cross-session-message>'],
+    ['background', 'a message from a teammate', '<teammate-message teammate_id="t1">the build is green</teammate-message>'],
+    ['background', 'a message from another agent with a backslash after the <', '<\\agent-message from="helper">the build is green</agent-message>'],
+    ['background', 'a message from another session with a backslash after the <', '<\\cross-session-message from="peer">the build is green</cross-session-message>'],
     ['interrupt', 'an interrupt', '[Request interrupted by user]'],
     ['interrupt', 'an interrupt for a tool use', '[Request interrupted by user for tool use]'],
     ['compaction', 'the compaction summary', 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier part.'],
@@ -1140,6 +1144,8 @@ describe('the kind of a user row (LOGS40)', () => {
     ['message', 'an interrupt notice quoted in the middle', 'I saw [Request interrupted by user] in the log, why?'],
     ['message', 'a pasted block that holds an agent tag in the middle', 'See this:\n<agent-message from="x">y</agent-message>\nwhy?'],
     ['message', 'a tag whose name only begins the same way', '<agent-messages-list>one two</agent-messages-list>'],
+    ['message', 'a session tag whose name only begins the same way', '<cross-session-messages>one two</cross-session-messages>'],
+    ['message', 'a pasted block that holds a teammate tag in the middle', 'See this:\n<teammate-message teammate_id="t1">y</teammate-message>\nwhy?'],
   ]
 
   it.each(CASES)('reads %s as the kind it is: %s', (kind, _what, text) => {
