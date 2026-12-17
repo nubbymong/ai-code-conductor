@@ -72,10 +72,10 @@ test.describe('Setup / Config Loading', () => {
     const hasSetup = await page.locator('text=Select Data Directory').isVisible().catch(() => false)
     const hasSidebar = await page.locator('aside').isVisible().catch(() => false)
     const hasLoading = await page.locator('text=Loading').isVisible().catch(() => false)
-    const hasCloudAgents = await page.locator('text=Cloud Agents').first().isVisible().catch(() => false)
+    const hasFirstPage = await page.locator('text=Orchestration preview').first().isVisible().catch(() => false)
     const hasBody = (await page.locator('body').innerHTML()).length > 100
     // One of these should be true
-    expect(hasSetup || hasSidebar || hasLoading || hasCloudAgents || hasBody).toBe(true)
+    expect(hasSetup || hasSidebar || hasLoading || hasFirstPage || hasBody).toBe(true)
   })
 })
 
