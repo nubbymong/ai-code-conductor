@@ -66,14 +66,15 @@ path, and a set of tests whose only job is to keep dead code working.
 5. **Teardown ledgers follow the stores.** The session contract
    (`tests/wp1/session-contract.json`) drops `sshShellSessions`,
    `sshClaudeLaunches` and the eight stores of the SSH branch; `notHeld` goes
-   from 132 to 122 and `fixedRows` from 51 to 41. The teardown ledger's RATCHET, the
+   from 132 to 122 (at the merged tree 131 to 121: the aggregate had already
+   taken one off) and `fixedRows` from 51 to 41. The teardown ledger's RATCHET, the
    count of module-level stores in `pty-manager.ts`, goes from 10 to 2 (the two
    left are not keyed by a tab). The provider-name ceilings go down by
    the comparisons, re-derivations and lookups the deleted code held (218 to
    216, 81 to 79, 18 to 16). Nothing is raised.
 6. **No new surface.** No IPC channel, tool, argument, setting or route is
-   added. The three manual SSH flow actions (`SSH_RUN_POST_COMMAND`,
-   `SSH_LAUNCH_CLAUDE`, `SSH_SKIP`) stay as channels the preload still names,
+   added. The three manual SSH flow actions (`SSH_FLOW_RUN_POSTCOMMAND`,
+   `SSH_FLOW_LAUNCH_CLAUDE`, `SSH_FLOW_SKIP`) stay as channels the preload still names,
    now validated no-ops, so no preload channel is added, renamed or removed.
    The preload's source does change in three small ways: the constant
    `REMOTE_USUAL_PATH_NOTE_MAX` is renamed `REMOTE_ROUTE_NOTE_MAX`, the

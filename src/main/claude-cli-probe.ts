@@ -308,8 +308,9 @@ export async function findClaudeOnWindowsAsync(
  *  answer, retryAt null) nothing is asked again until a check the user asks
  *  for, so the answer is false, the dot goes red, reads Not found and opens
  *  the install help. Not while Claude Code is switched off or before main has
- *  set that rule (nothing is asked, so the answer is false, as before). Never
- *  rejects. */
+ *  set that rule (nothing is asked, so the answer is false, as before). It
+ *  rejects when the walk of PATH fails (with no file test passed it awaits the
+ *  shared walk, which rethrows); the CLI check reads that as null. */
 export async function checkClaudeOnWindowsAsync(
   env: NodeJS.ProcessEnv,
   stat?: (p: string) => Promise<boolean>,
