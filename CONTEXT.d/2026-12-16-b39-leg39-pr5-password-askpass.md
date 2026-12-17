@@ -502,3 +502,14 @@ Text made true at the merged tree: the `fetch_host_screenshot` tool's descriptio
 that has to fetch it, the old SSH path, which no tab takes in this release), the helper threat model's sentence on a NOT-YET
 shape, and a dated note on ADR-046, whose list is no longer "pinned at 12" (the decision and the beta.38 table are not rewritten).
 The fetch tool's description is a string in a file on the security-sensitive list; nothing else in the file changed.
+
+Citations, read both ways at the merged tree. This fragment cites none by line. The other beta.39 fragments' cites into files this
+lane changed moved with the lane's lines: `route.ts` +19 to +21 (`routeSshTab` :573 to :592, `routeOf` :589 to :608, the
+container's return :748 to :769, the `containerTargetOf` read :642 to :661, `CONTAINER_REF_WHY` :782 to :803),
+`remote-machines-handlers.ts` +3 to +20 (:116, :491, :621 to :119, :511, :641; :515 to :535), `machines.ts` :2165 to :2180,
+`update-handover.ts` :232 to :233, `remote-helper/index.ts` +2 (:1177 to :1179, :1531 to :1533), `ssh-exec.ts` +32 (:830, :1065 to
+:862, :1097), `docs/USER_GUIDE.md` :1256 to :1261, and `app-knowledge.ts` :447 and :453 to :441 and :447 (the sweep took six
+lines out above them; :232 did not move). The two container fragments and the Agent tools page 2 fragment carry the new numbers.
+Did not move: `machines.ts` :255, :640, :707, :1677, :1720 and :1744, and README.md :72. The "were" lines of the Windows container
+fragment name earlier numbers on purpose, and no ADR from 054 on cites a line. The statements in the PR 4 fragment and the preview
+fragment that a cite "did not move" describe those merges and are left as written.

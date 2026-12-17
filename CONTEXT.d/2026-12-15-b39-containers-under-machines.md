@@ -64,10 +64,10 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   knows it; nothing polls. No screen draws it yet (PR 2 and PR 3 do).
 - The new channel `machines:remote:saveContainer`
   (`src/shared/ipc-channels.ts` :344; handler
-  `src/main/ipc/remote-machines-handlers.ts` :515; preload
+  `src/main/ipc/remote-machines-handlers.ts` :535; preload
   `src/preload/index.ts` :1783; the request reader
   `src/shared/container-save.ts` :28; `RemoteMachines.saveContainer`
-  `machines.ts` :2165). The request is exactly did, name, engine, mode, sudo
+  `machines.ts` :2180). The request is exactly did, name, engine, mode, sudo
   and shell; the app window only; anything else is refused whole before the
   list is asked.
 - The update: `RemoteMachines.containersFor` (`machines.ts` :1677) holds the
@@ -107,11 +107,11 @@ ADR-054 (`architecture/decisions/2026-12-15-adr-054-...`).
   the type (`src/shared/types.ts` :88, and `ssh-options.ts`), the launch binding (taken from the SAVED config, never
   the request, and not by the partner's plain shell,
   `spawn-credential-binding.ts` :128), the update handover
-  (`update-handover.ts` :232), the route (`route.ts` :642, `containerTargetOf`: a
+  (`update-handover.ts` :233), the route (`route.ts` :661, `containerTargetOf`: a
   name that reads was `container` on the usual path in this PR and goes to the
   helper placed in the container since PR 2, one that does not is
   `containerUnread`), the guard that starts nothing on the usual path for it
-  (`index.ts` :1177, `CONTAINER_REF_WHY` `route.ts` :782), the badge (`transportBadge.ts`
+  (`index.ts` :1179, `CONTAINER_REF_WHY` `route.ts` :803), the badge (`transportBadge.ts`
   :52), the sign-in config pick (`hostAccounts.ts` :225), the partner block
   (`multi-spawn-rule.ts`) and the renderer's carriers (`useLaunchConfig.ts`,
   `session-persistence.ts`, the two stores' types, `electron.d.ts`).

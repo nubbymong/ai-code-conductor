@@ -27,8 +27,8 @@ around the closed list's scripts (a fixed spec of its own beside the list):
   PowerShell 5.1) that starts `<engine>.exe exec -i <id> /bin/sh -c
   'IFS= read -r t; eval "$t"' aicc <values>` (:1649 `WINDOWS_CONTAINER_FRAME`). The sh scripts do not fit
   a Windows command, so their text is the FIRST LINE of the exec's standard
-  input (`stdinHead`, `host-scripts.ts` :116, in `hostScriptCommand` :100; written by `ssh-exec.ts` :830 and
-  :1065), in the place the sudo password's line takes on a POSIX machine. The
+  input (`stdinHead`, `host-scripts.ts` :116, in `hostScriptCommand` :100; written by `ssh-exec.ts` :862 and
+  :1097), in the place the sudo password's line takes on a POSIX machine. The
   container's shell reads that one line byte by byte and runs it; the rest
   (the upload, the bridge frames) reaches the script untouched. Longest exec
   2243 characters.
