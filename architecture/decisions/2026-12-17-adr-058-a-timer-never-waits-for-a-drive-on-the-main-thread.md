@@ -61,6 +61,10 @@ timer starts waits.
    the caller an answer handler that checks a number that rises at every claim,
    release and stop (an answer for a claim that is over is dropped), keeps one job
    in flight per caller, and moves its own state only when an answer is applied.
+   What the caller used to read in the turn that asked is now unread until the answer
+   comes, and anything that can end first (a stop, a claim moved away, a thread that
+   refuses or fails) must treat it as not yet counted, not as zero: the tail's run keeps
+   its windows as gaps for the next run to count, as an unfinished count does.
    Test the job with the real worker function on a temp folder
    (tests/unit/main/file-thread.test.ts), and the caller with a reader the test holds
    (the tail's test, tests/unit/providers/~/telemetry-tail-off-thread.test.ts): one that never
@@ -68,14 +72,25 @@ timer starts waits.
 
 4. **Order, claims and bounds** are part of the contract, not detail. Per drive the
    thread answers in the order asked. A thread that fails answers what waits as an
-   error and is started again at most 3 times a minute, then said once in app.log.
+   error and is started again at most 3 times a minute, then said once in app.log;
+   the line is said again only after a thread has answered a job (one that starts and
+   dies every time is one line, not one a minute), and a thread that has answered a job
+   is a working one: an idle end after a past failure is not counted as a restart.
    Paths come from the main process only: nothing a window sent reaches a job.
 
 5. **The quit.** The file threads end at the app's quit without waiting for any job.
    A thread held in a file call on a drive that does not answer cannot be
-   interrupted and the process waits for its threads at its end; that is the case
-   the freeze watchdog's quit guard already ends the process for. The threads are
-   unref'd, so a quiet one never holds the process.
+   interrupted and the process waits for its threads at its end. The freeze
+   watchdog's quit guard ends the process for that, but only for the drives the
+   watchdog probes (the log folder, the resources folder, the home folder and the
+   heartbeat's folder), and a rollout can be on another drive (the second harness's
+   own home variable can name one). So the file threads count themselves:
+   `heldAtQuit` is the number of threads that still had a job out for 250 ms or more
+   (the watchdog's own reading of a drive that is slow to answer) when the teardown
+   ran, and index.ts hands it to the same guard, as its `late` count, at the app's
+   'quit' event, beside the watchdog's own hand-over. An ordinary quit has no job out
+   and the guard ends nothing. The threads are unref'd, so a quiet one never holds the
+   process.
 
 ## Consequences
 
@@ -97,8 +112,22 @@ timer starts waits.
   credential code whose link checks are synchronous on purpose, and 25 bursts an hour
   meet a ten second stall about 7 times in 100 (an estimate from the counts, not a
   measurement).
-- The claim search after a session starts (a 30 s walk of the day's folders): the user
-  has just pressed Start, and no record shows it.
+- The claim search of a launch that has not found its rollout yet (`tryClaim`, a poll
+  every 250 ms: a read of the day folders of today and yesterday, and a look at each
+  folder on the way). A launch with no picker gives it up at 30 s, and the user has just
+  pressed Start. It has NO end in two cases: a picker launch (the picker waits for the
+  user, so the 30 s deadline is never armed) once a new conversation is picked and
+  until its rollout appears, and a claim let go from the tail timer (the rollout
+  replaced by another file, or a new decision of the picker), which starts the search
+  again without arming the deadline. Measured by the reviewer, in the second minute of a
+  picker launch with a file thread that never answers and no rollout written: 240
+  directory reads and 1,920 lstat calls on the main thread, about 36 calls a second, with
+  no end. These calls were there before this change and it does not move them. They need
+  a home in a later pull request of this lane (a `list` job on the file thread, or a
+  back-off); how long a new conversation goes without a rollout in current versions of
+  the harness was not established.
+- The pick folder's hourly touch (`PICK_FOLDER_TOUCH_MS`: a look at the folder and a set
+  of its time on the main thread, once an hour for as long as a picker launch runs).
 - A program started by something the user pressed. The rule is for timers.
 
 ## Alternatives considered

@@ -32,37 +32,49 @@ app's doing; stopping with it is.
    (`conductor-tools-switch.test.ts` and the user-skills wiring test); their meaning is the same.
 2. **The file thread** (`src/main/file-thread.ts`, `src/main/file-thread-worker.cjs`, run from its text
    as config-read-worker.cjs is). One worker thread per drive (`driveOf` of main-thread-ops.ts), started
-   at first use, unref'd, ended after 60 s with nothing to do (`:50`). A job is one synchronous call
+   at first use, unref'd, ended after 60 s with nothing to do (`:56`). A job is one synchronous call
    sequence on the thread (open, use, close): no handle is held between turns, so a Windows rename over
    the file is never lost to ours (the beta.39 review's finding). Jobs: `gain` (what a growing file
    gained, with the identity read from the OPENED file before any byte is read; 'same', 'grew', 'whole',
    'ends' with the tail's cut first line marked, 'changed' with no bytes, or an errno-named error) and
-   `peek` (does the path exist, as lstat says). In order per drive; at most 64 waiting (`:52`), the 65th
+   `peek` (does the path exist, as lstat says). In order per drive; at most 64 waiting (`:58`), the 65th
    refused and asked again by its caller at its next tick; the main thread never waits and never reads
    the file itself instead. A thread that fails answers what waits as an error and is started again at
-   most 3 times a minute, then said once in app.log. Paths come from the main process only; the worker
+   most 3 times a minute, then said once in app.log (said again only after a thread has answered a job; a
+   thread that has answered one is a working one, so a later idle end is not a restart). Paths come from
+   the main process only; the worker
    refuses anything that is not an absolute path or a job it knows, and holds the numbers it is given to
    8 MiB.
 3. **The tail** (`src/main/providers/~/telemetry.ts`; `~` is the second harness's name, as in the
    ratchet's keys). `claim()` (`:1039`) reports the claim at once and sends the first `gain` job last;
-   the 500 ms timer (`:1083`) sends one job per watch and nothing while one is out (`requestRead` `:1269`);
-   `onGain` (`:1309`) applies the answer: the identity is compared with the claimed one BEFORE any byte
+   the 500 ms timer (`:1083`) sends one job per watch and nothing while one is out (`requestRead` `:1280`);
+   `onGain` (`:1320`) applies the answer: the identity is compared with the claimed one BEFORE any byte
    is used, another file gives 'changed' and the claim is let go at the next tick as before, a smaller
    file starts again from its head and tail, a cut last line waits, `countBetween` is unchanged,
    `offset` moves only when an answer is applied, and the allowance mark is asked once per answer that
-   is read (`askAllowanceAfter` `:1282`) and no longer at every tick. A claim number rises at every
+   is read (`askAllowanceAfter` `:1293`) and no longer at every tick. A claim number rises at every
    claim, release and stop, and an answer with another number is dropped (the old `claimedPath` check
-   would not catch the same rollout claimed again). `readNew` and `readSpan` are gone.
-4. **The pick file's poll** (`pollPick` `:1489`): a `peek` job, one at a time, instead of an lstat at
+   would not catch the same rollout claimed again). `readNew` and `readSpan` are gone. Until the first
+   answer the claim's read state is the run's own, marked as not counted (review round 1): a claim that
+   ends first settles the run with its windows kept as gaps, as an unfinished count does.
+4. **The pick file's poll** (`pollPick` `:1500`): a `peek` job, one at a time, instead of an lstat at
    every tick of a picker launch (250 and 500 ms, no limit while the picker is open). Only when the peek
-   says the file is there does `readPick` (`:1442`) run as today, with its folder checks and its no-follow
-   open. The 30 s claim search after a launch stays as it was.
+   says the file is there does `readPick` (`:1453`) run as today, with its folder checks and its no-follow
+   open. The claim search of a launch that has not found its rollout (a 250 ms poll of the day folders)
+   stays as it was; see "Not in this pull request" for what it still costs (it is NOT a 30 s search for a
+   picker launch).
 5. **The quit.** `shutdownFileThreads()` (index.ts, the teardown step beside `stopFreezeWatchdog()`) ends
    every thread without waiting for a job and drops what waits. A thread held in a file call on a drive
-   that does not answer cannot be interrupted, and the process waits for its threads at its end: that is
-   the case the freeze watchdog's quit guard (`quitGuard`, freeze-watchdog.ts) already ends the process
-   for, so it is covered by the same guard and the threads are unref'd. A test holds a job that never
-   answers and shows shutdown returns at once and terminates without awaiting.
+   that does not answer cannot be interrupted, and the process waits for its threads at its end. The
+   freeze watchdog's quit guard (`quitGuard`, freeze-watchdog.ts) ends the process for that, but it knows
+   only the drives it probes (the log folder, the resources folder, the home folder, the heartbeat's
+   folder), and a rollout can be on another. So (review round 1) the threads count themselves:
+   `heldAtQuit` (file-thread.ts) is how many still had a job out for 250 ms or more at the teardown, and
+   index.ts hands `fileThreadsHeldAtQuit()` to `quitGuard` as its `late` count at the app's 'quit' event
+   (`app.once('quit', ...)`, beside the watchdog's own hand-over, whether or not the watchdog runs). An
+   ordinary quit has no job out, and the guard ends nothing. The writer of its one line (`quitLog`,
+   index.ts) became one constant used by both; the call site count of the ratchet is unchanged. A test
+   holds a job that never answers and shows shutdown returns at once and terminates without awaiting.
 6. **The ratchet** (`tests/unit/architecture/sync-fs-ratchet.json`): `src/main/providers/~/telemetry.ts`
    20 -> 16 (the open, fstat, read and close of `readNew`). No figure rose; no other file moved.
 7. **A test default.** Unit tests run with fake timers and expect a read's result in the turn that asked
@@ -74,8 +86,8 @@ app's doing; stopping with it is.
 ### Where the lines moved (base 4ecf8bf62 to this branch)
 
 - config-manager.ts `readConfigChecked`: 375 to 382.
-- telemetry.ts: `claim` 1035 to 1039, `release` 1164 to 1173, `readNew` (1258) replaced by `requestRead`
-  (1269) and `onGain` (1309), `readPick` 1409 to 1442, `stop` 1722 to 1779, `readSpan` (813) removed.
+- telemetry.ts: `claim` 1035 to 1039, `release` 1164 to 1184, `readNew` (1258) replaced by `requestRead`
+  (1280) and `onGain` (1320), `readPick` 1409 to 1453, `stop` 1722 to 1790, `readSpan` (813) removed.
 - `sync-fs-ratchet.json` carries one figure per file: the tail's file falls from 20 to 16.
 
 ### Where I chose differently from the plan, and why
@@ -101,9 +113,9 @@ app's doing; stopping with it is.
   made 100 file reads, an own write was read back from the file, ...), green after. Controls: without the
   option the file is read every time, and a source check that every `readConfigChecked('settings', ...)`
   call of the eight readers carries `kept: true` and persist-latch does not.
-- `tests/unit/main/file-thread.test.ts` (39 cases): red (module not found) before; green after.
-- `tests/unit/providers/~/telemetry-tail-off-thread.test.ts` (15 cases): red 14 of 14 before the change,
-  green after. The reader here is a stand-in the test holds: a job runs when the test says, so the file is
+- `tests/unit/main/file-thread.test.ts` (48 cases): red (module not found) before; green after. Review round 1 added 9 (below).
+- `tests/unit/providers/~/telemetry-tail-off-thread.test.ts` (20 cases): red 14 of 14 before the change,
+  green after (review round 1 added 5). The reader here is a stand-in the test holds: a job runs when the test says, so the file is
   read as it is THEN, and is answered when the test says, or never.
 - The existing telemetry tests (12 files not marked host-quarantine) and the files that import the
   changed modules are green unchanged; the four host-quarantine telemetry files run in CI only.
@@ -159,6 +171,10 @@ This pull request touches no path of the ADR-009 table by name. What the round s
   watchdog's workers; nothing is loaded from the app archive at run time), with an empty environment,
   started from the main process only. It takes a job only from the main process; no path comes from a
   window, and the numbers it is given are bounded.
+- The quit guard (freeze-watchdog.ts `quitGuard`, which ends the process at 'quit') now also takes a count
+  from the file threads (index.ts: `late: () => fileThreadsHeldAtQuit()`). The count is a number made in
+  the main process from jobs the main process sent; no channel, no preload change, nothing from a window
+  reaches it. It ends the process only when a thread still had a job out for 250 ms at the teardown.
 - `account-web-sessions.json`, credential folders and the updater are not touched. The eight settings
   readers now answer from the text kept by beta.39's rules; a hand edit of settings.json while the app
   runs is seen after an asynchronous check, as for `readConfig` (config-kept.ts rule d), where it was seen
@@ -186,10 +202,48 @@ This pull request touches no path of the ADR-009 table by name. What the round s
 - Pull request 4: Tokenomics counting once, the `cpu` field of a freeze, the hourly program starts and
   process rows, This week in Services and its raise (default: Slow, on betas, once per cause until
   Services is opened), the account view's ERR_ABORTED line.
-- Not in this pull request, with their numbers: the claim search's own file calls after a launch (30 s,
-  after Start), the accounts' own check (about 500 calls an hour, in 25 bursts, credential code with
-  synchronous link checks on purpose), `readPick`'s and `pickFolderIntact`'s folder checks once the peek
-  says the file is there.
+- Not in this pull request, with their numbers: the claim search's own file calls (a 250 ms poll of the
+  day folders; 30 s after Start for a launch with no picker, but WITHOUT an end for a picker launch once
+  a new conversation is picked and until its rollout appears, and after a claim is let go from the tail
+  timer: measured at 240 directory reads and 1,920 lstat calls a minute, about 36 calls a second; it needs
+  a home in a later pull request of this lane, a `list` job on the file thread or a back-off), the pick
+  folder's hourly touch (a look at the folder and a set of its time, once an hour), the accounts' own
+  check (about 500 calls an hour, in 25 bursts, credential code with synchronous link checks on
+  purpose), `readPick`'s and `pickFolderIntact`'s folder checks once the peek says the file is there.
+
+### Review round 1 (an independent review of 96a211ef5; every finding fixed in the commits after it)
+
+- MAJOR, a claim that ends before its first answer lost the conversation's earlier running time: at the
+  base the claim read the rollout in the turn that made it, so the turns it proves were in the read
+  state before anything could settle the run; now the state is empty until the answer, and a stop, a
+  claim moved to another rollout, a first answer that is an error, or a thread that refuses every job
+  settled the run as "all counted" and moved `until` to now. Reproduced as reported (two completed
+  30-minute turns the app never kept; resume by id, stop before the answer: 0.02 minute kept, and the next
+  resume then showed 0.02 minute instead of 60). Fixed in `claim()`: the read state is the run's own
+  (`newRolloutReadState(run.windows)`) and marked as not counted until the first whole or head-and-tail
+  answer replaces it. Five tests with a reader the test holds, each red before the fix (the kept entry
+  carried no gaps): stop, a claim moved away, an error first answer (and a good second one that clears the
+  mark), a thread that refuses every job, and a conversation that already had gaps and a counted part of
+  them (both kept).
+- MINOR, the record named the claim search wrongly: corrected in ADR-058 and above (a picker launch never
+  arms the 30 s deadline; a claim let go from the tail timer starts the search again without it; the pick
+  folder's hourly touch is listed). The unbounded walk is NOT changed here: it needs a home in a later
+  pull request of this lane (a `list` job, or a back-off); the orchestrator is told.
+- MINOR, file-thread.ts `said` and `failed`: both are now cleared when a thread answers a job (not when it is
+  created), so a thread that starts and dies every time is one line (a simulation of 10 minutes with a job
+  every half second: 31 starts and 1 line, was 10 lines), and an idle end after a past failure is not
+  counted as a restart. Three tests, two of them red before.
+- MINOR, the worker's message loop (the part the app runs and no test ran): the worker text is run in the
+  test from `FILE_THREAD_WORKER_SOURCE` with a stand-in for `node:worker_threads`; a job message is answered
+  `{ id, answer }`, a malformed one EINVAL, and the envelope is read by the main side's own code. Three
+  tests; red with the envelope's field renamed.
+- MINOR, the quit guard knew only the drives the watchdog probes: see item 5 (`heldAtQuit`, handed to
+  `quitGuard`'s `late` at 'quit'). Four tests (the count, the drive counted once, the guard ending the
+  process for a held thread and not for an ordinary quit, and the hand-over in index.ts); red before.
+  One existing source test (freeze-hang-record.test.ts, "index.ts hands it to app.once('quit')") changed
+  by the text of the extracted `quitLog` constant; its meaning is the same.
+- NIT, the changelog line said any session's transcript; it names the second harness's session transcript once found
+  (the claim search still reads the first line from a timer). CHANGELOG.md regenerated.
 
 ### Checks outside the unit suite
 
