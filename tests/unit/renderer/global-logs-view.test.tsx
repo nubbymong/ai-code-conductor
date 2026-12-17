@@ -107,6 +107,8 @@ const setFollow = vi.fn()
 const updateSettings = vi.fn()
 let push: (e: Record<string, unknown>) => void = () => {}
 
+const conversationFn = vi.fn()
+const sessionDetail = vi.fn()
 const jumpToSpy = vi.fn().mockResolvedValue(undefined)
 const hook = vi.hoisted(() => {
   const page = [{ runId: 7, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'hi', toolName: null, toolMeta: null }]
@@ -142,9 +144,20 @@ vi.mock('../../../src/renderer/hooks/useWindowedTurns', async () => {
 })
 
 let loggingEnabled = true
-vi.mock('../../../src/renderer/stores/settingsStore', () => {
-  const state = () => ({ settings: { loggingEnabled, accountAliases: {}, sentinelEnabled: true, theme: 'dark' }, updateSettings })
-  return { useSettingsStore: Object.assign((sel: any) => sel(state()), { getState: state }) }
+// The saved Chat or Plain choice: the store answers it, and tells the page when it changes (as the real one does).
+let logsView: 'chat' | 'plain' | undefined
+const settingsListeners = new Set<() => void>()
+vi.mock('../../../src/renderer/stores/settingsStore', async () => {
+  const react = await import('react')
+  let cache: any = null
+  let cacheKey = ''
+  const state = () => {
+    const key = `${loggingEnabled}|${logsView}`
+    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled, logsView, accountAliases: {}, sentinelEnabled: true, theme: 'dark' }, updateSettings } }
+    return cache
+  }
+  const subscribe = (l: () => void) => { settingsListeners.add(l); return () => { settingsListeners.delete(l) } }
+  return { useSettingsStore: Object.assign((sel: any) => react.useSyncExternalStore(subscribe, () => sel(state())), { getState: state }) }
 })
 vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
@@ -187,9 +200,10 @@ const menuItem = (text: string) => (Array.from(document.querySelectorAll('[role=
 
 beforeEach(() => {
   loggingEnabled = true
+  logsView = undefined
   hook.state = { loading: false, messages: hook.page }
   hook.scopes = []
-  for (const f of [groupsFn, conversationsFn, outlineFn, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, updateSettings, jumpToSpy]) f.mockReset()
+  for (const f of [groupsFn, conversationsFn, outlineFn, conversationFn, sessionDetail, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, updateSettings, jumpToSpy]) f.mockReset()
   jumpToSpy.mockResolvedValue(undefined)
   groupsFn.mockImplementation(async ({ by }: { by: string }) => ({ recent: recentGroups, projects: projectGroups, machines: machineGroups, accounts: accountGroups, dates: recentGroups }[by]!()))
   conversationsFn.mockImplementation(async ({ by, key }: { by: string; key: string }) => rowsOf(by, key))
@@ -199,14 +213,19 @@ beforeEach(() => {
   deleteConversation.mockResolvedValue({ deleted: true, deletedRuns: 1, deletedMessages: 8 })
   clearAll.mockResolvedValue({ deletedRuns: 3, deletedMessages: 30 })
   setFollow.mockResolvedValue(undefined)
-  updateSettings.mockResolvedValue(undefined)
+  updateSettings.mockImplementation(async (patch: Record<string, unknown>) => {
+    if ('logsView' in patch) { logsView = patch.logsView as 'chat' | 'plain'; settingsListeners.forEach((l) => l()) }
+  })
+  conversationFn.mockResolvedValue(null)
+  sessionDetail.mockResolvedValue(null)
   onNewMessages.mockImplementation((cb: (e: Record<string, unknown>) => void) => { push = cb; return () => {} })
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
   ;(HTMLElement.prototype as any).scrollTo = (HTMLElement.prototype as any).scrollTo ?? function () {}
   ;(globalThis as any).confirm = vi.fn(() => true)
   ;(globalThis as any).window.confirm = (globalThis as any).confirm
   ;(globalThis as any).window.electronAPI = {
-    logs2: { conversationGroups: groupsFn, conversations: conversationsFn, outline: outlineFn, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, readMessages: vi.fn().mockResolvedValue([]) },
+    logs2: { conversationGroups: groupsFn, conversations: conversationsFn, outline: outlineFn, conversation: conversationFn, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, readMessages: vi.fn().mockResolvedValue([]) },
+    tokenomics: { sessionDetail },
   }
 })
 afterEach(() => { while (roots.length) roots.pop()!() })
@@ -1070,5 +1089,197 @@ describe('GlobalLogsView header: no Sentinel badge', () => {
     } finally {
       useSentinelStore.setState({ snap: null })
     }
+  })
+})
+
+// LOGS40 PR 2: the open conversation, Chat and Plain, its facts, and the Tools and Files lists.
+describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
+  const FACTS = {
+    conversationId: 2, provider: 'claude', projectCwd: '/work/alpha', machineId: null, sessionId: 's2', live: false,
+    firstTs: TODAY_TS - 2 * HOUR, lastTs: TODAY_TS, nPrompt: 4, nReply: 6, nTool: 9, nFile: 3, activeMs: 2.5 * HOUR, runs: 1,
+    accounts: ['dev@example.test'], fileKeys: ['k1'],
+  }
+  const detail = (over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
+    facts: { ...FACTS, ...over },
+    tools: [{ name: 'Bash', count: 5 }, { name: 'Edit', count: 3 }, { name: 'Read', count: 1 }],
+    files: [{ path: '/work/alpha/src/a.ts', count: 3 }, { path: '/work/alpha/src/b.ts', count: 1 }, { path: '/elsewhere/c.ts', count: 1 }],
+    ...extra,
+  })
+  const head = (c: ParentNode) => c.querySelector('[data-testid="logs-conversation"]') as HTMLElement
+  const chip = (c: ParentNode, name: string) => c.querySelector(`[data-testid="logs-chip-${name}"]`) as HTMLElement
+  const facts = (c: ParentNode) => (Array.from(c.querySelectorAll('[data-testid="logs-facts"] .lg-fact')) as HTMLElement[]).map((f) => f.textContent)
+  const tabOf = (c: ParentNode, v: 'chat' | 'plain') => c.querySelector(`[data-testid="logs-view-${v}"]`) as HTMLElement
+  beforeEach(() => {
+    conversationFn.mockReset()
+    conversationFn.mockResolvedValue(detail())
+    sessionDetail.mockReset()
+    sessionDetail.mockResolvedValue(null)
+  })
+
+  it('the head names where it ran: the project, the machine, the harness, the account and when', async () => {
+    conversationFn.mockResolvedValue(detail({ machineId: 'pi', accounts: ['dev@example.test', 'other@example.test'] }))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(conversationFn).toHaveBeenCalledWith({ conversationId: 2 })
+    const meta = byId(container, 'logs-meta')!
+    expect(meta.querySelector('.lg-where')?.textContent).toBe('alpha')
+    expect(meta.querySelector('.lg-mach')?.textContent).toBe('pi')
+    expect(meta.querySelector('[data-harness="claude"]')).toBeTruthy()
+    expect(meta.querySelector('.lg-accts')?.textContent).toBe('2 accounts')
+    expect(meta.querySelector('.lg-when')?.textContent).toMatch(/ \u2013 /)
+    // the machine of a conversation that ran on this computer is named as the list names it
+    conversationFn.mockResolvedValue(detail({ machineId: null, accounts: ['dev@example.test'] }))
+    const again = await mount(<GlobalLogsView />)
+    expect(byId(again.container, 'logs-meta')!.querySelector('.lg-mach')?.textContent).toBe('This computer')
+    expect(byId(again.container, 'logs-meta')!.querySelector('.lg-accts')?.textContent).toBe('dev@example.test')
+  })
+
+  it('the view switch: Chat and Plain, Chat chosen, left of More (and so of what comes after it)', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    const sw = byId(container, 'logs-view')!
+    expect(sw.getAttribute('aria-label')).toBe('View')
+    expect(tabOf(container, 'chat').textContent).toBe('Chat')
+    expect(tabOf(container, 'plain').textContent).toBe('Plain')
+    expect(tabOf(container, 'chat').getAttribute('aria-selected')).toBe('true')
+    expect(tabOf(container, 'plain').getAttribute('aria-selected')).toBe('false')
+    expect(byId(container, 'chat-transcript')!.getAttribute('data-mview')).toBe('chat')
+    const more = byId(container, 'logs-conversation-more')!
+    expect(sw.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(head(container).querySelector('header')!.contains(sw)).toBe(true)
+  })
+
+  it('Plain draws the same conversation as text, and the choice is saved and read back when the page is opened again', async () => {
+    const first = await mount(<GlobalLogsView />)
+    await click(tabOf(first.container, 'plain'))
+    expect(updateSettings).toHaveBeenCalledWith({ logsView: 'plain' })
+    expect(byId(first.container, 'chat-transcript')!.getAttribute('data-mview')).toBe('plain')
+    expect(tabOf(first.container, 'plain').getAttribute('aria-selected')).toBe('true')
+    expect(first.container.querySelector('.lg-plain')).toBeTruthy()
+    first.cleanup()
+    // a new page reads the saved choice: Plain, with no press
+    const again = await mount(<GlobalLogsView />)
+    expect(byId(again.container, 'chat-transcript')!.getAttribute('data-mview')).toBe('plain')
+    expect(tabOf(again.container, 'plain').getAttribute('aria-selected')).toBe('true')
+    await click(tabOf(again.container, 'chat'))
+    expect(updateSettings).toHaveBeenLastCalledWith({ logsView: 'chat' })
+    expect(byId(again.container, 'chat-transcript')!.getAttribute('data-mview')).toBe('chat')
+  })
+
+  it('switching the view does not read the conversation again', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    const reads = hook.scopes.length
+    const detailReads = conversationFn.mock.calls.length
+    await click(tabOf(container, 'plain'))
+    await click(tabOf(container, 'chat'))
+    expect(conversationFn.mock.calls.length).toBe(detailReads)
+    // the hook's scope is the conversation's, once: the window is not made again for a switch
+    expect(new Set(hook.scopes.slice(reads).map((s) => JSON.stringify(s)))).toEqual(new Set([JSON.stringify({ conversationId: 2 })]))
+  })
+
+  it('chips: Messages, Tools and Files with their counts; Messages is pressed', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(chip(container, 'messages').textContent).toBe('Messages')
+    expect(chip(container, 'tools').textContent).toBe('Tools9')
+    expect(chip(container, 'files').textContent).toBe('Files3')
+    expect(chip(container, 'messages').getAttribute('aria-pressed')).toBe('true')
+    expect(chip(container, 'tools').getAttribute('aria-pressed')).toBe('false')
+    expect(container.querySelector('[role="group"][aria-label="Show"]')).toBeTruthy()
+  })
+
+  it('Tools: its names and how often each ran, most first, no transcript and no view switch while it is shown; Messages brings them back', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await click(chip(container, 'tools'))
+    expect(chip(container, 'tools').getAttribute('aria-pressed')).toBe('true')
+    const rows = Array.from(byId(container, 'logs-tools')!.querySelectorAll('.lg-li')) as HTMLElement[]
+    expect(rows.map((r) => [r.querySelector('.lg-nm')?.textContent, r.querySelector('.ct')?.textContent])).toEqual([['Bash', '5'], ['Edit', '3'], ['Read', '1']])
+    expect(byId(container, 'chat-transcript')).toBeNull()
+    expect(byId(container, 'logs-view')).toBeNull()
+    await click(chip(container, 'messages'))
+    expect(byId(container, 'chat-transcript')).toBeTruthy()
+    expect(byId(container, 'logs-view')).toBeTruthy()
+    expect(byId(container, 'logs-tools')).toBeNull()
+  })
+
+  it('Files: the files an edit touched, the project folder taken off the front of those under it, most touched first', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await click(chip(container, 'files'))
+    const rows = Array.from(byId(container, 'logs-files')!.querySelectorAll('.lg-li')) as HTMLElement[]
+    expect(rows.map((r) => [r.querySelector('.lg-nm')?.textContent, r.querySelector('.ct')?.textContent])).toEqual([['src/a.ts', '3'], ['src/b.ts', '1'], ['/elsewhere/c.ts', '1']])
+    expect(byId(container, 'logs-view')).toBeNull()
+  })
+
+  it('a conversation with no tool and no file: the chips count 0 and the lists say nothing in grey words, not an empty box', async () => {
+    conversationFn.mockResolvedValue(detail({ nTool: 0, nFile: 0 }, { tools: [], files: [] }))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(chip(container, 'tools').textContent).toBe('Tools0')
+    await click(chip(container, 'tools'))
+    expect(byId(container, 'logs-tools')!.textContent).toBe('None')
+  })
+
+  it('the facts: prompts, replies and hours, with runs only when there is more than one', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(facts(container)).toEqual(['4prompts', '6replies', '2.5hours'])
+    conversationFn.mockResolvedValue(detail({ runs: 3, nPrompt: 1, nReply: 1, activeMs: 42 * 60_000 }))
+    const again = await mount(<GlobalLogsView />)
+    expect(facts(again.container)).toEqual(['1prompt', '1reply', '42min', '3runs'])
+  })
+
+  it('cost is shown only when Tokenomics answers it: the sum over the files it knows, and nothing at all when it has none (never 0, never a dash)', async () => {
+    conversationFn.mockResolvedValue(detail({ fileKeys: ['k1', 'k2'] }))
+    sessionDetail.mockImplementation(async (k: string) => (k === 'k1' ? { costUsd: 1.5, model: 'claude-opus-5-5' } : { costUsd: null, model: 'claude-opus-5-5' }))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(sessionDetail).toHaveBeenCalledWith('k1')
+    expect(sessionDetail).toHaveBeenCalledWith('k2')
+    expect(facts(container)).toEqual(['4prompts', '6replies', '2.5hours', '$1.50'])
+    sessionDetail.mockReset()
+    sessionDetail.mockResolvedValue(null)
+    const none = await mount(<GlobalLogsView />)
+    expect(facts(none.container)).toEqual(['4prompts', '6replies', '2.5hours'])
+    expect(head(none.container).textContent).not.toMatch(/\$/)
+    sessionDetail.mockReset()
+    sessionDetail.mockRejectedValue(new Error('off'))
+    const off = await mount(<GlobalLogsView />)
+    expect(facts(off.container)).toEqual(['4prompts', '6replies', '2.5hours'])
+  })
+
+  it('the model is on the harness pill when Tokenomics knows it; with none the pill is the logo alone', async () => {
+    sessionDetail.mockResolvedValue({ costUsd: 2, model: 'Opus 5.5' })
+    const { container } = await mount(<GlobalLogsView />)
+    expect(byId(container, 'logs-meta')!.querySelector('[data-testid="harness-model"]')?.textContent).toContain('Opus')
+    sessionDetail.mockResolvedValue(null)
+    const none = await mount(<GlobalLogsView />)
+    expect(byId(none.container, 'logs-meta')!.querySelector('[data-testid="harness-model"]')).toBeNull()
+  })
+
+  it('a conversation that cannot be read says Could not load in its place with Retry, and the chips have no counts', async () => {
+    conversationFn.mockRejectedValue(new Error('busy'))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(chip(container, 'tools').textContent).toBe('Tools')
+    expect(facts(container)).toEqual([])
+    await click(chip(container, 'tools'))
+    expect(byId(container, 'logs-tools')!.textContent).toBe('Could not loadRetry')
+    conversationFn.mockResolvedValue(detail())
+    await click(button(byId(container, 'logs-tools')!, 'Retry')!)
+    expect(chip(container, 'tools').textContent).toBe('Tools9')
+    expect(Array.from(byId(container, 'logs-tools')!.querySelectorAll('.lg-li'))).toHaveLength(3)
+  })
+
+  it('a push reads the head again (with the list), once; the counts follow', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(conversationFn).toHaveBeenCalledTimes(1)
+    conversationFn.mockResolvedValue(detail({ nTool: 10, nPrompt: 5 }))
+    await act(async () => { push({ sessionId: 's2', configId: null, count: 2, conversationId: 2 }); await wait(LIST_REFRESH_MS + 150) })
+    expect(conversationFn).toHaveBeenCalledTimes(2)
+    expect(chip(container, 'tools').textContent).toBe('Tools10')
+    expect(facts(container)[0]).toBe('5prompts')
+  })
+
+  it('another conversation is read when it is opened, and only its own head is drawn while it is on its way (no counts of the one before)', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(chip(container, 'tools').textContent).toBe('Tools9')
+    conversationFn.mockImplementation(() => new Promise(() => {}))
+    await click(container.querySelector('[data-conversation="3"]') ?? button(container, /Finished yesterday/)!)
+    expect(conversationFn).toHaveBeenLastCalledWith({ conversationId: 3 })
+    expect(chip(container, 'tools').textContent).toBe('Tools')
+    expect(facts(container)).toEqual([])
   })
 })
