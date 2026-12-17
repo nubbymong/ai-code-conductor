@@ -41,7 +41,7 @@ renderer code and the bridge methods only it called) are later runs.
   removes them with their last caller). `config:loadAll` and `config:save` still
   refuse the key (`RETIRED_CONFIG_KEYS` is untouched).
 - The bridge types of `list` and `getOutput` (`src/preload/index.ts:998`,
-  `src/renderer/types/electron.d.ts:933`) name the rows; their implementations are
+  `src/renderer/types/electron.d.ts:937`) name the rows; their implementations are
   unchanged.
 - `src/renderer/components/EarlierAgents.tsx`: the entry (the words Earlier agents and
   the count, in the quiet 11 px tabular count the list headings use) and its dialog
