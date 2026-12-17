@@ -2263,6 +2263,37 @@ it('no issue says a 32-bit ARM or FreeBSD host runs an SSH Persistent session wi
   expect(APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')).toContain('No helper build')
 })
 
+// What a user of a host with no helper build finds in the guide: the two systems named, what the tab and Add say, and a way round.
+it('a known issue names a FreeBSD host and a 32-bit Arm Linux machine, what Add and the tab say, and a workaround', () => {
+  const issue = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split(/\r?\n\r?\n/).find((p) => p.includes('a FreeBSD or another BSD host or a 32-bit Arm Linux machine'))!
+  expect(issue).toBeDefined()
+  expect(issue).toContain('cannot be added on the Machines page')
+  expect(issue).toContain('Add says what system and architecture it is and lists the machines this build adds')
+  expect(issue).toContain('its tab says Needs helper, with Install')
+  expect(issue).toContain('says No helper build instead')
+  expect(issue).toContain('Workaround: ')
+  expect(issue).toContain('a Terminal only config on This computer and set its Command (More, Startup) to ssh user@host')
+})
+
+// The saved configs paragraph and the training card say what a dropped link does: the away clock's two minutes, then Persistent.
+it('a session on a machine is not said to end when the connection drops unless Persistent is on', () => {
+  const sessions = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'sessions')!.body
+  expect(sessions).not.toContain('ends when the connection drops, unless Persistent is on')
+  expect(sessions).toContain('A session on a machine comes back by itself when a dropped connection returns within two minutes, and ends after that, or when you close its tab or quit; with Persistent on in the Session behaviour group the machine keeps it until you end it. A machine that cannot keep sessions')
+  expect(sessions).toContain('ends one when the connection drops, Persistent or not.')
+  const card = trainingSteps.find((x) => x.id === 'session-options')!.summary
+  expect(card).not.toContain('survives a dropped link')
+  expect(card).toContain('a remote session comes back when a dropped link returns within two minutes, and with **Persistent** on a machine that can keep sessions holds it until you end it')
+})
+
+// A Restart under tmux whose End the machine did not answer leaves the old session on the machine; the known issue says so and how to end it.
+it('the Under tmux known issue says a Restart can leave the old session on the machine, and how to end it there', () => {
+  const issue = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split(/\r?\n\r?\n/).find((p) => p.includes('a tab attached to its session under tmux'))!
+  expect(issue).toContain('If the machine does not answer when a Restart asks tmux to end the old session, the new session starts all the same and the old one is left running on the machine, with nothing in the app that lists it')
+  expect(issue).toContain('tmux ls lists it with a name that starts ccc-')
+  expect(issue).toContain('tmux kill-session -t followed by that name ends it')
+})
+
 // 2.1.3-beta.6 user-facing sweep: the Machines page and the session helper
 // (#693, #697) and Codex resume by real folder (#696), said where a user looks,
 // so a later edit cannot drop them silently.
