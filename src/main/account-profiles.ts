@@ -391,16 +391,26 @@ const ACL_SAVE_MAX_BYTES = 1024 * 1024
 /** The entries in a read's save file, read once and deleted, for both ways a
  *  read is started (windowsAclRead, windowsAclEntriesOffThread). Read only
  *  when that read `succeeded`; deleted whatever happened. A small file in
- *  this user's temp folder, read in one go. Null when the read did not
- *  succeed; none ([]) when it did and the file gave no usable list. Never
- *  throws. */
-function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] | null {
+ *  this user's temp folder, read in one go. Three answers, which the callers
+ *  treat differently (2.1.3-beta.40, FRZ40 pull request 2):
+ *   - the entries, when the read succeeded and the file is a list;
+ *   - none ([]), when it succeeded and the file gave no usable list: too big
+ *     to be one, or not the shape of one. That is "the list is not usable",
+ *     which the sequence reads as another list;
+ *   - null, when the read did not succeed, or the file that should hold its
+ *     answer could not be looked at or read. That is a failed read: a
+ *     fallback signal, never a claim that the list is empty (it answered []
+ *     for a file it could not read, which the sequence acted on as a list
+ *     with no entries).
+ *  Never throws. */
+export function takeAclSaveFile(saveFile: string, succeeded: boolean): string[] | null {
   try {
     if (!succeeded) return null
     if (fs.statSync(saveFile).size > ACL_SAVE_MAX_BYTES) return []
-    return aclEntriesInSave(fs.readFileSync(saveFile))
+    const saved = fs.readFileSync(saveFile)
+    try { return aclEntriesInSave(saved) } catch { return [] }
   } catch {
-    return []
+    return null
   } finally {
     try { fs.rmSync(saveFile, { force: true }) } catch { /* in this user's temp folder: nothing to report */ }
   }
