@@ -87,15 +87,16 @@ const STEPS: TourStep[] = [
     body: 'Most of what you just set up lives in Settings: your assistants under Accounts, GitHub and the status line. Your accounts themselves are on the Accounts page.',
   },
   {
-    // 2.1.3-beta.40 (lane STAT40, PR 2): the one button the bar's statuses fold into.
-    selector: '[data-tour="statuses"]',
-    title: 'Statuses fold into one button',
-    body: (only) => `The app's own status and ${assistantsInUse(only)}'s sit behind this button. Anything that needs you slides out beside it, and goes back when it clears. Open it to pin a group to the bar.`,
-  },
-  {
     selector: '[data-tour="help-button"]',
     title: 'Help lives here',
     body: helpCard,
+  },
+  {
+    // 2.1.3-beta.40 (lane STAT40, PR 2): the one button the bar's statuses fold into. After Help, as the plan has it: the
+    // steps on the left rail first, then the title bar, then the hand-off.
+    selector: '[data-tour="statuses"]',
+    title: 'Statuses fold into one button',
+    body: (only) => `The app's own status and ${assistantsInUse(only)}'s sit behind this button. Anything that needs you slides out beside it, and goes back when it clears. Open it to pin a group to the bar.`,
   },
   {
     selector: null,

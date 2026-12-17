@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.40 (lane STAT40, PR 2): the guided tour names the Statuses button, anchored on it, after Settings and before Help.
+ * 2.1.3-beta.40 (lane STAT40, PR 2): the guided tour names the Statuses button, anchored on it, after Help (the plan's place for it: the rail's steps first, then the title bar, then the hand-off).
  * A tour step the tour could not anchor is skipped (the other steps rely on that), so the button has to carry the anchor
  * the step looks for; and the step's words say what a person needs: the statuses are folded into one button, news slides
  * out, and a pin keeps a group on the bar.
  *
- * Mutants this must catch: the step missing; the button without its anchor; the step placed after Help.
+ * Mutants this must catch: the step missing; the button without its anchor; the step placed before Help.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -50,22 +50,22 @@ describe('the guided tour: the Statuses button', () => {
     expect(container.querySelector('[data-testid="status-button"]')!.getAttribute('data-tour')).toBe('statuses')
   })
 
-  it('the tour stops at the button after Settings and before Help, and says what it holds', () => {
+  it('the tour stops at the button after Settings and Help, and says what it holds', () => {
     anchor('nav-settings')
     anchor('statuses')
     anchor('help-button')
     act(() => { root.render(React.createElement(GuidedTour, { onCreateConfig: () => {}, onClose: () => {} })) })
-    // Welcome, Settings, Statuses, Help, Ready.
+    // Welcome, Settings, Help, Statuses, Ready.
     expect(container.textContent).toContain('1 of 5')
     act(() => { next().click() })
     expect(container.textContent).toContain('Change anything, anytime')
     act(() => { next().click() })
+    expect(container.textContent).toContain('Help lives here')
+    act(() => { next().click() })
     const text = container.textContent ?? ''
-    expect(text).toContain('3 of 5')
+    expect(text).toContain('4 of 5')
     expect(text).toMatch(/slides out/i)
     expect(text).toMatch(/pin/i)
-    act(() => { next().click() })
-    expect(container.textContent).toContain('Help lives here')
     expect(title()).toBeTruthy()
   })
 
