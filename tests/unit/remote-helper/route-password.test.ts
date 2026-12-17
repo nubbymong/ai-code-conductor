@@ -16,7 +16,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { HELPER_ONLY_STEP, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { ASKPASS_TEXT, type SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { ASKPASS_TEXT, AskpassBroker, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
@@ -156,5 +156,60 @@ describe('the Machines page\'s Add list, for a config that keeps a password', ()
     expect(c[1]).toMatchObject({ addable: false, why: `It signs in with a password, which the session helper cannot use from this app now: ${ASKPASS_TEXT.nonAscii}.` })
     const none = machines(new FakeSsh({ answer: () => ({ code: 1 }) })).candidates(CONFIGS)
     expect(none[1]).toMatchObject({ addable: false, why: `It signs in with a password, which the session helper cannot use from this app now: ${PASSWORD_SIGN_IN_ABSENT}.` })
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the ssh's version is only read again by an ssh the app runs for a machine, and a config that is
+  // not added yet has no machine to press Check on. So where the ssh's version is what stops it, Add reads the ssh again before it judges.
+  describe('where this computer\'s ssh is too old for it (a Windows ssh older than 8.4)', () => {
+    const OLD: [number, number] = [8, 1]
+    function old(installed: { v: [number, number] | null }) {
+      const broker = new AskpassBroker({ platform: 'win32', olderRule: false, program: () => 'C:\\app\\resources\\helper\\aicc-helper.exe', exists: () => true, password: () => ({ password: 'pw' }), log: () => {} })
+      broker.noteVersion(OLD)
+      const fake = new FakeSsh({ answer: () => ({ code: 1 }) })
+      fake.signIn = broker
+      const reads: number[] = []
+      fake.version = async () => { reads.push(1); return installed.v }
+      return { m: machines(fake), reads, broker }
+    }
+
+    it('an ssh updated since is seen by the next question, with no machine to press Check on', async () => {
+      const installed: { v: [number, number] | null } = { v: OLD }
+      const { m, reads } = old(installed)
+      expect(m.candidates(CONFIGS)[1]).toMatchObject({ addable: false })
+      // Still the old one: the question is refused with its reason, after one more read.
+      expect(await m.prepare(CONFIGS, 'cfg-pass')).toMatchObject({ ok: false, messageCode: 'password-not-usable' })
+      expect(reads.length).toBeGreaterThan(0)
+      installed.v = [9, 5]
+      // The ssh was updated: the question goes on past the password's check (it stops later, at this test's missing helper).
+      expect(await m.prepare(CONFIGS, 'cfg-pass')).toMatchObject({ ok: false, message: 'no helper in this test' })
+      expect(m.candidates(CONFIGS)[1]).toMatchObject({ addable: true })
+    })
+
+    it('the Add list reads it again too, once, before it is judged', async () => {
+      const installed: { v: [number, number] | null } = { v: [9, 5] }
+      const { m, reads } = old(installed)
+      expect(m.candidates(CONFIGS)[1]).toMatchObject({ addable: false })
+      await m.refreshSshVersion()
+      expect(reads).toHaveLength(1)
+      expect(m.candidates(CONFIGS)[1]).toMatchObject({ addable: true })
+    })
+
+    it('an ssh that cannot be read keeps its old reading, and no ssh is read where the ssh is not what stops it', async () => {
+      const failing = old({ v: null })
+      await failing.m.refreshSshVersion()
+      expect(failing.m.candidates(CONFIGS)[1]).toMatchObject({ addable: false })
+      const fine = new FakeSsh({ answer: () => ({ code: 1 }) })
+      fine.signIn = signIn(null)
+      const reads: number[] = []
+      fine.version = async () => { reads.push(1); return [9, 5] }
+      await machines(fine).refreshSshVersion()
+      expect(reads).toEqual([])
+      // The program's own problem is not the ssh's: nothing is read for it either.
+      const program = new FakeSsh({ answer: () => ({ code: 1 }) })
+      program.signIn = signIn(ASKPASS_TEXT.noProgram)
+      program.version = fine.version
+      await machines(program).refreshSshVersion()
+      expect(reads).toEqual([])
+    })
   })
 })

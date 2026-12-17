@@ -4,7 +4,10 @@
  * one the app cannot sign in with by itself, an ssh older than 8.4 (Update ssh
  * on its tab, mended by pressing Check): that one is read again at the next
  * ask, so the user who updated ssh does not have to restart the app. A version
- * that was not read (null, or a read that failed) is read again too.
+ * that was not read (null, or a read that failed) is read again too. Where the
+ * older askpass rule signs in with such an ssh (macOS and Linux) it is no
+ * problem, and is kept like any other: no `ssh -V` before every ssh the app
+ * starts (fix round).
  */
 import { describe, it, expect } from 'vitest'
 import { keptSshVersion } from '../../../src/main/remote-helper/ssh-exec'
@@ -43,6 +46,37 @@ describe('the local ssh\'s version, kept for the run', () => {
     await settled()
     expect(await kept()).toEqual([9, 5])
     expect(count()).toBe(2)
+  })
+
+  it('an ssh older than 8.4 is kept like any other where the older rule signs in with it (macOS and Linux), and a version not read is still read again', async () => {
+    const { read, count } = reads([8, 2], [9, 5])
+    const kept = keptSshVersion(read, () => true)
+    expect(await kept()).toEqual([8, 2])
+    await settled()
+    expect(await kept()).toEqual([8, 2])
+    expect(count()).toBe(1)
+    const unread = reads(null, [8, 2])
+    const again = keptSshVersion(unread.read, () => true)
+    expect(await again()).toBeNull()
+    await settled()
+    expect(await again()).toEqual([8, 2])
+    expect(unread.count()).toBe(2)
+  })
+
+  it('the rule is asked when the version is read, not when the runner is made', async () => {
+    let rule = false
+    const { read, count } = reads([8, 1], [8, 1], [8, 1])
+    const kept = keptSshVersion(read, () => rule)
+    expect(await kept()).toEqual([8, 1])
+    await settled()
+    expect(await kept()).toEqual([8, 1])
+    expect(count()).toBe(2)
+    rule = true
+    await settled()
+    expect(await kept()).toEqual([8, 1])
+    await settled()
+    expect(await kept()).toEqual([8, 1])
+    expect(count()).toBe(3)
   })
 
   it('a version not read (null, or a read that failed) is read again', async () => {
