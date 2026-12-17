@@ -1241,12 +1241,68 @@ describe('the title facts (LOGS40)', () => {
     expect(n.takeFacts()).toEqual({})
   })
 
-  it('a queued prompt is counted once: the queue record gives no row, the user\'s own entry gives one', () => {
-    const n = makeNormalizer()
-    const queued = n.push(line({ type: 'queue-operation', operation: 'enqueue', timestamp: '2024-01-15T10:00:00.000Z', content: 'also add a test please' }))
-    expect(queued).toEqual([])
-    const sent = n.push(line(userEntry('also add a test please')))
-    expect(sent.map((r) => [r.role, r.kind, r.content])).toEqual([['user', 'message', 'also add a test please']])
-    expect(n.takeFacts()).toEqual({})
+  // A prompt typed while a reply is still running: Claude Code writes a queue record (and
+  // may never write a user entry for it). It is the reader's prompt, counted once.
+  describe('a prompt typed while a reply runs (made-up fixture of the public record format)', () => {
+    const enqueue = (content: unknown, at = '2024-01-15T10:00:00.000Z') =>
+      line({ type: 'queue-operation', operation: 'enqueue', timestamp: at, sessionId: 's1', content })
+
+    it('a queue record with no user entry after it is one prompt of the reader', () => {
+      const n = makeNormalizer()
+      const rows = n.push(enqueue('also add a test please'))
+      expect(rows.map((r) => [r.role, r.kind, r.content])).toEqual([['user', 'message', 'also add a test please']])
+      expect(rows[0].ts).toBe(Date.parse('2024-01-15T10:00:00.000Z'))
+      // the later records of the queue (dequeue, remove) are metadata
+      expect(n.push(line({ type: 'queue-operation', operation: 'dequeue', timestamp: '2024-01-15T10:00:05.000Z', sessionId: 's1' }))).toEqual([])
+    })
+
+    it('when the user entry follows, the prompt is still counted once', () => {
+      const n = makeNormalizer()
+      const queued = n.push(enqueue('also add a test please'))
+      const sent = n.push(line(userEntry('also add a test please', { timestamp: '2024-01-15T10:00:07.000Z' })))
+      expect(queued.length + sent.length).toBe(1)
+      expect(n.takeFacts()).toEqual({})
+    })
+
+    it('two prompts with the same words are two prompts, each met once', () => {
+      const n = makeNormalizer()
+      const a = n.push(enqueue('yes'))
+      const b = n.push(enqueue('yes', '2024-01-15T10:00:02.000Z'))
+      const c = n.push(line(userEntry('yes', { timestamp: '2024-01-15T10:00:03.000Z' })))
+      const d = n.push(line(userEntry('yes', { timestamp: '2024-01-15T10:00:04.000Z' })))
+      const e = n.push(line(userEntry('yes', { timestamp: '2024-01-15T10:00:09.000Z' })))
+      expect(a.length + b.length).toBe(2)
+      expect(c).toEqual([])
+      expect(d).toEqual([])
+      expect(e.map((r) => r.content)).toEqual(['yes'])
+    })
+
+    it('rows keep rising indexes whatever the mix', () => {
+      const n = makeNormalizer()
+      const rows = [
+        ...n.push(line(userEntry('first'))),
+        ...n.push(enqueue('second')),
+        ...n.push(line(assistantEntry('ok'))),
+        ...n.push(line(userEntry('second', { timestamp: '2024-01-15T10:02:00.000Z' }))),
+        ...n.push(line(userEntry('third', { timestamp: '2024-01-15T10:03:00.000Z' }))),
+      ]
+      expect(rows.map((r) => r.idx)).toEqual([0, 1, 2, 3])
+      expect(rows.map((r) => r.content)).toEqual(['first', 'second', 'ok', 'third'])
+    })
+
+    it('an empty or odd queue record gives no row, and a slash command typed meanwhile is a command', () => {
+      const n = makeNormalizer()
+      expect(n.push(enqueue(''))).toEqual([])
+      expect(n.push(enqueue(5))).toEqual([])
+      expect(n.push(line({ type: 'queue-operation', operation: 'remove', timestamp: '2024-01-15T10:00:00.000Z' }))).toEqual([])
+      expect(n.push(enqueue('<command-name>/compact</command-name>'))[0].kind).toBe('command')
+    })
+
+    it('a queue record in a stretch left out gives no row but leaves its divider', () => {
+      const n = makeNormalizer({ skip: (t) => t !== null && t < Date.parse('2024-01-15T10:30:00.000Z'), skippedLabel: 'off' })
+      expect(n.push(enqueue('typed while logging was off'))).toEqual([])
+      const kept = n.push(line(userEntry('after', { timestamp: '2024-01-15T11:00:00.000Z' })))
+      expect(kept.map((r) => [r.role, r.kind])).toEqual([['system', 'clear'], ['user', 'message']])
+    })
   })
 })

@@ -78,6 +78,9 @@ export interface NormalizerStats {
   unknownTypes: string[]
 }
 
+/** The most queued prompts one normalizer waits to meet again. */
+const QUEUED_MAX = 32
+
 /** The most record-type names one normalizer keeps in stats.unknownTypes. */
 const UNKNOWN_TYPES_MAX = 32
 
@@ -174,6 +177,7 @@ function recordTime(value: unknown): number | null {
 function yieldsRows(obj: Record<string, unknown>): boolean {
   if (obj['isMeta'] === true) return false
   const type = typeof obj['type'] === 'string' ? obj['type'] : undefined
+  if (type === 'queue-operation') return obj['operation'] === 'enqueue' && typeof obj['content'] === 'string' && obj['content'].trim() !== ''
   if (type !== 'user' && type !== 'assistant') return false
   const message = obj['message']
   if (message === null || typeof message !== 'object' || Array.isArray(message)) return false
@@ -220,6 +224,32 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     return out
   }
 
+  // LOGS40: the words the reader typed while a reply was running, from queue records,
+  // that no user entry has repeated yet. Claude Code may write the user entry later
+  // (then the prompt is counted once, by the queue record) or never (then the queue
+  // record is the only place it is written).
+  const queued: string[] = []
+
+  function processQueueRecord(obj: Record<string, unknown>): NewMessage[] {
+    const content = obj['content']
+    if (obj['operation'] !== 'enqueue' || typeof content !== 'string' || content.trim() === '') {
+      stats.skippedMeta++
+      return []
+    }
+    queued.push(content.trim())
+    if (queued.length > QUEUED_MAX) queued.shift()
+    return [{ idx: nextIdx++, ts: resolveTs(obj), role: 'user', kind: classifyUserText(content), content }]
+  }
+
+  /** A user entry that repeats words a queue record already gave: met once, and not a row of its own. */
+  function metQueued(role: string, isSidechain: boolean, content: string): boolean {
+    if (role !== 'user' || isSidechain || queued.length === 0) return false
+    const at = queued.indexOf(content.trim())
+    if (at < 0) return false
+    queued.splice(at, 1)
+    return true
+  }
+
   const stats: NormalizerStats = { malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0, unknownTypes: [] }
 
   function push(line: string): NewMessage[] {
@@ -250,6 +280,9 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     }
 
     const entryType = typeof obj['type'] === 'string' ? obj['type'] : undefined
+
+    // 2b. A prompt typed while a reply runs: the queue record is the reader's words.
+    if (entryType === 'queue-operation') return processQueueRecord(obj)
 
     // 3. Known metadata/skip types
     if (entryType !== undefined && SKIP_TYPES.has(entryType)) {
@@ -317,6 +350,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     // --- Plain string content (13k real entries) ---
     if (typeof content === 'string') {
       if (content.trim() === '') return []
+      if (metQueued(role, isSidechain, content)) return []
       return [
         {
           idx: nextIdx++,
@@ -354,7 +388,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     const flushMessage = () => {
       if (textFragments.length > 0) {
         const content = textFragments.join('\n\n')
-        if (content.trim() !== '') {
+        if (content.trim() !== '' && !metQueued(role, isSidechain, content)) {
           out.push({
             idx: nextIdx++,
             ts,
