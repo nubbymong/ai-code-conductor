@@ -258,14 +258,16 @@ function sessionName(s: PartSession): string {
 }
 
 /** What a helper card says of one of its machine's tabs, or null. A helper that stopped reporting is
- *  every tab's there. A machine that cannot be reached is a tab's only when that tab has ended and the
- *  app holds no link to a holder there: a tab whose link is up is never named by a card read that may be
- *  older than its link, and a card that needs a check, has failed or is not installed is not a lost link
- *  at all (the card says it in the Services overlay). */
+ *  every tab's there. A machine is Unreachable for a tab only when its card says the unreachable is a
+ *  lost link (linkLost: a tab gave up its link there, no holder is linked now, no Check has answered
+ *  since) and that tab has ended: a tab whose link is up is never named by a card read that may be older
+ *  than its link, a card that is unreachable only because its last Check failed (which no later link
+ *  clears) is not a lost link, and a card that needs a check, has failed or is not installed is not one
+ *  either (the card says it in the Services overlay). */
 function cardSays(card: HelperCardModel | undefined, s: PartSession): MachineState | null {
   if (!card || card.state.tone !== 'needs') return null
   if (card.state.word === 'not reporting') return 'not-reporting'
-  if (card.state.word === 'unreachable' && !card.running && s.ptyExited === true && s.neverStarted !== true) return 'unreachable'
+  if (card.linkLost && s.ptyExited === true && s.neverStarted !== true) return 'unreachable'
   return null
 }
 

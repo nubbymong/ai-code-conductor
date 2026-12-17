@@ -280,19 +280,26 @@ describe('the machine part', () => {
     expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', expect.objectContaining({ tag: 'app-deps' }))
   })
 
-  it('a machine whose card says unreachable while its tab\'s link is up (a read older than the link) draws nothing, and no Reconnect', async () => {
-    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: false, state: { tone: 'needs', word: 'unreachable' } }
+  it('a machine whose card says its link is lost while its tab\'s link is up (a read older than the link) draws nothing, and no Reconnect', async () => {
+    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: false, linkLost: true, state: { tone: 'needs', word: 'unreachable' } }
     arrange({ sessions: [T1], cards: [card] })
     await mount()
     expect(container.innerHTML).toBe('')
   })
 
-  it('a card that says unreachable for a tab that has ended draws the part, with Reconnect', async () => {
-    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: false, state: { tone: 'needs', word: 'unreachable' } }
+  it('a card whose unreachable is a lost link, for a tab that has ended, draws the part, with Reconnect', async () => {
+    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: false, linkLost: true, state: { tone: 'needs', word: 'unreachable' } }
     arrange({ sessions: [{ ...T1, ptyExited: true }], cards: [card] })
     await mount()
     expect(q('status-out-machine-state')?.textContent).toBe('Unreachable')
     expect(q('status-out-reconnect')).not.toBeNull()
+  })
+
+  it('a card that is unreachable only because its last Check failed, for a tab that has ended, draws nothing', async () => {
+    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: false, linkLost: false, state: { tone: 'needs', word: 'unreachable' } }
+    arrange({ sessions: [{ ...T1, ptyExited: true }], cards: [card] })
+    await mount()
+    expect(container.innerHTML).toBe('')
   })
 
   it('a card that needs a check, with a tab open there, draws nothing', async () => {
