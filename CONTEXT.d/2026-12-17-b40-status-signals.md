@@ -178,3 +178,15 @@ id and two state words.
   Its fold must not slide out for Starting or Restarting. `useHelperCards` is still
   mounted in the pill for its poll and for `useLatestHelperCards`; PR 2 lifts it.
 - **PR 3:** the setup step, and the Setup page's default and Sentinel-seen defaults.
+
+### The Windows installer probe's wait for the window, read at the merge into beta.40
+
+`tests/unit/main/installer-nsis-behaviour.test.ts` starts a copy of the probe app and waits 10 s for its window
+(`startCopy`, the line that expects "the window is up"). That wait was lost in two earlier CI runs
+(49468174757 and 50080041064). The dispatch of this merge, run 50108092195 on tip c56c0db7f with the Windows
+unit suite, Snap e2e and the remote helper e2e legs on, is the next reading: the file passed on both Windows
+runners (114 of 114 tests; windows-2025 in 155.0 s and windows-11-arm in 195.9 s, both in test part 2 of 4), and
+the other Windows test parts, the Windows build and native tests, Snap e2e and the six remote helper e2e legs
+were green. One green reading does not show that 10 s is long enough: the wait was lost twice before and is
+not changed here. If the case is lost again, the answer is a longer wait in `startCopy`, in its own commit,
+with the reason, not a re-run.
