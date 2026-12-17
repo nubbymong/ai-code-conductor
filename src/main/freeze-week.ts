@@ -11,23 +11,26 @@
 // 30 hours before anything showed it). Services, Advanced lists the rows (This
 // week) and the Services part of the title bar says Slow for a raised cause.
 //
-// What a row may say: a label is the base name of a file or a program, an IPC
-// channel or a name in the app's own code, with every id masked (a long digit
-// or hex run, a GUID): never a folder, an account, a machine or a session. A
-// name that is not a plain file name of a known kind reads 'a file' (it has a
-// dot) or 'a folder' (it has none).
+// What a row may say: a label is the name of one of the app's own files or
+// programs (a fixed list below), an IPC channel or a name in the app's own code,
+// with every id masked (a long digit or hex run, a GUID): never a folder, an
+// account, a machine or a session. A file that is not on the list reads 'a json
+// file' (or 'a file'); a name with no dot reads 'a folder'.
 //
 // Never raised: a window freeze (Window), a freeze whose cause is the PC being
 // busy (PC busy), and the window's, the GPU's and the main process's CPU (they
 // are the user's work: listed when hot, never raised). A cause the freeze
 // record could not name (Not tracked) is a cause like any other.
 //
-// The read is once, at the start, off the main thread: each file is read by a
-// tail of at most 4 MB through the async file API, and a line is parsed only
-// when its time (read from the line's own head) is within the 14 days a week
-// and the week before need. Betas only: a stable build reads nothing and sends
-// nothing (the same rule as Freezes today). Freezes after the start arrive
-// through noteFreezeForWeek, and each hour's processes through noteHourlyProcs.
+// The read is once, at the start. The file read is asynchronous (each file by a
+// tail of at most 4 MB through the async file API); the split and the parse are
+// on the main thread, one file to a turn, and a line is parsed only when its
+// time (read from the line's own head) is within the 14 days a week and the
+// week before need (a full 4 MB tail of hourly lines held the thread 15.7 ms
+// at most, measured by the review). Betas only: a stable build reads nothing
+// and sends nothing (the same rule as Freezes today). Freezes after the start
+// arrive through noteFreezeForWeek, and each hour's processes through
+// noteHourlyProcs.
 import * as path from 'node:path'
 import { promises as fsp } from 'node:fs'
 import { WEEK_ROWS_MAX, type WeekRow } from '../shared/service-health'
@@ -62,10 +65,38 @@ const CAUSE_MAX = 100
 
 // ── The cause ───────────────────────────────────────────────────────────────
 
-/** A line's own words for a file: the kinds of file a row may name. */
-const FILE_EXT = new Set(['json', 'jsonl', 'db', 'sqlite', 'log', 'tmp', 'exe', 'dll', 'cmd', 'bat', 'ps1', 'js', 'cjs', 'mjs', 'ts', 'txt', 'lock', 'yml', 'yaml', 'toml', 'md', 'sh', 'node', 'ini', 'dat', 'bin', 'html', 'css', 'png', 'jpg'])
+/** The kinds of file a row may say it was one of. */
+const FILE_EXT = new Set(['json', 'jsonl', 'db', 'sqlite', 'log', 'tmp', 'dll', 'js', 'cjs', 'mjs', 'ts', 'txt', 'lock', 'yml', 'yaml', 'toml', 'node', 'dat', 'bin', 'css', 'png', 'jpg'])
+/** A program's extension: a row says 'a program'. */
+const PROGRAM_EXT = new Set(['exe', 'cmd', 'bat', 'com', 'ps1', 'sh'])
 /** What is left of a subject that is not a name: 'one folder', '# blanks', '# KB'. */
 const PHRASE = /^(?:#|one|an?|the|each|all)(?: (?:blanks?|folders?|files?|KB|MB|bytes|B))?$/
+
+/** The app's own fixed file names, which a row may name as they are. A file's name can hold a person's
+ *  own words (an account's address, a project, a host): anything not on this list reads as a file of
+ *  its kind, never by name. */
+const KNOWN_FILES = new Set([
+  '.backup-complete.json', '.claude.json', '.credentials.json', '.mcp.json', 'account-dashboard.json', 'account-web-sessions.json', 'accounts.json',
+  'app-meta.json', 'app-run.json', 'app-running.json', 'app.log', 'auth.json', 'bindings.json', 'browser.json', 'canvas.json', 'carry-marks.json',
+  'catalogue.json', 'claude-authority-manifest.json', 'cloud-agents.json', 'command-bar-ui.json', 'command-sections.json', 'commands.json',
+  'conductor-secret.json', 'conductor-shim.log', 'config-accounts.json', 'config-groups.json', 'config-sections.json', 'configs.json',
+  'decision-inbox.json', 'excalidraw.json', 'feature-state.json', 'findings.jsonl', 'freeze-counts.jsonl', 'freezes.jsonl', 'github-cache.json',
+  'github-config.json', 'hang-heartbeat.json', 'history.jsonl', 'hook.json', 'hooks.json', 'index.json', 'keybindings.json', 'kpi-extraction-failure.json',
+  'kpis.json', 'logging-gaps.json', 'logs.db', 'magic-buttons.json', 'manifest.json', 'mcp.json', 'memory-reads.json', 'model-data.json',
+  'model-pricing.json', 'openai-model-pricing.json', 'package.json', 'pick.json', 'platform-config.json', 'plugin.json', 'profiles.json', 'registry-overlay.json',
+  'registry.json', 'remote-machines.json', 'report.json', 'reviews.json', 'rules.json', 'sandbox_users.json', 'sentinel-state.json', 'session-accounts.json',
+  'session-state.json', 'settings.json', 'settings.local.json', 'setup_marker.json', 'source-hash.json', 'ssh-credentials.json', 'standing-approvals.json',
+  'tab-launch-accounts.json', 'tokenomics.db', 'transcripts.db', 'upgrade-move.json', 'ccc-usage-pause.json', 'usage-history.json', 'usage-snapshots.json',
+  'usage-tracking.json', 'vision-global.json', 'vision-started.json', 'window-state.json',
+])
+/** A file named by a fixed prefix and the rest of a name that holds an id or an address: the prefix and a mark. */
+const FILE_PREFIXES = ['rollout-', 'ccc-usage-cache-']
+/** The programs the app starts and a row may name (without their extension). */
+const KNOWN_PROGRAMS = new Set([
+  'aicc-helper', 'attrib', 'bash', 'cmd', 'conhost', 'curl', 'explorer', 'getmac', 'gh', 'git', 'icacls', 'lsof', 'net', 'netstat', 'node', 'nslookup',
+  'open', 'osascript', 'ping', 'powershell', 'ps', 'pwsh', 'reg', 'sc', 'scp', 'security', 'sh', 'ssh', 'ssh-keygen', 'takeown', 'tar', 'taskkill',
+  'tasklist', 'tmux', 'uname', 'unzip', 'where', 'which', 'wmic', 'wsl', 'zsh', 'claude',
+])
 
 /** Every id out: a GUID, a run of 8 or more hex digits, a run of 2 or more digits; a date or id
  *  made of such pieces collapses to one mark. */
@@ -78,7 +109,8 @@ function maskIds(s: string): string {
   return t
 }
 
-/** A subject (the part after 'of' or 'on'): its base name when it names a file, else a phrase of the app's own. */
+/** A subject (the part after 'of' or 'on'): the name of one of the app's own files or programs, else a
+ *  phrase of the app's own, else the kind of thing it was ('a json file', 'a program', 'a folder'). */
 function subjectOf(raw: string): string {
   // eslint-disable-next-line no-control-regex
   let s = raw.replace(/[\x00-\x1f\x7f]/g, '').trim()
@@ -87,10 +119,16 @@ function subjectOf(raw: string): string {
   s = maskIds(s)
   if (PHRASE.test(s)) return s
   if (!/^[\w#.-]+$/.test(s)) return 'a file'
-  const dot = s.lastIndexOf('.')
-  if (dot <= 0 && !s.startsWith('.')) return 'a folder'
-  const ext = s.slice(dot + 1).toLowerCase()
-  return FILE_EXT.has(ext) ? s : (s.startsWith('.') && dot === 0 ? 'a folder' : 'a file')
+  const lower = s.toLowerCase()
+  const dot = lower.lastIndexOf('.')
+  const ext = dot > 0 ? lower.slice(dot + 1) : ''
+  if (KNOWN_FILES.has(lower)) return lower
+  if (KNOWN_PROGRAMS.has(lower) || (PROGRAM_EXT.has(ext) && KNOWN_PROGRAMS.has(lower.slice(0, dot)))) return lower
+  const prefix = FILE_PREFIXES.find((p) => lower.startsWith(p))
+  if (prefix) return `${prefix}#${FILE_EXT.has(ext) ? `.${ext}` : ''}`
+  if (dot <= 0) return 'a folder'
+  if (PROGRAM_EXT.has(ext)) return 'a program'
+  return FILE_EXT.has(ext) ? `a ${ext} file` : 'a file'
 }
 
 /** An operation's label as a row says it. */
@@ -104,37 +142,59 @@ export function labelOf(raw: string): string {
 
 const FRAME = /^(.*) \((.*):(\d+)\)$/
 const APP_SCRIPT = /\.(?:[cm]?js|[jt]sx?)$/i
+/** The chunk the app's timing wrappers are bundled in (its name carries a hash that changes with each build). */
+const TIMING_CHUNK = /^loop-stall-monitor/i
+/** A frame name that says nothing of who called: an anonymous function, a getter, the app's own timing
+ *  and IPC wrappers, and the names a callback is given in a bundle (a timer's own callback is `run`). */
+const GENERIC_FRAME = /^(?:\(.*\)|(?:get|set) .*|clock|mainthreadclock|runtimed\w*|timedstart|timedhandler|func|run|handler|callback|cb|fn|next|then|resolve|reject|apply|call|emit|listener|executor|wrapper|anonymous)$/i
 
-/** Where the stall was called from: the name of the outermost frame in the app's own code (the
- *  entry the work came in by: a timer's callback, an IPC handler). The innermost is the helper
- *  every caller shares, so it would put different callers in one cause. An anonymous entry reads
- *  by its script's name. */
+/** A frame's function name as a row says it: the bundler's own number off its end (`run2` is `run`),
+ *  ids masked. */
+function frameNameOf(raw: string): string {
+  const base = raw.trim().replace(/^(.*[A-Za-z_$])\d{1,2}$/, '$1')
+  return maskIds(base)
+}
+
+/** Where the stall was called from: the name of the outermost frame in the app's own code that names a
+ *  caller (the entry the work came in by), skipping what only wraps a call (a timing wrapper, a getter,
+ *  an anonymous function, a timer's `run`). The innermost is the helper every caller shares, so it would
+ *  put different callers in one cause. Null when no frame names one. */
 function originOf(rec: FreezeRecord): string | null {
   const st = rec.stack
   const frames = st && typeof st === 'object' && Array.isArray(st.frames) ? st.frames : []
-  let first: string | null = null
   for (let i = frames.length - 1; i >= 0; i--) {
     const f = frames[i]
     const m = typeof f === 'string' ? FRAME.exec(f) : null
     if (!m) continue
     const script = (m[2].split(/[\\/]/).pop() ?? '').replace(/^node:/, '')
-    if (!APP_SCRIPT.test(script)) continue
-    const fn = maskIds(m[1].trim())
-    if (/^[A-Za-z_$][\w$.<>#]*$/.test(fn)) return fn.slice(0, 40)
-    first = maskIds(script).slice(0, 40)
+    if (!APP_SCRIPT.test(script) || TIMING_CHUNK.test(script)) continue
+    const fn = frameNameOf(m[1])
+    if (GENERIC_FRAME.test(fn) || !/^[A-Za-z_$][\w$.<>#]*$/.test(fn)) continue
+    return fn.slice(0, 40)
   }
-  return first
+  return null
 }
 
-/** The cause of one freeze: 'readFileSync of settings.json from tick'; the slow call with no stack
- *  says ', no stack'; nothing in flight reads as Freezes today does (App, PC busy, Not tracked). */
+/** The operation a freeze waited on: the innermost file or program in flight (a call under an IPC call is
+ *  what the call waited on), else the IPC call, else the slowest call it saw. */
+function opLabelOf(rec: FreezeRecord): string {
+  const labels = (rec.inFlight ?? []).map((o) => o.label).filter((l): l is string => typeof l === 'string' && l !== '')
+  const under = [...labels].reverse().find((l) => !/^ipc /.test(l))
+  return under ?? labels[0] ?? rec.slowest?.label ?? ''
+}
+
+/** The cause of one freeze: 'existsSync of settings.json from readWatchdogSettings'; a stack with no
+ *  caller named says ', no named caller', none at all ', no stack'; nothing in flight reads as Freezes
+ *  today does (App, PC busy, Not tracked). */
 export function causeOf(rec: FreezeRecord): string {
   if (rec.kind === 'window') return 'Window'
-  const op = (rec.inFlight ?? []).map((o) => o.label).find((l) => !!l) ?? rec.slowest?.label ?? ''
+  const op = opLabelOf(rec)
   if (!op) return shortWhat(rec)
   const label = labelOf(op)
   const origin = originOf(rec)
-  return (origin ? `${label} from ${origin}` : `${label}, no stack`).slice(0, CAUSE_MAX)
+  const frames = rec.stack && typeof rec.stack === 'object' && Array.isArray(rec.stack.frames) ? rec.stack.frames : []
+  const note = frames.length > 0 ? ', no named caller' : ', no stack'
+  return (origin ? `${label} from ${origin}` : `${label}${note}`).slice(0, CAUSE_MAX)
 }
 
 // ── The week ────────────────────────────────────────────────────────────────
@@ -335,7 +395,7 @@ async function readFiles(d: FreezeWeekDeps, name: string, since: number, timeOf:
 
 /** Start the week: read the files once (betas), then keep what comes after. Settles once read. */
 export async function startFreezeWeek(d: FreezeWeekDeps): Promise<void> {
-  _resetFreezeWeekForTest()
+  forgetWeek()
   deps = d
   if (!d.showFreezes) return
   const since = wall() - 2 * WEEK_MS
@@ -381,8 +441,8 @@ export function freezeWeekNow(): { week: WeekRow[]; raise: string[] } | null {
   return { week: cached.value.rows.map((r) => ({ ...r })), raise: [...cached.value.raise] }
 }
 
-/** Test-only: forget the week. */
-export function _resetFreezeWeekForTest(): void {
+/** Forget the week (a start begins from nothing). */
+function forgetWeek(): void {
   deps = null
   freezes = []
   hours = []
@@ -390,4 +450,9 @@ export function _resetFreezeWeekForTest(): void {
   hourKeys = new Set()
   version = 0
   cached = null
+}
+
+/** Test-only: forget the week. */
+export function _resetFreezeWeekForTest(): void {
+  forgetWeek()
 }

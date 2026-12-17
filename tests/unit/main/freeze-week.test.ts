@@ -11,7 +11,9 @@
 // masked: never a folder, an account, a machine or a session.
 //
 // The fixture is made up, with the shapes of one real list: 27 freezes in 8
-// causes.
+// causes, and the stack frames are the shapes the watchdog captured on the
+// installed app (a timer's `run` and `run2`, the timing wrappers in their own
+// chunk, an IPC handler's wrapper, the node internals).
 import { describe, it, expect, beforeEach } from 'vitest'
 import * as W from '../../../src/main/freeze-week'
 import type { FreezeRecord } from '../../../src/main/freeze-record'
@@ -34,22 +36,35 @@ const fsOp = (call: string, file: string, ms: number, frames: string[] | undefin
   rec({ ms, agoMs, inFlight: [{ label: `fs.${call} of ${file}`, ms, overlapMs: ms }], stack: frames ? { frames } : { error: 'not taken' } })
 const N = (n: number, f: (i: number) => FreezeRecord): FreezeRecord[] => Array.from({ length: n }, (_, i) => f(i))
 
+// The frames as the watchdog captured them on the installed app, innermost first (names and script base
+// names are real; the line numbers are made up).
+const CLOCK = ['get performance (util:1)', 'clock (loop-stall-monitor-CJAbo8n4.js:94)', 'mainThreadClock (loop-stall-monitor-CJAbo8n4.js:90)']
+const TIMER_TAIL = ['listOnTimeout (timers:5)', 'processTimers (timers:6)']
+/** The watchdog's timer reading settings.json: `run` in one build, `run2` in another (the bundler's own number). */
+const settingsFromTimer = (run: string) => [...CLOCK, '(anonymous) (index.js:812)', 'readConfig (index.js:640)', 'readWatchdogSettings (index.js:1210)', 'silenceWindowMs (index.js:1230)', `${run} (index.js:1244)`, ...TIMER_TAIL]
+const rolloutRead = [...CLOCK, 'runTimedFs (index.js:223)', '(anonymous) (index.js:7)', 'readNew (index.js:1258)', '(anonymous) (index.js:1073)', ...TIMER_TAIL]
+const icaclsFromRotation = ['ErrnoException (errors:1)', 'spawnSync (child_process:1)', 'spawnSync (child_process:2)', 'execFileSync (child_process:3)', 'func (node_init:3)', '(anonymous) (index.js:5)', 'timedStart (loop-stall-monitor-DZ1vgSJ7.js:70)', '(anonymous) (index.js:6)', 'windowsAclEntries (index.js:365)', 'runAclStepsHere (index.js:300)', 'hardenDirAclWindows (index.js:1294)', 'hardenCredentialDir (index.js:1416)', 'writeCanonicalIdentity (index.js:3859)', 'backupProfileHomeToCanonical (index.js:4178)', 'followCredentialRotation (index.js:429)']
+const icaclsFromSessionStart = ['ErrnoException (errors:1)', 'spawnSync (child_process:1)', 'spawnSync (child_process:2)', 'execFileSync (child_process:3)', 'func (node_init:3)', '(anonymous) (index.js:5)', 'timedStart (loop-stall-monitor-DZ1vgSJ7.js:70)', '(anonymous) (index.js:6)', 'icaclsStatus (index.js:340)', 'runAclStepsHere (index.js:300)', 'hardenDirAclWindows (index.js:1294)', 'hardenCredentialDir (index.js:1416)', 'writeLocalSessionStatusUrl (index.js:900)', 'writeLocalSessionSettings (index.js:880)', 'spawnPtyResolved (index.js:700)', '(anonymous) (index.js:8)']
+/** An IPC handler: the app's timing wrapper is the outer frame. */
+const machinesState = [...CLOCK, '(anonymous) (index.js:1)', 'readConfig (index.js:640)', 'savedSettings (index.js:50)', '(anonymous) (index.js:60)', '(anonymous) (index.js:61)', 'timedHandler (index.js:41)', '(anonymous) (index.js:42)']
+const helperStart = ['get hasSubscribers (diagnostics_channel:1)', 'spawn (child_process:1)', 'spawn (child_process:2)', 'execFile (child_process:3)', '(anonymous) (node_init:3)', '(anonymous) (index.js:1)', 'timedStart (loop-stall-monitor-CJAbo8n4.js:70)', '(anonymous) (index.js:2)', '(anonymous) (index.js:3)', 'execHelper (index.js:100)', 'list (index.js:90)', 'processTicksAndRejections (task_queues:1)']
+
 /** 27 freezes in 8 causes: the shapes of the list the scope gave. */
 function fixture(): FreezeRecord[] {
-  const timer = ['readFileSync (fs:400)', 'readSettings (index.js:90)', 'tick (index.js:12)']
   return [
-    // settings.json from the watchdog's timer: 13 x, 178 s
-    ...N(13, (i) => fsOp('readFileSync', 'settings.json', i === 12 ? 10_000 : 14_000, timer, (1 + (i % 6)) * DAY - 5 * H)),
+    // settings.json from the watchdog's timer: 13 x, 178 s (8 in one build, 5 in another: one cause)
+    ...N(13, (i) => fsOp('existsSync', 'settings.json', i === 12 ? 10_000 : 14_000, settingsFromTimer(i < 8 ? 'run' : 'run2'), (1 + (i % 6)) * DAY - 5 * H)),
     // settings.json, no stack: 2 x, 56 s
-    ...N(2, (i) => fsOp('readFileSync', 'settings.json', 28_000, undefined, (2 + i) * DAY)),
+    ...N(2, (i) => fsOp('existsSync', 'settings.json', 28_000, undefined, (2 + i) * DAY)),
     // the rollout reader: 4 x, 50 s, a file named by date and id
-    ...N(4, (i) => fsOp('readFileSync', `rollout-2026-12-1${i}T10-20-30-0198aa11-2222-3333-4444-55556666777${i}.jsonl`, i === 3 ? 12_500 : 12_500, ['readFileSync (fs:400)', 'readRollout (index.js:7)'], (1 + i) * DAY + 2 * H)),
-    rec({ ms: 37_300, agoMs: 3 * DAY + H, inFlight: [{ label: 'start of git.exe', ms: 37_300, overlapMs: 37_300 }], stack: { frames: ['spawn (node:child_process:1)', 'runGit (index.js:55)'] } }),
-    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'attrib.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: ['spawnSync (node:child_process:2)', 'hardenDir (index.js:60)'] } }),
-    fsOp('readFileSync', 'settings.json', 22_100, ['readFileSync (fs:400)', 'machinesState (index.js:70)'], 5 * DAY + H),
+    ...N(4, (i) => fsOp('openSync', `rollout-2026-12-1${i}T10-20-30-0198aa11-2222-3333-4444-55556666777${i}.jsonl`, 12_500, rolloutRead, (1 + i) * DAY + 2 * H)),
+    rec({ ms: 37_300, agoMs: 3 * DAY + H, inFlight: [{ label: 'start of git.exe', ms: 37_300, overlapMs: 37_300 }], stack: { error: 'not taken' } }),
+    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'icacls.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: icaclsFromRotation } }),
+    // an IPC call that waited on settings.json: the file is the cause, not the handler's wrapper
+    rec({ ms: 22_100, agoMs: 5 * DAY + H, inFlight: [{ label: 'ipc machines:remote:state', ms: 22_100, overlapMs: 22_100 }, { label: 'fs.existsSync of settings.json', ms: 22_100, overlapMs: 22_100 }], slowest: { label: 'ipc machines:remote:state', ms: 22_100, overlapMs: 22_100 }, stack: { frames: machinesState } }),
     // nothing in flight: 4 x, 19 s
     ...N(4, (i) => rec({ ms: i === 0 ? 4_000 : 5_000, agoMs: (1 + i) * DAY + 7 * H, what: 'tick (no tracked app operation in flight)' })),
-    rec({ ms: 5_900, agoMs: 6 * DAY, inFlight: [{ label: 'start of session-helper.exe', ms: 5_900, overlapMs: 5_900 }], stack: { frames: ['spawn (node:child_process:1)', 'startHelper (index.js:80)'] } }),
+    rec({ ms: 5_900, agoMs: 6 * DAY, inFlight: [{ label: 'start of aicc-helper.exe', ms: 5_900, overlapMs: 5_900 }], stack: { frames: helperStart } }),
   ]
 }
 const light = (rs: FreezeRecord[]) => rs.map(W.lightOf)
@@ -58,14 +73,9 @@ beforeEach(() => { seq = 0; W._resetFreezeWeekForTest() })
 
 describe('the cause of a freeze', () => {
   it('names what was in flight and where it was called from; no stack says so; nothing in flight reads as the short form does', () => {
-    expect(W.causeOf(fsOp('readFileSync', 'settings.json', 9_000, ['readFileSync (fs:400)', 'tick (index.js:12)']))).toBe('readFileSync of settings.json from tick')
-    expect(W.causeOf(fsOp('readFileSync', 'settings.json', 9_000, undefined))).toBe('readFileSync of settings.json, no stack')
-    // Only the app's own frames name the origin (not Node's, not a line number), and by the outermost:
-    // the entry the work came in by, not the helper every caller shares.
-    expect(W.causeOf(fsOp('statSync', 'a.db', 9_000, ['statSync (node:internal/fs/utils:9)', 'statSync (fs:3)', 'checkDb (main.js:200)', 'run (main.js:5)', 'listOnTimeout (node:internal/timers:5)']))).toBe('statSync of a.db from run')
-    // An anonymous entry is read by its script's name.
-    expect(W.causeOf(fsOp('statSync', 'a.db', 9_000, ['statSync (fs:3)', 'checkDb (main.js:200)', '(anonymous) (main.js:5)']))).toBe('statSync of a.db from checkDb')
-    expect(W.causeOf(fsOp('statSync', 'a.db', 9_000, ['statSync (fs:3)', '(anonymous) (main.js:5)']))).toBe('statSync of a.db from main.js')
+    expect(W.causeOf(fsOp('existsSync', 'settings.json', 9_000, settingsFromTimer('run')))).toBe('existsSync of settings.json from silenceWindowMs')
+    expect(W.causeOf(fsOp('existsSync', 'settings.json', 9_000, undefined))).toBe('existsSync of settings.json, no stack')
+    expect(W.causeOf(fsOp('statSync', 'tokenomics.db', 9_000, ['statSync (fs:3)', '(anonymous) (index.js:5)']))).toBe('statSync of tokenomics.db, no named caller')
     expect(W.causeOf(rec({}))).toBe('Not tracked')
     expect(W.causeOf(rec({ ms: 4_000, cpu: { mainMs: 3_500 } }))).toBe('App')
     expect(W.causeOf(rec({ ms: 4_000, cpu: { mainMs: 100, lateMs: 1_500, pcPct: 40 } }))).toBe('PC busy')
@@ -73,11 +83,38 @@ describe('the cause of a freeze', () => {
     expect(W.causeOf(rec({ kind: 'window', what: 'the window (its page did not answer)' }))).toBe('Window')
   })
 
+  it('one cause is one row across builds: the bundler\'s number on a timer\'s name does not split it, and a timer\'s own name is no caller', () => {
+    const a = W.causeOf(fsOp('existsSync', 'settings.json', 9_000, settingsFromTimer('run')))
+    const b = W.causeOf(fsOp('existsSync', 'settings.json', 9_000, settingsFromTimer('run2')))
+    const c = W.causeOf(fsOp('existsSync', 'settings.json', 9_000, settingsFromTimer('run13')))
+    expect([a, b, c]).toEqual(['existsSync of settings.json from silenceWindowMs', 'existsSync of settings.json from silenceWindowMs', 'existsSync of settings.json from silenceWindowMs'])
+    // Only a number of one or two digits is the bundler's: three digits are part of the name, and read as an id (masked).
+    expect(W.causeOf(fsOp('existsSync', 'settings.json', 9_000, ['readConfig (index.js:1)', 'hashSha256 (index.js:2)']))).toBe('existsSync of settings.json from hashSha#')
+  })
+
+  it('the app\'s own wrappers name no caller: the timing chunk, an IPC handler\'s wrapper, anonymous functions and getters', () => {
+    // The IPC call waited on a file: the file is the cause, and the caller is the first name above the readers.
+    const machines = rec({ ms: 22_100, inFlight: [{ label: 'ipc machines:remote:state', ms: 22_100, overlapMs: 22_100 }, { label: 'fs.existsSync of settings.json', ms: 22_100, overlapMs: 22_100 }], stack: { frames: machinesState } })
+    expect(W.causeOf(machines)).toBe('existsSync of settings.json from savedSettings')
+    // Only the IPC call in flight: it is the cause, by its channel.
+    expect(W.causeOf(rec({ inFlight: [{ label: 'ipc machines:remote:state', ms: 1, overlapMs: 1 }], stack: { frames: machinesState } }))).toBe('ipc machines:remote:state from savedSettings')
+    // A handler with no name of its own: no caller named, said so.
+    expect(W.causeOf(rec({ inFlight: [{ label: 'ipc pty:resize', ms: 1, overlapMs: 1 }], stack: { frames: ['(anonymous) (index.js:1)', 'timedHandler (index.js:41)', '(anonymous) (index.js:42)'] } }))).toBe('ipc pty:resize, no named caller')
+  })
+
+  it('two callers of one helper are two causes: the outermost caller names it, not the helper they share', () => {
+    const label = [{ label: 'icacls.exe on one folder', ms: 22_900, overlapMs: 22_900 }]
+    expect(W.causeOf(rec({ inFlight: label, stack: { frames: icaclsFromRotation } }))).toBe('icacls.exe on one folder from followCredentialRotation')
+    expect(W.causeOf(rec({ inFlight: label, stack: { frames: icaclsFromSessionStart } }))).toBe('icacls.exe on one folder from spawnPtyResolved')
+    expect(W.causeOf(rec({ inFlight: [{ label: 'start of aicc-helper.exe', ms: 5_900, overlapMs: 5_900 }], stack: { frames: helperStart } }))).toBe('start of aicc-helper.exe from list')
+    expect(W.causeOf(fsOp('openSync', 'rollout-2026-12-14T05-07-18-01a2f.jsonl', 4_000, rolloutRead))).toBe('openSync of rollout-#.jsonl from readNew')
+  })
+
   it('a slowest call alone names it, without its length', () => {
     expect(W.causeOf(rec({ slowest: { label: 'ipc pty:resize', ms: 40, overlapMs: 40 } }))).toBe('ipc pty:resize, no stack')
   })
 
-  it('ids are masked and no folder, profile or account name is kept', () => {
+  it('ids are masked and no folder, profile, account, person or project name is kept', () => {
     const labels = [
       'fs.readdirSync of profile-mt4okz66-147e4a',
       'fs.readFileSync of C:\\Users\\Someone Real\\AppData\\Roaming\\app\\accounts.json',
@@ -87,20 +124,35 @@ describe('the cause of a freeze', () => {
       'ipc session:save:4f9a2c1d7e',
       'make of 12 blanks',
       'fs.readdirSync of AcmeCorp',
+      // The usage cache is named by an account's address (adoptStatusLineCaches), so is a file the user names.
+      'fs.lstatSync of ccc-usage-cache-jane_doe_example_com.json',
+      'fs.readFileSync of jane.smith.json',
+      'fs.readFileSync of build-box-7.json',
+      'fs.readFileSync of D:\\Projects\\Moonshot\\roadmap.md',
+      'start of my-secret-deploy.cmd',
+      'start of C:\\Tools\\Acme\\acme-sync.exe',
+      'start of git.exe',
     ]
     const out = labels.map((l) => W.causeOf(rec({ inFlight: [{ label: l, ms: 5_000, overlapMs: 5_000 }], stack: { frames: ['f (index.js:1)'] } })))
     expect(out).toEqual([
       'readdirSync of a folder from f',
       'readFileSync of accounts.json from f',
       'statSync of a file from f',
-      'readFileSync of #.json from f',
-      'readFileSync of session-#.jsonl from f',
+      'readFileSync of a json file from f',
+      'readFileSync of a jsonl file from f',
       'ipc session:save:# from f',
       'make of # blanks from f',
       'readdirSync of a folder from f',
+      'lstatSync of ccc-usage-cache-#.json from f',
+      'readFileSync of a json file from f',
+      'readFileSync of a json file from f',
+      'readFileSync of a file from f',
+      'start of a program from f',
+      'start of a program from f',
+      'start of git.exe from f',
     ])
     const text = out.join('|')
-    for (const bad of ['profile', 'Someone', 'someone', 'example', 'Acme', '0198', '4f9a', '\\', '/home']) expect(text).not.toContain(bad)
+    for (const bad of ['profile', 'Someone', 'someone', 'example', 'Acme', 'acme', '0198', '4f9a', '\\', '/home', 'jane', 'doe', 'smith', 'build-box', 'Moonshot', 'roadmap', 'secret', 'deploy']) expect(text).not.toContain(bad)
     // The origin is a name in the app's own code, masked the same way.
     expect(W.causeOf(rec({ inFlight: [{ label: 'start of git.exe', ms: 1, overlapMs: 1 }], stack: { frames: ['run4f9a2c1d7e (index.js:1)'] } }))).toBe('start of git.exe from run#')
   })
@@ -112,27 +164,27 @@ describe('the week', () => {
     expect(recs).toHaveLength(27)
     const w = W.weekOf(light(recs), [], NOW)
     expect(w.rows.map((r) => [r.cause, r.times, r.ms])).toEqual([
-      ['readFileSync of settings.json from tick', 13, 178_000],
-      ['readFileSync of settings.json, no stack', 2, 56_000],
-      ['readFileSync of rollout-#.jsonl from readRollout', 4, 50_000],
-      ['start of git.exe from runGit', 1, 37_300],
-      ['attrib.exe on one folder from hardenDir', 1, 22_900],
-      ['readFileSync of settings.json from machinesState', 1, 22_100],
+      ['existsSync of settings.json from silenceWindowMs', 13, 178_000],
+      ['existsSync of settings.json, no stack', 2, 56_000],
+      ['openSync of rollout-#.jsonl from readNew', 4, 50_000],
+      ['start of git.exe, no stack', 1, 37_300],
+      ['icacls.exe on one folder from followCredentialRotation', 1, 22_900],
+      ['existsSync of settings.json from savedSettings', 1, 22_100],
       ['Not tracked', 4, 19_000],
-      ['start of session-helper.exe from startHelper', 1, 5_900],
+      ['start of aicc-helper.exe from list', 1, 5_900],
     ])
   })
 
   it('a cause is raised at 3 times or 60 s in the week: not at 2 times, not at 59.9 s', () => {
     const w = W.weekOf(light(fixture()), [], NOW)
-    expect(w.raise).toEqual(['readFileSync of settings.json from tick', 'readFileSync of rollout-#.jsonl from readRollout', 'Not tracked'])
+    expect(w.raise).toEqual(['existsSync of settings.json from silenceWindowMs', 'openSync of rollout-#.jsonl from readNew', 'Not tracked'])
     const at = (rs: FreezeRecord[]) => W.weekOf(light(rs), [], NOW).raise
-    expect(at(N(2, () => fsOp('readFileSync', 'a.json', 10_000, undefined)))).toEqual([])
-    expect(at(N(3, () => fsOp('readFileSync', 'a.json', 2_000, undefined)))).toEqual(['readFileSync of a.json, no stack'])
-    expect(at([fsOp('readFileSync', 'a.json', 59_900, undefined)])).toEqual([])
-    expect(at([fsOp('readFileSync', 'a.json', 60_000, undefined)])).toEqual(['readFileSync of a.json, no stack'])
+    expect(at(N(2, () => fsOp('readFileSync', 'configs.json', 10_000, undefined)))).toEqual([])
+    expect(at(N(3, () => fsOp('readFileSync', 'configs.json', 2_000, undefined)))).toEqual(['readFileSync of configs.json, no stack'])
+    expect(at([fsOp('readFileSync', 'configs.json', 59_900, undefined)])).toEqual([])
+    expect(at([fsOp('readFileSync', 'configs.json', 60_000, undefined)])).toEqual(['readFileSync of configs.json, no stack'])
     // Two freezes of 30 s each reach the 60 s with only two times.
-    expect(at(N(2, () => fsOp('readFileSync', 'a.json', 30_000, undefined)))).toEqual(['readFileSync of a.json, no stack'])
+    expect(at(N(2, () => fsOp('readFileSync', 'configs.json', 30_000, undefined)))).toEqual(['readFileSync of configs.json, no stack'])
   })
 
   it("'Not tracked' and 'App' count as causes; 'PC busy' and a window freeze never raise", () => {
@@ -148,11 +200,11 @@ describe('the week', () => {
   })
 
   it('only a freeze in the 7 days counts; a cause is new when the week before had none', () => {
-    const recent = [fsOp('readFileSync', 'a.json', 5_000, undefined, DAY), rec({ ms: 3_000, agoMs: 2 * DAY })]
+    const recent = [fsOp('readFileSync', 'configs.json', 5_000, undefined, DAY), rec({ ms: 3_000, agoMs: 2 * DAY })]
     const before = [rec({ ms: 3_000, agoMs: 9 * DAY }), rec({ ms: 3_000, agoMs: 20 * DAY })]
     const w = W.weekOf(light([...recent, ...before]), [], NOW)
     expect(w.rows.map((r) => [r.cause, r.times, r.isNew === true])).toEqual([
-      ['readFileSync of a.json, no stack', 1, true],
+      ['readFileSync of configs.json, no stack', 1, true],
       ['Not tracked', 1, false],
     ])
     // A freeze 8 days ago is the week before's; one 15 days ago is neither.
@@ -169,13 +221,14 @@ describe('the week', () => {
   })
 
   it('at most 8 rows: a raised cause is never cut for a longer one that is not', () => {
-    const many = N(12, (i) => fsOp('readFileSync', `f${String.fromCharCode(97 + i)}.json`, 5_000 + i * 1_000, undefined))
+    const names = ['settings.json', 'configs.json', 'reviews.json', 'profiles.json', 'accounts.json', 'canvas.json', 'commands.json', 'history.jsonl', 'tokenomics.db', 'logs.db', 'registry.json', 'window-state.json']
+    const many = N(12, (i) => fsOp('readFileSync', names[i], 5_000 + i * 1_000, undefined))
     // A short cause seen three times is raised.
-    const small = N(3, () => fsOp('readFileSync', 'tiny.json', 1_000, undefined))
+    const small = N(3, () => fsOp('readFileSync', 'kpis.json', 1_000, undefined))
     const w = W.weekOf(light([...many, ...small]), [], NOW)
     expect(w.rows).toHaveLength(8)
-    expect(w.rows.some((r) => r.cause === 'readFileSync of tiny.json, no stack')).toBe(true)
-    expect(w.raise).toEqual(['readFileSync of tiny.json, no stack'])
+    expect(w.rows.some((r) => r.cause === 'readFileSync of kpis.json, no stack')).toBe(true)
+    expect(w.raise).toEqual(['readFileSync of kpis.json, no stack'])
     // Longest first on show.
     const ms = w.rows.map((r) => r.ms)
     expect(ms).toEqual([...ms].sort((a, b) => b - a))
@@ -262,41 +315,41 @@ describe('reading seven days of the files, off the main thread', () => {
     const s = W.freezeWeekNow()!
     // The freezes longest first, then the process; the 9 are cut to 8 by dropping the shortest that is not raised.
     expect(s.week.map((r) => r.cause)).toEqual([
-      'readFileSync of settings.json from tick',
-      'readFileSync of settings.json, no stack',
-      'readFileSync of rollout-#.jsonl from readRollout',
-      'start of git.exe from runGit',
-      'attrib.exe on one folder from hardenDir',
-      'readFileSync of settings.json from machinesState',
+      'existsSync of settings.json from silenceWindowMs',
+      'existsSync of settings.json, no stack',
+      'openSync of rollout-#.jsonl from readNew',
+      'start of git.exe, no stack',
+      'icacls.exe on one folder from followCredentialRotation',
+      'existsSync of settings.json from savedSettings',
       'Not tracked',
       'Utility tokenomics CPU',
     ])
-    expect(s.raise).toEqual(['readFileSync of settings.json from tick', 'readFileSync of rollout-#.jsonl from readRollout', 'Not tracked', 'Utility tokenomics CPU'])
+    expect(s.raise).toEqual(['existsSync of settings.json from silenceWindowMs', 'openSync of rollout-#.jsonl from readNew', 'Not tracked', 'Utility tokenomics CPU'])
     expect(changed).toBe(1)
     const names = f.asked.map((a) => a.file)
     expect(names).toEqual(expect.arrayContaining(['freezes.jsonl', 'freezes.jsonl.1', 'freezes.jsonl.2', 'freezes.jsonl.3', 'freeze-counts.jsonl', 'freeze-counts.jsonl.1']))
   })
 
   it('is bounded: each read asks for a tail of at most 4 MB, the first line of a cut tail is dropped, a broken line is skipped', async () => {
-    const cutOff = fsOp('readFileSync', 'cut.json', 5_000, undefined)
-    const good = fsOp('readFileSync', 'a.json', 5_000, undefined)
+    const cutOff = fsOp('readFileSync', 'hooks.json', 5_000, undefined)
+    const good = fsOp('readFileSync', 'configs.json', 5_000, undefined)
     const text = lines([cutOff]) + `{"v":1,"atMs":${NOW - H},"ms":5000,"kind":"ma\n` + 'not json at all\n' + `{"v":2,"atMs":${NOW - H},"ms":1,"kind":"main","what":"x","at":"x","window":{}}\n` + lines([good])
     const f = files({ 'freezes.jsonl': text })
     const cut = async (file: string, maxBytes: number): Promise<Tail> => { const r = await f.readTail(file, maxBytes); return r ? { ...r, truncated: true } : r }
     await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: cut })
     // Cut: the first line starts inside a record, so it is dropped; the broken and the foreign-version lines are skipped.
-    expect(W.freezeWeekNow()!.week.map((r) => [r.cause, r.times])).toEqual([['readFileSync of a.json, no stack', 1]])
+    expect(W.freezeWeekNow()!.week.map((r) => [r.cause, r.times])).toEqual([['readFileSync of configs.json, no stack', 1]])
     for (const a of f.asked) expect(a.maxBytes).toBeLessThanOrEqual(4 * 1024 * 1024)
     expect(f.asked.length).toBeGreaterThan(0)
     // Whole: the same file gives both.
     await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
-    expect(W.freezeWeekNow()!.week.map((r) => r.cause).sort()).toEqual(['readFileSync of a.json, no stack', 'readFileSync of cut.json, no stack'])
+    expect(W.freezeWeekNow()!.week.map((r) => r.cause).sort()).toEqual(['readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack'])
   })
 
   it('a line older than 14 days is not parsed (the prefilter reads its time alone)', async () => {
     const old = rec({ ms: 9_000, agoMs: 20 * DAY })
     const bad = JSON.stringify(old).replace('"v":1', '"v":1,"x":' + '9'.repeat(10)) // still valid JSON
-    const f = files({ 'freezes.jsonl': bad + '\n' + lines([fsOp('readFileSync', 'a.json', 5_000, undefined)]) })
+    const f = files({ 'freezes.jsonl': bad + '\n' + lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)]) })
     await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
     expect(W.freezeWeekNow()!.week).toHaveLength(1)
   })
@@ -306,12 +359,12 @@ describe('reading seven days of the files, off the main thread', () => {
     await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: false, wallNow: () => NOW, readTail: f.readTail })
     expect(f.asked).toEqual([])
     expect(W.freezeWeekNow()).toBeNull()
-    W.noteFreezeForWeek(fsOp('readFileSync', 'a.json', 5_000, undefined))
+    W.noteFreezeForWeek(fsOp('readFileSync', 'configs.json', 5_000, undefined))
     expect(W.freezeWeekNow()).toBeNull()
   })
 
   it('a freeze recorded after the start joins the week once; the file read does not count it again', async () => {
-    const early = fsOp('readFileSync', 'a.json', 5_000, undefined)
+    const early = fsOp('readFileSync', 'configs.json', 5_000, undefined)
     const f = files({ 'freezes.jsonl': lines([early]) })
     await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
     W.noteFreezeForWeek(early)
@@ -320,12 +373,12 @@ describe('reading seven days of the files, off the main thread', () => {
     W.noteFreezeForWeek(later)
     expect(W.freezeWeekNow()!.week.map((r) => [r.cause, r.times, r.ms])).toEqual([
       ['Not tracked', 1, 6_000],
-      ['readFileSync of a.json, no stack', 1, 5_000],
+      ['readFileSync of configs.json, no stack', 1, 5_000],
     ])
   })
 
   it('a freeze noted before the read has finished is kept, and counted once', async () => {
-    const early = fsOp('readFileSync', 'a.json', 5_000, undefined)
+    const early = fsOp('readFileSync', 'configs.json', 5_000, undefined)
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => { release = r })
     const f = files({ 'freezes.jsonl': lines([early]) })
