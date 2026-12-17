@@ -31,9 +31,14 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'yash', 'fish', 'tcsh', 'csh', 'nu', 'xonsh', 'elvish', '$SHELL', '${SHELL}'])
 /** A redirection word: `>`, `2>>`, `<`, `<<<`, `&>`, `>&2`, `2>&1`, `>|`, `<>`, and with a named descriptor in front (`{fd}>`); with `$`, the
  *  operator alone (its target is the next word). 2.1.3-beta.39, lane LEG39, PR 5: `<<<` and `{name}` are read too, so `<<< a grep -q a && bash`
- *  and `{fd}>/dev/null [ -f x ] && bash` are a test behind a redirection (refused), and `exec {fd}>log` or `exec <<< a` runs no program. */
+ *  and `{fd}>/dev/null [ -f x ] && bash` are a test behind a redirection (refused). */
 const REDIRECTION = /^(\d+|&|\{[A-Za-z_]\w*\})?(>>?|<{1,3}|<>|>&|<&|>\|)/
 const REDIRECTION_ALONE = /^(\d+|&|\{[A-Za-z_]\w*\})?(>>?|<{1,3}|<>|>&|<&|>\|)$/
+/** What the `exec` case skips: only a redirection with a digit or `&` in front, as before `{name}` and `<<<` were read. `exec {fd}>log`
+ *  and `exec <<< a` run no program in bash, zsh and ksh93, but dash looks for a program named `{fd}` or stops on the here-string, and
+ *  the shell ends with no state from the app, so they stay refused (2.1.3-beta.39, lane LEG39, PR 5 merge recheck). */
+const EXEC_REDIRECTION = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)/
+const EXEC_REDIRECTION_ALONE = /^(\d+|&)?(>>?|<<?|<>|>&|<&|>\|)$/
 
 /** A word of a simple command, with where it stands in the text (2.1.3-beta.39, lane LEG39, PR 4): `start` is the index of its
  *  first character (a quote or backslash that opens it too), `end` the index after its last. */
@@ -210,11 +215,12 @@ export function opensShell(input: readonly string[], windows = false): boolean {
   switch (program) {
     case 'exec': {
       // `exec` of a program puts it in the wrapper's place: no CLI after it.
-      // `exec` with redirections only (`exec 2>&1`) does not.
+      // `exec` with redirections only (`exec 2>&1`) does not. A named descriptor or a here-string
+      // after it (`exec {fd}>log`, `exec <<< a`) is not skipped: dash runs neither (EXEC_REDIRECTION).
       for (let i = 0; i < args.length; i++) {
         const a = args[i]
-        if (REDIRECTION.test(a)) {
-          if (REDIRECTION_ALONE.test(a)) i++
+        if (EXEC_REDIRECTION.test(a)) {
+          if (EXEC_REDIRECTION_ALONE.test(a)) i++
         } else if (a === '-a') {
           i++
         } else if (!/^-[cl]+$/.test(a)) {

@@ -1127,7 +1127,9 @@ for a harmless reason, because Restart runs it again, where the usual path
 asks whether to launch anyway. `exit` in the command ends the tab with its
 status. A command the app reads as opening a shell or a session of its own
 (`src/shared/post-connect-shape.ts`: su, sudo -i, ssh on, a tmux attach, a
-container's or a development environment's shell, `exec`), which the CLI would
+container's or a development environment's shell, `exec` of a program; `exec` with only
+redirections, as `exec >>log 2>&1`, is a step, but not with a named descriptor or a here-string,
+`exec {fd}>log` or `exec <<< a`, which dash does not run), which the CLI would
 wait behind until that shell ends, is no step: from 2.1.3-beta.39 (lane LEG39,
 PR 4) it is the **opens wrapper's** (below) if it ends in a shell of the closed
 table, and refused (`postCommandOpens`, Opens a shell) otherwise. The table's
