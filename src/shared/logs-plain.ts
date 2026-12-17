@@ -32,13 +32,19 @@ export const QUIET_WORDS: Readonly<Record<string, string>> = {
   interrupt: 'Interrupted',
   compaction: 'Compacted',
   context: 'Context',
+  /** A subagent's words (a step of its that is not a tool call). */
+  sidechain: 'Subagent',
 }
 
-/** Is this row a tool call (or a subagent's step)? Both are drawn as a tool. */
-export const isToolKind = (kind: string): boolean => kind === 'tool_call' || kind === 'sidechain'
+/** The part of a row that says whether it is a tool call. */
+type ToolFields = { kind: string; toolName: string | null }
+
+/** Is this row a tool call: the call itself, or a step of a subagent that is one? A subagent's words are not a tool. */
+export const isToolRow = (row: ToolFields): boolean => row.kind === 'tool_call' || (row.kind === 'sidechain' && !!row.toolName)
 
 /** A quiet kind that is not a boundary: it folds between messages in Chat and is a quiet line in Plain. */
-export const isQuietKind = (kind: string): boolean => kind === 'command' || kind === 'background' || kind === 'interrupt' || kind === 'context'
+export const isQuietRow = (row: ToolFields): boolean =>
+  row.kind === 'command' || row.kind === 'background' || row.kind === 'interrupt' || row.kind === 'context' || (row.kind === 'sidechain' && !row.toolName)
 
 /** The row's address, as the page keys it. */
 export const rowKey = (m: { runId: number; idx: number }): string => `${m.runId}:${m.idx}`
@@ -109,35 +115,52 @@ function dividerOf(row: LogRow, seq: number): WalkItem {
 }
 
 /** A row of a kind the page draws (the others are left out, as the page query leaves them out). */
-const isDrawn = (kind: string): boolean =>
-  kind === 'message' || isToolKind(kind) || kind === 'clear' || kind === 'relaunch' || kind === 'compaction' || isQuietKind(kind)
+const isDrawn = (row: LogRow): boolean =>
+  row.kind === 'message' || row.kind === 'clear' || row.kind === 'relaunch' || row.kind === 'compaction' || row.kind === 'sidechain' || isToolRow(row) || isQuietRow(row)
+
+export interface WalkOptions {
+  /** The window holds the last row of the conversation: a rotation that ends it has nothing after it, so it says nothing. */
+  atEnd?: boolean
+}
 
 /**
  * The rows, in order, with the day lines put in and the dividers made into items. A day line
- * comes before the first row and before the first real row of a new day; a divider that falls
- * on the new day is read after that day's line. `seq` is the row's place among the rows given
- * (so a view can keep its place when it is drawn the other way).
+ * comes before the first item of a new day, a divider's own day counted (a tab reopened late
+ * one night whose first message is the next morning reads both days). `seq` is the row's place
+ * among the rows given (so a view can keep its place when it is drawn the other way). A rotation
+ * (Continued) that is the last thing in a window that holds the end of the conversation is left
+ * out: it is said for a line that is followed by more.
  */
-export function walkRows(rows: readonly LogRow[], now: number = Date.now()): WalkItem[] {
+export function walkRows(rows: readonly LogRow[], now: number = Date.now(), opts: WalkOptions = {}): WalkItem[] {
   const out: WalkItem[] = []
   let day: string | null = null
-  let pending: WalkItem[] = []
+  let pending: Array<{ item: Extract<WalkItem, { type: 'divider' }>; seq: number }> = []
+  const dayLine = (ts: number, seq: number): void => {
+    const k = dayKey(ts)
+    if (k === day) return
+    day = k
+    // the row's place in the key: rows that step back across midnight read the same day twice, and no two items may share a key
+    out.push({ type: 'day', key: `day:${k}#${seq}`, label: dayLabel(ts, now), ts })
+  }
+  const flush = (): void => {
+    for (const d of pending) {
+      dayLine(d.item.ts, d.seq)
+      out.push(d.item)
+    }
+    pending = []
+  }
   rows.forEach((row, seq) => {
-    if (!isDrawn(row.kind)) return
+    if (!isDrawn(row)) return
     if (row.kind === 'clear' || row.kind === 'relaunch') {
-      pending.push(dividerOf(row, seq))
+      pending.push({ item: dividerOf(row, seq) as Extract<WalkItem, { type: 'divider' }>, seq })
       return
     }
-    const k = dayKey(row.ts)
-    if (k !== day) {
-      day = k
-      out.push({ type: 'day', key: `day:${k}`, label: dayLabel(row.ts, now), ts: row.ts })
-    }
-    for (const d of pending) out.push(d)
-    pending = []
+    flush()
+    dayLine(row.ts, seq)
     out.push({ type: 'row', key: rowKey(row), seq, row })
   })
-  for (const d of pending) out.push(d)
+  if (opts.atEnd) pending = pending.filter((d) => d.item.boundary !== 'continued')
+  flush()
   return out
 }
 
@@ -171,13 +194,15 @@ export interface PlainOptions {
   /** The match the reader picked, if it is in these rows. */
   picked?: { runId: number; idx: number } | null
   now?: number
+  /** The rows end with the end of the conversation (see walkRows). */
+  atEnd?: boolean
 }
 
 /** The lines of Plain for these rows: one a prompt or a reply, one a tool call, one a quiet kind, one a boundary. */
 export function buildPlainLines(rows: readonly LogRow[], opts: PlainOptions): PlainLine[] {
   const picked = opts.picked ? rowKey(opts.picked) : null
   const out: PlainLine[] = []
-  for (const it of walkRows(rows, opts.now)) {
+  for (const it of walkRows(rows, opts.now, { atEnd: opts.atEnd })) {
     if (it.type === 'day') {
       out.push({ key: it.key, type: 'boundary', time: '', who: '', text: it.label, boundary: 'day', marked: false, ts: it.ts })
       continue
@@ -191,7 +216,7 @@ export function buildPlainLines(rows: readonly LogRow[], opts: PlainOptions): Pl
     const time = clockTime(m.ts)
     if (m.kind === 'compaction') {
       out.push({ key: it.key, type: 'boundary', time, who: '', text: `${QUIET_WORDS.compaction} ${time}`, boundary: 'compaction', marked, ts: m.ts, seq: it.seq })
-    } else if (isToolKind(m.kind)) {
+    } else if (isToolRow(m)) {
       out.push({ key: it.key, type: 'tool', time, who: '', text: toolInputLine(m.toolName, m.toolMeta), label: m.toolName ?? 'tool', marked, ts: m.ts, seq: it.seq })
     } else if (m.kind === 'message') {
       const you = m.role === 'user'

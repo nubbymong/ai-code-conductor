@@ -32,14 +32,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import MarkdownMessage from './MarkdownMessage'
 import ToolCallRow from './ToolCallRow'
-import { harnessName, ProviderMark } from '../sidebar/Badges'
+import { harnessName, HarnessPill } from '../sidebar/Badges'
 import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../../shared/providers/ids'
 import type { Logs2Message } from '../../hooks/useWindowedTurns'
 import Skeleton from './Skeleton'
 import LogState from './LogState'
 import { buildChatBlocks, type BoundaryItem, type ChatBlock, type CompactionBlock, type FoldBlock, type FoldItem, type MessageBlock } from './chat-blocks'
-import { buildPlainLines, clockTime, isToolKind, QUIET_WORDS, type PlainLine } from '../../../shared/logs-plain'
+import { buildPlainLines, clockTime, isToolRow, QUIET_WORDS, rowKey, type PlainLine } from '../../../shared/logs-plain'
 
 /** Within this many px of the bottom counts as "at the bottom" (follow on, the Newer page loads). */
 const BOTTOM_THRESHOLD = 64
@@ -71,11 +71,14 @@ export interface ChatTranscriptViewProps {
   atStart?: boolean
   /** The window holds the last message of the conversation (default): no Newer row. */
   atEnd?: boolean
-  /** The next page toward the end, with the window away from it; with none, no Newer row. */
-  loadNewer?: () => Promise<void>
+  /**
+   * The next page toward the end, with the window away from it; with none, no Newer row. It is told whether
+   * the reader is still at the bottom when the page lands: one who is follows the end again.
+   */
+  loadNewer?: (opts?: { stillAtBottom?: () => boolean }) => Promise<void>
   loadingNewer?: boolean
-  /** A later page that could not be read: said in its own place with Retry. */
-  pageError?: 'older' | 'newer' | null
+  /** A later page that could not be read: said in its own place with Retry (a jump over rows held, at the top). */
+  pageError?: 'older' | 'newer' | 'jump' | null
   /** Bumped by the hook when the oldest page went as a newer one came: the line at the top stays. */
   trimToken?: number
   /**
@@ -170,7 +173,8 @@ function ChatMessage({ b, marks }: { b: MessageBlock; marks: Marks }) {
       {you ? (
         <span className="lg-you" aria-hidden="true">{PERSON}</span>
       ) : (
-        <ProviderMark providerId={providerOf(m.provider)} size={18} mono />
+        // the list's own mark (the harness in its dark circle); the words beside it say the name
+        <HarnessPill harness={providerOf(m.provider)} mark decorative logoTestId={`provider-mark-${providerOf(m.provider)}`} />
       )}
       <div className="lg-who">{you ? 'You' : harnessWord(m.provider)}<time className="lg-tm">{clockTime(m.ts)}</time></div>
       <div className="lg-text">
@@ -192,7 +196,7 @@ function FoldRowView({ item, marks }: { item: Extract<FoldItem, { type: 'row' }>
   const m = item.row
   return (
     <div className={marks.flash === item.key ? 'cct-jump-flash' : undefined} {...lineProps(item.key, m.ts, item.seq, marks)}>
-      {isToolKind(m.kind) ? (
+      {isToolRow(m) ? (
         <ToolCallRow toolName={m.toolName ?? 'tool'} toolMeta={m.toolMeta} kind={m.kind === 'sidechain' ? 'sidechain' : 'tool_call'} />
       ) : (
         <QuietLine kind={m.kind} ts={m.ts} content={m.content} picked={marks.picked === item.key} />
@@ -201,16 +205,20 @@ function FoldRowView({ item, marks }: { item: Extract<FoldItem, { type: 'row' }>
   )
 }
 
-/** Everything between two messages, one line: its count, the tools by how often they ran. It opens to the calls. */
-function Fold({ f, marks, holds }: { f: FoldBlock; marks: Marks; holds: ReadonlySet<string> }) {
-  const [pressed, setPressed] = useState<boolean | null>(null)
+/**
+ * Everything between two messages, one line: its count, the tools by how often they ran. It opens to the calls.
+ * Whether the reader pressed it is kept above (the fold is drawn again, under another key, when older calls join it).
+ */
+function Fold({ f, marks, holds, pressed, onPress }: { f: FoldBlock; marks: Marks; holds: ReadonlySet<string>; pressed: boolean | undefined; onPress: (f: FoldBlock, open: boolean) => void }) {
   // The fold that holds the match picked, or the line jumped to, is open: the reader asked to see it.
   const holdsAsked = f.items.some((i) => i.type === 'row' && holds.has(i.key))
   const open = pressed ?? holdsAsked
-  const first = f.items.find((i): i is Extract<FoldItem, { type: 'row' }> => i.type === 'row')
+  const rows = f.items.filter((i): i is Extract<FoldItem, { type: 'row' }> => i.type === 'row')
+  const first = rows[0]
+  const last = rows[rows.length - 1]
   return (
-    <div data-fold={f.key} data-seq={f.seq} data-ts={first?.row.ts}>
-      <button type="button" className="lg-run" aria-expanded={open} onClick={() => setPressed(!open)}>
+    <div data-fold={f.key} data-fold-last={last ? `last:${last.key}` : undefined} data-seq={f.seq} data-ts={first?.row.ts}>
+      <button type="button" className="lg-run" aria-expanded={open} onClick={() => onPress(f, !open)}>
         {CHEVRON}
         <span className="k">{f.label}</span>
         {f.detail && <span className="v">{f.detail}</span>}
@@ -228,7 +236,13 @@ function Fold({ f, marks, holds }: { f: FoldBlock; marks: Marks; holds: Readonly
   )
 }
 
-function ChatBlocks({ blocks, marks, holds }: { blocks: ChatBlock[]; marks: Marks; holds: ReadonlySet<string> }) {
+function ChatBlocks({ blocks, marks, holds, pressOf, onPress }: {
+  blocks: ChatBlock[]
+  marks: Marks
+  holds: ReadonlySet<string>
+  pressOf: (f: FoldBlock) => boolean | undefined
+  onPress: (f: FoldBlock, open: boolean) => void
+}) {
   return (
     <div className="lg-col lg-chat" data-ux-id="logs-chat">
       {blocks.map((b) => {
@@ -239,7 +253,7 @@ function ChatBlocks({ blocks, marks, holds }: { blocks: ChatBlock[]; marks: Mark
           case 'compaction':
             return <ChatCompaction key={b.key} b={b} marks={marks} />
           case 'fold':
-            return <Fold key={b.key} f={b} marks={marks} holds={holds} />
+            return <Fold key={b.key} f={b} marks={marks} holds={holds} pressed={pressOf(b)} onPress={onPress} />
           default:
             return <ChatMessage key={b.key} b={b} marks={marks} />
         }
@@ -278,8 +292,17 @@ function PlainRow({ l, marks }: { l: PlainLine; marks: Marks }) {
   )
 }
 
-/** The first line on screen (a leaf that carries its place), and how far it is below the top of the scroller. */
-interface TopLine { seq: number; key: string | null; offset: number }
+/** The first line on screen (a leaf that carries its place), how far it is below the top of the scroller, and the names it can be found by again. */
+interface TopLine { seq: number; keys: string[]; offset: number }
+
+/** The names a line answers to: a message by its key, a closed fold by the key of its first row and of its last (older rows join it at the front, newer ones at the back). */
+function namesOf(n: HTMLElement): string[] {
+  const out: string[] = []
+  if (n.dataset.msgkey) out.push(n.dataset.msgkey)
+  if (n.dataset.fold) out.push(n.dataset.fold)
+  if (n.dataset.foldLast) out.push(n.dataset.foldLast)
+  return out
+}
 
 function topLineOf(el: HTMLElement): TopLine | null {
   const box = el.getBoundingClientRect()
@@ -287,32 +310,44 @@ function topLineOf(el: HTMLElement): TopLine | null {
     if (n.querySelector('[data-seq]')) continue // a fold that is open: its own lines are read instead
     const r = n.getBoundingClientRect()
     if (r.bottom <= box.top) continue
-    return { seq: Number(n.dataset.seq), key: n.dataset.msgkey ?? n.dataset.fold ?? null, offset: r.top - box.top }
+    return { seq: Number(n.dataset.seq), keys: namesOf(n), offset: r.top - box.top }
   }
   return null
 }
 
-/** Put the scroller so the line that was at the top is at the top again (or, when it is inside a fold, the fold that holds it). */
+/**
+ * Put the scroller so the line that was at the top is at the top again. By key (rows were added or let go
+ * around it: its place among the rows has moved, its name has not); when it cannot be found the reader's
+ * place is left as it is. By place among the rows when the same rows are drawn the other way (a switch of view):
+ * the line itself, or the fold that holds it.
+ */
 function keepTopLine(el: HTMLElement, at: TopLine, byKey: boolean): void {
-  let found: HTMLElement | null = null
-  let atKey = false
   const nodes = Array.from(el.querySelectorAll<HTMLElement>('[data-seq]')).filter((n) => !n.querySelector('[data-seq]'))
-  if (byKey && at.key) {
-    found = nodes.find((n) => (n.dataset.msgkey ?? n.dataset.fold) === at.key) ?? null
-    atKey = found !== null
-  }
-  if (!found) {
+  let found: HTMLElement | null = null
+  let exact = false
+  if (byKey) {
+    found = nodes.find((n) => namesOf(n).some((k) => at.keys.includes(k))) ?? null
+    if (!found) return
+    exact = true
+  } else {
     // The last line at or before the one that was at the top: it is the line itself, or the fold that holds it.
     for (const n of nodes) {
       if (Number(n.dataset.seq) <= at.seq) found = n
       else break
     }
     found ??= nodes[0] ?? null
-    atKey = found !== null && Number(found.dataset.seq) === at.seq
+    exact = found !== null && Number(found.dataset.seq) === at.seq
   }
   if (!found) return
-  const want = atKey ? at.offset : 0
+  const want = exact ? at.offset : 0
   el.scrollTop += found.getBoundingClientRect().top - el.getBoundingClientRect().top - want
+}
+
+/** A line of the newest message, said once to a screen reader: who, and its first words. */
+const SAID_MAX = 160
+function sayOf(m: Logs2Message): string {
+  const words = m.content.replace(/\s+/g, ' ').trim()
+  return `${m.role === 'user' ? 'You' : harnessWord(m.provider)}: ${words.length > SAID_MAX ? `${words.slice(0, SAID_MAX)}\u2026` : words}`
 }
 
 export function ChatTranscriptView({
@@ -338,49 +373,37 @@ export function ChatTranscriptView({
   className,
 }: ChatTranscriptViewProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
-  // Snapshot of scrollHeight taken just before an older page prepends, used to
-  // restore the viewport position after the prepended content lays out.
-  const prependAnchor = useRef<{ token: number; prevHeight: number } | null>(null)
-  // Live mirror of prependToken so async callbacks see the current value (the
-  // onScroll closure captures a stale prependToken).
-  const prependTokenRef = useRef(prependToken)
-  prependTokenRef.current = prependToken
   // Synchronous in-flight guards. The `loadingOlder` prop lags React state, so two
-  // scroll events near the top can both pass its check before it flips; the 2nd
-  // (re-entrant) loadOlder returns an already-resolved promise whose .finally
-  // nulls prependAnchor before the 1st real fetch lands → the scroll-position
-  // preservation effect skips its correction → viewport jumps. These refs gate the
-  // coalesced 2nd event out entirely.
+  // scroll events near the top can both pass its check before it flips; these refs gate
+  // the coalesced 2nd event out entirely.
   const inFlightOlderRef = useRef(false)
   const inFlightNewerRef = useRef(false)
-  // The line that was at the top when a newer page was asked for: kept in place when the oldest page goes.
-  const trimAnchor = useRef<TopLine | null>(null)
   // True until the first bottom-anchor has been applied for the current window.
   const didInitialAnchor = useRef(false)
 
-  // ---- The line at the top when the view is switched ------------------------
-  // Read in the render that draws the other view: the DOM is still the one that was on screen.
-  const drawnView = useRef(view)
-  const switchAnchor = useRef<TopLine | null>(null)
-  if (drawnView.current !== view) {
-    drawnView.current = view
+  // ---- The reader's place when the rows move under them ----------------------
+  // A switch of view draws the same rows another way; a page that comes puts rows above the
+  // reader (an older one) or lets the oldest go (a newer one, a fourth page). Either way the
+  // line at the top stays at the top. It is read in the render that changes what is drawn: the DOM is
+  // still the one the reader was looking at, so a reader who went on scrolling while the page was
+  // on its way is kept where they are now, not where they were when it was asked for.
+  const drawn = useRef({ view, prepend: prependToken, trim: trimToken })
+  const placeAnchor = useRef<{ kind: 'view' | 'page'; line: TopLine | null; pin: boolean } | null>(null)
+  if (drawn.current.view !== view || drawn.current.prepend !== prependToken || drawn.current.trim !== trimToken) {
+    const switched = drawn.current.view !== view
+    drawn.current = { view, prepend: prependToken, trim: trimToken }
     const el = scrollerRef.current
-    switchAnchor.current = el ? topLineOf(el) : null
+    // A reader who follows the end stays at the end: Plain is usually taller, so the line at the top would leave the bottom and end the follow.
+    placeAnchor.current = el ? { kind: switched ? 'view' : 'page', line: topLineOf(el), pin: switched && follow && atEnd } : null
   }
   useOnChangeLayout(() => {
     const el = scrollerRef.current
-    const at = switchAnchor.current
-    switchAnchor.current = null
-    if (el && at) keepTopLine(el, at, false)
-  }, [view])
-
-  // The oldest page went as a newer one came: the line the reader was on stays where it was.
-  useOnChangeLayout(() => {
-    const el = scrollerRef.current
-    const at = trimAnchor.current
-    trimAnchor.current = null
-    if (el && at) keepTopLine(el, at, true)
-  }, [trimToken])
+    const a = placeAnchor.current
+    placeAnchor.current = null
+    if (!el || !a) return
+    if (a.pin) el.scrollTop = el.scrollHeight
+    else if (a.line) keepTopLine(el, a.line, a.kind === 'page')
+  }, [view, prependToken, trimToken])
 
   // ---- Jump-to-result (search hit / outline click) -------------------------
   // The flash currently shown ({ message key, jump nonce }) or null. Cleared on
@@ -462,19 +485,6 @@ export function ChatTranscriptView({
     return () => clearTimeout(t)
   }, [highlight?.nonce]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Preserve scroll position when an OLDER page prepends: before paint, add the
-  // height the new content introduced so the user's viewport doesn't jump.
-  useLayoutEffect(() => {
-    const el = scrollerRef.current
-    if (!el) return
-    const anchor = prependAnchor.current
-    if (anchor && anchor.token === prependToken) {
-      const delta = el.scrollHeight - anchor.prevHeight
-      if (delta > 0) el.scrollTop += delta
-      prependAnchor.current = null
-    }
-  }, [prependToken, messages])
-
   // The part on screen, told to the outline: read from where the messages stand, at most once a frame.
   const frame = useRef(0)
   const lastView = useRef('')
@@ -507,47 +517,65 @@ export function ChatTranscriptView({
     return () => { if (frame.current) { cancelAnimationFrame(frame.current); frame.current = 0 } }
   }, [messages, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Where the focus was when a page was asked for from a button: it goes back there when the page has landed.
+  const refocus = useRef<'top' | 'bottom' | null>(null)
+  const edgeOf = (which: 'top' | 'bottom'): Element | null => scrollerRef.current?.querySelector(`[data-sentinel="${which}"]`) ?? null
+
   // The Older page: asked once while one is on its way (a press and a scroll to the top are one ask).
   const askOlder = () => {
     const el = scrollerRef.current
     if (!el || loadingOlder || inFlightOlderRef.current) return
     inFlightOlderRef.current = true
-    // Snapshot the height so the prepend layout-effect can preserve position.
-    const expectedToken = prependTokenRef.current + 1
-    prependAnchor.current = { token: expectedToken, prevHeight: el.scrollHeight }
-    // When loadOlder resolves WITHOUT prepending (an empty page = start reached, or a page
-    // that failed: prependToken NOT bumped), clear our pending snapshot so a stale height
-    // can't be applied on a much-later successful prepend.
+    if (edgeOf('top')?.contains(document.activeElement)) refocus.current = 'top'
+    // A page that fails or comes empty changes nothing here: the hook says which page failed (pageError), the Older row shows it.
     void loadOlder()
-      .catch(() => { /* the hook says which page failed (pageError); the Older row shows it */ })
-      .finally(() => {
-        inFlightOlderRef.current = false
-        const pending = prependAnchor.current
-        if (pending && pending.token === expectedToken && prependTokenRef.current < expectedToken) {
-          prependAnchor.current = null
-        }
-      })
+      .catch(() => undefined)
+      .finally(() => { inFlightOlderRef.current = false })
+  }
+  /** Is the reader at the bottom of what is drawn (a page asked for from there is asked for a reader who follows)? */
+  const atBottomNow = (): boolean => {
+    const el = scrollerRef.current
+    return !!el && el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD
   }
   // The Newer page, with the window away from the end of the conversation.
   const askNewer = () => {
     const el = scrollerRef.current
     if (!el || !loadNewer || loadingNewer || inFlightNewerRef.current) return
     inFlightNewerRef.current = true
-    // When the oldest page goes as the newer one comes, the line at the top is kept.
-    trimAnchor.current = topLineOf(el)
-    // (The anchor is used, and cleared, when the window is drawn with its trimToken bumped.)
-    void loadNewer()
-      .catch(() => { trimAnchor.current = null /* said in the Newer row */ })
+    if (edgeOf('bottom')?.contains(document.activeElement)) refocus.current = 'bottom'
+    void loadNewer({ stillAtBottom: atBottomNow })
+      .catch(() => undefined)
       .finally(() => { inFlightNewerRef.current = false })
   }
+
+  // Older and Newer also load themselves as they come into view: when what is drawn does not fill the view (Chat folds
+  // two hundred calls into a line), or an older page folds into the line at the top, no scroll can bring the row in. A
+  // box with no size is not in view (a hidden page, a pane that is not shown), and a page that failed is asked for again by Retry only.
+  useOnChangeLayout(() => {
+    const el = scrollerRef.current
+    if (!el || loading || messages.length === 0 || el.clientHeight === 0 || pendingJumpRef.current !== null) return
+    if (!atStart && el.scrollTop <= TOP_THRESHOLD && pageError !== 'older' && pageError !== 'jump') askOlder()
+    if (!atEnd && loadNewer && atBottomNow() && pageError !== 'newer' && pageError !== 'jump') askNewer()
+  }, [messages, loading, atStart, atEnd, view, pageError, loadingOlder, loadingNewer])
+
+  // The press that was a button: its page has landed (or failed, or was the last), and the focus the grey bars took goes
+  // back to the row that is there now, or to the log region when none is. A reader who has gone elsewhere is left there.
+  useOnChangeLayout(() => {
+    const which = refocus.current
+    if (!which || loadingOlder || loadingNewer) return
+    refocus.current = null
+    const active = document.activeElement
+    if (active && active !== document.body && active.isConnected) return
+    const target = edgeOf(which)?.querySelector<HTMLElement>('button') ?? scrollerRef.current
+    target?.focus({ preventScroll: true })
+  }, [loadingOlder, loadingNewer, atStart, atEnd, pageError, messages])
 
   // Scroll handler: toggle follow + load the page at the edge the reader reached.
   const onScroll = () => {
     const el = scrollerRef.current
     if (!el) return
     askView()
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    const atBottom = distanceFromBottom <= BOTTOM_THRESHOLD
+    const atBottom = atBottomNow()
     // Only the end of the conversation is followed: the bottom of a window that stops short of it is not.
     const want = atBottom && atEnd
     if (want !== follow) setFollow(want)
@@ -556,11 +584,11 @@ export function ChatTranscriptView({
   }
 
   // What the rows read as, for the view that is drawn.
-  const blocks = useMemo(() => (view === 'chat' ? buildChatBlocks(messages) : []), [view, messages])
+  const blocks = useMemo(() => (view === 'chat' ? buildChatBlocks(messages, undefined, { atStart, atEnd }) : []), [view, messages, atStart, atEnd])
   const pickedKey = picked ? `${picked.runId}:${picked.idx}` : null
   const lines = useMemo(
-    () => (view === 'plain' ? buildPlainLines(messages, { harnessName: harnessWord, picked }) : []),
-    [view, messages, picked],
+    () => (view === 'plain' ? buildPlainLines(messages, { harnessName: harnessWord, picked, atEnd }) : []),
+    [view, messages, picked, atEnd],
   )
   const marks: Marks = { picked: pickedKey, flash: highlight?.key ?? null }
   // The rows a fold must be open for: the match picked, and the line jumped to.
@@ -571,58 +599,98 @@ export function ChatTranscriptView({
     return s
   }, [pickedKey, jumpTarget])
 
+  // A fold the reader pressed, open or shut, by the key of its first row at the time. Older rows that join a fold change
+  // what its first row is: the latest press among any row of the fold is the one that counts.
+  const [pressedFolds, setPressedFolds] = useState<ReadonlyMap<string, { open: boolean; n: number }>>(() => new Map())
+  const pressCount = useRef(0)
+  const pressOf = (f: FoldBlock): boolean | undefined => {
+    let best: { open: boolean; n: number } | undefined
+    for (const i of f.items) {
+      if (i.type !== 'row') continue
+      const e = pressedFolds.get(i.key)
+      if (e && (!best || e.n > best.n)) best = e
+    }
+    return best?.open
+  }
+  const press = (f: FoldBlock, open: boolean) => {
+    const first = f.items.find((i) => i.type === 'row')
+    if (!first) return
+    setPressedFolds((m) => new Map(m).set(first.key, { open, n: ++pressCount.current }))
+  }
+
+  // ---- What a screen reader hears ----------------------------------------------
+  // The log region is quiet (aria-live off): a page, a jump or a switch of view redraws whole windows, and a polite live
+  // region would read them all out. A live conversation's NEW line is said by the status line beside it instead: the
+  // newest message, once, and only for a reader who follows the end (never at the open, never for a page that comes).
+  const newest = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].kind === 'message') return messages[i]
+    return null
+  }, [messages])
+  const newestKey = newest ? rowKey(newest) : null
+  const seenNewest = useRef<string | null | undefined>(undefined)
+  const said = useRef('')
+  if (!(follow && atEnd && !loading)) said.current = ''
+  else if (newest && seenNewest.current != null && newestKey !== seenNewest.current) said.current = sayOf(newest)
+  useLayoutEffect(() => { seenNewest.current = newestKey })
+
   const showOlder = !atStart && messages.length > 0
   return (
-    <div
-      ref={scrollerRef}
-      onScroll={onScroll}
-      role="log"
-      aria-label="Messages"
-      aria-live="off"
-      tabIndex={0}
-      data-testid="chat-transcript"
-      data-ux-id="logs-messages"
-      data-mview={view}
-      className={`relative h-full overflow-y-auto overflow-x-hidden ${className ?? ''}`}
-    >
-      {/* Older: a button; grey bars stand in the place of a page on its way; "Could not load" and Retry when it failed. */}
-      <div data-sentinel="top" className="lg-edge">
-        {loadingOlder ? (
-          <Skeleton />
-        ) : pageError === 'older' ? (
-          <LogState words="Could not load" action="Retry" onAction={askOlder} />
-        ) : (
-          showOlder && (
-            <button type="button" className="lg-page" data-ux-id="logs-older" onClick={askOlder}>{UP}Older</button>
-          )
-        )}
-      </div>
-
-      {loading && messages.length === 0 && <Skeleton className="px-2" />}
-      {error && !loading && messages.length === 0 && (
-        <LogState words="Could not load" action="Retry" onAction={retry} />
-      )}
-
-      {view === 'plain' ? (
-        <div className="lg-col lg-plain" data-ux-id="logs-plain">
-          {lines.map((l) => <PlainRow key={l.key} l={l} marks={marks} />)}
+    <>
+      <div
+        ref={scrollerRef}
+        onScroll={onScroll}
+        role="log"
+        aria-label="Messages"
+        aria-live="off"
+        tabIndex={0}
+        data-testid="chat-transcript"
+        data-ux-id="logs-messages"
+        data-mview={view}
+        className={`relative h-full overflow-y-auto overflow-x-hidden ${className ?? ''}`}
+      >
+        {/* Older: a button; grey bars stand in the place of a page on its way; "Could not load" and Retry when it failed. */}
+        <div data-sentinel="top" className="lg-edge">
+          {loadingOlder ? (
+            <Skeleton />
+          ) : pageError === 'older' ? (
+            <LogState words="Could not load" action="Retry" onAction={askOlder} />
+          ) : (
+            showOlder && (
+              <button type="button" className="lg-page" data-ux-id="logs-older" onClick={askOlder}>{UP}Older</button>
+            )
+          )}
         </div>
-      ) : (
-        <ChatBlocks blocks={blocks} marks={marks} holds={holds} />
-      )}
 
-      <div data-sentinel="bottom" className="lg-edge">
-        {loadingNewer ? (
-          <Skeleton />
-        ) : pageError === 'newer' ? (
-          <LogState words="Could not load" action="Retry" onAction={askNewer} />
-        ) : (
-          !atEnd && loadNewer && messages.length > 0 && (
-            <button type="button" className="lg-page" data-ux-id="logs-newer" onClick={askNewer}>{DOWN}Newer</button>
-          )
+        {/* A jump that could not be read over the rows held: said here, and Retry repeats the jump. */}
+        {pageError === 'jump' && <LogState words="Could not load" action="Retry" onAction={retry} />}
+
+        {loading && messages.length === 0 && <Skeleton className="px-2" />}
+        {error && !loading && messages.length === 0 && (
+          <LogState words="Could not load" action="Retry" onAction={retry} />
         )}
+
+        {view === 'plain' ? (
+          <div className="lg-col lg-plain" data-ux-id="logs-plain">
+            {lines.map((l) => <PlainRow key={l.key} l={l} marks={marks} />)}
+          </div>
+        ) : (
+          <ChatBlocks blocks={blocks} marks={marks} holds={holds} pressOf={pressOf} onPress={press} />
+        )}
+
+        <div data-sentinel="bottom" className="lg-edge">
+          {loadingNewer ? (
+            <Skeleton />
+          ) : pageError === 'newer' ? (
+            <LogState words="Could not load" action="Retry" onAction={askNewer} />
+          ) : (
+            !atEnd && loadNewer && messages.length > 0 && (
+              <button type="button" className="lg-page" data-ux-id="logs-newer" onClick={askNewer}>{DOWN}Newer</button>
+            )
+          )}
+        </div>
       </div>
-    </div>
+      <div className="sr-only" role="status" aria-live="polite" data-testid="logs-announce">{said.current}</div>
+    </>
   )
 }
 

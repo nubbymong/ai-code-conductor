@@ -207,11 +207,15 @@ describe('ChatTranscriptView (presentational)', () => {
       msg({ idx: 2, kind: 'message', role: 'assistant', content: 'a', ts: at(0, 6, 14) }),
       msg({ idx: 3, kind: 'clear', role: 'system', content: '', ts: at(0, 9, 14) }),
     ]
-    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    // (a window that does not hold the end cannot tell that nothing follows the rotation, so it says Continued)
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), atEnd: false, loadNewer: vi.fn(async () => {}) })) })
     const seps = [...container.querySelectorAll('[role="separator"]')].map((n) => n.textContent)
     expect(seps).toEqual(['Sun 13 Dec', 'Mon 14 Dec', 'Resumed 00:05', 'Continued 00:09'])
     const cls = [...container.querySelectorAll('[role="separator"]')].map((n) => n.className).join(' ')
     expect(cls).not.toMatch(/uppercase/)
+    // a rotation that ends the conversation has nothing after it: no Continued
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    expect([...container.querySelectorAll('[role="separator"]')].map((n) => n.textContent)).toEqual(['Sun 13 Dec', 'Mon 14 Dec', 'Resumed 00:05'])
   })
 
   it('a boundary that falls inside a run of tool calls sits inside the fold, and the fold is still one', async () => {
@@ -697,15 +701,24 @@ describe('ChatTranscriptView — the review round', () => {
     let geo = { scrollHeight: 300, clientHeight: 300 }
     const origClient = Object.getOwnPropertyDescriptor(hproto, 'clientHeight')
     const origScroll = Object.getOwnPropertyDescriptor(hproto, 'scrollHeight')
+    const origTop = Object.getOwnPropertyDescriptor(proto, 'scrollTop')
     beforeEach(() => {
       geo = { scrollHeight: 300, clientHeight: 300 }
       const ofScroller = function (this: HTMLElement) { return this.getAttribute('data-testid') === 'chat-transcript' }
       Object.defineProperty(hproto, 'clientHeight', { configurable: true, get(this: HTMLElement) { return ofScroller.call(this) ? geo.clientHeight : 0 } })
       Object.defineProperty(hproto, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return ofScroller.call(this) ? geo.scrollHeight : 0 } })
+      // a browser keeps a scroll position inside the scrollable range: a box that is not taller than its view stays at 0
+      const held = new WeakMap<Element, number>()
+      Object.defineProperty(proto, 'scrollTop', {
+        configurable: true,
+        get(this: HTMLElement) { return held.get(this) ?? 0 },
+        set(this: HTMLElement, v: number) { held.set(this, ofScroller.call(this) ? Math.max(0, Math.min(v, geo.scrollHeight - geo.clientHeight)) : v) },
+      })
     })
     afterEach(() => {
       if (origClient) Object.defineProperty(hproto, 'clientHeight', origClient); else delete hproto.clientHeight
       if (origScroll) Object.defineProperty(hproto, 'scrollHeight', origScroll); else delete hproto.scrollHeight
+      if (origTop) Object.defineProperty(proto, 'scrollTop', origTop); else delete proto.scrollTop
     })
 
     it('what is loaded does not fill the view: the Older page is read without a scroll', async () => {
@@ -726,9 +739,16 @@ describe('ChatTranscriptView — the review round', () => {
       const loadOlder = vi.fn(async () => {})
       const loadNewer = vi.fn(async () => {})
       await draw({ ...viewProps(rowsOf(10, 13)), atStart: true, atEnd: true, loadOlder, loadNewer })
-      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: false, pageError: 'older', loadOlder, loadNewer })
       expect(loadOlder).not.toHaveBeenCalled()
-      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: false, pageError: 'newer', loadOlder: vi.fn(async () => {}), loadNewer })
+      expect(loadNewer).not.toHaveBeenCalled()
+      // an Older page that failed is asked for again by Retry only; a Newer page too
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: true, pageError: 'older', loadOlder, loadNewer })
+      expect(loadOlder).not.toHaveBeenCalled()
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: true, atEnd: false, pageError: 'newer', loadOlder, loadNewer })
+      expect(loadNewer).not.toHaveBeenCalled()
+      // a jump that failed: neither
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: false, pageError: 'jump', loadOlder, loadNewer })
+      expect(loadOlder).not.toHaveBeenCalled()
       expect(loadNewer).not.toHaveBeenCalled()
       geo = { scrollHeight: 0, clientHeight: 0 }
       await draw({ ...viewProps(rowsOf(10, 14)), atStart: false, atEnd: false, loadOlder, loadNewer })
@@ -747,6 +767,9 @@ describe('ChatTranscriptView — the review round', () => {
 
   describe('a live line is announced, and nothing else is', () => {
     const status = () => container.querySelector('[data-testid="logs-announce"]') as HTMLElement
+    const origScrollTo = proto.scrollTo
+    beforeEach(() => { proto.scrollTo = vi.fn() })
+    afterEach(() => { if (origScrollTo) proto.scrollTo = origScrollTo; else delete proto.scrollTo })
     const live = (rows: Logs2Message[], extra: Record<string, unknown> = {}) => ({ ...viewProps(rows), atStart: true, atEnd: true, follow: true, ...extra })
 
     it('the log region does not read whole windows out; a status line says the newest line while following', async () => {

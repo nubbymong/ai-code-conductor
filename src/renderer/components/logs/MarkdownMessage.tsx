@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo, useState, type CSSProperties } from 'react'
 import { SanitizedMarkdown } from '../github/SanitizedMarkdown'
 import { renderTranscriptMarkdown } from '../../utils/markdownSanitizer'
 
@@ -11,9 +11,10 @@ import { renderTranscriptMarkdown } from '../../utils/markdownSanitizer'
  * <script>). Transcript content is untrusted, so the allowlist is not loosened.
  *
  * Long messages: clamped to ~`clampLines` rendered lines with a "Show more"
- * expander. The collapsed body is capped by max-height (CSS line-clamp by row
- * count) so a wall-of-text turn doesn't dominate the transcript; the expander
- * only appears once the content is long enough to be clipped.
+ * expander. The clamp is the count of lines in a custom property (--lines): the page that
+ * draws the message turns it into its own line height and fade (styles.css, .lg-text), so a
+ * line is never cut through; the expander only appears once the content is long enough to
+ * be clipped. The body takes the text size of the page it is drawn in.
  *
  * Memoized: re-renders only when `content`/`clampLines` change (shallow primitive
  * compare). The transcript window can re-render frequently as new turns stream
@@ -55,24 +56,20 @@ function MarkdownMessageImpl({ content, clampLines = 80, words = { more: 'Show m
     <div className="logs-md">
       <div
         data-clamped={clamped ? 'true' : 'false'}
-        className="overflow-hidden transition-[max-height] duration-200 ease-out"
-        style={
-          clamped
-            ? // ~1.5rem per clamped row — a soft cap that fades the tail.
-              { maxHeight: `${clampLines * 1.5}rem` }
-            : undefined
-        }
+        className="overflow-hidden"
+        style={clamped ? ({ '--lines': clampLines } as CSSProperties) : undefined}
       >
         <SanitizedMarkdown
           source={content}
           render={renderTranscriptMarkdown}
-          className="logs-md-body text-sm leading-relaxed text-[var(--text-primary)] max-w-none"
+          className="logs-md-body text-[var(--text-primary)] max-w-none"
         />
       </div>
       {clampable && (
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
           className={buttonClassName ?? DEFAULT_BUTTON}
         >
           {expanded ? words.less : words.more}

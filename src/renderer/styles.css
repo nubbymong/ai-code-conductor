@@ -3125,8 +3125,13 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-chead { display: flex; align-items: center; gap: 8px; flex: none; height: 41px; padding: 0 8px 0 16px; background: var(--surface-overlay); border-bottom: 1px solid var(--border-subtle); }
 .lg-ctitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
 .lg-chead .svc-dots { flex: none; }
+/* the messages and the outline stay where they are while Tools or Files shows (the reader's place is kept): unseen, in the same box, and the list lies over them */
+.lg-stack { position: relative; flex: 1; min-height: 0; display: flex; }
 .lg-main { position: relative; flex: 1; min-height: 0; display: flex; }
-.lg-tx { flex: 1; min-width: 0; padding: 0 12px; }
+.lg-main[data-away] { visibility: hidden; }
+.lg-over { position: absolute; inset: 0; display: flex; background: var(--surface-stage); }
+.lg-tx { flex: 1; min-width: 0; padding: 8px 20px 28px; }
+.lg-tx:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
 .lg-quiet { display: flex; flex-direction: column; min-height: 22px; margin: 2px 0; font-size: 11px; line-height: 18px; color: var(--text-muted); }
 .lg-qline { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 22px; padding: 0 8px; border-radius: 6px; text-align: left; font: inherit; color: inherit; transition: color 220ms, background-color 150ms; }
 .lg-qline:not(:disabled):hover { color: var(--text-secondary); background: var(--row-lit); }
@@ -3151,13 +3156,15 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-div[data-kind="resume"] { color: var(--text-secondary); }
 .lg-div[data-kind="resume"]::before, .lg-div[data-kind="resume"]::after { background: var(--border-strong); }
 .lg-msg { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; padding: 4px 0; }
-.lg-msg > .lg-you, .lg-msg > [data-testid^="provider-mark-"] { grid-row: 1 / span 3; align-self: start; }
+.lg-msg > .lg-you, .lg-msg > .hpill { grid-row: 1 / span 3; align-self: start; }
 .lg-who { grid-column: 2; display: flex; align-items: baseline; gap: 8px; height: 18px; font-size: 11px; line-height: 18px; font-weight: 600; color: var(--text-secondary); }
 .lg-tm { font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 10px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .lg-you { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text-on-brand); background: var(--brand); }
 .lg-you .lg-ic { width: 10px; height: 10px; }
 .lg-text { grid-column: 2; min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-primary); overflow-wrap: anywhere; }
 .lg-msg[data-who="you"] .lg-text { margin-top: 2px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--card-line); background: var(--card-surface); }
+/* a long reply is cut at its own line height, with the mockup's fade over the last line */
+.lg-text [data-clamped="true"] { max-height: calc(var(--lines, 6) * 20px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
 .lg-more { height: 20px; font-size: 11.5px; line-height: 20px; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
 .lg-more:hover { color: var(--text-primary); text-decoration: underline; }
 .lg-run { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 0 8px 0 4px; border-radius: 6px; font-size: 11.5px; line-height: 16px; white-space: nowrap; color: var(--text-secondary); cursor: pointer; transition: background-color 150ms; }
@@ -3166,7 +3173,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-run .k { font-weight: 500; }
 .lg-run .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 10.5px; color: var(--text-muted); }
 .lg-run:hover { background: var(--row-lit); }
-.lg-run:focus-visible, .lg-page:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.lg-run:focus-visible, .lg-page:focus-visible, .lg-more:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 .lg-calls { display: flex; flex-direction: column; margin: 0 0 4px 18px; }
 /* Older and Newer: the next page, in the transcript itself; grey bars stand in its place while it loads */
 .lg-edge { display: flex; flex-direction: column; min-height: 8px; }
@@ -3193,7 +3200,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-pd[data-kind="resume"]::before, .lg-pd[data-kind="resume"]::after { background: var(--border-strong); }
 .lg-plain .lg-skel { padding: 8px 8px 0; }
 /* the open conversation's head: the view switch (the sidebar's two-way switch), where it ran, the chips with the facts beside them, and the Tools and Files lists */
-.lg-vsw { flex: none; width: auto; margin-right: 4px; }
+.lg-vsw { flex: none; width: auto; height: 24px; margin-right: 4px; }
+.lg-vsw .t-seg[aria-pressed="true"] { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); }
 .lg-vsw .t-seg { flex: 0 0 auto; padding: 0 10px; }
 .lg-meta { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-height: 36px; padding: 8px 16px 0; }
 .lg-where { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--lg-mono); font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
