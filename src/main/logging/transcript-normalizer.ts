@@ -17,16 +17,54 @@
  *    stored. Thinking, tool results and metadata are skipped as before.
  */
 
-import type { NewMessage } from './transcripts-db'
+import type { NewMessage, ConversationFacts } from './transcripts-db'
+import { SUMMARY_MAX_CHARS, TITLE_MAX_CHARS, labelText } from './conversations'
 
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-export const PARSER_VERSION = 2
+export const PARSER_VERSION = 3
 
-/** Message kind produced by the normalizer. transcripts-db keeps kind as string. */
-export type MessageKind = 'message' | 'tool_call' | 'sidechain'
+/**
+ * Message kind produced by the normalizer. transcripts-db keeps kind as string.
+ * LOGS40: a user row that is not the user's own words has a kind of its own
+ * (a command or its output, a background task's notice, an interrupt, the
+ * compaction summary, context the harness added), so the page can draw it as one
+ * quiet line and the counts of prompts count only the user's words.
+ */
+export type MessageKind =
+  | 'message' | 'tool_call' | 'sidechain'
+  | 'command' | 'background' | 'interrupt' | 'compaction' | 'context'
+
+/** The kinds a user row can have. */
+export type UserRowKind = Extract<MessageKind, 'message' | 'command' | 'background' | 'interrupt' | 'compaction' | 'context'>
+
+const REMINDER_RE = /^\s*<system-reminder>[\s\S]*?<\/system-reminder>/
+
+/**
+ * The kind of a user row, from its text alone (a stored row is read the same
+ * way the normalizer reads a new one). A prefix names it; a block the user
+ * pasted that holds such a tag later on stays a message. Reminders the harness
+ * put in front of the user's words are not the words: a row of reminders and
+ * nothing else is context, one with words after them is a message.
+ */
+export function classifyUserText(text: string): UserRowKind {
+  let t = text
+  let stripped = false
+  for (let m = REMINDER_RE.exec(t); m !== null; m = REMINDER_RE.exec(t)) {
+    t = t.slice(m[0].length)
+    stripped = true
+  }
+  t = t.trimStart()
+  if (t === '') return stripped ? 'context' : 'message'
+  if (/^<(?:command-name|command-message|local-command-stdout|local-command-stderr|bash-input|bash-stdout|bash-stderr)>/.test(t)) return 'command'
+  if (t.startsWith('<task-notification>')) return 'background'
+  if (t.startsWith('[Request interrupted by user')) return 'interrupt'
+  if (t.startsWith('This session is being continued from a previous conversation')) return 'compaction'
+  if (/^<(?:local-command-caveat|user-prompt-submit-hook|session-start-hook)>/.test(t)) return 'context'
+  return 'message'
+}
 
 export interface NormalizerStats {
   malformed: number
@@ -67,6 +105,9 @@ export function countUnknownRecord(stats: NormalizerStats, type: unknown): void 
 export interface Normalizer {
   push(line: string): NewMessage[]
   stats: NormalizerStats
+  /** LOGS40: what the records pushed since the last call say of the
+   *  conversation itself (its title, its summary), once; {} when nothing. */
+  takeFacts(): ConversationFacts
 }
 
 /**
@@ -109,7 +150,7 @@ export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; ski
     return out
   }
 
-  return { push, stats: inner.stats }
+  return { push, stats: inner.stats, takeFacts: inner.takeFacts }
 }
 
 /** A date-time with a zone designator (Z or an offset), the form Claude Code writes. */
@@ -149,6 +190,35 @@ function yieldsRows(obj: Record<string, unknown>): boolean {
 function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): Normalizer & { advanceIdx(): void } {
   let nextIdx = opts?.startIdx ?? 0
   let lastTs = opts?.startTs ?? 0
+  // LOGS40: the facts not yet taken; a custom title seen is never replaced by an automatic one.
+  let pending: ConversationFacts = {}
+  let customSeen = false
+
+  function noteFact(obj: Record<string, unknown>, type: string): void {
+    const field = type === 'custom-title' ? obj['customTitle'] : type === 'ai-title' ? obj['aiTitle'] : obj['summary']
+    if (typeof field !== 'string') return
+    if (type === 'summary') {
+      const text = labelText(field, SUMMARY_MAX_CHARS)
+      if (text) pending.harnessSummary = text
+      return
+    }
+    const title = labelText(field, TITLE_MAX_CHARS)
+    if (!title) return
+    if (type === 'custom-title') {
+      customSeen = true
+      pending.harnessTitle = title
+      pending.titleIsCustom = true
+    } else if (!customSeen) {
+      pending.harnessTitle = title
+      pending.titleIsCustom = false
+    }
+  }
+
+  function takeFacts(): ConversationFacts {
+    const out = pending
+    pending = {}
+    return out
+  }
 
   const stats: NormalizerStats = { malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0, unknownTypes: [] }
 
@@ -183,6 +253,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
 
     // 3. Known metadata/skip types
     if (entryType !== undefined && SKIP_TYPES.has(entryType)) {
+      if (entryType === 'custom-title' || entryType === 'ai-title' || entryType === 'summary') noteFact(obj, entryType)
       stats.skippedMeta++
       return []
     }
@@ -219,6 +290,12 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     return lastTs
   }
 
+  /** The kind of a text row: a sidechain row stays one; the user's rows are read by their text. */
+  function rowKind(role: string, isSidechain: boolean, content: string): MessageKind {
+    if (isSidechain) return 'sidechain'
+    return role === 'user' ? classifyUserText(content) : 'message'
+  }
+
   function processConversationEntry(
     obj: Record<string, unknown>,
     entryType: string,
@@ -245,7 +322,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
           idx: nextIdx++,
           ts,
           role,
-          kind: (isSidechain ? 'sidechain' : 'message') as MessageKind,
+          kind: rowKind(role, isSidechain, content),
           content,
         },
       ]
@@ -282,7 +359,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
             idx: nextIdx++,
             ts,
             role,
-            kind: (isSidechain ? 'sidechain' : 'message') as MessageKind,
+            kind: rowKind(role, isSidechain, content),
             content,
           })
         }
@@ -352,7 +429,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     return out
   }
 
-  return { push, stats, advanceIdx: () => { nextIdx++ } }
+  return { push, stats, takeFacts, advanceIdx: () => { nextIdx++ } }
 }
 
 // ---------------------------------------------------------------------------

@@ -112,6 +112,18 @@ export interface NewMessage {
 
 export type TranscriptScope = { configId: string } | { sessionId: string }
 
+/**
+ * LOGS40: what a transcript says of the conversation itself, beside its rows:
+ * the title its harness gave it (`titleIsCustom`: the user's own, which an
+ * automatic one never replaces) and the summary it wrote. A normalizer collects
+ * them (takeFacts); appendBatch stores them with the rows.
+ */
+export interface ConversationFacts {
+  harnessTitle?: string
+  titleIsCustom?: boolean
+  harnessSummary?: string
+}
+
 /** LOGS40: what the one-time build needs from the harnesses, which own both
  *  (the build itself names none). */
 export interface BuildDeps {

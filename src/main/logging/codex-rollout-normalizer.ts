@@ -35,10 +35,23 @@
  * one seen. No imports beyond types and the shared bounds; no default export.
  */
 import type { NewMessage } from './transcripts-db'
-import { buildToolMeta, countUnknownRecord, recordTypeName, type Normalizer, type NormalizerStats } from './transcript-normalizer'
+import { buildToolMeta, countUnknownRecord, recordTypeName, type Normalizer, type NormalizerStats, type UserRowKind } from './transcript-normalizer'
 
 /** Bumped when the rows this makes, or the rules that make them, change. */
-export const CODEX_PARSER_VERSION = 2
+export const CODEX_PARSER_VERSION = 3
+
+/**
+ * LOGS40: the kind of a user row in a rollout, from its text alone: a turn the
+ * user stopped, the environment and instructions the harness put in front of
+ * the user's words, a shell line the user ran; anything else is the user's own.
+ */
+export function classifyCodexUserText(text: string): UserRowKind {
+  const t = text.trimStart()
+  if (t.startsWith('<turn_aborted>')) return 'interrupt'
+  if (/^(?:<environment_context>|<user_instructions>|<INSTRUCTIONS>|# AGENTS\.md instructions)/.test(t)) return 'context'
+  if (t.startsWith('<user_shell_command>')) return 'command'
+  return 'message'
+}
 
 /** A file an edit names, and what the edit does to it. */
 export interface CodexFileTouch {
@@ -338,7 +351,7 @@ export function makeCodexRolloutNormalizer(opts?: { startIdx?: number; startTs?:
     }
     for (const e of read.entries) {
       if (e.kind === 'message') {
-        out.push({ idx: nextIdx++, ts, role: e.role, kind: 'message', content: e.text })
+        out.push({ idx: nextIdx++, ts, role: e.role, kind: e.role === 'user' ? classifyCodexUserText(e.text) : 'message', content: e.text })
       } else if (e.kind === 'tool') {
         out.push({ idx: nextIdx++, ts, role: 'assistant', kind: 'tool_call', content: '', toolName: e.name, toolMeta: toolMeta(e) })
       } else if (e.kind === 'unknown') {
@@ -351,5 +364,6 @@ export function makeCodexRolloutNormalizer(opts?: { startIdx?: number; startTs?:
     return out
   }
 
-  return { push, stats }
+  // This rollout names nothing of the conversation itself: no title, no summary.
+  return { push, stats, takeFacts: () => ({}) }
 }
