@@ -27,6 +27,15 @@
 //    a source of truth.)
 //  - It does not retry by itself: a save that failed (the thread could not take it, the drive said
 //    an error) stays the newest text, read as such, and the next save sends again.
+//  - It assumes it is the ONLY writer of a file it keeps (the two usage files are). A file that others
+//    write too (the account identity files: the exit-time backup, a capture, a sign-out's removal) is
+//    saved with `keep: false`: its text is a reading, never kept past its landing, never answered to
+//    a read, never written at a quit (the quit would put an older credential over a newer one, or a
+//    signed-out account's tokens back), never sent again after a failure (the next reading makes a new
+//    one: `lost` tells its owner). And whoever else writes such a file calls `forget(file, after)`:
+//    what is held for it is dropped, and a job that is already out on the thread (it may still land an
+//    older text over what the writer wrote) is followed by `after`, which puts the file as the writer
+//    wants it again.
 // Nothing here makes a file call: the synchronous path is handed in (`now`), so the ratchet of
 // synchronous calls does not count a call it does not make.
 import { dirname } from 'path'
@@ -47,6 +56,13 @@ export interface SaveRequest {
   mode?: number | null
   /** Today's path: the whole save on the main thread. True once written. */
   now: (text: string) => boolean
+  /**
+   * False: this text is a reading of a file that others write too, and it is NOT kept (see the head of
+   * this file). Default true: the newest text of a file only this saver writes.
+   */
+  keep?: boolean
+  /** A text that is not kept ended without being written (not taken, an error, a refusal, no answer, or the quit began): its owner reads its source again. Called at most once. */
+  lost?: () => void
 }
 
 export interface OffThreadSaveDeps {
@@ -62,6 +78,14 @@ export interface OffThreadSaver {
   save(request: SaveRequest): boolean
   /** The newest text of `file` that is not known to be on the disk, or null: what a reader answers meanwhile. */
   answer(file: string): string | null
+  /**
+   * Somebody else made `file` what it should be (a synchronous write, a removal): nothing this saver
+   * holds for it is answered, sent or written at a quit any more. A job that is already out on the thread
+   * may still land an older text; `after` is called with its answer once it has, so the writer can put
+   * the file right again (check `kind === 'saved'`: only then did the job change the file). Nothing is
+   * called when no job is out. Never throws.
+   */
+  forget(file: string, after?: (landed: FileAnswer) => void): void
   /** The quit: the newest text of every file not known to be on the disk is written now, on this thread; later saves go that way too. Answers how many were written. */
   quit(): number
   /** Test seam: forget everything. */
@@ -81,25 +105,37 @@ interface FileState {
   swept: boolean
   /** A failure was said and no save has landed since. */
   failedSaid: boolean
+  /** What to call when the job that is out now has landed (forget). */
+  after: Array<(landed: FileAnswer) => void>
 }
 
 export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
   const threads = deps.threads ?? defaultFileThreads
   const log = deps.log ?? ((m: string) => logWarn(m))
   const files = new Map<string, FileState>()
+  /** Requests somebody superseded (forget): their landing changes nothing and tells nobody it was lost. */
+  const forgotten = new WeakSet<SaveRequest>()
   let closing = false
 
   const say = (m: string): void => { try { log(m) } catch { /* a line never stops a save */ } }
   const stateOf = (file: string): FileState => {
     let st = files.get(file)
     if (!st) {
-      st = { unconfirmed: null, waiting: null, onThread: null, today: false, swept: false, failedSaid: false }
+      st = { unconfirmed: null, waiting: null, onThread: null, today: false, swept: false, failedSaid: false, after: [] }
       files.set(file, st)
     }
     return st
   }
   const proofOf = (dir: string): FolderProof | null => {
     try { return deps.proof(dir) } catch { return null }
+  }
+
+  /** A text that is not kept ended without being written: dropped, and its owner told. */
+  function lose(st: FileState, req: SaveRequest): void {
+    if (st.waiting === req) st.waiting = null
+    if (st.unconfirmed === req) st.unconfirmed = null
+    if (forgotten.has(req)) return
+    try { req.lost?.() } catch { /* the owner's note never stops the next save */ }
   }
 
   /** Today's path, for the newest text: only when nothing of this file is on the thread, so no older text can land after it. */
@@ -114,11 +150,16 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
   function pump(st: FileState): boolean {
     // After the quit began every save is written here and now: the thread is being ended, and a job
     // still out on it is the older text (see the head of this file).
-    if (closing && st.waiting) return writeNow(st, st.waiting)
+    if (closing && st.waiting) {
+      // A reading that is not kept is not written once the quit began: the exit-time backups run from
+      // the current files, and this one may be older than what they wrote.
+      if (st.waiting.keep === false) { lose(st, st.waiting); return true }
+      return writeNow(st, st.waiting)
+    }
     if (st.onThread || !st.waiting) return true
     const req = st.waiting
     const proof = proofOf(dirname(req.file))
-    if (proof === null || st.today) {
+    if (proof === null || (st.today && req.keep !== false)) {
       st.today = false
       return writeNow(st, req)
     }
@@ -140,8 +181,10 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
     }
     if (!sent) {
       // The thread did not take it (it is not started, a quit has begun, 64 jobs wait): the text stays
-      // the newest one, a read answers it, a quit writes it, and the next save sends again.
+      // the newest one, a read answers it, a quit writes it, and the next save sends again. A reading
+      // that is not kept is dropped and its owner is told.
       st.onThread = null
+      if (req.keep === false) { lose(st, req); say('[save] the file thread did not take a save; its owner reads the file again later'); return true }
       if (!st.failedSaid) { st.failedSaid = true; say('[save] the file thread did not take a save; it is tried again at the next one') }
       return true
     }
@@ -151,14 +194,23 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
 
   function landed(st: FileState, req: SaveRequest, answer: FileAnswer): void {
     st.onThread = null
-    if (answer.kind === 'saved') {
+    if (forgotten.has(req)) {
+      // Somebody else wrote the file since this job went out: it may have written an older text over theirs.
+      if (answer.kind === 'saved') st.failedSaid = false
+    } else if (answer.kind === 'saved') {
       st.failedSaid = false
       if (st.unconfirmed === req) st.unconfirmed = null
     } else if (answer.kind === 'refused') {
       // The folder at the path is not the one that was proved: nothing was written. The next save
-      // takes today's path once, which proves the folder as it always did.
-      st.today = true
-      say('[save] the folder is not the one that was proved; the next save is made on the main thread once')
+      // takes today's path once, which proves the folder as it always did (a reading that is not kept
+      // is not taken that way: its owner reads again, and the saver is asked with the folder's proof then).
+      if (req.keep === false) {
+        say('[save] the folder is not the one that was proved; the reading is dropped and read again later')
+        lose(st, req)
+      } else {
+        st.today = true
+        say('[save] the folder is not the one that was proved; the next save is made on the main thread once')
+      }
     } else {
       // An error, or no answer: the text stays the newest one and the next save sends again. The folder's
       // proof is NOT forgotten: the thread checks the folder's identity again at every save and another
@@ -167,9 +219,14 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
       // a drive that does not answer must not be able to make this app do.
       if (!st.failedSaid) {
         st.failedSaid = true
-        say(`[save] a save was not written (${answer.kind === 'error' ? answer.name : 'no answer'}); it is tried again at the next one`)
+        say(`[save] a save was not written (${answer.kind === 'error' ? answer.name : 'no answer'}); ${req.keep === false ? 'its owner reads the file again later' : 'it is tried again at the next one'}`)
       }
+      if (req.keep === false) lose(st, req)
     }
+    // What somebody else asked to follow this landing (forget) goes first, in the order it was asked.
+    const hooks = st.after
+    st.after = []
+    for (const hook of hooks) { try { hook(answer) } catch { /* the writer's own failure never stops the saver */ } }
     // What was asked for while this one was on the thread (the newest only) goes now.
     pump(st)
   }
@@ -177,9 +234,23 @@ export function createOffThreadSaver(deps: OffThreadSaveDeps): OffThreadSaver {
   return {
     save(request) {
       const st = stateOf(request.file)
-      st.unconfirmed = request
+      if (request.keep !== false) st.unconfirmed = request
       st.waiting = request
       return pump(st)
+    },
+    forget(file, after) {
+      try {
+        const st = files.get(file)
+        if (!st) return
+        if (st.waiting) forgotten.add(st.waiting)
+        if (st.unconfirmed) forgotten.add(st.unconfirmed)
+        if (st.onThread) {
+          forgotten.add(st.onThread)
+          if (after) st.after.push(after)
+        }
+        st.waiting = null
+        st.unconfirmed = null
+      } catch { /* never throws */ }
     },
     answer(file) {
       return files.get(file)?.unconfirmed?.text ?? null

@@ -49,6 +49,11 @@ const h = vi.hoisted(() => ({
   folders: new Map<string, { entries: string[] }>(),
   calls: [] as Array<{ kind: 'sync' | 'async' | 'thread'; program: string; target: string; read: boolean }>,
   onAsync: null as null | (() => void),
+  /** The pure cases' stand-in for the off-thread backup: what it answers instead of 'done' ('lost': its save was lost). */
+  outcome: null as null | 'later' | 'unanswered' | 'lost',
+  /** What the stand-in handed over (the stamp was confirmed) and what it did not (the stamp had moved). */
+  handedOver: 0,
+  unconfirmed: 0,
   /** Set while the test's stand-in for the file thread starts a program: the fake records the start as the thread's. */
   onThread: false,
   /** Folders under here are known to the fake. */
@@ -118,9 +123,17 @@ vi.mock('../../src/main/account-profiles', async (orig) => {
     readProfileAccountEmail: (id: string) => (h.home ? 'same@account.test' : real.readProfileAccountEmail(id)),
     backupProfileHomeToCanonical: (id: string) => (h.backup ? h.backup(id) : real.backupProfileHomeToCanonical(id)),
     // The follower asks for the off-thread backup (FRZ40 pull request 2): the test's own stands in for it the same way.
-    backupProfileHomeToCanonicalOffThread: async (id: string) => {
-      if (h.backup) { h.backup(id); return 'done' as const }
-      return real.backupProfileHomeToCanonicalOffThread(id)
+    // It runs the follower's own `confirm` after its reads, as the real one does (review round, finding 2).
+    backupProfileHomeToCanonicalOffThread: async (id: string, deps?: { confirm?: () => Promise<boolean>; lost?: () => void }) => {
+      if (h.backup) {
+        h.backup(id)
+        if (deps?.confirm && !(await deps.confirm())) { h.unconfirmed++; return 'later' as const }
+        if (h.outcome === 'lost') { deps?.lost?.(); return 'done' as const }
+        if (h.outcome) return h.outcome
+        h.handedOver++
+        return 'done' as const
+      }
+      return real.backupProfileHomeToCanonicalOffThread(id, deps)
     },
     proveAccountIdentityFolder: (id: string) => (h.prove ? h.prove(id) : real.proveAccountIdentityFolder(id)),
     credentialDirHardeningStartsIcacls: (dir: string) => (h.lapsed !== null ? h.lapsed : h.prove ? false : real.credentialDirHardeningStartsIcacls(dir)),
@@ -129,8 +142,11 @@ vi.mock('../../src/main/account-profiles', async (orig) => {
 
 import {
   _setRootsForTest, _resetAclStateForTest, createProfile, upsertProfile, getProfileConfigDir, getAccountIdentityDir, backupProfileHomeToCanonical,
-  proveAccountIdentityFolder, windowsAclPrincipals,
+  proveAccountIdentityFolder, windowsAclPrincipals, backupProfileHomeToCanonicalOffThread, removeProfileIdentityCredentials,
+  flushIdentitySavesAtQuit, _resetIdentitySavesForTest, _setIdentityProofForTest, safeTeardownProfile,
 } from '../../src/main/account-profiles'
+import type { SaveRequest } from '../../src/main/offthread-save'
+import { runFileJob } from '../helpers/in-process-file-threads'
 import * as identity from '../../src/main/claude-account-identity'
 
 const TEN_MINUTES = 10 * 60 * 1000
@@ -158,6 +174,9 @@ beforeEach(() => {
   h.folders.clear()
   h.onAsync = null
   h.onThread = false
+  h.outcome = null
+  h.handedOver = 0
+  h.unconfirmed = 0
   process.env.USERDOMAIN = 'TESTDOM'
   vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: 'dev', uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
   identity._resetForTest()
@@ -296,6 +315,77 @@ describe('the rotation follower proves the identity folder before it backs up', 
     expect(backedUp, 'and the backup the credential was waiting for').toBe(1)
     await poll()
     expect(backedUp, 'one rotation, one backup').toBe(1)
+  })
+
+  it('the credential moved while the backup read its files: nothing is handed over, the new stamp is recorded, and the poll after backs up the settled one', async () => {
+    let reads = 0
+    h.prove = async () => true
+    // A /login or a rotation lands between the backup's three reads (they are three jobs, a stall apart).
+    h.backup = () => { reads++; if (reads === 1) writeCreds('rt-3') }
+    await armed()
+
+    await poll() // proof, reads, then the stamp is looked at again: it moved
+    expect(reads).toBe(1)
+    expect(h.unconfirmed, 'the stamp had moved').toBe(1)
+    expect(h.handedOver, 'one account\'s email beside the other\'s token is never handed over').toBe(0)
+    await poll() // the same stamp at the poll after: settled
+    expect(reads).toBe(2)
+    expect(h.handedOver).toBe(1)
+    await poll()
+    expect(h.handedOver, 'one rotation, one backup').toBe(1)
+  })
+
+  it('a watch that ended while the files were read hands nothing over', async () => {
+    h.prove = async () => true
+    h.backup = () => { identity.stopWatchingAccountIdentity('s1') }
+    await armed()
+    await poll()
+    expect(h.handedOver).toBe(0)
+    expect(h.unconfirmed).toBe(1)
+  })
+
+  it('a drive that did not answer a read: stays armed, and is asked again after a minute, not at every poll', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] })
+    let reads = 0
+    h.prove = async () => true
+    h.backup = () => { reads++ }
+    h.outcome = 'unanswered'
+    await armed()
+
+    await poll()
+    expect(reads).toBe(1)
+    await poll()
+    await poll()
+    expect(reads, 'held for a minute: no read job at the poll\'s pace').toBe(1)
+    vi.advanceTimersByTime(60_000 - 1)
+    await poll()
+    expect(reads, 'one millisecond short of a minute').toBe(1)
+    vi.advanceTimersByTime(1)
+    h.outcome = null
+    await poll()
+    expect(reads, 'a minute on').toBe(2)
+    expect(h.handedOver).toBe(1)
+    await poll()
+    expect(h.handedOver, 'one rotation, one backup').toBe(1)
+  })
+
+  it('a save of the backup that was lost (not taken, an error, a refusal) is asked again after a minute, with nothing replayed', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] })
+    let reads = 0
+    h.prove = async () => true
+    h.backup = () => { reads++ }
+    h.outcome = 'lost'
+    await armed()
+
+    await poll()
+    expect(reads).toBe(1)
+    await poll()
+    expect(reads).toBe(1)
+    vi.advanceTimersByTime(60_000)
+    h.outcome = null
+    await poll()
+    expect(reads).toBe(2)
+    expect(h.handedOver).toBe(1)
   })
 
   it('two sessions on one profile make one proof and one backup', async () => {
@@ -520,6 +610,122 @@ describe('the real backup after a rotation', () => {
         expect(starts('thread'), mode).toEqual([])
         expect(starts('async').length, mode).toBeGreaterThan(0)
       }
+    })
+  })
+
+  describe('the saves of a rotation backup are readings, not kept (review round, finding 1)', () => {
+    // The backup's two saves go to the file thread; the exit-time backup, a capture and a sign-out write or
+    // remove the same files on this thread. What the saver held for them must never be written over theirs
+    // at the quit, and a job still on the thread must not leave an older text, or a signed-out account's
+    // tokens, as the last word.
+    const KEY = '__cccFileThreads'
+    type Held = { job: import('../../src/main/file-thread').FileJob; done: (a: import('../../src/main/file-thread').FileAnswer) => void }
+    let held: Held[] = []
+    let mode: 'hold' | 'error' = 'hold'
+    let saved: unknown
+    const thread = {
+      submit(job: { kind: string }, done: Held['done']): boolean {
+        // The reads are answered at once, by the worker's own function; the saves are the test's to hold or fail.
+        if (job.kind !== 'save') { done(runFileJob(job as never)); return true }
+        if (mode === 'error') { done({ kind: 'error', name: 'EPERM', stage: 'rename' }); return true }
+        held.push({ job: job as never, done })
+        return true
+      },
+      shutdown() { /* nothing is running */ },
+    }
+    const idOf = (dir: string): string => { const st = fs.lstatSync(dir, { bigint: true }); return `${st.dev}:${st.ino}` }
+    beforeEach(() => {
+      saved = (globalThis as Record<string, unknown>)[KEY]
+      ;(globalThis as Record<string, unknown>)[KEY] = thread
+      held = []
+      mode = 'hold'
+      _resetIdentitySavesForTest()
+    })
+    afterEach(() => {
+      ;(globalThis as Record<string, unknown>)[KEY] = saved
+      _resetIdentitySavesForTest()
+    })
+    /** One backup, as the follower makes it: the identity folder is the proven one (the folder's file identity). */
+    async function backupNow(id: string, lost?: () => void): Promise<string> {
+      const dir = getAccountIdentityDir(id)
+      _setIdentityProofForTest(() => ({ identity: idOf(dir), ownerOnly: false }))
+      return backupProfileHomeToCanonicalOffThread(id, { startsIcacls: () => false, lost })
+    }
+    const credCanonical = (id: string) => path.join(getAccountIdentityDir(id), '.credentials.json')
+    const landAll = (): void => { for (const j of held.splice(0)) j.done(runFileJob(j.job)) }
+
+    it('a save that failed, then a newer write on this thread, then the quit: the newer text stays on the disk', async () => {
+      const id = account()
+      writeCredentials(id, 'synthetic-a-v1')
+      mode = 'error'
+      let lost = 0
+      expect(await backupNow(id, () => { lost++ })).toBe('done')
+      expect(lost, 'both saves were lost, and the owner was told').toBe(2)
+      expect(canonical(id), 'nothing landed').toBe('synthetic-a-old')
+
+      writeCredentials(id, 'synthetic-a-v2')
+      backupProfileHomeToCanonical(id) // the exit-time backup, on this thread
+      expect(canonical(id)).toBe('synthetic-a-v2')
+      expect(flushIdentitySavesAtQuit(), 'a reading is not written at the quit').toBe(0)
+      expect(canonical(id), 'the older credential is not written over the newer one').toBe('synthetic-a-v2')
+    })
+
+    it('a save that failed, then a sign-out, then the quit: the signed-out account\'s tokens are not back on the disk', async () => {
+      const id = account()
+      writeCredentials(id, 'synthetic-a-v1')
+      mode = 'error'
+      await backupNow(id)
+      expect(removeProfileIdentityCredentials(id)).toBe(true)
+      expect(fs.existsSync(credCanonical(id))).toBe(false)
+      flushIdentitySavesAtQuit()
+      expect(fs.existsSync(credCanonical(id)), 'a signed-out account keeps no copy of its tokens').toBe(false)
+    })
+
+    it('a job held on the thread across a sign-out does not leave the tokens behind: the removal is made again when it lands', async () => {
+      const id = account()
+      writeCredentials(id, 'synthetic-a-v1')
+      expect(await backupNow(id)).toBe('done')
+      expect(held.length, 'both saves are out on the thread').toBe(2)
+      expect(removeProfileIdentityCredentials(id)).toBe(true)
+      expect(fs.existsSync(credCanonical(id))).toBe(false)
+      landAll() // the thread writes what it was given, after the removal
+      expect(fs.existsSync(credCanonical(id)), 'removed again once the job had landed').toBe(false)
+    })
+
+    it('a job held on the thread across a newer write on this thread: the newer text is the last word', async () => {
+      const id = account()
+      writeCredentials(id, 'synthetic-a-v1')
+      expect(await backupNow(id)).toBe('done')
+      writeCredentials(id, 'synthetic-a-v2')
+      backupProfileHomeToCanonical(id) // the exit-time backup writes the newer text now
+      expect(canonical(id)).toBe('synthetic-a-v2')
+      landAll() // the older text lands over it ...
+      expect(canonical(id), '... and is followed by the newer one again').toBe('synthetic-a-v2')
+    })
+
+    it('a job held on the thread while the account is removed does not bring its folder back', async () => {
+      const id = account()
+      writeCredentials(id, 'synthetic-a-v1')
+      expect(await backupNow(id)).toBe('done')
+      safeTeardownProfile(id)
+      landAll() // the folder is gone: the thread refuses to write there
+      expect(fs.existsSync(getAccountIdentityDir(id))).toBe(false)
+    })
+
+    it('each save\'s own old way writes that file and no other', async () => {
+      const id = account()
+      writeCredentials(id, 'synthetic-a-v1')
+      const saves: SaveRequest[] = []
+      expect(await backupProfileHomeToCanonicalOffThread(id, { startsIcacls: () => false, save: (r) => { saves.push(r); return true } })).toBe('done')
+      const claude = path.join(getAccountIdentityDir(id), '.claude.json')
+      expect(saves.map((s) => s.file)).toEqual([claude, credCanonical(id)])
+      fs.rmSync(claude)
+      fs.rmSync(credCanonical(id))
+      saves[0].now(saves[0].text)
+      expect(fs.existsSync(claude), 'the identity file is written').toBe(true)
+      expect(fs.existsSync(credCanonical(id)), 'and not the credentials').toBe(false)
+      saves[1].now(saves[1].text)
+      expect(canonical(id)).toBe('synthetic-a-v1')
     })
   })
 

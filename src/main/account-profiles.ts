@@ -27,7 +27,7 @@ import { recordSettingsSanitise, recordAmbientStrip, clearSettingsSanitise } fro
 import { recordManagedLaunchPreflight } from './managed-launch-diagnostics'
 import { decodeSettingsText } from './settings-text'
 import { createOffThreadSaver, type SaveRequest } from './offthread-save'
-import { defaultFileThreads, type FileThreads } from './file-thread'
+import { defaultFileThreads, driveDidNotAnswer, type FileAnswer, type FileThreads } from './file-thread'
 import { startProgramOnFileThread } from './run-on-file-thread'
 // Via the neutral barrel, never a package entry point: the dependency boundary
 // (tests/wp1/dependency-boundaries.test.ts, R3/R4) keeps provider knowledge
@@ -3986,6 +3986,9 @@ function profileDirForTeardown(id: string): string {
  *  (removedProfileHomes). */
 function removeProfileFolder(dir: string): void {
   removedProfileHomes.add(folderKey(dir))
+  // A backup save still out on the file thread must not be replayed into the folder (it is refused there
+  // once the folder is gone; nothing of it is kept either way).
+  forgetIdentitySavesIn(path.join(dir, 'identity'))
   if (!fs.existsSync(dir)) return
   // Never recurse a reparse point AS THE ROOT (would walk into a junction target).
   if (fs.lstatSync(dir).isSymbolicLink()) throw new Error('refusing teardown: profile dir is a reparse point')
@@ -4147,13 +4150,22 @@ export function writeCanonicalIdentity(
   guardCredentialFolder(dir)
   if (files.claudeJson != null) {
     const f = path.join(dir, '.claude.json')
+    const text = files.claudeJson
+    const mode = IS_POSIX ? CRED_FILE_MODE : undefined
+    // A rotation's backup may have a save of this file out on the file thread (identitySaves): what is
+    // written here is the newer text, so nothing it holds is replayed, and a job that lands after this
+    // write is followed by this write again (an older text must never be the last one on the disk).
+    forgetIdentitySave(f, () => atomicWriteSecure(f, text, mode))
     // .claude.json carries the account's OAuth token; write it owner-only, not at
     // the umask default (0644 observed) which left the token world-readable even
     // though the containing dir is 0700.
-    atomicWriteSecure(f, files.claudeJson, IS_POSIX ? CRED_FILE_MODE : undefined)
+    atomicWriteSecure(f, text, mode)
   }
   if (files.credentials != null) {
-    writeCredentialFile(path.join(dir, '.credentials.json'), files.credentials)
+    const f = path.join(dir, '.credentials.json')
+    const text = files.credentials
+    forgetIdentitySave(f, () => writeCredentialFile(f, text))
+    writeCredentialFile(f, text)
   }
 }
 
@@ -4431,6 +4443,10 @@ export function removeProfileIdentityCredentials(id: string): boolean {
     }
   }
   const cred = path.join(idDir, '.credentials.json')
+  // A rotation's backup may have a save of this file out on the file thread: it is dropped here, and a
+  // job that lands after this removal is followed by the removal again, so the tokens of a signed-out
+  // account are never back on the disk (nor written at a quit).
+  forgetIdentitySave(cred, () => { try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* the next sign-out or exit removes it */ } })
   // `recursive` so a folder planted at the file's name goes too; rmSync on a
   // link removes the link itself.
   try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ }
@@ -4477,11 +4493,28 @@ export function backupProfileHomeToCanonical(id: string): void {
 // checks again at the moment it writes.
 
 /** The two canonical identity files are saved by their own saver: the proof it asks is the identity folder's. */
+let identityProofForTest: ((dir: string) => { identity: string | null; ownerOnly: boolean } | null) | null = null
 const identitySaves = createOffThreadSaver({
-  proof: (dir) => provenIdentityFolderForOffThreadSave(dir),
+  proof: (dir) => (identityProofForTest ?? provenIdentityFolderForOffThreadSave)(dir),
 })
 
-/** The quit: a canonical identity save that is not known to be on the disk is written now, on this thread. */
+/**
+ * The saves of these two files are READINGS (SaveRequest.keep false): the exit-time backup, a capture, a
+ * refresh of the identity and a sign-out's removal write or remove the same files on this thread, and
+ * the saver holds nothing it could put over them. A synchronous writer calls these two, so what the saver
+ * holds is dropped and a job already on the thread is followed by the writer's own write again.
+ */
+function forgetIdentitySave(file: string, after?: () => void): void {
+  try {
+    identitySaves.forget(file, after ? (landed: FileAnswer) => { if (landed.kind === 'saved') after() } : undefined)
+  } catch { /* never stops the writer */ }
+}
+function forgetIdentitySavesIn(identityDir: string): void {
+  forgetIdentitySave(path.join(identityDir, '.claude.json'))
+  forgetIdentitySave(path.join(identityDir, '.credentials.json'))
+}
+
+/** The quit: nothing of a backup's reading is written (the exit-time backups run from the current files); it is dropped. */
 export function flushIdentitySavesAtQuit(): number {
   return identitySaves.quit()
 }
@@ -4489,6 +4522,12 @@ export function flushIdentitySavesAtQuit(): number {
 /** Test seam: the identity saver forgets everything. */
 export function _resetIdentitySavesForTest(): void {
   identitySaves.reset()
+  identityProofForTest = null
+}
+
+/** Test seam: what the identity saver may rely on, in place of the memory of proofs (null: the real one). */
+export function _setIdentityProofForTest(proof: ((dir: string) => { identity: string | null; ownerOnly: boolean } | null) | null): void {
+  identityProofForTest = proof
 }
 
 /**
@@ -4513,15 +4552,18 @@ function provenIdentityFolderForOffThreadSave(dir: string): { identity: string |
   }
 }
 
-/** A file the thread says is not there (or not a file): read as absent, as readFileSync's throw was. */
-const ABSENT_CODES = new Set(['ENOENT', 'ENOTDIR', 'EISDIR'])
 const BACKUP_READ_MAX_BYTES = 8 * 1024 * 1024
 const BACKUP_READ_TIMEOUT_MS = 30_000
 
-type BackupRead = { kind: 'text'; text: string } | { kind: 'absent' } | { kind: 'unknown' }
+/**
+ * One read of the backup: its text; absent (the drive ANSWERED and the file is not there, not a file, or
+ * not ours to read: what readFileSync's throw was); too long (the drive answered and the file is bigger
+ * than the backup takes); or unknown (the thread did not take the job, an I/O error, no answer in time:
+ * the drive or the thread did not answer, which says nothing about the file).
+ */
+type BackupRead = { kind: 'text'; text: string } | { kind: 'absent' } | { kind: 'toolong' } | { kind: 'unknown' }
 
-/** One whole small file read on the file thread: its text, absent, or unknown (the thread did not take
- *  it, it was too long, it failed another way, or it gave no answer in time). Never rejects. */
+/** One whole small file read on the file thread (see BackupRead). Never rejects. */
 function readOnFileThread(file: string, threads: () => FileThreads): Promise<BackupRead> {
   return new Promise<BackupRead>((resolve) => {
     let done = false
@@ -4531,7 +4573,8 @@ function readOnFileThread(file: string, threads: () => FileThreads): Promise<Bac
     try {
       const sent = threads().submit({ kind: 'read', file, max: BACKUP_READ_MAX_BYTES }, (a) => {
         if (a.kind === 'text') finish({ kind: 'text', text: a.bytes.toString('utf8') })
-        else if (a.kind === 'error' && ABSENT_CODES.has(a.name)) finish({ kind: 'absent' })
+        else if (a.kind === 'toolong') finish({ kind: 'toolong' })
+        else if (a.kind === 'error' && !driveDidNotAnswer(a.name)) finish({ kind: 'absent' })
         else finish({ kind: 'unknown' })
       })
       if (!sent) finish({ kind: 'unknown' })
@@ -4541,42 +4584,64 @@ function readOnFileThread(file: string, threads: () => FileThreads): Promise<Bac
   })
 }
 
+/** What the backup says once about a file it will not take (one line per process; fixed words, no path). */
+let backupTooLongSaid = false
+
 /** Dependencies of the off-thread backup; a test passes its own. */
 export interface RotationBackupDeps {
   /** Whether hardening the identity folder would start a program now (a proof that lapsed). */
   startsIcacls?: (dir: string) => boolean
   /** Hands a file to be saved: true once written or handed on. */
   save?: (request: SaveRequest) => boolean
-  /** The whole backup the old way, on this thread: for what the file thread cannot answer. */
-  fallback?: (id: string) => void
+  /**
+   * Asked once, after the three reads and before anything is handed over: is the credential the one
+   * the backup began with? Answers false when it moved (a /login or a rotation between the reads: the
+   * files read are not one picture), or the watch that asked has ended; the backup then writes nothing
+   * and answers 'later'. The caller records what it saw.
+   */
+  confirm?: () => Promise<boolean>
+  /** A save of the backup ended without being written (not taken, an error, a refusal, no answer, the quit): the caller asks again. */
+  lost?: () => void
   threads?: () => FileThreads
 }
 
 /**
- * backupProfileHomeToCanonical with no file call on the calling thread. Answers 'done' (written or
- * handed to be written, or the old way ran), 'nothing' (the home has no identity, or names another
- * account than the profile's: the email guard) or 'later' (the identity folder's proof lapsed while
- * the reads ran, so nothing was written and the caller asks again at its next poll).
+ * backupProfileHomeToCanonical with no file call on the calling thread. Answers 'done' (handed to be
+ * written), 'nothing' (the home has no identity, or names another account than the profile's: the email
+ * guard; or a file the backup will not take), 'later' (the credential moved while the files were read, or
+ * the identity folder's proof lapsed: nothing was written and the caller asks again at its next poll) or
+ * 'unanswered' (the drive or the thread did not answer a read: nothing was written, and NOTHING was done
+ * the old way on this thread, which would only have waited for the drive: the caller asks again, not at
+ * the poll's own pace).
  *
- * The email guard is the one of backupProfileHomeToCanonical: a home that names another account than
- * the profile's is never backed up, an identity-less home never overwrites a profile that has an
- * account, a profile with no account yet is a first capture. The identity file is read ONCE, and its
- * text and its email are the same read. An accounts list that is not there, or does not read, names no
- * profile (listProfiles reads it so).
+ * The email guard is the one of backupProfileHomeToCanonical: a home that names another account than the
+ * profile's is never backed up, an identity-less home never overwrites a profile that has an account, a
+ * profile with no account yet is a first capture. The identity file is read ONCE, and its text and its
+ * email are the same read. An accounts list that is not there, or does not read, names no profile
+ * (listProfiles reads it so).
+ *
+ * The three reads are separate jobs and can be a stall apart, so the settled rule (a /login rewrites the
+ * credential and the identity as two writes, and a picture taken between them is the one state the email
+ * guard cannot see through) is held again after them: `confirm` looks at the credential's stamp once
+ * more, and nothing awaits between that look and the hand-over.
  */
-export async function backupProfileHomeToCanonicalOffThread(id: string, deps: RotationBackupDeps = {}): Promise<'done' | 'nothing' | 'later'> {
+export async function backupProfileHomeToCanonicalOffThread(id: string, deps: RotationBackupDeps = {}): Promise<'done' | 'nothing' | 'later' | 'unanswered'> {
   if (!isValidProfileId(id)) return 'nothing'
   const threads = deps.threads ?? defaultFileThreads
   const save = deps.save ?? ((r: SaveRequest) => identitySaves.save(r))
   const startsAProgram = deps.startsIcacls ?? credentialDirHardeningStartsIcacls
-  const oldWay = (): 'done' => {
-    try { (deps.fallback ?? backupProfileHomeToCanonical)(id) } catch { /* best-effort, as the caller of the old way */ }
-    return 'done'
+  const tooLong = (): 'nothing' => {
+    if (!backupTooLongSaid) {
+      backupTooLongSaid = true
+      logWarn('[profiles] the backup of a signed-in account was not made: one of its files is larger than the backup takes')
+    }
+    return 'nothing'
   }
   const home = getProfileConfigDir(id)
   const identityRead = await readOnFileThread(path.join(home, '.claude.json'), threads)
   if (identityRead.kind === 'absent') return 'nothing'
-  if (identityRead.kind === 'unknown') return oldWay()
+  if (identityRead.kind === 'toolong') return tooLong()
+  if (identityRead.kind === 'unknown') return 'unanswered'
   const claudeJson = identityRead.text
   // A null homeEmail (no parseable oauthAccount: a corrupt or in-progress login) counts as "does not
   // match", so an identity-less home never overwrites a profile that already has a known account.
@@ -4587,7 +4652,8 @@ export async function backupProfileHomeToCanonicalOffThread(id: string, deps: Ro
     } catch { return null }
   })()
   const listRead = await readOnFileThread(profilesMetaFile(), threads)
-  if (listRead.kind === 'unknown') return oldWay()
+  if (listRead.kind === 'unknown') return 'unanswered'
+  if (listRead.kind === 'toolong') return tooLong()
   let profile: AccountProfile | undefined
   if (listRead.kind === 'text') {
     try {
@@ -4599,17 +4665,22 @@ export async function backupProfileHomeToCanonicalOffThread(id: string, deps: Ro
   }
   if (profile?.accountEmail && canonicaliseEmail(profile.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return 'nothing'
   const credentialsRead = await readOnFileThread(path.join(home, '.claude', '.credentials.json'), threads)
-  if (credentialsRead.kind === 'unknown') return oldWay()
+  if (credentialsRead.kind === 'unknown') return 'unanswered'
+  if (credentialsRead.kind === 'toolong') return tooLong()
   const credentials = credentialsRead.kind === 'text' ? credentialsRead.text : undefined
+  // The three files were read a stall apart: a /login that landed between them gives one account's email
+  // beside the other's token. The credential's stamp is looked at again, and the watch is checked.
+  if (deps.confirm && !(await deps.confirm())) return 'later'
   // The proof is good for ten minutes and the reads above can last as long as a stall does: a proof that
   // lapsed meanwhile would make the write start a program and wait for it. Nothing awaits between this
   // look and the hand-over below.
   const dir = getAccountIdentityDir(id)
   if (startsAProgram(dir)) return 'later'
   const mode = IS_POSIX ? CRED_FILE_MODE : null
-  save({ file: path.join(dir, '.claude.json'), text: claudeJson, mode, now: (text) => { writeCanonicalIdentity(id, { claudeJson: text }); return true } })
+  // Readings, not kept: see forgetIdentitySave.
+  save({ file: path.join(dir, '.claude.json'), text: claudeJson, mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { claudeJson: text }); return true } })
   if (credentials !== undefined) {
-    save({ file: path.join(dir, '.credentials.json'), text: credentials, mode, now: (text) => { writeCanonicalIdentity(id, { credentials: text }); return true } })
+    save({ file: path.join(dir, '.credentials.json'), text: credentials, mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { credentials: text }); return true } })
   }
   return 'done'
 }
