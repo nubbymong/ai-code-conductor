@@ -242,8 +242,9 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
 }
 
 /** Advanced's second column: PTY integrity, the Watchdog's list, today's
- *  freezes and the week's causes (betas: main sends them only there) and the
- *  event log (for the open item alone while one is open).
+ *  freezes (every build, with one Copy report for the list) and the week's causes
+ *  (betas: main sends them only there) and the event log (for the open item
+ *  alone while one is open).
  *
  *  2.1.3-beta.40 (FRZ40 PR 4): This week, under Freezes today: the same table
  *  (Cause, Times, Length), a New mark on a cause the week before did not have,

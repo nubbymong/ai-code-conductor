@@ -121,8 +121,8 @@ export interface WatchdogMonitorSnapshot {
   sessions: WatchdogSessionMonitor[]
 }
 
-/** One freeze of today, as the Services panel lists it and its toast copies
- *  it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
+/** One freeze of today, as the Services panel lists it and its Copy report
+ *  copies it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
  *  freezes.jsonl beside app.log). */
 export interface FreezeEntry {
   /** When it began (Date.now() time). */

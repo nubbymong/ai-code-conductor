@@ -14,9 +14,9 @@ import type { DiagnosticsSnapshot } from '../../shared/service-health'
 import type { TabNoticeInput } from '../stores/pasteHintStore'
 
 /** The words of the one action the notice has. */
-export const FREEZE_WORDS = Object.freeze({ copy: 'Copy report' })
+export const HANG_WORDS = Object.freeze({ copy: 'Copy report' })
 
-export interface FreezeToastDeps {
+export interface HangNoticeDeps {
   activeSessionId: () => string | null
   notify: (sessionId: string, notice: TabNoticeInput) => void
   copy: (text: string) => void
@@ -30,7 +30,7 @@ export const HANG_TOAST_MS = 15_000
 const told = new Set<number>()
 
 /** Say the snapshot's hang once, in the tab on show; true when it said it now. */
-export function sayLastHang(snap: DiagnosticsSnapshot | null | undefined, deps: FreezeToastDeps): boolean {
+export function sayLastHang(snap: DiagnosticsSnapshot | null | undefined, deps: HangNoticeDeps): boolean {
   const h = snap?.hang
   if (!h || typeof h.text !== 'string' || typeof h.fromMs !== 'number') return false
   if (told.has(h.fromMs)) return false
@@ -44,7 +44,7 @@ export function sayLastHang(snap: DiagnosticsSnapshot | null | undefined, deps: 
     ms: HANG_TOAST_MS,
     origin: HANG_TOAST_ORIGIN,
     untilSeen: true,
-    action: { label: FREEZE_WORDS.copy, run: () => deps.copy(report) },
+    action: { label: HANG_WORDS.copy, run: () => deps.copy(report) },
   })
   return true
 }

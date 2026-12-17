@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { DiagnosticsSnapshot, HangNotice } from '../../../src/shared/service-health'
 import type { TabNoticeInput } from '../../../src/renderer/stores/pasteHintStore'
-import { sayLastHang, FREEZE_WORDS, HANG_TOAST_ORIGIN, _resetHangNoticeForTest } from '../../../src/renderer/lib/hang-notice'
+import { sayLastHang, HANG_WORDS, HANG_TOAST_ORIGIN, _resetHangNoticeForTest } from '../../../src/renderer/lib/hang-notice'
 
 const NOW = 1_800_000_000_000
 const HANG: HangNotice = { fromMs: NOW - 600_000, ms: 516_000, drives: ['F:'], text: 'Not responding 9 min from 01:54. F: did not answer.', report: 'the report' }
@@ -30,8 +30,8 @@ describe('the last run\'s hang', () => {
     expect(given).toHaveLength(1)
     expect(given[0].id).toBe('tab-1')
     expect(given[0].n).toMatchObject({ text: HANG.text, tone: 'info', origin: HANG_TOAST_ORIGIN, untilSeen: true })
-    expect(given[0].n.action?.label).toBe(FREEZE_WORDS.copy)
-    expect(FREEZE_WORDS.copy).toBe('Copy report')
+    expect(given[0].n.action?.label).toBe(HANG_WORDS.copy)
+    expect(HANG_WORDS.copy).toBe('Copy report')
     given[0].n.action!.run()
     expect(copied).toEqual(['the report'])
     // The next push carries it again, and the tab changes: not said twice.
