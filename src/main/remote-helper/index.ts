@@ -76,7 +76,7 @@ import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps 
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
-import { endTmuxSession, liveTmuxSessions, safeSid } from '../upgrade/end-left-tmux'
+import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { codexModelNames } from '../../shared/model-registry'
@@ -513,30 +513,6 @@ export async function endLeftTmuxSession(target: { host: string; port: number; u
     return { outcome: 'no-target' }
   }
   return endTmuxOf(d, m, sessionId)
-}
-
-/**
- * 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): which of `sessionIds`, left
- * running under tmux by an earlier build, still run on the machine `target`
- * names (one exec through the migration's runner and sign-in). 'unverified'
- * (fail-open: nothing is pruned) when the machine is not added, is a Windows
- * machine, was not reached, or no tmux answered there.
- */
-export async function remoteTmuxLiveness(target: { host: string; port: number; username: string }, sessionIds: readonly string[]): Promise<DetachedRemoteLiveness> {
-  const d = deps
-  const unverified: DetachedRemoteLiveness = { outcome: 'unverified', liveSessionIds: [] }
-  if (!d) return unverified
-  let m: RemoteMachineRecord | undefined
-  try { m = d.machines.findByTarget(target) } catch { m = undefined }
-  if (!m || m.flavour === 'windows') return unverified
-  try {
-    const r = await liveTmuxSessions({ runner: d.runner }, sessionIds, { host: m.host, port: m.port, user: m.user })
-    if (r.kind === 'checked') return { outcome: 'verified', liveSessionIds: r.live }
-    d.log(`[remote-helper] the tmux sessions left on ${m.user}@${m.host}:${m.port} were not checked (${r.why})`)
-  } catch (err) {
-    d.log(`[remote-helper] the tmux sessions left on ${m.user}@${m.host}:${m.port} were not checked (${(err as Error).message})`)
-  }
-  return unverified
 }
 
 /** A Restart of tab `sessionId` (forgetRemoteHelperTab): where it is still attached to its session under tmux (no End has completed), that session is ended (the End in flight, or a new try where one failed), the window is told the tab is not under tmux, and the tab's next start waits for the End. */

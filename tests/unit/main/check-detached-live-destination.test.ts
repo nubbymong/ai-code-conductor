@@ -21,12 +21,11 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/pty-manager', () => ({
   spawnPty: vi.fn(), writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(),
 }))
-// 2.1.3-beta.40 (lane LEG39, PR 6): the tmux probe (pty-manager's probeTmuxLive, deleted with the old SSH path) is the
-// session helper's remoteTmuxLiveness, one exec through the migration's runner; the same destination rule is in front of it.
+// 2.1.3-beta.40 (lane LEG39, PR 6): the probe a destination that agrees reaches is the helper's list mode (the tmux probe is deleted).
 const probeTmuxLive = vi.fn(async (_target: unknown, ids: readonly string[]) => ({ outcome: 'verified' as const, liveSessionIds: [...ids] }))
 vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper')>()),
-  remoteTmuxLiveness: (t: unknown, ids: readonly string[]) => probeTmuxLive(t, ids),
+  remoteHelperLiveness: (t: unknown, ids: readonly string[]) => probeTmuxLive(t, ids),
 }))
 vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -53,7 +52,7 @@ const SSH = { host: 'pi.local', port: 2222, username: 'ops', remotePath: '~/work
 const sshCfg = (id: string, extra: Record<string, unknown> = {}) => ({ id, sessionType: 'ssh', sshConfig: { ...SSH, ...extra } })
 const recordedAt = (sessionId: string, over: Record<string, unknown> = {}) => ({
   sessionId, configId: 'cfgA', host: 'pi.local', username: 'ops', remotePath: '~/work',
-  port: 2222, runtime: { type: 'host' }, mux: 'tmux', label: 'Pi', detachedAt: 1, ...over,
+  port: 2222, runtime: { type: 'host' }, mux: 'helper', label: 'Pi', detachedAt: 1, ...over,
 })
 
 beforeEach(() => {
@@ -95,12 +94,12 @@ describe('ssh:checkDetachedLive — refuses to ask the new host about a session 
     expect(res.outcome).toBe('unverified')
   })
 
-  it('a session the registry does not know is probed as before (the config-only rule)', async () => {
+  it('a session the registry does not know is unverified, and nothing is probed (the helper keeps no entry of it)', async () => {
     configsOnDisk = [sshCfg('cfgA', { host: 'other.box' })]
     registryOnDisk = [recordedAt(B)]
-    await check({}, { configId: 'cfgA', sessionIds: [A] })
-    expect(probeTmuxLive).toHaveBeenCalledTimes(1)
-    expect(probeTmuxLive.mock.calls[0][0]).toMatchObject({ host: 'other.box' })
+    const res = await check({}, { configId: 'cfgA', sessionIds: [A] })
+    expect(probeTmuxLive).not.toHaveBeenCalled()
+    expect(res).toEqual({ outcome: 'unverified', liveSessionIds: [] })
   })
 
   it('a PRE-#54 registry entry (no port/runtime) is compared on host/user/path only', async () => {

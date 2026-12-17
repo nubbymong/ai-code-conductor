@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness, remoteTmuxLiveness } from '../remote-helper'
+import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
@@ -2032,8 +2032,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // ENTIRELY from the SAVED config named by `configId` (host/user/port) with the
   // password from that config's keychain slot — never from the renderer, which
   // supplies only the config id and the candidate session ids. The ids reach the
-  // remote host only through the helper's own list mode, or (a session an earlier
-  // build left under tmux) as safeSid's output inside an exact tmux target.
+  // remote host only through the helper's own list mode, and only the ids of a
+  // session the helper keeps (see the rule below).
   // Fail-open: an unknown/non-SSH config, or any exec failure, returns
   // 'unverified' (not "dead"), so a host that is merely asleep is never mistaken
   // for a wiped session.
@@ -2057,21 +2057,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
     // 2.1.3-beta.19 section 1.2: a session the session helper keeps (a 'helper' entry) is asked of its machine's list
     // mode, one exec. 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path's second check, tmux over a connection of its
-    // own, is deleted; a session an earlier build left under tmux (any other entry) is asked of its machine in one exec
-    // through the migration's runner (remoteTmuxLiveness). Each part is asked only when the question holds ids of its
-    // kind, and both are asked at once; either part not answering makes the whole answer 'unverified' (fail-open:
-    // nothing is pruned, and the End and the update's own handling stay).
+    // own, is deleted with the path and is NOT rebuilt (a tmux that could not reach its server read as "none run", and
+    // a check with no press must not take the sign-in's retry: review round 2). So a session an earlier build left
+    // under tmux (any id the helper does not keep) is never asked after and can never be read as gone: with no id the
+    // answer is verified and empty; with ids but none the helper keeps it is 'unverified' and nothing is asked; with
+    // some, the list is asked for the kept ids only, 'unverified' if it did not answer, else 'verified' with the ids
+    // it names plus every other id (fail-open: nothing is pruned on a guess; the End and the update's own handling
+    // of such a session stay).
+    if (sessionIds.length === 0) return { outcome: 'verified', liveSessionIds: [] }
     const kept = new Set(registry.filter((e) => e.mux === 'helper').map((e) => e.sessionId))
     const keptIds = sessionIds.filter((id) => kept.has(id))
-    const tmuxIds = sessionIds.filter((id) => !kept.has(id))
-    const target = { username: s.username, host: s.host, port: Number(s.port) }
-    const none: DetachedRemoteLiveness = { outcome: 'verified', liveSessionIds: [] }
-    const [helperPart, tmuxPart] = await Promise.all([
-      keptIds.length === 0 ? none : remoteHelperLiveness(target, keptIds),
-      tmuxIds.length === 0 ? none : remoteTmuxLiveness(target, tmuxIds),
-    ])
-    if (helperPart.outcome !== 'verified' || tmuxPart.outcome !== 'verified') return { outcome: 'unverified', liveSessionIds: [] }
-    return { outcome: 'verified', liveSessionIds: [...helperPart.liveSessionIds, ...tmuxPart.liveSessionIds] }
+    if (keptIds.length === 0) return { outcome: 'unverified', liveSessionIds: [] }
+    const listed = await remoteHelperLiveness({ username: s.username, host: s.host, port: Number(s.port) }, keptIds)
+    if (listed.outcome !== 'verified') return { outcome: 'unverified', liveSessionIds: [] }
+    return { outcome: 'verified', liveSessionIds: [...listed.liveSessionIds, ...sessionIds.filter((id) => !kept.has(id))] }
   })
 
   // SSH Persistent (resume liveness, TIER 1): is a host answering at all? No ssh,
