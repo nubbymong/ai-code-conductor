@@ -52,6 +52,7 @@ import { FS_SYNC } from './main-thread-timing'
 import { noticeOf } from './hang-notice'
 import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine } from './sync-call-counts'
 import type { HangNotice } from '../shared/service-health'
+import type { PcLoad } from './freeze-record'
 
 /** How often the main thread moves the beat. */
 export const BEAT_MS = 250
@@ -139,6 +140,10 @@ let appVersion = ''
 let log: (m: string) => void = (m) => logInfo(m)
 let stateAsks = 0
 const stateWaits = new Map<number, (v: unknown) => void>()
+let loadAsks = 0
+const loadWaits = new Map<number, (v: PcLoad | null) => void>()
+/** How long the worker's word on a span is waited for. */
+export const LOAD_WAIT_MS = 1_000
 
 const MAX_TEXT = 160
 
@@ -277,6 +282,12 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
       const w = stateWaits.get(a.id)
       stateWaits.delete(a.id)
       w?.(a)
+    } else if (a.kind === 'load' && typeof a.id === 'number') {
+      const w = loadWaits.get(a.id)
+      loadWaits.delete(a.id)
+      const ok = typeof a.lateMs === 'number' && Number.isFinite(a.lateMs) && a.lateMs >= 0
+        && (a.pcPct === null || (typeof a.pcPct === 'number' && Number.isFinite(a.pcPct) && a.pcPct >= 0 && a.pcPct <= 100))
+      w?.(ok ? { lateMs: a.lateMs as number, pcPct: a.pcPct as number | null } : null)
     }
   })
   worker.on('error', (e: unknown) => {
@@ -319,6 +330,23 @@ export function appendLine(file: 'freezes.jsonl' | 'freeze-counts.jsonl', line: 
 export function flushSyncCounts(): void {
   const line = takeSyncCountsLine(appVersion)
   if (line) appendLine(COUNTS_FILE as 'freeze-counts.jsonl', line)
+}
+
+/** What the watchdog's worker says of the span from `fromMs` to `toMs`
+ *  (Date.now() times): its own worst late look in it, and the PC's load in
+ *  it. Null when it does not run, does not answer in LOAD_WAIT_MS, or answers
+ *  with nothing usable. The worker is its own thread, so it answers once the
+ *  loop runs again whatever the main thread was doing. */
+export function readPcLoad(fromMs: number, toMs: number): Promise<PcLoad | null> {
+  const w = worker
+  if (!w?.postMessage) return Promise.resolve(null)
+  const id = ++loadAsks
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { loadWaits.delete(id); resolve(null) }, LOAD_WAIT_MS)
+    t.unref?.()
+    loadWaits.set(id, (v) => { clearTimeout(t); resolve(v) })
+    try { w.postMessage?.({ kind: 'load', id, fromMs, toMs }) } catch { clearTimeout(t); loadWaits.delete(id); resolve(null) }
+  })
 }
 
 /** The window stopped answering at `sinceMs`, or answers again (null): the
@@ -439,4 +467,5 @@ export function _stopFreezeWatchdogForTest(): void {
   state = 'off'
   log = (m) => logInfo(m)
   stateWaits.clear()
+  loadWaits.clear()
 }

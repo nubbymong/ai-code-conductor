@@ -61,6 +61,15 @@
 // memory too (late), so the quit guard also sees a drive that is only now
 // stopping.
 //
+// 2.1.3-beta.40 (FRZ40 PR 4): this thread also answers, for the freeze
+// record, how the PC was in a stall: how late its own looks were inside it
+// (a look this thread made late is a thread the PC did not run: lateMs) and
+// the PC's load (every TICK_LOOKS looks it reads the processors' busy share
+// since the last: pcPct). The main thread asks { kind: 'load', id, fromMs,
+// toMs } and gets { kind: 'load', id, lateMs, pcPct } back, figures only. A
+// stall of the main thread alone leaves this thread's looks on time and the PC
+// quiet; a starved PC delays this thread's too.
+//
 // Not a worker (a test requires this file): nothing runs, and the helpers
 // below are exported.
 
@@ -221,6 +230,15 @@ const MAX_LINE_CHARS = 2048
  *  app.log says so. The counts line shrinks itself to fit (sync-call-counts.ts
  *  MAX_LINE_CHARS equals this). */
 const MAX_APPEND_CHARS = 16384
+/** A look this much later than it was due is kept for the freeze record's
+ *  cpu.lateMs; at most LATE_KEEP of them (the oldest go). */
+const LATE_NOTE_MS = 20
+const LATE_KEEP = 256
+/** The PC's load, one figure per tick of TICK_LOOKS looks; ten minutes. */
+const LOAD_KEEP = 120
+/** A look this far past a span's end still belongs to it: the look that ends a
+ *  starvation comes just after the main thread's own. */
+const SPAN_SLACK_MS = 500
 /** The file names a line from main may go to (in the log folder). */
 const LOG_FILES = new Set(['freezes.jsonl', 'freeze-counts.jsonl'])
 const FREEZES_FILE = 'freezes.jsonl'
@@ -367,6 +385,11 @@ function createCoordinator(deps) {
   let stopped = false
   let driveLineTimes = []
   let lastJumpCheck = now()
+  let lastLookAt = now()
+  let lastSampleAt = now()
+  /** The looks this thread made late ({ at, late }), and the PC's load ({ from, at, pct }). */
+  let lates = []
+  let loads = []
 
   function addDrive(name, folder) {
     if (!name || drives.has(name) || drives.size >= MAX_DRIVES) return drives.get(name) || null
@@ -569,7 +592,18 @@ function createCoordinator(deps) {
     enqueue(drives.get(deps.heartbeatDrive), { op: 'put', file: deps.heartbeatPath, text: JSON.stringify(hb) })
   }
 
+  /** What this thread saw in the span: its worst late look, and the PC's highest load of the ticks that overlap it. */
+  function loadFor(fromMs, toMs) {
+    let late = 0
+    let pct = null
+    for (const l of lates) if (l.at >= fromMs && l.at <= toMs + SPAN_SLACK_MS && l.late > late) late = l.late
+    for (const s of loads) if (s.at >= fromMs && s.from <= toMs && (pct === null || s.pct > pct)) pct = s.pct
+    return { lateMs: Math.round(late), pcPct: pct }
+  }
+
   function start() {
+    lastLookAt = now()
+    lastSampleAt = now()
     for (const w of Array.isArray(deps.watched) ? deps.watched : []) {
       if (w && typeof w.drive === 'string' && typeof w.folder === 'string') addDrive(w.drive, w.folder)
     }
@@ -587,6 +621,13 @@ function createCoordinator(deps) {
     const beat = Atomics.load(i32, L.beat)
     const flags = Atomics.load(i32, L.flags)
     if (beat !== lastBeatSeen) { lastBeatSeen = beat; beatAt = t }
+    // How late this look is (this thread was not run on time: the PC was busy or asleep).
+    const late = t - lastLookAt - LOOK_MS
+    lastLookAt = t
+    if (late >= LATE_NOTE_MS) {
+      lates.push({ at: t, late })
+      if (lates.length > LATE_KEEP) lates = lates.slice(-LATE_KEEP)
+    }
     // This thread was not run for a second or more (starved of the processor,
     // or the PC slept): it cannot judge a drive by its own late clock, so the
     // starved part is taken off every deadline and one look's time counts.
@@ -648,7 +689,23 @@ function createCoordinator(deps) {
     }
     storeStuck()
     looks++
-    if (looks % TICK_LOOKS === 0) { probeAll(); heartbeat() }
+    if (looks % TICK_LOOKS === 0) {
+      sampleLoad(t)
+      probeAll()
+      heartbeat()
+    }
+  }
+
+  /** The PC's load since the last tick, kept with the time it covers. */
+  function sampleLoad(t) {
+    const from = lastSampleAt
+    lastSampleAt = t
+    if (typeof deps.pcLoad !== 'function') return
+    let pct = null
+    try { pct = deps.pcLoad() } catch { pct = null }
+    if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100) return
+    loads.push({ from, at: t, pct: Math.round(pct) })
+    if (loads.length > LOAD_KEEP) loads = loads.slice(-LOAD_KEEP)
   }
 
   function onMessage(m) {
@@ -662,6 +719,11 @@ function createCoordinator(deps) {
         return
       }
       enqueue(drives.get(deps.logDrive), { op: 'append', file: logFile(m.file), text: m.line })
+      return
+    }
+    if (m.kind === 'load') {
+      if (!Number.isFinite(m.id) || !Number.isFinite(m.fromMs) || !Number.isFinite(m.toMs)) return
+      post(Object.assign({ kind: 'load', id: m.id }, loadFor(m.fromMs, m.toMs)))
       return
     }
     if (m.kind === 'window') {
@@ -712,7 +774,26 @@ function run(data, port) {
     }
     captureStack(session, { pauseWaitMs: PAUSE_WAIT_MS, setTimer: setTimeout, clearTimer: clearTimeout }, done)
   } : null
+  // The PC's busy share since the last read, from the processors' times (null when they cannot be read).
+  const os = require('node:os')
+  const cpuTimes = () => {
+    let idle = 0
+    let total = 0
+    for (const c of os.cpus()) { idle += c.times.idle; total += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq }
+    return { idle, total }
+  }
+  let lastTimes = null
+  try { lastTimes = cpuTimes() } catch { lastTimes = null }
+  const pcLoad = () => {
+    const cur = cpuTimes()
+    const prev = lastTimes
+    lastTimes = cur
+    if (!prev) return null
+    const total = cur.total - prev.total
+    return total > 0 ? Math.max(0, Math.min(100, 100 * (1 - (cur.idle - prev.idle) / total))) : null
+  }
   const co = createCoordinator({
+    pcLoad,
     shared: data.beat,
     calls: Array.isArray(data.calls) ? data.calls : [],
     now: () => Date.now(),
