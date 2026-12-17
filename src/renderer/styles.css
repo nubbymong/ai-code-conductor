@@ -764,11 +764,16 @@ input[type="range"] {
 /* ---------- the harness pill, on every page (sidebar/Badges.tsx HarnessPill) ---------- */
 /* One flat dark capsule, the harness's logo itself in its colour (the
    [data-harness] rules below decide it): no gradient and no ring (a ring only
-   for more contrast). The Accounts cards, the Add panel and the Machines bar
-   draw it as the mark, the logo alone in an 18px round pill; the session card
-   grows its model and effort from it (.hp below). */
+   for more contrast). The Add panel, the Accounts page's harness chips and the
+   Machines bar draw it as the mark, the logo alone in an 18px round pill; the
+   Accounts cards draw it named (.hpill--named: the same 18px, a 12px logo and
+   the assistant's one word after it); the session card grows its model and
+   effort from it (.hp below). */
 .hpill { --h: var(--h-other); flex: none; display: inline-flex; align-items: center; height: 18px; border-radius: 999px; overflow: hidden; background: var(--pill-dark); }
 .hpill--mark { justify-content: center; width: 18px; }
+.hpill--named { gap: 5px; padding: 0 8px 0 6px; }
+.hpill--named .hpill-logo svg { width: 12px; height: 12px; }
+.hpill-name { font-size: 11px; line-height: 18px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
 .hpill-logo { flex: none; display: inline-flex; color: var(--h); }
 .hpill-logo svg { display: block; width: 10px; height: 10px; }
 @media (prefers-contrast: more) {

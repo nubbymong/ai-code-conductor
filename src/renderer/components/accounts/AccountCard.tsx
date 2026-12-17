@@ -8,10 +8,12 @@
 // Two rows, one shape and one width (CARD_WIDTH_PX), whatever the account
 // says:
 //  - the harness pill (flat and dark, its logo in the harness's colour: the
-//    owner's R1 rule for every page), the colour chip, the name (the email
-//    only when there is no name), a throwaway's days left from 7 days out,
-//    and the sessions running on it ("1 session", merged from every place
-//    the app knows of);
+//    owner's R1 rule for every page) with its assistant's one-word name
+//    after the logo (2.1.3-beta.40: a pair on one address reads as two, and
+//    the card's own name says the assistant too), the colour chip, the name
+//    (the email only when there is no name), a throwaway's days left from 7
+//    days out, and the sessions running on it ("1 session", merged from
+//    every place the app knows of);
 //  - the week: one filled pie of the WEEKLY window's share used (#564), in
 //    the one band rule's colour (grey when not known), with its figure
 //    beside it ("53%"), and, only while the 5h window is used up and the
@@ -27,7 +29,7 @@
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveIdentityColor } from '../../../shared/identity-colors'
 import { DOT_SIZE } from '../usage-dots'
-import { HarnessPill } from '../sidebar/Badges'
+import { HarnessPill, harnessName } from '../sidebar/Badges'
 import { CARD_HOVER_CLASS, machineCardStyle, stepBackClass } from '../MachineRows'
 import { ColourChip, titleWhenCut } from '../rows/RowParts'
 import { PROVIDER_NAMES } from '../../provider-names'
@@ -66,12 +68,24 @@ export function SignInDot({ cell, testId = 'accounts-signin-dot' }: { cell: Cell
   )
 }
 
-/** The harness pill an Accounts card, the Add panel's provider buttons and the
- *  Machines bar all draw: the one shared component (sidebar/Badges.tsx
- *  HarnessPill), as the logo alone in a flat dark round pill. Beside its own
- *  name (`decorative`) it is a picture only. */
+/** The harness pill the Add panel's provider buttons and the harness chips
+ *  draw (the Machines bar draws it too): the one shared component
+ *  (sidebar/Badges.tsx HarnessPill), as the logo alone in a flat dark round
+ *  pill. Beside its own name (`decorative`) it is a picture only. */
 export function AccountsHarnessMark({ providerId, decorative = false }: { providerId: ProviderId; decorative?: boolean }) {
   return <HarnessPill harness={providerId} label={PROVIDER_NAMES[providerId]} decorative={decorative} mark data-testid="accounts-harness" data-provider={providerId} />
+}
+
+/** An Accounts card's harness pill: the same one component, the assistant's
+ *  one-word name after its logo (the sidebar's own words, harnessName). It is a
+ *  picture to a screen reader and has no hover: the word is on screen, and
+ *  the card's own accessible name says the assistant (cardLabel). */
+export function AccountHarnessPill({ providerId }: { providerId: ProviderId }) {
+  return (
+    <HarnessPill harness={providerId} decorative className="hpill--named" data-testid="accounts-harness" data-provider={providerId}>
+      <span className="hpill-name" data-testid="accounts-harness-name">{harnessName(providerId)}</span>
+    </HarnessPill>
+  )
 }
 
 /** The 5h window's mark (the mockup v2's `.a5`): the Switch Account pill's
@@ -243,7 +257,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      aria-label={cardLabel(item.name, role)}
+      aria-label={cardLabel(item.name, role, harnessName(item.providerId))}
       onClick={() => onOpen(item.key)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(item.key) }
@@ -267,7 +281,7 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
       data-colour={item.colourKey}
     >
       <span className={`flex items-center gap-2 min-w-0 ${step}`} style={{ transition: STEP_MOTION }} data-testid="accounts-card-head">
-        <AccountsHarnessMark providerId={item.providerId} />
+        <AccountHarnessPill providerId={item.providerId} />
         <ColourChip colour={colour} aria-hidden />
         <span
           className="text-[14px] leading-5 font-medium truncate min-w-0"
