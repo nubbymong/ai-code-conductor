@@ -343,11 +343,12 @@ describe('the watchdog\'s worker keeps how late its looks were and the PC\'s loa
       return sum / (t - from)
     }
   }
-  /** One stall of `ms`, `phase` ms into the look grid: the main thread held and the watchdog's looks on time, the PC at
-   *  `inside` percent in the stall and `outside` before and after it. The main thread asks `after` ms after it ends. */
+  /** One stall of `ms`, `phase` ms past a whole second of the look and read grid (the grid stays where it is, so it is the
+   *  stall that moves against it): the main thread held and the watchdog's looks on time, the PC at `inside` percent in
+   *  the stall and `outside` before and after it. The main thread asks `after` ms after it ends. */
   const stallAsk = (o: { phase: number; ms: number; inside: number; outside: number; after?: number }) => {
-    const base = 1_000_000 + o.phase
-    const from = base + 10_100
+    const base = 1_000_000
+    const from = base + 10_000 + o.phase
     const to = from + o.ms
     t = base
     const co = coordinator(pcModel((at) => (at >= from && at < to ? o.inside : o.outside)))
