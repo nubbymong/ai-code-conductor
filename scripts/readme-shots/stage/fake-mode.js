@@ -20,10 +20,13 @@
 //                        (profileJsonRewriter), so each profile's file
 //                        changes once a period whatever N is.
 //   fillLines            fill: the lines printed once on entering the mode
-//   hooksPerSec          busy: hook events POSTed this many times a second
-//                        (hookTarget, hookEvent): as Claude Code does, to the
-//                        http hook of its own settings file (--settings), a
-//                        6 KB body each, PreToolUse then PostToolUse
+//   hooksPerSec          busy: hook events sent this many times a second
+//                        (hookTarget, hookEvent), as Claude Code sends them: a
+//                        POST to the http hook of its own settings file
+//                        (--settings), or, for a session the session helper
+//                        holds, one start of the helper's hook command with the
+//                        event on its stdin; a 6 KB event each, PreToolUse then
+//                        PostToolUse
 'use strict'
 
 const fs = require('fs')
@@ -204,13 +207,88 @@ function profileJsonRewriter({ file, root, bytes, everyMs = 0, fsx = fs, now = (
   }
 }
 
+/** A character a shell does something with outside quotes (a variable, a substitution, a pipe, a redirect, a list, a glob, a home folder, a comment), or a control one. */
+const SHELL_ACTIVE = /[\x00-\x1f\x7f$`;&|<>(){}*?[\]~#!]/
+
 /**
- * Where Claude Code would POST a hook event, from the text of the settings file it was started with
- * (--settings): the first hook of type http, in any event, whose address is plain http to this
- * machine (localhost, 127.0.0.1 or [::1]; no credentials in it), with its headers (string values
- * only). Null for anything else: a file that is not JSON, a command hook, another host.
+ * A command line as a POSIX shell reads it into words (Git Bash's and /bin/sh's reading, which the app
+ * writes its hook command for: single quotes, double quotes, a backslash, runs of them joined into one
+ * word), or null for anything a shell would act on: a variable, a substitution, a pipe, a redirect, a
+ * list, a glob, a quote left open, a trailing backslash, a control character. Nothing is run.
  */
-function hookTarget(text) {
+function shellWords(command) {
+  const s = String(command)
+  const words = []
+  let cur = null
+  let i = 0
+  while (i < s.length) {
+    const ch = s[i]
+    if (ch === ' ' || ch === '\t') { if (cur !== null) { words.push(cur); cur = null } i++; continue }
+    if (cur === null) cur = ''
+    if (ch === "'") {
+      const j = s.indexOf("'", i + 1)
+      if (j < 0) return null
+      cur += s.slice(i + 1, j)
+      i = j + 1
+    } else if (ch === '"') {
+      let j = i + 1
+      let inner = ''
+      while (j < s.length && s[j] !== '"') {
+        if (s[j] === '$' || s[j] === '`' || /[\x00-\x1f\x7f]/.test(s[j])) return null
+        if (s[j] === '\\' && (s[j + 1] === '"' || s[j + 1] === '\\')) { inner += s[j + 1]; j += 2; continue }
+        inner += s[j++]
+      }
+      if (j >= s.length) return null
+      cur += inner
+      i = j + 1
+    } else if (ch === '\\') {
+      if (i + 1 >= s.length || /[\x00-\x1f\x7f]/.test(s[i + 1])) return null
+      cur += s[i + 1]
+      i += 2
+    } else {
+      if (SHELL_ACTIVE.test(ch)) return null
+      cur += ch
+      i++
+    }
+  }
+  if (cur !== null) words.push(cur)
+  return words
+}
+
+/** The session helper's session id pattern (src/main/session-helper/protocol.ts SID_RE). */
+const HELPER_SID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$/
+/** The most seconds a hook command is given, as the app writes it (HELPER_HOOK_TIMEOUT_SECS). */
+const HOOK_TIMEOUT_MAX_SEC = 10
+
+/**
+ * The helper's hook command, as the app writes it for a session the session helper holds
+ * (hooks/helper-hook-commands.ts helperHookCommand: '<helper>' hook --store '<store>' --session <id>), as the
+ * program and arguments Claude Code's shell would end up starting: only that shape, only a program called
+ * aicc-helper (.exe) inside the staging root, a store inside it and a session id of the helper's own pattern.
+ * Null for anything else, so the stand-in never starts a program a settings file merely names.
+ */
+function commandTarget(entry, root, platform) {
+  if (!root || typeof entry.command !== 'string') return null
+  const w = shellWords(entry.command)
+  if (!w || w.length !== 6) return null
+  const [program, mode, storeFlag, store, sessionFlag, sid] = w
+  if (mode !== 'hook' || storeFlag !== '--store' || sessionFlag !== '--session') return null
+  if (!/^aicc-helper(\.exe)?$/i.test(program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1))) return null
+  if (!HELPER_SID.test(sid) || !insideRoot(program, root, platform) || !insideRoot(store, root, platform)) return null
+  const sec = Number(entry.timeout)
+  return { kind: 'command', program, args: ['hook', '--store', store, '--session', sid], timeoutMs: (Number.isFinite(sec) && sec >= 1 && sec <= HOOK_TIMEOUT_MAX_SEC ? sec : HOOK_TIMEOUT_MAX_SEC) * 1000 }
+}
+
+/**
+ * Where Claude Code would send a hook event, from the text of the settings file it was started with
+ * (--settings): the first hook, in any event and in the order the file gives them, that is
+ *  - of type http, whose address is plain http to this machine (localhost, 127.0.0.1 or [::1]; no
+ *    credentials in it): { kind: 'http', url, headers } (string header values only); or
+ *  - the helper's hook command inside the staging root `root` (commandTarget):
+ *    { kind: 'command', program, args, timeoutMs }.
+ * Null for anything else: a file that is not JSON, another command, another host, no root.
+ */
+function hookTarget(text, root = '', platform = process.platform) {
   let doc
   try { doc = JSON.parse(text) } catch { return null }
   const hooks = doc && typeof doc === 'object' ? doc.hooks : null
@@ -220,13 +298,19 @@ function hookTarget(text) {
     for (const entry of entries) {
       const list = entry && Array.isArray(entry.hooks) ? entry.hooks : []
       for (const h of list) {
-        if (!h || h.type !== 'http' || typeof h.url !== 'string') continue
+        if (!h || typeof h !== 'object') continue
+        if (h.type === 'command') {
+          const c = commandTarget(h, root, platform)
+          if (c) return c
+          continue
+        }
+        if (h.type !== 'http' || typeof h.url !== 'string') continue
         let u
         try { u = new URL(h.url) } catch { continue }
         if (u.protocol !== 'http:' || u.username || u.password || !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) continue
         const headers = {}
         for (const [k, v] of Object.entries(h.headers && typeof h.headers === 'object' ? h.headers : {})) if (typeof v === 'string') headers[k] = v
-        return { url: h.url, headers }
+        return { kind: 'http', url: h.url, headers }
       }
     }
   }
@@ -265,4 +349,4 @@ function fillLine(i) {
   return `\x1b[2m${n}\x1b[0m \x1b[38;2;205;214;244msrc/perf/fill-${n}.ts: const value${n} = computeTheNextValue(previous, options) // filler\x1b[0m`
 }
 
-module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, HOOK_BYTES, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine, hookTarget, hookEvent }
+module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, HOOK_BYTES, shellWords, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine, hookTarget, hookEvent }
