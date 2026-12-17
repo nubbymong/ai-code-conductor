@@ -140,6 +140,9 @@ points; each is fixed, or said not to be a problem, here. Every fix is a red com
 
 ### Honest notes
 
+- The commit "docs(context): the review round ..." also carries the deletion of `ChatTranscript.tsx` (the file was
+  staged when the commit script ran and the script's own add of it failed); the next commit removes its test.
+  A branch that others read is not amended.
 - The message of the first commit (b72c05eb0) has a stray "green." line, and the one of the Plain lines'
   red commit (7acd2b0d8) says 16 cases for 15; a branch that others read is not amended.
 - The switch test's layout mock was changed in the Chat and Plain commit to read a row's height from the DOM
