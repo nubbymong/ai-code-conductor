@@ -94,8 +94,13 @@ instance of it. You can run many sessions from the same config.
   (bash, zsh, sh, dash, ksh, mksh, ash and yash are in it; nu and xonsh are
   not) runs it through the machine's own sh; each starts your shell again when
   it ends. A sudo in the command on fish, csh or tcsh asks for its password in
-  the terminal, and Ctrl-C while the command runs ends the tab on fish (on csh
-  and tcsh it stops the command and leaves you at your shell).
+  the terminal. Ctrl-C while the command runs leaves you at your shell on fish;
+  on csh and tcsh the tab says the command failed (exit status 1) and leaves
+  you at your shell. Debian's own csh package (the Berkeley csh, not tcsh) is
+  the exception: there a builtin of the shell failing in the command (a `cd` to
+  a folder that is not there, an undefined variable) or a Ctrl-C ends the tab
+  after the shell's own message (see Known issues and workarounds in Ask
+  Conductor).
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
   places the session helper in the container for the tab and removes it when
