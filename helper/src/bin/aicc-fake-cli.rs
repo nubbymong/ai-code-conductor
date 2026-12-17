@@ -373,7 +373,7 @@ mod claude {
         cli.size = term::size().unwrap_or((80, 24));
         let hooks: Vec<(&str, Value)> = EVENTS.iter().map(|e| (*e, Value::uint(cli.hooks_for(e).len() as u64))).collect();
         // Of those, the command hooks: the only ones it runs.
-        let commands: Vec<(&str, Value)> = EVENTS.iter().map(|e| (*e, Value::uint(cli.hooks_for(e).iter().filter(|h| h.0 == "command").count() as u64))).collect();
+        let commands: Vec<(&str, Value)> = EVENTS.iter().map(|e| (*e, Value::uint(cli.hooks_for(e).iter().filter(|h| h.kind == "command").count() as u64))).collect();
         cli.note(
             "start",
             vec![
@@ -811,8 +811,8 @@ mod claude {
             self.draw();
         }
 
-        /// Each hook the settings name for `event`: (type, command, timeout).
-        fn hooks_for(&self, event: &str) -> Vec<(String, Option<String>, u64)> {
+        /// Each hook the settings name for `event`.
+        fn hooks_for(&self, event: &str) -> Vec<HookEntry> {
             let mut found = Vec::new();
             for s in &self.settings {
                 let Some(Value::Arr(groups)) = s.get("hooks").and_then(|h| h.get(event)) else { continue };
@@ -821,8 +821,17 @@ mod claude {
                     for h in hooks {
                         let kind = h.get("type").and_then(Value::as_str).unwrap_or("").to_string();
                         let command = h.get("command").and_then(Value::as_str).map(str::to_string);
+                        // 2.1.3-beta.40: a hook with `args` (a list of text) is a program and its arguments, as Claude Code
+                        // 2.1.139 and later starts one; any other `args` is no list of arguments, and the entry is a command.
+                        let args = match h.get("args") {
+                            Some(Value::Arr(items)) => {
+                                let words: Vec<String> = items.iter().filter_map(|a| a.as_str().map(str::to_string)).collect();
+                                (words.len() == items.len()).then_some(words)
+                            }
+                            _ => None,
+                        };
                         let timeout = h.get("timeout").and_then(Value::as_u64).unwrap_or(60);
-                        found.push((kind, command, timeout));
+                        found.push(HookEntry { kind, command, args, timeout });
                     }
                 }
             }
@@ -842,12 +851,16 @@ mod claude {
             payload.extend(extra);
             let input = Value::obj(payload).to_json();
             let mut outs = Vec::new();
-            for (kind, command, timeout) in self.hooks_for(event) {
+            for HookEntry { kind, command, args, timeout } in self.hooks_for(event) {
                 let Some(command) = command.filter(|_| kind == "command") else {
                     self.note("hook-skipped", vec![("event", Value::str(event)), ("type", Value::str(&kind))]);
                     continue;
                 };
-                let ran = run_command(&command, &input, timeout);
+                let start = match &args {
+                    Some(args) => Start::Program(&command, args),
+                    None => Start::Shell(&command),
+                };
+                let ran = run_command(start, &input, timeout);
                 let out = String::from_utf8_lossy(&ran.out).into_owned();
                 self.note(
                     "hook",
@@ -983,6 +996,22 @@ mod claude {
         json::parse(&bytes).map_err(|e| format!("{given}: not JSON ({e:?})"))
     }
 
+    /// One hook of the settings: its type, its command, its arguments when it has them (2.1.3-beta.40:
+    /// the program form, a `command` that is the program and `args` its arguments) and its timeout.
+    struct HookEntry {
+        kind: String,
+        command: Option<String>,
+        args: Option<Vec<String>>,
+        timeout: u64,
+    }
+
+    /// How a hook is started, as Claude Code starts it: the command string through the shell, or (2.1.139 and
+    /// later, a hook with `args`) the program and its arguments themselves, with no shell between.
+    enum Start<'a> {
+        Shell(&'a str),
+        Program(&'a str, &'a [String]),
+    }
+
     /// One hook command's run.
     struct Ran {
         launcher: &'static str,
@@ -997,9 +1026,16 @@ mod claude {
         error: Option<String>,
     }
 
-    fn run_command(command: &str, input: &str, timeout_secs: u64) -> Ran {
+    fn run_command(start: Start<'_>, input: &str, timeout_secs: u64) -> Ran {
         let started = Instant::now();
-        let (mut cmd, launcher) = launcher(command);
+        let (mut cmd, launcher) = match start {
+            Start::Shell(command) => launcher(command),
+            Start::Program(program, args) => {
+                let mut cmd = Command::new(program);
+                cmd.args(args);
+                (cmd, "program")
+            }
+        };
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         {
