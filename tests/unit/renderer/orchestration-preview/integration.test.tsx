@@ -24,7 +24,7 @@ import { allByRole, byRole, cleanup, click as clickEl, mount } from './dom'
 import { ragFor } from '../../../../src/renderer/components/usage-dots'
 import { harnessName } from '../../../../src/renderer/components/sidebar/Badges'
 import { INACTIVE_WIRE } from '../../../../src/renderer/components/orchestration-preview/layout'
-import { accounts, hosts, models, roles, sessions, states, project, rulePin } from '../../../../src/renderer/components/orchestration-preview/scenario'
+import { accounts, hosts, models, roles, sessions, states, project, rulePin, resetLabel, ui } from '../../../../src/renderer/components/orchestration-preview/scenario'
 
 const { OrchestrationPreview } = await import('../../../../src/renderer/components/orchestration-preview/OrchestrationPreview')
 
@@ -175,10 +175,13 @@ describe('what the build\'s review asked of the app lane', () => {
     const api = accounts[sessions.api.account]
     expect(text(pill[0])).toContain(api.usage + '%')
     expect(all('svg[data-band]', pill[0])[0].dataset.band).toBe(ragFor(api.usage))
-    // The account row comes first, the pill straight after it.
+    // The account row comes first, then the board's own overline, then the pill.
     const rows = all('.nc-pair', view)
     const account = rows.find((r) => text(r).startsWith('Account'))!
-    expect(account.nextElementSibling).toBe(pill[0])
+    const head = account.nextElementSibling!
+    expect(head.classList.contains('nc-overline')).toBe(true)
+    expect(text(head)).toBe(states.usage)
+    expect(head.nextElementSibling).toBe(pill[0])
   })
 
   it('F7: a role line and the runner\'s are states, in the inspector as in the data', () => {
@@ -220,6 +223,44 @@ describe('what the build\'s review asked of the app lane', () => {
     render()
     expect(project.name).toBe('Sample project')
     expect(text(document.body)).toContain('Sample project')
+  })
+})
+
+describe('what the build\'s second review asked of the app lane', () => {
+  it('a chapter\'s lead names each harness as the app does, in every chapter: Claude, never the build\'s Claude Code', () => {
+    render()
+    const names = new Set(harnessIds.map(harnessName))
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      click(new RegExp('^' + n + '\\b'))
+      expect(text(document.body), 'chapter ' + n).not.toMatch(/Claude Code/)
+    }
+    click(/6.*Handoffs/)
+    const lead = text(document.querySelector('.nc-intro p'))
+    const handoff = /^(\w+) hands off to (\w+)\./.exec(lead)
+    expect(handoff, lead).not.toBeNull()
+    expect(names.has(handoff![1]) && names.has(handoff![2]), lead).toBe(true)
+  })
+
+  it('the project button is named by its label and its name, once: Project, a dot, Sample project', () => {
+    render()
+    expect(allByRole(document.body, 'button', { name: /project project/i })).toHaveLength(0)
+    expect(allByRole(document.body, 'button', { name: 'Project · ' + project.name })).toHaveLength(1)
+  })
+
+  it('draws the pane as a div inside the app\'s own main, so a screen reader lists one main landmark', () => {
+    render()
+    expect(document.querySelectorAll('main')).toHaveLength(0)
+    expect(document.querySelector('.nc-main')?.tagName).toBe('DIV')
+  })
+
+  it('a weekly reading has one spoken name: its harness, its share and when it resets', () => {
+    render()
+    click(/2.*Machines/)
+    const pills = all('.nc-board .nc-usage')
+    expect(pills.map((p) => p.getAttribute('role'))).toEqual(pills.map(() => 'img'))
+    const said = pills.map((p) => p.getAttribute('aria-label')).sort()
+    const want = ids.map((id) => harnessName(accounts[id].harness) + ' · ' + ui.weeklyUsage + ' ' + accounts[id].usage + '% · ' + resetLabel(id)).sort()
+    expect(said).toEqual(want)
   })
 })
 

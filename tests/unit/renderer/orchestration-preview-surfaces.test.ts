@@ -65,6 +65,16 @@ describe('the README, the user guide and the feature request form', () => {
   })
 })
 
+describe('the other places that named the page', () => {
+  it('the Font & Size hint for Panels names the pages that read it: no Cloud Agents (the preview sets its own sizes), and Agent tools where it read Vision', () => {
+    const settings = repo('src/renderer/components/SettingsPage.tsx')
+    const hint = /key: 'panels', label: 'Panels', hint: '([^']*)'/.exec(settings)![1]
+    expect(hint).not.toMatch(/Cloud Agents|Vision/)
+    expect(hint).toContain('Agent tools')
+    for (const comment of [repo('src/renderer/components/PageFrame.tsx')]) expect(comment).not.toMatch(/Cloud Agents|Vision/)
+  })
+})
+
 describe('the 2.1.3-beta.39 entry of the changelog', () => {
   it('says what the page is, and where Earlier agents now is', () => {
     const said = beta39().changes.map((c) => c.description)
@@ -73,6 +83,12 @@ describe('the 2.1.3-beta.39 entry of the changelog', () => {
     expect(earlier.length).toBe(1)
     expect(earlier[0]).toContain('in the header of the Orchestration preview')
     expect(earlier[0]).not.toContain('under the page\'s line')
+  })
+
+  it('says nothing a user cannot act on: no word of how it is drawn or when its code loads', () => {
+    const page = beta39().changes.map((c) => c.description).find((d) => d.startsWith('The Cloud Agents page is now the Orchestration preview'))!
+    expect(page).not.toMatch(/WebGL|falls back|flat paths|loads when/i)
+    expect(repo('CHANGELOG.md')).not.toMatch(/It draws with WebGL|loads when you first open the page/)
   })
 
   it('is in CHANGELOG.md as well (npm run changelog)', () => {
