@@ -5,13 +5,10 @@
  * outlived the app and holds its output keeps back ('Worker teardown timeout of
  * 30000ms exceeded', CI run 50143351204); the helper names that program.
  *
- * Pinned with stand-ins, and once with real processes: a Node child that starts
- * a second one on its own output and is ended alone, as an app's program is left.
- * The second ends by itself after 60 s should this test be stopped, and its
- * output is this test's pipe, never a console.
+ * Pinned with stand-ins: it starts no process and writes no file. The same reading
+ * with real processes is tests/unit/e2e-app-end-processes.test.ts (CI only).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { spawn, type ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
@@ -118,6 +115,12 @@ describe('survivors', () => {
     expect(s.parentGone.map((r) => r.name)).toEqual(['orphan.exe'])
   })
 
+  it('reads a process handed to init (Linux and macOS) as one whose parent is gone, and only where it is told so', () => {
+    const rows = [proc(1, 0, 'init', -900_000), proc(1300, 1, 'orphan')]
+    expect(survivors(rows, { ...of, orphans: 1 }).parentGone.map((r) => r.name)).toEqual(['orphan'])
+    expect(survivors(rows, of).others.map((r) => r.name)).toEqual(['orphan'])
+  })
+
   it('ends on parents that name each other', () => {
     expect(survivors([{ ...proc(7, 8, 'a'), at: 0 }, { ...proc(8, 7, 'b'), at: 0 }], of).parentGone).toHaveLength(2)
   })
@@ -160,36 +163,6 @@ describe('readAppEnd', () => {
   it('says when no process can be the holder', () => {
     expect(survivorLines({ under: [], parentGone: [], others: [] }, 'has exited', 5_000, scrub)).toHaveLength(2)
   })
-})
-
-describe('with real processes', () => {
-  let child: ChildProcess | undefined
-  let left: number | undefined
-  afterEach(() => {
-    for (const pid of [child?.pid, left]) if (pid) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
-  })
-
-  it('names a program left running on the output of one that was ended, and closes once that program ends', async () => {
-    const since = Date.now()
-    const holder = 'setTimeout(() => {}, 60000) // app-end-holder'
-    // Detached: libuv ends a Windows child that is not, with its parent.
-    child = spawn(process.execPath, ['-e', `const c = require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(holder)}], { detached: true, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] }); c.unref(); process.stdout.write('left ' + c.pid + ';'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
-    const app = child
-    const watch = watchClose(app)
-    left = await new Promise<number>((ok) => {
-      let out = ''
-      app.stdout!.on('data', (b: Buffer) => { out += b.toString(); const m = /left (\d+);/.exec(out); if (m) ok(Number(m[1])) })
-    })
-    app.stderr!.resume()
-    app.kill('SIGKILL')
-    const said: string[] = []
-    expect(await readAppEnd({ child: app, watch, since, ended: [], scrub: (s) => s, say: (l) => said.push(l), waitMs: 1_000 })).toBe(false)
-    expect(said[0]).toContain('has exited')
-    expect(said.find((l) => l.includes(`pid ${left},`))).toMatch(new RegExp(`parent ${app.pid}|its parent is gone`))
-    const closed = new Promise<void>((ok) => { app.once('close', () => ok()) })
-    process.kill(left, 'SIGKILL')
-    await closed
-  }, 60_000)
 })
 
 describe('the close helper', () => {
