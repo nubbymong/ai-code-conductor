@@ -13,7 +13,9 @@ import { worstService, type Reading } from '../lib/services-reading'
  *    news rule, T2); never set by Starting or Restarting.
  *  - `services`: the Services part's reading, worked out by the feed and written only when it changes,
  *    so a push that is not news renders nothing but the feed.
- *  - `sentinel`: the same for the Sentinel part (components/statuses/sentinelNow.ts).
+ *  - `machines`: the machine parts that are news now (a link lost while a session is open on the machine), as the fold
+ *    reads them: only what it needs, so a change of a session's own state renders nothing here.
+ *  - `sentinel`: the same for the Sentinel part.
  */
 
 /** The Services part, as it reads now: its reading, whether it says Slow, and why (what a press asks Services for). */
@@ -31,6 +33,14 @@ export interface SentinelNow {
   news: readonly string[]
 }
 
+/** A machine whose link is news, as the fold reads it (lib/linkRetry.ts MachinePart). */
+export interface MachineNews {
+  key: string
+  name: string
+  word: string
+  state: 'unreachable' | 'reconnecting' | 'not-reporting'
+}
+
 export const SERVICES_UNREAD: ServicesNow = { reading: worstService([]), slow: false, why: null }
 export const SENTINEL_UNREAD: SentinelNow = { state: 'off', tip: 'Sentinel', news: [] }
 
@@ -39,6 +49,7 @@ interface TitleStatusState {
   clock: number
   wrongLong: boolean
   services: ServicesNow
+  machines: readonly MachineNews[]
   sentinel: SentinelNow
 }
 
@@ -47,6 +58,7 @@ export const useTitleStatusStore = create<TitleStatusState>(() => ({
   clock: Date.now(),
   wrongLong: false,
   services: SERVICES_UNREAD,
+  machines: [],
   sentinel: SENTINEL_UNREAD,
 }))
 
@@ -54,6 +66,6 @@ export const useTitleStatusStore = create<TitleStatusState>(() => ({
  *  comes back never starts from the last one's reading), and tests start from it. */
 export function resetTitleStatus(): void {
   useTitleStatusStore.setState({
-    snap: null, clock: Date.now(), wrongLong: false, services: SERVICES_UNREAD, sentinel: SENTINEL_UNREAD,
+    snap: null, clock: Date.now(), wrongLong: false, services: SERVICES_UNREAD, machines: [], sentinel: SENTINEL_UNREAD,
   })
 }

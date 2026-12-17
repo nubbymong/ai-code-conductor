@@ -16,7 +16,7 @@ import { act } from 'react'
 
 let settings: Record<string, unknown> = {}
 vi.mock('../../../src/renderer/stores/settingsStore', () => ({
-  useSettingsStore: (selector: (s: any) => any) => selector({ settings: { updateChannel: 'stable', ...settings } }),
+  useSettingsStore: (selector: (s: any) => any) => selector({ settings: { updateChannel: 'stable', statusPins: { '*': true }, ...settings } }),
 }))
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => createElement('div') }))
 vi.mock('../../../src/renderer/components/ConductorHealthPill', () => ({ default: () => createElement('div') }))

@@ -26,7 +26,14 @@ export function useSentinelInUse(): SentinelProvider[] {
   return React.useMemo(() => key.split(' ').filter(isSentinelProvider), [key])
 }
 
-export default function SentinelDot({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonElement> }) {
+export default function SentinelDot({ buttonRef, gone = false, flyout = false }: {
+  buttonRef?: React.Ref<HTMLButtonElement>
+  /** The part is folded away (2.1.3-beta.40, the title bar's fold): shut in its place, out of the Tab order and of assistive
+   *  technology, as the capsule's other parts are (styles.css .cap-part[data-gone]). */
+  gone?: boolean
+  /** The fly-out's copy of the part: its own test id (each part is in one place, but both are in the page). */
+  flyout?: boolean
+}) {
   const snap = useSentinelStore((s) => s.snap)
   const open = useSentinelStore((s) => s.panelOpen)
   const setPanelOpen = useSentinelStore((s) => s.setPanelOpen)
@@ -38,7 +45,7 @@ export default function SentinelDot({ buttonRef }: { buttonRef?: React.Ref<HTMLB
   // its first reading it is its grey dot alone.
   if (!enabled || !snap) {
     return (
-      <span className="cap-part" data-s={enabled ? 'wait' : 'off'} title={enabled ? 'Sentinel' : SENTINEL_OFF_TIP} data-testid="sentinel-cap" data-state={enabled ? 'wait' : 'off'}>
+      <span className="cap-part" data-s={enabled ? 'wait' : 'off'} data-gone={gone ? '' : undefined} aria-hidden={gone || undefined} inert={gone || undefined} title={enabled ? 'Sentinel' : SENTINEL_OFF_TIP} data-testid={flyout ? 'status-sentinel' : 'sentinel-cap'} data-state={enabled ? 'wait' : 'off'}>
         <span className="cap-dot" aria-hidden />
         <span>Sentinel</span>
       </span>
@@ -56,10 +63,13 @@ export default function SentinelDot({ buttonRef }: { buttonRef?: React.Ref<HTMLB
       aria-haspopup="dialog"
       aria-expanded={open}
       className="cap-part titlebar-no-drag"
+      data-gone={gone ? '' : undefined}
+      aria-hidden={gone || undefined}
+      inert={gone || undefined}
       data-s={dot.state}
-      data-testid="sentinel-cap"
+      data-testid={flyout ? 'status-sentinel' : 'sentinel-cap'}
       data-state={dot.state}
-      data-sentinel-part
+      data-sentinel-part={flyout ? undefined : ''}
     >
       <span className="cap-dot" aria-hidden />
       <span>Sentinel</span>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useIsDev } from '../hooks/useIsDev'
 import ThemeToggle from './ThemeToggle'
@@ -8,14 +8,19 @@ import MachineOutPart from './MachineOutPart'
 import ConductorServicesPanel from './ConductorServicesPanel'
 import SentinelDot, { useSentinelInUse } from './sentinel/SentinelDot'
 import SentinelPanel from './sentinel/SentinelPanel'
-import HarnessMark from './sentinel/HarnessMark'
 import { useSentinelStore } from '../stores/sentinelStore'
 import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
-import { HarnessGlyph } from './sidebar/Badges'
-import { CapWord } from './ui/Cap'
 import { TitleStatusFeed } from './statuses/useTitleStatusFeed'
+import { useTitleStatusStore } from '../stores/titleStatusStore'
+import { StatusesButton } from './statuses/StatusesButton'
+import { StatusFlyout, type FlyRow } from './statuses/StatusFlyout'
+import { ProviderCap, ProviderLogo, ProviderParts, type ProviderSpec } from './statuses/ProviderCap'
+import { STATUS_LONG_LABELS, STATUS_PART_TONE, statusIsWell, statusWord, type ComponentStatus } from './statuses/StatusPill'
+import { useAnnouncer } from './statuses/useAnnouncer'
+import { announcementsOf, dotOf, groupOnBar, isPinned, partOnBar, type PartTone, type StatusGroup, type StatusPart } from '../lib/titleStatus'
+import { isServicesNews, type Tone } from '../lib/services-reading'
 
 interface Props {
   sidebarOpen: boolean
@@ -24,12 +29,6 @@ interface Props {
    *  computer), for the Services overlay's Open machine. Absent: the overlay
    *  draws no Open machine. */
   onOpenMachine?: (did: string | null) => void
-}
-
-interface ComponentStatus {
-  id: string
-  label: string
-  status: string
 }
 
 // Mirrors src/main/service-status.ts: a provider that is off has no reading
@@ -46,39 +45,6 @@ interface ServiceStatusPayload {
   worst: string
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  operational: 'bg-green',
-  under_maintenance: 'bg-blue',
-  degraded_performance: 'bg-yellow',
-  partial_outage: 'bg-peach',
-  major_outage: 'bg-red',
-}
-
-/** Mockup v7: a part that is not operational is tinted in
- *  its tone and says its word in it (styles.css .cap-part[data-tone]). */
-const STATUS_TONES: Record<string, string> = {
-  under_maintenance: 'info',
-  degraded_performance: 'warn',
-  partial_outage: 'partial',
-  major_outage: 'down',
-}
-
-const STATUS_LABELS: Record<string, string> = {
-  operational: 'OK',
-  under_maintenance: 'Maint.',
-  degraded_performance: 'Degraded',
-  partial_outage: 'Partial',
-  major_outage: 'Outage',
-}
-
-const STATUS_LONG_LABELS: Record<string, string> = {
-  operational: 'Operational',
-  under_maintenance: 'Under Maintenance',
-  degraded_performance: 'Degraded Performance',
-  partial_outage: 'Partial Outage',
-  major_outage: 'Major Outage',
-}
-
 function formatRelative(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime()
   if (ms < 60_000) return 'just now'
@@ -88,45 +54,12 @@ function formatRelative(iso: string): string {
   return `${hours}h ago`
 }
 
-interface StatusPillProps {
-  /** The part's name in its tooltip and test id ("Code", "Claude.ai"). */
-  label: string
-  /** What the part says, when it is not its name: the logo beside it says
-   *  whose it is (the Codex CLI's part says "CLI"). */
-  word?: string
-  status: string | undefined
-  /** A part that is there only while it is not operational (an API): shut
-   *  in its place while it is, and eased open when it is not (the approved
-   *  mockup v8's API part, .jg-part[data-gone]). */
-  onlyWhenNotWell?: boolean
-}
+// What a Services reading and a Sentinel dot are, as the fold counts them.
+const SERVICES_TONE: Record<Tone, PartTone> = { green: 'ok', amber: 'warn', red: 'down', grey: 'off' }
+const SENTINEL_TONE = { ok: 'ok', wait: 'wait', down: 'down', warn: 'warn', void: 'warn', off: 'off' } as const satisfies Record<string, PartTone>
 
-/**
- * One part of a provider's cap (the approved sidebar mockup
- * v7's title bar): a dot in its status's colour and its word. While it is
- * not operational it is tinted in its tone and says how (styles.css .cap);
- * the word eases in and out (CapWord).
- */
-function StatusPill({ label, word = label, status, onlyWhenNotWell = false }: StatusPillProps) {
-  const dot = status ? STATUS_COLORS[status] || 'bg-overlay0' : 'bg-overlay0'
-  const say = status ? STATUS_LONG_LABELS[status] || status : 'status unknown'
-  const well = !status || status === 'operational'
-  const gone = onlyWhenNotWell && well
-  return (
-    <span
-      className="cap-part"
-      data-tone={status ? STATUS_TONES[status] : undefined}
-      data-gone={gone ? '' : undefined}
-      aria-hidden={gone || undefined}
-      title={`${label}: ${say}`}
-      data-testid={`status-pill-${label}`}
-    >
-      <span className={`cap-dot ${dot}`} />
-      <span>{word}</span>
-      <CapWord word={well ? null : STATUS_LABELS[status] || status} />
-    </span>
-  )
-}
+/** The two closing fades of the overlays and the fly-out. */
+const CLOSE_FADE_MS = 200
 
 export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }: Props) {
   const isDev = useIsDev()
@@ -136,17 +69,32 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const [panelOpen, setPanelOpen] = useState(false)
   const [panelMounted, setPanelMounted] = useState(false)
   const panelCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // 2.1.3-beta.40 (lane STAT40, PR 2: the fold; the approved "Title bar statuses" v1): the Statuses button's fly-out, kept
+  // mounted only while it is open and through its closing fade (never at rest), and where the Services and Sentinel
+  // overlays stand: under the app's group while it is on the bar, else under the button.
+  const [flyOpen, setFlyOpen] = useState(false)
+  const [flyMounted, setFlyMounted] = useState(false)
+  const flyCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const statusButtonRef = useRef<HTMLButtonElement | null>(null)
+  const flyoutId = useId()
+  const overlayHost = useRef<'aicc' | 'anchor'>('aicc')
+  const aiccShownNow = useRef(true)
+
   // The Services part: the overlay gives focus back to it when Escape closes it, or to the machine
   // part when that is the button that opened it (2.1.3-beta.40).
   const servicesRef = useRef<HTMLButtonElement | null>(null)
   const servicesOpener = useRef<HTMLElement | null>(null)
-  // Where Escape gives focus back to: the button that opened Services while it is still on the bar, else the
-  // Services part, which always is. The machine part comes and goes (its link comes back, or a second machine is
-  // lost and its key becomes the folded one), and focus on a removed element does nothing.
+  // Where Escape gives focus back to: the button that opened Services while it is still on the page, else the
+  // Services part while it is on the bar, else the Statuses button, which always is. The machine part comes and goes
+  // (its link comes back, or a second machine is lost and its key becomes the folded one), and focus on a removed or
+  // folded element does nothing.
   const servicesReturn = useMemo<React.RefObject<HTMLElement | null>>(() => ({
     get current() {
       const opener = servicesOpener.current
-      return opener && opener.isConnected ? opener : servicesRef.current
+      if (opener && opener.isConnected && !opener.closest('[inert]')) return opener
+      const part = servicesRef.current
+      return part && part.isConnected && !part.closest('[inert]') ? part : statusButtonRef.current
     },
   }), [])
 
@@ -159,15 +107,36 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const [sentinelMounted, setSentinelMounted] = useState(false)
   const sentinelRef = useRef<HTMLButtonElement | null>(null)
 
+  const closeFlyout = (giveFocusBack: boolean) => {
+    setFlyOpen(false)
+    if (flyCloseTimer.current) clearTimeout(flyCloseTimer.current)
+    flyCloseTimer.current = setTimeout(() => { setFlyMounted(false); flyCloseTimer.current = null }, CLOSE_FADE_MS)
+    if (giveFocusBack) statusButtonRef.current?.focus()
+  }
+  const openFlyout = () => {
+    if (flyCloseTimer.current) { clearTimeout(flyCloseTimer.current); flyCloseTimer.current = null }
+    // One thing is open at a time: the fly-out and the overlays do not stand over each other.
+    if (panelOpen) closePanel()
+    if (sentinelOpen) setSentinelOpen(false)
+    setFlyMounted(true)
+    setFlyOpen(true)
+  }
+  const closeFlyoutNow = useRef(closeFlyout)
+  closeFlyoutNow.current = closeFlyout
+  const flyOpenNow = useRef(flyOpen)
+  flyOpenNow.current = flyOpen
+
   const openPanel = () => {
     if (panelCloseTimer.current) { clearTimeout(panelCloseTimer.current); panelCloseTimer.current = null }
     setSentinelOpen(false)
+    if (flyOpen) closeFlyout(false)
+    overlayHost.current = aiccShownNow.current ? 'aicc' : 'anchor'
     setPanelMounted(true)
     setPanelOpen(true)
   }
   const closePanel = () => {
     setPanelOpen(false)
-    panelCloseTimer.current = setTimeout(() => { setPanelMounted(false); panelCloseTimer.current = null }, 200)
+    panelCloseTimer.current = setTimeout(() => { setPanelMounted(false); panelCloseTimer.current = null }, CLOSE_FADE_MS)
   }
   const closeSentinel = () => setSentinelOpen(false)
   const toggleServices = (from?: HTMLElement | null) => {
@@ -182,15 +151,20 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   closeServices.current = closePanel
   useEffect(() => {
     if (sentinelOpen) {
+      overlayHost.current = aiccShownNow.current ? 'aicc' : 'anchor'
       setSentinelMounted(true)
-      // Sentinel opening closes Services.
+      // Sentinel opening closes Services and the fly-out.
       if (servicesOpen.current) closeServices.current()
+      if (flyOpenNow.current) closeFlyoutNow.current(false)
       return
     }
-    const t = setTimeout(() => setSentinelMounted(false), 200)
+    const t = setTimeout(() => setSentinelMounted(false), CLOSE_FADE_MS)
     return () => clearTimeout(t)
   }, [sentinelOpen])
-  useEffect(() => () => { if (panelCloseTimer.current) clearTimeout(panelCloseTimer.current) }, [])
+  useEffect(() => () => {
+    if (panelCloseTimer.current) clearTimeout(panelCloseTimer.current)
+    if (flyCloseTimer.current) clearTimeout(flyCloseTimer.current)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -216,14 +190,133 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const sentinelInUse = useSentinelInUse()
   const claudeReadAt = claudeOn ? serviceStatus?.claudeReadAt ?? null : null
   const codexReadAt = codexOn ? serviceStatus?.codexReadAt ?? null : null
-  const apiStatus = serviceStatus?.api?.status
-  const codexApiStatus = serviceStatus?.codexApi?.status
   const tooltipOf = (lines: [string, ComponentStatus | null | undefined][], readAt: string): string => [
     ...lines.flatMap(([name, c]) => (c ? [`${name}: ${STATUS_LONG_LABELS[c.status] || c.status}`] : [])),
     `Last checked ${formatRelative(readAt)}`,
   ].join(' · ')
-  const claudeTooltip = claudeReadAt ? tooltipOf([['Claude Code', serviceStatus?.claudeCode], ['Claude.ai', serviceStatus?.claudeAi], ['API', serviceStatus?.api]], claudeReadAt) : ''
-  const codexTooltip = codexReadAt ? tooltipOf([['Codex CLI', serviceStatus?.codexCli], ['Codex API', serviceStatus?.codexApi]], codexReadAt) : ''
+
+  // The providers, as data: the fold draws any of them, and names none. Each is on only while it is, and once its status
+  // page has been read; the API part is there only while it is not operational.
+  const providers: ProviderSpec[] = [
+    {
+      id: 'claude', label: 'Claude', harness: 'claude', glyphLabel: 'Claude Code', readAt: claudeReadAt,
+      tooltip: claudeReadAt ? tooltipOf([['Claude Code', serviceStatus?.claudeCode], ['Claude.ai', serviceStatus?.claudeAi], ['API', serviceStatus?.api]], claudeReadAt) : '',
+      parts: [
+        { label: 'Code', status: serviceStatus?.claudeCode?.status },
+        { label: 'Claude.ai', status: serviceStatus?.claudeAi?.status },
+        { label: 'API', status: serviceStatus?.api?.status, onlyWhenNotWell: true },
+      ],
+    },
+    {
+      id: 'codex', label: 'Codex', harness: 'codex', glyphLabel: 'Codex', readAt: codexReadAt,
+      tooltip: codexReadAt ? tooltipOf([['Codex CLI', serviceStatus?.codexCli], ['Codex API', serviceStatus?.codexApi]], codexReadAt) : '',
+      parts: [
+        { label: 'Codex', word: 'CLI', status: serviceStatus?.codexCli?.status },
+        { label: 'Codex API', word: 'API', status: serviceStatus?.codexApi?.status, onlyWhenNotWell: true },
+      ],
+    },
+  ]
+
+  // ── The fold (2.1.3-beta.40, lane STAT40, PR 2) ──
+  // What each group says, as data (lib/titleStatus.ts): the app's own (the machines whose link is news, Services, Sentinel),
+  // then each provider that is on.
+  const pins = useSettingsStore((s) => s.settings.statusPins)
+  const updateSettings = useSettingsStore((s) => s.updateSettings)
+  const services = useTitleStatusStore((s) => s.services)
+  const machines = useTitleStatusStore((s) => s.machines)
+  const sentinelNow = useTitleStatusStore((s) => s.sentinel)
+  const servicesPart: StatusPart = {
+    id: 'services',
+    tone: SERVICES_TONE[services.reading.tone],
+    news: isServicesNews(services.reading),
+    word: services.reading.word,
+    say: `Services ${services.reading.word}`,
+  }
+  const sentinelPart: StatusPart = {
+    id: 'sentinel',
+    tone: SENTINEL_TONE[sentinelNow.state],
+    news: sentinelNow.news.length > 0,
+    word: sentinelNow.tip.replace(/^Sentinel: /, ''),
+    say: `Sentinel ${sentinelNow.tip.replace(/^Sentinel: /, '')}`,
+    key: `sentinel|${sentinelNow.news.join(',')}`,
+  }
+  const groups: StatusGroup[] = [
+    {
+      id: 'aicc',
+      label: 'AI Code Conductor',
+      on: true,
+      parts: [
+        ...machines.map((m): StatusPart => ({
+          id: `machine:${m.key}`, tone: m.state === 'unreachable' ? 'down' : 'warn', news: true, word: m.word, say: `${m.name} ${m.word}`, key: `machine:${m.key}|${m.state}`,
+        })),
+        servicesPart,
+        sentinelPart,
+      ],
+    },
+    ...providers.map((p): StatusGroup => ({
+      id: p.id,
+      label: p.label,
+      on: p.readAt !== null,
+      parts: p.parts.map((part): StatusPart => {
+        const well = statusIsWell(part.status)
+        return {
+          id: `${p.id}:${part.label}`,
+          tone: well ? 'ok' : STATUS_PART_TONE[part.status as string] ?? 'warn',
+          news: !well,
+          word: statusWord(part.status),
+          say: `${p.label} ${statusWord(part.status)}`,
+        }
+      }),
+    })),
+  ]
+  const [aicc, ...providerGroups] = groups
+  const dot = dotOf(groups, pins)
+  const said = useAnnouncer(announcementsOf(groups))
+  // Where the app's group stands: on the bar while it is pinned or has news, and while an overlay that stands under it is
+  // open (it does not slide out from under its own panel).
+  const aiccShown = groupOnBar(aicc, pins) || (overlayHost.current === 'aicc' && (panelMounted || sentinelMounted))
+  aiccShownNow.current = aiccShown
+  const servicesOnBar = partOnBar(aicc, servicesPart, pins)
+  const sentinelOnBar = partOnBar(aicc, sentinelPart, pins)
+  const togglePin = (id: string) => { void updateSettings?.({ statusPins: { ...(pins ?? {}), [id]: !isPinned(pins, id) } }) }
+
+  const overlays = (
+    <>
+      {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesReturn} />}
+      {sentinelMounted && <SentinelPanel open={sentinelOpen} onClose={closeSentinel} returnFocusTo={sentinelRef} inUse={sentinelInUse} />}
+    </>
+  )
+  const aiccHostsOverlays = overlayHost.current === 'aicc'
+
+  // The fly-out: a row for each group that is on, its parts as they are inside (those on the bar are shut in their place).
+  const flyRows: FlyRow[] = groups.filter((g) => g.on).map((g) => {
+    const provider = providers.find((p) => p.id === g.id)
+    if (provider) {
+      return {
+        id: g.id,
+        label: g.label,
+        pinned: isPinned(pins, g.id),
+        logo: <ProviderLogo spec={provider} mark={false} testId={`status-${g.id}-logo`} />,
+        parts: <ProviderParts spec={provider} inFlyout onBar={(label) => partOnBar(g, g.parts.find((p) => p.id === `${g.id}:${label}`) ?? { id: '', tone: 'ok', news: false, word: null }, pins)} />,
+      }
+    }
+    return {
+      id: g.id,
+      label: g.label,
+      pinned: isPinned(pins, g.id),
+      logo: (
+        <span className="cap-logo" data-brand="aicc" aria-hidden data-testid="status-aicc-logo">
+          <BrandMark />
+        </span>
+      ),
+      parts: (
+        <>
+          <ConductorHealthPill flyout open={panelOpen} onOpen={() => toggleServices(statusButtonRef.current)} gone={servicesOnBar} />
+          <SentinelDot flyout gone={sentinelOnBar} />
+        </>
+      ),
+    }
+  })
 
   // macOS keeps its native traffic lights (main window uses
   // titleBarStyle:'hiddenInset'): left-pad the bar so our controls clear them,
@@ -284,64 +377,76 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
       </div>
 
       {/* One uniform gap between every group (the app's, Claude's, Codex's,
-          then the theme): the container gap is the ONLY spacing — no
-          per-chip margins, which produced alternating 4px/12px gaps. Every
-          group is one capsule of one height, baseline and font (styles.css
-          .cap), as the approved mockup v8 draws the title bar. */}
-      <div className="titlebar-no-drag flex items-center gap-2">
+          then the Statuses button and the theme): the container gap is the
+          ONLY spacing — no per-chip margins, which produced alternating
+          4px/12px gaps. Every group is one capsule of one height, baseline
+          and font (styles.css .cap), as the approved mockup v8 draws the
+          title bar. A group that is folded away is shut in its place and
+          takes back its gap (styles.css the fold). */}
+      <div className="titlebar-no-drag flex items-center gap-2" data-testid="status-bar" data-ux-id="status-bar">
         {/* 2.1.3-beta.33 (lane V3; the owner, 2026-12-09: "We can join it
             with sentintel and tag the AICC logo on it like you ahve done with
             claude"; the approved mockup v8): the app's own group, its logo,
             then Services (it opens the Services overlay) and Sentinel. The
             overlay stands under the group, right-aligned to it, outside the
-            capsule (which clips). */}
-        <div className="relative flex items-center">
-          <span className="cap cap-aicc" role="group" aria-label="AI Code Conductor" data-testid="status-group-aicc">
-            <span className="cap-logo" data-brand="aicc" aria-hidden data-testid="status-group-aicc-logo">
+            capsule (which clips); under the Statuses button instead while the
+            group is not on the bar (2.1.3-beta.40). */}
+        <div className="cap-slot relative flex items-center">
+          <span
+            className="cap cap-aicc"
+            role="group"
+            aria-label="AI Code Conductor"
+            data-testid="status-group-aicc"
+            data-ux-id="status-bar-aicc"
+            data-gone={aiccShown ? undefined : ''}
+            aria-hidden={aiccShown ? undefined : true}
+            inert={aiccShown ? undefined : true}
+          >
+            <span className="cap-logo" data-brand="aicc" aria-hidden data-testid="status-group-aicc-logo" data-ux-id="status-bar-aicc-logo">
               <BrandMark />
             </span>
             <MachineOutPart onOpenServices={toggleServices} servicesOpen={panelOpen} />
-            <ConductorHealthPill open={panelOpen} onOpen={() => toggleServices()} buttonRef={servicesRef} />
-            <SentinelDot buttonRef={sentinelRef} />
+            <ConductorHealthPill open={panelOpen} onOpen={() => toggleServices()} buttonRef={servicesRef} gone={!servicesOnBar} />
+            <SentinelDot buttonRef={sentinelRef} gone={!sentinelOnBar} />
           </span>
-          {panelMounted && <ConductorServicesPanel open={panelOpen} onClose={closePanel} onOpenMachine={onOpenMachine} returnFocusTo={servicesReturn} />}
-          {sentinelMounted && <SentinelPanel open={sentinelOpen} onClose={closeSentinel} returnFocusTo={sentinelRef} inUse={sentinelInUse} />}
+          {aiccHostsOverlays && overlays}
         </div>
-        {/* Claude service status, while Claude Code is on: one cap, its
-            logo and two parts (Claude Code + Claude.ai), with the API in the
-            tooltip and as a part of its own only when it is not operational
-            (shut in its place otherwise, so it eases in and out). */}
-        {claudeReadAt && (
-          <span className="cap" role="group" aria-label="Claude" title={claudeTooltip} data-testid="status-group-claude">
-            {/* Its logo, in the harness colour (styles.css [data-harness]),
-                and Sentinel's mark on it (2.1.3-beta.36). */}
-            <span className="cap-logo" data-harness="claude">
-              <span className="cap-glyph" role="img" aria-label="Claude Code" title="Claude Code"><HarnessGlyph harness="claude" /></span>
-              <HarnessMark harness="claude" />
-            </span>
-            <StatusPill label="Code" status={serviceStatus?.claudeCode?.status} />
-            <StatusPill label="Claude.ai" status={serviceStatus?.claudeAi?.status} />
-            <StatusPill label="API" status={apiStatus} onlyWhenNotWell />
-          </span>
-        )}
-        {/* Codex service status from OpenAI's page, while Codex is on: one
-            pill (the Codex CLI), with the Codex API in the tooltip and as its
-            own pill only when it is not operational, as Claude's API is. */}
-        {codexReadAt && (
-          <span className="cap" role="group" aria-label="Codex" title={codexTooltip} data-testid="status-group-codex">
-            <span className="cap-logo" data-harness="codex">
-              <span className="cap-glyph" role="img" aria-label="Codex" title="Codex"><HarnessGlyph harness="codex" /></span>
-              <HarnessMark harness="codex" />
-            </span>
-            <StatusPill label="Codex" word="CLI" status={serviceStatus?.codexCli?.status} />
-            <StatusPill label="Codex API" word="API" status={codexApiStatus} onlyWhenNotWell />
-          </span>
-        )}
+        {/* Each provider's service status, while it is on: one cap, its logo and its parts (Claude Code + Claude.ai, or the
+            CLI), with the API in the tooltip and as a part of its own only when it is not operational (shut in its place
+            otherwise, so it eases in and out). Folded away unless it is pinned or a part of it is news. */}
+        {providerGroups.map((g) => {
+          const provider = providers.find((p) => p.id === g.id)!
+          if (!g.on) return null
+          return (
+            <ProviderCap
+              key={g.id}
+              spec={provider}
+              gone={!groupOnBar(g, pins)}
+              onBar={(label) => partOnBar(g, g.parts.find((p) => p.id === `${g.id}:${label}`) ?? { id: '', tone: 'ok', news: false, word: null }, pins)}
+            />
+          )
+        })}
+        {/* The Statuses button (2.1.3-beta.40): what is folded away is one press from here. */}
+        <div className="st-anchor relative flex items-center" data-testid="status-anchor" data-ux-id="status-anchor">
+          <StatusesButton
+            dot={dot}
+            open={flyOpen}
+            flyoutId={flyoutId}
+            buttonRef={statusButtonRef}
+            onToggle={() => (flyOpen ? closeFlyout(false) : openFlyout())}
+          />
+          {flyMounted && (
+            <StatusFlyout id={flyoutId} open={flyOpen} rows={flyRows} onTogglePin={togglePin} onClose={closeFlyout} buttonRef={statusButtonRef} />
+          )}
+          {!aiccHostsOverlays && overlays}
+        </div>
         <ThemeToggle />
         {/* The window's own minimize, maximize and close (none on macOS, which
             keeps its native traffic lights). */}
         <WindowControls />
       </div>
+      {/* What the bar says when it changes (2.1.3-beta.40): each incident once, politely, never a toast. */}
+      <div role="status" aria-live="polite" className="sr-only" data-testid="status-live">{said}</div>
     </div>
   )
 }

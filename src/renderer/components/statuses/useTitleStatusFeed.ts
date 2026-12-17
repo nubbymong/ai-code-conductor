@@ -10,7 +10,8 @@ import { listenForLinkRetry } from '../../lib/linkRetry'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { usePasteHintStore } from '../../stores/pasteHintStore'
-import { resetTitleStatus, useTitleStatusStore, type ServicesNow } from '../../stores/titleStatusStore'
+import { resetTitleStatus, useTitleStatusStore, type MachineNews, type ServicesNow } from '../../stores/titleStatusStore'
+import { useMachineParts } from './useMachineParts'
 
 /**
  * 2.1.3-beta.40 (lane STAT40, PR 2: the fold; the approved "Title bar statuses" v1): the ONE place the title
@@ -27,7 +28,7 @@ import { resetTitleStatus, useTitleStatusStore, type ServicesNow } from '../../s
  *  - the raised causes Services has been opened on (servicesWeekSeen);
  *  - T2, the wrong-hold timeout: a service that is down, degraded or on fallback is news only after 10 s of it;
  *  - T3, the one timeout of Slow now;
- *  - the machine part's words from main (listenForLinkRetry).
+ *  - the machine part's words from main (listenForLinkRetry), and which machines they make news (T1).
  * The Services part's reading is worked out here and written to the store only when it changes, so a push that
  * is not news renders this feed and nothing else.
  */
@@ -116,6 +117,15 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
     const was = useTitleStatusStore.getState().services
     if (was.reading.tone === reading.tone && was.reading.word === reading.word && was.reading.tip === reading.tip && was.slow === slow && was.why === why) return
     useTitleStatusStore.setState({ services: { reading, slow, why } })
+  })
+
+  // T1: the machines whose link is news, as the fold reads them. Written only when they change.
+  const parts = useMachineParts()
+  const machines: MachineNews[] = parts.map((p) => ({ key: p.key, name: p.name, word: p.word, state: p.state }))
+  useEffect(() => {
+    const was = useTitleStatusStore.getState().machines
+    if (JSON.stringify(was) === JSON.stringify(machines)) return
+    useTitleStatusStore.setState({ machines })
   })
 
   // T3, the one timeout of slow now: at its end, and only while it is slow (open or shut: it is judged again then, so

@@ -1094,6 +1094,39 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 @media (prefers-reduced-motion: reduce) {
   .cap-part[data-s="wait"] .cap-dot { animation: none; }
 }
+/* ---- the title bar statuses fold (2.1.3-beta.40, lane STAT40, PR 2; the approved "Title bar statuses" v1) ----
+   Placed after the capsule's own rules, not inside them: a group that is not pinned is shut in its place (its width
+   eased to nothing, its gap taken back) until a part of it is news; the Statuses button, one part with a dot and a
+   caret, is just left of the theme toggle; its fly-out is a row for each group with its pin. Every duration is the
+   app's --m, which reduced motion sets to nothing. */
+.cap { transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+.cap[data-gone] { max-width: 0; margin-left: -8px; opacity: 0; pointer-events: none; }
+/* The app's group stands in a slot that holds its overlays: the slot takes back the gap, the capsule inside it does not. */
+.cap-slot { transition: margin var(--m) var(--m-ease); }
+.cap-slot > .cap[data-gone] { margin-left: 0; }
+.cap-slot:has(> .cap[data-gone]) { margin-left: -8px; }
+.st-anchor { flex: none; }
+.cap-fold > .cap-part { gap: 4px; padding: 0 6px 0 7px; cursor: pointer; }
+.st-caret { flex: none; display: block; width: 8px; height: 8px; color: var(--text-muted); transition: transform var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.cap-fold > .cap-part:hover .st-caret, .cap-fold > .cap-part[aria-expanded="true"] .st-caret { color: var(--text-primary); }
+.cap-fold > .cap-part[aria-expanded="true"] .st-caret { transform: rotate(180deg); }
+.st-fly { position: absolute; top: calc(100% + 8px); right: 0; z-index: 50; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--border-strong) 82%, var(--surface-panel)); background: var(--surface-panel); color: var(--text-primary); box-shadow: var(--highlight-inset), 0 22px 44px -14px rgba(0,0,0,.72), 0 3px 8px rgba(0,0,0,.35); user-select: none; transform-origin: calc(100% - 14px) 0; outline: none; transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s; }
+.st-fly[data-open="true"] { animation: st-fly-in var(--m) var(--m-ease); }
+.st-fly[data-open="false"] { opacity: 0; transform: translateY(-4px); visibility: hidden; pointer-events: none; transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s var(--m); }
+@keyframes st-fly-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+html[data-theme="light"] .st-fly { box-shadow: var(--highlight-inset), 0 18px 36px -14px rgba(40,54,74,.38), 0 2px 6px rgba(40,54,74,.16); }
+.st-row { display: flex; align-items: center; gap: 14px; height: 26px; padding: 0 2px 0 4px; }
+.st-row > .cap { margin-right: auto; }
+/* A group that is pinned is out on the bar: its row keeps the logo and the pin. A part that is out on the bar is shut in its row. */
+.st-row[data-pinned] .cap-part { max-width: 0; margin-left: -1px; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.st-row[data-pinned] .cap-mark { opacity: 0; visibility: hidden; }
+.st-pin { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.st-pin svg { display: block; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.st-pin:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.st-pin[aria-pressed="true"] { color: var(--brand); }
+.st-pin[aria-pressed="true"] .st-pin-head { fill: currentColor; }
+.st-pin:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+/* ---- end of the title bar statuses fold ---- */
 /* The tab header's groups (SessionHeader.tsx): one row that never wraps and
    never moves the terminal; the path gives way first, then the name. */
 .head-groups { flex: none; display: flex; align-items: center; gap: 8px; }

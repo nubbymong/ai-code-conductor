@@ -27,6 +27,9 @@ interface Props {
   /** The part is folded away (2.1.3-beta.40, the title bar's fold): shut in its place, out of the Tab order and of
    *  assistive technology, as the capsule's other parts are (styles.css .cap-part[data-gone]). */
   gone?: boolean
+  /** The fly-out's copy of the part (each part is in one place, but both are in the page): its own test id, and it is not
+   *  the bar's Services part to anything that looks for that. */
+  flyout?: boolean
 }
 
 /**
@@ -38,7 +41,7 @@ interface Props {
  * (components/statuses/useTitleStatusFeed.ts: the snapshot, the helper cards, Slow, the wrong-hold
  * timeout); the subscriptions and timers it held are the bar's now, so it can be folded away.
  */
-export default function ConductorHealthPill({ open, onOpen, buttonRef, gone = false }: Props) {
+export default function ConductorHealthPill({ open, onOpen, buttonRef, gone = false, flyout = false }: Props) {
   const { reading: w, slow, why } = useTitleStatusStore((s) => s.services)
   return (
     <button
@@ -50,9 +53,9 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef, gone = fa
         if (slow && !open) { if (why === 'now') requestFreezesFocus(); else requestWeekFocus() }
         onOpen()
       }}
-      data-conductor-pill
-      data-testid="status-bar-services"
-      data-ux-id="status-bar-services"
+      data-conductor-pill={flyout ? undefined : ''}
+      data-testid={flyout ? 'status-services' : 'status-bar-services'}
+      data-ux-id={flyout ? 'status-services' : 'status-bar-services'}
       className="cap-part titlebar-no-drag"
       data-tone={TONE[w.tone]}
       data-gone={gone ? '' : undefined}

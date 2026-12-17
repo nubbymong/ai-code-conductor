@@ -355,6 +355,6 @@ describe('motion', () => {
     const block = css.slice(from, css.indexOf('/* ---- end of the title bar statuses fold', from))
     expect(block).toContain('var(--m)')
     // No fixed duration of its own in a transition or an animation of the fold: reduced motion zeroes --m.
-    expect(block).not.toMatch(/(?:transition|animation)[^;]*\b\d+(?:\.\d+)?m?s\b/)
+    expect(block).not.toMatch(/(?:transition|animation)[^;]*\b(?!0s\b)\d+(?:\.\d+)?m?s\b/)
   })
 })

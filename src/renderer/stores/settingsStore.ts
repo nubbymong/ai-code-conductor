@@ -386,6 +386,12 @@ export interface AppSettings {
    *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
    *  seenOf and nextSeen). Absent = none seen. */
   servicesWeekSeen?: string[]
+  /** 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): which title bar groups sit on the bar (are
+   *  pinned), per group, with `'*'` for every group that has no pin of its own. A group that is not pinned shows a part on
+   *  the bar only while it is news. Read through isPinned (lib/titleStatus.ts): the group's own key, else `'*'`, else
+   *  hidden. migrateStatusPins writes it once at the first start of a build that has it: `{'*': true}` for someone who
+   *  already had the bar (the bar they know), `{'*': false}` for a new install. */
+  statusPins?: Record<string, boolean>
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   /** 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): one-time

@@ -51,6 +51,12 @@ export function holdWrong(services: ServiceHealth[]): ServiceHealth[] {
   return services.map((r) => (isWrongRow(r) ? { ...r, state: 'listening' } : r))
 }
 
+/** Whether a reading is news (2.1.3-beta.40, the title bar's fold): Down, Degraded, Fallback (each after the 10 s that make
+ *  them news) and Slow. Starting and Restarting are states, never news: they stay in the fly-out and the dot. */
+export function isServicesNews(reading: Pick<Reading, 'word'>): boolean {
+  return reading.word === 'Down' || reading.word === 'Degraded' || reading.word === 'Fallback' || reading.word === SLOW_WORD
+}
+
 /** What the part says: the services' worst row, or Slow (`slow`: lib/services-slow.ts) where
  *  that ranks above it. Slow ranks below Down, Degraded and Fallback, which decide first, and
  *  above Starting, Restarting, running and off. Before the rows are read it says nothing. A

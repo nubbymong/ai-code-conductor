@@ -22,7 +22,7 @@ import type { MachineStatus } from '../../../src/shared/machines'
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => createElement('div') }))
 
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
-const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 
 const NOW = 1_765_200_000_000
@@ -57,6 +57,8 @@ async function escapeOn(target: EventTarget): Promise<void> {
 }
 
 beforeEach(() => {
+  // The bar as it was before the fold: every group pinned, so its parts are on it (the fold's own cases: statuses-flyout).
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, statusPins: { '*': true } }, isLoaded: true })
   ;(globalThis as any).window.electronAPI = {
     window: { isMaximized: vi.fn().mockResolvedValue(false), onMaximizedChanged: vi.fn().mockReturnValue(() => {}), minimize: vi.fn(), maximize: vi.fn(), close: vi.fn() },
     serviceStatus: { get: vi.fn().mockResolvedValue(null), onUpdate: vi.fn().mockReturnValue(() => {}) },
