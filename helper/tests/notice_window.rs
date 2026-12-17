@@ -19,7 +19,12 @@
 //! mark says "update"), and its window hung (a window of this test's process
 //! whose thread stops taking messages: from SMF38 shown at the tray's first
 //! ask, by Windows' own word); each goes once the app answers. The title bar shows the key
-//! alone whatever the tray's light, and does not move the window. A PNG
+//! alone whatever the tray's light, and does not move the window. From
+//! 2.1.3-beta.39 (FRZ39) the stall form comes only once the app has been
+//! silent for NOTICE_AFTER, 20 s (the icon says it sooner), and in Windows'
+//! dark mode (the signed-in user's AppsUseLightTheme, which these tests set
+//! and put back) the window is dark with a dark title bar, read back from the
+//! screen, and follows a change of the setting while it is open. A PNG
 //! of the real window, each form, goes beside the Windows helper build
 //! (`target/helper-windows`, the Helper job's upload) when the desktop lets
 //! the screen be read.
@@ -766,6 +771,10 @@ fn the_stall_form_says_not_responding_with_close_only_and_goes_when_the_app_answ
     std::thread::sleep(Duration::from_secs(2));
     assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice while the app answers");
     held.attached(false);
+    // The icon turns amber after SETTLE (15 s) of this silence; the window
+    // waits for NOTICE_AFTER (20 s) of it, so there is none at 16 s.
+    std::thread::sleep(aicc_helper::tray::SETTLE + Duration::from_secs(1));
+    assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice before the app had been silent for NOTICE_AFTER");
     let window = shown_notice(tray.0, Duration::from_secs(30));
     assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
     assert_eq!(text_of(item(window, TEXT_ID)), "Your 1 session is safe. Give it a minute before ending it.");
@@ -796,8 +805,9 @@ fn a_stall_that_begins_as_the_pc_wakes_gives_no_notice() {
     std::thread::sleep(Duration::from_secs(2));
     // The PC wakes; the holder lets the app's connection go, as one does
     // after a sleep longer than its idle time, and the app is slow to come
-    // back: past SETTLE and the tray's looks (the stall form's own test
-    // waits up to 30 s for its notice), and within WOKE_QUIET, no notice.
+    // back: past SETTLE, NOTICE_AFTER and the tray's looks (the stall form's
+    // own test sees its notice 20 s into the silence), and within WOKE_QUIET,
+    // no notice.
     tell_woke(tray_window(&root.store));
     held.attached(false);
     std::thread::sleep(Duration::from_secs(35));
@@ -840,6 +850,181 @@ fn the_title_bar_shows_the_key_whatever_the_light_and_does_not_move_the_window()
 
 /// The running mark the app writes while it runs, with its page's state
 /// (manager.ts writeMarker, noteWindowStall).
+/// Windows' "apps use light theme" value of the signed-in user, set for a
+/// test and put back afterwards, even when the test fails (2.1.3-beta.39,
+/// FRZ39). The tray reads it when the notice is made and at each setting
+/// change, as Windows' own settings page makes it.
+struct AppsTheme {
+    before: Option<u32>,
+}
+
+const PERSONALIZE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+const WM_SETTINGCHANGE: u32 = 0x001A;
+
+impl AppsTheme {
+    fn read() -> Option<u32> {
+        let o = Command::new("reg").args(["query", PERSONALIZE, "/v", "AppsUseLightTheme"]).stdin(Stdio::null()).output().ok()?;
+        if !o.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&o.stdout).to_string();
+        let value = text.split_whitespace().skip_while(|w| *w != "REG_DWORD").nth(1)?;
+        u32::from_str_radix(value.trim_start_matches("0x"), 16).ok()
+    }
+
+    fn write(value: Option<u32>) {
+        let mut reg = Command::new("reg");
+        match value {
+            Some(v) => {
+                let data = v.to_string();
+                reg.args(["add", PERSONALIZE, "/v", "AppsUseLightTheme", "/t", "REG_DWORD", "/d", data.as_str(), "/f"]);
+            }
+            None => {
+                reg.args(["delete", PERSONALIZE, "/v", "AppsUseLightTheme", "/f"]);
+            }
+        }
+        let _ = reg.stdin(Stdio::null()).output();
+    }
+
+    /// Apps are light (1) or dark (0) from now on; the user's own value comes back at the drop.
+    fn set(value: u32) -> AppsTheme {
+        let before = AppsTheme::read();
+        AppsTheme::write(Some(value));
+        AppsTheme { before }
+    }
+}
+
+impl Drop for AppsTheme {
+    fn drop(&mut self) {
+        AppsTheme::write(self.before);
+    }
+}
+
+/// Windows tells every top-level window its settings changed, as its settings page does after a change of colours.
+fn settings_changed(window: HWND) {
+    let mut answer: usize = 0;
+    // SAFETY: a message with no pointer in it; `answer` is a local.
+    unsafe { SendMessageTimeoutW(window, WM_SETTINGCHANGE, 0, 0, SMTO_ABORTIFHUNG, 5000, &mut answer) };
+}
+
+/// The screen's colour at each of `points`, given from the notice's client
+/// area's top left (a negative `y` is its title bar); None when the screen
+/// cannot be read.
+fn pixels_at(window: HWND, points: &[(i32, i32)]) -> Option<Vec<[u8; 3]>> {
+    let (w, h, rgba) = screen_of(window)?;
+    let r = rect_of(window);
+    let mut origin = POINT { x: 0, y: 0 };
+    // SAFETY: `origin` is a local the call writes.
+    if unsafe { ClientToScreen(window, &mut origin) } == 0 {
+        return None;
+    }
+    let mut seen = Vec::new();
+    for &(x, y) in points {
+        let (px, py) = (origin.x - r.left + x, origin.y - r.top + y);
+        if px < 0 || py < 0 || px >= w as i32 || py >= h as i32 {
+            return None;
+        }
+        let at = (py as usize * w as usize + px as usize) * 4;
+        seen.push([rgba[at], rgba[at + 1], rgba[at + 2]]);
+    }
+    Some(seen)
+}
+
+/// Whether a pixel is `want` (`0xRRGGBB`), give or take the screen's rounding.
+fn is_colour(got: [u8; 3], want: u32) -> bool {
+    let want = [(want >> 16) as u8, (want >> 8) as u8, want as u8];
+    got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 3)
+}
+
+/// The notice, read back from the screen, is drawn in `set` (its surface
+/// above the title, its band under the buttons) with a dark title bar when
+/// `dark_bar`, a light one when not; waited for, as the window draws itself
+/// at its next turn. Where the desktop cannot be read (no screen, or one that
+/// is all black: no colour of the dark set is pure black), nothing is checked
+/// and the test says so, as `keep_picture` does.
+fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
+    let points = [(4, 4), (4, 150), (300, -6)];
+    let mut last = None;
+    let drawn = until(Duration::from_secs(10), || {
+        last = pixels_at(window, &points);
+        match &last {
+            None => true,
+            Some(p) if p[0] == [0, 0, 0] && p[1] == [0, 0, 0] => true,
+            Some(p) => is_colour(p[0], set.surface) && is_colour(p[1], set.band) && p[2].iter().all(|c| *c < 0x70) == dark_bar,
+        }
+    });
+    match last {
+        Some(p) if p[0] != [0, 0, 0] || p[1] != [0, 0, 0] => {
+            assert!(drawn, "the notice is not drawn in {:06x} over {:06x} with a {} title bar: its surface {:02x?}, its band {:02x?}, its title bar {:02x?}", set.surface, set.band, if dark_bar { "dark" } else { "light" }, p[0], p[1], p[2])
+        }
+        _ => eprintln!("the desktop did not let the screen be read: the notice's colours were not checked"),
+    }
+}
+
+/// 2.1.3-beta.39 (FRZ39): the owner's 17 Dec freeze showed the stall notice
+/// white and yellow beside a dark app. In Windows' dark mode (the apps'
+/// setting) the window is the app's dark set with a dark title bar, from its
+/// first showing, and it follows the setting while it is open, to light and
+/// back (WM_SETTINGCHANGE), window and title bar alike.
+#[test]
+fn the_stall_notice_is_dark_in_windows_dark_mode_and_follows_a_change_while_it_is_open() {
+    let _one = serial();
+    physical_pixels();
+    let root = Root::new("dark");
+    let app = App::start();
+    let mut held = Held::write(&root.store, SESSION_A, "Terminal 1", true);
+    let theme = AppsTheme::set(0);
+    let store_arg = root.store_arg();
+    let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &app.pid().to_string()]);
+    std::thread::sleep(Duration::from_secs(2));
+    held.attached(false);
+    let window = shown_notice(tray.0, Duration::from_secs(45));
+    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
+    // Dark from its first showing.
+    check_drawn(window, notice::DARK, true);
+    keep_picture(window, "notice-stall-dark.png");
+    // Apps go light while it is open: the notice follows, title bar included.
+    AppsTheme::write(Some(1));
+    settings_changed(window);
+    check_drawn(window, notice::LIGHT, false);
+    // And dark again.
+    AppsTheme::write(Some(0));
+    settings_changed(window);
+    check_drawn(window, notice::DARK, true);
+    drop(theme);
+    held.attached(true);
+    assert!(until(Duration::from_secs(10), || !visible(window)), "the notice stayed once the app answered");
+    drop(app);
+    drop(held);
+    drop(tray);
+}
+
+/// The closed form is dark in Windows' dark mode too, Open app included, and
+/// light again once apps are light (the approved design, as before).
+#[test]
+fn the_closed_notice_is_dark_in_windows_dark_mode_and_light_in_light_mode() {
+    let _one = serial();
+    physical_pixels();
+    let root = Root::new("darkclosed");
+    let dead = App::gone();
+    root.crash_mark(dead);
+    let held = Held::write(&root.store, SESSION_A, "Terminal 1", false);
+    let theme = AppsTheme::set(0);
+    let store_arg = root.store_arg();
+    let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &dead.to_string()]);
+    let window = shown_notice(tray.0, Duration::from_secs(15));
+    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor closed");
+    check_drawn(window, notice::DARK, true);
+    keep_picture(window, "notice-closed-dark.png");
+    AppsTheme::write(Some(1));
+    settings_changed(window);
+    check_drawn(window, notice::LIGHT, false);
+    keep_picture(window, "notice-closed-light.png");
+    drop(theme);
+    drop(held);
+    drop(tray);
+}
+
 fn write_mark(root: &Root, pid: u32, extra: &str) {
     std::fs::write(root.dir.join("app-running.json"), format!(r#"{{"v":1,"pid":{pid},"at":{}{extra}}}"#, store::now_ms())).expect("write the mark");
 }
@@ -867,7 +1052,11 @@ fn the_apps_page_not_answering_by_its_mark_gives_the_stall_form_with_no_session_
     assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice while the mark says update");
     // Its own mark says its page does not answer.
     write_mark(&root, app.pid(), r#","window":"unresponsive""#);
-    let window = shown_notice(tray.0, aicc_helper::tray::WINDOW_LOOK * 3);
+    // The icon follows at the next look at the mark; the window waits for
+    // NOTICE_AFTER of the page's silence from that look, so none for 15 s.
+    std::thread::sleep(aicc_helper::tray::WINDOW_LOOK * 3);
+    assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice before the page had been silent for NOTICE_AFTER");
+    let window = shown_notice(tray.0, aicc_helper::notice::NOTICE_AFTER + aicc_helper::tray::WINDOW_LOOK * 3);
     assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
     assert_eq!(text_of(item(window, TEXT_ID)), "Give it a minute before ending it.");
     assert!(!visible(item(window, OPEN_ID)), "the stall form has Close only");
@@ -956,14 +1145,17 @@ unsafe extern "system" {
 /// thread takes no message): at its window look the tray asks it with
 /// WM_NULL and SMTO_ABORTIFHUNG. A window Windows already counts as hung
 /// makes that ask come back at once, and with Windows' word
-/// (IsHungAppWindow) the tray shows the stall form at that first ask, with
-/// no session held, in the words for none; by the span of unanswered asks
-/// alone (HUNG_AFTER) it could show it no sooner than the third. Once the
-/// window answers again, it goes. The app here is this test's own process,
-/// which owns the stand-in window.
+/// (IsHungAppWindow) the tray's icon says so at that first ask (the unit
+/// tests, `an_ask_windows_gives_up_on_at_once_is_a_hang_at_once`). From
+/// 2.1.3-beta.39 (FRZ39) the stall form, with no session held, in the words
+/// for none, comes only once the window has gone unanswered for NOTICE_AFTER,
+/// 20 s: none 11 s into the stall, one at 20 s. Once the window answers
+/// again, it goes. The app here is this test's own process, which owns the
+/// stand-in window.
 #[test]
 fn the_apps_hung_window_gives_the_stall_form_and_it_goes_once_the_window_answers() {
-    use aicc_helper::tray::{ANSWER_WAIT, HUNG_AFTER, WINDOW_LOOK};
+    use aicc_helper::notice::NOTICE_AFTER;
+    use aicc_helper::tray::{ANSWER_WAIT, WINDOW_LOOK};
     let _one = serial();
     physical_pixels();
     // The tray finds the app's window among its visible ones, and Windows can
@@ -984,16 +1176,13 @@ fn the_apps_hung_window_gives_the_stall_form_and_it_goes_once_the_window_answers
     let store_arg = root.store_arg();
     let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &me.to_string()]);
     let tray_pid = tray.0;
-    // By Windows' word: the first ask, a WINDOW_LOOK after the start, with a
-    // margin for the tray's start and the notice's window. By the span alone:
-    // asks at least a WINDOW_LOOK apart, the first a WINDOW_LOOK after the
-    // start, so no sooner than the ask that makes the span HUNG_AFTER. The
-    // wait ends before that, so this is red if Windows' word is not taken.
-    let notice_wait = WINDOW_LOOK + ANSWER_WAIT + Duration::from_secs(5);
-    let asks_to_span = HUNG_AFTER.as_millis().div_ceil(WINDOW_LOOK.as_millis()) as u32;
-    let by_span_alone = WINDOW_LOOK + WINDOW_LOOK * asks_to_span;
-    assert!(notice_wait < by_span_alone, "the wait ({notice_wait:?}) must end before the span alone could show the notice ({by_span_alone:?})");
-    let shown = shown_notice(tray_pid, notice_wait);
+    // The first ask is a WINDOW_LOOK after the start, and the stall is 11 s
+    // old WINDOW_LOOK + 11 s after it: the icon says it by now, and the
+    // window, which waits for NOTICE_AFTER from that first ask, is not up.
+    std::thread::sleep(WINDOW_LOOK + Duration::from_secs(11));
+    assert!(notices(tray_pid).iter().all(|w| !visible(*w)), "a notice 11 s into the stall");
+    // At 20 s of it, the window: with a margin for the tray's looks and the window's own start.
+    let shown = shown_notice(tray_pid, NOTICE_AFTER + ANSWER_WAIT + Duration::from_secs(10));
     assert_eq!(text_of(item(shown, TITLE_ID)), "AI Code Conductor is not responding");
     assert_eq!(text_of(item(shown, TEXT_ID)), "Give it a minute before ending it.");
     assert!(!visible(item(shown, OPEN_ID)), "the stall form has Close only");
