@@ -17,7 +17,8 @@ vi.mock('better-sqlite3', () => {
       h.events.push(`run ${this.sql.replace(/\s+/g, ' ').trim()}`)
       return { changes: 0, lastInsertRowid: 0 }
     }
-    get() { return undefined }
+    // A table with no row answers nothing; an aggregate always answers one row (the clean-up marker's MAX).
+    get() { return /\bAS top\b/.test(this.sql) ? { top: null } : undefined }
     all() { return [] }
     iterate() { return [][Symbol.iterator]() }
     pluck() { return this }
