@@ -268,6 +268,10 @@ function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = nul
       processesStarted = { total: kids.total, perHour: kids.total / hours, names: kids.names }
     }
   }
+  // The commonest processes started, an hour, by name: the names are counted over the same stretch as the total.
+  const started = processesStarted && hours !== null
+    ? Object.entries(processesStarted.names).map(([name, count]) => ({ name, perHour: count / hours })).sort((x, y) => y.perHour - x.perHour || x.name.localeCompare(y.name)).slice(0, 5)
+    : []
   return {
     tabsLost: all.filter((r) => r.tabsAll === false).map((r) => r.tag),
     readings: all.map((r) => ({ tag: r.tag, mode: r.mode, privateMb: mb(r), rendererHeapMb: heapOf(r, 'renderer'), mainHeapMb: heapOf(r, 'main') })),
@@ -288,7 +292,7 @@ function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = nul
     hookEventsPerSec: messages ? messages.hookPerSec : null,
     processesStarted,
     startsNote,
-    tops: { files: files ? files.top : [], messages: messages ? messages.top : [], logShapes: logs ? logs.top : [] },
+    tops: { files: files ? files.top : [], messages: messages ? messages.top : [], logShapes: logs ? logs.top : [], started },
   }
 }
 
