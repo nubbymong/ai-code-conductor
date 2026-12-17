@@ -13,12 +13,18 @@ out (PR 2), and no setup step is added (PR 3).
   with one 10 s timer (`src/renderer/lib/linkRetry.ts`): `retrying` that lasts 10 s
   without `back` is Reconnecting, `gaveup` is Unreachable at once. A tab that is
   lost is the only thing that makes a machine Unreachable: its own `gaveup`, or a tab
-  whose terminal has ended on a machine whose card says it cannot be reached and
-  holds no link (`cardSays`, `linkRetry.ts`). A card that needs a check, a failed
-  Check, a stale read, or This computer failed or not installed is not a lost link,
-  and a tab whose link is up is never named by a card (`back` wins over an older
-  read). On This computer the word is Disconnected, the one its own status line and
-  toast use. A machine part (name, mark, state) and a session part (its name, or a
+  whose terminal has ended on a machine whose card says its unreachable is a lost
+  link: `linkLost` on the helper card (`helperCards`, `servicesModel.ts`), true when a
+  tab gave up its link there (main's note), no holder is linked now, no Check has
+  answered since, and a tab of the user's has ended there (`cardSays`, `linkRetry.ts`).
+  A Check that failed alone is not a lost link: `reachable` stays false after any
+  failed Check and no later link clears it, so a Check that failed in a short drop,
+  then a link that came back and a program the user ended later, would have put a red
+  Unreachable with Reconnect on the bar for a machine that is well. A card that needs a
+  check, a stale read, or This computer failed or not installed is not a lost link
+  either, and a tab whose link is up is never named by a card (`back` wins over an
+  older read). On This computer the word is Disconnected, the one its own status line
+  and toast use. A machine part (name, mark, state) and a session part (its name, or a
   count, with Open, and Reconnect only while Unreachable) lead the app's group
   (`src/renderer/components/MachineOutPart.tsx`). Two machines or more are one part
   ("2 machines", the worst state, the whole story on its hover), so the group never
@@ -26,10 +32,16 @@ out (PR 2), and no setup step is added (PR 3).
   those two are `flex: none` (`styles.css`, `.cap-lost`). Reconnect acts only on a
   tab that is lost, never on one whose link is up, and shows Reconnecting with no
   button until the tab says a word, a Check fails, the tab closes or 60 s pass (one
-  guard timeout per press). The machine part is one of the buttons that open
-  Services (`aria-expanded`; Escape gives focus back to it). A machine with no tab
-  open on it says nothing on the bar; its card in Services still says it
-  (`machinesWithTabs`, `servicesModel.ts`). A tab that ends during a retry with
+  guard timeout per press). One press asks main for ONE Check per machine, however
+  many lost tabs it names, and every tab of the press waits for that one answer: main
+  answers a second Check on a machine at once with machine-busy, which would have
+  released the second tab, and run its Restart, before the first Check had ended
+  (`reconnectPart`). The machine part is one of the buttons that open
+  Services (`aria-expanded`; Escape gives focus back to it, or to the Services part
+  when it has gone: the link came back, or a second machine was lost and the part
+  became the folded one; `TitleBar.tsx`). A machine with no tab open on it says nothing
+  on the bar; its card in Services still says it (a tab puts its machine on the bar
+  through `tabMachineKey`, `servicesModel.ts`). A tab that ends during a retry with
   no attach says a word too (`closeRetry`: `back` when it is over, `gaveup` when
   it was replaced), so a remote tab never stays Reconnecting.
 - **Not reporting.** A helper that holds sessions and has stopped reporting reads Not
@@ -46,7 +58,10 @@ out (PR 2), and no setup step is added (PR 3).
   week raised (betas) still says Slow, with the same word. Slow ranks below Down,
   Degraded and Fallback and above Starting. The beta "Froze N s" toast is gone
   (`freeze-toast.ts` and its test deleted; `hang-notice.ts` keeps the last run's
-  Not responding). A press opens Advanced at Freezes today (slow now) or This week
+  Not responding). The What's New row Freezes are recorded., which anyone upgrading
+  from before beta.34 reads, no longer says that 5 s or more shows Froze on a beta: it
+  says every freeze of 2 s or more is logged and listed in Services, Advanced, and a
+  slow one makes Services say Slow (`WhatsNewV2Step.tsx`). A press opens Advanced at Freezes today (slow now) or This week
   (a raised cause) without saving the view. A freeze that is slow now is a state, so
   the part keeps saying Slow while Services is open (a raised cause is news, and
   opening Services marks it seen). Freezes today has one Copy report in its header
@@ -80,9 +95,17 @@ out (PR 2), and no setup step is added (PR 3).
   not its start, decides the window.
 - Starting and Restarting still show at once on the always-shown bar.
 - A card never makes a machine Unreachable on its own: only a tab that is lost does (its
-  own `gaveup`, or an ended tab on a machine whose card says unreachable with no
-  holder linked). A card that needs a check or has failed says so in Services only.
-  Not reporting is for the silent-helper case.
+  own `gaveup`, or an ended tab on a machine whose card says its unreachable is a lost
+  link, `linkLost`). A card that is unreachable only because its last Check failed, that
+  needs a check or has failed says so in Services only. Not reporting is for the
+  silent-helper case.
+- Two machines or more in trouble at once fold into ONE part, "2 machines", the worst
+  state of them, the whole story on its hover. The approved mockup shows one machine; this
+  is the default taken so that the group never grows past Services and Sentinel when a
+  dropped network loses every machine together.
+- This computer's Unreachable reads Disconnected. The approved mockup has no word for it:
+  it is the word its own status line and toast use, and a computer is not unreachable from
+  itself.
 - A local tab whose holder is gone restarts by itself, so `helper-pty.ts` says no
   `gaveup` for it (a local terminal has nothing to give up); only a machine added
   over SSH says it. Reconnect on This computer attaches the kept session again
@@ -97,6 +120,27 @@ out (PR 2), and no setup step is added (PR 3).
   (`what`, `report`) on every build.
 - app.log lists service state changes (`4ca302aae`, `8fb1220f3`).
 - Down, Degraded and Fallback wait 10 s (`1c2fa2fb0`, `a66a98f9b`).
+
+### The recheck's findings, taken at the merge into beta.40
+
+The recheck of the lane left one major (the CI gate only), four minor and one nit. Each was taken in the
+commits after the merge, red first where a test can show it:
+
+- **The CI gate (major).** The fix round changed `ci.yml`, and no single lane run was green on the tip:
+  the last failed only Test part 3 of 4 (windows-2025), two process-start timeouts in host tests whose
+  imports the lane does not change. No code change; the one dispatch of the merge, on the merged tip with
+  all three inputs (Windows tests, Snap e2e, remote helper e2e), is the run it asks for.
+- **A failed Check alone is not a lost link.** The helper card carries `linkLost`, and a card counts for
+  the bar only on it; the test that pinned the wrong reading was rebuilt on a lost link.
+- **One Check per machine per press.** `reconnectPart` shares one answer per device id between the tabs of
+  a press.
+- **The What's New row Freezes are recorded.** Says what ships (Slow, listed in Services, Advanced), not a
+  Froze toast that is gone.
+- **Escape after the opener has gone.** Focus goes to the Services part when the machine part that opened
+  Services is no longer on the bar.
+- **The leftovers.** `machinesWithTabs` (read only by its test) is deleted, a comment in the session
+  helper names the field it meant, and the fold to "2 machines" and the word Disconnected are under
+  Defaults taken.
 
 ### Deviations
 
