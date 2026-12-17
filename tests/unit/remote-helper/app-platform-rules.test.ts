@@ -51,10 +51,11 @@ const KEPT: Record<string, string> = {
   // 2.1.3-beta.39 (LEG39 PR 5): an ssh older than 8.4 runs its askpass only with no
   // terminal attached and DISPLAY set, which the app gives it by starting it in a
   // session of its own (setsid, held on OpenSSH 8.2 by the askpass-older-ssh CI job).
-  // The Windows ssh has no such session to leave: it waits on its hidden console, so
-  // its tab says Update ssh. It narrows a limit to the system that has it; macOS and
-  // Linux gain a sign-in and no system loses one.
-  "askpass.ts: return this.d.olderRule ?? this.d.platform !== 'win32'": 'the older askpass rule needs a session of its own, which the Windows ssh client has no way into',
+  // A Windows ssh older than 8.4 was not probed (its nearest start is DETACHED_PROCESS, whose
+  // hazard with piped output main-spawn-console-audit.test.ts names), so its tab says Update
+  // ssh. The rule is off where it is not held; macOS and Linux gain a sign-in and no system
+  // loses one.
+  "askpass.ts: return this.d.olderRule ?? this.d.platform !== 'win32'": 'the older askpass rule is held on OpenSSH 8.2 on Linux and not probed on a Windows ssh (a start in a session of its own is a different thing there)',
 }
 
 function sources(dir: string): string[] {

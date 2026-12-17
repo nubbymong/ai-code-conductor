@@ -346,8 +346,11 @@ Linux the program goes to ssh as it is, whatever its folder's name. An ssh befor
 ignores `SSH_ASKPASS_REQUIRE`; off Windows it runs the askpass by its older rule, with no
 terminal attached and `DISPLAY` set: the lease of such an ssh adds `DISPLAY` and the app
 starts that ssh detached (a session of its own), which the probe job
-(`scripts/ci/askpass-older-ssh-probe.sh`, OpenSSH 8.2) holds. A Windows ssh before 8.4
-waits on its hidden console (P2): there the ssh's version is the app's problem. Where the
+(`scripts/ci/askpass-older-ssh-probe.sh`, OpenSSH 8.2) holds. A Windows ssh before 8.4 was
+not probed (neither with `DISPLAY` set nor with no console at all; P2 ran a 9.5 ssh with a
+hidden console, no `DISPLAY` and no `SSH_ASKPASS_REQUIRE`, which waited on the console), so
+there the ssh's version is the app's problem, until a probe holds the rule there; the app
+runs the first `ssh.exe` that `PATH` names. Where the
 app cannot run this (no helper program, on Windows no plain short name and no copy, a
 Windows ssh before 8.4), a tab whose config keeps a password starts nothing and says
 its state (No password sign-in, or Update ssh), and every ssh signs in by key as before

@@ -480,7 +480,7 @@ describe('an askpass program in a folder whose name has a letter outside ASCII: 
 // 2.1.3-beta.39 (lane LEG39, PR 5). An ssh older than 8.4 ignores SSH_ASKPASS_REQUIRE; it runs its askpass program when no terminal is
 // attached to it and DISPLAY is set (probe, scripts/ci/askpass-older-ssh-probe.sh on OpenSSH 8.2: cases A to E). So its lease adds
 // DISPLAY, and says it needs no terminal (the app then starts that ssh with Node's detached: true, which gives it a session of its own).
-// Windows keeps the ssh's version as the app's problem: its ssh waits on its hidden console (probe P2), and its tab says Update ssh.
+// Windows keeps the ssh's version as the app's problem: a Windows ssh older than 8.4 was not probed (askpass.ts header), and its tab says Update ssh.
 describe('an ssh older than 8.4: the older askpass rule (macOS and Linux)', () => {
   const OLD: [number, number] = [8, 2]
 

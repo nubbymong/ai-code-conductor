@@ -33,17 +33,24 @@ started nothing). It now starts nothing, and the tab says its state:
    Node's `detached: true`, a session of its own, so it has no controlling terminal even
    when the app was started from one. `-x` stays in the argv, so no X11 is asked for. The
    rule follows the system by default (`AskpassDeps.olderRule`, `askpass.ts:315`).
-2. **Ssh older than 8.4 (Windows): not lifted, said.** The Windows ssh waits on its hidden
-   console (probe P2), and nothing here probed it, so the ssh's version stays the app's
-   problem and the tab says Update ssh with Check. `nodeSshRunner.version` no longer keeps
-   a version older than 8.4 (`keptSshVersion`, `ssh-exec.ts:485`, used at `:547`): the next
-   Check reads the ssh again, so an updated ssh is seen without restarting the app.
+2. **Ssh older than 8.4 (Windows): not lifted, said.** A Windows ssh older than 8.4 was
+   not probed, so its version stays the app's problem and the tab says Update ssh with
+   Check. (Probe P2 does not say otherwise: it ran a 9.5 ssh with a hidden console, no
+   `DISPLAY` and no `SSH_ASKPASS_REQUIRE`, and that ssh waited on the console. It did not
+   try the older rule's own conditions, `DISPLAY` set and no console at all, which Node's
+   detached start gives a child on Windows as DETACHED_PROCESS, and whose hazard with piped
+   output `main-spawn-console-audit.test.ts` names.) `nodeSshRunner.version` does not keep
+   a version older than 8.4 where the older rule is off (`keptSshVersion`, `ssh-exec.ts`):
+   the next Check reads the ssh again, so an updated ssh is seen without restarting the app.
+   The app runs the first `ssh.exe` PATH names, which the step, the known issue and the
+   user guide now say.
 3. **App folder with a letter outside plain ASCII and no short name (Windows): lifted by an
    owner-only copy.** `askpass-copy.ts` puts a copy of the program in this account's
    folder under ProgramData (`aicc-askpass-<12 hex of a hash of the account>`,
    `askpassCopyFolder`, `:48`), made owner-only by the app's own rule before anything is put
-   in it (`secureOwnerOnlyFolders`, wired at `remote-machines-handlers.ts:299`, which
-   reads the rights back), written whole into a staging file, checked against the SHA-256
+   in it (`secureScriptFoldersRule`, the app's rule for folders of programs, wired at
+   `remote-machines-handlers.ts`: it reads the rights back and also what is directly
+   inside the folder), written whole into a staging file, checked against the SHA-256
    of the program it came from, then moved to `aicc-helper-<12 hex of that SHA-256>.exe`.
    The broker asks for it only after the short name was none (`askpass.ts:554`) and
    checks it before every lease (`askpass.ts:569`, `:667`; the check is `place`,
@@ -171,7 +178,78 @@ with its holder's connection).
 - Left for PR 2 (`postCommandShell`) and PR 4 (`postCommandOpens`): their NOT-YET shapes,
   the usual path that serves them, and the deletion of that path (PR 6) once the list is
   empty. `REMOTE_NOT_YET` is two keys; this PR touches neither.
-- Not probed: a Windows ssh older than 8.4 (it is the Update ssh state, not a lift), and
-  an OpenSSH before 8.2 (the rule is old and the probe held on 8.2; 7.x is not run).
-- The copy is made once per run: a copy that failed (the owner-only rule timed out, say)
-  is not tried again until the app restarts, as a short name that was none is not either.
+- Not probed: a Windows ssh older than 8.4 (it is the Update ssh state, not a lift; a probe
+  that holds the rule there turns it on in one place, `AskpassDeps.olderRule`), and an
+  OpenSSH before 8.2 (the rule is old and the probe held on 8.2; 7.x is not run).
+- The move plan of the update flow (`move-plan.ts`) reads Add's list as it stands at the
+  update; it does not read the ssh again, as the Machines page now does.
+
+### Fix round after the independent review (eight findings, one round)
+
+An independent review of the build found two major findings and six smaller ones. Each is
+fixed or answered here; the red tests were committed before their fixes.
+
+1. **A password tab started while the program's lookup runs was told No password sign-in
+   (major).** `appProblem()` answered the folder's name while the short-name and copy lookup
+   ran (seconds at each app start: cmd.exe, a SHA-256 read, the owner-only rule's
+   PowerShell, the copy), and `passwordSignInOf` is synchronous, so a tab restored or
+   opened in that window started nothing and said Edit config, though a Restart was all it
+   needed. At the base this window was harmless: `password` was NOT-YET and took the
+   usual path. Now nothing is reported while a lookup runs (an ssh version not read yet is
+   already not counted), the folder's name is said only once a lookup ended with none, and
+   `lease()` starts the lookup itself where nobody has and waits for it, then judges again,
+   so a lookup that ends with none still ends in key sign-in with its note (`askpass.ts`
+   `appProblem`, `look`, `lease`). Tests: `askpass.test.ts` "an askpass program whose lookup is
+   still running", `pty-manager-route.test.ts` "a tab started while the askpass program's
+   lookup still runs goes through the helper" (a real broker; red against the old source);
+   the six tests that pinned the folder's name before the lookup ended now say it after.
+2. **The Windows fallback was credited to a probe that did not measure it (major).** Taken
+   the reviewer's second remedy: the fallback stays, and every sentence that credited
+   probe P2 with the older rule's failure on Windows now says no Windows ssh older than 8.4
+   was probed and what P2 did measure (`askpass.ts` header and two comments, the protocol's
+   section 3, the platform test's comments, this fragment). A pin
+   (`app-platform-rules.test.ts`) fails if the credit comes back and holds that the broker
+   and the protocol say "not probed". A Windows probe was NOT added: it needs a pinned,
+   hash-checked Win32-OpenSSH 8.1 client and a password sshd on a Windows runner, built
+   without any way to run it before its one dispatch. It is an open point for the
+   orchestrator (below): accept the fallback for beta.39, or give it a lane.
+3. **The copy's folder got the folder-only rule (minor).** ProgramData lets every local
+   account create files in a new folder under it, and the rights were written after the folder
+   was made, by the rule that never judges what is already inside. The folder now goes
+   through `secureScriptFoldersRule` (inside true): an entry another account made first is
+   made this account's and put right, or the folder is refused. The `askpass-copy.ts` header
+   no longer claims the rights alone keep every other account out. Test:
+   `remote-machines-password-handlers.test.ts` (the rule asked is the inside rule; the
+   folder-only rule is never asked for the copy's folder).
+4. **A copy that failed was final for the run (minor).** It is tried again at the first ask
+   after `ASKPASS_COPY_RETRY_MS` (30 s), or at once at a press of Check or Add (`retry()`),
+   one try at a time. A short name found, or a run with no way to make a copy, is still
+   final. Tests: `askpass.test.ts` "an owner-only copy that failed once" (first try fails,
+   second succeeds; fails again waits again; Check at once).
+5. **Update ssh could lead nowhere (minor).** The step, the known issue and the user guide
+   now say the app runs the first `ssh.exe` PATH names, so a newer one beside Windows' own
+   is seen only when its folder comes first. Not done: naming the path of the ssh that was
+   read in the reason; the broker that holds the version does not know the path, and
+   threading one in would add a dependency for a sentence the step now carries.
+6. **An updated ssh was not seen for a machine not added yet (minor).** Where the ssh's
+   version is the only thing that stops a password config (`SshSignIn.sshTooOld`),
+   `RemoteMachines.refreshSshVersion()` reads the ssh again and hands it to the sign-in
+   (`noteVersion`); `prepare()` calls it first and so does the Machines state, before the
+   Add list is built. Nothing is read where the ssh is not the problem. Tests:
+   `route-password.test.ts` (reads of 8.1 then 9.5), `remote-machines-handlers.test.ts`.
+7. **An old ssh the older rule signs in with was never kept (minor).** Off Windows an ssh
+   older than 8.4 signs in now, but its version was still forgotten after every read, so
+   each ssh the app starts began with an `ssh -V`. `keptSshVersion` takes the rule
+   (`SshSignIn.olderRule`, one source with the broker) and forgets an old version only
+   where the rule is off; its comment no longer says the app cannot sign in with it. Tests:
+   `ssh-version-kept.test.ts`.
+8. **Comments that described the old behaviour (nit).** `askpass.ts` (two places, and the
+   duplicated comment on `short`), `index.ts` and `route.ts` now say the tab starts
+   nothing and shows its state.
+
+ADR-009 note, added by this round: finding 3 changes credential code (the rule that makes
+the copy's folder owner-only, now the inside rule); finding 1 changes when a password
+sign-in may start (a lease waits for the lookup and judges again, so a copy that does not
+exist is still never run and no saved password goes to an ssh that cannot ask for it).
+What a reviewer should attack: that no saved password is released in the window while a
+lookup runs and then fails; the retry's one-at-a-time guard and its 30 s wait.

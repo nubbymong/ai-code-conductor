@@ -323,7 +323,8 @@ export interface RouteInput {
   /** 2.1.3-beta.26: why a tab whose config keeps a password
    *  cannot sign in through the helper now (askpass.ts SshSignIn.problem),
    *  or null when it can. Absent: no password sign-in is plugged in, so such
-   *  a tab keeps the usual path. */
+   *  a tab starts nothing and says No password sign-in (2.1.3-beta.39,
+   *  lane LEG39, PR 5: it kept the usual path until then). */
   passwordSignIn?: string | null
   /** 2.1.3-beta.39 (lane LEG39, PR 5): `passwordSignIn` is the ssh's version
    *  (askpass.ts SshSignIn.sshTooOld): the route says `oldSsh` (Update ssh,
@@ -502,7 +503,7 @@ export const HELPER_ONLY_STEP: Readonly<Record<UsualPathReason, string>> = {
   postCommandOpens: 'make its config\'s post-connect command one that ends (a cd, or an environment set up), or remove it, then Restart',
   sudoNotByName: 'have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart',
   password: 'set its config to sign in with a key, or mend what the note names, then Restart',
-  oldSsh: 'update the ssh on this computer to OpenSSH 8.4 or newer, press Check on the Machines page, then Restart',
+  oldSsh: 'update the ssh on this computer to OpenSSH 8.4 or newer (the app runs the first ssh.exe PATH names), press Check on the Machines page, then Restart',
   windowsSudo: 'remove its config\'s saved sudo password or its post-connect command, then Restart',
   windowsShell: 'set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart',
   notAdded: 'add its machine on the Machines page, then Restart',

@@ -230,8 +230,10 @@ instance of it. You can run many sessions from the same config.
   Windows keeps no plain short (8.3) name for it, and the app could not put an
   owner-only copy of its program in a folder of plain ASCII (No password
   sign-in, with Edit config), or when this computer's Windows ssh is older than
-  OpenSSH 8.4 (Update ssh, with Check: the one Windows 10 comes with is 8.1; on
-  macOS and Linux an older ssh signs in too). In those two cases nothing is asked, a key's passphrase
+  OpenSSH 8.4 (Update ssh, with Check: the one Windows 10 comes with is 8.1, and
+  the app runs the first ssh.exe in the folders that PATH names, so a newer one
+  installed beside it is seen only when its folder comes first; on macOS and
+  Linux an older ssh signs in too). In those two cases nothing is asked, a key's passphrase
   included: use a key with no passphrase, or one the ssh agent holds.
   Elsewhere, a key with a
   passphrase, or a password for a machine none of whose configs keeps a saved

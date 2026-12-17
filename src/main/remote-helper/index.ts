@@ -166,7 +166,7 @@ let deps: RemoteHelperDeps | null = null
  *  runner's askpass cannot run the saved password of the tab's machine now
  *  (the app's reasons, and its configs': different passwords, one that does
  *  not read or is too long), or null when it can; nothing when the runner
- *  has none (such a tab keeps the usual path). */
+ *  has none (such a tab starts nothing and says No password sign-in). */
 function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null; savedPassword?: string; oldSsh?: true } {
   const signIn = d.runner.signIn
   if (!signIn) return {}

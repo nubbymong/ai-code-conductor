@@ -98,8 +98,8 @@
  * still gets the user's own dialogs, a key's passphrase and a password typed
  * for it, exactly as for a machine that keeps none (the second recheck, F1: a
  * passphrase asked for in an Add is not refused at its next step); one the
- * user did not start signs in by key exactly as before. The route keeps a tab
- * whose own config keeps such a password on the usual SSH path, and says why
+ * user did not start signs in by key exactly as before. The route starts
+ * nothing for a tab whose own config keeps such a password, and says why
  * (problem with a target).
  *
  * The askpass program is this computer's session helper. Probe P2: the
@@ -118,10 +118,17 @@
  * older rule: scripts/ci/askpass-older-ssh-probe.sh holds it on OpenSSH 8.2).
  * So off Windows the lease of such an ssh adds DISPLAY and says it needs no
  * terminal (SignInLease.noTerminal): the app then starts that ssh detached,
- * with a session of its own (ssh-exec.ts signInSpawnOptions). The Windows ssh
- * older than 8.4 waits on its hidden console (probe P2), so there its version
- * stays the app's problem (2.1.3-beta.39, deps.olderRule): the tab says Update
- * ssh, and Check reads the ssh again.
+ * with a session of its own (ssh-exec.ts signInSpawnOptions). On Windows the
+ * rule is not used (2.1.3-beta.39, deps.olderRule): a Windows ssh older than
+ * 8.4 was not probed, neither with DISPLAY set nor with no console at all,
+ * which is what a detached start gives it there (DETACHED_PROCESS, and with
+ * piped output the hazard main-spawn-console-audit.test.ts names). Probe P2
+ * does not say it either: P2 ran a 9.5 ssh, with a hidden console, no DISPLAY
+ * and no SSH_ASKPASS_REQUIRE, and that ssh waited on the console. So there the
+ * ssh's version stays the app's problem: the tab says Update ssh, and Check
+ * reads the ssh again (the app runs the first ssh.exe PATH names). A probe of
+ * a Windows ssh older than 8.4 turns the rule on there in one place
+ * (deps.olderRule); until one holds it, it stays off.
  *
  * This file imports nothing of Electron.
  */
@@ -138,7 +145,8 @@ export const ASKPASS_TOKEN_ENV = 'AICC_ASKPASS_TOKEN'
 /** The variable that names this run's askpass server (askpass.rs ENDPOINT_ENV). */
 export const ASKPASS_ENDPOINT_ENV = 'AICC_ASKPASS_ENDPOINT'
 /** The first OpenSSH whose SSH_ASKPASS_REQUIRE makes it ask the askpass with
- *  no terminal (8.4); an older one waits on its hidden console (probe P2). */
+ *  no terminal (8.4); an older one runs its askpass only by its older rule
+ *  (ASKPASS_DISPLAY), which is used off Windows alone. */
 export const ASKPASS_MIN_SSH: readonly [number, number] = [8, 4]
 /** 2.1.3-beta.39 (lane LEG39, PR 5): the DISPLAY an ssh older than 8.4 is given
  *  for its askpass (it runs one only when DISPLAY is set and no terminal is
@@ -318,8 +326,9 @@ export interface AskpassDeps {
   needsAsciiProgram?: boolean
   /** 2.1.3-beta.39 (lane LEG39, PR 5): whether an ssh older than 8.4 runs the
    *  askpass by its older rule (the lease adds DISPLAY and says it needs no
-   *  terminal; the Windows ssh waits on its hidden console instead, probe P2).
-   *  Default: `platform !== 'win32'`. Tests set it to try either rule on any host. */
+   *  terminal). Default: `platform !== 'win32'`: held on OpenSSH 8.2 on Linux,
+   *  and not probed on a Windows ssh (see the file's header). Tests set it to
+   *  try either rule on any host. */
   olderRule?: boolean
   /** 2.1.3-beta.39 (lane LEG39, PR 5): an owner-only copy of the program in a
    *  folder of plain ASCII (askpass-copy.ts), asked for only where
@@ -340,9 +349,9 @@ export interface AskpassDeps {
   lineWaitMs?: number
 }
 
-/** Why a password config keeps the usual path, and cannot be added, where
- *  no password sign-in is plugged in (a run with no askpass server, or a
- *  test's runner; route.ts RouteInput.passwordSignIn absent). */
+/** Why a password config starts nothing (No password sign-in), and cannot be
+ *  added, where no password sign-in is plugged in (a run with no askpass
+ *  server, or a test's runner; route.ts RouteInput.passwordSignIn absent). */
 export const PASSWORD_SIGN_IN_ABSENT = 'this run of the app has no password sign-in for ssh'
 
 /** Plain sentences, each after "it ..." or as a failure's reason. */
