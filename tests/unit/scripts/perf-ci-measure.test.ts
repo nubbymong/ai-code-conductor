@@ -251,7 +251,7 @@ describe('the legs a dispatch plans', () => {
     const [leg, ...rest] = plan({ ...THREE, PERF_PARTS: 'drawing' }).legs
     expect(rest).toEqual([])
     expect([leg.id, leg.name, leg.builds, leg.rounds, leg.runs, leg.source]).toEqual(['drawing', 'drawing: 2.1.2, 2.1.3-beta.39, candidate', '2.1.2 2.1.3-beta.39 candidate', 1, 3, 'installer'])
-    expect(leg.timeoutMinutes).toBe(3 * 80 + 15)
+    expect(leg.timeoutMinutes).toBe(3 * 90 + 15)
     expect(plan({ PERF_BUILDS: '2.1.2', PERF_PARTS: 'drawing', PERF_QUICK: 'true' }).legs[0].timeoutMinutes).toBe(20 + 15)
   })
 

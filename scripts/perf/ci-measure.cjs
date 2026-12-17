@@ -51,8 +51,8 @@ const MAX_LEG_MINUTES = 300
 /** What one run of the probes grid is given, install and uninstall included, for a leg's time limit: it took 28 min 41 s
  *  and 28 min 37 s on the runner (run 50041312030), and 10 min 15 s as a quick check (run 50060708450); the limit is generous. */
 const PROBES_RUN_MINUTES = Object.freeze({ full: 40, quick: 15 })
-/** One drawing run: about 56 minutes planned (every switch at 1 and at 10 tabs), about 13 as a quick check. */
-const DRAWING_RUN_MINUTES = Object.freeze({ full: 80, quick: 20 })
+/** One drawing run: about 68 minutes planned (every switch at 1 and at 10 tabs), about 13 as a quick check (run 50149583692 took under 10). */
+const DRAWING_RUN_MINUTES = Object.freeze({ full: 90, quick: 20 })
 /** What a day leg is given: its two hours took 2 h 13 min on the runner (run 50041312030). */
 const DAY_LEG_MINUTES = Object.freeze({ full: 210, quick: 60 })
 const LEG_SETUP_MINUTES = 15

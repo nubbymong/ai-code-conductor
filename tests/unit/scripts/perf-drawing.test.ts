@@ -17,12 +17,12 @@ const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'run-matrix.cjs'))
 type Rec = Record<string, any>
 const D = req('./lib/drawing.cjs') as {
-  SWITCHES: ReadonlyArray<{ id: string; label: string; needs: string; css?: string; hide?: string; reduce?: boolean }>
+  SWITCHES: ReadonlyArray<{ id: string; label: string; needs: string; css?: string; hide?: string; whole?: string; reduce?: boolean }>
   HIDDEN_ATTR: string
   STYLE_ID: string
   switchOf: (id: string) => Rec
   cssOf: (s: Rec) => string
-  markParts: (doc: Document, needs: string, hide: string, css: string, styleId: string, attr: string) => { nodes: number; hidden?: number }
+  markParts: (doc: Document, needs: string, hide: string, css: string, styleId: string, attr: string, whole: string) => { nodes: number; hidden?: number }
   unmarkParts: (doc: Document, styleId: string, attr: string) => { restored: number }
   describeNode: (this: Node) => Rec | null
   nodeLabel: (s: string) => string
@@ -98,7 +98,7 @@ describe('a trace of the window, in counts and milliseconds a second', () => {
     ], { pid: WIN, seconds: 2, nodes: { 7: { tag: 'span', classes: ['meter-fill', 'ok'], ux: 'context-meter-fill', part: 'sidebar' } } })
     expect(s.animations.by).toEqual([
       { name: 'opacity', node: 'div.x', part: null, startsPerSec: 0.5, share: 0.5 },
-      { name: 'width', node: 'span.meter-fill.ok [context-meter-fill]', part: 'sidebar', startsPerSec: 1, share: 0.45 },
+      { name: 'width', node: 'span.meter-fill [context-meter-fill]', part: 'sidebar', startsPerSec: 1, share: 0.45 },
     ])
     expect(s.animations.anyShare).toBe(0.95)
   })
@@ -111,8 +111,11 @@ describe('a trace of the window, in counts and milliseconds a second', () => {
     ], { pid: WIN, seconds: 1 })
     expect(s.causes).toEqual([
       { cause: 'span.meter-fill: Style changed', part: null, perSec: 2, alonePerSec: 1 },
-      { cause: 'the terminal', part: null, perSec: 1, alonePerSec: 0 },
+      { cause: 'the terminal (or a node since replaced)', part: 'terminal', perSec: 1, alonePerSec: 0 },
     ])
+    // Once the nodes were named, one the page no longer holds is one of those the terminal replaced.
+    const gone = D.summariseTrace([...meta, inv(10, 7, "SPAN class='meter-fill'"), inv(11, 60, '#text "words"', 'Removed from layout'), x('Layout', 20, 1)], { pid: WIN, seconds: 1, nodes: { 7: { tag: 'span', classes: ['meter-fill', 'warn'], ux: 'm', part: 'sidebar' } } })
+    expect(gone.causes.map((c: Rec) => c.cause)).toEqual(['span.meter-fill [m]: Style changed', 'the terminal (or a node since replaced)'])
     // Without invalidation tracking there is no answer, not an empty one.
     expect(D.summariseTrace([...meta, x('Layout', 1, 1)], { pid: WIN, seconds: 1 }).causes).toBeNull()
   })
@@ -146,7 +149,7 @@ describe('a trace of the window, in counts and milliseconds a second', () => {
 })
 
 describe('taking one suspect away in the running page', () => {
-  const on = (id: string) => { const s = D.switchOf(id); return D.markParts(document, s.needs, s.hide ?? '', D.cssOf(s), D.STYLE_ID, D.HIDDEN_ATTR) }
+  const on = (id: string) => { const s = D.switchOf(id); return D.markParts(document, s.needs, s.hide ?? '', D.cssOf(s), D.STYLE_ID, D.HIDDEN_ATTR, s.whole ?? '') }
   const off = () => D.unmarkParts(document, D.STYLE_ID, D.HIDDEN_ATTR)
   const PAGE = '<div class="titlebar-drag" style="color: red"><i>t</i></div><div class="side"><span class="meter-fill" style="width: 12.3%"></span></div><main><div class="tab-strip"></div></main>'
   beforeEach(() => {
@@ -184,9 +187,23 @@ describe('taking one suspect away in the running page', () => {
     expect(document.getElementById(D.STYLE_ID)).toBeNull()
   })
 
+  it('keeps the meters to a whole percent whatever the app sets, and lets them go again', () => {
+    const fill = document.querySelector<HTMLElement>('.meter-fill')!
+    on('whole-meters')
+    expect(fill.style.width).toBe('12%')
+    fill.style.width = '12.4%'
+    expect(fill.getAttribute('style')).toBe('width: 12%;')
+    fill.style.width = '12.6%'
+    expect(fill.style.width).toBe('13%')
+    off()
+    fill.style.width = '12.6%'
+    expect(fill.getAttribute('style')).toBe('width: 12.6%;')
+    expect([...fill.attributes].map((a) => a.name)).toEqual(['class', 'style'])
+  })
+
   it('has each suspect once, every one doing exactly one thing', () => {
     expect(new Set(D.SWITCHES.map((s) => s.id)).size).toBe(D.SWITCHES.length)
-    for (const s of D.SWITCHES) expect([s.css, s.hide, s.reduce].filter(Boolean), s.id).toHaveLength(1)
+    for (const s of D.SWITCHES) expect([s.css, s.hide, s.whole, s.reduce].filter(Boolean), s.id).toHaveLength(1)
     expect(() => D.switchOf('no-such')).toThrow(/unknown switch no-such: one of still-meters/)
   })
 })
@@ -309,7 +326,7 @@ describe('the drawing plan (--drawing)', () => {
       expect(run.phases.map((p: Rec) => p.draw.trace)).toEqual([10, ...Array(run.phases.length - 1).fill(0)])
     }
     expect(o.probes).toBe(true)
-    expect(M.planSeconds(runs, o) / 60).toBeLessThan(70)
+    expect(M.planSeconds(runs, o) / 60).toBeLessThan(75)
   })
 
   it('takes a shorter list of switches, or none, and refuses one it does not know', () => {

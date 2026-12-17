@@ -425,7 +425,7 @@ runner, once) says why the window draws while tabs work. It runs the probes' loa
   classes and its `data-ux-id` or `data-testid`, never by its text, its id or its title;
 - then one suspect taken away at a time in the running app, each for one window between two readings of the window as it
   is: the cards' context meters held still, no transitions and animations, reduced motion, no shadows, filters, blends
-  and masks, and the sidebar, the title bar, the tab row, or the command bar and status strip hidden (the part keeps its
+  and masks, and the terminal, the sidebar, the title bar, the tab row, or the command bar and status strip hidden (the part keeps its
   size, so the terminal keeps its grid). The page is put back as it was after each. A build without the part is said to
   have none, and that switch is not read.
 
@@ -436,7 +436,7 @@ layouts a second, do not depend on the processor and compare with any run of the
 build is held to. A frame made is one the window's main thread styled, laid out, painted and committed; a frame drawn is
 one whose picture differed. A change too small to move a pixel makes frames and draws none, so both are in the table.
 
-    node scripts/perf/run-matrix.cjs --drawing --app-version <v>                    # about an hour
+    node scripts/perf/run-matrix.cjs --drawing --app-version <v>                    # about 70 minutes
     node scripts/perf/run-matrix.cjs --drawing --draw-switches none --app-version <v>  # the counts and the traces only
 
 ## Reading a closed page (2.1.3-beta.39, TK1)

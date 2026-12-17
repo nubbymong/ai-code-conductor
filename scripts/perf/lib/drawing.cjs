@@ -32,13 +32,16 @@ const EVERYTHING = '*, *::before, *::after'
 /**
  * The suspects, each one thing taken away. `needs` is what the page must hold for the switch to mean
  * anything (a build without it is recorded as not applied, and not read); `css` is the style sheet;
- * `hide` names the parts whose contents are hidden; `reduce` is prefers-reduced-motion: reduce.
+ * `hide` names the parts whose contents are hidden; `reduce` is prefers-reduced-motion: reduce; `whole`
+ * names the bars whose inline width is kept to a whole percent, whatever the app sets.
  */
 const SWITCHES = Object.freeze([
   { id: 'still-meters', label: "the cards' context meters do not move", needs: '.meter-fill', css: '.meter-fill { transition: none !important; }' },
+  { id: 'whole-meters', label: "the cards' context meters move only by a whole percent", needs: '.meter-fill', whole: '.meter-fill' },
   { id: 'no-motion', label: 'no CSS transitions and animations', needs: 'body', css: `${EVERYTHING} { transition: none !important; animation: none !important; }` },
   { id: 'reduced-motion', label: 'prefers-reduced-motion: reduce', needs: 'body', reduce: true },
   { id: 'no-effects', label: 'no shadows, filters, blends and masks', needs: 'body', css: `${EVERYTHING} { box-shadow: none !important; text-shadow: none !important; filter: none !important; backdrop-filter: none !important; mix-blend-mode: normal !important; mask: none !important; -webkit-mask: none !important; }` },
+  { id: 'no-terminal', label: 'the terminal hidden', needs: '.xterm', hide: '.xterm' },
   { id: 'no-sidebar', label: 'sidebar hidden', needs: SIDEBAR, hide: SIDEBAR },
   { id: 'no-titlebar', label: 'title bar hidden', needs: '.titlebar-drag', hide: '.titlebar-drag' },
   { id: 'no-tabs', label: 'tab row hidden', needs: '.tab-strip', hide: '.tab-strip' },
@@ -62,9 +65,16 @@ function cssOf(s) {
  * no flexing, set inline, the old inline style kept on the element for unmarkParts), and their contents
  * are hidden by the style sheet. Returns how many nodes `needs` found: 0 means the switch was not put on.
  */
-function markParts(doc, needs, hide, css, styleId, attr) {
+function markParts(doc, needs, hide, css, styleId, attr, whole) {
   const found = doc.querySelectorAll(needs).length
   if (!found) return { nodes: 0 }
+  // The app sets el.style.width: a property of its own on that one object rounds what it is given.
+  for (const el of whole ? doc.querySelectorAll(whole) : []) {
+    const put = (v) => el.style.setProperty('width', /%$/.test(v) ? Math.round(parseFloat(v)) + '%' : v)
+    put(el.style.getPropertyValue('width'))
+    Object.defineProperty(el.style, 'width', { configurable: true, enumerable: true, get() { return el.style.getPropertyValue('width') }, set: put })
+    el.setAttribute(attr + '-whole', '')
+  }
   let hidden = 0
   for (const el of hide ? doc.querySelectorAll(hide) : []) {
     const r = el.getBoundingClientRect()
@@ -91,6 +101,10 @@ function unmarkParts(doc, styleId, attr) {
   const style = doc.getElementById(styleId)
   if (style) style.remove()
   let restored = 0
+  for (const el of doc.querySelectorAll('[' + attr + '-whole]')) {
+    delete el.style.width
+    el.removeAttribute(attr + '-whole')
+  }
   for (const el of doc.querySelectorAll('[' + attr + ']')) {
     const was = el.getAttribute(attr)
     // Set first even when there was none: Chromium keeps an empty style attribute when one that was only ever
@@ -219,7 +233,8 @@ function summariseTrace(events, { pid, seconds, nodes = {} }) {
 function nameNode(id, traceName, nodes) {
   const d = nodes && nodes[id]
   if (!d) return { node: nodeLabel(traceName), part: null }
-  return { node: [d.tag, ...(d.classes || []).slice(0, 3)].join('.') + (d.ux ? ` [${d.ux}]` : ''), part: d.part }
+  // A named element by its first class only: the others say its state (a colour), and one element is one row.
+  return { node: [d.tag, ...(d.classes || []).slice(0, d.ux ? 1 : 3)].join('.') + (d.ux ? ` [${d.ux}]` : ''), part: d.part }
 }
 
 /** The animations and transitions that ran: for each name and node how many began a second and the
@@ -256,6 +271,7 @@ function animationsOf(main, seconds, nodes) {
  * `alonePerSec` the ones it was the only cause of, which are the ones that go when it goes.
  */
 function causesOf(main, layouts, seconds, nodes) {
+  const named = Object.keys(nodes || {}).length > 0
   const asks = main.filter((e) => e.name === 'LayoutInvalidationTracking').sort((a, b) => a.ts - b.ts)
   if (!asks.length) return null
   const tally = new Map()
@@ -265,9 +281,10 @@ function causesOf(main, layouts, seconds, nodes) {
     for (; i < asks.length && asks[i].ts <= l.ts; i++) {
       const d = (asks[i].args && asks[i].args.data) || {}
       const n = nameNode(d.nodeId, d.nodeName, nodes)
-      // A terminal replaces its rows on every draw, so its nodes are one cause however many there are.
-      const node = n.part === 'terminal' || /(^|\.)xterm/.test(n.node) ? 'the terminal' : n.node
-      keys.set(node === 'the terminal' ? node : `${node}: ${d.reason || '?'}`, n.part)
+      // A terminal replaces its rows on every draw, so its nodes are one cause however many there are, and the ones
+      // it has replaced since are no longer in the page to be named.
+      if (n.part === 'terminal' || /(^|\.)xterm/.test(n.node) || (named && !nodes[d.nodeId])) keys.set('the terminal (or a node since replaced)', 'terminal')
+      else keys.set(`${n.node}: ${d.reason || '?'}`, n.part)
     }
     for (const [k, part] of keys) {
       const t = tally.get(k) || { cause: k, part, layouts: 0, alone: 0 }

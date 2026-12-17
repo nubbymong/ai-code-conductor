@@ -404,7 +404,7 @@ async function holdSwitch(id, p = port(), { open = null } = {}) {
   const s = D.switchOf(id)
   const cdp = await openPage(p, open)
   try {
-    const on = await evaluate(cdp, PP.call(D.markParts, ['document'], [s.needs, s.hide || '', D.cssOf(s), D.STYLE_ID, D.HIDDEN_ATTR]))
+    const on = await evaluate(cdp, PP.call(D.markParts, ['document'], [s.needs, s.hide || '', D.cssOf(s), D.STYLE_ID, D.HIDDEN_ATTR, s.whole || '']))
     if (!on || !on.nodes) { cdp.close(); return { id, nodes: 0, release: async () => null } }
     if (s.reduce) await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     let released = null
