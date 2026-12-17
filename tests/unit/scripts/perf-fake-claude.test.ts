@@ -16,6 +16,11 @@
  * root only (once a period between all the CLIs that share it, a late timer
  * and a slow write included), and the fill lines once each time fill begins.
  *
+ * The hooks knob (OPT40 PR 1): off unless `load` has hooksPerSec; then, while busy, hooksPerSec
+ * hook events a second POSTed as Claude Code posts them, to the address (loopback only) and with
+ * the headers of the http hook in the session's own settings file (--settings), each a 6 KB JSON
+ * body, PreToolUse and PostToolUse in turn; off when the file names no such address.
+ *
  * The script runs here inside a function with stand-ins for require, fs,
  * process and the timers: nothing is started, read from or written to disk
  * (content.js and fake-mode.js are the real modules).
@@ -29,7 +34,7 @@ const STAGE_DIR = path.resolve(__dirname, '..', '..', '..', 'scripts', 'readme-s
 const SRC = readFileSync(path.join(STAGE_DIR, 'fake-claude.js'), 'utf8')
 const real = createRequire(path.join(STAGE_DIR, 'fake-claude.js'))
 const CONTENT = real('./content.js')
-type Knobs = { statusPerSec: number; chunksPerSec: number; profileJsonBytes: number; profileJsonEverySec: number; root: string; fillLines: number }
+type Knobs = { statusPerSec: number; chunksPerSec: number; hooksPerSec: number; profileJsonBytes: number; profileJsonEverySec: number; root: string; fillLines: number }
 const MODE = real('./fake-mode.js') as {
   modeReader: (file: string, initial?: string, fsx?: unknown) => () => string
   loadKnobs: (raw: unknown) => Knobs
@@ -39,9 +44,32 @@ const MODE = real('./fake-mode.js') as {
   profileJsonText: (base: string, bytes: number, stamp: number) => string | null
   profileJsonRewriter: (o: Record<string, unknown>) => () => string
   fillLine: (i: number) => string
+  hookTarget: (settingsText: string) => { url: string; headers: Record<string, string> } | null
+  hookEvent: (i: number, o: { sessionId: string; cwd: string; transcriptPath: string }) => { kind: string; body: string }
   FILL_LINES: number
+  HOOK_BYTES: number
 }
 const PROMO = '6d3f2a41-8c9e-4b17-9f52-0a1b2c3d4e5f'
+
+/** A stand-in for http: each request is kept, with its options and the body it was ended with. */
+type HttpCall = { options: Record<string, any>; body: string; destroyed: boolean }
+type HttpStub = { request: (options: Record<string, any>, cb?: (res: { resume: () => void }) => void) => unknown; calls: HttpCall[] }
+function httpStub(): HttpStub {
+  const calls: HttpCall[] = []
+  return {
+    calls,
+    request(options, cb) {
+      const call: HttpCall = { options, body: '', destroyed: false }
+      calls.push(call)
+      const handlers: Record<string, () => void> = {}
+      return {
+        on: (e: string, h: () => void) => { handlers[e] = h },
+        end: (body: string) => { call.body = String(body); if (cb) cb({ resume: () => undefined }) },
+        destroy: () => { call.destroyed = true },
+      }
+    },
+  }
+}
 
 type Fake = {
   out: () => string
@@ -56,7 +84,7 @@ type Fake = {
 }
 
 /** Run fake-claude.js with stand-ins; `stage` is fake-stage.json's text (null: no file). */
-function runFake(stage: string | null, { resume = PROMO, env = {} as Record<string, string>, files = {} as Record<string, string> } = {}): Fake {
+function runFake(stage: string | null, { resume = PROMO, env = {} as Record<string, string>, files = {} as Record<string, string>, args = [] as string[], http = null as HttpStub | null } = {}): Fake {
   const out: string[] = []
   const intervals: Array<{ ms: number; fn: () => void }> = []
   const timeouts: Array<() => void> = []
@@ -87,12 +115,13 @@ function runFake(stage: string | null, { resume = PROMO, env = {} as Record<stri
   const req = (id: string) => {
     if (id === 'fs') return fsStub
     if (id === 'path') return path
+    if (id === 'http') { if (!http) throw new Error('unexpected require http'); return http }
     if (id.endsWith('content.js')) return CONTENT
     if (id.endsWith('fake-mode.js')) return { ...MODE, modeReader: (file: string, initial: string) => MODE.modeReader(file, initial, fsStub) }
     throw new Error('unexpected require ' + id)
   }
   const proc = {
-    argv: ['node', path.join(STAGE_DIR, 'fake-claude.js'), '--resume', resume],
+    argv: ['node', path.join(STAGE_DIR, 'fake-claude.js'), '--resume', resume, ...args],
     env,
     stdout: { columns: 120, write: (s: string) => { out.push(s); return true } },
     stdin: { isTTY: false, setRawMode: () => undefined, resume: () => undefined, on: () => undefined },
@@ -434,9 +463,9 @@ describe('the load knobs: off unless fake-stage.json has `load`', () => {
 
 describe('the load knobs, read', () => {
   it('turns every knob off that is missing, not a number or out of its range, and fill to 10,000 lines', () => {
-    expect(MODE.loadKnobs(undefined)).toEqual({ statusPerSec: 0, chunksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
-    expect(MODE.loadKnobs({ statusPerSec: '2', chunksPerSec: 1000, profileJsonBytes: 10, profileJsonEverySec: 0, fillLines: -1 })).toEqual({ statusPerSec: 0, chunksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
-    expect(MODE.loadKnobs({ statusPerSec: 2, chunksPerSec: 30, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })).toEqual({ statusPerSec: 2, chunksPerSec: 30, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })
+    expect(MODE.loadKnobs(undefined)).toEqual({ statusPerSec: 0, chunksPerSec: 0, hooksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
+    expect(MODE.loadKnobs({ statusPerSec: '2', chunksPerSec: 1000, hooksPerSec: 21, profileJsonBytes: 10, profileJsonEverySec: 0, fillLines: -1 })).toEqual({ statusPerSec: 0, chunksPerSec: 0, hooksPerSec: 0, profileJsonBytes: 0, profileJsonEverySec: 0, root: '', fillLines: 10000 })
+    expect(MODE.loadKnobs({ statusPerSec: 2, chunksPerSec: 30, hooksPerSec: 2, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })).toEqual({ statusPerSec: 2, chunksPerSec: 30, hooksPerSec: 2, profileJsonBytes: 2_621_440, profileJsonEverySec: 10, root: 'R', fillLines: 50 })
   })
 
   it('counts the chunks due from when busy began, never negative and never more than four at once', () => {
@@ -524,5 +553,123 @@ describe('the load knobs, read', () => {
     expect(rewrite()).toBe('failed')
     expect([...left.keys()]).toEqual(['C:\\stage\\h\\.claude.json'])
     expect(left.get('C:\\stage\\h\\.claude.json')).toBe('{}')
+  })
+})
+
+describe('the hooks knob: hook events as Claude Code posts them', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const SETTINGS = path.resolve('perf-hooks-stage', 'settings-abc.json')
+  const URL_OK = 'http://localhost:47811/hook/abc'
+  const TOKEN = 'perf-token-not-a-secret'
+  const entry = (url: string, extra: Record<string, unknown> = {}) => ({ matcher: '', hooks: [{ type: 'http', url, headers: { 'X-CCC-Hook-Token': TOKEN }, ...extra }] })
+  const settings = (url = URL_OK) => JSON.stringify({ model: 'x', hooks: { PreToolUse: [entry(url)], PostToolUse: [entry(url)], Stop: [entry(url)] } })
+  const stageWith = (mode: string, load?: Record<string, unknown>) => JSON.stringify({ statusDir: 'S', home: 'H', mode, ...(load ? { load } : {}) })
+  const run = async (stage: string, o: { files?: Record<string, string>; args?: string[]; http?: HttpStub | null } = {}) => {
+    const http = o.http === undefined ? httpStub() : o.http
+    const f = runFake(stage, { env: { CLAUDE_MULTI_SESSION_ID: 'abc' }, files: o.files ?? { [SETTINGS]: settings() }, args: o.args ?? ['--settings', SETTINGS], http })
+    await f.settle()
+    return { f, http: http as HttpStub }
+  }
+
+  it('posts hooksPerSec events a second while busy, to the address in its settings file, with that file\'s header and a 6 KB body', async () => {
+    const { f, http } = await run(stageWith('busy', { hooksPerSec: 2 }))
+    expect(f.intervals.map((i) => i.ms)).toContain(500)
+    tick(f, 500)
+    tick(f, 500)
+    tick(f, 500)
+    expect(http.calls).toHaveLength(3)
+    const [a, b] = http.calls
+    expect(a.options).toMatchObject({ method: 'POST', path: '/hook/abc', port: '47811' })
+    expect(['localhost', '127.0.0.1']).toContain(a.options.hostname)
+    expect(a.options.headers).toMatchObject({ 'X-CCC-Hook-Token': TOKEN, 'content-type': 'application/json' })
+    const pa = JSON.parse(a.body)
+    const pb = JSON.parse(b.body)
+    expect([pa.hook_event_name, pb.hook_event_name]).toEqual(['PreToolUse', 'PostToolUse'])
+    expect(pa.session_id).toBe('abc')
+    expect(Buffer.byteLength(a.body)).toBeGreaterThan(5800)
+    expect(Buffer.byteLength(a.body)).toBeLessThan(6500)
+    expect(a.options.headers['content-length']).toBe(Buffer.byteLength(a.body))
+    // A request that hangs is given up, never piled up.
+    expect(a.options.timeout).toBeGreaterThan(0)
+  })
+
+  it('is off unless `load` names it: no timer and no http module asked for, whatever the settings file holds', async () => {
+    // A require of http with no stand-in given would throw.
+    const { f } = await run(stageWith('busy'), { http: null })
+    expect(f.intervals.map((i) => i.ms)).toEqual([2000, 120])
+    const g = await run(stageWith('busy', { statusPerSec: 2 }), { http: null })
+    expect(g.f.intervals.map((i) => i.ms)).toContain(500)
+  })
+
+  it('is off while idle, and off when the file names no http hook, none on this machine, or cannot be read', async () => {
+    const idle = await run(stageWith('idle', { hooksPerSec: 2 }))
+    tick(idle.f, 500)
+    expect(idle.http.calls).toHaveLength(0)
+    const cases: Array<[string, Record<string, string>, string[]]> = [
+      ['a file with no hooks', { [SETTINGS]: JSON.stringify({ model: 'x' }) }, ['--settings', SETTINGS]],
+      ['a command hook only', { [SETTINGS]: JSON.stringify({ hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'hook.exe' }] }] } }) }, ['--settings', SETTINGS]],
+      ['an address on another machine', { [SETTINGS]: settings('http://example.invalid:80/hook/abc') }, ['--settings', SETTINGS]],
+      ['a file that is not JSON', { [SETTINGS]: '{"hooks": ' }, ['--settings', SETTINGS]],
+      ['no file at that path', {}, ['--settings', SETTINGS]],
+      ['no --settings at all', { [SETTINGS]: settings() }, []],
+    ]
+    for (const [name, files, args] of cases) {
+      const r = await run(stageWith('busy', { hooksPerSec: 2 }), { files, args })
+      tick(r.f, 500)
+      tick(r.f, 500)
+      expect(r.http.calls, name).toHaveLength(0)
+    }
+  })
+
+  it('reads the settings file again when it was not there at first, as Claude Code is started before the app writes it', async () => {
+    const r = await run(stageWith('busy', { hooksPerSec: 2 }), { files: {} })
+    tick(r.f, 500)
+    expect(r.http.calls).toHaveLength(0)
+    ;(r.f.disk as Map<string, string>).set(SETTINGS, settings())
+    tick(r.f, 500)
+    expect(r.http.calls).toHaveLength(1)
+  })
+
+  it('names its own session, working folder and transcript in each event, and gives a request that fails no second thought', async () => {
+    const r = await run(stageWith('busy', { hooksPerSec: 2 }))
+    tick(r.f, 500)
+    const p = JSON.parse(r.http.calls[0].body)
+    expect(p).toMatchObject({ session_id: 'abc', hook_event_name: 'PreToolUse', tool_name: expect.any(String) })
+    expect(typeof p.cwd).toBe('string')
+    expect(typeof p.transcript_path).toBe('string')
+  })
+})
+
+describe('the hooks knob, read', () => {
+  it('turns hooksPerSec on from 0.1 to 20 a second, off outside that', () => {
+    expect([0.1, 2, 20].map((v) => MODE.loadKnobs({ hooksPerSec: v }).hooksPerSec)).toEqual([0.1, 2, 20])
+    expect([0, 0.05, 21, '2', null].map((v) => MODE.loadKnobs({ hooksPerSec: v }).hooksPerSec)).toEqual([0, 0, 0, 0, 0])
+  })
+
+  it('finds the first http hook of a settings file on this machine, and nothing else', () => {
+    const e = (hooks: unknown[]) => ({ matcher: '', hooks })
+    const file = (hooks: Record<string, unknown>) => JSON.stringify({ hooks })
+    expect(MODE.hookTarget(file({ PreToolUse: [e([{ type: 'http', url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't', n: 3 } }])] }))).toEqual({ url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't' } })
+    expect(MODE.hookTarget(file({ Stop: [e([{ type: 'command', command: 'x' }, { type: 'http', url: 'http://127.0.0.1:9/hook/s', headers: {} }])] }))?.url).toBe('http://127.0.0.1:9/hook/s')
+    for (const bad of ['', '{', '[]', 'null', file({}), file({ PreToolUse: 'x' }), file({ PreToolUse: [e([{ type: 'http', url: 'https://localhost:1/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'http://evil.invalid/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'http://localhost:1234@evil.invalid/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'not a url' }])] })]) {
+      expect(MODE.hookTarget(bad), bad).toBeNull()
+    }
+  })
+
+  it('writes a PreToolUse then a PostToolUse event of 6 KB, each carrying its own tool call, with nothing a JSON writer would escape', () => {
+    const ctx = { sessionId: 'abc', cwd: 'C:\\dev\\web', transcriptPath: 'C:\\h\\.claude\\projects\\x\\u.jsonl' }
+    const a = MODE.hookEvent(0, ctx)
+    const b = MODE.hookEvent(1, ctx)
+    const c = MODE.hookEvent(2, ctx)
+    expect([a.kind, b.kind, c.kind]).toEqual(['PreToolUse', 'PostToolUse', 'PreToolUse'])
+    for (const x of [a, b, c]) {
+      expect(Buffer.byteLength(x.body)).toBeGreaterThanOrEqual(MODE.HOOK_BYTES - 64)
+      expect(Buffer.byteLength(x.body)).toBeLessThanOrEqual(MODE.HOOK_BYTES + 64)
+      expect(JSON.parse(x.body)).toMatchObject({ session_id: 'abc', cwd: ctx.cwd, transcript_path: ctx.transcriptPath, hook_event_name: x.kind })
+    }
+    expect(JSON.parse(a.body).tool_use_id).toBe(JSON.parse(b.body).tool_use_id)
+    expect(JSON.parse(a.body).tool_use_id).not.toBe(JSON.parse(c.body).tool_use_id)
+    expect(JSON.parse(b.body).tool_response).toBeDefined()
+    expect(MODE.HOOK_BYTES).toBe(6144)
   })
 })
