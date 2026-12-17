@@ -19,8 +19,9 @@ const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => 
 const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t) => t.id === id)!.variants))
 const read = (p: string): string => flat(readFileSync(resolve(ROOT, p), 'utf8'))
 
+const lines = flat(changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.map((c) => c.description).join(' '))
+
 describe('the 2.1.3-beta.40 changelog lines for the title bar signals', () => {
-  const lines = flat(changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.map((c) => c.description).join(' '))
   it('says the lost machine, Slow on every build, the 10 s wait, app.log and the keepers', () => {
     for (const w of [
       'names a machine whose link is lost, and the session that needs it, while a tab is open on that machine',
@@ -32,6 +33,48 @@ describe('the 2.1.3-beta.40 changelog lines for the title bar signals', () => {
       'says which tabs its session helper keeps running',
     ]) expect(lines, w).toContain(w)
     expect(lines).not.toContain('\u2014')
+  })
+})
+
+describe('the lost machine, Not reporting and Copy report, said right on every surface (the review round)', () => {
+  const guide = read('docs/USER_GUIDE.md')
+  const readme = read('README.md')
+
+  it('Services has no broken join, and Not reporting is a helper that has stopped reporting', () => {
+    const s = section('services')
+    expect(s).not.toContain('), ;')
+    expect(s).not.toContain(', ;')
+    expect(s).toContain('A helper that gives no report because it is older than this version reads No report (see Known issues); a helper that holds sessions and has stopped reporting reads Not reporting.')
+    expect(s).not.toContain('has given no report')
+    expect(s).not.toContain('(its helper gave no report)')
+    expect(s).toContain('Not reporting (its helper holds sessions and has stopped reporting)')
+  })
+
+  it('the lost machine part says what Unreachable is, Disconnected on This computer, the fold, and that Reconnect leaves a live link alone', () => {
+    const s = section('services')
+    expect(s).toContain('on This computer it reads Disconnected')
+    expect(s).toContain('never touches a tab whose link is up')
+    expect(s).toContain('With more than one machine lost, the bar folds them into one part that says how many (2 machines)')
+    expect(guide).toContain('**Disconnected** on This computer')
+    expect(guide).toContain('with more than one machine lost, one part says how many (*2 machines*)')
+    expect(lines).toContain('Two or more lost machines are one part that says how many')
+    expect(lines).toContain('This computer reads Disconnected')
+  })
+
+  it('Freezes today has a Copy report, and each surface that tells a user to report a freeze says so', () => {
+    const s = section('services')
+    expect(s).toContain('Copy report, in the header of Freezes today, puts the reports of the freezes listed on the clipboard')
+    expect(s).toContain('A freeze is never a toast')
+    expect(section('troubleshooting')).toContain('To report a freeze, press Copy report in the header of Freezes today')
+    expect(tipText('tip.freeze-report')).toContain('To report one, press **Copy report** above the list')
+    expect(guide).toContain('**Copy report** in its header copies the freezes listed')
+    expect(readme).toContain("Advanced lists today's (with **Copy report**)")
+    expect(lines).toContain('with a Copy report in its header')
+  })
+
+  it('the README says a lost machine once', () => {
+    expect(readme.split('A machine you added that is lost shows in the title bar').length - 1).toBe(1)
+    expect(readme).toContain('with its session and **Reconnect**, only while a tab is open on it')
   })
 })
 
