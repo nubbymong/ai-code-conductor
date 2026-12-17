@@ -37,7 +37,8 @@ const { default: TitleBar } = await import('../../../src/renderer/components/Tit
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
-const { useLinkRetryStore, linkRetryWord, _resetLinkRetryForTest } = await import('../../../src/renderer/lib/linkRetry')
+const { useLinkRetryStore, linkRetryWord, _resetLinkRetryForTest, LINK_WAIT_MS } = await import('../../../src/renderer/lib/linkRetry')
+const { useLatestHelperCards } = await import('../../../src/renderer/components/services/latestHelperCards')
 
 const NOW = 1_765_200_000_000
 const listening = (): DiagnosticsSnapshot => ({
@@ -348,12 +349,62 @@ describe('a machine that is well never makes the button slide out', () => {
     expect(button().getAttribute('title')).toBe('Statuses')
   })
 
-  it('a tab only waiting for its link is not a loss: nothing slides out', async () => {
-    useSessionStore.setState({ sessions: [TAB], activeSessionId: null })
-    useLinkRetryStore.setState({ incidents: {}, pressed: {} })
+  // The review of the fold: this case had no card behind it (no helper reading, no tab in use, no ended tab), so it
+  // passed whatever linkLost read. Built for real: the tab is in use with no link for over two minutes, its card says
+  // unreachable, and its tab has ended; no tab gave up its link there (no lostAt), so nothing is lost.
+  it('a tab only waiting for its link is not a loss: the card says unreachable, the bar slides nothing out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const waiting = { ...BUILD_BOX, inUse: 1 } as RemoteMachineView
+    ;(window.electronAPI.machines.remote.state as any).mockResolvedValue({ machines: [waiting] })
+    useHostAccountsStore.setState({ machines: [waiting] } as never)
+    // The first read starts the wait; the next, two minutes and more later, finds it unanswered.
+    const helpers = window.electronAPI.serviceHealth.helpers as any
+    helpers.mockResolvedValueOnce(HELPERS).mockResolvedValue({ ...HELPERS, capturedAt: NOW + 200_000 })
+    useSessionStore.setState({ sessions: [{ ...TAB, ptyExited: true }], activeSessionId: null })
     await mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+    await settle()
+    const card = useLatestHelperCards.getState().cards?.find((c) => c.key === 'did-build')
+    expect(card?.state).toEqual({ tone: 'needs', word: 'unreachable' })
+    expect(card?.linkLost).toBe(false)
     expect(q('status-out-machine')).toBeNull()
     expect(q('status-group-aicc')?.hasAttribute('data-gone')).toBe(true)
+    expect(button().getAttribute('title')).toBe('Statuses')
+  })
+
+  it('a link lost and then a Check that fails keeps the part: the machine is still lost', async () => {
+    const lostBox = { ...BUILD_BOX, inUse: 0, reachable: false, lastSeen: NOW - 300_000, lastCheck: { at: NOW, ok: false } } as unknown as RemoteMachineView
+    ;(window.electronAPI.machines.remote.state as any).mockResolvedValue({ machines: [lostBox] })
+    useHostAccountsStore.setState({ machines: [lostBox] } as never)
+    ;(window.electronAPI.serviceHealth.helpers as any).mockResolvedValue({
+      ...HELPERS,
+      machines: [{ id: 'did-build', holders: 0, answered: 0, older: 0, held: 0, cpu: null, mem: null, up: null, started: null, errors: 0, version: null, readAt: null, history: { cpu: [], mem: [] }, linkedAt: null, lostAt: NOW - 1000 }],
+    })
+    useSessionStore.setState({ sessions: [{ ...TAB, ptyExited: true }], activeSessionId: null })
+    await mount()
+    const card = useLatestHelperCards.getState().cards?.find((c) => c.key === 'did-build')
+    expect(card?.state).toEqual({ tone: 'needs', word: 'unreachable' })
+    expect(card?.linkLost).toBe(true)
+    expect(q('status-out-machine-state')?.textContent).toBe('Unreachable')
+    expect(q('status-out-reconnect')).not.toBeNull()
+    expect(q('status-group-aicc')?.hasAttribute('data-gone')).toBe(false)
+  })
+
+  it('a tab restarted while its machine is down ends Unreachable with Reconnect, never Reconnecting with no button', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    useSessionStore.setState({ sessions: [TAB], activeSessionId: null })
+    await mount()
+    // The link drops (terminal 1): after 10 s the part says Reconnecting, and has no button.
+    await act(async () => { linkRetryWord({ sessionId: 't1', word: 'retrying', terminal: 1 } as never) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(LINK_WAIT_MS + 100) })
+    await settle()
+    expect(q('status-out-machine-state')?.textContent).toBe('Reconnecting')
+    expect(q('status-out-reconnect')).toBeNull()
+    // The user restarts the tab; the new terminal (2) starts nothing, and main says it gave up.
+    await act(async () => { linkRetryWord({ sessionId: 't1', word: 'gaveup', terminal: 2 } as never) })
+    await settle()
+    expect(q('status-out-machine-state')?.textContent).toBe('Unreachable')
+    expect(q('status-out-reconnect')).not.toBeNull()
   })
 
   it('a machine that gave up does slide out, as the group it is in, and the fly-out does not show it twice', async () => {
