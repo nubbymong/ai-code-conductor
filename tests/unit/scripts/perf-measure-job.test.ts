@@ -29,7 +29,9 @@ const report = ci.jobs['perf-report']
 const JOBS = { 'perf-plan': plan, 'perf-measure': measure, 'perf-report': report }
 
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
-const LEG = { build: '2.1.2', part: 'probes', runs: 2, label: '2.1.2', quick: false, timeoutMinutes: 130, source: 'published', id: '2.1.2-probes' }
+// The planned legs (ci-measure.cjs planLegs): ONE probes leg for every build, in turn, on one runner; one day leg a build.
+const PROBES_LEG = { id: 'probes', name: 'probes: 2.1.2, 2.1.3-beta.39', build: 'all', builds: '2.1.2 2.1.3-beta.39', part: 'probes', rounds: 2, runs: 4, label: 'probes', quick: false, timeoutMinutes: 175, source: 'published' }
+const DAY_LEG = { id: '2.1.2-day', name: '2.1.2, day', build: '2.1.2', builds: '2.1.2', part: 'day', rounds: 1, runs: 1, label: '2.1.2', quick: false, timeoutMinutes: 210, source: 'published' }
 
 const pr = (action: string, label?: string): GhaContext => ({
   github: { event_name: 'pull_request', event: { action, ...(label ? { label: { name: label } } : {}), pull_request: { number: 12, labels: [{ name: 'ci-run' }] } } },
@@ -109,7 +111,7 @@ describe('ci.yml: the perf measure runs only on a dispatch that names it', () =>
 
   it('is none of the required checks and does not read as a Test job, and no other job waits on it', () => {
     exists()
-    const names = [plan.name, report.name, evalValue(measure.name, { matrix: LEG })].map(String)
+    const names = [plan.name, report.name, evalValue(measure.name, { matrix: PROBES_LEG }), evalValue(measure.name, { matrix: DAY_LEG })].map(String)
     for (const name of names) {
       expect(REQUIRED_CHECKS).not.toContain(name)
       expect(name.startsWith('Test (')).toBe(false)
@@ -124,16 +126,17 @@ describe('ci.yml: the perf measure runs only on a dispatch that names it', () =>
 })
 
 describe('ci.yml: the perf measure legs', () => {
-  it('run one per build and part on a GitHub-hosted windows-2025 runner, from the plan, each with the time the plan gives it', () => {
+  it('run one probes leg for every build and one day leg a build, on GitHub-hosted windows-2025 runners, from the plan, each with the time the plan gives it', () => {
     exists()
     expect(measure['runs-on']).toBe('windows-2025')
     expect(measure.strategy?.['fail-fast']).toBe(false)
-    const planned = JSON.stringify({ include: [LEG, { ...LEG, part: 'day', id: '2.1.2-day', runs: 1, timeoutMinutes: 210 }] })
+    const planned = JSON.stringify({ include: [PROBES_LEG, DAY_LEG] })
     const ctx = { needs: { 'perf-plan': { outputs: { matrix: planned } } } }
     expect(evalValue(measure.strategy?.matrix, ctx)).toEqual(JSON.parse(planned))
-    expect(String(evalValue(measure.name, { matrix: LEG }))).toBe('Perf measure (2.1.2, probes)')
-    expect(Number(evalValue(measure['timeout-minutes'], { matrix: LEG }))).toBe(130)
-    expect(Number(evalValue(measure['timeout-minutes'], { matrix: { ...LEG, timeoutMinutes: 210 } }))).toBe(210)
+    expect(String(evalValue(measure.name, { matrix: PROBES_LEG }))).toBe('Perf measure (probes: 2.1.2, 2.1.3-beta.39)')
+    expect(String(evalValue(measure.name, { matrix: DAY_LEG }))).toBe('Perf measure (2.1.2, day)')
+    expect(Number(evalValue(measure['timeout-minutes'], { matrix: PROBES_LEG }))).toBe(175)
+    expect(Number(evalValue(measure['timeout-minutes'], { matrix: DAY_LEG }))).toBe(210)
   })
 
   it('plans on Linux and tells the legs the matrix, the order and whether it is a quick check', () => {
@@ -147,13 +150,16 @@ describe('ci.yml: the perf measure legs', () => {
     expect(s.env).toEqual({ PERF_BUILDS: '${{ inputs.perf_builds }}', PERF_PARTS: '${{ inputs.perf_parts }}', PERF_QUICK: '${{ inputs.perf_quick }}', WINDOWS_INSTALLER: '${{ inputs.windows_installer }}' })
   })
 
-  it("gets the installer, installs it and measures, in that order: the pinned build downloaded and its sum checked, the candidate from the run's own installer", () => {
+  it("gets the installer, installs it and measures, in that order, for a day leg: the pinned build downloaded and its sum checked, the candidate from the run's own installer", () => {
     exists()
     const names = measure.steps.map((s) => String(s.name ?? s.uses ?? ''))
     const at = (start: string) => names.findIndex((n) => n.startsWith(start))
     expect(at('Get the installer')).toBeGreaterThan(at('Install dependencies'))
     expect(at('Install the build')).toBeGreaterThan(at('Get the installer'))
-    for (const m of ['Measure the probes, run 1', 'Measure the probes, run 2', 'Measure the day']) expect(at(m), m).toBeGreaterThan(at('Install the build'))
+    expect(at('Measure the day')).toBeGreaterThan(at('Install the build'))
+    // The probes leg gets, installs, measures and uninstalls every build itself, in one step, so that none of it is in YAML.
+    expect(step(measure, 'Get the installer').if).toBe("${{ matrix.part == 'day' }}")
+    expect(step(measure, 'Install the build').if).toBe("${{ matrix.part == 'day' }}")
     const dl = measure.steps.find((s) => String(s.uses ?? '').startsWith('actions/download-artifact@'))
     expect(dl?.if).toBe("${{ matrix.source == 'installer' }}")
     expect(dl?.with).toEqual({ name: 'windows-installer-${{ github.sha }}', path: 'installer' })
@@ -161,33 +167,30 @@ describe('ci.yml: the perf measure legs', () => {
     expect(step(measure, 'Install the build').run).toBe('node scripts/perf/ci-measure.cjs install --build "$BUILD" --installer "$INSTALLER"')
   })
 
-  it('runs the probes twice, each on a staging root of its own, and the day once, and keeps each one\'s readings even when it failed', () => {
+  it('measures the probes of every build in turn in ONE step, from the plan, and the day once, each on a staging root of its own', () => {
     exists()
-    const runs = ['Measure the probes, run 1', 'Measure the probes, run 2', 'Measure the day'].map((n) => step(measure, n))
-    expect(runs.map((s) => s.if)).toEqual([
-      "${{ matrix.part == 'probes' }}",
-      "${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'probes' }}",
-      "${{ matrix.part == 'day' }}",
-    ])
-    const roots = runs.map((s) => String(s.env?.ROOT))
-    expect(new Set(roots).size).toBe(3)
-    for (const [i, s] of runs.entries()) {
-      expect(s.run, s.name).toMatch(/^node scripts\/perf\/ci-measure\.cjs measure --part (probes|day) --build "\$BUILD" --label "\$BUILD" --exe "\$EXE" --version "\$VERSION" --root "\$ROOT" --out "\$OUT" --keep "\$KEEP"( \$QUICK)?$/)
-      expect(String(s.env?.OUT).startsWith(roots[i])).toBe(true)
-      expect(s.env?.KEEP).toBe('perf-results/${{ matrix.build }}')
-      expect(s.env?.BUILD).toBe('${{ matrix.build }}')
-      expect(s.env?.EXE).toBe('${{ steps.install.outputs.exe }}')
-      expect(s.env?.VERSION).toBe('${{ steps.install.outputs.version }}')
-      expect(s.env?.QUICK).toBe("${{ matrix.quick && '--quick' || '' }}")
-    }
+    const probes = step(measure, 'Measure the probes, every build in turn')
+    expect(probes.if).toBe("${{ matrix.part == 'probes' }}")
+    expect(probes.run).toBe('node scripts/perf/ci-measure.cjs probes --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK')
+    expect(probes.env).toEqual({ ORDER: '${{ matrix.builds }}', ROUNDS: '${{ matrix.rounds }}', KEEP: 'perf-results', QUICK: "${{ matrix.quick && '--quick' || '' }}" })
+    // The old two steps, one for each run of one build, are gone: nothing runs a build's probes outside the loop.
+    expect(measure.steps.some((s) => /^Measure the probes, run \d/.test(String(s.name ?? '')))).toBe(false)
+    const day = step(measure, 'Measure the day')
+    expect(day.if).toBe("${{ matrix.part == 'day' }}")
+    expect(day.run).toMatch(/^node scripts\/perf\/ci-measure\.cjs measure --part day --build "\$BUILD" --label "\$BUILD" --exe "\$EXE" --version "\$VERSION" --root "\$ROOT" --out "\$OUT" --keep "\$KEEP"( \$QUICK)?$/)
+    expect(String(day.env?.OUT).startsWith(String(day.env?.ROOT))).toBe(true)
+    expect(day.env?.KEEP).toBe('perf-results/${{ matrix.build }}')
+    expect(day.env?.BUILD).toBe('${{ matrix.build }}')
+    expect(day.env?.EXE).toBe('${{ steps.install.outputs.exe }}')
     expect(measure.steps.find((s) => s.id === 'install')?.name).toBe('Install the build')
   })
 
-  it('uploads the readings of each leg by name, and its table is the one the report job writes', () => {
+  it('uploads the readings of each leg by name, even after a time-out (a cancelled leg), and its table is the one the report job writes', () => {
     exists()
     const up = measure.steps.find((s) => String(s.uses ?? '').startsWith('actions/upload-artifact@'))
-    expect(up?.if).toBe('${{ !cancelled() }}')
-    expect(up?.with).toMatchObject({ name: 'perf-${{ matrix.build }}-${{ matrix.part }}', path: 'perf-results', 'if-no-files-found': 'warn' })
+    // A leg that runs for hours and is stopped by its limit is cancelled: !cancelled() would not run, and the runs it finished would be lost.
+    expect(up?.if).toBe('${{ always() }}')
+    expect(up?.with).toMatchObject({ name: 'perf-${{ matrix.id }}', path: 'perf-results', 'if-no-files-found': 'warn' })
     const dl = report.steps.find((s) => String(s.uses ?? '').startsWith('actions/download-artifact@'))
     expect(dl?.with).toMatchObject({ pattern: 'perf-*', 'merge-multiple': true, path: 'perf-in' })
     const table = step(report, 'Write the table')

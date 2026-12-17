@@ -17,7 +17,18 @@ import { STABLE212 } from '../../../scripts/ci/windows-install-check.mjs'
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'report.cjs'))
 type Pin = { tag: string; file: string; sha256: string }
-type Leg = { id: string; build: string; part: string; runs: number; label: string; quick: boolean; timeoutMinutes: number; source: string }
+type Leg = { id: string; name: string; build: string; builds: string; part: string; rounds: number; runs: number; label: string; quick: boolean; timeoutMinutes: number; source: string }
+type Installed = { exe: string; version: string }
+type ProbesDeps = {
+  getInstaller?: (build: string, o: { temp: string; artifactDir: string; env: Record<string, string | undefined> }) => Promise<string> | string
+  installBuild?: (build: string, file: string, env: Record<string, string | undefined>) => Promise<Installed> | Installed
+  measureRun?: (o: { part: string; build: string; exe: string; version: string; root: string; out: string; keep: string; quick: boolean; env: Record<string, string | undefined> }) => Promise<void> | void
+  uninstallBuild?: (exe: string, env: Record<string, string | undefined>) => Promise<void> | void
+  cleanupAfterFailedInstall?: (env: Record<string, string | undefined>) => Promise<void> | void
+  removeRoot?: (root: string) => void
+  log?: (line: string) => void
+}
+type UninstallDeps = { run?: (file: string, args: string[]) => number | null; stopUnder?: (dir: string) => void; remove?: (dir: string) => void; list?: (dir: string) => string[]; exists?: (file: string) => boolean }
 type Deps = { hash?: (file: string) => Promise<string> | string; download?: (url: string, file: string) => Promise<void> | void; run?: (file: string, args: string[]) => unknown; remove?: (file: string) => void; exists?: (file: string) => boolean }
 const M = req('./ci-measure.cjs') as {
   loadPins: (file?: string) => Record<string, Pin>
@@ -28,6 +39,10 @@ const M = req('./ci-measure.cjs') as {
   installPinned: (file: string, pin: Pin, deps?: Deps) => Promise<void>
   findInstalledApp: (env: Record<string, string | undefined>, fsx: { readdirSync: (p: string, o: unknown) => Array<{ name: string; isDirectory: () => boolean }>; existsSync: (p: string) => boolean }) => string
   matrixArgs: (o: { part: string; quick?: boolean; version: string; exe: string; label: string; out: string }) => string[]
+  probesSchedule: (order: string[], rounds: number) => Array<{ round: number; build: string }>
+  runProbesLeg: (o: { order: string[]; rounds: number; quick?: boolean; temp: string; keep: string; artifactDir?: string; env?: Record<string, string | undefined> }, deps?: ProbesDeps) => Promise<{ failures: string[]; stopped: string | null }>
+  uninstallBuild: (exe: string, env: Record<string, string | undefined>, deps?: UninstallDeps) => Promise<void> | void
+  MAX_LEG_MINUTES: number
   runEnv: (root: string, env: Record<string, string | undefined>) => Record<string, string | undefined>
 }
 const MR = req('./run-matrix.cjs') as { parseOptions: (argv: string[]) => Record<string, any>; planMatrix: (o: Record<string, any>) => Array<Record<string, any>> }
@@ -119,34 +134,67 @@ describe('refusing an installer whose sum is not the pinned one, before anything
 
 describe('the legs a dispatch plans', () => {
   const plan = (env: Record<string, string | undefined>) => M.planLegs(env)
+  const THREE = { PERF_BUILDS: '2.1.2,2.1.3-beta.39,candidate', WINDOWS_INSTALLER: 'true' }
 
-  it('runs the two published builds, each in a probes leg and a day leg, by default and in the order given', () => {
+  // Review decision: a processor cell moved by up to a fifth with the runner a build was drawn, and the spread beside it is two
+  // runs on one runner. So the probes of every build run on ONE runner, in turn, A B C A B C, and the day stays one leg a build.
+  it('plans ONE probes leg for all the builds and one day leg for each, by default and in the order given', () => {
     const p = plan({})
     expect(p.order).toEqual(['2.1.2', '2.1.3-beta.39'])
-    expect(p.legs.map((l) => l.id)).toEqual(['2.1.2-probes', '2.1.2-day', '2.1.3-beta.39-probes', '2.1.3-beta.39-day'])
-    expect(p.legs.map((l) => [l.runs, l.source])).toEqual([[2, 'published'], [1, 'published'], [2, 'published'], [1, 'published']])
-    expect(p.legs.every((l) => l.label === l.build && !l.quick)).toBe(true)
-    expect(plan({ PERF_BUILDS: '2.1.3-beta.39, 2.1.2' }).order).toEqual(['2.1.3-beta.39', '2.1.2'])
+    expect(p.legs.map((l) => l.id)).toEqual(['probes', '2.1.2-day', '2.1.3-beta.39-day'])
+    const [probes, ...days] = p.legs
+    expect([probes.part, probes.builds, probes.rounds, probes.runs, probes.source, probes.build]).toEqual(['probes', '2.1.2 2.1.3-beta.39', 2, 4, 'published', 'all'])
+    expect(days.map((l) => [l.part, l.builds, l.rounds, l.runs, l.source, l.label])).toEqual([['day', '2.1.2', 1, 1, 'published', '2.1.2'], ['day', '2.1.3-beta.39', 1, 1, 'published', '2.1.3-beta.39']])
+    expect(p.legs.every((l) => !l.quick)).toBe(true)
+    const reversed = plan({ PERF_BUILDS: '2.1.3-beta.39, 2.1.2' })
+    expect(reversed.order).toEqual(['2.1.3-beta.39', '2.1.2'])
+    expect(reversed.legs[0].builds).toBe('2.1.3-beta.39 2.1.2')
   })
 
-  it('gives a day leg room for its two hours and a probes leg for its two runs, and a quick check a short one', () => {
-    const [probes, day] = plan({}).legs
-    expect(probes.timeoutMinutes).toBeGreaterThanOrEqual(2 * 41 + 20)
+  it('names each leg for the job, and the probes leg after the builds it holds', () => {
+    const p = plan(THREE)
+    expect(p.legs.map((l) => l.name)).toEqual(['probes: 2.1.2, 2.1.3-beta.39, candidate', '2.1.2, day', '2.1.3-beta.39, day', 'candidate, day'])
+  })
+
+  it('schedules the builds A B C A B C: the whole round again, not each build twice in a row', () => {
+    expect(M.probesSchedule(['a', 'b', 'c'], 2).map((s) => `${s.round}${s.build}`)).toEqual(['1a', '1b', '1c', '2a', '2b', '2c'])
+    expect(M.probesSchedule(['a'], 2).map((s) => `${s.round}${s.build}`)).toEqual(['1a', '2a'])
+  })
+
+  // The probes run 28.6 minutes each on the runner (28 min 41 s and 28 min 37 s in run 50041312030), 10.3 in a quick check;
+  // an install and an uninstall add about a minute. Three builds, twice: 6 runs, about 3 hours.
+  it('gives the probes leg room for every run of every build, and keeps it under 5 hours with three builds', () => {
+    expect(M.MAX_LEG_MINUTES).toBe(300)
+    const minutes = (env: Record<string, string>) => plan(env).legs.find((l) => l.part === 'probes')!.timeoutMinutes
+    expect(minutes(THREE)).toBe(2 * 3 * 40 + 15)
+    expect(minutes(THREE)).toBeLessThanOrEqual(300)
+    expect(minutes(THREE)).toBeGreaterThanOrEqual(6 * 30 + 15)
+    expect(minutes({ PERF_BUILDS: '2.1.2,2.1.3-beta.39' })).toBe(2 * 2 * 40 + 15)
+    expect(minutes({ PERF_BUILDS: '2.1.2' })).toBe(2 * 1 * 40 + 15)
+    expect(minutes({ ...THREE, PERF_QUICK: 'true' })).toBe(2 * 3 * 15 + 15)
+    expect(minutes({ ...THREE, PERF_QUICK: 'true' })).toBeGreaterThanOrEqual(6 * 12 + 15)
+  })
+
+  it('gives a day leg room for its two hours, and a quick check a short one', () => {
+    const day = plan({}).legs.find((l) => l.part === 'day')!
     expect(day.timeoutMinutes).toBeGreaterThanOrEqual(165 + 30)
     const quick = plan({ PERF_QUICK: 'true' })
     expect(quick.quick).toBe(true)
-    expect(quick.legs.every((l) => l.quick && l.timeoutMinutes < 100)).toBe(true)
+    expect(quick.legs.every((l) => l.quick && l.timeoutMinutes < 120)).toBe(true)
   })
 
-  it('takes parts by name, one or both', () => {
-    expect(plan({ PERF_PARTS: 'probes' }).legs.map((l) => l.part)).toEqual(['probes', 'probes'])
-    expect(plan({ PERF_PARTS: 'day,probes' }).legs.map((l) => l.id)).toEqual(['2.1.2-day', '2.1.2-probes', '2.1.3-beta.39-day', '2.1.3-beta.39-probes'])
+  it('takes parts by name, one or both, the legs in the order the parts are given', () => {
+    expect(plan({ PERF_PARTS: 'probes' }).legs.map((l) => l.id)).toEqual(['probes'])
+    expect(plan({ PERF_PARTS: 'day' }).legs.map((l) => l.id)).toEqual(['2.1.2-day', '2.1.3-beta.39-day'])
+    expect(plan({ PERF_PARTS: 'day,probes' }).legs.map((l) => l.id)).toEqual(['2.1.2-day', '2.1.3-beta.39-day', 'probes'])
   })
 
-  it('takes the candidate as the third build, only when the same dispatch builds the installer', () => {
-    const p = plan({ PERF_BUILDS: '2.1.2,2.1.3-beta.39,candidate', WINDOWS_INSTALLER: 'true' })
+  it('takes the candidate as the third build, only when the same dispatch builds the installer, in the probes leg and its own day leg', () => {
+    const p = plan(THREE)
     expect(p.order).toEqual(['2.1.2', '2.1.3-beta.39', 'candidate'])
-    expect(p.legs.filter((l) => l.build === 'candidate').map((l) => [l.part, l.source])).toEqual([['probes', 'installer'], ['day', 'installer']])
+    expect(p.legs.map((l) => [l.id, l.source])).toEqual([['probes', 'installer'], ['2.1.2-day', 'published'], ['2.1.3-beta.39-day', 'published'], ['candidate-day', 'installer']])
+    // The probes leg of two published builds has no installer to download.
+    expect(plan({}).legs[0].source).toBe('published')
     expect(() => plan({ PERF_BUILDS: '2.1.2,candidate' })).toThrow(/candidate needs the windows_installer input/)
     expect(() => plan({ PERF_BUILDS: '2.1.2,candidate', WINDOWS_INSTALLER: 'false' })).toThrow(/candidate needs the windows_installer input/)
   })
@@ -164,6 +212,154 @@ describe('the legs a dispatch plans', () => {
     [{ PERF_QUICK: 'maybe' }, /PERF_QUICK/],
   ])('refuses %j before any runner starts', (env, message) => {
     expect(() => plan(env as Record<string, string>)).toThrow(message as RegExp)
+  })
+})
+
+describe('the probes leg: every build in turn on one runner, each from a clean profile and a clean uninstall', () => {
+  const ENV = { LOCALAPPDATA: 'C:\\Users\\runner\\AppData\\Local' }
+  const exeOf = (build: string) => `C:\\Users\\runner\\AppData\\Local\\Programs\\${build}\\AI Code Conductor.exe`
+  /** Fakes that record what happened, in order. */
+  function stand(over: ProbesDeps = {}) {
+    const calls: string[] = []
+    const roots: string[] = []
+    const outs: string[] = []
+    const keeps: string[] = []
+    const deps: ProbesDeps = {
+      getInstaller: (build) => { calls.push(`get ${build}`); return `C:\\dl\\${build}.exe` },
+      installBuild: (build, file) => { calls.push(`install ${build} ${file}`); return { exe: exeOf(build), version: build } },
+      measureRun: (o) => { calls.push(`measure ${o.build}`); roots.push(o.root); outs.push(o.out); keeps.push(o.keep) },
+      uninstallBuild: (exe) => { calls.push(`uninstall ${exe.split('\\')[6]}`) },
+      cleanupAfterFailedInstall: () => { calls.push('cleanup') },
+      removeRoot: (r) => { calls.push(`remove-root ${r.split('\\').pop()}`) },
+      log: () => {},
+      ...over,
+    }
+    return { deps, calls, roots, outs, keeps }
+  }
+  const leg = (o: Partial<Parameters<typeof M.runProbesLeg>[0]> = {}) => ({ order: ['A', 'B', 'C'], rounds: 2, quick: false, temp: 'D:\\a\\_temp', keep: 'perf-results', artifactDir: 'installer', env: ENV, ...o })
+
+  it('installs, measures and uninstalls each build in the order A B C A B C, getting each installer once', async () => {
+    const s = stand()
+    const r = await M.runProbesLeg(leg(), s.deps)
+    expect(r).toEqual({ failures: [], stopped: null })
+    const steps = s.calls.filter((c) => !c.startsWith('remove-root'))
+    expect(steps).toEqual([
+      'get A', 'install A C:\\dl\\A.exe', 'measure A', 'uninstall A',
+      'get B', 'install B C:\\dl\\B.exe', 'measure B', 'uninstall B',
+      'get C', 'install C C:\\dl\\C.exe', 'measure C', 'uninstall C',
+      'install A C:\\dl\\A.exe', 'measure A', 'uninstall A',
+      'install B C:\\dl\\B.exe', 'measure B', 'uninstall B',
+      'install C C:\\dl\\C.exe', 'measure C', 'uninstall C',
+    ])
+  })
+
+  it("gives every run a staging root of its own, so each build starts from a clean profile, and the readings go to the build's folder as probes-<round>", async () => {
+    const s = stand()
+    await M.runProbesLeg(leg(), s.deps)
+    expect(new Set(s.roots).size).toBe(6)
+    expect(s.roots.every((r) => r.startsWith('D:\\a\\_temp\\perf-stage-probes-'))).toBe(true)
+    s.outs.forEach((out, i) => expect(out.startsWith(s.roots[i] + '\\perf-out\\probes-')).toBe(true))
+    expect(s.outs.map((o) => o.split('\\').pop())).toEqual(['probes-1', 'probes-1', 'probes-1', 'probes-2', 'probes-2', 'probes-2'])
+    expect(s.keeps).toEqual(['perf-results\\A', 'perf-results\\B', 'perf-results\\C', 'perf-results\\A', 'perf-results\\B', 'perf-results\\C'])
+    // A root is taken away once its readings are kept, so six profiles do not pile up.
+    expect(s.calls.filter((c) => c.startsWith('remove-root')).length).toBe(6)
+  })
+
+  it('measures the rest when one build fails to install, tries that build again next round, and says what failed', async () => {
+    let n = 0
+    const s = stand({ installBuild: (build, file) => { s.calls.push(`install ${build}`); if (build === 'B' && ++n === 1) throw new Error('B /S exited 1'); return { exe: exeOf(build), version: build } } })
+    const r = await M.runProbesLeg(leg(), s.deps)
+    expect(r.stopped).toBeNull()
+    expect(r.failures).toEqual(['B, round 1: B /S exited 1'])
+    expect(s.calls.filter((c) => c.startsWith('measure'))).toEqual(['measure A', 'measure C', 'measure A', 'measure B', 'measure C'])
+    // What the failed install left behind is taken away before the next build installs.
+    expect(s.calls.indexOf('cleanup')).toBeGreaterThan(s.calls.indexOf('install B'))
+    expect(s.calls.indexOf('cleanup')).toBeLessThan(s.calls.indexOf('install C'))
+  })
+
+  it('uninstalls a build whose measure failed, and goes on with the next', async () => {
+    const s = stand({ measureRun: (o) => { s.calls.push(`measure ${o.build}`); if (o.build === 'A' && o.out.endsWith('probes-1')) throw new Error('run-matrix.cjs exited 1') } })
+    const r = await M.runProbesLeg(leg(), s.deps)
+    expect(r.failures).toEqual(['A, round 1: run-matrix.cjs exited 1'])
+    expect(s.calls.slice(0, 4)).toEqual(['get A', 'install A C:\\dl\\A.exe', 'measure A', 'uninstall A'])
+    expect(s.calls.filter((c) => c.startsWith('measure')).length).toBe(6)
+  })
+
+  it('stops when an uninstall fails: the next install would find two builds', async () => {
+    const s = stand({ uninstallBuild: () => { throw new Error('the uninstaller exited 5') } })
+    const r = await M.runProbesLeg(leg(), s.deps)
+    expect(r.stopped).toMatch(/A, round 1/)
+    expect(r.failures).toEqual(['A, round 1: uninstall: the uninstaller exited 5'])
+    expect(s.calls.filter((c) => c.startsWith('install')).length).toBe(1)
+  })
+
+  it('stops when what a failed install left cannot be taken away either', async () => {
+    const s = stand({ installBuild: () => { throw new Error('exited 1') }, cleanupAfterFailedInstall: () => { throw new Error('locked') } })
+    const r = await M.runProbesLeg(leg(), s.deps)
+    expect(r.stopped).toMatch(/A, round 1/)
+    expect(r.failures[0]).toMatch(/A, round 1: exited 1/)
+    expect(r.failures[1]).toMatch(/A, round 1: clean-up: locked/)
+    expect(s.calls.filter((c) => c.startsWith('get')).length).toBe(1)
+  })
+
+  it('does not start a second round it cannot finish a build of: one build, two rounds, and the readings of each kept', async () => {
+    const s = stand()
+    await M.runProbesLeg(leg({ order: ['A'] }), s.deps)
+    expect(s.outs.map((o) => o.split('\\').pop())).toEqual(['probes-1', 'probes-2'])
+  })
+})
+
+describe('uninstalling a build cleanly, so the next one finds none', () => {
+  const ENV = { LOCALAPPDATA: 'C:\\Users\\runner\\AppData\\Local' }
+  const DIR = 'C:\\Users\\runner\\AppData\\Local\\Programs\\AI Code Conductor'
+  const EXE = `${DIR}\\AI Code Conductor.exe`
+  const UN = `${DIR}\\Uninstall AI Code Conductor.exe`
+  function stand(over: UninstallDeps = {}) {
+    const calls: string[] = []
+    const deps: UninstallDeps = {
+      list: () => ['AI Code Conductor.exe', 'Uninstall AI Code Conductor.exe', 'resources'],
+      stopUnder: (d) => { calls.push(`stop ${d}`) },
+      run: (f, a) => { calls.push(`run ${f} ${a.join(' ')}`); return 0 },
+      remove: (d) => { calls.push(`remove ${d}`) },
+      exists: () => false,
+      ...over,
+    }
+    return { deps, calls }
+  }
+
+  it('ends what runs from the folder, runs its uninstaller silently and waiting, takes the folder away, and checks that nothing is left', async () => {
+    const s = stand()
+    await M.uninstallBuild(EXE, ENV, s.deps)
+    expect(s.calls).toEqual([`stop ${DIR}`, `run ${UN} /S _?=${DIR}`, `remove ${DIR}`])
+  })
+
+  it('refuses an app that is not directly in a folder of this user\'s Programs, and a file that is not the app', async () => {
+    for (const exe of ['C:\\Program Files\\AI Code Conductor\\AI Code Conductor.exe', 'C:\\Users\\runner\\AppData\\Local\\Programs\\AI Code Conductor.exe', `${DIR}\\sub\\AI Code Conductor.exe`, `${DIR}\\other.exe`, 'AI Code Conductor.exe']) {
+      const s = stand()
+      await expect(Promise.resolve().then(() => M.uninstallBuild(exe, ENV, s.deps)), exe).rejects.toThrow(/Programs|not the installed app/)
+      expect(s.calls, exe).toEqual([])
+    }
+  })
+
+  it('refuses when the folder holds no uninstaller or two, and takes nothing away', async () => {
+    for (const list of [['AI Code Conductor.exe'], ['AI Code Conductor.exe', 'Uninstall A.exe', 'Uninstall B.exe']]) {
+      const s = stand({ list: () => list })
+      await expect(Promise.resolve().then(() => M.uninstallBuild(EXE, ENV, s.deps))).rejects.toThrow(/uninstaller/)
+      expect(s.calls.some((c) => c.startsWith('remove')), list.join()).toBe(false)
+    }
+  })
+
+  it('throws, and leaves the folder, when the uninstaller does not exit with 0, a null status included', async () => {
+    for (const status of [null, 1, 5]) {
+      const s = stand({ run: (f, a) => { s.calls.push('run'); return status } })
+      await expect(Promise.resolve().then(() => M.uninstallBuild(EXE, ENV, s.deps)), String(status)).rejects.toThrow(/uninstaller exited/)
+      expect(s.calls.some((c) => c.startsWith('remove'))).toBe(false)
+    }
+  })
+
+  it('throws when the app is still there after the folder was taken away', async () => {
+    const s = stand({ exists: () => true })
+    await expect(Promise.resolve().then(() => M.uninstallBuild(EXE, ENV, s.deps))).rejects.toThrow(/still there/)
   })
 })
 
@@ -233,6 +429,14 @@ describe('the commands that change a machine run only on a GitHub-hosted Windows
     expect(r.status).toBe(1)
     expect(r.stderr).toMatch(/GitHub-hosted Windows runner/)
   })
+  // probes installs, measures and uninstalls every build (and takes the install folder away): it may not start on a desktop.
+  it.each(desktops)('probes refuses %s before it fetches, installs or measures anything', (_name, env) => {
+    const r = run(['probes', '--order', '2.1.2', '--rounds', '2', '--temp', tmpdir(), '--keep', join(tmpdir(), 'perf-no-keep')], env)
+    expect(r.status).toBe(1)
+    expect(r.stderr).toMatch(/GitHub-hosted Windows runner/)
+    expect(r.stderr).not.toMatch(/SHA-256|ENOENT|unknown build/)
+  })
+
 })
 
 describe('the pins file', () => {
