@@ -644,14 +644,23 @@ describe('the quit', () => {
   })
 
   it('the app\'s quit ends the file threads beside the freeze watchdog, and hands the ones still holding a job to the quit guard', () => {
-    const index = realFs.readFileSync(join(SRC, 'index.ts'), 'utf-8')
+    const index = realFs.readFileSync(join(SRC, 'index.ts'), 'utf-8').replace(/\r\n/g, '\n') // a Windows checkout has CRLF line ends
     const stop = index.indexOf('stopFreezeWatchdog() }')
-    const ours = index.indexOf('shutdownFileThreads() }')
+    const ours = index.indexOf('shutdownFileThreads() }', stop) // the teardown's step; the 'quit' listener ends them again below
     expect(stop).toBeGreaterThan(0)
     expect(ours).toBeGreaterThan(stop)
     expect(ours - stop).toBeLessThan(600) // the same teardown step, not a far away one
-    // At 'quit', whether or not the watchdog runs: its guard with the threads' count as the late drives.
-    expect(index).toContain("app.once('quit', () => { quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog }) })")
+    // At 'quit', whether or not the watchdog runs: the threads are ended FIRST (an update install and
+    // SIGTERM leave through app.exit and skip the teardown above, so nothing else has ended them), then
+    // the guard reads the threads' count as its late drives.
+    const listener = index.indexOf("app.once('quit', () => {\n")
+    expect(listener).toBeGreaterThan(0)
+    const body = index.slice(listener, listener + 1500)
+    const ends = body.indexOf('shutdownFileThreads()')
+    const guard = body.indexOf('quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog })')
+    expect(ends).toBeGreaterThan(0)
+    expect(guard).toBeGreaterThan(ends)
+    expect(body.slice(10, guard)).not.toContain('app.once(') // the same listener, not another one
     // and the module's own text says why nothing waits: no await of a thread's end
     const mod = realFs.readFileSync(join(SRC, 'file-thread.ts'), 'utf-8')
     expect(mod).not.toMatch(/await\s+[\w.]*terminate\(/)
@@ -709,6 +718,39 @@ describe('the quit', () => {
     const exit2 = vi.fn()
     expect(D.quitGuard({ exit: exit2, log: vi.fn(), stuck: () => 0, late: () => quiet.heldAtQuit(), logStuck: () => false })).toBe(false)
     expect(exit2).not.toHaveBeenCalled()
+  })
+
+  it('an exit that skips the quit teardown (an update install, SIGTERM) counts a held job once the quit listener ends the threads', () => {
+    // app.exit skips before-quit, so quitTeardown (and its shutdownFileThreads) never runs on those
+    // exits: nothing has ended the threads when 'quit' comes, and the count is still 0.
+    const t = threads()
+    t.submit(peek('F:/stuck'), () => {})
+    vi.advanceTimersByTime(60_000) // a job out for a minute
+    expect(t.heldAtQuit()).toBe(0)
+    const early = vi.fn()
+    expect(D.quitGuard({ exit: early, log: vi.fn(), stuck: () => 0, late: () => t.heldAtQuit(), logStuck: () => false })).toBe(false)
+    // The listener ends the threads first (its own first step), and the guard then reads the count.
+    t.shutdown()
+    const exit = vi.fn()
+    const log = vi.fn()
+    expect(D.quitGuard({ exit, log, stuck: () => 0, late: () => t.heldAtQuit(), logStuck: () => false })).toBe(true)
+    expect(exit).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith('[freeze] a drive is slow to answer at the quit: the app ends its own process')
+  })
+
+  it('a normal quit ends the threads twice (the teardown, then the listener) and the count of the first stays', () => {
+    const t = threads()
+    t.submit(peek('F:/stuck'), () => {})
+    vi.advanceTimersByTime(1_000)
+    t.shutdown() // the teardown
+    t.shutdown() // the 'quit' listener: nothing waits any more
+    expect(t.heldAtQuit()).toBe(1)
+    const quiet = threads()
+    quiet.submit(peek('F:/ok'), () => {})
+    made[made.length - 1].answerAll()
+    quiet.shutdown()
+    quiet.shutdown()
+    expect(quiet.heldAtQuit()).toBe(0)
   })
 
   it('shutting down twice is harmless', () => {

@@ -1406,7 +1406,14 @@ if (!gotTheLock) {
       // probe (a rollout can be on another), and the process would wait for it at its end. At
       // 'quit' the app ends its own process then, after one line, as it does for a drive the
       // watchdog sees. Nothing is held on an ordinary quit, and this ends nothing then.
-      app.once('quit', () => { quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog }) })
+      // The threads are ended HERE too, before the guard reads its count: an update install and
+      // SIGTERM leave through app.exit, which skips the quit teardown above (hard-exit.ts), so
+      // nothing else has ended them, and the count would be 0 with a thread stuck. Ending them
+      // twice is harmless: the second call finds nothing waiting and keeps the larger figure.
+      app.once('quit', () => {
+        try { shutdownFileThreads() } catch { /* never started */ }
+        quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog })
+      })
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
       // folder, an app that is not packaged): the hang record's spec reaches
       // these through Playwright's app.evaluate. No IPC channel, nothing the

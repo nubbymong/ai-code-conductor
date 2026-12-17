@@ -39,7 +39,10 @@
 //    can be on another, so
 //    `heldAtQuit` says how many threads still had a job out for HELD_AT_QUIT_MS or
 //    more at the teardown, and index.ts hands that to the same guard
-//    (quitGuard's `late`) at the app's 'quit' event. The threads are unref'd, so
+//    (quitGuard's `late`) at the app's 'quit' event. That listener ends the
+//    threads itself first: an update install and SIGTERM leave through app.exit,
+//    which skips the quit teardown, and a second shutdown is harmless (it finds
+//    nothing waiting and keeps the larger figure). The threads are unref'd, so
 //    a quiet one never holds the process.
 //
 // Paths come from the main process only: nothing a window sent reaches a job.
@@ -312,7 +315,9 @@ export function defaultFileThreads(): FileThreads {
   return app
 }
 
-/** At the app's quit: end every thread without waiting for a job (see the head of this file). */
+/** At the app's quit: end every thread without waiting for a job (see the head of this file).
+ *  Called by the quit teardown and again by the 'quit' listener, so an exit that skips the
+ *  teardown (an update install, SIGTERM) ends them too; the second call changes nothing. */
 export function shutdownFileThreads(): void {
   app?.shutdown()
 }
