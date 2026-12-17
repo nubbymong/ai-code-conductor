@@ -29,7 +29,7 @@ app's doing; stopping with it is.
    tokenomics/tokenomics-service.ts, ipc/upgrade-move-handlers.ts. NOT given to persist-latch.ts
    (`loadConfigLatched` and the recovery read) nor to `readConfigDetailed` (the renderer's bulk load): they
    must see the file. Two existing tests that spell the call's arguments changed by that one word
-   (`conductor-tools-switch.test.ts`, `codex-user-skills-wiring.test.ts`); their meaning is the same.
+   (`conductor-tools-switch.test.ts` and the user-skills wiring test); their meaning is the same.
 2. **The file thread** (`src/main/file-thread.ts`, `src/main/file-thread-worker.cjs`, run from its text
    as config-read-worker.cjs is). One worker thread per drive (`driveOf` of main-thread-ops.ts), started
    at first use, unref'd, ended after 60 s with nothing to do (`:50`). A job is one synchronous call
@@ -191,6 +191,14 @@ This pull request touches no path of the ADR-009 table by name. What the round s
   synchronous link checks on purpose), `readPick`'s and `pickFolderIntact`'s folder checks once the peek
   says the file is there.
 
-### CI
+### Checks outside the unit suite
 
-CI_RESULT
+- Typecheck (node, web, bridge) clean from a removed build cache; the CI-wide guards run over the touched
+  tests and the tests that import the changed modules (142 files, 3,276 tests green locally; the
+  host-quarantined files run in CI only).
+- The WP1 legacy-harness gate sees ONE new matched path from this pull request: the telemetry tail test
+  (`tests/unit/providers/~/telemetry-tail-off-thread.test.ts`, predicates P01, P07 and P13). Its manifest
+  digest moves for that path only (the digest is over path and predicate ids, not line counts); the
+  ledger row is the lane owner's to add. No other matched path was added, removed or given another
+  predicate, and no new file names the harness except that test.
+- The result of the dispatched CI run is on the pull request.
