@@ -197,24 +197,26 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
 
   // The providers, as data: the fold draws any of them, and names none. Each is on only while it is, and once its status
   // page has been read; the API part is there only while it is not operational.
+  // A provider's id is its harness.
+  const provider = (harness: ProviderSpec['harness'], rest: Omit<ProviderSpec, 'id' | 'harness'>): ProviderSpec => ({ id: harness, harness, ...rest })
   const providers: ProviderSpec[] = [
-    {
-      id: 'claude', label: 'Claude', harness: 'claude', glyphLabel: 'Claude Code', readAt: claudeReadAt,
+    provider('claude', {
+      label: 'Claude', glyphLabel: 'Claude Code', readAt: claudeReadAt,
       tooltip: claudeReadAt ? tooltipOf([['Claude Code', serviceStatus?.claudeCode], ['Claude.ai', serviceStatus?.claudeAi], ['API', serviceStatus?.api]], claudeReadAt) : '',
       parts: [
         { label: 'Code', status: serviceStatus?.claudeCode?.status },
         { label: 'Claude.ai', status: serviceStatus?.claudeAi?.status },
         { label: 'API', status: serviceStatus?.api?.status, onlyWhenNotWell: true },
       ],
-    },
-    {
-      id: 'codex', label: 'Codex', harness: 'codex', glyphLabel: 'Codex', readAt: codexReadAt,
+    }),
+    provider('codex', {
+      label: 'Codex', glyphLabel: 'Codex', readAt: codexReadAt,
       tooltip: codexReadAt ? tooltipOf([['Codex CLI', serviceStatus?.codexCli], ['Codex API', serviceStatus?.codexApi]], codexReadAt) : '',
       parts: [
         { label: 'Codex', word: 'CLI', status: serviceStatus?.codexCli?.status },
         { label: 'Codex API', word: 'API', status: serviceStatus?.codexApi?.status, onlyWhenNotWell: true },
       ],
-    },
+    }),
   ]
 
   // ── The fold (2.1.3-beta.40, lane STAT40, PR 2) ──

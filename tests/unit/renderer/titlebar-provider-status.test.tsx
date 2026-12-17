@@ -126,6 +126,42 @@ describe('title-bar provider status pills', () => {
   })
 })
 
+// 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): an unpinned provider's cap is folded away
+// (data-gone, in its place) while it is well, and slides out when one of its parts is not operational; pinned, it stays.
+// A provider that is off has no group at all (the fly-out's rows are covered in statuses-flyout.test.tsx).
+describe('title-bar fold: the provider groups', () => {
+  const cap = (id: string) => container.querySelector(`[data-testid="status-group-${id}"]`) as HTMLElement | null
+
+  it('unpinned and well: each provider group is folded away; pinned: on the bar', async () => {
+    settings = { codexEnabled: true, statusPins: { '*': false } }
+    await render(payload({ codex: true }))
+    expect(cap('claude')!.hasAttribute('data-gone')).toBe(true)
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(true)
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    settings = { codexEnabled: true, statusPins: { '*': false, codex: true } }
+    await render(payload({ codex: true }))
+    expect(cap('claude')!.hasAttribute('data-gone')).toBe(true)
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(false)
+  })
+
+  it('a provider that is not operational slides its group out, and only that one; well again, it goes back', async () => {
+    settings = { codexEnabled: true, statusPins: { '*': false } }
+    await render(payload({ codex: true, codexStatus: 'major_outage' }))
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(false)
+    expect(cap('claude')!.hasAttribute('data-gone')).toBe(true)
+    const push = (window.electronAPI.serviceStatus.onUpdate as any).mock.calls[0][0] as (p: unknown) => void
+    act(() => { push(payload({ codex: true })) })
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(true)
+  })
+
+  it('a provider that is off has no group, even with a reading taken before it was turned off', async () => {
+    settings = { codexEnabled: false, statusPins: { '*': true } }
+    await render(payload({ codex: true, codexStatus: 'major_outage' }))
+    expect(cap('codex')).toBeNull()
+  })
+})
+
 // The approved sidebar mockup v7's title bar: each
 // provider's status is one cap, its logo in the harness colour and then its
 // parts, each a dot and a word; a part that is not well is tinted in its tone

@@ -59,7 +59,7 @@ const TAB = { id: 't1', label: 'demo-session', workingDirectory: 'C:\\work', mod
 const well = (id: string) => ({ id, label: id, status: 'operational' })
 const providerStatus = {
   fetchedAt: new Date(NOW).toISOString(), claudeCode: well('code'), claudeAi: well('ai'), api: well('api'),
-  claudeReadAt: new Date(NOW).toISOString(), codexCli: null, codexApi: null, codexReadAt: null, worst: 'operational',
+  claudeReadAt: new Date(NOW).toISOString(), worst: 'operational',
 }
 
 let container: HTMLDivElement
