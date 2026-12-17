@@ -71,7 +71,9 @@ drawn.
   pushes 40 before and 20 after, provider 5 and 5, Sentinel 5 and 5. Pinned or folded
   gives the same figures.
 - PR 3 (not this one): the setup step (`statuses`, `sinceVersion` 2.1.3-beta.40)
-  that asks a new install, and the Settings row that says the same, both reading and
-  writing `statusPins`.
+  and the Settings row that says the same, both reading and writing `statusPins`. An
+  upgrader already holds `{'*': true}` from this PR's migration, so the step asks every
+  upgrader once (their pins stay until they answer) and shows a new install the page with
+  Hidden chosen; it cannot tell an upgrader who has not chosen from one who has.
 - A group's pin is per id, so a provider added later has no pin of its own and follows
   `'*'`.
