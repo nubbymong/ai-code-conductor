@@ -24,7 +24,7 @@ existing beta.40 entry.
   (`page-tabs-not-saved.test.ts`).
 - **The strip** (`TabBar.tsx`): `[session tabs, scrolling] [More tabs] [pinned page tabs] [the page tab]`.
   The block is `div.tab-pages[data-testid=tab-pages]` (`TabBar.tsx:655`), after the More tabs button, one CSS
-  rule beside `.tab-strip` (`styles.css:845`). A page tab is never in the row, never in More tabs and never
+  rule beside `.tab-strip` (`styles.css:850`). A page tab is never in the row, never in More tabs and never
   measured (so it cannot make the row a tab longer). It keeps `data-testid="page-tab"`, `data-page`,
   `aria-current`, the icon and label from PAGE_TAB_META and its close button as the next sibling; a pinned
   one carries `data-pinned`.
