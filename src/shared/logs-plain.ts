@@ -157,6 +157,12 @@ export interface PlainLine {
   boundary?: BoundaryKind
   /** The match the reader picked. */
   marked: boolean
+  /** The time of the row (or of the day) the line is made from, in ms. */
+  ts: number
+  /** The row's place among the rows given, so a view drawn the other way keeps its place; none on a day line. */
+  seq?: number
+  /** The run's provider, on a reply. */
+  provider?: string
 }
 
 export interface PlainOptions {
@@ -173,25 +179,25 @@ export function buildPlainLines(rows: readonly LogRow[], opts: PlainOptions): Pl
   const out: PlainLine[] = []
   for (const it of walkRows(rows, opts.now)) {
     if (it.type === 'day') {
-      out.push({ key: it.key, type: 'boundary', time: '', who: '', text: it.label, boundary: 'day', marked: false })
+      out.push({ key: it.key, type: 'boundary', time: '', who: '', text: it.label, boundary: 'day', marked: false, ts: it.ts })
       continue
     }
     if (it.type === 'divider') {
-      out.push({ key: it.key, type: 'boundary', time: it.time, who: '', text: `${it.label} ${it.time}`, boundary: it.boundary, marked: false })
+      out.push({ key: it.key, type: 'boundary', time: it.time, who: '', text: `${it.label} ${it.time}`, boundary: it.boundary, marked: false, ts: it.ts })
       continue
     }
     const m = it.row
     const marked = it.key === picked
     const time = clockTime(m.ts)
     if (m.kind === 'compaction') {
-      out.push({ key: it.key, type: 'boundary', time, who: '', text: `${QUIET_WORDS.compaction} ${time}`, boundary: 'compaction', marked })
+      out.push({ key: it.key, type: 'boundary', time, who: '', text: `${QUIET_WORDS.compaction} ${time}`, boundary: 'compaction', marked, ts: m.ts, seq: it.seq })
     } else if (isToolKind(m.kind)) {
-      out.push({ key: it.key, type: 'tool', time, who: '', text: toolInputLine(m.toolName, m.toolMeta), label: m.toolName ?? 'tool', marked })
+      out.push({ key: it.key, type: 'tool', time, who: '', text: toolInputLine(m.toolName, m.toolMeta), label: m.toolName ?? 'tool', marked, ts: m.ts, seq: it.seq })
     } else if (m.kind === 'message') {
       const you = m.role === 'user'
-      out.push({ key: it.key, type: you ? 'prompt' : 'reply', time, who: you ? 'You' : opts.harnessName(m.provider), text: m.content, marked })
+      out.push({ key: it.key, type: you ? 'prompt' : 'reply', time, who: you ? 'You' : opts.harnessName(m.provider), text: m.content, marked, ts: m.ts, seq: it.seq, provider: m.provider })
     } else {
-      out.push({ key: it.key, type: 'quiet', time, who: '', text: '', label: QUIET_WORDS[m.kind], marked })
+      out.push({ key: it.key, type: 'quiet', time, who: '', text: '', label: QUIET_WORDS[m.kind], marked, ts: m.ts, seq: it.seq })
     }
   }
   return out

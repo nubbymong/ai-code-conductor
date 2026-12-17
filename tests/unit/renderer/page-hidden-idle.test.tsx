@@ -466,19 +466,24 @@ describe('a page shown again keeps what the user had open', () => {
   const msgKeys = () => Array.from(container.querySelectorAll('[data-msgkey]')).map((n) => n.getAttribute('data-msgkey'))
 
   it('Logs: an older page the reader loaded is kept through a hide and a show, and no loading row comes up', async () => {
-    const c = logsWith((a) => (a.dir === 'older' ? [msg(1, 1, 'one'), msg(1, 2, 'two')] : [msg(1, 3, 'three'), msg(1, 4, 'four')]))
+    // Pages are 200 rows: a tail of fewer is the whole conversation (nothing older to read), so each page here is full.
+    const page = (from: number) => Array.from({ length: 200 }, (_, i) => msg(1, from + i, `row ${from + i}`))
+    const c = logsWith((a) => (a.dir === 'older' ? page(1) : page(201)))
     await mountShown(c)
-    expect(msgKeys()).toEqual(['1:3', '1:4'])
+    expect(msgKeys()).toHaveLength(200)
+    expect(msgKeys()[0]).toBe('1:201')
     // The reader is at the top (jsdom lays nothing out: every offset is 0): the next older page is read.
     await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll')) })
     await settle(0)
-    expect(msgKeys()).toEqual(['1:1', '1:2', '1:3', '1:4'])
+    expect(msgKeys()).toHaveLength(400)
+    expect(msgKeys()[0]).toBe('1:1')
 
     await hide(c)
     act(() => { root.render(tree(c, true)) })
     expect(container.textContent, 'the first commit of the show').not.toContain('loading\u2026')
     await settle()
-    expect(msgKeys()).toEqual(['1:1', '1:2', '1:3', '1:4'])
+    expect(msgKeys()).toHaveLength(400)
+    expect(msgKeys()[0]).toBe('1:1')
   })
 
   it('Logs: a search hit the reader jumped to is not jumped to again, nor the window read again, when the page is shown', async () => {

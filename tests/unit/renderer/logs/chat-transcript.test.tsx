@@ -380,12 +380,14 @@ describe('ChatTranscriptView (presentational)', () => {
     const proto = Element.prototype as any
     const orig = proto.getBoundingClientRect
     let top = 0
-    let height = 100 // a row is 100 px tall in Chat and 20 px in Plain
+    // A row is 100 px tall in Chat and 20 px in Plain: read from the view that is drawn, as a browser's layout is.
     const rect = (t: number, h: number) => ({ top: t, bottom: t + h, height: h, left: 0, right: 100, width: 100, x: 0, y: t, toJSON: () => ({}) })
     beforeEach(() => {
+      top = 0
       proto.getBoundingClientRect = function (this: HTMLElement) {
         if (this.getAttribute('data-testid') === 'chat-transcript') return rect(0, 300)
         const s = this.getAttribute('data-seq')
+        const height = this.closest('.lg-plain') ? 20 : 100
         return s === null ? rect(0, 0) : rect(Number(s) * height - top, height)
       }
     })
@@ -397,7 +399,6 @@ describe('ChatTranscriptView (presentational)', () => {
       const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
       Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v }, configurable: true })
       top = 450 // message 4 is the first one in view, 50 px of it above the view
-      height = 20
       await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), view: 'plain' as const })) })
       // message 4 sits at 4 * 20 = 80 in Plain; it was 50 px above the top, so the view's top is 80 + 50
       expect(top).toBe(130)
@@ -410,12 +411,10 @@ describe('ChatTranscriptView (presentational)', () => {
         ...Array.from({ length: 5 }, (_, i) => msg({ idx: 1 + i, kind: 'tool_call', role: 'assistant', toolName: 'Bash', ts: at(9, 1 + i) })),
         msg({ idx: 6, kind: 'message', role: 'assistant', content: 'a', ts: at(9, 9) }),
       ]
-      height = 20
       await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), view: 'plain' as const })) })
       const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
       Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v }, configurable: true })
       top = 3 * 20 + 5 // tool row 3 (seq 3) is the first in view
-      height = 100
       await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), view: 'chat' as const })) })
       // the fold holds seq 1..5 and is drawn at seq 1: the view goes to the fold's own top, not into the void
       const f = container.querySelector('[data-fold]') as HTMLElement

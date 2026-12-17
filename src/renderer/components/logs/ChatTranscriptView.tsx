@@ -1,42 +1,57 @@
 // src/renderer/components/logs/ChatTranscriptView.tsx
 //
-// Layout C: PRESENTATIONAL full-width chat transcript. This component owns the
-// scroll DOM and rendering; it holds NO `useWindowedTurns` hook of its own —
-// the windowing outputs are passed in as props. That lets a caller (the
-// container ChatTranscript, or T14/T15) instantiate ONE `useWindowedTurns`
-// instance and share it across the rail + transcript without double-mounting
-// the hook (which would issue a second `readMessages('tail')` + a second
-// `onNewMessages` subscription + a divergent window).
+// PRESENTATIONAL full-width transcript. This component owns the scroll DOM and
+// rendering; it holds NO `useWindowedTurns` hook of its own: the windowing outputs are
+// passed in as props. That lets a caller (the container ChatTranscript, the open
+// conversation, a tab's Logs pane) instantiate ONE `useWindowedTurns` instance and share
+// it across the outline and the transcript without double-mounting the hook (a second
+// tail read, a second `onNewMessages` subscription and a divergent window).
+//
+// Two views read the same rows (LOGS40):
+//   - Chat: your prompts raised, the replies as plain Markdown under the harness's name,
+//     and everything between two messages (tool calls, background results, commands...)
+//     folded into one line that opens to the calls (chat-blocks.ts);
+//   - Plain: one line a row, drawn as text nodes (never Markdown), no clamp and no fold
+//     (shared/logs-plain.ts). The lines are the ones "Copy text" will read.
+// Both share the walk, so they have the same boundaries (a day, a resume, a rotation, a
+// compaction, each with its time), and a switch between them keeps the line at the top.
 //
 // Responsibilities:
 //   - bottom-anchored initial render (opens at the tail),
-//   - a top sentinel that fires `loadOlder()` when scrolled near the top,
-//   - scroll-position detection that toggles live-follow (at bottom = follow),
-//   - scroll-position PRESERVATION when an older page prepends (no viewport jump),
+//   - an Older row at the top and a Newer row at the bottom, each a button that loads its
+//     page and also loads when the reader scrolls to that edge (grey bars while it is on
+//     its way; "Could not load" and Retry in the same place when it failed),
+//   - scroll-position detection that toggles live-follow (at the bottom of the END of the
+//     conversation = follow),
+//   - scroll-position PRESERVATION when an older page prepends, and when the oldest page
+//     goes as a newer one comes (no viewport jump),
 //   - live auto-stick to the bottom while following.
 //
-// Rendering reuses the T12 components (MarkdownMessage / ToolCallRow); dividers
-// are rendered inline here per the spec. A row of an unknown kind (one an older
-// build stored) draws nothing: the page query leaves it out, and this does not
-// draw one that reaches it.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+// A row of an unknown kind (one an older build stored) draws nothing: the page query leaves
+// it out, and this does not draw one that reaches it.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import MarkdownMessage from './MarkdownMessage'
 import ToolCallRow from './ToolCallRow'
-import { CodexGlyph } from '../sidebar/Badges'
+import { harnessName, ProviderMark } from '../sidebar/Badges'
 import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
+import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../../shared/providers/ids'
 import type { Logs2Message } from '../../hooks/useWindowedTurns'
 import Skeleton from './Skeleton'
 import LogState from './LogState'
-import { timeOf } from './list-words'
+import { buildChatBlocks, type BoundaryItem, type ChatBlock, type CompactionBlock, type FoldBlock, type FoldItem, type MessageBlock } from './chat-blocks'
+import { buildPlainLines, clockTime, isToolKind, QUIET_WORDS, type PlainLine } from '../../../shared/logs-plain'
 
-// esbuild rejects `\u{...}` escapes in JSX (CLAUDE.md) — build the glyphs here.
-const YOU_GLYPH = String.fromCodePoint(0x276f) // ❯ HEAVY RIGHT-POINTING ANGLE
-const CLAUDE_GLYPH = String.fromCodePoint(0x2733) // ✳ EIGHT SPOKED ASTERISK
-
-/** Within this many px of the bottom counts as "at the bottom" (follow on). */
+/** Within this many px of the bottom counts as "at the bottom" (follow on, the Newer page loads). */
 const BOTTOM_THRESHOLD = 64
-/** Within this many px of the top fires the older-page sentinel. */
+/** Within this many px of the top the Older page loads. */
 const TOP_THRESHOLD = 96
+/** A reply is clamped to this many lines until More is pressed. */
+const REPLY_LINES = 6
+/** A prompt is shown whole up to this many lines. */
+const PROMPT_LINES = 80
+const MORE_WORDS = { more: 'More', less: 'Less' }
+
+export type LogsView = 'chat' | 'plain'
 
 /** The windowing outputs the view needs (a subset of WindowedTurns). */
 export interface ChatTranscriptViewProps {
@@ -50,11 +65,23 @@ export interface ChatTranscriptViewProps {
   /** Read the first page again after it failed; with none, the failure is only said. */
   retry?: () => void
   prependToken: number
+  /** Chat or Plain; Chat when none is given. */
+  view?: LogsView
+  /** The window holds the first message of the conversation: no Older row. */
+  atStart?: boolean
+  /** The window holds the last message of the conversation (default): no Newer row. */
+  atEnd?: boolean
+  /** The next page toward the end, with the window away from it; with none, no Newer row. */
+  loadNewer?: () => Promise<void>
+  loadingNewer?: boolean
+  /** A later page that could not be read: said in its own place with Retry. */
+  pageError?: 'older' | 'newer' | null
+  /** Bumped by the hook when the oldest page went as a newer one came: the line at the top stays. */
+  trimToken?: number
   /**
-   * A search-hit / timeline-rail jump target surfaced by useWindowedTurns. When
-   * its `nonce` changes the view scrolls that message into view (centered) and
-   * briefly flashes it. Optional/absent for the in-session transcript, which
-   * never jumps (it lives at the tail).
+   * A search-hit / outline jump target surfaced by useWindowedTurns. When its `nonce`
+   * changes the view scrolls that message into view (centered) and briefly flashes it.
+   * Optional/absent for the in-session transcript, which never jumps (it lives at the tail).
    */
   jumpTarget?: { runId: number; idx: number; nonce: number } | null
   /** The match the reader picked in the search: its line keeps a still mark, and a quiet line opens to its text. */
@@ -64,47 +91,33 @@ export interface ChatTranscriptViewProps {
   className?: string
 }
 
-function roleLabel(role: string, provider?: string): { glyph: ReactNode; label: string; tone: string } | null {
-  if (role === 'user') {
-    return { glyph: YOU_GLYPH, label: 'you', tone: 'text-[var(--color-blue)]' }
-  }
-  if (role === 'assistant') {
-    // P3.12: a turn of a Codex run is Codex's (the app's Codex mark, as the
-    // sidebar shows it); every other run is Claude's, as before.
-    if (provider === 'codex') {
-      return { glyph: <span className="inline-flex" data-testid="agent-glyph-codex"><CodexGlyph size={11} /></span>, label: 'codex', tone: 'text-[var(--color-mauve)]' }
-    }
-    return { glyph: CLAUDE_GLYPH, label: 'claude', tone: 'text-[var(--color-mauve)]' }
-  }
-  return null
-}
+const CHEVRON = (
+  <svg className="lg-ic" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 2l3 3-3 3" /></svg>
+)
+const UP = (
+  <svg className="lg-ic" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 6.5l3-3 3 3" /></svg>
+)
+const DOWN = (
+  <svg className="lg-ic" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 3.5l3 3 3-3" /></svg>
+)
+const PERSON = (
+  <svg className="lg-ic" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="5.4" r="2.7" /><path d="M2.8 13.6c.5-2.8 2.6-4.3 5.2-4.3s4.7 1.5 5.2 4.3z" /></svg>
+)
 
-/** A labeled divider row for /clear and synthesized relaunch boundaries. */
-function DividerRow({ kind, content }: { kind: 'clear' | 'relaunch'; content: string }) {
-  const label =
-    kind === 'relaunch'
-      ? content || 'session relaunched'
-      : content || 'new conversation'
+/** A run's provider, with the registry's default for a row an older build stored without one. */
+const providerOf = (provider: string | undefined): ProviderId => (provider ?? DEFAULT_PROVIDER_ID) as ProviderId
+const harnessWord = (provider: string | undefined): string => harnessName(providerOf(provider))
+
+/** A line between messages: a day, a resume, a rotation. Its time is in its words. */
+function BoundaryLine({ b }: { b: BoundaryItem }) {
+  if (b.type === 'day') {
+    return <div role="separator" className="lg-div" data-kind="day" data-ts={b.ts}>{b.label}</div>
+  }
   return (
-    <div
-      data-divider={kind}
-      role="separator"
-      className="my-3 flex items-center gap-3 px-2 text-[11px] uppercase tracking-wide text-[var(--text-muted)] select-none"
-    >
-      <span className="h-px flex-1 bg-[var(--surface-overlay)]" />
-      <span className="shrink-0 font-medium">{label}</span>
-      <span className="h-px flex-1 bg-[var(--surface-overlay)]" />
+    <div role="separator" className="lg-div" data-kind={b.boundary} data-divider={b.row.kind} data-ts={b.ts}>
+      {`${b.label} ${b.time}`}
     </div>
   )
-}
-
-/** The rows the reader did not type, each one quiet line: its kind and its time. The text is not drawn. */
-const QUIET: Readonly<Record<string, string>> = {
-  command: 'Command',
-  background: 'Background',
-  interrupt: 'Interrupted',
-  compaction: 'Compacted',
-  context: 'Context',
 }
 
 /**
@@ -119,50 +132,187 @@ function QuietLine({ kind, ts, content, picked }: { kind: string; ts: number; co
   return (
     <div data-quiet={kind} className="lg-quiet">
       <button type="button" className="lg-qline" aria-expanded={has ? open : undefined} disabled={!has} onClick={() => setPressed(!open)}>
-        <span>{QUIET[kind]}</span>
-        <time>{timeOf(ts)}</time>
+        <span>{QUIET_WORDS[kind]}</span>
+        <time>{clockTime(ts)}</time>
       </button>
       {has && open && <pre className="lg-qtext" data-testid="quiet-text">{content}</pre>}
     </div>
   )
 }
 
-function MessageRow({ m }: { m: Logs2Message }) {
-  const r = roleLabel(m.role, m.provider)
+interface Marks {
+  /** The key of the match the reader picked. */
+  picked: string | null
+  /** The key the jump flash is on. */
+  flash: string | null
+}
+
+/** The attributes every addressable line carries: where it is, when it was, whether it was picked. */
+function lineProps(key: string, ts: number, seq: number, marks: Marks) {
+  return {
+    'data-msgkey': key,
+    'data-ts': ts,
+    'data-seq': seq,
+    'data-picked': marks.picked === key ? ('true' as const) : undefined,
+  }
+}
+
+function ChatMessage({ b, marks }: { b: MessageBlock; marks: Marks }) {
+  const m = b.row
+  const you = b.type === 'prompt'
   return (
-    <div data-role={m.role} className="px-2 py-1.5">
-      {r && (
-        <div className={`mb-1 flex items-center gap-2 text-xs font-semibold ${r.tone}`}>
-          <span aria-hidden="true">{r.glyph}</span>
-          <span>{r.label}</span>
-        </div>
+    <div
+      className={`lg-msg${marks.flash === b.key ? ' cct-jump-flash' : ''}`}
+      data-role={m.role}
+      data-who={you ? 'you' : 'reply'}
+      {...lineProps(b.key, m.ts, b.seq, marks)}
+    >
+      {you ? (
+        <span className="lg-you" aria-hidden="true">{PERSON}</span>
+      ) : (
+        <ProviderMark providerId={providerOf(m.provider)} size={18} mono />
       )}
-      <MarkdownMessage content={m.content} />
+      <div className="lg-who">{you ? 'You' : harnessWord(m.provider)}<time className="lg-tm">{clockTime(m.ts)}</time></div>
+      <div className="lg-text">
+        <MarkdownMessage content={m.content} clampLines={you ? PROMPT_LINES : REPLY_LINES} words={MORE_WORDS} buttonClassName="lg-more" />
+      </div>
     </div>
   )
 }
 
-function TranscriptRow({ m, picked }: { m: Logs2Message; picked: boolean }) {
-  switch (m.kind) {
-    case 'message':
-      return <MessageRow m={m} />
-    case 'tool_call':
-      return <ToolCallRow toolName={m.toolName ?? 'tool'} toolMeta={m.toolMeta} kind="tool_call" />
-    case 'sidechain':
-      return <ToolCallRow toolName={m.toolName ?? 'tool'} toolMeta={m.toolMeta} kind="sidechain" />
-    case 'clear':
-      return <DividerRow kind="clear" content={m.content} />
-    case 'relaunch':
-      return <DividerRow kind="relaunch" content={m.content} />
-    case 'command':
-    case 'background':
-    case 'interrupt':
-    case 'compaction':
-    case 'context':
-      return <QuietLine kind={m.kind} ts={m.ts} content={m.content} picked={picked} />
-    default:
-      return null
+function ChatCompaction({ b, marks }: { b: CompactionBlock; marks: Marks }) {
+  return (
+    <div className={marks.flash === b.key ? 'cct-jump-flash' : undefined} {...lineProps(b.key, b.row.ts, b.seq, marks)}>
+      <QuietLine kind="compaction" ts={b.row.ts} content={b.row.content} picked={marks.picked === b.key} />
+    </div>
+  )
+}
+
+function FoldRowView({ item, marks }: { item: Extract<FoldItem, { type: 'row' }>; marks: Marks }) {
+  const m = item.row
+  return (
+    <div className={marks.flash === item.key ? 'cct-jump-flash' : undefined} {...lineProps(item.key, m.ts, item.seq, marks)}>
+      {isToolKind(m.kind) ? (
+        <ToolCallRow toolName={m.toolName ?? 'tool'} toolMeta={m.toolMeta} kind={m.kind === 'sidechain' ? 'sidechain' : 'tool_call'} />
+      ) : (
+        <QuietLine kind={m.kind} ts={m.ts} content={m.content} picked={marks.picked === item.key} />
+      )}
+    </div>
+  )
+}
+
+/** Everything between two messages, one line: its count, the tools by how often they ran. It opens to the calls. */
+function Fold({ f, marks, holds }: { f: FoldBlock; marks: Marks; holds: ReadonlySet<string> }) {
+  const [pressed, setPressed] = useState<boolean | null>(null)
+  // The fold that holds the match picked, or the line jumped to, is open: the reader asked to see it.
+  const holdsAsked = f.items.some((i) => i.type === 'row' && holds.has(i.key))
+  const open = pressed ?? holdsAsked
+  const first = f.items.find((i): i is Extract<FoldItem, { type: 'row' }> => i.type === 'row')
+  return (
+    <div data-fold={f.key} data-seq={f.seq} data-ts={first?.row.ts}>
+      <button type="button" className="lg-run" aria-expanded={open} onClick={() => setPressed(!open)}>
+        {CHEVRON}
+        <span className="k">{f.label}</span>
+        {f.detail && <span className="v">{f.detail}</span>}
+      </button>
+      {open && (
+        <div className="lg-calls">
+          {f.items.map((i) => {
+            if (i.type === 'row') return <FoldRowView key={i.key} item={i} marks={marks} />
+            if (i.type === 'compaction') return <ChatCompaction key={i.key} b={i} marks={marks} />
+            return <BoundaryLine key={i.key} b={i} />
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ChatBlocks({ blocks, marks, holds }: { blocks: ChatBlock[]; marks: Marks; holds: ReadonlySet<string> }) {
+  return (
+    <div className="lg-col lg-chat" data-ux-id="logs-chat">
+      {blocks.map((b) => {
+        switch (b.type) {
+          case 'day':
+          case 'divider':
+            return <BoundaryLine key={b.key} b={b} />
+          case 'compaction':
+            return <ChatCompaction key={b.key} b={b} marks={marks} />
+          case 'fold':
+            return <Fold key={b.key} f={b} marks={marks} holds={holds} />
+          default:
+            return <ChatMessage key={b.key} b={b} marks={marks} />
+        }
+      })}
+    </div>
+  )
+}
+
+/** One line of Plain, as text nodes: time, who, the words. Nothing is read as Markdown. */
+function PlainRow({ l, marks }: { l: PlainLine; marks: Marks }) {
+  if (l.type === 'boundary') {
+    const own = l.seq !== undefined
+    return (
+      <div
+        role="separator"
+        className={`lg-pd${marks.flash === l.key ? ' cct-jump-flash' : ''}`}
+        data-kind={l.boundary}
+        data-ts={l.ts}
+        {...(own ? lineProps(l.key, l.ts, l.seq as number, marks) : {})}
+      >
+        {l.text}
+      </div>
+    )
   }
+  const kind = l.type === 'prompt' ? 'you' : l.type === 'reply' ? providerOf(l.provider) : l.type
+  return (
+    <div className={`lg-pr${marks.flash === l.key ? ' cct-jump-flash' : ''}`} data-k={kind} {...lineProps(l.key, l.ts, l.seq as number, marks)}>
+      <time className="lg-tm">{l.time}</time>
+      <span className="w">{l.who}</span>
+      {l.type === 'tool' || l.type === 'quiet' ? (
+        <span className="x"><span className="n">{l.label}</span>{l.text}</span>
+      ) : (
+        <span className="x">{l.text}</span>
+      )}
+    </div>
+  )
+}
+
+/** The first line on screen (a leaf that carries its place), and how far it is below the top of the scroller. */
+interface TopLine { seq: number; key: string | null; offset: number }
+
+function topLineOf(el: HTMLElement): TopLine | null {
+  const box = el.getBoundingClientRect()
+  for (const n of Array.from(el.querySelectorAll<HTMLElement>('[data-seq]'))) {
+    if (n.querySelector('[data-seq]')) continue // a fold that is open: its own lines are read instead
+    const r = n.getBoundingClientRect()
+    if (r.bottom <= box.top) continue
+    return { seq: Number(n.dataset.seq), key: n.dataset.msgkey ?? n.dataset.fold ?? null, offset: r.top - box.top }
+  }
+  return null
+}
+
+/** Put the scroller so the line that was at the top is at the top again (or, when it is inside a fold, the fold that holds it). */
+function keepTopLine(el: HTMLElement, at: TopLine, byKey: boolean): void {
+  let found: HTMLElement | null = null
+  let atKey = false
+  const nodes = Array.from(el.querySelectorAll<HTMLElement>('[data-seq]')).filter((n) => !n.querySelector('[data-seq]'))
+  if (byKey && at.key) {
+    found = nodes.find((n) => (n.dataset.msgkey ?? n.dataset.fold) === at.key) ?? null
+    atKey = found !== null
+  }
+  if (!found) {
+    // The last line at or before the one that was at the top: it is the line itself, or the fold that holds it.
+    for (const n of nodes) {
+      if (Number(n.dataset.seq) <= at.seq) found = n
+      else break
+    }
+    found ??= nodes[0] ?? null
+    atKey = found !== null && Number(found.dataset.seq) === at.seq
+  }
+  if (!found) return
+  const want = atKey ? at.offset : 0
+  el.scrollTop += found.getBoundingClientRect().top - el.getBoundingClientRect().top - want
 }
 
 export function ChatTranscriptView({
@@ -175,6 +325,13 @@ export function ChatTranscriptView({
   loadOlder,
   retry,
   prependToken,
+  view = 'chat',
+  atStart = false,
+  atEnd = true,
+  loadNewer,
+  loadingNewer = false,
+  pageError = null,
+  trimToken = 0,
   jumpTarget,
   picked,
   onViewport,
@@ -188,17 +345,44 @@ export function ChatTranscriptView({
   // onScroll closure captures a stale prependToken).
   const prependTokenRef = useRef(prependToken)
   prependTokenRef.current = prependToken
-  // Synchronous in-flight guard. The `loadingOlder` prop lags React state, so two
+  // Synchronous in-flight guards. The `loadingOlder` prop lags React state, so two
   // scroll events near the top can both pass its check before it flips; the 2nd
   // (re-entrant) loadOlder returns an already-resolved promise whose .finally
   // nulls prependAnchor before the 1st real fetch lands → the scroll-position
-  // preservation effect skips its correction → viewport jumps. This ref gates the
+  // preservation effect skips its correction → viewport jumps. These refs gate the
   // coalesced 2nd event out entirely.
   const inFlightOlderRef = useRef(false)
+  const inFlightNewerRef = useRef(false)
+  // The line that was at the top when a newer page was asked for: kept in place when the oldest page goes.
+  const trimAnchor = useRef<TopLine | null>(null)
   // True until the first bottom-anchor has been applied for the current window.
   const didInitialAnchor = useRef(false)
 
-  // ---- Jump-to-result (search hit / timeline-rail click) -------------------
+  // ---- The line at the top when the view is switched ------------------------
+  // Read in the render that draws the other view: the DOM is still the one that was on screen.
+  const drawnView = useRef(view)
+  const switchAnchor = useRef<TopLine | null>(null)
+  if (drawnView.current !== view) {
+    drawnView.current = view
+    const el = scrollerRef.current
+    switchAnchor.current = el ? topLineOf(el) : null
+  }
+  useOnChangeLayout(() => {
+    const el = scrollerRef.current
+    const at = switchAnchor.current
+    switchAnchor.current = null
+    if (el && at) keepTopLine(el, at, false)
+  }, [view])
+
+  // The oldest page went as a newer one came: the line the reader was on stays where it was.
+  useOnChangeLayout(() => {
+    const el = scrollerRef.current
+    const at = trimAnchor.current
+    trimAnchor.current = null
+    if (el && at) keepTopLine(el, at, true)
+  }, [trimToken])
+
+  // ---- Jump-to-result (search hit / outline click) -------------------------
   // The flash currently shown ({ message key, jump nonce }) or null. Cleared on
   // a timer so the highlight fades and the UI never stays stuck on an old hit.
   const [highlight, setHighlight] = useState<{ key: string; nonce: number } | null>(null)
@@ -323,44 +507,95 @@ export function ChatTranscriptView({
     return () => { if (frame.current) { cancelAnimationFrame(frame.current); frame.current = 0 } }
   }, [messages, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Scroll handler: toggle follow + fire the top sentinel.
-  const onScroll = () => {
+  // The Older page: asked once while one is on its way (a press and a scroll to the top are one ask).
+  const askOlder = () => {
     const el = scrollerRef.current
-    if (!el) return
-    askView()
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    const atBottom = distanceFromBottom <= BOTTOM_THRESHOLD
-    if (atBottom !== follow) setFollow(atBottom)
-    if (el.scrollTop <= TOP_THRESHOLD && !loadingOlder && !inFlightOlderRef.current) {
-      inFlightOlderRef.current = true
-      // Snapshot the height so the prepend layout-effect can preserve position.
-      const expectedToken = prependTokenRef.current + 1
-      prependAnchor.current = { token: expectedToken, prevHeight: el.scrollHeight }
-      // FIX: when loadOlder resolves WITHOUT prepending (empty page = start
-      // reached, prependToken NOT bumped), clear our pending snapshot so a stale
-      // height can't be applied on a much-later successful prepend. If the token
-      // never reached expectedToken AND our snapshot is still the latest pending
-      // one, no older page landed for THIS request — drop the stale latch.
-      void loadOlder().finally(() => {
+    if (!el || loadingOlder || inFlightOlderRef.current) return
+    inFlightOlderRef.current = true
+    // Snapshot the height so the prepend layout-effect can preserve position.
+    const expectedToken = prependTokenRef.current + 1
+    prependAnchor.current = { token: expectedToken, prevHeight: el.scrollHeight }
+    // When loadOlder resolves WITHOUT prepending (an empty page = start reached, or a page
+    // that failed: prependToken NOT bumped), clear our pending snapshot so a stale height
+    // can't be applied on a much-later successful prepend.
+    void loadOlder()
+      .catch(() => { /* the hook says which page failed (pageError); the Older row shows it */ })
+      .finally(() => {
         inFlightOlderRef.current = false
         const pending = prependAnchor.current
         if (pending && pending.token === expectedToken && prependTokenRef.current < expectedToken) {
           prependAnchor.current = null
         }
       })
-    }
+  }
+  // The Newer page, with the window away from the end of the conversation.
+  const askNewer = () => {
+    const el = scrollerRef.current
+    if (!el || !loadNewer || loadingNewer || inFlightNewerRef.current) return
+    inFlightNewerRef.current = true
+    // When the oldest page goes as the newer one comes, the line at the top is kept.
+    trimAnchor.current = topLineOf(el)
+    // (The anchor is used, and cleared, when the window is drawn with its trimToken bumped.)
+    void loadNewer()
+      .catch(() => { trimAnchor.current = null /* said in the Newer row */ })
+      .finally(() => { inFlightNewerRef.current = false })
   }
 
+  // Scroll handler: toggle follow + load the page at the edge the reader reached.
+  const onScroll = () => {
+    const el = scrollerRef.current
+    if (!el) return
+    askView()
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    const atBottom = distanceFromBottom <= BOTTOM_THRESHOLD
+    // Only the end of the conversation is followed: the bottom of a window that stops short of it is not.
+    const want = atBottom && atEnd
+    if (want !== follow) setFollow(want)
+    if (!atStart && el.scrollTop <= TOP_THRESHOLD) askOlder()
+    if (!atEnd && atBottom) askNewer()
+  }
+
+  // What the rows read as, for the view that is drawn.
+  const blocks = useMemo(() => (view === 'chat' ? buildChatBlocks(messages) : []), [view, messages])
+  const pickedKey = picked ? `${picked.runId}:${picked.idx}` : null
+  const lines = useMemo(
+    () => (view === 'plain' ? buildPlainLines(messages, { harnessName: harnessWord, picked }) : []),
+    [view, messages, picked],
+  )
+  const marks: Marks = { picked: pickedKey, flash: highlight?.key ?? null }
+  // The rows a fold must be open for: the match picked, and the line jumped to.
+  const holds = useMemo(() => {
+    const s = new Set<string>()
+    if (pickedKey) s.add(pickedKey)
+    if (jumpTarget) s.add(`${jumpTarget.runId}:${jumpTarget.idx}`)
+    return s
+  }, [pickedKey, jumpTarget])
+
+  const showOlder = !atStart && messages.length > 0
   return (
     <div
       ref={scrollerRef}
       onScroll={onScroll}
+      role="log"
+      aria-label="Messages"
+      aria-live="off"
+      tabIndex={0}
       data-testid="chat-transcript"
+      data-ux-id="logs-messages"
+      data-mview={view}
       className={`relative h-full overflow-y-auto overflow-x-hidden ${className ?? ''}`}
     >
-      {/* Top sentinel: grey bars stand in the place of an older page on its way. */}
-      <div data-sentinel="top" className="min-h-2 w-full">
-        {loadingOlder && <Skeleton />}
+      {/* Older: a button; grey bars stand in the place of a page on its way; "Could not load" and Retry when it failed. */}
+      <div data-sentinel="top" className="lg-edge">
+        {loadingOlder ? (
+          <Skeleton />
+        ) : pageError === 'older' ? (
+          <LogState words="Could not load" action="Retry" onAction={askOlder} />
+        ) : (
+          showOlder && (
+            <button type="button" className="lg-page" data-ux-id="logs-older" onClick={askOlder}>{UP}Older</button>
+          )
+        )}
       </div>
 
       {loading && messages.length === 0 && <Skeleton className="px-2" />}
@@ -368,17 +603,24 @@ export function ChatTranscriptView({
         <LogState words="Could not load" action="Retry" onAction={retry} />
       )}
 
-      <div className="flex flex-col gap-0.5 pb-4">
-        {messages.map((m) => {
-          if (m.kind === 'unknown') return null
-          const k = `${m.runId}:${m.idx}`
-          const isPicked = !!picked && picked.runId === m.runId && picked.idx === m.idx
-          return (
-            <div key={k} data-msgkey={k} data-ts={m.ts} data-picked={isPicked ? 'true' : undefined} className={highlight?.key === k ? 'cct-jump-flash' : undefined}>
-              <TranscriptRow m={m} picked={isPicked} />
-            </div>
+      {view === 'plain' ? (
+        <div className="lg-col lg-plain" data-ux-id="logs-plain">
+          {lines.map((l) => <PlainRow key={l.key} l={l} marks={marks} />)}
+        </div>
+      ) : (
+        <ChatBlocks blocks={blocks} marks={marks} holds={holds} />
+      )}
+
+      <div data-sentinel="bottom" className="lg-edge">
+        {loadingNewer ? (
+          <Skeleton />
+        ) : pageError === 'newer' ? (
+          <LogState words="Could not load" action="Retry" onAction={askNewer} />
+        ) : (
+          !atEnd && loadNewer && messages.length > 0 && (
+            <button type="button" className="lg-page" data-ux-id="logs-newer" onClick={askNewer}>{DOWN}Newer</button>
           )
-        })}
+        )}
       </div>
     </div>
   )

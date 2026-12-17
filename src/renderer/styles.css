@@ -3144,4 +3144,52 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-rail i[data-k="hit"] { right: 0; width: 16px; height: 3px; background: var(--color-yellow); }
 /* the part of the conversation on screen: a band under the ticks, never in the way of a press */
 .lg-rail i[data-k="view"] { left: 0; right: 0; width: auto; border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .lg-body * { transition: none !important; } }
+/* the open conversation: Chat (raised prompts, replies as plain text, a fold between messages) and Plain (one line a row, as text) */
+.lg-col { display: flex; flex-direction: column; min-width: 0; }
+.lg-div { display: flex; align-items: center; gap: 10px; min-height: 24px; margin: 4px 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; color: var(--text-muted); }
+.lg-div::before, .lg-div::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
+.lg-div[data-kind="resume"] { color: var(--text-secondary); }
+.lg-div[data-kind="resume"]::before, .lg-div[data-kind="resume"]::after { background: var(--border-strong); }
+.lg-msg { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; padding: 4px 0; }
+.lg-msg > .lg-you, .lg-msg > [data-testid^="provider-mark-"] { grid-row: 1 / span 3; align-self: start; }
+.lg-who { grid-column: 2; display: flex; align-items: baseline; gap: 8px; height: 18px; font-size: 11px; line-height: 18px; font-weight: 600; color: var(--text-secondary); }
+.lg-tm { font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 10px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-you { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text-on-brand); background: var(--brand); }
+.lg-you .lg-ic { width: 10px; height: 10px; }
+.lg-text { grid-column: 2; min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-primary); overflow-wrap: anywhere; }
+.lg-msg[data-who="you"] .lg-text { margin-top: 2px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--card-line); background: var(--card-surface); }
+.lg-more { height: 20px; font-size: 11.5px; line-height: 20px; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
+.lg-more:hover { color: var(--text-primary); text-decoration: underline; }
+.lg-run { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 0 8px 0 4px; border-radius: 6px; font-size: 11.5px; line-height: 16px; white-space: nowrap; color: var(--text-secondary); cursor: pointer; transition: background-color 150ms; }
+.lg-run .lg-ic { flex: none; width: 9px; height: 9px; margin: 0 3px; color: var(--text-muted); transition: transform 220ms; }
+.lg-run[aria-expanded="true"] .lg-ic { transform: rotate(90deg); }
+.lg-run .k { font-weight: 500; }
+.lg-run .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 10.5px; color: var(--text-muted); }
+.lg-run:hover { background: var(--row-lit); }
+.lg-run:focus-visible, .lg-page:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.lg-calls { display: flex; flex-direction: column; margin: 0 0 4px 18px; }
+/* Older and Newer: the next page, in the transcript itself; grey bars stand in its place while it loads */
+.lg-edge { display: flex; flex-direction: column; min-height: 8px; }
+.lg-page { align-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; margin: 4px 0; padding: 0 10px 0 8px; border-radius: 6px; font-size: 11.5px; line-height: 16px; font-weight: 500; color: var(--text-secondary); cursor: pointer; transition: color 220ms, background-color 150ms; }
+.lg-page .lg-ic { width: 9px; height: 9px; color: var(--text-muted); }
+.lg-page:hover { color: var(--text-primary); background: var(--row-lit); }
+.lg-edge .lg-skel { padding: 6px 0 8px; }
+/* Plain: the same lines as text. One line a row; a rule beside each prompt; tool calls and quiet lines are one quiet line each. */
+.lg-plain { font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 18px; font-variant-ligatures: none; }
+.lg-pr { display: grid; grid-template-columns: 5ch 6ch minmax(0, 1fr); column-gap: 12px; align-items: baseline; padding: 0 8px; border-radius: 3px; }
+.lg-pr .lg-tm { font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-pr .w { font-weight: 600; color: var(--text-secondary); }
+.lg-pr .x { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); }
+.lg-pr:not([data-k="tool"]):not([data-k="quiet"]) { margin-top: 6px; }
+.lg-pr[data-k="tool"] + .lg-pr[data-k="tool"], .lg-pr[data-k="tool"] + .lg-pr[data-k="quiet"], .lg-pr[data-k="quiet"] + .lg-pr[data-k="tool"] { margin-top: 0; }
+.lg-pr[data-k="you"] { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--brand) 70%, transparent); }
+.lg-pr[data-k="you"] .w { color: color-mix(in srgb, var(--brand) 76%, var(--text-primary)); }
+.lg-pr[data-k="tool"] .x, .lg-pr[data-k="quiet"] .x { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
+.lg-pr .n { margin-right: 12px; color: var(--text-secondary); }
+.lg-pr[data-picked="true"] { background: color-mix(in srgb, var(--color-yellow) 12%, transparent); }
+.lg-pd { display: flex; align-items: center; gap: 10px; min-height: 22px; margin: 4px 0 2px; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--text-muted); }
+.lg-pd::before, .lg-pd::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
+.lg-pd[data-kind="resume"] { color: var(--text-secondary); }
+.lg-pd[data-kind="resume"]::before, .lg-pd[data-kind="resume"]::after { background: var(--border-strong); }
+.lg-plain .lg-skel { padding: 8px 8px 0; }
+@media (prefers-reduced-motion: reduce) { .lg-body *, .lg-tx * { transition: none !important; } }

@@ -23,17 +23,32 @@ export interface MarkdownMessageProps {
   content: string
   /** Rendered-line clamp before the "show more" expander appears. Default ~80. */
   clampLines?: number
+  /** The expander's words (default "Show more" and "Show less"; the Logs page says More and Less). */
+  words?: { more: string; less: string }
+  /** The expander's own class, in place of the default utilities (a page that styles it itself). */
+  buttonClassName?: string
 }
 
-function MarkdownMessageImpl({ content, clampLines = 80 }: MarkdownMessageProps) {
-  const [expanded, setExpanded] = useState(false)
+/** About how many characters a rendered line holds: a paragraph counts as the lines it wraps to. */
+const CHARS_PER_LINE = 100
 
-  // Heuristic line count: source newlines are a faithful proxy for rendered
-  // rows for transcript prose (jsdom has no layout, and measuring scrollHeight
-  // at runtime would flash the full content before clamping). A turn longer
-  // than the clamp gets the expander; shorter turns render verbatim.
-  const lineCount = content.length === 0 ? 0 : content.split('\n').length
-  const clampable = lineCount > clampLines
+/**
+ * Heuristic line count: the source's lines, each as many as it wraps to (jsdom has no
+ * layout, and measuring scrollHeight at runtime would flash the full content before
+ * clamping). A turn longer than the clamp gets the expander; shorter turns render verbatim.
+ */
+function estimateLines(content: string): number {
+  if (content.length === 0) return 0
+  let n = 0
+  for (const line of content.split('\n')) n += Math.max(1, Math.ceil(line.length / CHARS_PER_LINE))
+  return n
+}
+
+const DEFAULT_BUTTON = 'mt-1 text-xs font-medium text-[var(--accent)] hover:underline focus:outline focus:outline-1 focus:outline-[var(--accent)] rounded'
+
+function MarkdownMessageImpl({ content, clampLines = 80, words = { more: 'Show more', less: 'Show less' }, buttonClassName }: MarkdownMessageProps) {
+  const [expanded, setExpanded] = useState(false)
+  const clampable = estimateLines(content) > clampLines
   const clamped = clampable && !expanded
 
   return (
@@ -58,9 +73,9 @@ function MarkdownMessageImpl({ content, clampLines = 80 }: MarkdownMessageProps)
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="mt-1 text-xs font-medium text-[var(--accent)] hover:underline focus:outline focus:outline-1 focus:outline-[var(--accent)] rounded"
+          className={buttonClassName ?? DEFAULT_BUTTON}
         >
-          {expanded ? 'Show less' : 'Show more'}
+          {expanded ? words.less : words.more}
         </button>
       )}
     </div>

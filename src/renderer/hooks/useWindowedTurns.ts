@@ -65,8 +65,10 @@ export interface WindowedTurns {
   atStart: boolean
   /** The last message of the conversation is mounted: no Newer row. */
   atEnd: boolean
-  /** Last read error, or null. */
+  /** Last read error of the first page, or null. */
   error: Error | null
+  /** A later page that could not be read, said in its own place (the Older or the Newer row); the next try clears it. */
+  pageError: 'older' | 'newer' | null
   /** Set the follow flag (component reports at-bottom from scroll position); refused away from the end. */
   setFollow: (v: boolean) => void
   /** Read the first page again after it failed. */
@@ -155,6 +157,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [loadingNewer, setLoadingNewer] = useState(false)
   const [error, setError] = useState<Error | null>(null)
+  const [pageError, setPageError] = useState<'older' | 'newer' | null>(null)
   const [prependToken, setPrependToken] = useState(0)
   const [trimToken, setTrimToken] = useState(0)
   // Retry after a failed first read: the first-read effect asks again.
@@ -239,6 +242,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     const myGen = ++genRef.current
     setLoading(true)
     setError(null)
+    setPageError(null)
     setFollowState(true)
     followRef.current = true
     setHeld(NONE)
@@ -312,6 +316,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     try {
       const older = await read({ runId: oldest.runId, idx: oldest.idx }, 'older')
       if (genRef.current !== myGen) return
+      setPageError((e) => (e === 'older' ? null : e))
       setHeld((prev) => {
         // The window was formed again while this was on its way (a live refresh let its oldest page go): the page would not meet it.
         if (!prev.pages[0] || !prev.pages[0][0] || msgKey(prev.pages[0][0]) !== msgKey(oldest)) return prev
@@ -327,6 +332,9 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
         setPrependToken((t) => t + 1)
         if (losesEnd) { setFollowState(false); followRef.current = false }
       }
+    } catch {
+      // The window is as it was; the Older row says it could not read, and Retry asks again.
+      if (genRef.current === myGen) setPageError('older')
     } finally {
       if (genRef.current === myGen) setLoadingOlder(false)
       loadingOlderRef.current = false
@@ -348,6 +356,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     try {
       const newer = await read({ runId: last.runId, idx: last.idx }, 'newer')
       if (genRef.current !== myGen) return
+      setPageError((e) => (e === 'newer' ? null : e))
       setHeld((prev) => {
         const p = prev.pages[prev.pages.length - 1]
         const l = p && p[p.length - 1]
@@ -360,6 +369,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
         return { pages, atStart, atEnd: newer.length < PAGE_SIZE }
       })
       if (willTrim && newer.length > 0) setTrimToken((t) => t + 1)
+    } catch {
+      if (genRef.current === myGen) setPageError('newer')
     } finally {
       if (genRef.current === myGen) setLoadingNewer(false)
       loadingNewerRef.current = false
@@ -377,6 +388,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       setJumpTarget({ runId: target.runId, idx: target.idx, nonce: ++jumpNonceRef.current })
       setLoading(true)
       setError(null)
+      setPageError(null)
       try {
         // The backend has NO centered read: 'older'/'newer' are STRICTLY exclusive
         // of the anchor tuple (transcripts-db.ts readMessagesPage). Rows before the
@@ -445,6 +457,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     atStart: held.atStart,
     atEnd: held.atEnd,
     error,
+    pageError,
     setFollow,
     retry,
     loadOlder,

@@ -145,7 +145,7 @@ const ALLOWED: Record<string, string> = {
     'the trap itself: a trap shown again takes focus back where it was, not at its first control',
   'hooks/useThemeController.ts#useResolvedTheme:setResolved':
     'follows the system theme: the same value at a show',
-  'hooks/useWindowedTurns.ts#useWindowedTurns:setLoading+setError+setFollowState+setPages+setJumpTarget':
+  'hooks/useWindowedTurns.ts#useWindowedTurns:setLoading+setError+setPageError+setFollowState+setHeld+setJumpTarget':
     'a new scope only (loadedKey ref): at a show the window the reader had is kept and a follower re-reads the tail',
 }
 /** The size ALLOWED may not exceed: lower it when an entry goes. */
