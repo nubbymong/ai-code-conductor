@@ -228,11 +228,15 @@ the settings fix, the dark window and the 20 s wait (`src/renderer/changelog.ts`
   unchanged): the forced repaint before every read would have made the check pass on a notice
   that never asks to be redrawn on a change of colours (the new colours are stored, and the
   test painted them). `check_drawn` now reads for ten seconds with nothing forced, as before
-  that round. Only if that fails AND the screen does not show the notice's surface does it
-  write a line in `notice-colours.txt` saying the notice needed a second paint, with what
-  `describe` read, call `paint_again` and read for ten seconds more. Where the screen shows
-  the notice (windows-2025) nothing is forced. A passing read costs what it did. The Helper
-  job on the aggregate proves it; it was not compiled on the author's PC.
+  that round. Only if that fails AND the screen shows the surface of neither colour set at
+  the notice's corner does it write a line in `notice-colours.txt` saying the notice needed a
+  second paint, with what `describe` read, call `paint_again` and read for ten seconds more.
+  Where the screen shows the notice (windows-2025), in either set's colours, nothing is
+  forced: a notice that did not redraw itself shows its old colours there and fails. (As first
+  written, the test compared the screen with the NEW set's surface only, so the old colours
+  were forced a repaint and the test passed; corrected in 2.1.3-beta.40, test code only.) A
+  passing read costs what it did. The Helper job on the aggregate proves it; it was not
+  compiled on the author's PC.
 - NIT, the comment lines of `write_mark` that had landed above `struct AppsTheme` in
   `helper/tests/notice_window.rs` are back above `fn write_mark` (comment only).
 - NIT, the ratchet fails when a count FALLS or a listed file has none left or is gone, and
