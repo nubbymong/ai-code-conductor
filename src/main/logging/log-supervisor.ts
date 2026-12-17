@@ -320,8 +320,9 @@ export class LogSupervisor {
 
   /** Update the display label on the latest open run (session rename), so the
    *  logs/history tab shows the custom work name durably. */
-  renameRun(sessionId: string, configLabel: string): void {
-    this.enqueueOrSend({ type: 'run-rename', sessionId, configLabel })
+  renameRun(sessionId: string, configLabel: string, customName?: string): void {
+    // LOGS40: the user's own name (not the generic label) also names the live conversation.
+    this.enqueueOrSend({ type: 'run-rename', sessionId, configLabel, ...(customName ? { customName } : {}) })
   }
 
   /** Bind a discovered transcript file to the session's current run; the worker

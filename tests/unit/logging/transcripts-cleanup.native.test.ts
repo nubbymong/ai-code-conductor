@@ -93,8 +93,16 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     return ids
   }
 
+  /** A file for each run, and the conversations built from them: a search places a hit through a span. */
+  const buildModel = (d: TranscriptsDb): void => {
+    runs.forEach((runId, i) => d.bindTranscript(runId, `C:/t/f${i}.jsonl`, { confidence: 'exact', parserVersion: 3 }))
+    const deps = { classify: () => 'message', fileKey: (path: string) => path }
+    for (let i = 0; i < 100 && d.buildStep(2, deps).state !== 'done'; i++) { /* step */ }
+    expect(d.conversationsBuilt()).toBe(true)
+  }
+
   /** Every page of a scope, tail first then each older page, flattened oldest first. */
-  const allPages = (d: TranscriptsDb, scope: { configId: string }): string[] => {
+  const allPages = (d: TranscriptsDb, scope: { sessionId: string }): string[] => {
     const out: string[] = []
     let page = d.readMessagesPage(scope, { anchor: 'tail', dir: 'older', limit: 100 })
     for (let guard = 0; guard < 200 && page.length > 0; guard++) {
@@ -236,20 +244,21 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(count(`SELECT COUNT(*) AS c FROM messages WHERE kind = 'unknown'`)).toBe(3)
   })
 
-  it('nothing readable is lost: every page of both scopes and every search are the same before and after, and the search index is intact', () => {
+  it('nothing readable is lost: every page of each session and every search are the same before and after, and the search index is intact', () => {
     db = openTranscriptsDb(dbPath)
+    buildModel(db)
     const words = ['word0', 'word1', 'word2', 'word3', 'word4', 'word5', 'word6', 'msg']
-    const pagesBefore = { cfgA: allPages(db, { configId: 'cfgA' }), cfgB: allPages(db, { configId: 'cfgB' }) }
+    const pagesBefore = { sA1: allPages(db, { sessionId: 'sA1' }), sA2: allPages(db, { sessionId: 'sA2' }), sB1: allPages(db, { sessionId: 'sB1' }) }
     const hitsBefore = words.map((w) => hits(db!, w))
-    expect(pagesBefore.cfgA.length).toBeGreaterThan(400)
-    expect(pagesBefore.cfgA.some((p) => p.includes(':unknown:'))).toBe(false)
+    expect(pagesBefore.sA1.length + pagesBefore.sA2.length).toBeGreaterThan(400)
+    expect([...pagesBefore.sA1, ...pagesBefore.sA2].some((p) => p.includes(':unknown:'))).toBe(false)
     expect(hitsBefore.every((h) => h.length > 0)).toBe(true)
 
     stepToVacuum(db, 300)
     const reclaimed = db.reclaimSpace(() => true)
     expect(reclaimed.state).toBe('done')
 
-    expect({ cfgA: allPages(db, { configId: 'cfgA' }), cfgB: allPages(db, { configId: 'cfgB' }) }).toEqual(pagesBefore)
+    expect({ sA1: allPages(db, { sessionId: 'sA1' }), sA2: allPages(db, { sessionId: 'sA2' }), sB1: allPages(db, { sessionId: 'sB1' }) }).toEqual(pagesBefore)
     expect(words.map((w) => hits(db!, w))).toEqual(hitsBefore)
     // INSERT INTO messages_fts(messages_fts) VALUES('integrity-check') throws when the index is inconsistent.
     expect(() => inspect((raw) => raw.prepare(`INSERT INTO messages_fts(messages_fts) VALUES('integrity-check')`).run())).not.toThrow()
@@ -339,7 +348,7 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(db.reclaimSpace(() => true).state).toBe('idle')
     expect(count(`SELECT COUNT(*) AS c FROM messages WHERE idx = 9000`)).toBe(1)
     // Pages still leave it out.
-    expect(allPages(db, { configId: 'cfgA' }).some((p) => p.includes(':9000:'))).toBe(false)
+    expect(allPages(db, { sessionId: 'sA1' }).some((p) => p.includes(':9000:'))).toBe(false)
   })
 
   it('a file this build made reaches done with incremental_vacuum alone: hasRoom is never asked', () => {
@@ -348,7 +357,8 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     try {
       const run = f.insertRun({ sessionId: 'n1', configId: 'cfgN', configLabel: 'APP', provider: 'claude', startedAt: 1 })
       f.appendMessages(run, Array.from({ length: 2000 }, (_, i) => ({ idx: i, ts: i, role: 'user', kind: 'message', content: `fresh row ${i} ${'y'.repeat(200)}` })))
-      f.deleteSlot({ configId: 'cfgN' })
+      f.closeRun('n1', 2, 'exited')
+      f.clearAll()
       expect(inspect((raw) => raw.pragma('freelist_count', { simple: true }), fresh) as number).toBeGreaterThan(0)
       expect(inspect((raw) => raw.pragma('auto_vacuum', { simple: true }), fresh)).toBe(2)
       expect(meta('cleanup', fresh)).toBe('pending')
@@ -366,7 +376,7 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     }
   })
 
-  it('on a done file, Delete slot then checkpoint() gives the space back', () => {
+  it('on a done file, clear all then checkpoint() gives the space back', () => {
     db = openTranscriptsDb(dbPath)
     stepToVacuum(db, 1_000_000)
     db.reclaimSpace(() => true)
@@ -377,7 +387,8 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     })
     db.checkpoint()
     const grown = statSync(dbPath).size
-    db.deleteSlot({ configId: 'cfgBig' })
+    db.closeRun('big', 9001, 'exited')
+    db.clearAll()
     db.checkpoint()
     expect(inspect((raw) => raw.pragma('freelist_count', { simple: true }))).toBe(0)
     expect(statSync(dbPath).size).toBeLessThan(grown)

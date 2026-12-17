@@ -9,7 +9,7 @@
  */
 import { mkdtempSync, rmSync, writeFileSync, appendFileSync, statSync, openSync, readSync, closeSync } from 'fs'
 import { join } from 'path'
-import { tmpdir } from 'os'
+import { homedir, tmpdir } from 'os'
 import Database from 'better-sqlite3'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createTranscriptsWorker, classifyUserRow } from '../../../src/main/logging/transcripts-worker'
@@ -117,7 +117,7 @@ describe('transcripts-worker', () => {
 
   it('query before open posts a correlated error (never crashes)', () => {
     const h = makeWorker()
-    h.send({ type: 'query', id: 9, kind: 'list-slots', args: {} })
+    h.send({ type: 'query', id: 9, kind: 'conversation-groups', args: { by: 'recent' } })
     const err = h.out.find((m) => m.type === 'error')
     expect(err).toMatchObject({ type: 'error', id: 9 })
     expect((err as { message: string }).message).toMatch(/before open/)
@@ -636,28 +636,65 @@ describe('transcripts-worker', () => {
   // queries
   // -------------------------------------------------------------------------
 
-  it('serves list-slots / ingest-stats / search round-trips', () => {
+  it('serves the conversation queries, ingest-stats and search round-trips', () => {
     const h = makeWorker()
     bootWithRun(h)
     const tPath = join(dir, 't1.jsonl')
-    writeFileSync(tPath, jl('user', 'uniqueXYZneedle'))
+    writeFileSync(tPath, jl('user', 'please look into the uniqueXYZneedle problem now') + jl('assistant', 'done'))
     h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
     h.worker.tickNow()
-
-    h.send({ type: 'query', id: 1, kind: 'list-slots', args: {} })
-    const slots = h.out.find((m) => m.type === 'query-result' && m.id === 1) as { rows: { slotKey: string }[] }
-    expect(slots.rows).toHaveLength(1)
-    expect(slots.rows[0].slotKey).toBe('cfg1')
-
-    h.send({ type: 'query', id: 2, kind: 'ingest-stats', args: { sessionId: 's1' } })
-    const stats = h.out.find((m) => m.type === 'query-result' && m.id === 2) as {
-      rows: { messageCount: number }[]
+    const ask = (id: number, kind: string, args: Record<string, unknown>): unknown[] => {
+      h.send({ type: 'query', id, kind, args })
+      return (h.out.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] }).rows
     }
-    expect(stats.rows[0].messageCount).toBe(1)
 
-    h.send({ type: 'query', id: 3, kind: 'search', args: { query: 'uniqueXYZneedle' } })
-    const hits = h.out.find((m) => m.type === 'query-result' && m.id === 3) as { rows: unknown[] }
-    expect(hits.rows).toHaveLength(1)
+    // while the one-time build has not run the groups say so and hold none
+    expect(ask(1, 'conversation-groups', { by: 'recent' })).toEqual([{ building: true, groups: [] }])
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    const groups = ask(2, 'conversation-groups', { by: 'recent' }) as Array<{ building: boolean; groups: Array<{ key: string; count: number; live: number }> }>
+    expect(groups[0].building).toBe(false)
+    expect(groups[0].groups).toMatchObject([{ key: 'live', count: 1, live: 1 }])
+
+    const list = ask(3, 'conversations', { by: 'recent', key: 'live', limit: 10 }) as Array<{ conversationId: number; title: string; live: boolean }>
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ title: 'please look into the uniqueXYZneedle problem now', live: true })
+    const convId = list[0].conversationId
+    expect(ask(4, 'outline', { conversationId: convId })).toMatchObject([{ kind: 'prompt', idx: 0 }])
+    expect(ask(5, 'conversation-for-session', { sessionId: 's1' })).toEqual([{ conversationId: convId }])
+    expect(ask(6, 'conversation-for-session', { sessionId: 'nope' })).toEqual([])
+    expect(ask(7, 'read-messages', { conversationId: convId, anchor: 'tail', dir: 'older', limit: 10 }).map((r) => (r as { kind: string }).kind)).toEqual(['message', 'message'])
+
+    const stats = ask(8, 'ingest-stats', { sessionId: 's1' }) as Array<{ messageCount: number }>
+    expect(stats[0].messageCount).toBe(2)
+
+    const hits = ask(9, 'search', { query: 'uniqueXYZneedle' })
+    expect(hits).toHaveLength(1)
+    expect(hits[0]).toMatchObject({ conversationId: convId, idx: 0, role: 'user' })
+
+    // a live conversation is not deleted; an ended one is
+    expect(ask(10, 'delete-conversation', { conversationId: convId })).toEqual([{ deleted: false, deletedRuns: 0, deletedMessages: 0 }])
+    h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+    expect(ask(11, 'delete-conversation', { conversationId: convId })).toEqual([{ deleted: true, deletedRuns: 1, deletedMessages: 2 }])
+    expect(ask(12, 'conversations', { by: 'recent', key: 'live', limit: 10 })).toEqual([])
+  })
+
+  it('the project groups mark the home folder, and a question that names no grouping is answered with an error', () => {
+    const h = makeWorker()
+    h.send({ type: 'open', dbPath })
+    h.send({ type: 'run-start', meta: { sessionId: 'sh', configId: 'cfgH', configLabel: 'APP', provider: 'claude', projectCwd: homedir(), startedAt: 100 } })
+    h.send({ type: 'run-start', meta: { sessionId: 'sw', configId: 'cfgW', configLabel: 'APP', provider: 'claude', projectCwd: '/work/alpha', startedAt: 101 } })
+    writeFileSync(join(dir, 'h1.jsonl'), jl('user', 'one in the home folder') + jl('assistant', 'ok'))
+    writeFileSync(join(dir, 'w1.jsonl'), jl('user', 'one in a work folder') + jl('assistant', 'ok'))
+    h.send({ type: 'transcript-bind', sessionId: 'sh', path: join(dir, 'h1.jsonl'), confidence: 'exact' })
+    h.send({ type: 'transcript-bind', sessionId: 'sw', path: join(dir, 'w1.jsonl'), confidence: 'exact' })
+    h.worker.tickNow()
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    h.send({ type: 'query', id: 1, kind: 'conversation-groups', args: { by: 'projects' } })
+    const res = (h.out.find((m) => m.type === 'query-result' && m.id === 1) as { rows: Array<{ groups: Array<{ name: string; home?: boolean }> }> }).rows[0].groups
+    expect(res.map((g) => [g.name === homedir(), g.home === true])).toEqual(expect.arrayContaining([[true, true], [false, false]]))
+    expect(res).toHaveLength(2)
+    h.send({ type: 'query', id: 2, kind: 'conversation-groups', args: { by: 'sideways' } })
+    expect(h.out.find((m) => m.type === 'error' && m.id === 2)).toBeDefined()
   })
 
   it('the re-entrancy guard clears in finally even when a drain throws (next tick still runs)', () => {
@@ -725,7 +762,7 @@ describe('transcripts-worker', () => {
     expect(err).toMatchObject({ type: 'error', id: 42 })
     expect((err as { message: string }).message).toMatch(/unknown query kind/)
     // The worker is still alive and serving.
-    h.send({ type: 'query', id: 43, kind: 'list-slots', args: {} })
+    h.send({ type: 'query', id: 43, kind: 'conversation-groups', args: { by: 'recent' } })
     expect(h.out.some((m) => m.type === 'query-result' && m.id === 43)).toBe(true)
   })
 
@@ -761,13 +798,13 @@ describe('transcripts-worker', () => {
     const h = makeWorker()
     bootWithRun(h)
     h.send({ type: 'shutdown' })
-    h.send({ type: 'query', id: 6, kind: 'list-slots', args: {} })
+    h.send({ type: 'query', id: 6, kind: 'conversation-groups', args: { by: 'recent' } })
     const err = h.out.find((m) => m.type === 'error' && m.id === 6)
     expect((err as { message: string }).message).toMatch(/before open/)
   })
 
   // -------------------------------------------------------------------------
-  // recent-sessions + session-config queries
+  // recent-sessions query
   // -------------------------------------------------------------------------
 
   it('recent-sessions returns sessions matching projectDir, ordered by lastActive DESC, respects limit', () => {
@@ -814,33 +851,6 @@ describe('transcripts-worker', () => {
     expect(resNone.rows).toHaveLength(0)
   })
 
-  it('session-config returns [{configId}] for known session and [] for unknown', () => {
-    const seed = openTranscriptsDb(dbPath)
-    seed.insertRun({
-      sessionId: 'sA', configId: 'cfgA', configLabel: 'A', provider: 'claude', startedAt: 100,
-    })
-    // sB has no configId (orphan)
-    seed.insertRun({
-      sessionId: 'sB', configLabel: 'B', provider: 'claude', startedAt: 200,
-    })
-    seed.close()
-
-    const h = makeWorker()
-    h.send({ type: 'open', dbPath })
-
-    h.send({ type: 'query', id: 20, kind: 'session-config', args: { sessionId: 'sA' } })
-    const resA = h.out.find((m) => m.type === 'query-result' && m.id === 20) as { rows: { configId: string | null }[] }
-    expect(resA.rows).toEqual([{ configId: 'cfgA' }])
-
-    h.send({ type: 'query', id: 21, kind: 'session-config', args: { sessionId: 'sB' } })
-    const resB = h.out.find((m) => m.type === 'query-result' && m.id === 21) as { rows: { configId: string | null }[] }
-    expect(resB.rows).toEqual([{ configId: null }])
-
-    h.send({ type: 'query', id: 22, kind: 'session-config', args: { sessionId: 'nobody' } })
-    const resNone = h.out.find((m) => m.type === 'query-result' && m.id === 22) as { rows: unknown[] }
-    expect(resNone.rows).toHaveLength(0)
-  })
-
   // P3.12 (row 31): a Codex rollout, end to end through the real DB.
   it('P3.12: a Codex rollout bound as codex-rollout is indexed with the Codex normalizer; read back with its provider; unbind retires it', () => {
     const h = makeWorker()
@@ -865,6 +875,7 @@ describe('transcripts-worker', () => {
       ['assistant', 'tool_call', 'shell', 'codex'],
       ['assistant', 'message', 'done', 'codex'],
     ])
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow() // a search places a hit through the model the build made
     h.send({ type: 'query', id: 32, kind: 'search', args: { query: 'INJECTED' } })
     expect((h.out.find((m) => m.type === 'query-result' && m.id === 32) as { rows: unknown[] }).rows).toHaveLength(0)
     h.send({ type: 'query', id: 33, kind: 'search', args: { query: 'codexNeedle' } })
@@ -918,7 +929,7 @@ describe('transcripts-worker', () => {
     expect(unknownRows()).toBeLessThan(4500)
     expect(unknownRows()).toBeGreaterThan(0)
     // A query posted between two steps is answered.
-    h.send({ type: 'query', id: 70, kind: 'list-slots', args: {} })
+    h.send({ type: 'query', id: 70, kind: 'conversation-groups', args: { by: 'recent' } })
     expect(h.out.some((m) => m.type === 'query-result' && m.id === 70)).toBe(true)
     for (let i = 0; i < 20 && cleanupState() !== 'done'; i++) h.worker.cleanupStepNow()
     expect(cleanupState()).toBe('done')

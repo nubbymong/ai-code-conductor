@@ -22,18 +22,18 @@
  *    cleaned up automatically).
  *
  * Stitching semantics:
- *  - Stitched order over a scope = runs ordered by (startedAt, runId), messages
- *    by idx within each run.
+ *  - Stitched order over a session = runs ordered by (startedAt, runId), messages
+ *    by idx within each run. Over a conversation = its shown spans ordered by
+ *    (startTs, runId), messages by idx within each (a copy is never read).
  *  - Whenever a returned page spans a run boundary, a synthesized
  *    { idx: -1, kind: 'relaunch' } row is inserted between the two runs. It is
  *    never stored in the DB and never counts against the page limit.
  */
 import Database from 'better-sqlite3'
 import { createHash } from 'crypto'
-import { dedupeSearchHits, type RankedSearchRow } from './search-dedupe'
 import { normaliseClaudeFolder } from './claude-folder-key'
 import {
-  JOIN_SCAN_ROWS, SUMMARY_MAX_CHARS, decideJoin, isNamingPrompt, isRotationDivider, labelText, leadingCopies, pairParts, rowKey, splitParts,
+  JOIN_SCAN_ROWS, SUMMARY_MAX_CHARS, chooseTitle, decideJoin, isNamingPrompt, isRotationDivider, labelText, leadingCopies, pairParts, rowKey, splitParts,
 } from './conversations'
 import type { Statement } from 'better-sqlite3'
 
@@ -76,30 +76,69 @@ export interface ResumableTranscript {
   readDigest: string | null
 }
 
-/** Shape returned by listSlots(). */
-export interface SlotSummary {
-  slotKey: string
-  configId: string | null
-  configLabel: string
-  accountEmail: string | null
-  lastActive: number
-  runCount: number
-  messageCount: number
-}
+/** The most conversations a page of the list holds, and hits a search answers. */
+export const CONVERSATIONS_PAGE_MAX = 200
 
-/** Shape returned by searchMessages(). */
-/** P3.12: the most rows a search reads before a Codex turn met again is dropped. */
-const SEARCH_ROWS_MAX = 2000
-
+/**
+ * Shape returned by searchMessages(): a hit placed in the conversation it is
+ * read in. A row that was only read again (a copy) is never a hit.
+ */
 export interface TranscriptSearchHit {
   runId: number
   idx: number
-  configId: string | null
-  sessionId: string
+  conversationId: number
+  ts: number
+  role: string
+  provider: string
+  projectCwd: string | null
+  machineId: string | null
   snippet: string
 }
 
-/** One message passed to appendMessages(). */
+/** How the list is grouped. */
+export type ConversationBy = 'recent' | 'projects' | 'machines' | 'accounts' | 'dates'
+
+/**
+ * One group of the list. key: 'live' or a day (YYYY-MM-DD, local time) for recent
+ * and dates, the project folder's key, the machine id ('' is this computer), the
+ * account ('' is none). name: the project folder, the machine id or the account;
+ * null where the key says it all. count: conversations in it (those with a reply
+ * only); live: how many of them are being written.
+ */
+export interface ConversationGroup {
+  key: string
+  name: string | null
+  count: number
+  live: number
+  lastTs: number
+}
+
+/** One row of the list. */
+export interface ConversationRow {
+  conversationId: number
+  title: string
+  provider: string
+  projectCwd: string | null
+  machineId: string | null
+  accountEmail: string | null
+  sessionId: string | null
+  nPrompt: number
+  nReply: number
+  nTool: number
+  firstTs: number
+  lastTs: number
+  live: boolean
+}
+
+/** A place in a conversation the outline marks: a prompt, or where a run took it up again. */
+export interface OutlineItem {
+  kind: 'prompt' | 'resume'
+  runId: number
+  idx: number
+  ts: number
+}
+
+/** One message passed to appendMessages(). *//** One message passed to appendMessages(). */
 export interface NewMessage {
   idx: number
   ts: number
@@ -110,7 +149,8 @@ export interface NewMessage {
   toolMeta?: string
 }
 
-export type TranscriptScope = { configId: string } | { sessionId: string }
+/** A conversation, or the runs of one session. */
+export type TranscriptScope = { conversationId: number } | { sessionId: string }
 
 /**
  * LOGS40: what a transcript says of the conversation itself, beside its rows:
@@ -280,8 +320,8 @@ export interface TranscriptsDb {
    * Append messages to a run in a single transaction. A duplicate (runId, idx)
    * throws (UNIQUE violation) and rolls back the whole batch.
    *
-   * Throws FOREIGN KEY constraint failed if the run does not exist (e.g. after
-   * deleteSlot — unlike clearAll, deleteSlot does NOT protect running runs).
+   * Throws FOREIGN KEY constraint failed if the run does not exist (e.g. it was
+   * left empty when its conversation was deleted).
    */
   appendMessages(runId: number, msgs: NewMessage[]): void
 
@@ -329,6 +369,31 @@ export interface TranscriptsDb {
   ): StitchedMessage[]
 
   /**
+   * LOGS40: the list's groups, newest first (recent: the live ones as one group
+   * first, then a group a day). Nothing while the one-time build is not done.
+   */
+  conversationGroups(by: ConversationBy): ConversationGroup[]
+
+  /**
+   * LOGS40: one page of a group, newest first, by (last time, id): `before` is
+   * the last row of the page before. A conversation with no reply is in no list.
+   */
+  conversations(args: { by: ConversationBy; key: string; before?: { lastTs: number; conversationId: number }; limit: number }): ConversationRow[]
+
+  /** LOGS40: the ticks of a conversation's outline, in reading order. */
+  outline(conversationId: number): OutlineItem[]
+
+  /** LOGS40: the conversation of the session's latest run (null when it has none). */
+  conversationForSession(sessionId: string): number | null
+
+  /**
+   * LOGS40: delete a conversation: every row of its spans (the copies too), the
+   * runs that leaves empty, and the conversation. Refused (deleted false) while
+   * it is being written or when no such conversation exists.
+   */
+  deleteConversation(conversationId: number): { deleted: boolean; deletedRuns: number; deletedMessages: number }
+
+  /**
    * LOGS40: one step of the one-time build of the conversation model, from
    * what older builds stored. Works while meta('conversations') is not 'done':
    * one transaction a call, over at most `maxRuns` runs, oldest first (by
@@ -343,27 +408,16 @@ export interface TranscriptsDb {
   conversationsBuilt(): boolean
 
   /**
-   * FTS search over message content. Tokens are double-quoted (FTS5 phrase
-   * rules) so operator words / syntax chars match literally and never throw.
+   * FTS search over message content, placed (see TranscriptSearchHit). Tokens are
+   * double-quoted (FTS5 phrase rules) so operator words / syntax chars match
+   * literally. A failure is thrown, never answered as no hits.
    */
   searchMessages(query: string, limit?: number): TranscriptSearchHit[]
 
   /**
-   * One row per configId; runs with configId NULL group per sessionId under
-   * slotKey `orphan:<sessionId>`. Identity fields (configLabel, accountEmail)
-   * come from the group's latest run.
+   * Delete all runs EXCEPT status='running' (their messages/transcripts kept), the
+   * conversations that leaves without a span, and count the others again.
    */
-  listSlots(): SlotSummary[]
-
-  /**
-   * Delete every run in the scope; FK cascade removes messages + transcripts.
-   * Note: unlike clearAll, deleteSlot does NOT protect running runs — a running
-   * run's runId becomes invalid after this call (appendMessages will throw
-   * FOREIGN KEY constraint failed if called with that runId).
-   */
-  deleteSlot(scope: TranscriptScope): { deletedRuns: number; deletedMessages: number }
-
-  /** Delete all runs EXCEPT status='running' (their messages/transcripts kept). */
   clearAll(): { deletedRuns: number; deletedMessages: number }
 
   /**
@@ -411,17 +465,10 @@ export interface TranscriptsDb {
   /**
    * One row per sessionId: lastActive = MAX(COALESCE(endedAt, startedAt)) across
    * all runs for the session; projectCwd comes from the session's LATEST run
-   * (same no-bare-column-with-MAX discipline as listSlots). Ordered by lastActive
+   * (an explicit subquery, no bare column beside MAX). Ordered by lastActive
    * DESC. Used by the Memory page to show recent sessions for a project.
    */
   sessionActivity(): Array<{ sessionId: string; lastActive: number; projectCwd: string | null; provider: string }>
-
-  /**
-   * Returns the configId of the latest run for sessionId, or null when the
-   * session exists but has no configId. Returns null (not a wrapped object) when
-   * no run for sessionId exists at all.
-   */
-  sessionConfig(sessionId: string): { configId: string | null } | null
 
   /**
    * #480: upsert the durable session -> conversation record. Called on every
@@ -963,85 +1010,100 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const orderAsc = `ORDER BY r.startedAt ASC, r.runId ASC, m.idx ASC`
   const orderDesc = `ORDER BY r.startedAt DESC, r.runId DESC, m.idx DESC`
   // Row-value comparison against the stitched-order key of the anchor pair.
-  const beforeAnchor = `(r.startedAt, r.runId, m.idx) < (@aStartedAt, @aRunId, @aIdx)`
-  const afterAnchor = `(r.startedAt, r.runId, m.idx) > (@aStartedAt, @aRunId, @aIdx)`
+  const beforeAnchor = `(r.startedAt, r.runId, m.idx) < (@aKey, @aRunId, @aIdx)`
+  const afterAnchor = `(r.startedAt, r.runId, m.idx) > (@aKey, @aRunId, @aIdx)`
 
   // LOG1: a stored row of kind 'unknown' (one an older build wrote: empty
   // content, the record's line in raw) is never part of a page, so a page holds
   // the real rows it was asked for even where the one-time clean-up has not
   // reached yet.
   const realRow = `m.kind <> 'unknown'`
-  const makePageStmts = (scopeCol: 'configId' | 'sessionId') => ({
+  type PageStmts = { tail: Statement; older: Statement; newer: Statement }
+  const sessionPage: PageStmts = {
     // tail: last @limit rows, fetched DESC then reversed to ASC by the caller
-    tail: sqlite.prepare(`${pageSelect} WHERE r.${scopeCol} = @scope AND ${realRow} ${orderDesc} LIMIT @limit`),
+    tail: sqlite.prepare(`${pageSelect} WHERE r.sessionId = @scope AND ${realRow} ${orderDesc} LIMIT @limit`),
     // older: nearest @limit rows strictly before the anchor, DESC then reversed
-    older: sqlite.prepare(
-      `${pageSelect} WHERE r.${scopeCol} = @scope AND ${realRow} AND ${beforeAnchor} ${orderDesc} LIMIT @limit`,
-    ),
+    older: sqlite.prepare(`${pageSelect} WHERE r.sessionId = @scope AND ${realRow} AND ${beforeAnchor} ${orderDesc} LIMIT @limit`),
     // newer: first @limit rows strictly after the anchor, already ASC
-    newer: sqlite.prepare(
-      `${pageSelect} WHERE r.${scopeCol} = @scope AND ${realRow} AND ${afterAnchor} ${orderAsc} LIMIT @limit`,
-    ),
-  })
-  const stmtPage = {
-    configId: makePageStmts('configId'),
-    sessionId: makePageStmts('sessionId'),
+    newer: sqlite.prepare(`${pageSelect} WHERE r.sessionId = @scope AND ${realRow} AND ${afterAnchor} ${orderAsc} LIMIT @limit`),
   }
 
-  // ---- search ----
-  // snippet() uses FTS column index 0 (content), marks up to 16 tokens.
-  // P3.12: with each hit's provider, role, time and words, so a turn indexed
-  // by two sessions is listed once (search-dedupe.ts; P3.16 M1: a Claude
-  // turn as a Codex one, by the run's transcript paths of either format).
-  const stmtSearchMessages: Statement = sqlite.prepare(`
-    SELECT m.runId AS runId, m.idx AS idx, r.configId AS configId, r.sessionId AS sessionId,
-           snippet(messages_fts, 0, '[', ']', '...', 16) AS snippet,
-           r.provider AS provider, m.role AS role, m.ts AS ts, m.content AS content,
-           (SELECT group_concat(t.path, char(10)) FROM transcripts t WHERE t.runId = m.runId) AS transcriptPaths
-    FROM messages_fts
-    JOIN messages m ON m.id = messages_fts.rowid
+  // A conversation reads through its shown spans, in (startTs, runId, idx) order;
+  // where a row stands is the start of the span it is in.
+  const convSelect = `
+    SELECT m.runId AS runId, m.idx AS idx, m.ts AS ts, m.role AS role, m.kind AS kind,
+           m.content AS content, m.toolName AS toolName, m.toolMeta AS toolMeta,
+           r.startedAt AS runStartedAt, r.provider AS provider
+    FROM conversation_spans s
+    JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
     JOIN runs r ON r.runId = m.runId
-    WHERE messages_fts MATCH @query
-    ORDER BY rank
-    LIMIT @limit
+  `
+  const convWhere = `WHERE s.convId = @scope AND s.shown = 1 AND ${realRow}`
+  const convOrderAsc = 'ORDER BY s.startTs ASC, s.runId ASC, m.idx ASC'
+  const convOrderDesc = 'ORDER BY s.startTs DESC, s.runId DESC, m.idx DESC'
+  const conversationPage: PageStmts = {
+    tail: sqlite.prepare(`${convSelect} ${convWhere} ${convOrderDesc} LIMIT @limit`),
+    older: sqlite.prepare(`${convSelect} ${convWhere} AND (s.startTs, s.runId, m.idx) < (@aKey, @aRunId, @aIdx) ${convOrderDesc} LIMIT @limit`),
+    newer: sqlite.prepare(`${convSelect} ${convWhere} AND (s.startTs, s.runId, m.idx) > (@aKey, @aRunId, @aIdx) ${convOrderAsc} LIMIT @limit`),
+  }
+  const stmtAnchorSpan: Statement = sqlite.prepare(`
+    SELECT startTs FROM conversation_spans
+    WHERE convId = @convId AND runId = @runId AND shown = 1 AND fromIdx <= @idx
+    ORDER BY fromIdx DESC LIMIT 1
   `)
+  // A divider (idx -1) stands at the start of the run's first shown span.
+  const stmtFirstSpanOfRun: Statement = sqlite.prepare(
+    'SELECT startTs FROM conversation_spans WHERE convId = ? AND runId = ? AND shown = 1 ORDER BY fromIdx LIMIT 1',
+  )
 
-  // ---- slots ----
-  // One row per configId; configId-null runs group per sessionId under
-  // 'orphan:<sessionId>'. Identity fields come from the group's latest run
-  // (resolved explicitly — no reliance on SQLite's bare-column-with-MAX quirk).
-  const stmtListSlots: Statement = sqlite.prepare(`
-    WITH keyed AS (
-      SELECT runId, sessionId, configId, startedAt, endedAt,
-             CASE WHEN configId IS NULL THEN 'orphan:' || sessionId ELSE configId END AS slotKey
-      FROM runs
-    ),
-    grouped AS (
-      SELECT slotKey,
-             MAX(COALESCE(endedAt, startedAt)) AS lastActive,
-             COUNT(*) AS runCount
-      FROM keyed
-      GROUP BY slotKey
-    )
-    SELECT g.slotKey AS slotKey,
-           lr.configId AS configId,
-           lr.configLabel AS configLabel,
-           lr.accountEmail AS accountEmail,
-           g.lastActive AS lastActive,
-           g.runCount AS runCount,
-           (SELECT COUNT(*) FROM messages m JOIN keyed k ON k.runId = m.runId
-            WHERE k.slotKey = g.slotKey) AS messageCount
-    FROM grouped g
-    JOIN runs lr ON lr.runId = (
-      SELECT runId FROM keyed WHERE slotKey = g.slotKey ORDER BY startedAt DESC, runId DESC LIMIT 1
-    )
-    ORDER BY g.lastActive DESC
-  `)
+  /** One page, from the tail or from an anchor pair; `keyOf` is where the anchor stands in the scope's order. */
+  const readPage = (
+    stmts: PageStmts,
+    scope: number | string,
+    keyOf: (runId: number, idx: number) => number | null,
+    page: { anchor: 'tail' | { runId: number; idx: number }; dir: 'older' | 'newer'; limit: number },
+  ): StitchedMessage[] => {
+    let rows: PageRow[]
+    if (page.anchor === 'tail') {
+      // Nothing exists after the tail.
+      if (page.dir === 'newer') return []
+      rows = stmts.tail.all({ scope, limit: page.limit }) as PageRow[]
+      rows.reverse()
+      return stitchRows(rows)
+    }
 
+    const anchorRun = stmtGetRunStartedAt.get(page.anchor.runId) as { startedAt: number; provider: string } | undefined
+    if (!anchorRun) return []
+    const aKey = keyOf(page.anchor.runId, page.anchor.idx)
+    if (aKey === null) return []
+    const params = { scope, aKey, aRunId: page.anchor.runId, aIdx: page.anchor.idx, limit: page.limit }
+
+    const stitchOpts: StitchOptions = {}
+
+    if (page.dir === 'older') {
+      rows = stmts.older.all(params) as PageRow[]
+      rows.reverse()
+      // Page-seam: if the last row belongs to a DIFFERENT run than the anchor
+      // and the anchor is not itself a divider (idx === -1), synthesize a
+      // trailing divider so consumers concatenating pages see the boundary.
+      if (rows.length > 0 && rows[rows.length - 1].runId !== page.anchor.runId && page.anchor.idx !== -1) {
+        stitchOpts.trailingDivider = { runId: page.anchor.runId, ts: anchorRun.startedAt, provider: anchorRun.provider }
+      }
+    } else {
+      rows = stmts.newer.all(params) as PageRow[]
+      // Page-seam: if the first row belongs to a DIFFERENT run than the anchor,
+      // synthesize a leading divider before the first row.
+      if (rows.length > 0 && rows[0].runId !== page.anchor.runId) {
+        stitchOpts.leadingDivider = { runId: rows[0].runId, ts: rows[0].runStartedAt, provider: rows[0].provider }
+      }
+    }
+
+    return stitchRows(rows, stitchOpts)
+  }
   // ---- session activity (Memory page: recent sessions per project) ----
-  // Grouped per sessionId; lastActive mirrors listSlots' MAX(COALESCE(endedAt,
-  // startedAt)); projectCwd comes from the session's LATEST run (explicit
-  // subquery — same no-bare-column-with-MAX discipline as listSlots).
+  // Grouped per sessionId; lastActive = MAX(COALESCE(endedAt, startedAt));
+  // projectCwd comes from the session's LATEST run (explicit subquery — no bare
+  // column beside MAX).
   const stmtSessionActivity: Statement = sqlite.prepare(`
     WITH grouped AS (
       SELECT sessionId, MAX(COALESCE(endedAt, startedAt)) AS lastActive
@@ -1054,45 +1116,6 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     )
     ORDER BY g.lastActive DESC
   `)
-  const stmtSessionConfig: Statement = sqlite.prepare(
-    `SELECT configId FROM runs WHERE sessionId = ? ORDER BY startedAt DESC, runId DESC LIMIT 1`,
-  )
-
-  // ---- deletes ----
-  const stmtCountMessagesByConfig: Statement = sqlite.prepare(
-    `SELECT COUNT(*) AS c FROM messages m JOIN runs r ON r.runId = m.runId WHERE r.configId = ?`,
-  )
-  const stmtDeleteRunsByConfig: Statement = sqlite.prepare(`DELETE FROM runs WHERE configId = ?`)
-  const stmtCountMessagesBySession: Statement = sqlite.prepare(
-    `SELECT COUNT(*) AS c FROM messages m JOIN runs r ON r.runId = m.runId WHERE r.sessionId = ?`,
-  )
-  const stmtDeleteRunsBySession: Statement = sqlite.prepare(`DELETE FROM runs WHERE sessionId = ?`)
-
-  // Count first (inside the txn, so it's consistent), then delete — the FK
-  // CASCADE + messages_ad trigger clean up messages, transcripts and FTS rows.
-  const runDeleteSlot = sqlite.transaction(
-    (scope: TranscriptScope): { deletedRuns: number; deletedMessages: number } => {
-      if ('configId' in scope) {
-        const row = stmtCountMessagesByConfig.get(scope.configId) as { c: number }
-        const info = stmtDeleteRunsByConfig.run(scope.configId)
-        return { deletedRuns: info.changes, deletedMessages: row.c }
-      }
-      const row = stmtCountMessagesBySession.get(scope.sessionId) as { c: number }
-      const info = stmtDeleteRunsBySession.run(scope.sessionId)
-      return { deletedRuns: info.changes, deletedMessages: row.c }
-    },
-  )
-
-  const stmtCountNonRunningMessages: Statement = sqlite.prepare(
-    `SELECT COUNT(*) AS c FROM messages m JOIN runs r ON r.runId = m.runId WHERE r.status != 'running'`,
-  )
-  const stmtDeleteNonRunningRuns: Statement = sqlite.prepare(`DELETE FROM runs WHERE status != 'running'`)
-
-  const runClearAll = sqlite.transaction((): { deletedRuns: number; deletedMessages: number } => {
-    const row = stmtCountNonRunningMessages.get() as { c: number }
-    const info = stmtDeleteNonRunningRuns.run()
-    return { deletedRuns: info.changes, deletedMessages: row.c }
-  })
 
   // ---- ingest stats ----
   const stmtLatestOpenRun: Statement = sqlite.prepare(`
@@ -1538,6 +1561,138 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   )
   const stmtNameSet: Statement = sqlite.prepare('UPDATE conversations SET name = ? WHERE convId = ?')
 
+  // ---- reading the conversations ----
+  // The conversations a list shows are those with a reply, each with its day (local
+  // time), the account of its last run, and whether it is being written (a span
+  // still open on a run that is running).
+  const listBase = `
+    WITH live AS (
+      SELECT DISTINCT s.convId AS convId FROM conversation_spans s JOIN runs r ON r.runId = s.runId
+      WHERE s.toIdx IS NULL AND r.status = 'running'
+    ),
+    c AS (
+      SELECT x.convId AS convId, x.projectKey AS projectKey, x.machineId AS machineId, x.lastTs AS lastTs,
+             (x.convId IN (SELECT convId FROM live)) AS isLive,
+             COALESCE((SELECT accountEmail FROM runs WHERE runId = x.lastRunId), '') AS account,
+             date(x.lastTs / 1000, 'unixepoch', 'localtime') AS day
+      FROM conversations x WHERE x.nReply > 0 AND x.lastTs >= 0
+    )`
+  const groupTail = 'COUNT(*) AS count, SUM(isLive) AS live, MAX(lastTs) AS lastTs FROM c'
+  const groupSql: Record<ConversationBy, string> = {
+    recent: `SELECT CASE WHEN isLive = 1 THEN 'live' ELSE day END AS gkey, NULL AS name, ${groupTail}
+             GROUP BY gkey ORDER BY (gkey = 'live') DESC, gkey DESC`,
+    dates: `SELECT day AS gkey, NULL AS name, ${groupTail} GROUP BY day ORDER BY day DESC`,
+    projects: `SELECT projectKey AS gkey,
+                      (SELECT y.projectCwd FROM conversations y WHERE y.projectKey = c.projectKey AND y.nReply > 0 AND y.lastTs >= 0
+                       ORDER BY y.lastTs DESC, y.convId DESC LIMIT 1) AS name, ${groupTail}
+               GROUP BY projectKey ORDER BY MAX(lastTs) DESC, projectKey`,
+    machines: `SELECT COALESCE(machineId, '') AS gkey, NULLIF(COALESCE(machineId, ''), '') AS name, ${groupTail}
+               GROUP BY gkey ORDER BY MAX(lastTs) DESC, gkey`,
+    accounts: `SELECT account AS gkey, NULLIF(account, '') AS name, ${groupTail} GROUP BY account ORDER BY MAX(lastTs) DESC, account`,
+  }
+  const listWhere: Record<ConversationBy, string> = {
+    recent: `(CASE WHEN c.isLive = 1 THEN 'live' ELSE c.day END) = @key`,
+    dates: 'c.day = @key',
+    projects: 'c.projectKey = @key',
+    machines: `COALESCE(c.machineId, '') = @key`,
+    accounts: 'c.account = @key',
+  }
+  const stmtGroups: Record<ConversationBy, Statement> = {
+    recent: sqlite.prepare(`${listBase} ${groupSql.recent}`),
+    dates: sqlite.prepare(`${listBase} ${groupSql.dates}`),
+    projects: sqlite.prepare(`${listBase} ${groupSql.projects}`),
+    machines: sqlite.prepare(`${listBase} ${groupSql.machines}`),
+    accounts: sqlite.prepare(`${listBase} ${groupSql.accounts}`),
+  }
+  const listSql = (by: ConversationBy): string => `${listBase}
+    SELECT x.convId AS conversationId, x.name AS name, x.harnessTitle AS harnessTitle, x.firstPrompt AS firstPrompt,
+           r.configLabel AS configLabel, x.provider AS provider, x.projectCwd AS projectCwd, x.machineId AS machineId,
+           r.accountEmail AS accountEmail, r.sessionId AS sessionId, x.nPrompt AS nPrompt, x.nReply AS nReply, x.nTool AS nTool,
+           x.firstTs AS firstTs, x.lastTs AS lastTs, c.isLive AS isLive
+    FROM c JOIN conversations x ON x.convId = c.convId LEFT JOIN runs r ON r.runId = x.lastRunId
+    WHERE ${listWhere[by]} AND (@hasBefore = 0 OR (x.lastTs, x.convId) < (@bLastTs, @bId))
+    ORDER BY x.lastTs DESC, x.convId DESC LIMIT @limit`
+  const stmtList: Record<ConversationBy, Statement> = {
+    recent: sqlite.prepare(listSql('recent')),
+    dates: sqlite.prepare(listSql('dates')),
+    projects: sqlite.prepare(listSql('projects')),
+    machines: sqlite.prepare(listSql('machines')),
+    accounts: sqlite.prepare(listSql('accounts')),
+  }
+  // The prompt index (idx_messages_prompt) serves the outline's join.
+  const stmtOutline: Statement = sqlite.prepare(`
+    SELECT s.runId AS runId, s.fromIdx AS fromIdx, s.startTs AS startTs, m.idx AS idx, m.ts AS ts
+    FROM conversation_spans s
+    LEFT JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
+                        AND m.role = 'user' AND m.kind = 'message'
+    WHERE s.convId = ? AND s.shown = 1
+    ORDER BY s.startTs, s.runId, s.fromIdx, m.idx
+  `)
+  const stmtConvOfSession: Statement = sqlite.prepare(`
+    SELECT s.convId AS convId FROM conversation_spans s JOIN runs r ON r.runId = s.runId
+    WHERE r.sessionId = ? ORDER BY r.startedAt DESC, r.runId DESC, s.fromIdx DESC LIMIT 1
+  `)
+  // A hit is placed through the span its row is in; a copy (shown 0) is left out.
+  const stmtSearchMessages: Statement = sqlite.prepare(`
+    SELECT m.runId AS runId, m.idx AS idx, s.convId AS conversationId, m.ts AS ts, m.role AS role,
+           r.provider AS provider, c.projectCwd AS projectCwd, c.machineId AS machineId,
+           snippet(messages_fts, 0, '[', ']', '...', 16) AS snippet
+    FROM messages_fts
+    JOIN messages m ON m.id = messages_fts.rowid
+    JOIN runs r ON r.runId = m.runId
+    JOIN conversation_spans s ON s.runId = m.runId
+         AND s.fromIdx = (SELECT MAX(p.fromIdx) FROM conversation_spans p WHERE p.runId = m.runId AND p.fromIdx <= m.idx)
+    JOIN conversations c ON c.convId = s.convId
+    WHERE messages_fts MATCH @query AND s.shown = 1 AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
+    ORDER BY rank
+    LIMIT @limit
+  `)
+
+  // ---- deletes ----
+  const stmtConvExists: Statement = sqlite.prepare('SELECT 1 AS x FROM conversations WHERE convId = ?')
+  const stmtConvIsLive: Statement = sqlite.prepare(`
+    SELECT 1 AS x FROM conversation_spans s JOIN runs r ON r.runId = s.runId
+    WHERE s.convId = ? AND s.toIdx IS NULL AND r.status = 'running' LIMIT 1
+  `)
+  const stmtConvSpans: Statement = sqlite.prepare('SELECT runId, fromIdx, toIdx FROM conversation_spans WHERE convId = ?')
+  const stmtDeleteSpanRows: Statement = sqlite.prepare(
+    'DELETE FROM messages WHERE runId = @runId AND idx >= @fromIdx AND (@toIdx IS NULL OR idx <= @toIdx)',
+  )
+  const stmtDeleteEmptyRun: Statement = sqlite.prepare(
+    `DELETE FROM runs WHERE runId = ? AND status <> 'running' AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.runId = runs.runId)`,
+  )
+  // Every row of the conversation's spans goes, copies too (they are only a replay of what
+  // another conversation holds, and mean nothing without it); a run that is left with no row goes.
+  const runDeleteConversation = sqlite.transaction((convId: number): { deleted: boolean; deletedRuns: number; deletedMessages: number } => {
+    const refused = { deleted: false, deletedRuns: 0, deletedMessages: 0 }
+    if (!stmtConvExists.get(convId) || stmtConvIsLive.get(convId)) return refused
+    const spans = stmtConvSpans.all(convId) as Array<{ runId: number; fromIdx: number; toIdx: number | null }>
+    let deletedMessages = 0
+    for (const sp of spans) deletedMessages += stmtDeleteSpanRows.run({ runId: sp.runId, fromIdx: sp.fromIdx, toIdx: sp.toIdx }).changes
+    stmtConvDelete.run(convId)
+    let deletedRuns = 0
+    for (const runId of new Set(spans.map((sp) => sp.runId))) deletedRuns += stmtDeleteEmptyRun.run(runId).changes
+    return { deleted: true, deletedRuns, deletedMessages }
+  })
+
+  const stmtCountNonRunningMessages: Statement = sqlite.prepare(
+    `SELECT COUNT(*) AS c FROM messages m JOIN runs r ON r.runId = m.runId WHERE r.status != 'running'`,
+  )
+  const stmtDeleteNonRunningRuns: Statement = sqlite.prepare(`DELETE FROM runs WHERE status != 'running'`)
+  const stmtConvsOfEndedRuns: Statement = sqlite.prepare(
+    `SELECT DISTINCT convId FROM conversation_spans WHERE runId IN (SELECT runId FROM runs WHERE status <> 'running')`,
+  )
+  const runClearAll = sqlite.transaction((): { deletedRuns: number; deletedMessages: number } => {
+    const touched = stmtConvsOfEndedRuns.all() as Array<{ convId: number }>
+    const row = stmtCountNonRunningMessages.get() as { c: number }
+    const info = stmtDeleteNonRunningRuns.run()
+    for (const { convId } of touched) {
+      if ((stmtSpanCountOf.get(convId) as { c: number }).c === 0) stmtConvDelete.run(convId)
+      else recountConversation(convId)
+    }
+    return { deletedRuns: info.changes, deletedMessages: row.c }
+  })
+
   // ---- the one-time build ----
   const stmtRunsAfter: Statement = sqlite.prepare(`
     SELECT runId, provider, projectCwd, status FROM runs
@@ -1752,71 +1907,79 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
 
     readMessagesPage(scope, page) {
       if (page.limit <= 0) return []
-      const scopeCol = 'configId' in scope ? ('configId' as const) : ('sessionId' as const)
-      const scopeValue = 'configId' in scope ? scope.configId : scope.sessionId
-      const stmts = stmtPage[scopeCol]
-
-      let rows: PageRow[]
-      if (page.anchor === 'tail') {
-        // Nothing exists after the tail.
-        if (page.dir === 'newer') return []
-        rows = stmts.tail.all({ scope: scopeValue, limit: page.limit }) as PageRow[]
-        rows.reverse()
-        return stitchRows(rows)
+      if ('conversationId' in scope) {
+        const convId = scope.conversationId
+        return readPage(conversationPage, convId, (runId, idx) => {
+          const at = (idx < 0 ? stmtFirstSpanOfRun.get(convId, runId) : stmtAnchorSpan.get({ convId, runId, idx })) as { startTs: number } | undefined
+          return at ? at.startTs : null
+        }, page)
       }
-
-      const anchorRun = stmtGetRunStartedAt.get(page.anchor.runId) as { startedAt: number; provider: string } | undefined
-      if (!anchorRun) return []
-      const params = {
-        scope: scopeValue,
-        aStartedAt: anchorRun.startedAt,
-        aRunId: page.anchor.runId,
-        aIdx: page.anchor.idx,
-        limit: page.limit,
-      }
-
-      const stitchOpts: StitchOptions = {}
-
-      if (page.dir === 'older') {
-        rows = stmts.older.all(params) as PageRow[]
-        rows.reverse()
-        // Page-seam: if the last row belongs to a DIFFERENT run than the anchor
-        // and the anchor is not itself a divider (idx === -1), synthesize a
-        // trailing divider so consumers concatenating pages see the boundary.
-        if (rows.length > 0 && rows[rows.length - 1].runId !== page.anchor.runId && page.anchor.idx !== -1) {
-          stitchOpts.trailingDivider = { runId: page.anchor.runId, ts: anchorRun.startedAt, provider: anchorRun.provider }
-        }
-      } else {
-        rows = stmts.newer.all(params) as PageRow[]
-        // Page-seam: if the first row belongs to a DIFFERENT run than the anchor,
-        // synthesize a leading divider before the first row.
-        if (rows.length > 0 && rows[0].runId !== page.anchor.runId) {
-          stitchOpts.leadingDivider = { runId: rows[0].runId, ts: rows[0].runStartedAt, provider: rows[0].provider }
-        }
-      }
-
-      return stitchRows(rows, stitchOpts)
+      return readPage(sessionPage, scope.sessionId, (runId) => (stmtGetRunStartedAt.get(runId) as { startedAt: number } | undefined)?.startedAt ?? null, page)
     },
 
     searchMessages(query, limit = 50) {
       const safeQuery = sanitizeFtsQuery(query)
       if (!safeQuery) return []
-      try {
-        // Enough rows for the limit after a turn met again is dropped.
-        const rows = stmtSearchMessages.all({ query: safeQuery, limit: Math.min(limit * 4, SEARCH_ROWS_MAX) }) as RankedSearchRow[]
-        return dedupeSearchHits(rows, limit) as TranscriptSearchHit[]
-      } catch {
-        // If FTS still chokes on a malformed query, return empty rather than throwing
-        return []
+      return stmtSearchMessages.all({ query: safeQuery, limit: Math.max(1, Math.min(Math.floor(limit), CONVERSATIONS_PAGE_MAX)) }) as TranscriptSearchHit[]
+    },
+
+    conversationGroups(by) {
+      if (metaValue('conversations') !== 'done') return []
+      const rows = stmtGroups[by].all() as Array<{ gkey: string; name: string | null; count: number; live: number | null; lastTs: number }>
+      return rows.map((r) => ({ key: r.gkey, name: r.name, count: r.count, live: r.live ?? 0, lastTs: r.lastTs }))
+    },
+
+    conversations({ by, key, before, limit }) {
+      const n = Math.min(Math.floor(limit), CONVERSATIONS_PAGE_MAX)
+      if (!(n > 0) || metaValue('conversations') !== 'done') return []
+      const rows = stmtList[by].all({
+        key, limit: n, hasBefore: before ? 1 : 0, bLastTs: before?.lastTs ?? 0, bId: before?.conversationId ?? 0,
+      }) as Array<{
+        conversationId: number; name: string | null; harnessTitle: string | null; firstPrompt: string | null; configLabel: string | null
+        provider: string; projectCwd: string | null; machineId: string | null; accountEmail: string | null; sessionId: string | null
+        nPrompt: number; nReply: number; nTool: number; firstTs: number; lastTs: number; isLive: number
+      }>
+      return rows.map((r) => ({
+        conversationId: r.conversationId,
+        title: chooseTitle(r),
+        provider: r.provider,
+        projectCwd: r.projectCwd,
+        machineId: r.machineId,
+        accountEmail: r.accountEmail,
+        sessionId: r.sessionId,
+        nPrompt: r.nPrompt,
+        nReply: r.nReply,
+        nTool: r.nTool,
+        firstTs: r.firstTs,
+        lastTs: r.lastTs,
+        live: r.isLive === 1,
+      }))
+    },
+
+    outline(conversationId) {
+      const items: OutlineItem[] = []
+      let span = ''
+      let first = true
+      for (const r of stmtOutline.iterate(conversationId) as IterableIterator<{ runId: number; fromIdx: number; startTs: number; idx: number | null; ts: number | null }>) {
+        const at = `${r.runId}:${r.fromIdx}`
+        if (at !== span) {
+          span = at
+          // where a run took the conversation up again: a longer tick than a prompt's
+          if (!first && r.startTs >= 0) items.push({ kind: 'resume', runId: r.runId, idx: r.fromIdx, ts: r.startTs })
+          first = false
+        }
+        if (r.idx !== null && r.ts !== null) items.push({ kind: 'prompt', runId: r.runId, idx: r.idx, ts: r.ts })
       }
+      return items
     },
 
-    listSlots() {
-      return stmtListSlots.all() as SlotSummary[]
+    conversationForSession(sessionId) {
+      const row = stmtConvOfSession.get(sessionId) as { convId: number } | undefined
+      return row ? row.convId : null
     },
 
-    deleteSlot(scope) {
-      return runDeleteSlot(scope)
+    deleteConversation(conversationId) {
+      return runDeleteConversation(conversationId)
     },
 
     clearAll() {
@@ -1879,10 +2042,6 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       return stmtSessionActivity.all() as Array<{ sessionId: string; lastActive: number; projectCwd: string | null; provider: string }>
     },
 
-    sessionConfig(sessionId: string) {
-      const row = stmtSessionConfig.get(sessionId) as { configId: string | null } | undefined
-      return row ?? null
-    },
 
     upsertSessionConversation(row) {
       // A synced commit. With WAL and synchronous=NORMAL a

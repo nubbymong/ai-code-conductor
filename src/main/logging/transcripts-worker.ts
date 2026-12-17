@@ -46,12 +46,12 @@
 import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
 import { basename as pathBasename, dirname as pathDirname } from 'path'
-import { tmpdir } from 'os'
-import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
+import { homedir, tmpdir } from 'os'
+import { claudeFolderKey, claudeProjectsRootKey, normaliseClaudeFolder } from './claude-folder-key'
 import { CODEX_FOLDER_KEY_PREFIX, codexFolderKey, codexSessionMetaCwd } from './codex-folder-key'
 import { readBoundedFirstLine } from './bounded-first-line'
 import { openTranscriptsDb } from './transcripts-db'
-import type { TranscriptsDb, NewMessage, TranscriptScope } from './transcripts-db'
+import type { TranscriptsDb, NewMessage, TranscriptScope, ConversationBy } from './transcripts-db'
 import { makeNormalizer, classifyUserText, PARSER_VERSION } from './transcript-normalizer'
 import { makeCodexRolloutNormalizer, classifyCodexUserText, CODEX_PARSER_VERSION } from './codex-rollout-normalizer'
 import { mangleCwdToProjectDir } from '../../shared/project-key'
@@ -1035,17 +1035,67 @@ export function createTranscriptsWorker(
   // -------------------------------------------------------------------------
 
   function scopeFromArgs(args: Record<string, unknown>): TranscriptScope {
-    if (typeof args.configId === 'string') return { configId: args.configId }
+    if (typeof args.conversationId === 'number') return { conversationId: args.conversationId }
     if (typeof args.sessionId === 'string') return { sessionId: args.sessionId }
-    throw new Error('query args must include configId or sessionId')
+    throw new Error('query args must include conversationId or sessionId')
+  }
+
+  const BY_KINDS: readonly ConversationBy[] = ['recent', 'projects', 'machines', 'accounts', 'dates']
+  function byFromArgs(args: Record<string, unknown>): ConversationBy {
+    const by = BY_KINDS.find((k) => k === args.by)
+    if (!by) throw new Error('query args must name how the list is grouped')
+    return by
+  }
+
+  /** The folder key of the home folder, which the list names 'Home folder'. */
+  function homeFolderKey(): string {
+    try {
+      return normaliseClaudeFolder(homedir())
+    } catch {
+      return ''
+    }
   }
 
   function handleQuery(id: number, kind: string, args: Record<string, unknown>): void {
     let rows: unknown[]
     switch (kind) {
-      case 'list-slots':
-        rows = db!.listSlots()
+      case 'conversation-groups': {
+        // The answer says whether the one-time build is still running (the page draws bars, no groups).
+        const by = byFromArgs(args)
+        const home = by === 'projects' ? homeFolderKey() : ''
+        const groups = db!.conversationGroups(by).map((g) => (home !== '' && g.key === home ? { ...g, home: true } : g))
+        rows = [{ building: !db!.conversationsBuilt(), groups }]
         break
+      }
+      case 'conversations': {
+        const before = args.before as Record<string, unknown> | null | undefined
+        rows = db!.conversations({
+          by: byFromArgs(args),
+          key: typeof args.key === 'string' ? args.key : '',
+          before: before && typeof before.lastTs === 'number' && typeof before.conversationId === 'number'
+            ? { lastTs: before.lastTs, conversationId: before.conversationId }
+            : undefined,
+          limit: typeof args.limit === 'number' ? args.limit : 50,
+        })
+        break
+      }
+      case 'outline':
+        rows = db!.outline(typeof args.conversationId === 'number' ? args.conversationId : -1)
+        break
+      case 'conversation-for-session': {
+        const convId = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
+        rows = convId === null ? [] : [{ conversationId: convId }]
+        break
+      }
+      case 'delete-conversation': {
+        const res = db!.deleteConversation(typeof args.conversationId === 'number' ? args.conversationId : -1)
+        if (res.deleted) {
+          db!.checkpoint() // honest dbBytes after a delete
+          healthOwed = true // settle() posts the smaller size: no interval beats any more
+        }
+        rows = [res]
+        break
+      }
       case 'read-messages': {
         const scope = scopeFromArgs(args)
         const a = args.anchor
@@ -1072,13 +1122,6 @@ export function createTranscriptsWorker(
         rows = res ? [res] : []
         break
       }
-      case 'delete-slot': {
-        const res = db!.deleteSlot(scopeFromArgs(args))
-        db!.checkpoint() // honest dbBytes after a delete
-        healthOwed = true // settle() posts the smaller size: no interval beats any more
-        rows = [res]
-        break
-      }
       case 'clear-all': {
         const res = db!.clearAll()
         db!.checkpoint()
@@ -1095,12 +1138,6 @@ export function createTranscriptsWorker(
           .filter((r) => r.provider === 'claude' && r.projectCwd !== null && mangleCwdToProjectDir(r.projectCwd) === projectDir)
           .slice(0, limit)
           .map((r) => ({ sessionId: r.sessionId, lastActive: r.lastActive }))
-        break
-      }
-      case 'session-config': {
-        const sessionId = typeof args.sessionId === 'string' ? args.sessionId : ''
-        const res = db!.sessionConfig(sessionId)
-        rows = res ? [res] : []
         break
       }
       case 'session-conversation': {

@@ -73,6 +73,12 @@ describe('transcripts-db', () => {
     ...over,
   })
 
+  // The conversation model of what the tests stored: bind a file to a run first (a run with no file has no conversation).
+  const buildModel = (): void => {
+    const deps = { classify: () => 'message', fileKey: (p: string) => p.split('/').pop() ?? p }
+    for (let i = 0; i < 20 && db.buildStep(5, deps).state !== 'done'; i++) { /* step */ }
+  }
+
   // -------------------------------------------------------------------------
   // 1. schema + reopen
   // -------------------------------------------------------------------------
@@ -277,10 +283,11 @@ describe('transcripts-db', () => {
     expect(db.nextIdx(r2)).toBe(0)
   })
 
-  it('appendMessages throws FOREIGN KEY constraint when the run has been deleted by deleteSlot', () => {
+  it('appendMessages throws FOREIGN KEY constraint when the run has been deleted by clear all', () => {
     const r1 = db.insertRun(runMeta({ configId: 'cfgFK', startedAt: 100 }))
     db.appendMessages(r1, [msg(0)])
-    db.deleteSlot({ configId: 'cfgFK' })
+    db.closeRun('s1', 150, 'exited')
+    db.clearAll()
     // The run no longer exists — FOREIGN KEY constraint must fire
     expect(() => db.appendMessages(r1, [msg(1)])).toThrow()
   })
@@ -295,7 +302,7 @@ describe('transcripts-db', () => {
     const r2 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 200 }))
     db.appendMessages(r2, [msg(0)])
 
-    const page = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 10 })
+    const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })
     expect(page.map((p) => p.kind)).toEqual(['message', 'relaunch', 'message'])
     expect(page[0]).toMatchObject({ runId: r1, idx: 0 })
     // synthesized relaunch row: idx -1, ts = next run's startedAt, system/empty
@@ -310,14 +317,14 @@ describe('transcripts-db', () => {
     db.appendMessages(r2, [msg(0), msg(1), msg(2)])
 
     // last 2 — both inside r2, no boundary spanned, no relaunch row
-    const last2 = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 2 })
+    const last2 = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 2 })
     expect(last2.map((p) => [p.runId, p.idx])).toEqual([
       [r2, 1],
       [r2, 2],
     ])
 
     // last 4 — spans the boundary: 4 stored + 1 relaunch = 5 rows
-    const last4 = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 4 })
+    const last4 = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 4 })
     expect(last4.length).toBe(5)
     expect(last4.filter((p) => p.kind !== 'relaunch').length).toBe(4)
     expect(last4.map((p) => [p.runId, p.idx])).toEqual([
@@ -329,7 +336,7 @@ describe('transcripts-db', () => {
     ])
 
     // limit larger than total — everything, one relaunch row
-    const all = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 100 })
+    const all = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 100 })
     expect(all.filter((p) => p.kind !== 'relaunch').length).toBe(6)
     expect(all.filter((p) => p.kind === 'relaunch').length).toBe(1)
   })
@@ -342,7 +349,7 @@ describe('transcripts-db', () => {
 
     // strictly BEFORE (r2, 1): nearest 3 = r1m1, r1m2, r2m0 — ascending, boundary stitched
     const older = db.readMessagesPage(
-      { configId: 'cfg1' },
+      { sessionId: 's1' },
       { anchor: { runId: r2, idx: 1 }, dir: 'older', limit: 3 },
     )
     expect(older.map((p) => [p.runId, p.idx])).toEqual([
@@ -354,7 +361,7 @@ describe('transcripts-db', () => {
 
     // strictly AFTER (r1, 1): first 2 = r1m2, r2m0 — boundary stitched
     const newer = db.readMessagesPage(
-      { configId: 'cfg1' },
+      { sessionId: 's1' },
       { anchor: { runId: r1, idx: 1 }, dir: 'newer', limit: 2 },
     )
     expect(newer.map((p) => [p.runId, p.idx])).toEqual([
@@ -365,11 +372,11 @@ describe('transcripts-db', () => {
 
     // older from the very first message — nothing before it
     expect(
-      db.readMessagesPage({ configId: 'cfg1' }, { anchor: { runId: r1, idx: 0 }, dir: 'older', limit: 5 }),
+      db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 0 }, dir: 'older', limit: 5 }),
     ).toEqual([])
 
     // newer from the tail anchor — nothing after the tail
-    expect(db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'newer', limit: 5 })).toEqual([])
+    expect(db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'newer', limit: 5 })).toEqual([])
   })
 
   it('scopes by sessionId (configId-null runs) and isolates scopes; ties on startedAt break by runId', () => {
@@ -390,12 +397,12 @@ describe('transcripts-db', () => {
       [r2, 0],
     ])
 
-    // configId scope isolation
-    const otherPage = db.readMessagesPage({ configId: 'cfgOther' }, { anchor: 'tail', dir: 'older', limit: 10 })
+    // another session is not in the scope
+    const otherPage = db.readMessagesPage({ sessionId: 'sy' }, { anchor: 'tail', dir: 'older', limit: 10 })
     expect(otherPage.map((p) => [p.runId, p.idx])).toEqual([[other, 0]])
 
     // unknown scope → empty
-    expect(db.readMessagesPage({ configId: 'nope' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+    expect(db.readMessagesPage({ sessionId: 'nope' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
   })
 
   it('page-seam divider: older page ending exactly at a run boundary appends a trailing divider', () => {
@@ -409,7 +416,7 @@ describe('transcripts-db', () => {
 
     // tail page = exactly r2
     const tailPage = db.readMessagesPage(
-      { configId: 'cfgSeam' },
+      { sessionId: 's1' },
       { anchor: 'tail', dir: 'older', limit: 3 },
     )
     expect(tailPage.map((p) => [p.runId, p.idx])).toEqual([
@@ -420,7 +427,7 @@ describe('transcripts-db', () => {
 
     // older page anchored at r2,m0 — returns r1m0..r1m2, ends at r1 while anchor is in r2 → trailing divider
     const olderPage = db.readMessagesPage(
-      { configId: 'cfgSeam' },
+      { sessionId: 's1' },
       { anchor: { runId: r2, idx: 0 }, dir: 'older', limit: 3 },
     )
     expect(olderPage.map((p) => [p.runId, p.idx])).toEqual([
@@ -441,7 +448,7 @@ describe('transcripts-db', () => {
     db.appendMessages(r2, [msg(0), msg(1), msg(2)])
 
     const newerPage = db.readMessagesPage(
-      { configId: 'cfgSeam2' },
+      { sessionId: 's1' },
       { anchor: { runId: r1, idx: 2 }, dir: 'newer', limit: 3 },
     )
     expect(newerPage.map((p) => [p.runId, p.idx])).toEqual([
@@ -462,7 +469,7 @@ describe('transcripts-db', () => {
     // Anchor on the divider row (idx=-1) that lives at r2; dir=older
     // → page is all of r1; anchor.idx === -1, so NO trailing divider appended
     const olderFromDivider = db.readMessagesPage(
-      { configId: 'cfgSeam3' },
+      { sessionId: 's1' },
       { anchor: { runId: r2, idx: -1 }, dir: 'older', limit: 10 },
     )
     expect(olderFromDivider.filter((p) => p.kind === 'relaunch').length).toBe(0)
@@ -480,7 +487,7 @@ describe('transcripts-db', () => {
     const rC = db.insertRun(runMeta({ configId: 'cfgABC', startedAt: 300 }))
     db.appendMessages(rC, [msg(0), msg(1)])
 
-    const page = db.readMessagesPage({ configId: 'cfgABC' }, { anchor: 'tail', dir: 'older', limit: 100 })
+    const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 100 })
     // rB contributes nothing → one divider between A and C
     expect(page.filter((p) => p.kind === 'relaunch').length).toBe(1)
     const kinds = page.map((p) => p.kind)
@@ -492,24 +499,27 @@ describe('transcripts-db', () => {
   // 8. searchMessages (FTS)
   // -------------------------------------------------------------------------
 
-  it('searchMessages finds content via FTS and returns (runId, idx) + snippet + scope ids', () => {
+  it('searchMessages finds content via FTS and returns (runId, idx) + snippet + the conversation it is placed in', () => {
     const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
+    db.bindTranscript(r1, 'C:/t/one.jsonl', { confidence: 'exact', parserVersion: 3 })
     db.appendMessages(r1, [msg(0, { content: 'deploy AND release uniqueneedle done' })])
+    const r2 = db.insertRun(runMeta({ sessionId: 's2', configId: 'cfg1', startedAt: 200 }))
+    db.bindTranscript(r2, 'C:/t/two.jsonl', { confidence: 'exact', parserVersion: 3 })
+    db.appendMessages(
+      r2,
+      Array.from({ length: 5 }, (_, i) => msg(i, { content: `sharedterm ${i}` })),
+    )
+    buildModel()
 
     const hits = db.searchMessages('uniqueneedle')
     expect(hits.length).toBe(1)
-    expect(hits[0]).toMatchObject({ runId: r1, idx: 0, configId: 'cfg1', sessionId: 's1' })
+    expect(hits[0]).toMatchObject({ runId: r1, idx: 0, conversationId: db.conversationForSession('s1'), role: 'user' })
     expect(hits[0].snippet).toContain('uniqueneedle')
 
     // bare FTS operator word matches literally (token double-quoting)
     expect(db.searchMessages('AND').length).toBe(1)
 
     // limit respected
-    const r2 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 200 }))
-    db.appendMessages(
-      r2,
-      Array.from({ length: 5 }, (_, i) => msg(i, { content: `sharedterm ${i}` })),
-    )
     expect(db.searchMessages('sharedterm', 3).length).toBe(3)
   })
 
@@ -521,96 +531,6 @@ describe('transcripts-db', () => {
     expect(() => db.searchMessages('foo(bar')).not.toThrow()
     expect(() => db.searchMessages('"unbalanced')).not.toThrow()
     expect(() => db.searchMessages('  ')).not.toThrow()
-  })
-
-  // -------------------------------------------------------------------------
-  // 9. listSlots + deleteSlot
-  // -------------------------------------------------------------------------
-
-  it('listSlots groups per configId with orphan:<sessionId> rows for configId-null runs', () => {
-    // cfgA: two runs of sessionId s1; identity fields come from the LATEST run
-    const a1 = db.insertRun(runMeta({ configId: 'cfgA', configLabel: 'Slot A', startedAt: 100 }))
-    db.appendMessages(a1, [msg(0)])
-    db.closeRun('s1', 150, 'exited')
-    const a2 = db.insertRun(
-      runMeta({ configId: 'cfgA', configLabel: 'Slot A v2', accountEmail: 'a@example.com', startedAt: 200 }),
-    )
-    db.appendMessages(a2, [msg(0), msg(1)])
-    db.closeRun('s1', 250, 'exited')
-
-    // orphan: configId-null run of sessionId s2
-    const o1 = db.insertRun(runMeta({ sessionId: 's2', startedAt: 300 }))
-    db.appendMessages(o1, [msg(0)])
-
-    const slots = db.listSlots()
-    expect(slots.length).toBe(2)
-
-    const slotA = slots.find((s) => s.slotKey === 'cfgA')!
-    expect(slotA).toMatchObject({
-      configId: 'cfgA',
-      configLabel: 'Slot A v2',
-      accountEmail: 'a@example.com',
-      lastActive: 250,
-      runCount: 2,
-      messageCount: 3,
-    })
-
-    const orphan = slots.find((s) => s.slotKey === 'orphan:s2')!
-    expect(orphan).toMatchObject({
-      configId: null,
-      lastActive: 300,
-      runCount: 1,
-      messageCount: 1,
-    })
-  })
-
-  it('deleteSlot by configId cascades messages + transcripts (and their FTS rows)', () => {
-    const a1 = db.insertRun(runMeta({ configId: 'cfgA', startedAt: 100 }))
-    db.appendMessages(a1, [msg(0, { content: 'cascadetoken alpha' })])
-    db.bindTranscript(a1, 'C:/t/a1.jsonl', { confidence: 'exact', parserVersion: 1 })
-    db.closeRun('s1', 150, 'exited')
-    const a2 = db.insertRun(runMeta({ configId: 'cfgA', startedAt: 200 }))
-    db.appendMessages(a2, [msg(0), msg(1)])
-    db.closeRun('s1', 250, 'exited')
-
-    const o1 = db.insertRun(runMeta({ sessionId: 's2', startedAt: 300 }))
-    db.appendMessages(o1, [msg(0)])
-
-    expect(db.searchMessages('cascadetoken').length).toBe(1)
-
-    const res = db.deleteSlot({ configId: 'cfgA' })
-    expect(res).toEqual({ deletedRuns: 2, deletedMessages: 3 })
-
-    // FTS rows gone (delete triggers fired through the FK cascade).
-    // Verify via direct FTS table query so a JOIN bug can't mask orphan rows.
-    const ftsDirect = inspect(
-      (raw) =>
-        (
-          raw
-            .prepare(`SELECT count(*) AS c FROM messages_fts WHERE messages_fts MATCH ?`)
-            .get('"cascadetoken"') as { c: number }
-        ).c,
-    )
-    expect(ftsDirect).toBe(0)
-    expect(db.searchMessages('cascadetoken')).toEqual([])
-    // transcripts cascaded
-    const tCount = inspect(
-      (raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM transcripts`).get() as { c: number }).c,
-    )
-    expect(tCount).toBe(0)
-    // the orphan slot is untouched
-    expect(db.listSlots().map((s) => s.slotKey)).toEqual(['orphan:s2'])
-  })
-
-  it('deleteSlot by sessionId removes that slot instance only', () => {
-    const r1 = db.insertRun(runMeta({ sessionId: 'sx', startedAt: 100 }))
-    db.appendMessages(r1, [msg(0)])
-    const keep = db.insertRun(runMeta({ sessionId: 'sy', startedAt: 200 }))
-    db.appendMessages(keep, [msg(0)])
-
-    const res = db.deleteSlot({ sessionId: 'sx' })
-    expect(res).toEqual({ deletedRuns: 1, deletedMessages: 1 })
-    expect(db.listSlots().map((s) => s.slotKey)).toEqual(['orphan:sy'])
   })
 
   // -------------------------------------------------------------------------
@@ -692,7 +612,8 @@ describe('transcripts-db', () => {
   it('checkpoint() runs without throwing and the db remains usable', () => {
     const r1 = db.insertRun(runMeta())
     db.appendMessages(r1, [msg(0)])
-    db.deleteSlot({ sessionId: 's1' })
+    db.closeRun('s1', 150, 'exited')
+    db.clearAll()
     expect(() => db.checkpoint()).not.toThrow()
     // db is still functional after checkpoint
     expect(() => db.insertRun(runMeta())).not.toThrow()
@@ -816,10 +737,10 @@ describe('transcripts-db', () => {
   })
 
   // -------------------------------------------------------------------------
-  // sessionActivity + sessionConfig
+  // sessionActivity
   // -------------------------------------------------------------------------
 
-  describe('sessionActivity + sessionConfig', () => {
+  describe('sessionActivity', () => {
     it('sessionActivity groups by sessionId with lastActive = MAX(COALESCE(endedAt, startedAt)) and latest-run projectCwd', () => {
       // s1: two runs — first closed (endedAt=1500), second open (startedAt=2000, no endedAt)
       // lastActive for s1 = MAX(COALESCE(1500,1000), COALESCE(null,2000)) = MAX(1500, 2000) = 2000
@@ -847,17 +768,6 @@ describe('transcripts-db', () => {
       // s1 appears before s2 (DESC lastActive)
       expect(rows[0].sessionId).toBe('s1')
       expect(rows[1].sessionId).toBe('s2')
-    })
-
-    it('sessionConfig returns latest configId, null configId for orphans, null for unknown session', () => {
-      // s1 with configId 'cfg-a'
-      db.insertRun(runMeta({ sessionId: 's1', configId: 'cfg-a', startedAt: 100 }))
-      // s2 with configId null (orphan)
-      db.insertRun(runMeta({ sessionId: 's2', startedAt: 200 }))
-
-      expect(db.sessionConfig('s1')).toEqual({ configId: 'cfg-a' })
-      expect(db.sessionConfig('s2')).toEqual({ configId: null })
-      expect(db.sessionConfig('nope')).toBeNull()
     })
   })
 
@@ -956,11 +866,11 @@ describe('transcripts-db', () => {
       db.appendMessages(r1, [{ idx: 0, ts: 110, role: 'assistant', kind: 'message', content: 'from claude' }])
       const r2 = db.insertRun(runMeta({ sessionId: 's1', configId: 'cfg1', provider: 'codex', startedAt: 200 }))
       db.appendMessages(r2, [{ idx: 0, ts: 210, role: 'assistant', kind: 'message', content: 'from codex' }])
-      const page = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 10 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })
       expect(page.map((m) => [m.kind, m.provider])).toEqual([['message', 'claude'], ['relaunch', 'codex'], ['message', 'codex']])
-      const older = db.readMessagesPage({ configId: 'cfg1' }, { anchor: { runId: r2, idx: 0 }, dir: 'older', limit: 10 })
+      const older = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r2, idx: 0 }, dir: 'older', limit: 10 })
       expect(older.map((m) => [m.kind, m.provider])).toEqual([['message', 'claude'], ['relaunch', 'codex']])
-      const newer = db.readMessagesPage({ configId: 'cfg1' }, { anchor: { runId: r1, idx: 0 }, dir: 'newer', limit: 10 })
+      const newer = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 0 }, dir: 'newer', limit: 10 })
       expect(newer.map((m) => [m.kind, m.provider])).toEqual([['relaunch', 'codex'], ['message', 'codex']])
     })
 
@@ -986,7 +896,7 @@ describe('transcripts-db', () => {
       expect(db.listResumableTranscripts()[0]).toMatchObject({ sourceIdentity: '1:11' })
     })
 
-    it('P3.12: search lists a turn of a Codex conversation indexed by two sessions once', () => {
+    it('P3.12: search lists a turn of a Codex conversation indexed by two sessions once (the second run\'s replay is a copy)', () => {
       const r1 = db.insertRun(runMeta({ provider: 'codex', startedAt: 1 }))
       const r2 = db.insertRun(runMeta({ sessionId: 's2', provider: 'codex', startedAt: 2 }))
       // Both runs read the same conversation (the same rollout id, one in another account's folder).
@@ -994,8 +904,9 @@ describe('transcripts-db', () => {
       db.bindTranscript(r2, 'C:/b/sessions/2026/09/29/rollout-2026-09-29T10-00-00-019dd000-0001-7000-8000-0000000000c1.jsonl', { confidence: 'exact', parserVersion: 1, sourceFormat: 'codex-rollout', sourceIdentity: '2:2' })
       for (const r of [r1, r2]) db.appendMessages(r, [{ idx: 0, ts: 500, role: 'user', kind: 'message', content: 'twicefoundneedle here' }])
       db.appendMessages(r2, [{ idx: 1, ts: 600, role: 'user', kind: 'message', content: 'twicefoundneedle again' }])
+      buildModel()
       expect(db.searchMessages('twicefoundneedle').map((h) => [h.runId, h.idx]).sort()).toEqual([[r1, 0], [r2, 1]].sort())
-      expect(Object.keys(db.searchMessages('twicefoundneedle')[0]).sort()).toEqual(['configId', 'idx', 'runId', 'sessionId', 'snippet'])
+      expect(new Set(db.searchMessages('twicefoundneedle').map((h) => h.conversationId)).size).toBe(1)
     })
 
     it('P3.12: the digest of what a Codex tail read is stored with its cursor, and returned where a continuation reads it', () => {
@@ -1060,6 +971,7 @@ describe('transcripts-db', () => {
       db.bindTranscript(r2, p, { confidence: 'exact', parserVersion: 1 })
       for (const r of [r1, r2]) db.appendMessages(r, [{ idx: 0, ts: 500, role: 'user', kind: 'message', content: 'claudetwiceneedle here' }])
       db.appendMessages(r2, [{ idx: 1, ts: 600, role: 'user', kind: 'message', content: 'claudetwiceneedle again' }])
+      buildModel()
       expect(db.searchMessages('claudetwiceneedle').map((h) => [h.runId, h.idx]).sort()).toEqual([[r1, 0], [r2, 1]].sort())
     })
 
@@ -1092,7 +1004,7 @@ describe('transcripts-db', () => {
     /** Run 1: 150 real rows at even idx with an unknown row at each odd idx; run 2: 20 of each. */
     const fill = () => {
       const r1 = db.insertRun(runMeta({ configId: 'cfg', startedAt: 100 }))
-      const r2 = db.insertRun(runMeta({ configId: 'cfg', sessionId: 's2', startedAt: 200 }))
+      const r2 = db.insertRun(runMeta({ configId: 'cfg', startedAt: 200 }))
       for (const [run, n] of [[r1, 150], [r2, 20]] as const) {
         for (let k = 0; k < n; k++) {
           db.appendMessages(run, [msg(2 * k, { content: `real ${run}:${2 * k}`, ts: 1000 + 2 * k })])
@@ -1105,7 +1017,7 @@ describe('transcripts-db', () => {
 
     it('the tail page holds the last 100 real rows, none unknown, in order, with the relaunch row at the run seam', () => {
       const { r1, r2 } = fill()
-      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: 'tail', dir: 'older', limit: 100 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 100 })
       expect(page.some((m) => m.kind === 'unknown')).toBe(false)
       const expected = [
         ...Array.from({ length: 20 }, (_, k) => [r2, 2 * k]),
@@ -1122,14 +1034,14 @@ describe('transcripts-db', () => {
 
     it('an older page holds the real rows just before its anchor, none unknown', () => {
       const { r1 } = fill()
-      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 140 }, dir: 'older', limit: 30 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 140 }, dir: 'older', limit: 30 })
       expect(page.some((m) => m.kind === 'unknown')).toBe(false)
       expect(keys(page)).toEqual(Array.from({ length: 30 }, (_, k) => [r1, 80 + 2 * k]))
     })
 
     it('a newer page holds the real rows just after its anchor, none unknown, with the relaunch row between runs', () => {
       const { r1, r2 } = fill()
-      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 296 }, dir: 'newer', limit: 5 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 296 }, dir: 'newer', limit: 5 })
       expect(page.some((m) => m.kind === 'unknown')).toBe(false)
       expect(keys(page)).toEqual([[r1, 298], [r2, 0], [r2, 2], [r2, 4], [r2, 6]])
       expect(page.map((m) => m.kind === 'relaunch')).toEqual([false, true, false, false, false, false])
@@ -1138,9 +1050,9 @@ describe('transcripts-db', () => {
     it('control: a scope of only unknown rows reads as empty, and a real row is still found among them', () => {
       const r1 = db.insertRun(runMeta({ configId: 'only', startedAt: 100 }))
       for (let k = 0; k < 5; k++) addUnknown(r1, k, 1000 + k)
-      expect(db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+      expect(db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
       db.appendMessages(r1, [msg(9, { content: 'the one real row' })])
-      const page = db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })
       expect(page.map((m) => m.content)).toEqual(['the one real row'])
     })
   })

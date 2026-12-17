@@ -19,6 +19,7 @@ import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'fs'
 import * as nodeFs from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
+import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createTranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
 import type { TranscriptsWorker, TranscriptsWorkerFs } from '../../../src/main/logging/transcripts-worker'
@@ -273,9 +274,19 @@ describe('transcripts-worker follow (LG1)', () => {
     })
 
     it.each([
-      ['a deleted conversation', { type: 'query' as const, id: 1, kind: 'delete-slot', args: { sessionId: 'nope' } }],
-      ['clear all', { type: 'query' as const, id: 1, kind: 'clear-all', args: {} }],
-    ])('%s posts one beat with no live session, so the file size is not left as it was', (_name, query) => {
+      ['a deleted conversation', (convId: number) => ({ type: 'query' as const, id: 1, kind: 'delete-conversation', args: { conversationId: convId } })],
+      ['clear all', () => ({ type: 'query' as const, id: 1, kind: 'clear-all', args: {} })],
+    ])('%s posts one beat with no live session, so the file size is not left as it was', (_name, queryOf) => {
+      // an ended conversation, built, for the delete to take
+      const seed = openTranscriptsDb(dbPath)
+      const run = seed.insertRun({ sessionId: 'd1', configLabel: 'APP', provider: 'claude', startedAt: 1 })
+      seed.bindTranscript(run, 'C:/t/d1.jsonl', { confidence: 'exact', parserVersion: 3 })
+      seed.appendMessages(run, [{ idx: 0, ts: 10, role: 'user', kind: 'message', content: 'one' }, { idx: 1, ts: 11, role: 'assistant', kind: 'message', content: 'two' }])
+      seed.closeRun('d1', 12, 'exited')
+      for (let i = 0; i < 20 && seed.buildStep(5, { classify: () => 'message', fileKey: (p) => p }).state !== 'done'; i++) { /* step */ }
+      const convId = seed.conversationForSession('d1')!
+      seed.close()
+      const query = queryOf(convId)
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
       pass(25_000)
