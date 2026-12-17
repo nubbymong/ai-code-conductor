@@ -11,6 +11,7 @@ import type { RemoteActionResult, RemoteConnectAnswer, RemoteConnectRequest, Rem
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
+import { usePageCloseEffect } from '../../stores/paneOcclusionStore'
 import { useLaunchSessionAction } from '../../hooks/useLaunchConfig'
 import { persistSessionState } from '../../session-persistence'
 import { onPasswordSaved } from '../../utils/passwordSaved'
@@ -70,10 +71,11 @@ export function useRemoteMachines(active: boolean): RemoteMachines {
   const removeEntry = useDetachedRemotesStore((s) => s.remove)
   const launch = useLaunchSessionAction()
 
-  useEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false }
-  }, [])
+  // False only when the page goes for good: an action the user started goes on
+  // while its page is hidden (PageHost), and its answer ends its busy state when
+  // it comes, not when the page is shown again.
+  useEffect(() => { mounted.current = true }, [])
+  usePageCloseEffect(() => { mounted.current = false })
 
   const refresh = useCallback(async () => {
     if (!remote) return

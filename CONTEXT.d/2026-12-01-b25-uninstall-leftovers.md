@@ -1,7 +1,7 @@
-## 2026-12-01 -- 2.1.3-beta.25: what the #468 re-attack left in the Windows uninstaller (aicc_planning#476)
+## 2026-12-01 -- 2.1.3-beta.25: what the #468 re-attack left in the Windows uninstaller
 
 **Problem.** The final re-attack on the uninstaller's Keep / Remove your data
-work (aicc_planning#468) passed with nothing at MAJOR or above, and listed
+work passed with nothing at MAJOR or above, and listed
 eleven smaller leftovers in `build/installer.nsh` and its two tests. One
 broke a promise #468 makes: a data or resources folder whose path is 260
 characters or more (the app can make one, since Node reaches it through

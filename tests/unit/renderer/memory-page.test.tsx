@@ -28,6 +28,7 @@ vi.mock('../../../src/renderer/components/MachineRows', async (orig) => ({
 }))
 
 const { default: MemoryPage } = await import('../../../src/renderer/components/MemoryPage')
+const { PageHost } = await import('../../../src/renderer/components/PageHost')
 const { forgetMemoryReadings } = await import('../../../src/renderer/components/memory/useMemoryMap')
 const { hydrateMemoryReadTimes } = await import('../../../src/renderer/components/memory/memory-read-times')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -386,5 +387,41 @@ describe('the actions', () => {
     expect(api.map).toHaveBeenCalledTimes(2)
     expect(api.load).toHaveBeenCalledTimes(2)
     expect(api.remote).toHaveBeenCalledTimes(4)
+  })
+})
+
+// A page that is hidden has every timer let go (PageHost); a word that stands in
+// for a button's own for a moment, and a Delete armed for a few seconds, are
+// finished at the hide, not left as they were when the page comes back.
+describe('hidden and shown again in the page host', () => {
+  const inHost = (shown: boolean) => act(async () => { root.render(<PageHost shown={shown}><MemoryPage onJumpToSession={jump} /></PageHost>) })
+
+  it('Copied does not stay on the button', async () => {
+    await inHost(true)
+    await settle()
+    const copy = `${P('C--work-app')}-note-1-copy`
+    await click($(copy))
+    await settle()
+    expect(text(copy)).toBe('Copied')
+    await inHost(false)
+    await settle()
+    await inHost(true)
+    await settle()
+    expect(text(copy)).not.toBe('Copied')
+  })
+
+  it('an armed Delete is not left armed: the second press after a long absence does not delete', async () => {
+    await inHost(true)
+    await settle()
+    const del = `${P('C--work-app')}-note-0-delete`
+    await click($(del))
+    expect(text(del)).toBe('Confirm')
+    await inHost(false)
+    await settle()
+    await inHost(true)
+    await settle()
+    expect(text(del)).not.toBe('Confirm')
+    await click($(del))
+    expect(api.delete, 'one press after coming back only arms it').not.toHaveBeenCalled()
   })
 })

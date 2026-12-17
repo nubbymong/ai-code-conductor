@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex's launch of a session
+ * 2.1.3-beta.25 plan phase 2: Codex's launch of a session
  * on another machine through the session helper there
  * (src/main/providers/codex/remote-launch.ts).
  *
@@ -53,6 +53,7 @@ import { HOOK_MODE_ENV, checkLaunch } from '../../../../src/main/session-helper/
 import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
 import type { RemoteHelperCommands, RemoteHostFile, RemoteLaunchMachine, RemoteLaunchOptions } from '../../../../src/main/providers/types'
 import type { CodexOptions } from '../../../../src/shared/types'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 const TEST_PREFIX = 'b25-codex-remote-launch-'
 const made: string[] = []
@@ -93,7 +94,7 @@ function local(sessionId: string, co: CodexOptions): { args: string[]; hookComma
   const res = resources()
   const exe = process.platform === 'win32' ? 'C:\\codex\\codex.exe' : '/opt/codex/bin/codex'
   const realmLaunch = { executable: exe, env: { PATH: process.platform === 'win32' ? 'C:\\Windows' : '/usr/bin', CODEX_HOME: '/res/r1', SystemRoot: 'C:\\Windows' }, sessionsDir: '/res/r1/sessions' }
-  const out = new CodexProvider().buildSpawnCommand({ sessionId, realmLaunch, codexOptions: co, codexHooks: { hookFile: join(tmpdir(), 'codex-hooks', 'ccc-codex-hook-abc', 'hook.json') } })
+  const out = flatBuild(new CodexProvider(), { sessionId, realmLaunch, codexOptions: co, codexHooks: { hookFile: join(tmpdir(), 'codex-hooks', 'ccc-codex-hook-abc', 'hook.json') } })
   expect(out.hooksInstalled, 'the launch here has its hooks').toBe(true)
   expect(out.commandLine, 'a direct launch, its arguments a list').toBeUndefined()
   return { args: out.args, hookCommand: codexHookCommand(join(res, 'scripts'), process.platform, false)! }
@@ -618,7 +619,7 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
   })
 })
 
-// 2.1.3-beta.25 plan phase 5 (aicc_planning#481): image paste on a Linux
+// 2.1.3-beta.25 plan phase 5: image paste on a Linux
 // machine, and (the phase 4 leftover) the account label and weekly bars.
 describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 plan phase 5)', () => {
   const FOLDER = '/home/dev/.aicc/accounts/acct-00000000000000a1'

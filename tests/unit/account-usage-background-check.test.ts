@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509: the background check main runs, end to end
+// The background check main runs, end to end
 // with a faked network, on fake timers. It is a usage read only, and:
 //  - only an idle account whose stored access token is still valid is
 //    queued (the expiry is read from its credentials file, read only); an
@@ -77,6 +77,8 @@ const {
   setClaudeAccountDataAllowed, accountUsageNow, startAccountUsageChecker, stopAccountUsageChecker, setProviderUsageSource, PROVIDER_USAGE_HOST,
   _usageCheckerForTest, _resetUsageCheckerForTest, _resetSnapshotsForTest, _resetLiveUsageForTest,
 } = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 const { CHECK_SPACING_MS, FIRST_CHECK_DELAY_MS, IDLE_CHECK_INTERVAL_MS } = await import('../../src/main/usage/usage-checker')
 const { usageHostPauses } = await import('../../src/main/usage/usage-rate-limit')
 

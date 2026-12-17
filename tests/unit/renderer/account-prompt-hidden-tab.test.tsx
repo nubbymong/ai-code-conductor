@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.31 lane L5r (planning #533 L5.3, and #303's hidden-output
+ * 2.1.3-beta.31 lane L5r (L5.3, and the hidden-output
  * batching): the account-prompt check reads every Claude Code tab's screen,
  * hidden tabs too. A read that went through the queue's ordinary screen read
  * wrote what the tab had queued and kept the tab writing each chunk at once

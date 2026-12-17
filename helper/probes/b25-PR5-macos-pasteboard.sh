@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Probe PR5 (ADR-032, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+# Probe PR5 (ADR-032, probe table; plan 2.1.3-beta.25 phase 1).
 # Runs on the test PC; the only program it starts here is ssh.
 #
 # QUESTION
@@ -21,7 +21,7 @@
 #     differ, or a prompt is requested; the reason says which.
 #     Decides: ADR-032's fallback: image paste on a macOS host needs a desktop
 #     login (if only the no-login state failed) and/or a one-time prompt
-#     accepted at the Mac (aicc_planning#449, if a prompt was requested), or it
+#     accepted at the Mac (if a prompt was requested), or it
 #     shows as not available yet.
 #   PR5 NOT RUN when the host does not answer or no desktop login is present
 #     at the start (the "with" state cannot be measured).

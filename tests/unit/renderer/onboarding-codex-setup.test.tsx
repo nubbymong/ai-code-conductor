@@ -394,7 +394,7 @@ describe('Codex CLI not found', () => {
       )
       expect(byTest('codex-path-line')!.textContent).toBe(line)
       expect(byTest('codex-setup-after-install')).toBeNull()
-      // In place of the not-found row and the install commands (aicc_planning#288).
+      // In place of the not-found row and the install commands.
       expect(byTest('codex-setup-check')).toBeNull()
       expect(byTest('codex-recipes-install')).toBeNull()
       await click('codex-path-copy')
@@ -404,7 +404,7 @@ describe('Codex CLI not found', () => {
     }
   })
 
-  // aicc_planning#288: on Windows npm puts Codex in its own folder,
+  // On Windows npm puts Codex in its own folder,
   // %APPDATA%\npm, which the PATH of an account that did not install Node.js
   // lacks. Main's hint for it is the add-to-path one Claude Code has: the
   // page says Codex is installed but off PATH, in place of its
@@ -433,7 +433,7 @@ describe('Codex CLI not found', () => {
     expect(byTest('codex-setup-missing')).toBeNull()
   })
 
-  // The 2.1.3-beta.10 pre-publish VM smoke (aicc_planning#288): the page
+  // The 2.1.3-beta.10 pre-publish VM smoke: the page
   // showed "Codex CLI not found" and both install commands ABOVE the notice
   // saying Codex is installed. The notice takes their place, from the check
   // the page makes on entry, with nothing pressed; it stays while a later

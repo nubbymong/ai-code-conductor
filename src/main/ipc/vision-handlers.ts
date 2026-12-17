@@ -4,6 +4,7 @@ import { createReadFailureLatch, loadConfigLatched, saveConfigLatched } from '..
 import { isPackagedApp } from '../update-watcher'
 import { resolveCdpPort } from '../../shared/cdp-ports'
 import { logInfo } from '../debug-logger'
+import { readConductorToolSwitches, visionBrowserOffReasonOf } from '../conductor-tools-switch'
 import type { GlobalVisionConfig } from '../../shared/types'
 
 /**
@@ -21,8 +22,22 @@ export function _resetVisionLatchForTest(): void {
   visionLatch.reset()
 }
 
+/** The refusal of a start or a launch while Vision's browser is not wanted
+ *  (2.1.3-beta.39: the master on and Vision not saved off, by the checked read
+ *  of the saved settings), with its reason; null while it is wanted. Both doors
+ *  to the browser are held by it: vision:start starts the manager whose first
+ *  failed heartbeat relaunches the browser, vision:launch launches it. */
+function refusedWhileOff(what: string): { ok: false; error: string } | null {
+  const why = visionBrowserOffReasonOf(readConductorToolSwitches())
+  if (why === null) return null
+  logInfo(`[vision] ${what} refused: ${why}`)
+  return { ok: false, error: why }
+}
+
 export function registerVisionHandlers(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('vision:start', async () => {
+    const refused = refusedWhileOff('Vision start')
+    if (refused) return refused
     const config = loadConfigLatched<GlobalVisionConfig>('visionGlobal', visionLatch)
     // Say WHICH kind of nothing this is. "Not configured" sends the user to the
     // settings panel, which — on a read failure — is exactly where they would
@@ -49,6 +64,10 @@ export function registerVisionHandlers(getWindow: () => BrowserWindow | null): v
   })
 
   ipcMain.handle('vision:launch', async (_event, browser: 'chrome' | 'edge', _debugPort: number, url?: string, headless: boolean = true) => {
+    // 2.1.3-beta.39: the browser follows the Vision switch (vision-switch.ts),
+    // so a launch while it is off is refused, with its reason.
+    const refused = refusedWhileOff('Start browser')
+    if (refused) return refused
     try {
       // P7.7.12: ignore the renderer-provided debugPort and resolve it main-
       // side. A stale saved config (e.g. debugPort=9222 from before the P7.7

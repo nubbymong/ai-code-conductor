@@ -1,6 +1,6 @@
 ## 2026-12-02 -- The context meter shows one reading: the status line's
 
-planning #508. Owner report on the installed 2.1.3-beta.24: while pictures were pasted and
+Owner report on the installed 2.1.3-beta.24: while pictures were pasted and
 workflow agents ran, the status strip read "194k / 1.0m" beside a full red bar and "100%",
 and the sidebar card read 100%, then both dropped back. 194k of 1.0m is 19%.
 

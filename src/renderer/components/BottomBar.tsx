@@ -61,7 +61,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   const [cliAvailable, setCliAvailable] = useState<boolean | null>(null)
   const [updateAvailable, setUpdateAvailable] = useState(false)
   // The version the update check offers, prerelease part kept, for the Update
-  // pill's title (aicc_planning#369); null until main names one.
+  // pill's title; null until main names one.
   const [offeredVersion, setOfferedVersion] = useState<string | null>(null)
   const [showCliHelp, setShowCliHelp] = useState(false)
 
@@ -154,10 +154,10 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // pill only appeared after a manual restart, so a release cut while the app
   // is open went unnoticed. Each check is a single cheap GitHub release call.
   //
-  // It also checks once more whenever the saved update channel changes
-  // (aicc_planning#455): the user picks a channel on the Review page or in
+  // It also checks once more whenever the saved update channel changes:
+  // the user picks a channel on the Review page or in
   // Settings, and without this the pill missed a waiting release on the new
-  // channel until the next 30-min check. (Since aicc_planning#469 the first
+  // channel until the next 30-min check. (The first
   // check already runs on the build's channel, not a stable default.) The new
   // check reads the new channel: updateSettings sends the save before this
   // effect runs, and main writes it before it answers the check. A check

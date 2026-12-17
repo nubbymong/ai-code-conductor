@@ -1,5 +1,5 @@
 /**
- * aicc_planning#514: what the close and update dialogs say each choice does
+ * What the close and update dialogs say each choice does
  * to the tabs open now (src/renderer/utils/closeDialogText.ts). A line per
  * kind of tab open, with its count; a kind with none open has no line; the
  * update dialog's kept count is main's answer, never the renderer's guess.

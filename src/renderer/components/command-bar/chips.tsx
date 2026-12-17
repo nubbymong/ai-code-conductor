@@ -66,7 +66,7 @@ export function ReservedLabel({ current }: { current: React.ReactNode }) {
 }
 
 // Stroked marks, the same family as the Core tool glyphs. No harness has a
-// mark of its own here (aicc_planning#539, 2.1.3-beta.31): a prompt is the
+// mark of its own here (2.1.3-beta.31): a prompt is the
 // same prompt in every agent, so the bar singles none out.
 const Paths = {
   shell: 'M4 17l6-6-6-6M12 19h8',
@@ -76,7 +76,7 @@ const Paths = {
   browser: 'M2 4h20v16H2zM2 8h20',
   // A point with a wave either side: one press, many sessions (#399).
   broadcast: 'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14',
-  // A megaphone: Announce (aicc_planning#538).
+  // A megaphone: Announce.
   announce: 'M3 11l18-5v12L3 14zM11.6 16.8a3 3 0 1 1-5.8-1.6',
 } as const
 
@@ -132,7 +132,7 @@ export function BroadcastPill({ className }: { className?: string }) {
 }
 
 /** The muted mark that opens a shell cluster inside a band (D4). Since
- *  2.1.3-beta.31 (aicc_planning#538 change 5, #539) only a shell cluster has
+ *  2.1.3-beta.31 only a shell cluster has
  *  one: the agent's prompts and the pages open with nothing, so this draws
  *  nothing for them, on the bar and in the "N more" list alike. Command
  *  buttons v1 (ADR-040, PR 2): the partner's is ONE mark named Partner
@@ -167,7 +167,7 @@ export function announceTitle(typeOnly: boolean): string {
 }
 
 /**
- * aicc_planning#538 (2.1.3-beta.31, change 1): Announce, the first child of
+ * 2.1.3-beta.31, change 1: Announce, the first child of
  * the Global band on every bar but Ask Conductor's. A megaphone and nothing
  * else, the chip's size and corner, drawn in the accent (outline, mark and a
  * faint wash) so it stands a little apart from the neutral chips, and a

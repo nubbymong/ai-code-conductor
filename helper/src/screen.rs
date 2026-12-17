@@ -1,5 +1,5 @@
-//! The session's screen, kept by its holder (plan 2.1.3-beta.12 section A3,
-//! aicc_planning#342; ADR-030 D1: the holder keeps the PTY, the output and
+//! The session's screen, kept by its holder (plan 2.1.3-beta.12 section A3;
+//! ADR-030 D1: the holder keeps the PTY, the output and
 //! the screen).
 //!
 //! Every byte of the session's output goes to the ring first, then here
@@ -11,7 +11,7 @@
 //! requests answer from it (`serve.rs`, capability `screen`). Nothing here
 //! decides anything from what a screen shows (ADR-030 row 4).
 //!
-//! The title (from 2.1.3-beta.14, aicc_planning#384): the window title the
+//! The title (from 2.1.3-beta.14): the window title the
 //! output last set with OSC 0 or OSC 2, as xterm.js takes it (`onTitleChange`):
 //! everything after the first `;`, a later one replacing it, and OSC 1 (the
 //! icon name alone) leaving it. The crate keeps no title: it hands each OSC
@@ -655,7 +655,7 @@ mod tests {
     }
 
     /// The first C1 control (U+0080 to U+009F) in an OSC string decides it,
-    /// as in xterm.js 6.0.0 (aicc_planning#384, case 2): ST (U+009C) ends the
+    /// as in xterm.js 6.0.0 (case 2): ST (U+009C) ends the
     /// string there, and any other leaves the earlier title. Each title here
     /// is the one @xterm/headless 6.0.0 takes from the same stream.
     #[test]
@@ -673,7 +673,7 @@ mod tests {
     }
 
     /// A kind is read as a number of any length, as xterm.js 6.0.0 reads it
-    /// (aicc_planning#384, case 3): ten zeros are 0, and a kind past
+    /// (case 3): ten zeros are 0, and a kind past
     /// u32::MAX is no title's kind, never one that wraps round to 0 or 2.
     /// Each title here is the one @xterm/headless 6.0.0 takes.
     #[test]

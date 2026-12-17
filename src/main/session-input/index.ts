@@ -11,7 +11,7 @@
 // tests/unit/main/session-input-ownership.test.ts holds every other place in
 // main that types into a session to a shrinking allow-list.
 //
-// ONE SEAM (2.1.3-beta.18 section 4, aicc_planning#432; ADR-030 component
+// ONE SEAM (2.1.3-beta.18 section 4; ADR-030 component
 // rows 3 and 14). Each door used to ask one question, "is it Codex?", and
 // type Claude Code's way for every other session. Now it asks which provider
 // runs the session (the port's providerOf) and types through that provider's
@@ -34,7 +34,7 @@
 // the quit keys into a CLI the app started (sendExitKeys, for the PTY
 // manager's gracefulExitPty only, which decides which sessions get them).
 //
-// Since 2.1.3-beta.15 section B3 (aicc_planning#393) the quit keys are not
+// Since 2.1.3-beta.15 section B3 the quit keys are not
 // this module's: each provider package names its own (SessionProvider.exitKeys),
 // reached through the registry, and sendExitKeys types the session's. Claude
 // Code's are the ones this module typed before; Codex's are Escape, Ctrl-C at
@@ -46,7 +46,7 @@
 // That door is new, not moved: it has its own rule, order and delay, written
 // at it. Everything said below about the moved bodies is about the others.
 //
-// Since 2.1.3-beta.21 phase 2 (ADR-032, aicc_planning#447) every picture goes
+// Since 2.1.3-beta.21 phase 2 (ADR-032) every picture goes
 // in through the CLI's own clipboard paste: a door, pasteFromClipboard, types
 // the CLI's paste key as one write for the paste module (src/main/paste),
 // then reads its placeholder and, for a press from outside the terminal and
@@ -54,7 +54,7 @@
 // `clipboard` member. No path. The image path door it replaced (submitImage,
 // 2.1.3-beta.16 X1 and 2.1.3-beta.17 C6: a saved image's path as a
 // bracketed paste, asked over pty:submitPrompt) stayed for one beta behind
-// a test switch and was deleted in 2.1.3-beta.22 (aicc_planning#459).
+// a test switch and was deleted in 2.1.3-beta.22.
 //
 // Since 2.1.3-beta.10 section A2 the Watchdog's retry comes in through one
 // door, submitRetry: a Codex session's goes through the Codex package's
@@ -132,7 +132,7 @@ export interface SessionInputPorts {
   isAskSession: (sessionId: string) => boolean
 }
 
-/** aicc_planning #544 part 2 (L16.4): a run screen that can say whether its
+/** L16.4: a run screen that can say whether its
  *  CLI's prompt is up to take typed text, and if not the answer that says
  *  why (null when up; the Claude Code package's, from 2.1.3-beta.31). Not yet
  *  a member of SessionRunScreen (providers/types.ts, a file no beta.31 lane
@@ -156,7 +156,7 @@ function port(): SessionInputPorts {
   return ports
 }
 
-/** 2.1.3-beta.18 section 4 (aicc_planning#432): the run screen of the
+/** 2.1.3-beta.18 section 4: the run screen of the
  *  provider that runs `sessionId` (the port's providerOf), from the registered
  *  provider: main reaches a provider package only through the registry,
  *  never by importing it, and never by a provider's name. Undefined for a
@@ -187,7 +187,7 @@ function notTaken(sessionId: string, what: string): void {
  *  the tabs it started), whether the run is still the session's, and
  *  textSettled; for such a tab whose connection reads its holder's screen,
  *  that read (heldScreen, 2.1.3-beta.21: Claude Code's clipboard paste reads
- *  its placeholder there, ADR-032). 2.1.3-beta.31 (planning #536, plan
+ *  its placeholder there, ADR-032). 2.1.3-beta.31 (plan
  *  section 3.4): a tab the session helper holds on this computer hands its
  *  own terminal's holder read too (HelperPty.screenRead, while its
  *  connection reads the holder's screen): the renderer's view may be hidden
@@ -201,7 +201,7 @@ function notTaken(sessionId: string, what: string): void {
 function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   const p = port()
   const helperTab = isRemoteHelperTab(sessionId)
-  // 2.1.3-beta.31 (planning #536): a run the session helper holds on this
+  // 2.1.3-beta.31: a run the session helper holds on this
   // computer hands its holder's screen read (HelperPty.screenRead, read off
   // the run itself, as owedWritesOf reads its run); a run node-pty started, a
   // held run on the usual way, or one whose connection reads no screen now
@@ -212,7 +212,7 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
     : typeof localRead === 'function'
       ? (localRead as () => Promise<HeldScreenRows>)
       : undefined
-  // 2.1.3-beta.25 (aicc_planning#484): a write owed to such a tab's session
+  // 2.1.3-beta.25: a write owed to such a tab's session
   // goes through the write port while `run` is still the session's, and into
   // the holder while a kept tab, closed, restarted or quit, waits for it.
   const owed = helperTab ? owedWritesOf(run) : null
@@ -236,7 +236,7 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   }
 }
 
-/** 2.1.3-beta.25 (aicc_planning#484): the run, when it takes writes owed to
+/** 2.1.3-beta.25: the run, when it takes writes owed to
  *  its session through a close, a Restart or a quit (a tab through the
  *  session helper on its machine: the remote helper's RemoteHelperPty), read
  *  off the run itself; null for every other. */
@@ -277,7 +277,7 @@ export function resizeRunScreens(sessionId: string, cols: number, rows: number):
 export const RETRY_CODEX_READY_WAIT_MS = 5_000
 
 /**
- * 2.1.3-beta.10 section A2 (aicc_planning #336): the Watchdog's retry into a
+ * 2.1.3-beta.10 section A2: the Watchdog's retry into a
  * session, by its CLI's rule (since 2.1.3-beta.18 section 4 the retry member
  * of the run screen of the provider that runs it). The Watchdog decides when
  * to retry and what; this decides only how the retry is typed.
@@ -401,7 +401,7 @@ async function typePrompt(sessionId: string, text: string, mode: PromptButtonMod
     if (mode === 'send') {
       return await screen.prompt(sessionId, text, { readyWaitMs: PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: PROMPT_ENTER_DELAY_MS }, typing)
     }
-    // aicc_planning #544 part 2 (L16.4): a run screen that can say whether
+    // L16.4: a run screen that can say whether
     // its CLI's prompt is up is asked first, so the text is never typed into
     // a question or a picker in its place, where a typed digit or y chooses
     // an option (Claude Code's development channels warning, a permission
@@ -571,7 +571,7 @@ export function providerOfSession(sessionId: string): ProviderId | null {
 }
 
 /**
- * ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.3; aicc_planning#447): the CLI's
+ * ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.3): the CLI's
  * own clipboard image paste into a session. The paste module (src/main/paste)
  * has decided the press is an image paste and written this computer's
  * clipboard if it had to; this door types the key the session's provider
@@ -673,7 +673,7 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
 }
 
 /**
- * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a launch's command for its
+ * 2.1.3-beta.25 plan phase 3: a launch's command for its
  * CLI's first ready prompt (RemoteLaunch.firstCommand: a Codex Plan mode
  * launch's /plan on another machine), asked by the remote helper module once
  * that launch's CLI runs in its holder. The run screen of the provider that
@@ -701,7 +701,7 @@ export function submitFirstCommand(sessionId: string, command: string, opts: { r
 export const CLI_COMMAND_READY_WAIT_MS = 2_000
 
 /**
- * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one of the CLI's own
+ * 2.1.3-beta.25 plan phase 3: one of the CLI's own
  * commands from the status strip (Compact) or the command bar (the model
  * pill, which opens Codex's own model and effort picker), for a Codex session
  * on another machine through the session helper (pty:submitCommand). The run
@@ -886,7 +886,7 @@ export function sendExitKeys(sessionId: string, proc: IPty, agent: ProviderId | 
   }
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-session stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function inputStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

@@ -1,5 +1,5 @@
 /**
- * beta.33 S2.1.1 (planning #307 phase 3, part 1): the teardown ledger.
+ * beta.33 S2.1.1: the teardown ledger.
  *
  * What pty-manager.ts holds for a session, read as real state, after each way
  * the session ends. The 40 facts are its module-level stores (35 since
@@ -43,6 +43,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 // The one store counter (the session contract's lock reads it too).
 import { moduleStores } from '../architecture/module-stores'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 interface StandIn {
   file: string; args: string[]; writes: string[]; kills: number
@@ -439,10 +440,10 @@ function registerStandIns(): void {
       : {
         resolveBinary: () => ({ cmd: 'stand-in-agent', args: [] }),
         prepareSessionHooks: (sid: string) => ({ hookFile: path.join(h.root, 'hooks', sid, 'hook.json'), dispose() {} }),
-        buildSpawnCommand: (o: Record<string, unknown>) => ({
+        buildSpawnCommand: standInBuilder((o) => ({
           cmd: 'stand-in-agent', args: [], env: { ...((o.realmLaunch as { env?: Record<string, string> } | undefined)?.env ?? {}) },
           hooksInstalled: !!o[named('{w}Hooks')], resumeId: RESUMED,
-        }),
+        })),
         // Its watcher claims a conversation it cannot be sure of, and names the rollout.
         ingestSessionTelemetry: (sessionId: string, o: { onClaim?: (c: unknown) => void; onRollout?: (r: unknown) => void; sessionsDir?: string }) => {
           o.onClaim?.({ id: claimedFor(sessionId), cwd: project, certain: false, exact: true })

@@ -49,7 +49,7 @@ const claude = (over: Record<string, unknown> = {}) => ({
 const render = (id = 's1') => act(() => { root.render(createElement(SessionStatusStrip, { sessionId: id })) })
 const button = (title: string) => container.querySelector(`[title="${title}"]`) as HTMLButtonElement | null
 /** The strip's own note: a role="status" of the strip, not the tab toast's
- *  (planning #553: the toast's anchor comes first, above the strip). */
+ *  (the toast's anchor comes first, above the strip). */
 const NOTE = '[role="status"]:not([data-testid="tab-toast"])'
 const note = () => container.querySelector(NOTE)?.textContent ?? null
 const writes = () => write.mock.calls.map((c) => [c[0], c[1]])

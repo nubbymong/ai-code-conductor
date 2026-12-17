@@ -3,6 +3,7 @@
  * Linux machines a user adds on the Machines page, as the renderer sees them.
  * Nothing here names a path on this computer, a process id or a credential.
  */
+import type { ContainerEntryView } from './container-entries'
 import type { MachineKind } from './machine-kinds'
 import type { MachineReasonCode } from './machine-reason-words'
 import type { MachineToolsReading } from './machine-tools'
@@ -20,17 +21,19 @@ export const REMOTE_SESSIONS_SETTING = 'remoteSessionsThroughHelper'
  *  5; 2.1.3-beta.19 section 1.2: SSH Persistent too, until it is ended), how
  *  accounts sign in on a machine, and what the preview still lacks. Until
  *  2.1.3-beta.22 each checked machine's card said it, and each card said how
- *  accounts sign in there; from 2.1.3-beta.23 (aicc_planning#464) the
+ *  accounts sign in there; from 2.1.3-beta.23 the
  *  section says it once, behind How remote tabs work beside its title.
  *  2.1.3-beta.38 (the remote cutover): with no switch, and only the NOT-YET
- *  shapes (REMOTE_NOT_YET) on the usual SSH path. */
+ *  shapes (REMOTE_NOT_YET) on the usual SSH path. 2.1.3-beta.39 (lane LEG39):
+ *  that list is empty, so no tab takes the usual SSH path; a shape the helper
+ *  cannot run starts nothing and says its state. */
 export const REMOTE_ROUTE_POINTS: readonly string[] = [
-  'A Claude Code or Codex config that signs in by key or with its saved password, with no container, runs its tabs through the session helper on a checked machine. Its post-connect command runs first in the machine\'s login shell, and the assistant then starts in the session\'s folder; where the command fails or is stopped, the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true). A command that opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach and the like) keeps the usual SSH path for Claude Code, and starts nothing for Codex.',
-  'A Terminal only tab (one whose config runs in a container too: it enters the container after its post-connect command, and a line says when you are back on the machine), and the partner terminal beside any SSH tab (on the machine itself, also for a container config), go through it too on the same sign-in, and end when you close them. A Terminal only tab\'s post-connect command runs first in the machine\'s login shell too. A sudo a post-connect command calls by that name, and a container\'s own sudo, are answered with the config\'s saved sudo password, once; a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal. Any tab\'s post-connect command keeps the usual SSH path when that shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash); a Codex session, which has no usual path, starts nothing there and says what to change.',
+  'A Claude Code or Codex config that signs in by key or with its saved password runs its tabs through the session helper on a checked machine. Its post-connect command runs first in the machine\'s login shell, and the assistant then starts in the session\'s folder; where the command fails or is stopped, the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true). On a machine whose csh is Debian\'s own csh package (the Berkeley csh, not tcsh), a builtin that fails in the command or a Ctrl-C ends the tab instead (see Known issues and workarounds). A command that opens a shell of the same user on the same machine (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), as the last thing it does, has the assistant start inside that shell, as its own command (a command that fails or is stopped there ends the tab with its status and what it printed, and Restart tries again); a command that opens any other shell or session (su, sudo -i, ssh, a tmux or screen attach and the like), or a shell the command can skip (after || or after a test with &&), starts nothing, and the tab says Opens a shell, with Edit config (add that machine, or that user on it, as a machine of its own); so does a shell of that table on a machine whose login shell is fish, csh or tcsh, which read the command as their own text (give that user a login shell of the sh family, bash or zsh, or add a user of that machine who has one as a machine of its own). A config that runs in a container (Runs on set to Container, a container saved under its machine, or a docker or podman exec line in its post-connect command) runs through the session helper the app places in the container, on a Linux machine, a Mac or a Windows machine with a Linux container: nothing of the app stays in the container once its last tab ends, a config with a post-connect command of its own beside Runs on set to Container runs that command on the machine first, as a step of its own, and enters the container only when it ends with exit status 0 (a failed command says Command failed, with Retry, and starts nothing in the container), and a container that is not running, is not there, is not a Linux one, or whose engine the machine cannot run for it starts nothing and says which.',
+  'A Terminal only tab, and the partner terminal beside any SSH tab (on the machine itself, also for a container config), go through it too on the same sign-in, and end when you close them; a Terminal only tab whose config runs in a container is that container\'s login shell, and it ends when that shell ends. A Terminal only tab\'s post-connect command runs first in the machine\'s login shell too (a container config\'s command runs there too, as the step before its container). A sudo a post-connect command calls by that name is answered with the config\'s saved sudo password, once, on a machine; for a container config the saved sudo password is the container engine\'s only, read by the machine\'s sudo and goes nowhere else; a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal. Any tab\'s post-connect command runs in its machine\'s login shell too, whatever that shell is: fish, csh and tcsh run it as that shell reads it, and any other login shell outside the sh family (bash, zsh, sh, dash, ksh, mksh, ash and yash are in it; nu and xonsh are not) runs it through the machine\'s own sh; a sudo on fish, csh or tcsh asks in the terminal.',
   'With Connection set to SSH it ends when you close it. SSH Persistent (the default for a config that never chose) runs until you end it: close it and choose Leave running, quit the app, or lose the connection, and it waits there for you. Not on a machine whose logind ends your processes when you log out (its card says SSH Persistent tabs are not kept there): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it goes through the helper not kept; on one whose logind no Check of this build read, it starts nothing until you press Check.',
-  'A config with a session still under tmux keeps the usual SSH path until that session is ended.',
+  'A tab whose own session still runs under tmux (an older version left it running, or the app brought the tab back with no mark of the session helper) goes through the helper too: it attaches to that session and says Under tmux, with End.',
   'Each account signs in once on a machine, by its own CLI\'s sign-in (Claude Code\'s, or Codex\'s device code, which you approve in a browser), and stays signed in there. Remote Control works for Claude Code.',
-  'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and a code review on any machine but a Linux x86-64 one (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far). On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there keep the usual SSH path and say why, and its card says whether SSH Persistent tabs are kept there. A config that keeps a password signs in with it through the helper too: the app answers ssh\'s own password prompt for that machine, once for each connection, and only on a host key this computer already knows (Add on the Machines page accepts it at the machine\'s first connection). It keeps the usual SSH path (a Codex config starts nothing) where the app cannot do that: the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check. A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run, so a reconnect can use it.',
+  'Not through the helper yet: an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one (a Codex review asked for from a Claude Code tab through the helper, and a Claude review asked for from a Codex session there, run on the machine, on Linux x86-64 so far). On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there start nothing and say why, and its card says whether SSH Persistent tabs are kept there. A config that keeps a password signs in with it through the helper too: the app answers ssh\'s own password prompt for that machine, once for each connection, and only on a host key this computer already knows (Add on the Machines page accepts it at the machine\'s first connection). Where the app cannot do that, nothing starts and the tab says its state: No password sign-in, with Edit config (the app\'s folder has a letter outside plain ASCII in its name, Windows keeps no plain short name for it, and the app could not make its owner-only copy of the program in a folder of plain ASCII), or Update ssh, with Check (this computer\'s Windows ssh is older than OpenSSH 8.4; off Windows an older ssh signs in too). In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check. A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run, so a reconnect can use it.',
   'A Codex config runs through the helper only, on its Codex account signed in on the machine (with no account, on the machine\'s own Codex sign-in): where the helper cannot take it, nothing starts and the tab says what to change.',
 ]
 
@@ -53,12 +56,12 @@ export const REMOTE_OTHER_HELPER = 'this build of the app carries a different se
  *  kept (machines.ts views). */
 export const REMOTE_NO_CLI_NOTE = 'Claude Code and Codex have no build for this system. Terminal only tabs and the partner terminal run through the session helper here, and end when their tab closes.'
 
-/** 2.1.3-beta.30 (plan step L5.8; planning #531): the card's line for a
+/** 2.1.3-beta.30 (plan step L5.8): the card's line for a
  *  machine whose last Check passed but found no Claude Code on the PATH of
  *  its login shell (another assistant there passed it). Its Claude Code tabs
- *  do not go through the session helper (a tab takes the usual SSH path, or
- *  starts nothing and says so on the tab where only the helper may take
- *  it); the owner's rule: a fallback says why on the tab or on the card. */
+ *  do not go through the session helper (from 2.1.3-beta.38 such a tab
+ *  starts nothing and says so on the tab; it took the usual SSH path before);
+ *  the owner's rule: a fallback says why on the tab or on the card. */
 export const REMOTE_NO_CLAUDE_NOTE = 'Its last Check found no Claude Code on the PATH of its login shell, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
 /** 2.1.3-beta.30 (screens S3 and S5): where the app's folder is on a
  *  machine, in the words its card and its answers use: under the local
@@ -81,10 +84,17 @@ export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Cod
  *   mends it.
  * - `helper`: once a reason the tab went the old way; from the cutover it
  *   goes through the session helper all the same, and the difference is a
- *   known issue with its workaround in the Feature Guide. No rule gives it.
- * - `refused`: the old path refuses it too. Nothing starts.
- * - `notYet`: a shape the session helper cannot run yet, or a session that
- *   already runs under tmux. It starts on the old path, as before the
+ *   known issue with its workaround in the Feature Guide. Three of them
+ *   (REMOTE_UNDER_TMUX_REASONS) are given by a rule (route.ts Route.tmux):
+ *   the tab is attached to its session under tmux, in a state of its own.
+ *   No rule gives any other.
+ * - `refused`: nothing starts, and the tab says its state. The old path
+ *   refuses it too (`containerUnread`), or it is a shape no way is built
+ *   to run (`postCommandOpens`, from 2.1.3-beta.39: a shell the session
+ *   helper cannot start the assistant inside).
+ * - `notYet`: a shape the session helper cannot run yet. (Until
+ *   2.1.3-beta.39, a session that already runs under tmux was one.) It starts
+ *   on the old path, as before the
  *   cutover, with no switch and no choice, and says so on the tab every
  *   time. `lift` names the lane that moves it to the helper. The list can
  *   only shrink; the old path's deletion waits until it is empty.
@@ -115,22 +125,66 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   windowsSudo: { class: 'helper' },
   cleanUpUnread: { class: 'helper' },
   containerUnread: { class: 'refused' },
-  container: { class: 'notYet', lift: 'CONT: a CLI tab in a container through the session helper' },
-  windowsContainer: { class: 'notYet', lift: 'CONT: a container entry on a Windows machine' },
-  postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
-  windowsPostCommandShell: { class: 'notYet', lift: 'WINPC: a post-connect command in any Windows ssh shell' },
-  windowsGitBashCli: { class: 'notYet', lift: 'WINPC: the session helper starts the CLI after a Git Bash command itself' },
-  windowsCmdLine: { class: 'notYet', lift: 'WINPC: a cmd.exe command that takes the rest of its line' },
-  windowsCmdPercent: { class: 'notYet', lift: 'WINPC: a cmd.exe command with % expanded as typed' },
-  postCommandOpens: { class: 'notYet', lift: 'OPENS: the CLI started inside the shell its post-connect command opens' },
-  password: { class: 'notYet', lift: 'ASKP: a password sign-in where the app\'s own askpass cannot run (an ssh older than 8.4, a folder name the Windows ssh cannot start)' },
-  sessionUnderTmux: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
-  restoredUnmarked: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
-  configUnderTmux: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
+  // 2.1.3-beta.39 (containers under machines): a container tab runs through the session helper placed in
+  // the container; each of these four starts nothing and says its state. The container's own facts are
+  // read at the start, so the first is given by the route (the machine keeps no entry of that name) and
+  // the other three by the start.
+  containerNotFound: { class: 'machine' },
+  containerStopped: { class: 'machine' },
+  containerNotSupported: { class: 'machine' },
+  containerNoEngine: { class: 'machine' },
+  // A container that needs sudo, with no saved sudo password or one the machine's sudo refused: the config is what mends it.
+  containerSudo: { class: 'machine' },
+  // 2.1.3-beta.39 (lane CPC39): a container config's own command runs on the machine first, as a step of its own (2.1.2 ran it there, then
+  // the container step); one that does not succeed starts nothing in the container. Given by the start, not by a route rule.
+  containerCommandFailed: { class: 'machine' },
+  // 2.1.3-beta.39 (lane LEG39, PR 2): `postCommandShell` is lifted: fish and the csh family run a post-connect command through wrappers
+  // of their own, any other login shell through the machine's sh (remote-helper/session.ts FISH_POST_CONNECT, CSH_POST_CONNECT).
+  // 2.1.3-beta.39 (lane LEG39, PR 4): lifted. A command that opens a shell of a closed table (nix develop, nix-shell, poetry shell, pipenv
+  // shell, scl enable, a plain bash, zsh or sh) goes through the helper with the CLI made that shell's own command (shared/post-connect-shape.ts
+  // postCommandOpensRewrite); any other starts nothing, and the tab says Opens a shell.
+  postCommandOpens: { class: 'refused' },
+  // 2.1.3-beta.39 (lane LEG39, PR 5): lifted. A password sign-in the app's askpass cannot run starts nothing and says its state: the
+  // app's own cause (no program, a folder name the Windows ssh cannot start with no copy to use, no sign-in plugged in) is `password`;
+  // an ssh older than 8.4 where the older askpass rule is not used (a Windows ssh, not probed) is `oldSsh`. Both are given by the route (route.ts).
+  password: { class: 'machine' },
+  oldSsh: { class: 'machine' },
+  // 2.1.3-beta.39 (lane LEG39, PR 1): lifted. The helper attaches to the session (remote-helper/tmux-reattach.ts).
+  sessionUnderTmux: { class: 'helper' },
+  restoredUnmarked: { class: 'helper' },
+  configUnderTmux: { class: 'helper' },
 } as const satisfies Record<string, RemoteRouteReasonRow>)
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): the reasons of a tab attached to its
+ *  session under tmux (route.ts Route.tmux): through the session helper, in
+ *  the state Under tmux, with the action End (the tab's own session, ended
+ *  where it runs). */
+export const REMOTE_UNDER_TMUX_REASONS = ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const
+
+/** One of REMOTE_UNDER_TMUX_REASONS. */
+export type RemoteUnderTmuxReason = (typeof REMOTE_UNDER_TMUX_REASONS)[number]
+
+/** Whether `reason` is one of REMOTE_UNDER_TMUX_REASONS. */
+export function isUnderTmuxReason(reason: RemoteRouteReason): reason is RemoteUnderTmuxReason {
+  return (REMOTE_UNDER_TMUX_REASONS as readonly string[]).includes(reason)
+}
+
+/** Whether a reason's note is about a tab that STARTED (on the usual path, a
+ *  NOT-YET reason; or attached to its session under tmux): its toast is an
+ *  info toast that goes once seen. A tab that started nothing keeps its
+ *  toast until its Restart. */
+export function routeNoteOfStartedTab(reason: RemoteRouteReason): boolean {
+  return routeClassOf(reason) === 'notYet' || isUnderTmuxReason(reason)
+}
 
 /** A reason a remote tab's route gives (REMOTE_ROUTE_REASONS' keys). */
 export type RemoteRouteReason = keyof typeof REMOTE_ROUTE_REASONS
+
+/** A reason's class, typed as the whole union. The map's entries are literal, so with no key of class `notYet` (2.1.3-beta.39, LEG39: the
+ *  list is empty) the compiler would call a test for that class unreachable; the old path's code still tests for it until it is deleted. */
+export function routeClassOf(reason: RemoteRouteReason): RemoteRouteClass {
+  return REMOTE_ROUTE_REASONS[reason].class
+}
 
 /** Whether `v` is a reason key. */
 export function isRemoteRouteReason(v: unknown): v is RemoteRouteReason {
@@ -139,7 +193,7 @@ export function isRemoteRouteReason(v: unknown): v is RemoteRouteReason {
 
 /** The reasons that still start on the old path (`notYet`), in the map's
  *  order: the list the old path's deletion waits on, until it is empty. */
-export const REMOTE_NOT_YET: readonly RemoteRouteReason[] = Object.freeze((Object.keys(REMOTE_ROUTE_REASONS) as RemoteRouteReason[]).filter((k) => REMOTE_ROUTE_REASONS[k].class === 'notYet'))
+export const REMOTE_NOT_YET: readonly RemoteRouteReason[] = Object.freeze((Object.keys(REMOTE_ROUTE_REASONS) as RemoteRouteReason[]).filter((k) => routeClassOf(k) === 'notYet'))
 
 /** 2.1.3-beta.38 (the remote cutover, ADR-046): what a tab's state offers,
  *  each wired in the window (TerminalView routeNoteToast): Install opens the
@@ -172,6 +226,9 @@ export interface RemoteRouteState {
  *  SSH path (the old code), and says so every time. */
 export const REMOTE_USUAL_PATH_STATE = 'Usual SSH path'
 
+/** The state of a tab attached to its session under tmux (REMOTE_UNDER_TMUX_REASONS). */
+export const REMOTE_UNDER_TMUX_STATE = 'Under tmux'
+
 /**
  * 2.1.3-beta.38 (the remote cutover, ADR-046): the ONE closed map from a
  * route reason's key to the state its tab shows, never read from a sentence.
@@ -181,8 +238,9 @@ export const REMOTE_USUAL_PATH_STATE = 'Usual SSH path'
  * page's SSH Persistent row where they name the same state
  * (machine-reason-words.ts, renderer/lib/update-handover.ts). One state has
  * one wording and one action (tests/unit/remote-helper/route-states.test.ts).
- * A `helper` reason is given by no rule (its tab goes through the helper all
- * the same); its state is for the surfaces that name the difference.
+ * A `helper` reason is given by no rule but the three under tmux (its tab
+ * goes through the helper all the same); its state is for the surfaces that
+ * name the difference.
  */
 export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<RemoteRouteState>>> = Object.freeze({
   notAdded: { state: 'Needs helper', action: 'install' },
@@ -197,21 +255,24 @@ export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<Re
   windowsSudo: { state: 'Sudo asks in terminal', action: null },
   cleanUpUnread: { state: 'Not kept', action: null },
   containerUnread: { state: 'Runtime not valid', action: 'editConfig' },
-  container: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  windowsContainer: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  postCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  windowsPostCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  windowsGitBashCli: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  windowsCmdLine: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  windowsCmdPercent: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  postCommandOpens: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  password: { state: REMOTE_USUAL_PATH_STATE, action: null },
-  // This tab's own session under tmux: End it, and its next start moves.
-  sessionUnderTmux: { state: REMOTE_USUAL_PATH_STATE, action: 'end' },
-  restoredUnmarked: { state: REMOTE_USUAL_PATH_STATE, action: 'end' },
-  // Another tab's, or a left-running, session under tmux: ended where it is
-  // (its own tab's End, or the Remote resumable list's), not from this tab.
-  configUnderTmux: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  containerNotFound: { state: 'Not found', action: 'editConfig' },
+  containerStopped: { state: 'Stopped', action: 'retry' },
+  containerNotSupported: { state: 'Not supported', action: null },
+  containerNoEngine: { state: 'No engine', action: 'check' },
+  containerSudo: { state: 'Needs sudo password', action: 'editConfig' },
+  containerCommandFailed: { state: 'Command failed', action: 'retry' },
+  postCommandOpens: { state: 'Opens a shell', action: 'editConfig' },
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing; the config mends the first (a key, or the
+  // cause its note names), Check reads the ssh again for the second.
+  password: { state: 'No password sign-in', action: 'editConfig' },
+  oldSsh: { state: 'Update ssh', action: 'check' },
+  // 2.1.3-beta.39 (lane LEG39, PR 1): the tab is attached to its session
+  // under tmux (the helper's holder runs tmux's attach): End ends that
+  // session where it runs, and the tab's next start is a new session of the
+  // helper's.
+  sessionUnderTmux: { state: REMOTE_UNDER_TMUX_STATE, action: 'end' },
+  restoredUnmarked: { state: REMOTE_UNDER_TMUX_STATE, action: 'end' },
+  configUnderTmux: { state: REMOTE_UNDER_TMUX_STATE, action: 'end' },
 } satisfies Record<RemoteRouteReason, RemoteRouteState>)
 
 /** The line in the terminal of a tab that started nothing: its state, then
@@ -226,16 +287,18 @@ export function routeStateLine(reason: RemoteRouteReason): string {
 export const REMOTE_USUAL_PATH_NOTE_MAX = 1000
 
 /** The sentence a reason's note carries (its toast's title): the usual SSH
- *  path's, for a NOT-YET start; a start-nothing one's otherwise. */
+ *  path's, for a NOT-YET start; the attach's, for a tab under tmux; a
+ *  start-nothing one's otherwise. */
 function routeSentenceOf(reason: RemoteRouteReason, why: string): string {
   const said = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
-  return REMOTE_ROUTE_REASONS[reason].class === 'notYet'
+  if (isUnderTmuxReason(reason)) return `This tab is attached to its session under tmux, because ${said}.`
+  return routeClassOf(reason) === 'notYet'
     ? `This tab took the usual SSH path, not the session helper, because ${said}.`
     : `This tab cannot start through the session helper now: ${said}.`
 }
 
 /**
- * 2.1.3-beta.30 (plan step L5.8; planning #531): the one note an SSH tab gets
+ * 2.1.3-beta.30 (plan step L5.8): the one note an SSH tab gets
  * when its start took the usual SSH path (remote-helper/index.ts sends it on
  * pty:usualPathNote; TerminalView raises it as the tab's toast). The owner,
  * 5 Dec 2026, on a Claude Code tab that fell back to tmux with its reason
@@ -271,7 +334,11 @@ export function routeNoteFrom(note: unknown): { reason: RemoteRouteReason; sente
 
 /** One added machine, for its card. */
 export interface RemoteMachineView {
-  /** 2.1.3-beta.23 (aicc_planning#464): the mark its card leads with
+  /** 2.1.3-beta.39 (containers under machines): the containers saved under this machine, in the order
+   *  saved: name, engine, sudo, mode, shell and the image. Never a time, an id, a folder or a secret.
+   *  Absent where it has none. */
+  containers?: ContainerEntryView[]
+  /** 2.1.3-beta.23: the mark its card leads with
    *  (machine-kinds.ts machineKind), from its OS and what its last Check
    *  read. Main and the page ship in one build, so main always says it. */
   kind: MachineKind
@@ -312,7 +379,7 @@ export interface RemoteMachineView {
    *  no code, a failed Check's whole detail as data. Bounded to one line
    *  (reasonDataText). */
   lastCheckData?: string
-  /** 2.1.3-beta.32 (plan D39, D43; planning #551): the machine's own name, as
+  /** 2.1.3-beta.32 (plan D39, D43): the machine's own name, as
    *  its last passing Check read it (hostname, ComputerName or
    *  LocalHostName): one line, no control characters, at most
    *  REMOTE_MACHINE_NAME_MAX. Absent until a Check of this build reads it. */
@@ -321,15 +388,15 @@ export interface RemoteMachineView {
    *  replaces a name the user set; absent or false: the shown name follows
    *  the host's own name. */
   customName?: boolean
-  /** 2.1.3-beta.32 (plan D41; planning #551): how the machine signs in.
+  /** 2.1.3-beta.32 (plan D41): how the machine signs in.
    *  Absent on a machine added from a saved config before this beta. */
   signIn?: RemoteSignInKind
-  /** 2.1.3-beta.32 (plan D34; planning #535): its tools reading, as old as
+  /** 2.1.3-beta.32 (plan D34): its tools reading, as old as
    *  its last Check. Absent where its helper has no tools mode or the mode
    *  failed (its Check still passes). */
   tools?: MachineToolsReading
   helperVersion: string
-  /** planning #498: the version of Claude Code, and of Codex, its last Check
+  /** The version of Claude Code, and of Codex, its last Check
    *  found there (the CLI a tab there runs); absent where that Check found
    *  none or did not read its version. Shown on the card, so which version
    *  is on that machine is answered without opening a shell there. */
@@ -338,7 +405,7 @@ export interface RemoteMachineView {
   /** How many open tabs go through the helper there now. */
   inUse: number
   /** Why SSH Persistent tabs are not kept there (2.1.3-beta.19 section 1.2;
-   *  from planning #489 they go through the helper not kept where its logind
+   *  they go through the helper not kept where its logind
    *  ends a user's processes at logout), or kept the usual SSH path (its
    *  logind gave the Check no answer, where a Codex one was not kept; or its
    *  last check did not read logind) until 2.1.3-beta.38. From the remote
@@ -367,7 +434,7 @@ export interface RemoteMachineView {
    *  row with no vendor CLI build where its Check found neither CLI; absent
    *  anywhere else. */
   noCliNote?: string
-  /** 2.1.3-beta.30 (planning #531): REMOTE_NO_CLAUDE_NOTE, on a machine of a
+  /** 2.1.3-beta.30: REMOTE_NO_CLAUDE_NOTE, on a machine of a
    *  row with a vendor CLI build whose last Check passed and found no Claude
    *  Code; absent anywhere else. */
   noClaudeNote?: string
@@ -395,15 +462,15 @@ export const WINDOWS_CONSENT_LEAD: readonly string[] = Object.freeze([
  *  its config's remote OS is set to Windows and no probe has read it yet. */
 export const WINDOWS_REMOTE_OS_SET = 'Remote OS set to Windows'
 
-/** planning #498: the CLIs' versions a machine's last Check found there, one
- *  for each it found, in the card's order (planning #518: each is a fact of
+/** The CLIs' versions a machine's last Check found there, one
+ *  for each it found, in the card's order (each is a fact of
  *  its own on the card's facts line). */
 export function machineCliList(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexVersion'>): string[] {
   const named = [m.claudeVersion ? `Claude Code ${m.claudeVersion}` : '', m.codexVersion ? `Codex ${m.codexVersion}` : '']
   return named.filter((s) => s !== '')
 }
 
-/** planning #498: a machine card's line of the CLIs' versions its last Check
+/** A machine card's line of the CLIs' versions its last Check
  *  found there ("Claude Code 2.1.332 " + middle dot + " Codex 0.157.1"), or ''
  *  when it found neither. */
 export function machineCliVersions(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexVersion'>): string {
@@ -425,7 +492,7 @@ export interface RemoteKeptSession {
   attached: boolean
   /** Its program still runs. */
   running: boolean
-  /** 2.1.3-beta.31 (nubbymong/aicc_planning#534): the account the app started
+  /** 2.1.3-beta.31: the account the app started
    *  it on, from the app's own record of its sessions (shared/account-types.ts
    *  SessionAccountEntry) by `appSessionId`. Missing when the record names
    *  none: such a session is not counted on the Accounts page. */
@@ -433,7 +500,7 @@ export interface RemoteKeptSession {
   /** 2.1.3-beta.31 (#534): its tab's title, from the same record. Missing
    *  when the record names none. */
   title?: string
-  /** 2.1.3-beta.32 (plan section 3.4; planning #540): when the helper started
+  /** 2.1.3-beta.32 (plan section 3.4): when the helper started
    *  it (ms since the epoch), from the holder's own record. Missing where
    *  the record gives none. */
   startedAt?: number
@@ -478,7 +545,7 @@ export interface RemoteMachinesState {
   /** 2.1.3-beta.32 (plan D57): the short code beside `bundled.why` (the list's
    *  state above the machines). */
   bundledCode?: MachineReasonCode
-  /** 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine,
+  /** 2.1.3-beta.32 (plan D40): the Add list by machine,
    *  one entry per user and address, each with the saved configs that reach
    *  it as its quiet second part. Absent until main gives it. */
   addMachines?: RemoteAddMachine[]
@@ -558,14 +625,14 @@ export const REMOTE_DID_RE = /^[0-9a-f]{32}$/
 /** A consent token, as Add takes it. */
 export const REMOTE_TOKEN_RE = /^[0-9a-f]{32}$/
 
-/** 2.1.3-beta.32 (plan D41; planning #551): how a machine signs in. `key`: the
+/** 2.1.3-beta.32 (plan D41): how a machine signs in. `key`: the
  *  user's own ssh keys and agent, as every saved config signs in today, or
  *  (step L5.5) a key file of the machine's own, given to ssh by its path.
  *  `password`: kept in the app's credential store under the machine's id,
  *  never in its record; refused where the store is not available (D56). */
 export type RemoteSignInKind = 'key' | 'password'
 
-/** 2.1.3-beta.32 (step L5.5; planning #551): the longest key file path Connect
+/** 2.1.3-beta.32 (step L5.5): the longest key file path Connect
  *  takes (ssh-exec.ts keyFileProblem holds the rest of its rule). */
 export const REMOTE_KEY_FILE_MAX = 1024
 
@@ -578,7 +645,7 @@ export const REMOTE_ADDRESS_MAX = 253
 export const REMOTE_PORT_MAX = 65535
 
 /**
- * 2.1.3-beta.32 (plan D38, D41; planning #551): Connect, the first of Add's two
+ * 2.1.3-beta.32 (plan D38, D41): Connect, the first of Add's two
  * steps. The machine itself: its address, the user (remote-names.ts
  * REMOTE_USER_MAX), the port and how it signs in. Main checks them by the
  * patterns Add uses today, makes the first connection, and runs one read-only
@@ -645,7 +712,7 @@ export type RemoteConnectAnswer =
   | { ok: true; kind: 'existing'; existing: { did: string; name: string }; seen?: RemoteConnectSeen }
   | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
 
-/** 2.1.3-beta.32 (plan D40; planning #540, #551): one entry of the Add list,
+/** 2.1.3-beta.32 (plan D40): one entry of the Add list,
  *  one per user and address, never one per saved config. */
 export interface RemoteAddMachine {
   /** `user@host:port`. */

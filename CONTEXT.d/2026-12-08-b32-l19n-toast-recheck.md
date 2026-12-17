@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L19 recheck: start notes in the toast, the needs-you mark, the toast spec in CI (planning #553)
+## 2026-12-08 -- beta.32 lane L19 recheck: start notes in the toast, the needs-you mark, the toast spec in CI
 
 Premise: the independent recheck of lane L19 (2026-12-08-b32-l19-tab-toasts.md) found the
 lane short of its brief. MAJOR: tests/e2e/tab-toast.spec.ts drew a probe from the toast's

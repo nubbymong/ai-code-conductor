@@ -4,8 +4,8 @@
 // in use (its mark, name, version, one result, a chevron); one row open at a
 // time; open, a row shows why its check could not run (with Use <account>
 // only for an account reason, on an account set in Settings, when another
-// can run it), its findings (Mute, Open for what was found, one open at a
-// time), its checks and the account it ran on. States, not sentences.
+// can run it), its findings (Mute, Dismiss and the chevron for what was found,
+// one open at a time), its checks and the account it ran on. States, not sentences.
 //
 // The rows here are the assistants of SENTINEL_PROVIDERS in order, named by
 // position (A, B), so the overlay is pinned for every one of them alike.
@@ -213,19 +213,224 @@ describe('the findings', () => {
     expect(calls.filter((c) => c[0] === 'setStatus').map((c) => c[1])).toEqual([['h1', 'muted'], ['m1', 'open']])
   })
 
+  it('Dismiss sets the status: a button on every finding row, after Mute, and a dismissed finding leaves the list and the count (SENT39)', async () => {
+    await show(snap())
+    press(toggle(A))
+    const dismiss = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-dismiss"]`)!
+    for (const id of ['h1', 'w1', 'm1', 'i1']) {
+      expect(dismiss(id), id).toBeTruthy()
+      expect(dismiss(id).textContent, id).toBe('Dismiss')
+      expect(dismiss(id).className, id).toContain('sen-quiet')
+      const line = q(`[data-find="${id}"] .sen-find-line`)!
+      const names = [...line.children].map((e) => e.getAttribute('data-testid') ?? e.className)
+      expect(names.indexOf('sentinel-finding-dismiss'), id).toBe(names.indexOf('sentinel-finding-mute') + 1)
+    }
+    expect(rowEl(B).querySelector('[data-testid="sentinel-finding-dismiss"]')!.textContent).toBe('Dismiss')
+    press(dismiss('h1'))
+    press(dismiss('m1'))
+    await tick()
+    expect(calls.filter((c) => c[0] === 'setStatus').map((c) => c[1])).toEqual([['h1', 'dismissed'], ['m1', 'dismissed']])
+    // Main sets the status and pushes the state: the finding is gone from the list and the count.
+    await show(snapOf({ findings: [finding('w1', 'warn'), finding('h1', 'high', { status: 'dismissed' }), finding('m1', 'warn', { status: 'dismissed' })] }))
+    press(toggle(A))
+    expect([...rowEl(A).querySelectorAll('[data-testid="sentinel-finding"]')].map((e) => e.getAttribute('data-find'))).toEqual(['w1'])
+    expect(q(`[data-testid="sentinel-row-${A}-count"]`)!.textContent).toBe('1')
+    expect(stateOf(A).textContent).toBe('1 warning')
+  })
+
+  it('the evidence toggle is the row\'s chevron: no words, Details for its label and tip, aria-expanded for its state (SENT39)', async () => {
+    await show(snap())
+    press(toggle(A))
+    const open = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-open"]`)!
+    const b = open('h1')
+    expect(b.textContent).toBe('')
+    expect(b.getAttribute('aria-label')).toBe('Details')
+    expect(b.getAttribute('title')).toBe('Details')
+    expect(b.className).toContain('svc-exp')
+    expect(b.querySelector('svg path')).not.toBeNull()
+    expect(b.getAttribute('aria-controls')).toBe('sen-ev-h1')
+    expect(b.getAttribute('aria-expanded')).toBe('false')
+    press(b)
+    expect(open('h1').getAttribute('aria-expanded')).toBe('true')
+    expect(open('h1').getAttribute('aria-label')).toBe('Details')
+    press(open('h1'))
+    expect(open('h1').getAttribute('aria-expanded')).toBe('false')
+    // No word in a finding's own line reads as closing it.
+    for (const e of container.querySelectorAll('[data-testid="sentinel-finding"] .sen-find-line button')) expect(['Open', 'Close']).not.toContain(e.textContent)
+  })
+
+  // SENT39 review round: Dismiss is for good, and the row says so and says what it acted on.
+  const dismissOf = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-dismiss"]`)!
+  const noteText = () => q('[data-testid="sentinel-note"]')!.textContent
+
+  it('Dismiss says on hover that it is for good, and the finding row names itself once for a screen reader', async () => {
+    await show(snap())
+    press(toggle(A))
+    expect(dismissOf('h1').getAttribute('title')).toBe('Remove for good')
+    expect(q('[data-testid="sentinel-finding-mute"]')!.hasAttribute('title')).toBe(false)
+    const fr = q('[data-find="h1"]')!
+    expect(fr.getAttribute('role')).toBe('group')
+    expect(fr.getAttribute('aria-label')).toBe('Statusline field h1 renamed')
+  })
+
+  // main's snapshot that leaves the dismissed finding out, as it comes after a real Dismiss (the mocked setStatus leaves the
+  // rows in place): the rows are keyed by the finding's id, so the focus moved on to the neighbour stays on it through the re-render.
+  const pushFindings = async (ids: Array<[string, SentinelFinding['severity']]>) => {
+    act(() => useSentinelStore.setState({ snap: snapOf({ findings: ids.map(([id, sev]) => finding(id, sev)) }) }))
+    await tick()
+  }
+
+  it('Dismiss moves the focus on before its row goes, and the focus stays there when the snapshot without it comes: the next finding\'s Dismiss, else the previous one\'s, else the assistant\'s row', async () => {
+    await show(snapOf({ findings: [finding('h1', 'high'), finding('w1', 'warn'), finding('i1', 'info')] }))
+    press(toggle(A))
+    dismissOf('h1').focus()
+    press(dismissOf('h1'))
+    await tick()
+    expect(document.activeElement).toBe(dismissOf('w1'))
+    await pushFindings([['w1', 'warn'], ['i1', 'info']])
+    expect(q('[data-find="h1"]')).toBeNull()
+    expect(document.activeElement).toBe(dismissOf('w1'))
+    press(dismissOf('w1'))
+    await tick()
+    expect(document.activeElement).toBe(dismissOf('i1'))
+    await pushFindings([['i1', 'info']])
+    expect(q('[data-find="w1"]')).toBeNull()
+    expect(document.activeElement).toBe(dismissOf('i1'))
+    // The last one: the one before it.
+    await show(snapOf({ findings: [finding('w1', 'warn'), finding('i1', 'info')] }))
+    dismissOf('i1').focus()
+    press(dismissOf('i1'))
+    await tick()
+    expect(document.activeElement).toBe(dismissOf('w1'))
+    await pushFindings([['w1', 'warn']])
+    expect(q('[data-find="i1"]')).toBeNull()
+    expect(document.activeElement).toBe(dismissOf('w1'))
+    // The only one: the assistant's own row.
+    await show(snapOf({ findings: [finding('w1', 'warn')] }))
+    expect(isOpen(A)).toBe(true)
+    dismissOf('w1').focus()
+    press(dismissOf('w1'))
+    await tick()
+    expect(document.activeElement).toBe(toggle(A))
+    await pushFindings([])
+    expect(q('[data-find="w1"]')).toBeNull()
+    expect(document.activeElement).toBe(toggle(A))
+  })
+
+  it('Dismiss leaves the focus where it was when the press did not come from that finding\'s own Dismiss', async () => {
+    await show(snapOf({ findings: [finding('h1', 'high'), finding('w1', 'warn')] }))
+    press(toggle(A))
+    const rerun = q('[data-testid="sentinel-rerun"]')!
+    rerun.focus()
+    press(dismissOf('h1'))
+    await tick()
+    expect(document.activeElement).toBe(rerun)
+  })
+
+  it('Dismiss says Dismissed in the head\'s note; a press main refuses says Not dismissed', async () => {
+    await show(snap())
+    press(toggle(A))
+    expect(noteText()).toBe('')
+    press(dismissOf('h1'))
+    await tick()
+    expect(noteText()).toBe('Dismissed')
+    ;(window.electronAPI.sentinel.setStatus as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'))
+    press(dismissOf('w1'))
+    await tick()
+    expect(noteText()).toBe('Not dismissed')
+  })
+
+  it('a Dismiss main refuses puts the focus back on that finding\'s own Dismiss, not the neighbour\'s it moved to: a press of Enter again must not dismiss another', async () => {
+    await show(snapOf({ findings: [finding('h1', 'high'), finding('w1', 'warn'), finding('i1', 'info')] }))
+    press(toggle(A))
+    ;(window.electronAPI.sentinel.setStatus as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'))
+    dismissOf('w1').focus()
+    press(dismissOf('w1'))
+    await tick()
+    expect(noteText()).toBe('Not dismissed')
+    expect(document.activeElement).toBe(dismissOf('w1'))
+    // The press that was taken: the focus stays on the neighbour, as there is nothing to put back.
+    dismissOf('w1').focus()
+    press(dismissOf('w1'))
+    await tick()
+    expect(noteText()).toBe('Dismissed')
+    expect(document.activeElement).toBe(dismissOf('i1'))
+    // A press that did not come from the focused Dismiss, refused, takes no focus.
+    ;(window.electronAPI.sentinel.setStatus as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('no'))
+    const rerun = q('[data-testid="sentinel-rerun"]')!
+    rerun.focus()
+    press(dismissOf('h1'))
+    await tick()
+    expect(noteText()).toBe('Not dismissed')
+    expect(document.activeElement).toBe(rerun)
+  })
+
+  it('when its assistant starts checking, a finding control that holds the focus hands it to the assistant\'s row first (the group goes inert); a focus elsewhere stays', async () => {
+    await show(snapOf({ findings: [finding('w1', 'warn')] }))
+    press(toggle(A))
+    const checking = (running: boolean) => snapOf({ findings: [finding('w1', 'warn')], harnesses: { [A]: rec({ running }), [B]: rec() } })
+    const group = () => q(`[data-testid="sentinel-row-${A}-findings"]`)!
+    for (const sel of ['[data-testid="sentinel-finding-dismiss"]', '[data-testid="sentinel-finding-mute"]', '[data-testid="sentinel-finding-open"]']) {
+      await show(checking(false))
+      expect(group().hasAttribute('inert')).toBe(false)
+      q(`[data-find="w1"] ${sel}`)!.focus()
+      expect(document.activeElement).toBe(q(`[data-find="w1"] ${sel}`))
+      await show(checking(true))
+      expect(group().hasAttribute('inert'), sel).toBe(true)
+      expect(document.activeElement, sel).toBe(toggle(A))
+    }
+    // The head's Re-run keeps the focus it has when the check starts.
+    await show(checking(false))
+    const rerun = q('[data-testid="sentinel-rerun"]')!
+    rerun.focus()
+    await show(checking(true))
+    expect(document.activeElement).toBe(rerun)
+  })
+
+  it('the finding\'s name is read whole while its details are open, and a press on the name opens them too; a press that ends a text selection does not', async () => {
+    await show(snap())
+    press(toggle(A))
+    const fr = () => q('[data-find="h1"]')!
+    const name = () => q('[data-find="h1"] .sen-find-n')!
+    const chevron = () => q('[data-find="h1"] [data-testid="sentinel-finding-open"]')!
+    expect(fr().hasAttribute('data-open')).toBe(false)
+    press(name())
+    expect(chevron().getAttribute('aria-expanded')).toBe('true')
+    expect(fr().hasAttribute('data-open')).toBe(true)
+    press(name())
+    expect(chevron().getAttribute('aria-expanded')).toBe('false')
+    expect(fr().hasAttribute('data-open')).toBe(false)
+    // Selecting the name to copy it is not a press on it.
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'Statusline field' } as unknown as Selection)
+    press(name())
+    expect(chevron().getAttribute('aria-expanded')).toBe('false')
+    selection.mockRestore()
+    // The CSS lets the open finding's name wrap, and keeps it one cut line when it is closed.
+    expect(SENTINEL_CSS).toMatch(/\.sen-find\[data-open\] \.sen-find-n \{[^}]*white-space: normal/)
+    expect(SENTINEL_CSS).toMatch(/\.sen-find\[data-open\] \.sen-find-line \{[^}]*height: auto/)
+  })
+
+  it('while its assistant is checking, the findings take no key press either (the dimmed rows are inert)', async () => {
+    await show(snapOf({ findings: [finding('w1', 'warn')], harnesses: { [A]: rec({ running: true }), [B]: rec() } }))
+    press(toggle(A))
+    const group = () => q(`[data-testid="sentinel-row-${A}-findings"]`)!
+    expect(group().hasAttribute('inert')).toBe(true)
+    await show(snapOf({ findings: [finding('w1', 'warn')] }))
+    expect(group().hasAttribute('inert')).toBe(false)
+  })
+
   it('one evidence open at a time: At, Since, the text and Copy', async () => {
     await show(snap())
     press(toggle(A))
     const open = (id: string) => q(`[data-find="${id}"] [data-testid="sentinel-finding-open"]`)!
     press(open('h1'))
-    expect(open('h1').textContent).toBe('Close')
     expect(open('h1').getAttribute('aria-expanded')).toBe('true')
     const ev = q('[data-find="h1"] .svc-fold')!
     expect(ev.getAttribute('data-open')).toBe('true')
     expect(ev.querySelector('.svc-kv')!.textContent).toContain('At')
     expect(ev.querySelector('.svc-kv')!.textContent).toContain('Since2.1.300')
     press(open('w1'))
-    expect(open('h1').textContent).toBe('Open')
+    expect(open('h1').getAttribute('aria-expanded')).toBe('false')
     expect(q('[data-find="h1"] .svc-fold')!.getAttribute('data-open')).toBe('false')
     expect(q('[data-find="w1"] .svc-fold')!.getAttribute('data-open')).toBe('true')
     press(q('[data-find="w1"] [data-testid="sentinel-finding-copy"]'))
@@ -234,7 +439,7 @@ describe('the findings', () => {
     // Another row opening closes it.
     press(toggle(B))
     press(toggle(A))
-    expect(open('w1').textContent).toBe('Open')
+    expect(open('w1').getAttribute('aria-expanded')).toBe('false')
   })
 })
 

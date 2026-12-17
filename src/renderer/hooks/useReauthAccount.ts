@@ -17,7 +17,7 @@ import { OTHER_ACCOUNT_WORD } from '../components/accounts/words'
 // complete credential set into that account's isolated home, so it sidesteps
 // the rotating-refresh-token hazard of a silent refresh entirely. Starting
 // claude in the tab also renews a sign-in that is still valid, which rewrites
-// the credentials too and so completes the poll (nubbymong/aicc_planning#444).
+// the credentials too and so completes the poll.
 const POLL_MS = 4000
 const MAX_ATTEMPTS = 300 // ~20 min backstop; the session-gone check is the real bound
 /** How many polls a settled sign-in waits for its identity write (main's
@@ -26,7 +26,7 @@ const IDENTITY_WAIT_POLLS = 3
 
 function pollForReauth(profileId: string, sessionId: string, onDone: () => void): void {
   let attempts = 0
-  // rc.14 review F7 (aicc_planning#51): an EXPIRED account still has its email
+  // rc.14 review F7: an EXPIRED account still has its email
   // on disk, so "refreshIdentity returned an email" is true on the very first
   // tick and used to complete a re-auth that had not happened -- the login
   // guidance vanished after 4 s and a later real login was never observed.

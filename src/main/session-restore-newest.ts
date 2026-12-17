@@ -1,7 +1,6 @@
 /**
  * session-restore-newest.ts: at the start, before any restored tab spawns,
- * each Claude tab resumes the newest conversation main knows it was on
- * (aicc_planning#466).
+ * each Claude tab resumes the newest conversation main knows it was on.
  *
  * The saved tab state (session-state.json) is written at a save of the tab
  * list, at the exit flushes, and (since #466) when an exact bind moves a tab
@@ -24,7 +23,7 @@
  *     in (the same read every save makes, resolveResumeTargetFromTranscript).
  * Anything else keeps the saved target, so a file written by an older version
  * with no newer record restores exactly as before, apart from the one-tab
- * rule below (aicc_planning#235).
+ * rule below.
  *
  * Which tabs: a tab that runs a provider (never a terminal-only tab) whose
  * conversations the transcript binder records, which the provider registry
@@ -53,7 +52,7 @@
  * until nothing clashes (the database keeps one record per conversation, so
  * such a clash only comes from a record that was lost).
  *
- * aicc_planning#235: the saved file itself can name one conversation on two
+ * The saved file itself can name one conversation on two
  * of these tabs (written by 2.1.3-beta.23 or earlier: a tab whose Claude
  * Code had exited, or a restored tab not started yet, whose conversation
  * another tab then opened with /resume). Both would resume it and write one
@@ -153,7 +152,7 @@ function describeTime(ms: number): string {
 }
 
 /**
- * aicc_planning#235: a conversation two or more of `tabs` are saved on (not
+ * A conversation two or more of `tabs` are saved on (not
  * counting `moved` tabs, already unique) stays on one tab: the first whose
  * record names it (`recordNames`), else the first in the list. Every other
  * loses its target and any bound mark beside it, and is returned with why.
@@ -211,7 +210,7 @@ export async function preferNewerConversationRecords(
   const saved = (s: SavedSession) => (typeof s.resumeUuid === 'string' && s.resumeUuid ? s.resumeUuid : 'no conversation')
   if (savedAt === null) {
     // Nothing to compare a record with: every tab as saved, one tab per
-    // conversation (aicc_planning#235; no record read, so the first keeps it).
+    // conversation (no record read, so the first keeps it).
     const lost = keepOneTabPerSavedConversation(tabs, () => false, () => undefined)
     for (const s of tabs) log(`[session-state] restore: tab ${s.id} resumes ${saved(s)} (${lost.get(s) ?? 'the saved tab state; it has no save time to compare its conversation record with'})`)
     return state
@@ -251,7 +250,7 @@ export async function preferNewerConversationRecords(
   // Pass 1: which tabs a newer record moves, and why each other tab stays.
   const moves = new Map<SavedSession, { target: Target; record: ConversationRecord; newer: boolean }>()
   const reasons = new Map<SavedSession, string>()
-  /** aicc_planning#235: the conversation each tab's record names, whatever pass 1 made of it. */
+  /** The conversation each tab's record names, whatever pass 1 made of it. */
   const recordNames = new Map<SavedSession, string>()
   for (const s of tabs) {
     let got: Read
@@ -296,7 +295,7 @@ export async function preferNewerConversationRecords(
     }
   }
 
-  // Pass 3 (aicc_planning#235): never two tabs on one saved conversation
+  // Pass 3: never two tabs on one saved conversation
   // either. Moves are unique by now, and this only takes targets away.
   for (const [s, why] of keepOneTabPerSavedConversation(tabs, (t) => moves.has(t), (t) => recordNames.get(t))) reasons.set(s, why)
 

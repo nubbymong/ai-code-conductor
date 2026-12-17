@@ -1,4 +1,4 @@
-// The Accounts page's ledger (nubbymong/aicc_planning#499): one line per
+// The Accounts page's ledger: one line per
 // account in the list's own order, every date in one grammar ("Until 22 Dec",
 // "Ends in 5 days", "Expired 28 Nov"), and each sign-in cell's words and tone.
 // Yellow and red only for what stops a session starting (the neatness pass,

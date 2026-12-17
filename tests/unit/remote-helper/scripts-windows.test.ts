@@ -1,6 +1,6 @@
 /**
  * The Windows table (2.1.3-beta.30, plan lane L5, step L5.1; plan sections
- * 4.3 C1, C2 and C3; planning #492): the command every outer shell takes, its
+ * 4.3 C1, C2 and C3): the command every outer shell takes, its
  * fixed first statement and pinned base64 start, the values line and its
  * allow-lists, the closing step and its status line, the statement order, no
  * cmdlet named, the length budget, the form table, and the dispatcher that
@@ -91,7 +91,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, 'claude,tool'],
   install: [N, D, I, '1024', 'aicc-helper.exe', K], commit: [N, D, I, F, K], discard: [N, D, I, K],
   version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
-  // 2.1.3-beta.32 (plan D34; planning #535): the tools mode, through the launcher.
+  // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher.
   tools: [N, D, I, F, H],
   // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
   memory: [N, D, I, F, H],
@@ -105,8 +105,10 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   accounts: [N, D, I, F, H, ...ACCOUNTS_OWN],
   account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'eyJhIjoxfQo'],
   signout: [N, D, I, 'list', 'p1,p2', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
-  // 2.1.3-beta.33 (aicc_planning#570): a switched conversation's journals, loaded.
+  // 2.1.3-beta.33: a switched conversation's journals, loaded.
   journals: [N, D, I, '.claude', 'C--work-proj', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+  // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container, the Windows machine's engine.
+  container: [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'],
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
@@ -127,6 +129,8 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', '-'],
   signout: [N, D, I, 'list', Array.from({ length: 64 }, (_, i) => `p${String(i).padStart(127, '0')}`).join(','), `C${'O'.repeat(63)}`, `c${'l'.repeat(63)}`, Array.from({ length: 8 }, () => `w${'o'.repeat(63)}`).join(',')],
   journals: [N, D, I, `c${'h'.repeat(127)}`, `C${'-'.repeat(254)}`, '7399B534-0D3C-4B55-9F2A-0123456789AB', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+  // The longest container name (255) and the longer engine word.
+  container: [N, D, I, 'inspect', 'podman', 'plain', `a${'-'.repeat(254)}`],
 }
 
 /** Every script text the table makes, with sample values, in both launch forms. */
@@ -365,8 +369,10 @@ describe('the table and the sh table', () => {
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
     // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1); its L8.3 needs neither
     // paste stand-in script (a Windows machine takes a picture through its clipboard), and the two say so.
+    // 2.1.3-beta.39 (containers under machines, PR 4): the container script has its Windows entry (Docker Desktop's engine).
     expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['standin', 'wlsock'])
     for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe('none needed: a Windows machine takes a picture through its clipboard (L8.3)')
+    expect(WINDOWS_SCRIPT_NAMES).toContain('container')
     for (const n of ['field', 'accounts', 'account', 'signout']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     // Part 2 (L5.3, L5.5) has its entries.
     for (const n of ['install', 'commit', 'discard', 'version', 'selftest', 'remove', 'list', 'hold', 'anchor', 'bridge', 'unsession', 'sweep']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
@@ -401,7 +407,7 @@ describe('the dispatcher: the table by the machine\'s flavour', () => {
 })
 
 /**
- * Part 2 (2.1.3-beta.30, steps L5.3 and L5.5; planning #492): the install,
+ * Part 2 (2.1.3-beta.30, steps L5.3 and L5.5): the install,
  * its commit and discard, the launchers (version, selftest, list, hold,
  * anchor, bridge), unsession, remove and the sweep. Their texts are pinned,
  * so any change to one is a change seen in review; the local Windows
@@ -442,13 +448,17 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       account: ['22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a', '22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a'],
       // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
       signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
-      // 2.1.3-beta.32 (plan D34; planning #535): the tools mode, through the launcher as version is.
+      // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher as version is.
       tools: ['28338e89b31323f4322937da9f7e0cafd1735c9815b7c50cc85256d71163ffd9', 'c9947ff837a13f27c25d9c65242f8398fe3569b3ae96eb54eb70781278b5d89d'],
-      // 2.1.3-beta.33 (aicc_planning#570): a switched conversation's journals, loaded.
+      // 2.1.3-beta.33: a switched conversation's journals, loaded.
       // The review round: a file to a temporary name, then moved to its own; a folder not made, refused as unwritable.
       journals: ['b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb', 'b9ef3d6431df84a0ab3eeef01e2e361a51dd685457d59ff5a0cf1df1159c69fb'],
       // 2.1.3-beta.34 (lane MB): the memory mode, through the launcher as tools is.
       memory: ['75d7a71ee7b74820a5240fc6267802622490901e6e73b90d8dd478a90f466106', '8c274ac74c4cedd0e3a5c3d8c7f2a517645cf9db5a078946c1ddd93d78052b25'],
+      // 2.1.3-beta.39 (containers under machines, PR 4): the machine-side facts of a container; it starts no helper, so both forms are one text.
+      // The review's fix: a state the engine cannot read is no-container (as the sh table's), checked by the read's exit.
+      // 2.1.3-beta.39 (lane CPC39): one more fact line, `mac 0` (a Windows machine is never a Mac).
+      container: ['2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71', '2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {

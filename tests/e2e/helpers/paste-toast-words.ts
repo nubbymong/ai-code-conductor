@@ -1,6 +1,6 @@
 /**
- * What a tab's toast shows for one of the paste module's notes (2.1.3-beta.32,
- * planning #553): the e2e specs that raise a paste note read it by these
+ * What a tab's toast shows for one of the paste module's notes (2.1.3-beta.32):
+ * the e2e specs that raise a paste note read it by these
  * words, never by the note's sentence. The sentence (PASTE_NOTES) is only the
  * toast's title; its text and its hint are the words the toast draws
  * (src/renderer/lib/tab-toast-words.ts wordsOfNote), so the words are read

@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L1 (nubbymong/aicc_planning#534; plan section 3.1): an
+// 2.1.3-beta.31, lane L1 (plan section 3.1): an
 // account the provider registry manages takes the Accounts dashboard's three
 // fields (throwaway, throwawayUntil, nameIsDefault), kept beside the registry
 // in account-dashboard.json and carried on each account's view in the

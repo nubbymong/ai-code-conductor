@@ -1,4 +1,4 @@
-// rc.14 review F6 (aicc_planning#50): a mid-session token ROTATION must reach
+// rc.14 review F6: a mid-session token ROTATION must reach
 // the canonical backup, not only the session's exit.
 //
 // The canonical copy is what capture/restore puts back into a shared profile

@@ -1,4 +1,4 @@
-// planning #568 (2.1.3-beta.32, lane L18): the owner's report on beta.31,
+// 2.1.3-beta.32, lane L18: the owner's report on beta.31,
 // "Another bug cant send a command prompt now". The tab's prompt box was up
 // and took keys, but the session's name in its top border was 108 characters,
 // past the 80 the screen reading took, so the screen read as no prompt box:

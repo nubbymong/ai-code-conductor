@@ -3,7 +3,7 @@ import { readFileSync } from 'fs'
 import { join, resolve } from 'path'
 
 /**
- * 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): a local
+ * 2.1.3-beta.30 (plan step L10.5, choice C13): a local
  * Windows package is packed with the 7z filter release.yml and ci.yml set
  * (BCJ), through scripts/with-7z-filter.mjs. 7-Zip's own choice for an arm64
  * program is its ARM64 filter, which the installer's extractor (Nsis7z)

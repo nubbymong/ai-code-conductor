@@ -110,11 +110,12 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
   regions: { status: {}, sidebar: {}, header: {}, panels: {} },
 }
 
-/** Conductor MCP built-in tool toggles (onboarding p6 / Settings). Each key
- *  filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
- *  hostTransfer (Host screenshots) has its switch on the Agent tools page's
- *  Vision row alone, no longer in Settings or onboarding; main reads it, so an
- *  off saved there before is kept. */
+/** Conductor MCP built-in tool toggles (onboarding / the Agent tools page). Each
+ *  key filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
+ *  hostTransfer (Host screenshots) has its switch on the Agent tools page
+ *  alone (a row of its own since 2.1.3-beta.39), no longer in Settings or
+ *  onboarding; main reads it, so an off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
+ *  (always on under the master); migrateCanvasAlwaysOn drops one saved before. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
@@ -124,7 +125,6 @@ export interface ConductorToolsSettings {
   /** Sessions may fetch an image from this computer's screenshots folder
    *  (fetch_host_screenshot). */
   hostTransfer: boolean
-  canvas: boolean
 }
 
 export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
@@ -132,7 +132,6 @@ export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
   codexReview: true,
   claudeReview: true,
   hostTransfer: true,
-  canvas: true,
 }
 
 export type UpdateChannel = 'stable' | 'beta'
@@ -207,7 +206,6 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
 }
 
 export interface AppSettings {
-  defaultModel: string
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
@@ -278,8 +276,8 @@ export interface AppSettings {
    *  onboarding Review page, or Settings -> General). A real choice, kept
    *  either way. Without it the channel follows the build: a saved 'beta'
    *  stays beta, otherwise the running build's own channel
-   *  (effectiveUpdateChannel, applied in hydrate and by main's updater;
-   *  aicc_planning#469). */
+   *  (effectiveUpdateChannel, applied in hydrate and by main's updater).
+   */
   updateChannelChosen?: boolean
   showTips: boolean
   /** Ask Conductor's entry point in the sidebar dock. Hidden from the dock's own
@@ -359,7 +357,7 @@ export interface AppSettings {
   hooksPort: number
   theme: ThemeMode
   tokenomicsAccountFilter?: string  // 'all' | '__mixed__' | '__unknown__' | <email>
-  /** 2.1.3-beta.20 (nubbymong/aicc_planning#445): the Account usage page's
+  /** 2.1.3-beta.20: the Account usage page's
    *  sort, '5h' | 'weekly' | 'name' | 'reset' (Resets soonest), kept per user
    *  like the other page choices here. Absent = 5h left. Read through resolveUsageSort
    *  (utils/accountUsageGrid.ts), never directly.
@@ -468,7 +466,7 @@ export interface AppSettings {
    *  waits 30 minutes for the app after a crash or an update, and its tab
    *  takes it back. Applies to sessions started after the change. */
   agentSessionsThroughHelper?: boolean
-  /** 2.1.3-beta.32 (planning #556, Windows): a local Claude Code tab starts
+  /** 2.1.3-beta.32 (Windows): a local Claude Code tab starts
    *  inside Windows PowerShell, which types its launch line and stays under
    *  it, as before beta.32. OFF by default (absent/false): a native
    *  claude.exe starts directly, with no PowerShell under the tab. Main reads
@@ -545,7 +543,6 @@ interface SettingsState {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  defaultModel: 'sonnet',
   defaultWorkingDirectory: '',
   terminalFontSize: 13,
   terminal: { ...DEFAULT_TERMINAL_SETTINGS },
@@ -635,6 +632,19 @@ export function migrateAgentHelperDefaultOn(settings: AppSettings): { settings: 
   return { settings: { ...settings, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }, changed: true }
 }
 
+// 2.1.3-beta.39 (Agent tools): Agent Canvas is always on while the master is
+// on, so its saved switch is deleted, whatever its value, once. An absent key
+// is its own guard, so no flag is added and a second start changes nothing.
+// Main never reads the key (the canvas tools follow the master alone), so the
+// first start after the update is already on before this save lands (the
+// pattern migrateAgentHelperDefaultOn records).
+export function migrateCanvasAlwaysOn(settings: AppSettings): { settings: AppSettings; changed: boolean } {
+  const tools = settings.conductorTools as Record<string, unknown> | undefined
+  if (!tools || !Object.hasOwn(tools, 'canvas')) return { settings, changed: false }
+  const { canvas: _dropped, ...rest } = tools
+  return { settings: { ...settings, conductorTools: rest as unknown as ConductorToolsSettings }, changed: true }
+}
+
 // Owner decision 2026-09-26: every user who updates chooses again whether they
 // use Codex; nothing carries over from the earlier Codex setting. A saved
 // `codexEnabled` without `codexAnswered` was written by a build before that
@@ -670,7 +680,7 @@ export function migrateFooterHiddenBuckets(settings: AppSettings): { settings: A
 }
 
 /**
- * 2.1.3-beta.31 (nubbymong/aicc_planning#534; plan section 3.1): the Accounts
+ * 2.1.3-beta.31 (plan section 3.1): the Accounts
  * page's saved views and context (`accountViews`, `accountContext`) replace
  * its sort and provider filter (`accountUsageSort`, `accountUsageProvider`).
  * The two old keys are dropped. The old sort has nothing like it in the new
@@ -725,7 +735,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...settings,
-      // aicc_planning#469: the channel main's updater uses (the saved choice, or
+      // The channel main's updater uses (the saved choice, or
       // else this build's own channel), so the title bar chip, the footer pill,
       // Settings and the Review page show it from the first screen. It never
       // sets updateChannelChosen: only the user's own pick does.
@@ -754,8 +764,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const footer = migrateFooterHiddenBuckets(codex.settings)
     const views = migrateAccountViews(footer.settings)
     const agents = migrateAgentHelperDefaultOn(views.settings)
-    const migrated = agents.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed) {
+    const canvas = migrateCanvasAlwaysOn(agents.settings)
+    const migrated = canvas.settings
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed || canvas.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }
@@ -775,8 +786,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
 
 /** One built-in tool's switch, written over the defaults from the store's
  *  settings as they are now, never as a page last drew them (2.1.3-beta.38):
- *  Settings, General, Built-in Tools and the Agent tools page write each of
- *  the five keys through this one call. */
+ *  the Agent tools page writes each of the four keys through this one call
+ *  (onboarding's step writes the same shape itself; Agent Canvas has none,
+ *  2.1.3-beta.39). */
 export function writeConductorToolSwitch(key: keyof ConductorToolsSettings, on: boolean): Promise<unknown> {
   const s = useSettingsStore.getState()
   return s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })

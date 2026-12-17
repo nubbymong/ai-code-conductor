@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from 'node:path'
 
 /**
  * A test run makes its folders inside the worker's own temp folder, so it leaves
- * nothing of ours in the machine temp folder (aicc_planning #332). Two rules, read
+ * nothing of ours in the machine temp folder. Two rules, read
  * from the source with comments removed:
  *
  *   configs  every vitest config at the repo root loads tests/helpers/home-isolation.ts
@@ -46,7 +46,9 @@ const CONFIG_NAME = /^vitest(?:\.[\w-]+)?\.config\.(?:ts|mts|cts|js|mjs|cjs)$/
 const CODE_FILE = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/
 
 /** Files that may hand mkdtemp or mkdir a hard-coded temp root, each with its reason. */
-const ALLOWED: Record<string, string> = {}
+const ALLOWED: Record<string, string> = {
+  'tests/unit/remote-helper/tmux-reattach-sh.test.ts': 'a tmux socket is a unix socket whose path is limited (104 characters on macOS), and the worker temp folder alone is 93 characters there, so its folder is under /tmp; the file runs on the CI legs only, and every row removes the folder it made',
+}
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

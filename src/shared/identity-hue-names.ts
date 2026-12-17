@@ -1,5 +1,5 @@
 // The words a person reads for each identity colour (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, the approved v3 mockup).
+// the approved v3 mockup).
 //
 // The colour KEYS in identity-colors.ts are frozen identifiers, stored in
 // config, and no longer hues: "indigo" is drawn green, "plum" gold, "pink"

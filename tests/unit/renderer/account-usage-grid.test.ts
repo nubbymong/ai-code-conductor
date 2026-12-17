@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#445 (the approved mockup v1), regrouped by #510,
+// The approved mockup v1: regrouped by #510,
 // read as used: the Account usage page's grid rules, pure. Each
 // card's state from the verdicts the app already has; every figure the share
 // USED, a window past its reset not known (null, "No reading since reset",
@@ -182,7 +182,7 @@ describe('the sort (least used first: most room)', () => {
   })
 })
 
-// Planning #518: each entry keeps the soonest reset still to come (nextReset).
+// Each entry keeps the soonest reset still to come (nextReset).
 // The Resets soonest sort went with the Sort control (2.1.3-beta.31, #534).
 describe('the soonest reset', () => {
   const T = (hours: number) => NOW + hours * HOUR

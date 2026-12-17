@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The renderer's sign-in dialog (2.1.3-beta.26, planning #487): main's
+// The renderer's sign-in dialog (2.1.3-beta.26): main's
 // questions one at a time, the answer sent back once (Sign in or Cancel),
 // Keep only when ticked, and a question gone when its wait runs out.
 import React from 'react'
@@ -47,7 +47,7 @@ describe('RemoteSignInDialog', () => {
     act(() => push(ASK('a')))
     expect(q('remote-sign-in')?.textContent).toContain('asks for the passphrase of the key /home/dev/.ssh/id_ed25519')
     expect((q('remote-sign-in-send') as HTMLButtonElement).disabled).toBe(true)
-    // What is held, and for how long, with Keep and without (the recheck of planning #487, F2).
+    // What is held, and for how long, with Keep and without.
     expect(q('remote-sign-in-held')?.textContent).toBe('In memory only, never written to disk. Without Keep it serves only the steps of what you started here, for up to three minutes; with Keep a reconnect can use it until the app closes. Either way it is dropped at once if the machine refuses it.')
     act(() => type('secret words'))
     act(() => { (q('remote-sign-in-keep') as HTMLInputElement).click() })
@@ -77,7 +77,7 @@ describe('RemoteSignInDialog', () => {
     expect(q('remote-sign-in')?.textContent).toContain('longer than 1024 bytes')
   })
 
-  // The recheck of planning #487, F6: main's wait starts when it sends a question.
+  // main's wait starts when it sends a question.
   it('a question queued behind another goes at its wait from when it arrived, as main\'s does, not from when it shows', () => {
     vi.useFakeTimers()
     try {

@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.31 lane L16g: the agent-named top border in the input area and the Watchdog (planning #544 part 2)
+## 2026-12-08 -- beta.31 lane L16g: the agent-named top border in the input area and the Watchdog
 
 Premise: the owner approved the beta.31 scope on 2026-12-07 ("Yes") and plan v4 the same day
 (canvas review R1, 07:29Z, "Approved"). Lane L16 let a tab start with --agent and taught the

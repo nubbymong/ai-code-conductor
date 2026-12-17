@@ -1,4 +1,4 @@
-## 2026-12-11 -- beta.34 lane UH: recheck fixes, one corner column for the pane's cards (planning #532)
+## 2026-12-11 -- beta.34 lane UH: recheck fixes, one corner column for the pane's cards
 
 An independent recheck of the lane's fix round (2026-12-11, see
 2026-12-10-b34-update-handover-notices.md) found one MINOR and one NIT. Both

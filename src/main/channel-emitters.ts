@@ -7,9 +7,6 @@ import { emitInternal, type InternalEventMap } from './internal-events'
 export const emitPrMerged = (p: InternalEventMap['pr:merged']): void =>
   emitInternal('pr:merged', p)
 
-export const emitCiFailed = (p: InternalEventMap['ci:failed']): void =>
-  emitInternal('ci:failed', p)
-
 export const emitTokenomicsAnomaly = (p: InternalEventMap['tokenomics:anomaly']): void =>
   emitInternal('tokenomics:anomaly', p)
 

@@ -221,7 +221,7 @@ export interface ElectronAPI {
   }
   clipboard: {
     // No saveImage since 2.1.3-beta.22: it answered a saved picture's path,
-    // for the path route only (ADR-032, aicc_planning#459).
+    // for the path route only (ADR-032).
     /** Focus-independent clipboard text read, retried for Windows delayed-render (#145). */
     readText: () => Promise<string>
   }
@@ -249,7 +249,7 @@ export interface ElectronAPI {
       remoteVia?: 'helper'
       /** 2.1.3-beta.20 section 3.1.4: a sign-in tab: the CLI's own sign-in for `profileId` on the SSH config's machine, through the session helper. */
       remoteAccountSignIn?: true
-      /** aicc_planning#458: a sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
+      /** A sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
       localAccountSignIn?: true
       ssh?: {
         host: string
@@ -272,7 +272,7 @@ export interface ElectronAPI {
       configLabel?: string
       loggingEnabled?: boolean
       useResumePicker?: boolean
-      /** 2.1.3-beta.31 (planning #533, plan D32; the main side of PR #651):
+      /** 2.1.3-beta.31 (plan D32; the main side of PR #651):
        *  start a new conversation, resuming none. It can only remove a resume,
        *  never add one. Nothing sends it, and main reads nothing of it until
        *  lane L5. The door's schema only validates the request (the parsed
@@ -327,12 +327,12 @@ export interface ElectronAPI {
      *  (pty:submitCommand). */
     submitCommand: (args: { sessionId: string; command: CliBarCommand }) => Promise<SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
-    // path (ADR-032, aicc_planning#459).
+    // path (ADR-032).
     resize: (sessionId: string, cols: number, rows: number) => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
     kill: (sessionId: string, reason?: 'restart') => void
-    /** aicc_planning#423: the tabs Resume restored, and a tab shown and
+    /** The tabs Resume restored, and a tab shown and
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
      *  with a local agent tab's configured folder, for the canvas roots its
@@ -340,14 +340,14 @@ export interface ElectronAPI {
      *  Persistent tab with no mark with its config id, which main then reads
      *  as under tmux before the tab spawns). */
     tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
-    /** aicc_planning#515: the ids of the tabs an after-update restore brings
+    /** The ids of the tabs an after-update restore brings
      *  back, named at the startup load, before any is restored: a session the
      *  update kept for one waits for it with no time limit from then. */
     tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
     onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
-    /** aicc_planning#392: the tab's next output chunk is its restored replay,
+    /** The tab's next output chunk is its restored replay,
      *  made at its holder's size (shared/replay-at-holder-size.ts; the tab
      *  reads the notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
@@ -355,13 +355,13 @@ export interface ElectronAPI {
      *  Codex session's Plan mode /plan on another machine; only one of
      *  RemotePlanModeWhy's words reaches the callback. */
     onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
-    /** 2.1.3-beta.30 (planning #531): why this SSH tab's start took the
+    /** 2.1.3-beta.30: why this SSH tab's start took the
      *  usual SSH path, and from 2.1.3-beta.38 (the remote cutover) why it
      *  started nothing, as one line led by the reason's key
      *  (shared/remote-machines.ts routeNoteOf); only a string of 1 to
      *  REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback. */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
-    /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its
+    /** A held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
      *  terminal; only an id of text reaches the callback. */
@@ -401,7 +401,7 @@ export interface ElectronAPI {
      * emitted). */
     getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }>
     /** Subscribe to flow-state changes for a session. A tab through the
-     *  session helper (planning #489's review): `anchored`, its session is
+     *  session helper: `anchored`, its session is
      *  held by a connection kept open for it and ends with it; `noReattach`,
      *  an SSH Persistent tab its machine does not keep. */
     onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) => () => void
@@ -497,6 +497,7 @@ export interface ElectronAPI {
       messageCount: number
     } | null>
     sessionConfig: (args: { sessionId: string }) => Promise<{ configId: string | null } | null>
+    setFollow: (on: boolean) => Promise<void>
     onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */
@@ -662,14 +663,14 @@ export interface ElectronAPI {
      *  or a Claude Code marker main dropped untyped, for the review it belongs
      *  to. */
     onAgentMarkerUndelivered: (cb: (e: CanvasMarkerUndelivered) => void) => () => void
-    /** 2.1.3-beta.31 (planning #536, RC2): the session's canvas decisions that
+    /** 2.1.3-beta.31 (RC2): the session's canvas decisions that
      *  have not reached its agent; Send again; Dismiss after Copy; and the
      *  push after a change of that session's decisions. */
     decisionNotices: (args: { sessionId: string }) => Promise<unknown>
     decisionSendAgain: (args: { sessionId: string; key: string }) => Promise<{ sent: boolean }>
     decisionDismiss: (args: { sessionId: string; key: string }) => Promise<{ dismissed: boolean }>
     onDecisionNoticesChanged: (cb: (e: { sessionId: string }) => void) => () => void
-    /** Fix round 1 (planning #536): closed tabs' ENDED decisions on this
+    /** Fix round 1: closed tabs' ENDED decisions on this
      *  project's canvases, for the canvas front page (Copy, Dismiss). */
     closedDecisionNotices: (args: { sessionId: string }) => Promise<unknown>
     /** Main asks to read (probe) or type a canvas marker at a Claude Code
@@ -750,10 +751,10 @@ export interface ElectronAPI {
     getVersion: () => Promise<string>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
-    /** aicc_planning#514: how many of these open local tabs, by kind, an
+    /** How many of these open local tabs, by kind, an
      *  update now would keep running (the update dialog's counts). Counts only. */
     sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
-    /** 2.1.3-beta.34 (lane UH; planning #532): what came of each tab the
+    /** 2.1.3-beta.34 (lane UH): what came of each tab the
      *  restore after an update brought back. Ids, outcomes and reason keys only. */
     restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
     hasSourcePath: () => Promise<boolean>
@@ -777,7 +778,7 @@ export interface ElectronAPI {
     captureWindow: (sourceId: string, sessionId: string) => Promise<SnapPasteAnswer | null>
     listWindows: () => Promise<Array<{ id: string; name: string; thumbnail: string }>>
   }
-  /** 2.1.3-beta.32 (plan D17, D18; planning #554): the pictures folder the app kept before this beta. */
+  /** 2.1.3-beta.32 (plan D17, D18): the pictures folder the app kept before this beta. */
   pictures: {
     /** Its count, size and oldest date. */
     summary: () => Promise<import('../shared/pictures').PicturesSummaryAnswer>
@@ -888,7 +889,7 @@ export interface ElectronAPI {
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
-     *  The stream starts no read (aicc_planning#509): what it shows is what
+     *  The stream starts no read: what it shows is what
      *  main holds, and an idle account is read by main's background check,
      *  or on the user's Refresh (accounts.refreshUsage, on one account that
      *  says No reading since reset). */
@@ -994,7 +995,9 @@ export interface ElectronAPI {
     remove: (id: string) => Promise<{ ok: true; removed: boolean } | { ok: false; error: string }>
     /** `opts` (P4.5): this one retry may use the agent's unverified sign-in. */
     retry: (id: string, opts?: import('../shared/types').CloudAgentRetryOptions) => Promise<import('../shared/types').CloudAgent | null | import('../shared/providers').ProviderLaunchRefused | import('../shared/types').CloudAgentRequestRejected>
-    list: () => Promise<import('../shared/types').CloudAgent[]>
+    /** Earlier agents: the agents saved before cloud agents was retired, as rows, newest first. */
+    list: () => Promise<import('../shared/types').EarlierAgentRow[]>
+    /** One saved agent's output, exactly as it was saved; '' when there is none. */
     getOutput: (id: string) => Promise<string>
     /** #371: `ok:false` means nothing was cleared — do not filter the list. */
     clearCompleted: () => Promise<{ ok: true; removed: number } | { ok: false; error: string }>
@@ -1009,7 +1012,7 @@ export interface ElectronAPI {
     get: () => Promise<import('../shared/service-health').DiagnosticsSnapshot>
     restart: (serviceId: string) => Promise<{ ok: boolean; reason?: string }>
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) => () => void
-    /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
+    /** 2.1.3-beta.32: the helpers' reports; `true` while the
      *  Services overlay is open. `wait` false: the figures held now, at once. */
     helpers: (watching?: boolean, wait?: boolean) => Promise<import('../shared/service-health').HelperHealthSnapshot>
     /** 2.1.3-beta.36 (lane SVB): the app's own usage, one read. */
@@ -1023,7 +1026,7 @@ export interface ElectronAPI {
     runSelfTest: () => Promise<import('../shared/machines').SelfTestResult>
     endSession: (id: string) => Promise<import('../shared/machines').MachineActionResult>
     reattach: (id: string) => Promise<import('../shared/machines').MachineActionResult>
-    /** 2.1.3-beta.32 (plan D55; planning #535): This computer's tools reading, by a call of its own. Only a
+    /** 2.1.3-beta.32 (plan D55): This computer's tools reading, by a call of its own. Only a
      *  boolean crosses: `refresh` reads again; otherwise main answers from memory while its reading is under
      *  60 seconds old. */
     tools: (refresh?: boolean) => Promise<import('../shared/machines').ThisComputerToolsAnswer>
@@ -1041,7 +1044,7 @@ export interface ElectronAPI {
       sessions: () => Promise<import('../shared/remote-machines').RemoteSessionsState>
       endSession: (did: string, sid: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       endTab: (sessionId: string, did?: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
-      /** planning #498: the tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
+      /** The tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
       restartProgram: (sessionId: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.20 section 3 (Sign in on this machine): each machine's accounts as its last read found them (no exec). */
       accounts: () => Promise<import('../shared/host-accounts').HostAccountsState>
@@ -1051,15 +1054,15 @@ export interface ElectronAPI {
       onAccountsChanged: (cb: (m: import('../shared/host-accounts').HostMachineAccounts) => void) => () => void
       /** A helper tab's account notice: it started nothing for its account, or a sign-in tab ended. */
       onAccountNotice: (cb: (n: import('../shared/host-accounts').HostAccountNotice) => void) => () => void
-      /** 2.1.3-beta.32 (lane L15; planning #566): a tab's session helper update (Updating helper; done, so the tab starts again; failed). */
+      /** 2.1.3-beta.32 (lane L15): a tab's session helper update (Updating helper; done, so the tab starts again; failed). */
       onHelperUpdate: (cb: (n: import('../shared/helper-update').HelperUpdateNotice) => void) => () => void
       /** Round 2 (R1): Adopt, the user's own choice: folders that read as another install's, for this computer's accounts, made this computer's again. */
       accountsAdopt: (req: import('../shared/host-accounts').HostAdoptRequest) => Promise<import('../shared/host-accounts').HostAdoptResult>
-      /** 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks the user for. */
+      /** 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks the user for. */
       onSignInAsk: (cb: (a: import('../shared/remote-sign-in').RemoteSignInAsk) => void) => () => void
       /** The user's answer to one question (null: Cancel); answered once. */
       signInAnswer: (a: import('../shared/remote-sign-in').RemoteSignInAnswer) => Promise<boolean>
-      /** 2.1.3-beta.32 (plan D38, D40; planning #551): Add by the machine itself, step one. A read-only look:
+      /** 2.1.3-beta.32 (plan D38, D40): Add by the machine itself, step one. A read-only look:
        *  its system, its own name, or the machine already added; then Add takes the question's token. */
       connect: (req: import('../shared/remote-machines').RemoteConnectRequest) => Promise<import('../shared/remote-machines').RemoteConnectAnswer>
       /** 2.1.3-beta.32 (step L5.5): Browse for the Add panel's key file: the path picked, or null. The
@@ -1067,6 +1070,8 @@ export interface ElectronAPI {
       pickKeyFile: () => Promise<string | null>
       /** 2.1.3-beta.32 (plan D39): rename in place; '' returns to the host's own name. */
       rename: (did: string, name: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.39 (containers under machines): save one container's entry on its machine. */
+      saveContainer: (req: import('../shared/container-save').ContainerSave) => Promise<import('../shared/remote-machines').RemoteActionResult>
     }
   }
   /** 2.1.3-beta.38 (the upgrade migration): the update flow's machines page; machines are added by machines.remote.prepare/add. */
@@ -1104,6 +1109,8 @@ export interface ElectronAPI {
     accounts: (opts?: { includeExcluded?: boolean }) => Promise<import('../shared/types').TkAccountPresent[]>
     /** 2.1.3-beta.4: read every transcript again from its first byte. */
     rescan: () => Promise<import('../shared/types').TkRescanResult>
+    /** 2.1.3-beta.39: the page is on screen (true) or is not (false). */
+    setOnScreen: (onScreen: boolean) => Promise<void>
     onIndexStatus: (cb: (s: import('../shared/types').TkIndexStatus) => void) => () => void
     onIndexProgress: (cb: (p: import('../shared/types').TkIndexProgress) => void) => () => void
     onIndexComplete: (cb: (c: import('../shared/types').TkIndexCompleteEvent) => void) => () => void
@@ -1428,6 +1435,7 @@ const electronAPI: ElectronAPI = {
     clearAll: () => ipcRenderer.invoke(IPC.LOGS2_CLEAR_ALL),
     ingestStatus: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_INGEST_STATUS, args),
     sessionConfig: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_SESSION_CONFIG, args),
+    setFollow: (on: boolean) => ipcRenderer.invoke(IPC.LOGS2_FOLLOW, { on }),
     onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) =>
       onChannel(IPC.LOGS2_NEW_MESSAGES, cb),
   },
@@ -1698,7 +1706,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SERVICE_RESTART, serviceId),
     onUpdate: (callback: (snap: import('../shared/service-health').DiagnosticsSnapshot) => void) =>
       onChannel(IPC.SERVICE_HEALTH_UPDATE, callback),
-    // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports;
+    // 2.1.3-beta.32 (lane L17 step L17.2): the helpers' reports;
     // only `watching === true` crosses as true, and only `wait === false` as false.
     helpers: (watching?: boolean, wait?: boolean): Promise<import('../shared/service-health').HelperHealthSnapshot> =>
       ipcRenderer.invoke(IPC.HELPER_HEALTH_GET, watching === true, wait !== false),
@@ -1770,6 +1778,10 @@ const electronAPI: ElectronAPI = {
       pickKeyFile: (): Promise<string | null> => ipcRenderer.invoke(IPC.MACHINES_REMOTE_PICK_KEY_FILE),
       rename: (did: string, name: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_RENAME, did, name),
+      // 2.1.3-beta.39 (containers under machines): one container's entry; only the request's own six
+      // fields cross, whatever the caller adds. Main checks each by its own rule.
+      saveContainer: (req: import('../shared/container-save').ContainerSave): Promise<import('../shared/remote-machines').RemoteActionResult> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_SAVE_CONTAINER, { did: req?.did, name: req?.name, engine: req?.engine, mode: req?.mode, sudo: req?.sudo, shell: req?.shell }),
     },
   },
   upgradeMove: {
@@ -1796,6 +1808,7 @@ const electronAPI: ElectronAPI = {
     indexStatus: () => ipcRenderer.invoke(IPC.TOKENOMICS2_INDEX_STATUS),
     accounts: (opts?: { includeExcluded?: boolean }) => ipcRenderer.invoke(IPC.TOKENOMICS2_ACCOUNTS, opts?.includeExcluded === true ? { includeExcluded: true } : {}),
     rescan: () => ipcRenderer.invoke(IPC.TOKENOMICS2_RESCAN),
+    setOnScreen: (onScreen: boolean) => ipcRenderer.invoke(IPC.TOKENOMICS2_ON_SCREEN, { onScreen }),
     onIndexStatus: (cb: (s: import('../shared/types').TkIndexStatus) => void) =>
       onChannel(IPC.TOKENOMICS2_INDEX_STATUS, cb),
     onIndexProgress: (cb: (p: import('../shared/types').TkIndexProgress) => void) =>

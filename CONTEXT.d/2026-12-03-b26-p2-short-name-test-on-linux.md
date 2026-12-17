@@ -1,4 +1,4 @@
-## 2026-12-03 -- planning #487: the probe P2 short-name test was Windows-only by its path; it now runs the same on Linux
+## 2026-12-03 -- the probe P2 short-name test was Windows-only by its path; it now runs the same on Linux
 
 The beta.26 aggregate's first Linux unit run (Test (ubuntu-latest) at c428cc29a; the remote
 lane's dispatch-only runs skip the unit suite) failed one of 33201 tests:

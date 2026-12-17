@@ -1,7 +1,6 @@
 ## 2026-12-04 -- beta.29 step L7.2: the old Linux-only helper names deleted, and the remote label names the Mac
 
-Two items on the beta.29 integration branch, after lanes L5, L5.11 and L6 merged
-(aicc_planning#490).
+Two items on the beta.29 integration branch, after lanes L5, L5.11 and L6 merged.
 
 Step L7.2 (plan sections 7.7 and D15). Lane L1 added the host helper table beside the
 Linux-only names of before it; L3 moved src off them and L5 moved the live files. The search

@@ -17,7 +17,7 @@
 // the build was not static. A name without `.dll` counts too: Windows adds the
 // extension to a module name that has none. It also fails a program that is
 // not of the machine type it is checked for: x64 unless `--machine` names
-// another. From 2.1.3-beta.30 (plan step L3.3, planning #530) the arm64
+// another. From 2.1.3-beta.30 (plan step L3.3) the arm64
 // Windows host helper is checked with `--machine arm64`, and (plan step
 // L10.3, choice C13) the one Windows installer ships an x64 app and an arm64
 // app (package.json build.win.target), so verify-bundled-helper.mjs checks
@@ -86,7 +86,7 @@ const MACHINES = { 0x8664: 'x64', 0x14c: 'x86', 0xaa64: 'arm64', 0x1c4: 'arm' }
 /**
  * The machine types a check may be asked for, by the name `--machine` takes
  * (2.1.3-beta.30, plan step L3.3): x64, and arm64 for the arm64 Windows host
- * helper (planning #530). There is no 32-bit Windows row, so x86 and arm are
+ * helper. There is no 32-bit Windows row, so x86 and arm are
  * never asked for.
  */
 export const CHECKED_MACHINES = Object.freeze({ x64: X64, arm64: 0xaa64 })

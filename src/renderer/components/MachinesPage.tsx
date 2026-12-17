@@ -1,4 +1,4 @@
-// The Machines page (2.1.3-beta.32, lane L6; planning #540, #535, #551 and
+// The Machines page (2.1.3-beta.32, lane L6;
 // the approved mockup "Accounts and Machines" v3, canvas 0ea53e5e): This
 // computer full width, then the other machines two to a row (one under
 // 600 px of list), and the right bar on the machine a card opens (its
@@ -345,13 +345,20 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const focused = useRef<number | null>(null)
   useEffect(() => {
     if (!focusMachine || focused.current === focusMachine.seq) return
-    const { did, addConfig } = focusMachine
+    const { did, addConfig, add } = focusMachine
     // 2.1.3-beta.38 (the remote cutover): a tab's Install opens the Add panel
     // filled with its config, once the list (and so its Add list) is read.
     if (addConfig) {
       if (!state && remote.door && !remote.readFailed) return
       focused.current = focusMachine.seq
       openBar({ kind: 'add', config: addConfig })
+      return
+    }
+    // 2.1.3-beta.39: the config editor's Add machine opens the Add panel with nothing in it.
+    if (add) {
+      if (!state && remote.door && !remote.readFailed) return
+      focused.current = focusMachine.seq
+      openBar({ kind: 'add' })
       return
     }
     if (did !== null) {

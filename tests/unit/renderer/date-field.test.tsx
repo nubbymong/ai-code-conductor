@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.31, lane L14 (nubbymong/aicc_planning#534): the date field reads
+ * 2.1.3-beta.31, lane L14: the date field reads
  * and writes the app's grammar ("9 Dec 2026"), never the machine's locale,
  * refuses what it cannot read with its own reason, and keeps a calendar
  * behind a button.

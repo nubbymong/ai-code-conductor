@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.17, plan section B1 (S16 steps 5 and 6, aicc_planning#412): the
+ * 2.1.3-beta.17, plan section B1 (S16 steps 5 and 6): the
  * next start after an app update keeps a Claude Code session the update kept
  * running for its restored tab, and the tab takes it over with no launch:
  * the same holder and CLI, attached, its replay shown, the hook events its
@@ -15,9 +15,9 @@
  * names) takes nothing over, and its launch ends the kept session first. A
  * take-over that cannot attach says so in the tab, exits 1 and starts nothing;
  * one whose holder is gone when it attaches again later tells its tab first,
- * so the tab starts again on its own (aicc_planning#473).
+ * so the tab starts again on its own.
  * A Codex session kept on its resume list carries its pick through the record
- * to the take-over, or to the removal when it is ended (aicc_planning#419).
+ * to the take-over, or to the removal when it is ended.
  *
  * PURE: the real manager and HelperPty against the fake helper, in memory; the
  * launch's bindings (kept-launches.ts) are a stand-in that records what it is
@@ -42,7 +42,7 @@ vi.mock('node-pty', () => ({ spawn: ptySpawn }))
 
 import { HELPER_SENTENCES, SessionHelperManager, keptSessionIdsIn, setSessionHelper, spawnAgentPty, type HelperHookDeps, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchBindings, type KeptLaunchFacts, type KeptUnseen } from '../../../src/main/sessions/kept-launches'
-// aicc_planning#423: the seam the pty handlers tell (keptTabsRestored,
+// The seam the pty handlers tell (keptTabsRestored,
 // keptTabShown, keptTabClosed), read off the module so a case still loads on
 // the code before it.
 import * as keptSeam from '../../../src/main/sessions/kept-launches'
@@ -446,7 +446,7 @@ describe('the next start after an update: a restored tab takes its kept session 
   })
 })
 
-// 2.1.3-beta.31 fix round 1 (planning #536, review BLOCKER 1): the holder
+// 2.1.3-beta.31 fix round 1: the holder
 // takes the inbox frames from the connection attached to the terminal alone
 // (helper serve.rs inbox_app; the fake holder answers any other
 // `not-connected`). Mutant: attach the take-over's port at its connection's
@@ -486,12 +486,12 @@ describe('the canvas decisions of a take-over (2.1.3-beta.31 fix round 1)', () =
 })
 
 /**
- * 2.1.3-beta.35 (planning #580): at the update from beta.33 to beta.34 the
+ * 2.1.3-beta.35: at the update from beta.33 to beta.34 the
  * first start of the new version read the update's mark, kept the five
  * sessions the update kept for their tabs, and wrote the running mark again
  * without its reason before it did (manager.ts start: writeMarker()). It then
  * held the main thread (each kept session's status line file was written
- * through a re-lock of ~/.claude, planning #579) and was ended before it
+ * through a re-lock of ~/.claude) and was ended before it
  * logged anything; the start after it read a crash's mark and ended all five.
  * A start that does not finish now leaves the update's mark and the update's
  * records as it found them, so the start after it keeps the sessions for
@@ -890,7 +890,7 @@ describe('a kept record\'s launch folder is read by the rule the helper checks a
 })
 
 /**
- * aicc_planning#423 (beta.17 B1c): a restored tab that is not on screen
+ * beta.17 B1c: a restored tab that is not on screen
  * mounts its terminal only when it is shown (App.tsx renders it with
  * display: none, and TerminalView waits for a size before it starts), so its
  * take-over is asked for only then. The renderer says which tabs Resume
@@ -1056,7 +1056,7 @@ describe('a restored tab not on screen keeps the session an update kept for it u
     })
   })
 
-  // aicc_planning#515: a start after an update with Save sessions names the
+  // A start after an update with Save sessions names the
   // tabs coming back at its startup load (pty:tabsComingBack, through the seam
   // the pty handlers use), and its restore, after the release notes, names
   // them as any restore does (pty:tabsRestored). The B1d block below holds
@@ -1159,7 +1159,7 @@ describe('a Claude Code session an update kept running, asked for on another acc
 })
 
 /**
- * aicc_planning#423, B1d (review:B1c's three findings): while a restored tab
+ * B1d (review:B1c's three findings): while a restored tab
  * is not shown, the session kept for it has its Conductor tool calls served
  * (finding 1), and one whose CLI ends by itself is ended with its record, so
  * the tab, shown, resumes in a new CLI (finding 3). A short wait after Resume
@@ -1261,7 +1261,7 @@ describe('B1d: a session kept for a restored tab not shown is served its tool ca
     expect(hc.ended || ho.ended).toBe(false)
   })
 
-  // aicc_planning#515 (fix round 5): the start after an update with Save
+  // Fix round 5: the start after an update with Save
   // sessions names its tabs at the startup load, before the release notes and
   // so before any tab is in the renderer's store. A hook event or a status
   // line its serving delivered then would reach no tab and be dropped (the
@@ -1424,7 +1424,7 @@ describe('B1d: a session kept for a restored tab not shown is served its tool ca
 })
 
 /**
- * aicc_planning#423, B1e (vm:B1d's notes 3 and 4): a restored tab may stay
+ * B1e (vm:B1d's notes 3 and 4): a restored tab may stay
  * unseen for a long time while its kept CLI works. From the same wait after
  * Resume as B1d's serving, a kept Claude Code session's hook events reach the
  * app at once (the keeper acks `hooks`, so its holder hands it the queue and

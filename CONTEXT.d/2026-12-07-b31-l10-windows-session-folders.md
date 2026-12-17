@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L10: Windows session folders from the machine record (planning #543)
+## 2026-12-07 -- beta.31 lane L10: Windows session folders from the machine record
 
 Premise (#543, its premise review): nothing in the app sets a session config's Remote OS. The
 New Session dialog has no control for it, so a config made there for a Windows machine got the

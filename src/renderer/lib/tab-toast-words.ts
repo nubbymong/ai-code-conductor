@@ -1,10 +1,10 @@
 /**
- * planning #553 (2.1.3-beta.32, lane L19): the words of a tab's toast, the
+ * 2.1.3-beta.32, lane L19: the words of a tab's toast, the
  * short notice that rises out of the top-left corner of the tab's status
  * line (components/TabToast.tsx). The words, the tones and the times are the
  * approved "Notices and dialogs" mockup v1's NOTES table (canvas
  * 08b4724ed85379c60447085e, approved 2026-12-08). Every line here is a state
- * and at most three words of action (the owner's rule of planning #565): no
+ * and at most three words of action (the owner's rule): no
  * sentence, no full stop, nothing over 60 characters
  * (tests/unit/renderer/tab-toast-words.test.ts holds that).
  *
@@ -107,7 +107,7 @@ export const characters = (n: number): string => `${n} character${n === 1 ? '' :
 const sessionsWord = (n: number): string => `${n} session${n === 1 ? '' : 's'}`
 
 /** A prompt sent without characters its session's prompt could not take
- *  (an emoji, say), as a state (lane L18's hand-over, planning #565). */
+ *  (an emoji, say), as a state (lane L18's hand-over). */
 export const sentWithout = (n: number): string => `Sent without ${characters(n)}`
 
 /** Every session picked got the text. */

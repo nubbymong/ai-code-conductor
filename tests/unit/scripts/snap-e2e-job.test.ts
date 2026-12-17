@@ -8,8 +8,8 @@ import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 /**
- * The Snap e2e (os) job of ci.yml (plan 2.1.3-beta.16, section A1;
- * aicc_planning#401). It builds the helper and the app and presses Snap on the
+ * The Snap e2e (os) job of ci.yml (plan 2.1.3-beta.16, section A1).
+ * It builds the helper and the app and presses Snap on the
  * GitHub Windows runner's own desktop, so it must start ONLY on a dispatch that
  * names it, never on a pull request or a push, and must not be one of the
  * checks a PR or the release gate waits for: it is section evidence, like a
@@ -131,7 +131,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
   // continue-on-error is a key of the step, never text of its command: a
   // red or retried Playwright run, or the step that fails the job on one,
-  // with that key set leaves the job green (aicc_planning#555 review).
+  // with that key set leaves the job green.
   it('has no step that continues on error, so a red check or a red no-retry check fails the job', () => {
     for (const s of job.steps) expect(s['continue-on-error'], String(s.name ?? s.uses)).toBeUndefined()
   })
@@ -168,7 +168,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(read(SPEC)).toContain('SNAP_E2E_HELPER')
   })
 
-  // Plan 2.1.3-beta.18, section 7.5 (aicc_planning#428): the spec's Codex tab
+  // Plan 2.1.3-beta.18, section 7.5: the spec's Codex tab
   // runs Codex 0.157.1 from npm, installed as the Probe P19 job installs it.
   it('installs Codex 0.157.1 from npm into a prefix and a cache of its own with scripts off, before Playwright runs, and hands the spec that prefix', () => {
     const install = step('Install Codex 0.157.1 into its own prefix')
@@ -207,13 +207,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
   it('has a job timeout, which no step raises', () => {
     // Since 2.1.3-beta.21 (plan phase 2, 2.3) set per dispatch from the press
     // count times each test's bound plus the build: 45 for parts one and
-    // two, then what the paste part adds (aicc_planning#459 took its path-route
-    // group out of `gate`). Playwright gives every beforeAll, afterAll and test
+    // two, then what the paste part adds (its path-route
+    // group left `gate`). Playwright gives every beforeAll, afterAll and test
     // a slot of its own at the project timeout unless it sets one (worker
     // timeSlot, 1.63), so a close hook counts. The Accounts layout check and
     // the window motion check were not in the sum; each adds its slots
-    // (aicc_planning#555), as the tab toast layout check does (planning #553,
-    // lane L19) and the sidebar refresh shots do (planning #567, lane L16).
+    // as the tab toast layout check does (lane L19)
+    // and the sidebar refresh shots do (lane L16).
     // Every figure below is read from the specs.
     const minutes = (paste: string) => Number(evalValue(job['timeout-minutes'], dispatch({ snap_e2e: true, snap_e2e_paste: paste })))
     const MIN = 60_000
@@ -259,11 +259,21 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const commandButtons = slots('tests/e2e/command-buttons.spec.ts')
     expect({ hooks: commandButtons.hooks, tests: commandButtons.tests, own: commandButtons.own }, 'the command button spec: its start hook, then its four tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
     expect(commandButtons.ms / MIN).toBe(5)
+    // 2.1.3-beta.39, the config editor (CFG39 PR 1): its start hook bound,
+    // seven tests, one with a bound of its own (the Terminal config's launch),
+    // and a close hook at the config timeout.
+    const configEditor = slots('tests/e2e/config-editor.spec.ts')
+    expect({ hooks: configEditor.hooks, tests: configEditor.tests, own: configEditor.own }, 'the config editor spec: its start hook, then its seven tests, one with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 7, own: [150_000, 180_000] })
+    expect(configEditor.ms / MIN).toBe(9)
     // 2.1.3-beta.37, Cloud Agents retired: the page check, two hooks and
-    // three tests, all at the config timeout.
+    // three tests. From 2.1.3-beta.39 the page is the Orchestration preview:
+    // its start hook has a bound of 150 s (the app, the WebGL probe and the
+    // instrument) and its third test one of 120 s (four shell tabs, twenty
+    // visits to the tab and back, then Earlier agents); the first two tests
+    // and the close hook take the config's.
     const cloudAgents = slots('tests/e2e/cloud-agents.spec.ts')
-    expect({ hooks: cloudAgents.hooks, tests: cloudAgents.tests, own: cloudAgents.own }, 'the Cloud Agents spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
-    expect(cloudAgents.ms / MIN).toBe(2.5)
+    expect({ hooks: cloudAgents.hooks, tests: cloudAgents.tests, own: cloudAgents.own }, 'the Cloud Agents spec: its start hook, then its three tests, the third with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 3, own: [150_000, 120_000] })
+    expect(cloudAgents.ms / MIN).toBe(6)
     // 2.1.3-beta.37 lane DR37: the sidebar group drag check, its start hook
     // bound and two tests at the config timeout, as its close hook is.
     const groupDrag = slots('tests/e2e/sidebar-group-drag.spec.ts')
@@ -315,12 +325,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms
-    expect(checks / MIN).toBe(92.5)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms
+    expect(checks / MIN).toBe(105)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([138, 170, 185])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([150, 183, 197])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -400,7 +410,7 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
   })
 })
 
-// nubbymong/aicc_planning#445 (review F2), #499: the same dispatch runs the
+// Review F2: #499: the same dispatch runs the
 // Accounts page's layout spec against the built app, after the Snap check and
 // whatever it answered, with retries off, and fails on a retried or flaky test
 // as the Snap check does; its report goes into the folder that is uploaded.
@@ -436,7 +446,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Accounts page layout spec'
   })
 })
 
-// nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and F3): the
+// Plan 2.1.3-beta.32, L1.5; facts F2 and F3: the
 // same dispatch runs the window's motion spec against the built app, after
 // the checks above and whatever they answered, with retries off, and fails on
 // a retried or flaky test as they do; its readings and its report go into the
@@ -490,7 +500,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
   })
 })
 
-// planning #553 (plan 2.1.3-beta.32, lane L19; recheck MAJOR 1): the same
+// Plan 2.1.3-beta.32, lane L19; recheck MAJOR 1: the same
 // dispatch runs the tab toast spec against the built app, after the motion
 // check and whatever the checks before it answered, with retries off, and
 // fails on a retried or flaky test as they do; its readings, its three shots
@@ -544,7 +554,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the tab toast layout spec', ()
   })
 })
 
-// planning #567 (plan 2.1.3-beta.32, lane L16): the same dispatch shoots the
+// Plan 2.1.3-beta.32, lane L16: the same dispatch shoots the
 // sidebar refresh against the built app, after the toast check and whatever
 // the checks before it answered, with retries off, and fails on a retried or
 // flaky test as they do; its readings, its four shots and its report go into
@@ -756,6 +766,59 @@ describe('ci.yml: the Snap e2e dispatch also runs the command button spec', () =
 
   it('is named in the text of the dispatch input that starts it', () => {
     expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('command button shots')
+  })
+})
+
+// 2.1.3-beta.39, the config editor (CFG39 PR 1): after the command button
+// shots, the same dispatch runs the config editor spec against the built app,
+// with retries off, failing on a retried or flaky test as they do; its
+// readings, its shots and its report go into the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the config editor spec', () => {
+  const EDITOR_SPEC = 'tests/e2e/config-editor.spec.ts'
+  const RUN = 'Run the config editor shots'
+  const CHECK = 'Fail a config editor run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the command button shots, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${EDITOR_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a command button run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.CONFIG_EDITOR_E2E_OUT ?? '')
+    expect(out, 'CONFIG_EDITOR_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(EDITOR_SPEC)
+    expect(spec).toContain('process.env.CONFIG_EDITOR_E2E_OUT')
+    for (const file of ['config-editor-readings.json', 'config-editor-new-1600.png', 'config-editor-more-1280.png']) expect(spec, file).toContain(`'${file}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('the config editor shots')
   })
 })
 
@@ -1003,7 +1066,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
   })
 })
 
-// nubbymong/aicc_planning#555 (review of the motion step): every `playwright
+// Review of the motion step: every `playwright
 // test` run clears its output folder when it starts, test-results unless
 // --output names another (Playwright 1.63, runner/tasks: "clear output"), and
 // the job uploads test-results at its end. A run that shares a folder with

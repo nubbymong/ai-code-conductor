@@ -5,7 +5,7 @@
 // helper tab whose account is not signed in on its machine starts nothing
 // there (main's launch-refused notice, phase 3), and a Switch Account to such
 // an account switches nothing (utils/helperSwitch); either way the app asks
-// how the tab goes on there. 2.1.3-beta.33 (nubbymong/aicc_planning#550, the
+// how the tab goes on there. 2.1.3-beta.33 (the
 // approved "Switch Account menu and dialog" mockup v3): that question is the
 // Switch Account dialog (switch-account/SwitchAccountDialog.tsx), the one
 // dialog the session menu's "Other accounts..." opens too. It replaces the
@@ -74,11 +74,11 @@ function HostRunner({ run }: { run: HostRun }) {
       // 2.1.3-beta.25 phase 4: the account as the tab's kind names it (a Codex session's providerAccountId).
       if (sessionHostAccountId(session) !== run.profileId) return
       const pin = signsInByRegistry(session.provider) ? { providerAccountId: run.profileId } : { profileId: run.profileId }
-      // planning #533: a start that asked for a new conversation and was refused asks for it again.
+      // A start that asked for a new conversation and was refused asks for it again.
       if (run.newConversation === true) restart({ ...pin, sshReachedClaudeRunning: false }, { freshConversation: true })
       else restart(run.carry ? { ...pin, carryConversation: true } : pin)
     } else {
-      // planning #533: a switch answered "Start a new conversation" starts a new
+      // A switch answered "Start a new conversation" starts a new
       // one; one that carries it notes where the tab came from (L5.4, Switch back).
       switchHelperTabNoted(session, run.profileId, restart, run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
     }

@@ -28,6 +28,7 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import * as fs from 'fs'
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { __resetWarmedCodexResumeForTests, __resetCodexDiskMemoryForTests } from '../../../../src/main/providers/codex/rollout-lookup'
+import { flatBuild } from '../../../helpers/flat-launch'
 
 const ID = '019dd000-0001-7000-8000-0000000000f1'
 const codexOptions = { model: 'gpt-5.5', permissionsPreset: 'standard' as const }
@@ -74,7 +75,7 @@ afterEach(() => {
   for (const d of temps.splice(0)) if (dirname(d) === tmpdir() && /^ccc-e1-wire-/.test(basename(d))) rmSync(d, { recursive: true, force: true })
 })
 
-const build = (dir: string, sessionId = 'sid') => new CodexProvider().buildSpawnCommand({
+const build = (dir: string, sessionId = 'sid') => flatBuild(new CodexProvider(), {
   sessionId, realmLaunch: launchIn(dir), cwd: configured, resume: { uuid: ID, cwd: project }, codexOptions,
 })
 
@@ -118,7 +119,7 @@ describe('the provider\'s look and the launch builder read one answer', () => {
 
   it('a provider look that gets no session or configured folder still works (they only narrow it)', async () => {
     await new CodexProvider().warmResumeLookup({ uuid: ID, cwd: project }, sessionsDir)
-    const out = new CodexProvider().buildSpawnCommand({
+    const out = flatBuild(new CodexProvider(), {
       sessionId: '', realmLaunch: launchIn(sessionsDir), cwd: configured, resume: { uuid: ID, cwd: project }, codexOptions,
     })
     expect(out.resumeCwdMismatch).toBe(false)

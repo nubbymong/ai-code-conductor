@@ -1,7 +1,5 @@
 ## 2026-12-02 -- beta.26: the Account usage page reads used, groups by in use, and sends nothing
 
-Tickets: nubbymong/aicc_planning#507, #509, #510, #511.
-
 - **#509, the main change.** The page no longer asks Anthropic for anything.
   Its channels (fetchAll, fetchAllStream, fetchOne) and a helper tab's strip
   return what main holds. An account in use reads live from its session's

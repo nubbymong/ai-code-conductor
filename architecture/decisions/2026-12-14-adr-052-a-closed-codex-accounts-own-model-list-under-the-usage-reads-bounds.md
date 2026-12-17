@@ -7,8 +7,8 @@
 - Related: ADR-022 (a closed Codex account's usage read: this widens it by
   one read kind under its bounds 2 to 4). ADR-009 (a new CLI run in an
   account's folder is security-sensitive; the lane's fragment has the
-  note). aicc_planning#362 (the Codex picker offers the installed Codex's
-  bundled list). Numbered 052 because ADR-051 is the last ADR on the
+  note). The Codex picker, which offers the installed Codex's
+  bundled list. Numbered 052 because ADR-051 is the last ADR on the
   beta.38 aggregate at this lane's base.
 
 ## Context

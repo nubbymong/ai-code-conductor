@@ -1,10 +1,10 @@
 // The Machines page's doors for remote machines (plan 2.1.3-beta.17, section
-// A2; aicc_planning#411), as machines-handlers.test.ts pins This computer's:
+// A2), as machines-handlers.test.ts pins This computer's:
 // exactly the five machines:remote:* channels; each answers only the app
 // window's main frame (a stranger's state shows nothing, and a stranger's
 // Add, Check or Remove starts no ssh); a config id, token or device id that
 // breaks its pattern is refused before the machine list is asked; on
-// Windows, macOS and Linux alike (2.1.3-beta.30, planning #491; until then
+// Windows, macOS and Linux alike (2.1.3-beta.30; until then
 // on Windows only) the PTY manager is plugged in with the saved settings,
 // the state's switch follows them, and each action reaches the machine list;
 // a run with no folder for the records says every action is not available
@@ -121,19 +121,21 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('registerRemoteMachinesHandlers', () => {
-  it('registers exactly the seventeen machines:remote:* channels and the upgrade migration\'s two (2.1.3-beta.34 lane MB: a machine\'s memory; 2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26: a sign-in answer; and a restart of a CLI on its machine)', () => {
+  it('registers exactly the eighteen machines:remote:* channels and the upgrade migration\'s two (2.1.3-beta.39: a container\'s entry saved; 2.1.3-beta.34 lane MB: a machine\'s memory; 2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26: a sign-in answer; and a restart of a CLI on its machine)', () => {
     register()
     expect([...handlers.keys()].sort()).toEqual([
       IPC.MACHINES_REMOTE_STATE, IPC.MACHINES_REMOTE_PREPARE, IPC.MACHINES_REMOTE_ADD, IPC.MACHINES_REMOTE_CHECK, IPC.MACHINES_REMOTE_REMOVE,
       IPC.MACHINES_REMOTE_SESSIONS, IPC.MACHINES_REMOTE_END_SESSION, IPC.MACHINES_REMOTE_END_TAB,
       IPC.MACHINES_REMOTE_ACCOUNTS, IPC.MACHINES_REMOTE_ACCOUNT_SIGN_OUT, IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT,
       IPC.REMOTE_SIGN_IN_ANSWER, IPC.MACHINES_REMOTE_RESTART_PROGRAM,
-      // 2.1.3-beta.32 (planning #551): Rename.
+      // 2.1.3-beta.32: Rename.
       IPC.MACHINES_REMOTE_RENAME, IPC.MACHINES_REMOTE_CONNECT,
-      // 2.1.3-beta.32 step L5.5 (planning #551): Browse for the Add panel's key file.
+      // 2.1.3-beta.32 step L5.5: Browse for the Add panel's key file.
       IPC.MACHINES_REMOTE_PICK_KEY_FILE,
       // 2.1.3-beta.34 (lane MB): a machine's memory for the Memory page.
       IPC.MACHINES_REMOTE_MEMORY,
+      // 2.1.3-beta.39 (containers under machines): save one container's entry.
+      IPC.MACHINES_REMOTE_SAVE_CONTAINER,
       // 2.1.3-beta.38 (the upgrade migration): its two doors, registered with the machines list they need.
       IPC.UPGRADE_MOVE_PLAN, IPC.UPGRADE_MOVE_ANSWER,
     ].sort())
@@ -162,6 +164,21 @@ describe('who may ask', () => {
     expect(own.candidates.map((c) => c.configId)).toEqual(['cfg-key'])
     // 2.1.3-beta.32 (plan D40): the Add list by machine, from the same saved configs.
     expect(own.addMachines).toEqual([{ target: 'pi@pi.lan:22', host: 'pi.lan', user: 'pi', port: 22, configs: [{ configId: 'cfg-key', label: 'Pi' }] }])
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the Add list is built from the sign-in's reading of the ssh's version, which only an ssh the app
+  // runs for a machine updates. Where that version is what stops a password config, the state reads the ssh again first.
+  it('the state reads the local ssh again before it builds the Add list where its version is what stops a password sign-in, and not otherwise', async () => {
+    register()
+    const noted: Array<[number, number] | null> = []
+    let tooOld = true
+    ssh.signIn = { problem: () => null, sshTooOld: () => tooOld, noteVersion: (v: [number, number] | null) => { noted.push(v) }, lease: async () => null, retry: () => {}, close: async () => {} }
+    ssh.version = async () => [9, 5]
+    await call(IPC.MACHINES_REMOTE_STATE)
+    expect(noted).toEqual([[9, 5]])
+    tooOld = false
+    await call(IPC.MACHINES_REMOTE_STATE)
+    expect(noted).toEqual([[9, 5]])
   })
 
   it('prepare, add, check and remove, asked by anything else, answer that only the app window can ask, and start no ssh', async () => {
@@ -225,7 +242,7 @@ describe('what each door takes', () => {
   })
 })
 
-// 2.1.3-beta.30 (planning #491, plan step L2.2): until then on Windows only;
+// 2.1.3-beta.30 (plan step L2.2): until then on Windows only;
 // an app on macOS or Linux got `available: false` and every action refused.
 describe('every system', () => {
   it('on Windows, macOS and Linux alike the PTY manager is plugged in once with the app\'s system, the state lists the machines, and each action reaches the machine list', async () => {
@@ -250,7 +267,7 @@ describe('every system', () => {
     expect(w.check.mock.calls).toEqual([[DID], [DID], [DID]])
   })
 
-  // 2.1.3-beta.32 (plan D38, A8, A9; planning #551): Connect and Rename.
+  // 2.1.3-beta.32 (plan D38, A8, A9): Connect and Rename.
   it('Connect and Rename, asked by anything else, answer that only the app window can ask, and start no ssh; from the app window Connect takes its four fields to the list', async () => {
     register()
     const connect = vi.spyOn(RemoteMachines.prototype, 'connect')
@@ -268,7 +285,7 @@ describe('every system', () => {
     expect(ssh.calls).toHaveLength(0)
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): Connect gets the saved configs,
+  // 2.1.3-beta.32 step L5.5: Connect gets the saved configs,
   // read here, for Fill from config's saved password (machines.ts
   // configKeepsPassword); the request goes on as it came.
   it('Connect from the app window takes the request and the saved configs to the list', async () => {
@@ -279,7 +296,7 @@ describe('every system', () => {
     expect(connect.mock.calls).toEqual([[req, CONFIGS]])
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): Browse for the Add panel's key
+  // 2.1.3-beta.32 step L5.5: Browse for the Add panel's key
   // file. The system's picker over the app window, from the app window only;
   // the answer is the path or null, and the file is never opened here.
   it('Browse for a key file: the system picker over the app window, from the app window only; the path picked, or null', async () => {
@@ -358,6 +375,92 @@ describe('every system', () => {
     h.settings = {}
     expect(d.settings()).toEqual({})
     expect(await call(IPC.MACHINES_REMOTE_STATE)).not.toHaveProperty('switchOn')
+  })
+})
+
+// 2.1.3-beta.39 (containers under machines): the machines answer carries each
+// machine's container entries, and one door saves an entry from the app window.
+describe('containers under machines (2.1.3-beta.39)', () => {
+  const ENTRY = { name: 'web', engine: 'docker', sudo: true, mode: 'start', shell: 'sh', image: 'registry.example/team/web:2', addedAt: 9 }
+  const SAVE = { did: DID, name: 'maps-dev', engine: 'podman', mode: 'join', sudo: false, shell: 'bash' }
+  const withEntries = (): void => { h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), containers: [ENTRY, { name: 'ccc-test', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 10 }] }] } }
+
+  it('the answer holds each machine\'s entries: name, engine, sudo, mode, shell and the image; never a time, an id or a secret', async () => {
+    withEntries()
+    register()
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0].containers).toEqual([
+      { name: 'web', engine: 'docker', sudo: true, mode: 'start', shell: 'sh', image: 'registry.example/team/web:2' },
+      { name: 'ccc-test', engine: 'docker', sudo: false, mode: 'join', shell: 'bash' },
+    ])
+    for (const e of s.machines[0].containers!) expect(Object.keys(e).every((k) => ['name', 'engine', 'sudo', 'mode', 'shell', 'image'].includes(k))).toBe(true)
+    expect(JSON.stringify(s.machines[0].containers)).not.toMatch(/addedAt|password|"id"/i)
+  })
+
+  it('a machine with no entries has no containers field', async () => {
+    register()
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0]).not.toHaveProperty('containers')
+  })
+
+  it('an entry that does not read in the file is not in the answer', async () => {
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), containers: [ENTRY, { ...ENTRY, name: 'bad;name' }, { ...ENTRY, name: 'with-id', id: 'f'.repeat(64) }] }] }
+    register()
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0].containers!.map((e) => e.name)).toEqual(['web'])
+  })
+
+  it('Save refuses anything but the app window, writes nothing and starts no ssh', async () => {
+    register()
+    const before = JSON.stringify(h.stored)
+    const save = vi.spyOn(RemoteMachines.prototype, 'saveContainer')
+    for (const stranger of strangers) {
+      expect(await handlers.get(IPC.MACHINES_REMOTE_SAVE_CONTAINER)!(stranger, SAVE)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+    }
+    expect(save).not.toHaveBeenCalled()
+    expect(JSON.stringify(h.stored)).toBe(before)
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  it('Save refuses every request outside its schema before the machine list is asked', async () => {
+    register()
+    const save = vi.spyOn(RemoteMachines.prototype, 'saveContainer')
+    const before = JSON.stringify(h.stored)
+    const bad: unknown[] = [
+      undefined, null, 3, 'maps-dev', [], [SAVE],
+      { ...SAVE, sudoPassword: 'hunter2' }, { ...SAVE, id: 'f'.repeat(64) }, { ...SAVE, dir: '/srv' }, { ...SAVE, addedAt: 1 }, { ...SAVE, image: 'img:1' },
+      { ...SAVE, did: 'abc' }, { ...SAVE, did: undefined }, { ...SAVE, name: 'a b' }, { ...SAVE, name: undefined }, { ...SAVE, engine: 'lxc' },
+      { ...SAVE, mode: 'exec' }, { ...SAVE, sudo: 'yes' }, { ...SAVE, shell: 'zsh' },
+    ]
+    for (const b of bad) expect(await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, b), JSON.stringify(b)).toMatchObject({ ok: false, messageCode: 'refused' })
+    expect(save).not.toHaveBeenCalled()
+    expect(JSON.stringify(h.stored)).toBe(before)
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  it('a request of its schema reaches the machine list, writes the entry, shows in the answer, and starts no ssh', async () => {
+    register()
+    const save = vi.spyOn(RemoteMachines.prototype, 'saveContainer')
+    const r = await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, SAVE)
+    expect(r.ok).toBe(true)
+    expect(save).toHaveBeenCalledWith(SAVE)
+    const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
+    expect(s.machines[0].containers).toEqual([{ name: 'maps-dev', engine: 'podman', sudo: false, mode: 'join', shell: 'bash' }])
+    expect(((h.stored as any).machines[0].containers[0]).addedAt).toEqual(expect.any(Number))
+    expect(ssh.calls).toHaveLength(0)
+  })
+
+  it('a machine that is not on the list: refused with its code', async () => {
+    register()
+    expect(await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, { ...SAVE, did: '2'.repeat(32) })).toMatchObject({ ok: false, messageCode: 'machine-not-listed' })
+  })
+
+  it('a records file that does not read: refused, and the file is not written', async () => {
+    const kept = { installId: 'not an install id', machines: 'not a list' }
+    h.stored = kept
+    register()
+    expect((await call(IPC.MACHINES_REMOTE_SAVE_CONTAINER, SAVE)).ok).toBe(false)
+    expect(h.stored).toBe(kept)
   })
 })
 
@@ -494,7 +597,7 @@ describe('the memory door (lane MB)', () => {
   })
 })
 
-// 2.1.3-beta.31, lane L1 (planning #534; the independent recheck's finding 1):
+// 2.1.3-beta.31, lane L1 (the independent recheck's finding 1):
 // a machine off the list takes the app's record of its sessions with it, so a
 // session left running there stops counting its account as In use. The left-
 // running list is read against the record and never asks whether the machine
@@ -603,5 +706,63 @@ describe('Remove forgets the record of the machine\'s sessions (lane L1)', () =>
     expect((h.stored as { machines: unknown[] }).machines).toEqual([])
     expect(sessionAccountEntries()).toEqual([])
     expect(inUse()).toEqual([])
+  })
+})
+
+// 2.1.3-beta.39 (containers under machines, PR 2): what the sweep of a machine's containers (container.ts sweepContainers)
+// may cost a Check and a Remove. Per entry its reads can take minutes on an engine that does not answer; neither door
+// may be held by it (the review's finding: both waited for it inside their own answer windows).
+const { CONTAINER_SWEEP_WAIT_MS } = await import('../../../src/main/remote-helper/container')
+describe('a machine\'s containers at a Check and a Remove (2.1.3-beta.39)', () => {
+  const ENTRY = { name: 'box', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1 }
+  const ID = 'ab'.repeat(32)
+  /** A machine with one container entry that answers its first read, and whose helper files are never read: a sweep that hangs there. */
+  function hangingSweep(): void {
+    h.stored = { v: 1, installId: 'f'.repeat(32), machines: [{ ...record(), containers: [ENTRY] }] }
+    ssh = new FakeSsh({
+      answer: (c) => {
+        if (c.script === 'container') return { stdout: result(c.values[0], { id: ID, state: 'running', platform: 'linux', sudo: 'plain', mac: '0' }) }
+        if (c.container && c.script === 'probe') return { stdout: result(c.values[0], { os: 'Linux', arch: 'x86_64', home: '/root', shell: '/bin/sh', path: '/usr/bin:/bin' }) }
+        if (c.script === 'list') return { stdout: `AICC-HASH ${c.values[0]} ok ${h.SHA}\n{"v":1,"sessions":[],"removed":0,"skipped":0}\n` }
+        if (c.script === 'remove') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+    })
+    h.ssh = ssh
+    const real = RemoteMachines.prototype.containerDeps
+    vi.spyOn(RemoteMachines.prototype, 'containerDeps').mockImplementation(function (this: InstanceType<typeof RemoteMachines>) { return { ...real.call(this), bundled: () => new Promise(() => {}) } })
+  }
+  const settled = (p: Promise<unknown>, ms = 1500): Promise<'answered' | 'hung'> => Promise.race([p.then(() => 'answered' as const), new Promise<'hung'>((r) => setTimeout(() => r('hung'), ms))])
+
+  it('a Check that passed answers at once: the sweep of its containers runs after the answer, not inside it', async () => {
+    hangingSweep()
+    register()
+    vi.spyOn(RemoteMachines.prototype, 'check').mockResolvedValue({ ok: true, message: '' } as never)
+    expect(await settled(call(IPC.MACHINES_REMOTE_CHECK, DID))).toBe('answered')
+    // The sweep did start (it read the container on the machine), and its hang costs the Check nothing.
+    for (let i = 0; i < 100 && !ssh.scripts().includes('container'); i++) await new Promise((r) => setTimeout(r, 10))
+    expect(ssh.scripts()).toContain('container')
+  })
+
+  it('a Remove whose sweep hangs is not held by it: the sweep is let go of at its bound and the machine goes', async () => {
+    hangingSweep()
+    register()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let answered: RemoteActionResult
+    try {
+      const asked = call(IPC.MACHINES_REMOTE_REMOVE, DID)
+      await vi.advanceTimersByTimeAsync(CONTAINER_SWEEP_WAIT_MS + 1)
+      answered = await asked
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(answered.ok, answered.message).toBe(true)
+    expect((h.stored as { machines: unknown[] }).machines).toEqual([])
+  })
+
+  it('the Remove door waits for its sweep as well as for its own work', async () => {
+    const { EXEC_TIMEOUT_MS } = await import('../../../src/main/remote-helper/ssh-exec')
+    const { REMOVE_SIGN_OUT_EXEC_MS } = await import('../../../src/main/remote-helper/host-accounts')
+    expect(REMOTE_REMOVE_TIMEOUT_MS).toBe(EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000 + CONTAINER_SWEEP_WAIT_MS)
   })
 })

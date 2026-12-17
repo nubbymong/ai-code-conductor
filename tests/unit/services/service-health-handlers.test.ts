@@ -1,7 +1,7 @@
 // The diagnostics IPC is answered by the one service registry. What the
 // registry puts in a snapshot, and where it sends a restart, is covered in
 // service-registry.test.ts; here only that the two channels hand over to it.
-// 2.1.3-beta.32 (lane L17 step L17.2, planning #552): and the third, the
+// 2.1.3-beta.32 (lane L17 step L17.2): and the third, the
 // helpers' reports, hands over to the collector (helper-health.test.ts).
 // 2.1.3-beta.36 (lane SVB): and the two usage channels hand over to their
 // readers (app-usage.test.ts, helper-usage.test.ts); a machine's key is taken

@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L5: machines in main (planning #540, #535, #551)
+## 2026-12-08 -- beta.32 lane L5: machines in main
 
 Plan v3.3 (D34, D38 to D41, D43, D55 to D57; section 5's L5 tests; F12). Base
 04709298c. The owner approved the beta.32 scope on 2026-12-08 ("Yes") and the build

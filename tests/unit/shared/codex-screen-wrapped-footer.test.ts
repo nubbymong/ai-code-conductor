@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 4 (aicc_planning#436): Codex 0.170.0 and 0.172.0 add
+// 2.1.3-beta.19 section 4: Codex 0.170.0 and 0.172.0 add
 // the thread's title to the footer once a prompt is sent ("<model> <effort> .
 // <folder> . <title>"), and where that does not fit across the pane Codex
 // wraps it at a word onto a second row, at the footer's indent (Codex's TUI at
@@ -39,12 +39,12 @@
 //    folder or between the folder and the title: not recorded, so refused
 //    (below). A wrap inside the folder at a break Codex takes with no space
 //    (after "/", or at a hyphen) is read since 2.1.3-beta.35
-//    (aicc_planning#582, the last block);
+//    (the last block);
 //  - a row two whose first word is of wide characters: the reader counts it
 //    in code points, not cells, so it counts short and that wrap can stay
 //    refused (the safe side; not recorded);
 //  - a reply streaming on macOS: its wrapped screen reads ready, as Codex
-//    0.157.1's does with a footer of one row (aicc_planning#370; the corpus
+//    0.157.1's does with a footer of one row (the corpus
 //    test lists both).
 import { describe, it, expect } from 'vitest'
 import { Terminal } from '@xterm/headless'
@@ -98,7 +98,7 @@ const RECORDED: Record<string, Recorded> = {
   'codex170-macos-after-reply': { screen: [blank(), EMPTY, blank(), ...MAC170('short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
   'codex170-windows-bundled-mid-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('bundled', 'short'), AGENTS_WARNING], title: spinning(0x2807), reads: 'busy', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
   'codex170-windows-system-mid-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('system', 'short'), AGENTS_WARNING], title: spinning(0x2807), reads: 'busy', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
-  // aicc_planning#370: on macOS nothing on screen or in the title says a reply streams.
+  // On macOS nothing on screen or in the title says a reply streams.
   'codex170-macos-mid-reply': { screen: [blank(), EMPTY, blank(), ...MAC170('short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
   'codex170-windows-bundled-queue-hint': { screen: [blank(), QUEUED, blank(), ...WIN170('bundled', 'queue'), QUEUE_HINT], title: spinning(0x2838), reads: 'busy', text: 'p19 queued draft', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
   'codex170-macos-queue-hint': { screen: [blank(), QUEUED, blank(), ...MAC170('queue'), QUEUE_HINT], title: AT_REST, reads: 'busy', text: 'p19 queued draft', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
@@ -236,7 +236,7 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
     }
   })
 
-  // The queue hint says a turn runs (on macOS it is the only sign, aicc_planning#370): no Enter over it.
+  // The queue hint says a turn runs (on macOS it is the only sign): no Enter over it.
   it('a hint row is never the second row of a footer cut at the edge, and under the wrapped footer it stops the confirm readers: nothing typed is confirmed', () => {
     const cases: ReadonlyArray<readonly [string, ScreenLine[]]> = [
       ['the queue hint under a footer of one row', [ROW_ONE, QUEUE_HINT]],
@@ -328,7 +328,7 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
   })
 })
 
-// aicc_planning#582 (2.1.3-beta.35, lane CXSB): Codex 0.172.0 wraps its footer
+// 2.1.3-beta.35, lane CXSB: Codex 0.172.0 wraps its footer
 // with textwrap's Unicode line breaks (Codex's TUI at rust-v0.172.0:
 // bottom_pane/status_line.rs, wrap_rows, through wrapping.rs,
 // adaptive_wrap_line_to_width: a break after a "/" that no digit follows, a

@@ -1,5 +1,5 @@
 /**
- * One output pipeline (planning #307 phase 3, its first piece; beta.33 lane
+ * One output pipeline (its first piece; beta.33 lane
  * S1). Every byte a session's terminal shows reaches the window through
  * emitSessionOutput: it is the one place main sends on a session's terminal
  * output channel (ptyDataChannel), and
@@ -165,7 +165,7 @@ export function emitSessionOutput(
 export type RunOutputRoute = Omit<SessionOutputRoute, 'current'>
 
 /**
- * beta.34 S2.3 (planning #307 phase 3, plan section 2.6): one chunk of a
+ * beta.34 S2.3 (plan section 2.6): one chunk of a
  * run's output, read from the tab's record (sessions/session-directory.ts).
  * The window is the run's (the one of the spawn that started it), the id its
  * session's, and "still the session's process" the record's own answer: the

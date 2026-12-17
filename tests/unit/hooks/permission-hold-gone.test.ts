@@ -1,4 +1,4 @@
-// 2.1.3-beta.14 (aicc_planning#358, its code half): the hooks gateway's
+// 2.1.3-beta.14: the hooks gateway's
 // permission hold is deleted, not kept dormant. Nothing in src set its flag
 // (`gateActive`, through `setPermissionGateActive` and the child's `setGate`
 // message) and nothing answered a held request (`resolveResponder` had no

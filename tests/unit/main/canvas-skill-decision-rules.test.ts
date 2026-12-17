@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, plan section 3.4, lane L7): the canvas skills
+// 2.1.3-beta.31 (plan section 3.4, lane L7): the canvas skills
 // tell the agent how a decision reaches it. A decision may come as a chat line
 // or as feedback at the end of a turn; the line names its canvas; the same key
 // twice is one decision; it checks the decision with the canvas-id tools

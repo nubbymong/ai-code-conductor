@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #508: the context meter shows ONE reading of the session, with ONE
+ * The context meter shows ONE reading of the session, with ONE
  * window. The strip's "N / window" text, its bar and percentage, and the
  * sidebar card's percentage all read the session record, and a status line
  * update sets the share, the tokens and the window together or not at all
@@ -13,7 +13,7 @@
  * inputTokens the current_usage input + cache creation + cache read (sent as
  * nothing when that count is 0).
  *
- * planning #524: the share is of the FULL window, the same reading as
+ * The share is of the FULL window, the same reading as
  * "N / window": the tokens over the window whenever the update carries both.
  * Up to Claude Code 2.1.335, used_percentage was that count against that
  * window, rounded and clamped to 0-100. From 2.1.336 it is the count against
@@ -21,7 +21,7 @@
  * under an experiment), so it came as 64 beside "258k / 1.0m". It is read
  * only when an update carries no tokens.
  *
- * planning #525 (the owner's approved design, 4 Dec 2026): where the session
+ * The owner's approved design, 4 Dec 2026: where the session
  * has an auto-compact level below its window, the share is of that level, so
  * 100% is where Claude Code compacts. The strip reads "258k / 400k (1.0m)"
  * (tokens / level (window)) and 64%, and the card 64%, its meter and the
@@ -72,7 +72,7 @@ vi.mock('../../../src/renderer/stores/githubStore', () => ({
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: () => {} }) }))
 // The hook only; the session row reads the module's isClaudeCodeTab too
-// (aicc_planning #544 part 2: its extra CLI arguments mark).
+// (its extra CLI arguments mark).
 vi.mock('../../../src/renderer/hooks/useSwitchAccount', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/renderer/hooks/useSwitchAccount')>()),
   useSwitchAccount: () => () => {},
@@ -90,7 +90,7 @@ const { mapTokenCountToStatusline, withAllowance } = await import('../../../src/
 const { normaliseCodexRateLimits, CODEX_DEFAULT_LIMIT_ID } = await import('../../../src/main/providers/codex/rate-limits')
 const { codexRemoteStatusLine } = await import('../../../src/main/providers/codex/remote-status')
 // Claude Code's status line as the session helper maps it, for the shape
-// Claude Code 2.1.336 really sends (planning #524).
+// Claude Code 2.1.336 really sends.
 const { claudeRemoteStatusLine } = await import('../../../src/main/providers/claude/remote-launch')
 
 /** The owner's moment: Claude Code's status line for 194k of a 1.0m window
@@ -101,7 +101,7 @@ const mainTick = {
   inputTokens: 194_000, outputTokens: 2_100, costUsd: 4.12,
 }
 
-/** planning #524, the owner's moment on Claude Code 2.1.336: 257,958 tokens
+/** The owner's moment on Claude Code 2.1.336: 257,958 tokens
  *  of Fable 5.2's 1.0m window. used_percentage is 64, the share of its 400k
  *  auto-compact window (Math.round(257958 / 400000 * 100)); the full window's
  *  share is 25.8. */
@@ -118,7 +118,7 @@ describe('statusContextReading: one update, one reading', () => {
     expect(r!.contextPercent).toBeCloseTo(19.4, 9)
   })
 
-  // planning #525: the share is of the window only where no auto-compact
+  // The share is of the window only where no auto-compact
   // level is known; the level comes in from the session's updates so far.
   it('with no auto-compact level the share is of the FULL window, as "N / window" is: 257,958 of 1.0m is 25.8, not the 64 sent', () => {
     const r = statusContextReading({ contextUsedPercent: 64, contextWindowSize: 1_000_000, inputTokens: 257_958 })
@@ -164,7 +164,7 @@ describe('statusContextReading: one update, one reading', () => {
   })
 
   // A context that really is full is a reading, shown as full. Hiding 100
-  // would hide the one moment the meter exists for (planning #508 fixes the
+  // would hide the one moment the meter exists for (fixes the
   // jump to 100 by taking ONE reading, not by refusing or capping 100).
   it('a share of 100 against its own window is a reading: a context that really is full', () => {
     expect(statusContextReading({ contextUsedPercent: 100, contextWindowSize: 200_000, inputTokens: 200_000 }))
@@ -228,7 +228,7 @@ function shown(): { stripTokens: string | null; stripPercent: string | null; car
     ))
   })
   // The figure, and the window in brackets where the strip draws it as its
-  // own element in the meter's give box (planning #525 fix round 2): the two
+  // own element in the meter's give box: the two
   // read as one figure, "258k / 400k (1.0m)".
   const figure = container.querySelector('[data-testid="strip-context-figure"]')
   const windowInBrackets = container.querySelector('[data-testid="strip-context-window"]')
@@ -301,8 +301,8 @@ describe('the session record, the strip and the card', () => {
     expect(shown()).toEqual({ stripTokens: '194k / 1.0m', stripPercent: '19%', cardPercent: '19%' })
   })
 
-  // planning #524 showed this moment as "258k / 1.0m" and 26%; the owner's
-  // approved design (planning #525) shows the share of the auto-compact level.
+  // The old reading showed this moment as "258k / 1.0m" and 26%; the owner's
+  // approved design shows the share of the auto-compact level.
   it('the owner\'s moment on Claude Code 2.1.336: "258k / 400k (1.0m)" and 64%, the card 64% with its meter at 64.5%', () => {
     mountHook()
     tick(fableTick)
@@ -315,7 +315,7 @@ describe('the session record, the strip and the card', () => {
     expect(shownColours()).toEqual({ stripBar: 'var(--text-muted)', cardMeter: 'meter-neutral' })
   })
 
-  // planning #525 fix round 2 (the lead's call under the owner's rule of 11
+  // Fix round 2 (the lead's call under the owner's rule of 11
   // Nov 2026): at 1280x768 on a helper tab the whole figure cut the row's
   // right end. The window in brackets is now its own element, the last item
   // of the meter's give box, after the track in that box's order: the track
@@ -342,7 +342,7 @@ describe('the session record, the strip and the card', () => {
     expect(win.textContent).toBe(' (1.0m)')
     expect(track.getAttribute('data-testid')).toBe('strip-context-track')
     for (const c of ['flex', 'flex-row-reverse', 'flex-wrap', 'justify-end', 'content-start', 'h-4', 'overflow-y-clip', '-ml-2', 'min-w-8']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
-    // planning #526: in the row the box counts its 32 px floor and grows with
+    // In the row the box counts its 32 px floor and grows with
     // the room left, up to its whole content, so it gives way before the
     // row's last figures do.
     for (const c of ['basis-8', 'grow', 'max-w-max']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
@@ -536,7 +536,7 @@ describe('the session record, the strip and the card', () => {
     expect(shown()).toEqual({ stripTokens: '59k / 258k', stripPercent: '23%', cardPercent: '23%' })
   })
 
-  // planning #524 reads the share as the tokens over the window. Codex's two
+  // The share is read as the tokens over the window. Codex's two
   // producers already send exactly that, so its share is the one it sent, to
   // the last digit (24.187..., not a rounded or re-measured figure).
   it("a Codex session's share is the one its producer sent, to the last digit, local and remote alike", () => {
@@ -563,7 +563,7 @@ describe('the session record, the strip and the card', () => {
     expect(remote.contextUsedPercent).toBe(local.contextUsedPercent)
   })
 
-  // planning #525: a Codex share is the tokens over the window, so it never
+  // A Codex share is the tokens over the window, so it never
   // names an auto-compact level: a share that is not a whole number says
   // nothing of one, and one that is (5, 23, 25, 50, or 100 past the window)
   // puts it in a range that holds the window, local and remote alike. At 5

@@ -1,7 +1,7 @@
 ## 2026-12-05 -- beta.30 lane L7 part 2b: the Windows legs' rounds through the app's own code
 
-Plan 2.1.3-beta.30 (approved v1), steps L7.4, L7.5.2, L7.5.3, L7.8 and L7.9 (aicc_planning#492,
-#519, #530), and lane L8 part 1's share-path hand-off. Built in the order E, A, C, then (the fix
+Plan 2.1.3-beta.30 (approved v1), steps L7.4, L7.5.2, L7.5.3, L7.8 and L7.9,
+and lane L8 part 1's share-path hand-off. Built in the order E, A, C, then (the fix
 round of the independent review) B and D's E10. The second fix round (2026-12-06) answered the
 recheck: E8's tool call, fact F10's product finding (two files under src/main/hooks; nothing
 under helper/), fact F11, and the minor findings. The third fix round (2026-12-06) answered

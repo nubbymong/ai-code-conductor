@@ -1,5 +1,5 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening); its managed launch asks Claude Code for its version (on Windows the suite's empty stand-in, found first on PATH, which cannot start; on Linux and macOS a login shell and the claude it finds, real processes). [CI] [VM] only -- never run on the owner's machine.
-// rc.15 review R3 (Codex, 2026-09-06; aicc_planning#49): the reviewer's
+// rc.15 review R3 (Codex, 2026-09-06): the reviewer's
 // characterization (evidence/accounts-refresh-pty.review.test.ts) flipped into
 // the desired behaviour, credit Codex rc.15 stability review; RED against
 // 7ef62a2e before this change.
@@ -8,7 +8,7 @@
 // rotated the single-use refresh token). A profile-pinned login shell or an
 // interactive session that spawned while that POST was pending read the
 // credential generation being replaced, and registering it afterwards could not
-// retract the POST. Since nubbymong/aicc_planning#509 the app renews no sign-in
+// retract the POST. The app renews no sign-in
 // at all, so nothing registers a refresh today; the wait stays for any that
 // does (profile-consumers.ts noteProfileRefreshInFlight), and these cases
 // register one directly. Both local spawn paths wait a refresh out: the hold

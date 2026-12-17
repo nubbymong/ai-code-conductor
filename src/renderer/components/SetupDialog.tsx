@@ -38,7 +38,7 @@ interface Props {
  *  app base rather than the usual scrim — there is nothing behind it to dim.
  *  App draws no title bar while setup shows, so every screen draws its own
  *  (WindowDragStrip: a drag bar with the window's minimize, maximize and
- *  close on Windows and Linux; aicc_planning #211, follow-up) and keeps its
+ *  close on Windows and Linux) and keeps its
  *  content below it. */
 const OPAQUE_BACKDROP: React.CSSProperties = { background: 'var(--surface-base)', paddingTop: WINDOW_DRAG_STRIP_CLEARANCE }
 
@@ -69,8 +69,8 @@ function folderNotSaved(which: 'data' | 'resources', answer: FolderSaveAnswer): 
 /** Where the confirmation says the line runs. */
 const SETUP_CONFIRM_WHERE = 'Run this in a terminal on this screen? It types the line below, and setup checks again when the command ends.'
 
-/** What the install screen says, per platform (F4;
- *  aicc_planning#194). The line ends its shell when the command
+/** What the install screen says, per platform (F4).
+ *  The line ends its shell when the command
  *  ends, and setup then checks again by itself. On Windows that is also true after a failure or Ctrl+C,
  *  and what looks like a prompt can show while the installer is still
  *  working, so the words never say to press Back at a prompt (Back stops the
@@ -263,7 +263,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
    * main, and Retry re-asks -- so a user who installs the CLI in another window
    * is one click from unblocked.
    *
-   * Only the latest check lands (F4; aicc_planning#198 n3): checks
+   * Only the latest check lands (F4): checks
    * can overlap (a Check again still out when the install ends and setup
    * checks by itself; Back during a check), and an older answer arriving
    * later must not re-enable a button or repaint what was found. A check a
@@ -399,8 +399,8 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
   // Check again on the install screen. After the command ended: the check
   // it already made, again. While it still runs (its shell may be sitting at
   // a prompt): a check that leaves it running. When that check finds Claude
-  // Code, the command is still left to run (F4; aicc_planning#194
-  // and aicc_planning#190): the installer can find
+  // Code, the command is still left to run (F4):
+  // the installer can find
   // claude before it has finished, and stopping it then can leave the
   // install half done. The screen says so, and setup goes on when the
   // terminal ends (its own check); on macOS and Linux, Stop it and continue
@@ -608,8 +608,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
   // A path hint that is only a note (a restart that may help, though
   // Claude Code was not seen; pathHintIsNote) never takes the place of what
   // the screen says: the not-installed words, what the command ended with,
-  // and Check again's own answer stay, and the note shows beside them
-  // (aicc_planning#190).
+  // and Check again's own answer stay, and the note shows beside them.
   if (step === 2 && install) {
     const shownHint = install.ended && !install.checking ? cliProbe?.pathHint : undefined
     const note = pathHintIsNote(shownHint) ? shownHint : undefined

@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner approval of the 2.1.3-beta.32 scope and of the
   build, "Dont worry just get on with it i trust your judgement", both
-  2026-12-08; planning #556, plan v3.3 decisions D23 to D30). Built by lanes
+  2026-12-08; plan v3.3 decisions D23 to D30). Built by lanes
   L3 (the start) and L3b (a restored tab waits for the first reading);
   recorded by lane L10.
 - Date: 2026-12-09

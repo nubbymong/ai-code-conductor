@@ -36,7 +36,7 @@ vi.mock('../../src/main/claude-account-identity', () => ({
   isProfileInUseByLiveSession: () => false,
   sessionsOnProfile: () => [], // no Claude Code session runs on any profile here
   getClaudeProfileId: (sessionId: string) => profileBySession.get(sessionId),
-  // nubbymong/aicc_planning#509: no session on another machine here.
+  // No session on another machine here.
   remoteSessionsOnProfile: () => [],
   noteRemoteSessionProfile: () => {},
 }))
@@ -71,6 +71,8 @@ const {
   recordLiveUsageForSession, setLiveUsageTranscriptProfile, _resetLiveUsageForTest, _resetSnapshotsForTest,
   _usageCheckerForTest, _resetUsageCheckerForTest,
 } = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 
 // P3.2: the recorder files a figure under a profile only when the session's
 // transcript lies in that profile's folder (the Tokenomics folder rule, tested

@@ -1,4 +1,4 @@
-// The screenshot history menu is gone (aicc_planning#435, plan 2.1.3-beta.19
+// The screenshot history menu is gone (plan 2.1.3-beta.19
 // section 5).
 //
 // ScreenshotContextMenu was rendered nowhere: no user could open it. It was

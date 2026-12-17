@@ -50,7 +50,8 @@ const { registerProvider, tryGetProvider } = await import('../../../src/main/pro
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const watcher = await import('../../../src/main/statusline-watcher')
 const { writeLocalSessionSettings, getLocalSessionSettingsPath } = await import('../../../src/main/hooks/per-session-settings')
-const { getAllPricing, registryFallbackPricing } = await import('../../../src/main/tokenomics/tk-pricing')
+const { getAllPricing } = await import('../../../src/main/tokenomics/tk-pricing')
+const { registryFallbackPricing } = await import('../../../src/main/providers/claude/pricing')
 const { randomId } = await import('../../../src/shared/id')
 const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
 
@@ -186,6 +187,7 @@ describe('each consumer asks the registered provider [host]', () => {
     const claudeKeys = new Set(Object.keys(registryFallbackPricing()))
     const codexOnly = pricing.codexPricingKeys().filter((k) => !claudeKeys.has(k))
     expect(codexOnly.length).toBeGreaterThan(0)
+    registerProviderPackage(createClaudePackage())
     const before = getAllPricing()
     for (const k of codexOnly) expect(before[k], k).toBeUndefined()
     const real = createCodexPackage()

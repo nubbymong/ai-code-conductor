@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439), step 2.1.1: what a local Codex
+// 2.1.3-beta.19 section 2, step 2.1.1: what a local Codex
 // launch, a take-over of a kept session, the serving of one whose tab is not
 // shown, its description for keeping and the unbind of each do today,
 // recorded at cc36c7f3 (v2.1.3-beta.18) BEFORE the launch's body moves into
@@ -26,6 +26,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 type Rec = Record<string, unknown>
 const h = vi.hoisted(() => ({
@@ -229,7 +230,8 @@ function register(): void {
     has: () => false,
   })
   const codexSession = standIn(codex.session, {
-    buildSpawnCommand: (opts: Rec) => {
+    // The builder is handed the folded launch; the record is of the flat fields it was folded from, as it was recorded.
+    buildSpawnCommand: standInBuilder((opts) => {
       rec('build', askDocSized(opts))
       const launch = opts.realmLaunch as { executable: string; env: Record<string, string>; sessionsDir: string }
       const env: Record<string, string> = { ...launch.env, CLAUDE_MULTI_SESSION_ID: String(opts.sessionId) }
@@ -244,7 +246,7 @@ function register(): void {
       return h.cmdRoute
         ? { cmd: 'C:/Windows/System32/cmd.exe', args: [], env, commandLine: `/d /s /c ""${launch.executable}" ${args.join(' ')}"`, logLine: 'via cmd.exe', ...found, ...hooks, ...ask }
         : { cmd: launch.executable, args, env, logLine: args.join(' '), ...found, ...hooks, ...ask }
-    },
+    }),
     prepareSessionHooks: (sid: string, port: number) => {
       rec('prepareSessionHooks', { sid, port })
       return h.hookFileOk ? { hookFile: path.join(h.root, 'hooks', sid, 'hook.json'), dispose: () => { rec('hook file dispose', sid) } } : null

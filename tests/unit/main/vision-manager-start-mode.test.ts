@@ -35,7 +35,7 @@ const sys = vi.hoisted(() => ({
   /** Running processes: pid -> creation time. */
   procs: new Map<number, string>(),
   /** The name and command line of each running process a test made a browser,
-   *  as the by-profile scan reads them (aicc_planning#454). */
+   *  as the by-profile scan reads them. */
   browsers: new Map<number, { name: string; commandLine: string }>(),
   nextPid: 5000,
   nextCreated: 134078000000000000,
@@ -713,7 +713,7 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
   const letTheCheckAnswer = async () => { for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(5) }
   const scans = () => sys.events.filter((e) => e === 'scan')
 
-  // aicc_planning#454: on the 2.1.3-beta.21 smoke the launched Edge (pid 9228)
+  // On the 2.1.3-beta.21 smoke the launched Edge (pid 9228)
   // exited within 2 s, the app stopped tracking, and the window-close quit
   // left the Edge that took its place (pid 8740) running with its debug port
   // open until the next start ended it.

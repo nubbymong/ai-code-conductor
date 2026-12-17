@@ -60,7 +60,7 @@ export default function CanvasQueuePopover({ sessionId, at, onClose }: Props) {
   // #456: the confirm swaps into the Dismiss button's footprint, so a
   // double-click would otherwise arm and fire in one gesture.
   const dismissConfirm = useArmedConfirm(confirmingDismiss)
-  // 2.1.3-beta.31 (planning #536 fix 3; fix round 1, review MAJOR 4): Resume
+  // 2.1.3-beta.31: Resume
   // warns here as it does on the canvas front page, while this tab has a
   // canvas in flight or a decision that has not reached its agent: the
   // conversation running here has not seen the picked canvas. Resume anyway

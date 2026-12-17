@@ -14,14 +14,20 @@ interface Props {
    * explanation (ADR-018 D3). Absent = live.
    */
   structuralReason?: LogsEmptyReason | null
-  /** The SSH host, so the reason names the machine (ADR-018 D3: "lives on <host>"). */
+  /** The SSH host: what a remote session's tooltip names when its machine has no name of its own. */
   remoteHost?: string
+  /** The machine's short name (as its card and the session header say it). */
+  machineName?: string
 }
 
-const reasonCopy = (reason: LogsEmptyReason, remoteHost?: string): string => {
+/** What a dimmed button's tooltip says: a shell's reason; a remote session's machine, not read. */
+const dimTitle = (reason: LogsEmptyReason, machineName?: string, remoteHost?: string): string => {
   switch (reason) {
-    case 'shell-only': return 'a shell has no transcript'
-    case 'ssh': return `the transcript lives on ${remoteHost || 'the remote host'}`
+    case 'shell-only': return 'Logs — nothing to show here: a shell has no transcript'
+    case 'ssh': {
+      const where = machineName || remoteHost
+      return where ? `${where}: not read` : 'Not read'
+    }
   }
 }
 
@@ -31,7 +37,7 @@ const reasonCopy = (reason: LogsEmptyReason, remoteHost?: string): string => {
  * hidden, only the global nav entry stays greyed-but-visible) -- the privacy
  * setting wins over any hide/dim state.
  */
-export default function LogsButton({ sessionId, structuralReason = null, remoteHost }: Props) {
+export default function LogsButton({ sessionId, structuralReason = null, remoteHost, machineName }: Props) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   const isOpen = useLogsStore((s) => !!s.bySessionId[sessionId]?.isOpen)
 
@@ -47,7 +53,7 @@ export default function LogsButton({ sessionId, structuralReason = null, remoteH
           : 'bg-surface0/60 border-surface1/80 hover:bg-surface1 text-overlay1 hover:text-text'
       }`}
       style={dim ? { opacity: 0.5 } : undefined}
-      title={isOpen ? 'Hide session logs' : dim ? `Logs — nothing to show here: ${reasonCopy(structuralReason!, remoteHost)}` : 'Open session logs'}
+      title={isOpen ? 'Hide session logs' : dim ? dimTitle(structuralReason!, machineName, remoteHost) : 'Open session logs'}
       data-testid="logs-toggle"
       data-dimmed={dim ? 'true' : undefined}
     >

@@ -31,8 +31,9 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    or both. Choosing Codex adds a **Set up Codex** page (see
    [Installing or updating Codex](#installing-or-updating-codex) and
    [Codex accounts](#codex-accounts)).
-3. Create a **saved config** — a reusable launch template (working directory,
-   account, model, provider, options). Configs live in the sidebar.
+3. Create a **saved config** in the config editor (the sidebar's + New, then
+   Config) — a reusable launch template (machine, folder, account, model,
+   harness, options). Configs live in the sidebar.
 4. Click a config to start a **session**. Each session is a live terminal running
    Claude Code (or a plain shell / SSH / Codex, depending on the config).
 
@@ -62,37 +63,64 @@ instance of it. You can run many sessions from the same config.
   nothing and says its state on the tab, with the one action that mends it:
   *Needs helper*, with *Install*, when its machine is not added (Install opens
   *Add a machine* on the Machines page, filled from the tab's config; nothing
-  connects until you press Connect, and nothing is installed until you agree);
+  connects until you press Add, and nothing is installed until you agree);
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. A few saved shapes the helper cannot run yet (a Claude
-  Code config in a container, a post-connect command on a login shell outside
-  the sh family or one that opens a shell of its own, some Windows commands, a
-  password sign-in the app cannot answer here, and a session already under
-  tmux) start on the usual SSH path as before, and say *Usual SSH path* every
-  time; the Feature Guide's Known issues lists each, with what to change.
+  the whole reason. From 2.1.3-beta.39 no tab takes the usual SSH path any more:
+  a saved shape the helper cannot run starts nothing and says why (a post-connect
+  command that opens a shell as another user or on another machine says *Opens a
+  shell*, with *Edit config*; a password sign-in the app cannot run says *No
+  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); the
+  Feature Guide's Known issues lists each, with what to change. A tab whose session an older version left
+  running under tmux attaches to it through the helper and says *Under tmux*,
+  with *End*; it shows the terminal only (no status line, no needs-you signal,
+  no app tools, no image paste) until it is ended and started again, and a tab
+  whose tmux session is gone starts again by itself, as a new tab of its config
+  does (kept until you end it where its machine keeps SSH Persistent tabs; a tab
+  in a container is not kept yet).
 - **Plain terminals on another machine.** Through the session helper (a
   preview, in the app on every system),
   a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab
   (on the machine itself, also for a container config), to a Linux machine, a
   Mac or a Windows machine you added and checked on the Machines page, run
   through the session helper there: the machine's login shell (on a Windows
-  machine, its SSH shell), in your home folder (a
-  partner opens in the session's folder, or in your home folder when that
-  folder is not on the machine), with nothing typed into it, ended when you
-  close the tab. A Terminal only tab's *After connecting, run* command (a
+  machine, its SSH shell), in the config's folder there (in your home folder
+  when that folder is not on the machine), with nothing typed into it, ended when you
+  close the tab. A Terminal only tab's *After connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
-  login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or
-  yash) keeps the usual SSH path, which types the command at the first prompt.
-  A Terminal only config whose *Runtime* is a container enters that container
-  as a step after its command, through the helper too; when you leave the
-  container, a line says you are back on the machine, and you are at your
-  shell there. A Claude Code config in a container keeps the usual SSH path,
-  and a Codex config in a container does not start. A config whose container
+  login shell is fish, csh or tcsh runs that command in that shell, as it reads
+  it, and a machine whose login shell is outside the sh family in any other way
+  (bash, zsh, sh, dash, ksh, mksh, ash and yash are in it; nu and xonsh are
+  not) runs it through the machine's own sh; each starts your shell again when
+  it ends. A sudo in the command on fish, csh or tcsh asks for its password in
+  the terminal. Ctrl-C while the command runs leaves you at your shell on fish;
+  on csh and tcsh the tab says the command failed (exit status 1) and leaves
+  you at your shell. Debian's own csh package (the Berkeley csh, not tcsh) is
+  the exception: there a builtin of the shell failing in the command (a `cd` to
+  a folder that is not there, a variable that is not set) or a Ctrl-C ends the tab
+  after the shell's own message (see Known issues and workarounds in Ask
+  Conductor).
+  A config whose *Runs on* is Container (a Terminal only, Claude Code or
+  Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
+  places the session helper in the container for the tab and removes it when
+  the last tab there ends, so nothing of the app stays in the container. A
+  Terminal only tab is the container's login shell, and it ends when that
+  shell ends. A container that is not running says *Stopped*, with *Retry*; one
+  that is not there says *Not found*, with *Edit config*; a Windows container
+  says *Not supported*, and an engine the machine cannot run says *No engine*,
+  with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container
   name or folder the app does not accept starts nothing and says *Runtime not
-  valid*, with *Edit config*.
+  valid*, with *Edit config*. A config with an *After connecting* command of its own beside the container runs it on the machine first, as a step of its own through the helper, and enters the container only when it ends with exit status 0: a failed command says *Command failed*, with *Retry*, and starts nothing in the container; a sudo in it asks in the terminal, and what it exports does not reach the container's engine. *Start stopped* starts the container when it is stopped and then opens
+  a shell in it; it no longer attaches to the container's main process. A
+  container that has no Claude Code or Codex on the PATH of its login shell
+  says *Not supported* and names the container: install the program there. An
+  engine that needs sudo, with no sudo password saved for the config or one
+  the machine's sudo refuses, says *Needs sudo password*, with *Edit config*;
+  the app does not ask for one in a dialog yet. The app's own tests show all of
+  this on a Linux machine with Docker; a Mac with Docker Desktop and podman are
+  built the same way and have not been tried.
 - **A second partner on This computer.** Every SSH tab has two partner
   terminals: the machine's, and one on **This computer**, a plain shell here
   in your home folder. **Partner** opens a menu of the two (the machine by its
@@ -153,8 +181,9 @@ instance of it. You can run many sessions from the same config.
   config only** for it. Settings, **Custom Commands** says *N configs* for
   such a button, and names them when you point at it.
 - **Sudo in a post-connect command on another machine.** Through the
-  session helper, a `sudo` in an *After connecting, run* command (and the
-  container engine's own sudo, *The container engine needs sudo* in Runtime)
+  session helper, a `sudo` in an *After connecting* command (and the
+  container engine's own sudo, *Needs sudo* under Runs on,
+  which the machine's sudo runs and never the container)
   is answered with the config's saved *Sudo password* through the session
   helper, for a Terminal only, Claude Code or Codex tab, when the command
   calls `sudo` by that name: the app gives it once each time the tab starts,
@@ -172,11 +201,11 @@ instance of it. You can run many sessions from the same config.
   password has not been tried yet.
 - **A post-connect command before Claude Code or Codex on another machine.**
   A Claude Code or Codex SSH tab through the session helper whose config has an
-  *After connecting, run* command runs through the session helper too. The
-  command runs first, in the machine's login shell in your home folder, as the
-  usual path types it there. Claude Code or Codex then starts in the session's
-  folder with what the command exported (an activated environment, or a PATH
-  it set), with no *Run post-connect command?* or *launch anyway?* question.
+  *After connecting* command runs through the session helper too. The
+  command runs first, in the machine's login shell in your home folder.
+  Claude Code or Codex then starts in the session's folder with what the
+  command exported (an activated environment, or a PATH it set), with no
+  *Run post-connect command?* or *launch anyway?* question.
   The command is carried to the machine in a variable of the session, never on
   a command line, and is not written to the app's logs. If the command fails,
   or you stop it with Ctrl-C, the assistant is not started: the tab says why in
@@ -185,17 +214,33 @@ instance of it. You can run many sessions from the same config.
   harmless reason (a file it reads only when there, `nvm use` with no
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
-  A login shell outside the sh family keeps the usual SSH path, and says so,
-  as for a Terminal only tab, and so does a config whose Runtime is a container (the
-  assistant would run inside it, where the helper is not), and a command that
-  opens a shell or a session of its own (`su`,
-  `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
-  `nix develop`, `exec`): the usual path starts Claude Code inside that shell,
-  where the helper would start it only once that shell ends. A Codex session
-  in any of those cases starts nothing and says what to change. A command
-  that opens a shell in a way the app does not recognise (a script of your
-  own, say) holds the assistant back until you leave that shell, and it then
-  starts on the machine you connected to, as your own user. Make such a
+  A login shell outside the sh family runs the command through the helper too,
+  as for a Terminal only tab, and the assistant starts with what the command
+  exported. A command that ends in a shell of the same
+  user on the same machine (`nix develop`, `nix-shell`, `poetry shell`,
+  `pipenv shell`, `scl enable <collections> bash`, or a plain `bash`, `zsh`
+  or `sh`, alone or with `-l` or `--login`), as the last thing it does, has
+  the assistant start inside that shell, as its own command, for Claude Code
+  and Codex alike (from 2.1.3-beta.39). There a command that fails or is
+  stopped (a folder that is not there, `nix` not installed, Ctrl-C) ends the
+  tab with its status and what it printed, and leaves you no shell; Restart
+  tries again. A shell that clears its environment (`nix-shell --pure`,
+  `nix develop -i`) still gives the assistant its own settings (the account's
+  folder, the terminal's colours), but not the display variables a Codex
+  session's picture paste uses: leave `--pure` and `-i` off for that. A command
+  that opens any other shell or session (`su`, `sudo -i` or `-u`, `ssh` to
+  another machine, `tmux attach`, `screen`, `exec`, a shell outside that few,
+  one that is not the last thing the command does, or one the command can skip,
+  after `||` or after a test with `&&`) starts nothing, and the tab says *Opens a shell*, with *Edit config*:
+  add that machine, or that user on it, as a machine of its own, point the
+  config at it and drop the command, or make the command one that ends. On a
+  machine whose login shell is fish, `csh` or `tcsh`, which read the command
+  as their own text, a shell of that few is refused the same way (a login
+  shell of the sh family, and any outside it that is not fish or csh, run it
+  as above). A
+  command that opens a shell in a way the app does not recognise (a script of
+  your own, say) holds the assistant back until you leave that shell, and it
+  then starts on the machine you connected to, as your own user. Make such a
   command one that ends, give the config the machine and the user the
   assistant should run as, or use a Terminal only tab for that command.
 - **Signing in to another machine through the session helper.** A config
@@ -208,12 +253,17 @@ instance of it. You can run many sessions from the same config.
   (ssh asks, or takes the password typed in the form). The password is never put on a command line, in
   a variable or in a file. A password the machine refused is not sent again,
   and nothing is asked for that machine, until you correct it in the config
-  or press Check. Such a config keeps the usual SSH path (a Codex config
-  starts nothing) when the app is installed in a folder whose name has a
-  letter outside plain ASCII and Windows keeps no plain short (8.3) name for
-  it, or when this computer's ssh is older than OpenSSH 8.4. In those two
-  cases nothing is asked, a key's passphrase included: use a key with no
-  passphrase, or one the ssh agent holds. Elsewhere, a key with a
+  or press Check. Such a config starts nothing, and its tab says why, when
+  the app is installed in a folder whose name has a letter outside plain ASCII,
+  Windows keeps no plain short (8.3) name for it, and the app could not put an
+  owner-only copy of its program in a folder of plain ASCII (No password
+  sign-in, with Edit config), or when this computer's Windows ssh is older than
+  OpenSSH 8.4 (Update ssh, with Check: the one Windows 10 comes with is 8.1, and
+  the app runs the first ssh.exe in the folders that PATH names, so a newer one
+  installed beside it is seen only when its folder comes first; on macOS and
+  Linux an older ssh signs in too). In those two cases nothing is asked, a key's passphrase
+  included: use a key with no passphrase, or one the ssh agent holds.
+  Elsewhere, a key with a
   passphrase, or a password for a machine none of whose configs keeps a saved
   password the app can use, is asked for in a dialog when you press Add,
   Check or Remove on the Machines page or open (or re-attach) a tab there.
@@ -239,10 +289,9 @@ instance of it. You can run many sessions from the same config.
   Windows is not needed there. The machine's bar shows that shell and, under
   Connection, whether SSH Persistent tabs are kept there after a disconnect; where they are not, such
   a tab ends with its connection and carries on its conversation at its next
-  start. A post-connect command runs first in that shell; the few cases the
-  helper cannot run there (a container, a cmd.exe command that holds %, among
-  them) keep the usual SSH path, and the tab's toast says so (point at it for
-  why and what to change); a saved sudo password with a post-connect command
+  start. A post-connect command runs first in that shell, as that shell runs a
+  line typed at its prompt (a cmd.exe command with %, rem or if included), and
+  the assistant starts with the folder and variables it left; a post-connect command that opens a shell of its own there (`cmd /k`, `powershell -NoExit`, Git Bash's own `bash`) starts nothing, and the tab says *Opens a shell*, with *Edit config*; a saved sudo password with a post-connect command
   goes through the helper, and that sudo asks in the terminal. A session's folder
   on such a machine is a drive path, with backslashes or forward slashes, or
   a folder under your home folder there, as in ~/My Work. A config needs no
@@ -338,9 +387,7 @@ are listed.
   already reads **Already added as** its name, with **Open**; otherwise it
   asks **Install helper on** the machine, with **Details**. With **Key
   file**, type a key's path or press **Browse**; left empty, the app uses
-  your own SSH keys. A tab on the usual SSH path does not use that key file:
-  name it as the host's `IdentityFile` in `~/.ssh/config`, or load it into
-  your ssh agent. With **Saved password**, type the password, or leave it
+  your own SSH keys. With **Saved password**, type the password, or leave it
   empty and ssh asks the first time the app connects; either way the app
   keeps it in its credential store. A form filled from a config that keeps
   a password uses that config's password when you type none. Where this
@@ -405,8 +452,10 @@ is short, the sections scroll under the overlay's head.
 - **The MCP server row** shows **Port**, **Up** (since its last start) and
   **Restarts** (its relaunches that worked) in Advanced. Its menu has **Start
   browser** and **Stop browser** for Vision's browser: Start ends the one the
-  app started, if it still runs, and starts it again; Stop ends it for this
-  run. One that failed says Not started or Not stopped, and the reason shows
+  app started, if it still runs, and starts it again, except while Vision or
+  Agent tools is off, when it says *Vision is off* or *Agent tools are off*
+  (turning either off stops the browser, and turning it back on starts it);
+  Stop ends it for this run. One that failed says Not started or Not stopped, and the reason shows
   when you point at that note. The event log lists its starts with their port, a start that failed
   and why, Relaunch and a stop, and, under This computer, the session
   helper's own: starting, ready, failed or not installed with the reason, and
@@ -459,14 +508,17 @@ the screen says so once: *AI Code Conductor closed*, then how many sessions
 are still running and how many minutes they wait for the app, with
 **Open app** (it starts the app as the icon's menu does) and **Close**.
 When the app stops answering (its window or its page, with or without
-sessions held, or the sessions it had open for over a minute), the same
-window says *AI Code Conductor is not responding*, then *Your 5 sessions
+sessions held, or the sessions it had open for over a minute), the tray icon
+turns amber, and once it has been silent for 20 seconds the same window
+says *AI Code Conductor is not responding*, then *Your 5 sessions
 are safe. Give it a minute before ending it.* (with none held, *Give it a
 minute before ending it.*), with **Close** only. If you end a frozen app in Task
 Manager, end AI Code Conductor alone, not the *AI Code Conductor session
 keeper* entries: those hold your sessions for its next start. The notice
-never takes the keyboard from what you are typing in, follows Windows' high
-contrast colours, updates in place, and goes by itself once the app is back
+never takes the keyboard from what you are typing in, is dark (with a dark
+title bar) while Windows' apps are in dark mode and light otherwise, changes
+with that setting while it is open, follows Windows' high contrast colours,
+updates in place, and goes by itself once the app is back
 or answers (or, once it has closed, nothing is held); **Close** hides it until the app next closes or stops
 answering. It does not come up after a normal quit, after the PC wakes from
 sleep, or while an update restarts the app, unless the app is still gone two
@@ -483,7 +535,7 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 - **Notices.** A tab's notices rise as a toast out of the top-left of its
   status line, so the terminal never moves: a paste hint, a prompt that was
   not sent, a start's notes (**CLI arguments left out**, **Plan mode not
-  on**, **Conversation not carried**, **Usual SSH path**), **Disconnected**,
+  on**, **Conversation not carried**), **Disconnected**,
   and a canvas decision that did not reach the agent. Point at one for the
   whole sentence. One that needs you stays with its action (**Send again**,
   **Reconnect**); the others go after a few seconds, and stay while the
@@ -546,10 +598,10 @@ session ended. A closed tab's decision is listed on the project's canvas front
 page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
 The Feature Guide's known issues say which tabs get it at the end of the turn.
 
-### Extra CLI arguments, and channels
+### Arguments, and channels
 
-A Claude Code config's **Extra CLI arguments** field (in the session dialog,
-under **Session startup**) adds options to the `claude` command, after the
+A Claude Code config's **Arguments** row (in the config editor,
+under **More**, in **Startup**) adds options to the `claude` command, after the
 app's own. Start with an option. Each of Claude Code's options is either
 taken, with its value checked, or refused with its own reason under the
 field; other options, such as `--verbose`, `--add-dir=docs` or
@@ -583,7 +635,7 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   says why.
 - **Refused**, each with its own reason under the field. An option the app
   sets from a control of its own names that control (`--model` is
-  **Starting model**, `--permission-mode` is **Permission mode**, `--resume`
+  **Model**, `--permission-mode` is **Permissions**, `--resume`
   is the resume list); one that would not be a conversation in the tab,
   such as `--print`, says to run it in a **Terminal only** tab; one to do
   once, such as `--fork-session`, says a saved config would do it again at
@@ -707,10 +759,10 @@ written to the app log.
 everything else in your settings still run, and a session can read and write
 whatever you can. A hook you configure runs under whichever account the session
 uses, so treat it as shared across accounts. Isolation also stops at this
-machine: a usual SSH session uses the remote's own login, and a Claude Code tab
-through the session helper (preview) uses its account's own sign-in on that
-machine. CCC does not sign an account in for you: Claude Code signs in from the
-account's own stored login exactly as it does in a normal terminal. The app
+machine: a Claude Code tab on another machine (preview) uses its account's own
+sign-in there, or the machine's own for a config with no account. CCC does not
+sign an account in for you: Claude Code signs in from the account's own stored
+login exactly as it does in a normal terminal. The app
 never renews a sign-in itself either: Claude Code renews an account's sign-in
 when a session opens on it.
 
@@ -881,7 +933,7 @@ Claude and Codex.
   conversation over. Do that before archiving the sign-in.
 - Because CCC did not create it, its details read **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
-  the tick in the session dialog or just before the session starts. A code
+  the tick in the config editor or just before the session starts. A code
   review, which nobody is there to confirm, never runs on it.
 - CCC never signs in to it. If it is signed out, run `codex login` in a
   terminal, then **Check sign-in** in its details. **Sign in again** is not
@@ -890,8 +942,8 @@ Claude and Codex.
   for everything else on this computer that uses it, while archiving only
   forgets it in CCC, and the archive confirmation says archiving is final.
 
-To start a Codex session, open **New saved config** (the sidebar's + New, then
-Config), choose the **Codex** card and an account. The default account is
+To start a Codex session, open **New config** (the sidebar's + New, then
+Config), choose the **Codex** tab and an account. The default account is
 listed first, an account you confirm at each launch says so, and an account
 signed in a different way or as another account cannot be picked until you
 confirm it (see *Sign-in recovery* below).
@@ -1116,11 +1168,13 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   confirm at each launch cannot review, so *This computer's Codex* (the account
   kept for a 2.1.1-beta.2 **Use this sign-in**) never does. On macOS, Claude
   reviews use your normal Claude sign-in.
-- Each direction has its own switch in **Settings → General → Built-in Tools →
-  Code review**: *Codex review* (Claude sessions can ask Codex) and *Claude
-  review* (Codex sessions can ask Claude). Each row names the account reviews
-  will use and, when a review cannot run, says why. Changes there, or to the
-  reviewer account on the Accounts page, apply to sessions started after them.
+- Each direction has its own switch on the **Agent tools** page (the spanner on
+  the rail): *Codex review* (Claude sessions can ask Codex) and *Claude
+  review* (Codex sessions can ask Claude). When a review cannot run, its row
+  says why in one word (*Checking*, *Codex off*, *Claude off*, *Not set up*,
+  *No account* or *Unavailable*), and pointing at the switch says the whole
+  reason. Changes there, or to the reviewer account on the Accounts page,
+  apply to sessions started after them.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.
@@ -1131,7 +1185,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   be installed and signed in on the machine, and its last Check must have found
   it. The reply's last line names the machine, the model and the effort. An
   arm64 machine, a Mac or a Windows machine refuses with a reason until it is
-  proven there, and a tab on the usual SSH path is refused. A Codex session through the session helper on such
+  proven there. A Codex session through the session helper on such
   a machine can ask for a Claude review the same way: it runs there, on the
   machine's own Claude Code sign-in, when its last Check found Claude Code.
 
@@ -1200,13 +1254,13 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   (`~/.codex/skills`, or `skills` in the
   folder `CODEX_HOME` names), where Codex lists them for every session that
   uses that folder, started in CCC or not. CCC rewrites or removes only the skill
-  folders it marked as its own, removes them when you turn Codex or the built-in
-  tools off, and never touches a skill of your own with the same name, or a
+  folders it marked as its own, removes them when you turn Codex or
+  Agent tools off, and never touches a skill of your own with the same name, or a
   link of yours at that name: the session then uses yours, and the canvas page
   names it. Rename yours, or run the session on a Codex account you added with
   **Add account** on the Accounts page. A Codex skills folder that is itself a link is never
   written into (the canvas page says the skills could not be put there). The
-  copies stay if you uninstall CCC: turn Codex or the built-in tools off
+  copies stay if you uninstall CCC: turn Codex or Agent tools off
   first, or delete the three folders afterwards.
 - **Ask Conductor on Codex cannot pass on emoji typed into Codex's prompt.**
   When the question has to be typed into Codex's prompt, CCC removes the
@@ -1234,6 +1288,13 @@ folder. The **Logs** tab is a
 chat-style transcript viewer with search and a timeline. Slots are labeled by
 the session's work name (or config label), so a renamed session is easy to
 find later.
+
+Logs follows a running conversation live only while a Logs view is on screen,
+the Logs tab or a session's Logs pane. With none on screen the app reads a
+running session's transcript about once a minute, and a view that opens catches
+up, so a conversation can trail by up to a minute until then. A session on
+another machine is not read: its Logs pane says the machine's name over
+**Not read**.
 
 **Index conversation logs** (Settings, General, or one saved config's own
 setting) turns indexing off at once, for sessions already running too; turning
@@ -1315,8 +1376,20 @@ The README covers these in depth: **Tokenomics** (cost/usage analytics),
 Vision**, and **Dynamic workflows**. See the README, in particular *And the
 rest of the surface*; Codex accounts and code review are covered above.
 
-**Cloud Agents** is being replaced in 2.2 with new features: in this version
-no agent starts, and the agents you saved are kept.
+**Orchestration preview** is the first page on the left rail, where Cloud Agents
+was: a guided walkthrough of an orchestrated project in eight chapters (Plan,
+Machines, Assignments, First gate, Parallel work, Handoffs, Verification and
+Status), drawn from sample data. Walk the chapters with their buttons or the
+arrow keys and press a card to inspect it. Nothing in it is real, nothing
+starts or is sent, and **Close** in its header goes back to your sessions.
+
+Cloud agents is being replaced in 2.2 with new features: in this version
+no agent starts, and the agents you saved are kept. If you saved any, **Earlier
+agents**, with its count, is in the preview's header and opens a read-only
+list: each agent's name, how it ended (Completed, Failed, Cancelled or Stopped;
+an agent still saved as running reads Stopped) and its date, and,
+opened, its prompt, its output and its error if it saved one, with **Copy
+prompt** and **Copy output**.
 
 ## Best practices
 

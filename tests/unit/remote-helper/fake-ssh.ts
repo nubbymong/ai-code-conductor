@@ -10,7 +10,7 @@
  * the launcher's hash line, as the real bridge would. A bridge that finds no
  * holder ends as ssh does: its output closes first, its exit status after.
  *
- * planning #489: the anchored hold's exec (`anchor`) is answered by `answer`
+ * The anchored hold's exec (`anchor`) is answered by `answer`
  * at once, as the host prints while the exec runs: an answer that ends 0 and
  * carries the anchor's line (scripts.ts ANCHOR_HELD) keeps the exec open
  * until its standard input ends (the app's close), and any other ends it
@@ -24,14 +24,29 @@ import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scr
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner, SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { ENGINE_PATH_HEAD, SUDO_STDIN_HEAD } from '../../../src/main/remote-helper/host-scripts'
 
 export interface ExecCall {
   script: ScriptName
   values: string[]
   args: string[]
   stdin: Buffer
-  /** The environment ssh was started with (2.1.3-beta.26, planning #487: the askpass variables). */
+  /** The environment ssh was started with (2.1.3-beta.26: the askpass variables). */
   env?: Record<string, string>
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): ssh was started detached, with no controlling terminal (an ssh older than 8.4 reads its askpass only then). */
+  detached?: true
+  /** 2.1.3-beta.39 (containers under machines): the exec ran inside a container, through the engine's own exec: which engine, which id and how the machine runs it. Absent: on the machine itself. */
+  container?: {
+    engine: string
+    id: string
+    sudo: 'plain' | 'n' | 'stdin'
+    /** 2.1.3-beta.39 (PR 4): the engine's usual folders were put on the exec's PATH (a Mac's). */
+    folders?: true
+    /** 2.1.3-beta.39 (PR 4): the engine is run from a Windows machine, so the exec's input starts with the script's text, one line. */
+    frame?: true
+  }
+  /** The whole command line ssh was given (a container exec's words included). */
+  command?: string
 }
 
 /** What one exec prints and how it exits. */
@@ -41,15 +56,24 @@ export interface FakeAnswer {
   code?: number
 }
 
-const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'memory']
+const NAMES: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'standin', 'wlsock', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'memory', 'container']
 
 /** Which script and values a command line runs. */
-export function parseCommand(command: string): { script: ScriptName; values: string[] } {
-  const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(command)
+export function parseCommand(command: string): { script: ScriptName; values: string[]; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin'; folders?: true } } {
+  // 2.1.3-beta.39: a container exec wraps the same command (host-scripts.ts containerExecCommand): [sudo ]<engine> exec -i <id> <command>.
+  // The password read by the machine's own shell, then `sudo -n` (host-scripts.ts SUDO_STDIN_HEAD), is the third way.
+  // PR 4: a Mac's exec starts with the engine's usual folders put on PATH (host-scripts.ts ENGINE_PATH_HEAD: a single-quoted /bin/sh head).
+  const folders = command.startsWith(ENGINE_PATH_HEAD)
+  const bare = folders ? command.slice(ENGINE_PATH_HEAD.length) : command
+  const stdinWay = bare.startsWith(SUDO_STDIN_HEAD)
+  const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(stdinWay ? bare.slice(SUDO_STDIN_HEAD.length) : bare)
+  const inner = w ? w[4] : command
+  const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(inner)
   if (!m) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
   const script = NAMES.find((n) => scriptText(n) === m[1])
   if (!script) throw new Error('an unknown script text')
-  return { script, values: m[2].split(' ') }
+  const sudo = w ? (stdinWay ? 'stdin' : w[1] === undefined ? 'plain' : 'n') as 'plain' | 'n' | 'stdin' : undefined
+  return { script, values: m[2].split(' '), ...(w && sudo ? { container: { engine: w[2], id: w[3], sudo, ...(folders ? { folders: true as const } : {}) } } : {}) }
 }
 
 export class FakeChild extends EventEmitter {
@@ -105,12 +129,12 @@ export interface FakeHost {
    *  EXISTING: a folder that is not private, an install that is not this
    *  one's): the script's own end line with this word, then the exec ends
    *  with exit 0, as the launcher's `no` does; undefined: the bridge runs
-   *  as `bridge` says. (planning #527) */
+   *  as `bridge` says. */
   bridgeRefused?: (call: ExecCall) => string | undefined
   /** A one-shot exec the host never answers: its ssh runs on until it is
    *  ended on this computer (the exec's own time out kills it). */
   hang?: (call: ExecCall) => boolean
-  /** 2.1.3-beta.26 (the recheck of planning #487): ssh's sign-in before the
+  /** 2.1.3-beta.26: ssh's sign-in before the
    *  host answers a one-shot exec, given the call (its environment carries
    *  the askpass's variables): an answer ends that ssh there (a Permission
    *  denied), null lets the host answer as `answer` says. */
@@ -122,7 +146,7 @@ export class FakeSsh implements SshRunner {
   readonly children: FakeChild[] = []
   private nextPid = 40000
   version: () => Promise<[number, number] | null> = async () => [9, 5]
-  /** 2.1.3-beta.26 (planning #487): a test's password sign-in; none by default (key sign-in only). */
+  /** 2.1.3-beta.26: a test's password sign-in; none by default (key sign-in only). */
   signIn?: SshSignIn
   /** 2.1.3-beta.32 (step L5.5): a test's key file for each target (the runner's keyFile); none by default. */
   keyFile?: (target: SshTarget) => string | null
@@ -131,11 +155,12 @@ export class FakeSsh implements SshRunner {
   env(): Record<string, string> { return { PATH: 'C:\\Windows' } }
   scripts(): ScriptName[] { return this.calls.map((c) => c.script) }
 
-  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string> }): ChildProcess => {
+  spawn = ((_file: string, args: readonly string[], opts?: { env?: Record<string, string>; detached?: boolean }): ChildProcess => {
     const child = new FakeChild(this.nextPid++)
     this.children.push(child)
-    const { script, values } = parseCommand(args[args.length - 1])
-    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), ...(opts?.env ? { env: { ...opts.env } } : {}) }
+    const parsed = parseCommand(args[args.length - 1])
+    const { script, values } = parsed
+    const call: ExecCall = { script, values, args: [...args], stdin: Buffer.alloc(0), command: args[args.length - 1], ...(parsed.container ? { container: parsed.container } : {}), ...(opts?.env ? { env: { ...opts.env } } : {}), ...(opts?.detached ? { detached: true as const } : {}) }
     this.calls.push(call)
     if (script === 'bridge') {
       const nonce = values[0]
@@ -156,8 +181,19 @@ export class FakeSsh implements SshRunner {
         end.on('data', (b: Buffer) => child.stdout.write(b))
         end.on('end', () => child.finish(0))
         end.on('close', () => child.finish(0))
-        // A dead ssh carries nothing more to the host.
-        child.stdin.on('data', (b: Buffer) => { if (child.exitCode === null && child.signalCode === null) end.write(b) })
+        // A dead ssh carries nothing more to the host. 2.1.3-beta.39: behind the engine's `sudo -S` the first line is sudo's own (its password), never the program's.
+        let sudoLine = call.container?.sudo === 'stdin' || call.container?.frame === true
+        child.stdin.on('data', (chunk: Buffer) => {
+          let b = chunk
+          if (sudoLine) {
+            const nl = b.indexOf(10)
+            if (nl < 0) return
+            sudoLine = false
+            b = b.subarray(nl + 1)
+            if (b.length === 0) return
+          }
+          if (child.exitCode === null && child.signalCode === null) end.write(b)
+        })
         child.stdin.on('end', () => end.end())
         // ssh gone: the bridge's socket closes, so the holder sees its connection end.
         child.on('close', () => end.end())
@@ -215,9 +251,9 @@ export function result(nonce: string, lines: Record<string, string>, end = 'ok')
  * earlier builds' folders only when its own text carries that step
  * (scripts.ts SWEEP_EARLIER_HELPERS: its loop, guarded by `helper/` being a
  * private real folder, then its `helpers-removed` and `helpers-kept` lines),
- * by the rule that text states (2.1.3-beta.24, aicc_planning#442): each one
+ * by the rule that text states (2.1.3-beta.24): each one
  * that no held session's own files name. Its session folders likewise
- * (2.1.3-beta.25, aicc_planning#475): when its text carries SWEEP_GONE_FOLDERS'
+ * (2.1.3-beta.25): when its text carries SWEEP_GONE_FOLDERS'
  * named loop, each one of a session id's name whose holder has no record goes
  * and is printed with the bytes of its files (`sessions-removed`), and each
  * whose holder has one is printed as kept (`sessions-kept`), and when the

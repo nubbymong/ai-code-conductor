@@ -164,7 +164,7 @@ function helperModeCommand(target: HelperHookTarget, mode: 'hook' | 'status'): s
 }
 
 /**
- * 2.1.3-beta.25 phase 2 (aicc_planning#481): the hook mode by the helper's
+ * 2.1.3-beta.25 phase 2: the hook mode by the helper's
  * path alone, its store and session read from the CLI's environment instead
  * (HOOK_MODE_ENV's store and session; helper/src/hook.rs parse_args_or_env),
  * so the command is the same for every session of that helper copy. A CLI

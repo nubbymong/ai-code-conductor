@@ -1,4 +1,4 @@
-// Plan 2.1.3-beta.32, lane L9 (planning #550): the one permission-request
+// Plan 2.1.3-beta.32, lane L9: the one permission-request
 // handler of an account's claude.ai partition. Every surface on the partition
 // installs it; it denies every request but one a webContents was granted for
 // itself, by id, for as long as that grant lives. So a grant (the sign-in link

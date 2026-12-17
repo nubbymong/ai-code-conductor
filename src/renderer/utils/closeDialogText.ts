@@ -2,7 +2,7 @@ import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
 import { persistentTab } from '../../shared/ssh-persistent'
 
 /**
- * aicc_planning#514: what the close and update dialogs say each choice does
+ * What the close and update dialogs say each choice does
  * to the tabs open now, with counts, in plain lines: a lead-in that names
  * Save sessions, a line for each kind of tab open (what Save sessions does
  * to it), then one for Close sessions, so the two halves mirror the two

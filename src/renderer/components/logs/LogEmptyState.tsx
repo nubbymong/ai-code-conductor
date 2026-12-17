@@ -4,8 +4,10 @@
 // pane chrome INSTEAD of the transcript when there is nothing (or nothing that
 // will ever be) indexed for the current scope. Copy follows the spec
 // (2026-06-06 design, decision 11 / empty-states list): each named regression
-// (SSH remote) is surfaced HONESTLY, not silently blank. A local Codex
-// session is indexed as a Claude one is (P3.12).
+// is surfaced HONESTLY, not silently blank. A local Codex session is indexed
+// as a Claude one is (P3.12). A session on another machine is a state, not a
+// sentence (2.1.3-beta.39): the machine's own name over Not read, the words
+// the Memory page uses for a machine it cannot read.
 //
 // Pure/presentational; Catppuccin tokens; a 200ms fade matches the rest of the
 // logs UI.
@@ -24,6 +26,8 @@ export interface LogEmptyStateProps {
   watchedCwd?: string | null
   /** For 'no-transcript': whose transcript is watched for ("Claude" when absent). */
   agentName?: string
+  /** For 'ssh': the machine's short name (its own name, else its host). */
+  machine?: string
   className?: string
 }
 
@@ -32,7 +36,7 @@ interface Copy {
   body: string
 }
 
-function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName = 'Claude'): Copy {
+function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName = 'Claude', machine?: string): Copy {
   switch (reason) {
     case 'shell-only':
       return {
@@ -40,10 +44,7 @@ function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName =
         body: 'Shell-only sessions do not run Claude, so there is no conversation to index.',
       }
     case 'ssh':
-      return {
-        title: 'Remote session — no local transcript',
-        body: "SSH sessions write their transcript on the remote host, so AI Code Conductor can't index them here.",
-      }
+      return { title: machine?.trim() || 'Remote', body: 'Not read' }
     case 'logging-off':
       return {
         title: 'Conversation indexing is off',
@@ -66,8 +67,8 @@ function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName =
 }
 
 /** A centred, muted empty state matching the Layout C transcript chrome. */
-export default function LogEmptyState({ reason, watchedCwd, agentName, className }: LogEmptyStateProps) {
-  const { title, body } = copyFor(reason, watchedCwd, agentName)
+export default function LogEmptyState({ reason, watchedCwd, agentName, machine, className }: LogEmptyStateProps) {
+  const { title, body } = copyFor(reason, watchedCwd, agentName, machine)
   return (
     <div
       data-testid="log-empty-state"

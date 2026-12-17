@@ -176,7 +176,12 @@ function runtimeOf(v: unknown): OldRuntime | null {
 /** The container name rule the app composes a command with (container-command.ts). */
 const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 
-function containerOf(runtime: OldRuntime | null, postCommand: string | null, badge: string | null): { container: OldContainer | null; unread: boolean } {
+/**
+ * The container a config's runtime and post-connect command name, by the one rule: a runtime of type container wins; else a
+ * 2.1.2 docker or podman exec line in the post-connect command (beside a runtime saved as host too). Exported so the route
+ * (remote-helper/container-target.ts) reads the entry the update writes: one rule, not two.
+ */
+export function containerOf(runtime: OldRuntime | null, postCommand: string | null, badge: string | null): { container: OldContainer | null; unread: boolean } {
   if (runtime?.type === 'container') {
     const name = (runtime.container ?? '').trim()
     if (!CONTAINER_NAME.test(name)) return { container: null, unread: true }

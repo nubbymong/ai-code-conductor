@@ -1,6 +1,6 @@
 ## 2026-11-23 -- Codex: an app-launched Codex shows no warning count of the app's making
 
-Section B1F of the 2.1.3-beta.16 plan (aicc_planning #371), added by the orchestrator from B1's
+Section B1F of the 2.1.3-beta.16 plan, added by the orchestrator from B1's
 hold. In `src/main/providers/codex/spawn.ts`.
 
 - **The finding (B1's hold, published signed beta.15 on the Windows test machine, Codex 0.157.1).**

@@ -1,4 +1,4 @@
-//! `aicc-helper tools` (2.1.3-beta.32, plan v3.3 lane L4, planning #535;
+//! `aicc-helper tools` (2.1.3-beta.32, plan v3.3 lane L4;
 //! docs/remote/helper-protocol.md section 4, "The tools mode"): which virtual
 //! machine and container tools this machine holds, as counts, so the app can
 //! stamp the machine on its Machines page. A remote machine's Check runs it,
@@ -46,7 +46,7 @@
 //!   runs. A list read: running, counted. Refused with "permission denied"
 //!   (the sign-in may not use the engine): running, not counted. Any other
 //!   failure, or no answer in time: not running (a stopped or starting
-//!   engine can hang its tool, planning #535). On Linux a `docker` that is
+//!   engine can hang its tool). On Linux a `docker` that is
 //!   Podman's wrapper (the podman-docker package's script, which ends in
 //!   `exec /usr/bin/podman "$@"`) is Podman's tool under Docker's name, not
 //!   Docker: it is passed over (`podman_wrapper`), and where no other

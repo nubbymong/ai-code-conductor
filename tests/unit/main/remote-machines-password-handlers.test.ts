@@ -1,11 +1,11 @@
-// The Machines page's doors plug in password sign-in (2.1.3-beta.26,
-// planning #487): the machine list's ssh runner gets this run's askpass
+// The Machines page's doors plug in password sign-in (2.1.3-beta.26):
+// the machine list's ssh runner gets this run's askpass
 // server (remote-helper/askpass.ts AskpassBroker), whose askpass program is
 // this computer's own session helper (bundledHelperPath) and whose saved
 // password is read from the saved configs and the credential store at each
 // ssh, never kept in the runner's environment; the local ssh's version is
 // read for it while the remote sessions switch is on, and not otherwise. On
-// Windows, macOS and Linux alike from 2.1.3-beta.30 (planning #491; until
+// Windows, macOS and Linux alike from 2.1.3-beta.30 (until
 // then off Windows nothing of it was made), with the short-name lookup
 // (cmd.exe) on Windows only.
 //
@@ -44,6 +44,15 @@ const h = vi.hoisted(() => {
     named: [] as Array<{ file: string; args: string[] }>,
     /** What `ssh -G` prints. */
     sshG: '',
+    /** 2.1.3-beta.39 (lane LEG39, PR 5): the owner-only copy of the program (askpass-copy.ts): what each maker the handlers built was given, each program asked for, and what the copy answers. */
+    copyDeps: [] as Array<{ folder: () => string | null; secure: (dir: string) => Promise<boolean>; log: (m: string) => void }>,
+    copyAsked: [] as string[],
+    copy: null as { path: string; check: () => Promise<boolean> } | null,
+    /** What the owner-only rule answers for a folder. */
+    secureAnswer: 'ok' as 'ok' | 'refused' | 'throws',
+    secured: [] as string[][],
+    /** What the folders' own rights rule (secureOwnerOnlyFolders) was asked: never the copy's folder (it reads what is inside as well). */
+    foldersOnly: [] as string[][],
   }
 })
 
@@ -97,6 +106,29 @@ vi.mock('../../../src/main/credential-store', async (importOriginal) => ({
   // 2.1.3-beta.30 (lane L8 part 2, item E): none saved is not a store that does not read.
   readCredential: (id: string) => (h.storeFails ? { failed: true } : h.creds[id] ? { password: h.creds[id] } : { missing: true }),
 }))
+// The owner-only copy of the program (askpass-copy.ts) is made by a maker the handlers build, with the folder and the app's own owner-only rule:
+// stood in for here, so a test never makes a folder or starts the rule's PowerShell on the host.
+vi.mock('../../../src/main/remote-helper/askpass-copy', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/remote-helper/askpass-copy')>()
+  return {
+    ...real,
+    askpassCopyMaker: (deps: (typeof h.copyDeps)[number]) => { h.copyDeps.push(deps); return async (program: string) => { h.copyAsked.push(program); return h.copy } },
+  }
+})
+vi.mock('../../../src/main/owner-only-folders', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/owner-only-folders')>()),
+  // The rule the copy's folder is made owner-only by reads what is directly inside it too (secureScriptFoldersRule, inside: true): an entry
+  // another account made there before the rights were written is taken over or refuses the folder. The folders' own rights rule is not it.
+  secureScriptFoldersRule: async (dirs: readonly string[]) => {
+    h.secured.push([...dirs])
+    if (h.secureAnswer === 'throws') throw new Error('the rule broke')
+    return dirs.map((dir) => ({ dir, ok: h.secureAnswer === 'ok', detail: '' }))
+  },
+  secureOwnerOnlyFolders: async (dirs: readonly string[]) => {
+    h.foldersOnly.push([...dirs])
+    return dirs.map((dir) => ({ dir, ok: true, detail: '' }))
+  },
+}))
 // A file that is there, with a plain ASCII path: this test's own Node.
 vi.mock('../../../src/main/session-helper/install', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/session-helper/install')>()),
@@ -134,6 +166,12 @@ beforeEach(() => {
   h.helperPath = null
   h.shortName = ''
   h.shortLookups = 0
+  h.copyDeps = []
+  h.copyAsked = []
+  h.copy = null
+  h.secureAnswer = 'ok'
+  h.secured = []
+  h.foldersOnly = []
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   h.ssh = ssh
 })
@@ -153,7 +191,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     for (const w of h.helperAsked) expect(Object.keys(w as object).sort()).toEqual(['appPath', 'isPackaged', 'resourcesPath'])
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): the runner's key file (the
+  // 2.1.3-beta.32 step L5.5: the runner's key file (the
   // fourth argument, ssh-exec.ts nodeSshRunner), read from the record of
   // the machine added at that user, address and port at each ssh.
   it('the runner\'s key file is the record\'s of the machine added at that user, address and port, read at each ssh; none for any other', () => {
@@ -301,7 +339,66 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     }
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2.2): until then off Windows no
+  // 2.1.3-beta.39 (lane LEG39, PR 5): where cmd.exe gives no short name, Windows asks for an owner-only copy of the program in a folder of plain ASCII.
+  it('a helper program in a folder with a letter outside ASCII and no short name is given to ssh as the owner-only copy of it', async () => {
+    h.helperPath = h.WIN_HELPER
+    h.shortName = ''
+    h.copy = { path: 'C:\\ProgramData\\aicc-askpass-0123456789ab\\aicc-helper-aaaaaaaaaaaa.exe', check: async () => true }
+    vi.stubEnv('SystemRoot', 'C:\\Windows')
+    try {
+      registerRemoteMachinesHandlers(() => win, 'win32')
+      const signIn = signInOf()
+      await signIn.warm()
+      expect(signIn.problem()).toBeNull()
+      expect(h.copyAsked).toEqual([h.WIN_HELPER])
+      expect(h.copyDeps).toHaveLength(1)
+      const l = (await signIn.lease(PI, [9, 5])) as SignInLease
+      expect(l.env.SSH_ASKPASS).toBe(h.copy.path)
+      expect(JSON.stringify(l.env)).not.toContain(SECRET)
+      // No copy to make: the folder's name is the problem, as before.
+      h.copy = null
+      h.copyAsked = []
+      registerRemoteMachinesHandlers(() => win, 'win32')
+      const none = signInOf()
+      await none.warm()
+      expect(h.copyAsked).toEqual([h.WIN_HELPER])
+      expect(none.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('the copy\'s folder is the app\'s own account folder under ProgramData, and the rule that makes it owner-only is the app\'s own, never one the copy trusts without reading it back', async () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    const deps = h.copyDeps[h.copyDeps.length - 1]
+    expect(deps).toBeDefined()
+    vi.stubEnv('ProgramData', 'C:\\ProgramData')
+    try {
+      expect(deps.folder()).toMatch(/^C:\\ProgramData\\aicc-askpass-[0-9a-f]{12}$/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(await deps.secure('C:\\ProgramData\\aicc-askpass-0123456789ab')).toBe(true)
+    expect(h.secured).toEqual([['C:\\ProgramData\\aicc-askpass-0123456789ab']])
+    expect(h.foldersOnly).toEqual([])
+    h.secureAnswer = 'refused'
+    expect(await deps.secure('C:\\ProgramData\\aicc-askpass-0123456789ab')).toBe(false)
+    h.secureAnswer = 'throws'
+    expect(await deps.secure('C:\\ProgramData\\aicc-askpass-0123456789ab')).toBe(false)
+  })
+
+  it('off Windows no copy is ever asked for (macOS and Linux start an askpass from any folder)', async () => {
+    h.helperPath = h.WIN_HELPER
+    h.shortName = ''
+    for (const p of ['darwin', 'linux'] as const) {
+      registerRemoteMachinesHandlers(() => win, p)
+      await signInOf().warm()
+    }
+    expect(h.copyAsked).toEqual([])
+    expect(h.copyDeps).toEqual([])
+  })
+
+  // 2.1.3-beta.30 (plan step L2.2): until then off Windows no
   // runner and no askpass server were made, so a machine there saw no saved
   // password and no dialog. The lease below stops at the jump host check,
   // after the saved password is read and before any server starts, so it

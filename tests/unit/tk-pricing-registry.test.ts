@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { registryFallbackPricing } from '../../src/main/tokenomics/tk-pricing'
+import { registryFallbackPricing } from '../../src/main/providers/claude/pricing'
 
 // The registry-derived fallback prices (no live list in a unit test). The
 // P4.11 review (P411-1) removed getPricing / getPricingWithSource, which nothing

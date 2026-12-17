@@ -9,7 +9,7 @@ interface SessionSectionHeaderProps {
   onToggleCollapse: () => void
   onCloseAll: () => void
   /** What its cards say while it is closed: how many need you, how many
-   *  carry an alert (planning #567, mockup v7 .grp-flags). */
+   *  carry an alert (mockup v7 .grp-flags). */
   flags?: GroupFlags
 }
 

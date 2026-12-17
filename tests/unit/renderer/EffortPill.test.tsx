@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The card's effort. It was its own chip (ui/EffortPill); the sidebar refresh
-// (planning #567, lane L16) made it the last part of the harness pill, and the
+// (lane L16) made it the last part of the harness pill, and the
 // chip, left with no caller, was removed (review finding 5). This file keeps
 // its path (the WP1 baseline inventory lists it) and holds the part that took
 // the chip's place to the same promises: the level is said in words and

@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.33 lane S2.1.1, the teardown ledger, part 1 (planning #307 phase 3)
+## 2026-12-09 -- beta.33 lane S2.1.1, the teardown ledger, part 1
 
 Lane S2.1.1 of beta.33, on branch refactor/b33-s211-teardown-ledger, on top of 4862cdfa9 (S1
 merged). This is the phase 0 teardown test #307 asked for: a test that reads, as real state, what

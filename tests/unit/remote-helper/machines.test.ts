@@ -1,6 +1,6 @@
 /**
- * Remote step 1's Add, Check and Remove (plan 2.1.3-beta.17, section A2;
- * aicc_planning#411), against a fake ssh (fake-ssh.ts): nothing is uploaded
+ * Remote step 1's Add, Check and Remove (plan 2.1.3-beta.17, section A2),
+ * against a fake ssh (fake-ssh.ts): nothing is uploaded
  * without the user's yes; the host's hash is compared with the installer's
  * manifest, and a mismatch stops the Add and removes the upload (and what the
  * Add made); a failed self-test leaves the machine added but not checked;
@@ -45,7 +45,7 @@ function linuxHost(over: Partial<Record<ExecCall['script'], (c: ExecCall) => Fak
       if (custom) return custom(c)
       const n = c.values[0]
       switch (c.script) {
-        // 2.1.3-beta.32 (planning #551): the machine's own name is Rocky (hex,
+        // 2.1.3-beta.32: the machine's own name is Rocky (hex,
         // as the probe prints it), so an Add names it so, as its config did before.
         case 'probe': return { stdout: `Welcome!\n${result(n, { os: 'Linux', arch: 'x86_64', 'host-name': Buffer.from('Rocky').toString('hex'), home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '', 'il-path': '/home/dev/.npm-global/bin:/usr/bin:/bin', 'il-claude': '/home/dev/.npm-global/bin/claude' })}` }
         case 'install': return { stdout: result(n, { hash: SHA }) }
@@ -80,11 +80,11 @@ function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), bundled: ()
 
 beforeEach(() => { inUse = 0; logs = [] })
 
-/** The build after an update (aicc_planning#442's cases): another helper file. */
+/** The build after an update (the cases): another helper file. */
 const UPDATED: BundledHostHelper = { ...HELPER, version: '0.2.0', sha256: 'c'.repeat(64), folder: `0.2.0-${'c'.repeat(12)}` }
 
-/** A kept session's own files as a launch on machine `rec` writes them
- *  (aicc_planning#442): settings.json and mcp.json from the Claude package's
+/** A kept session's own files as a launch on machine `rec` writes them:
+ *  settings.json and mcp.json from the Claude package's
  *  own launch, and the clipboard stand-in's xclip in the form the `files`
  *  script writes it (scripts.ts CLIP_STAND_IN). Each names the helper in the
  *  record's folder, by the path the launch's commands give it. */
@@ -401,7 +401,7 @@ describe('remote machines: a key with a passphrase, asked once for what the user
     }
   })
 
-  // The second recheck of planning #487, F1: an Add from a key config whose
+  // An Add from a key config whose
   // key has a passphrase, on a machine where another config keeps a password
   // the app cannot use. Its probe is a first connection and was asked for the
   // passphrase; its install was not, and ran with key sign-in only (the
@@ -483,7 +483,7 @@ describe('remote machines: a key with a passphrase, asked once for what the user
   })
 })
 
-// The live check of planning #487, at the unit level: its first dispatch
+// At the unit level: its first dispatch
 // went red here (the automatic ssh after a refused Check got an askpass and
 // a dialog for a password, within the asking window that Check opened).
 describe('remote machines: a saved password the machine refuses (the password sign-in live check)', () => {
@@ -538,7 +538,7 @@ describe('remote machines: a saved password the machine refuses (the password si
       const wrong = await m.check(did)
       expect(wrong.ok).toBe(false)
       expect(wrong.message).toContain(ASKPASS_TEXT.passwordRefused)
-      // What an automatic step's ssh (an exec of the helper's version) was before planning #487.
+      // What an automatic step's ssh (an exec of the helper's version) was before 2.1.3-beta.26.
       const values = [newNonce(), did, m.installId(), HELPER.folder, HELPER.sha256]
       const plain = new FakeSsh({ answer: () => ({ code: 0 }) })
       await runScript(plain, PI, 'version', values)
@@ -826,7 +826,7 @@ describe('remote machines: Check', () => {
     expect(ssh.calls[3].values.slice(1)).toEqual([m.list()[0].did, m.installId(), HELPER.folder, SHA])
   })
 
-  // aicc_planning#475 (2.1.3-beta.25): named, per folder. The owner's rule
+  // 2.1.3-beta.25: named, per folder. The owner's rule
   // (#442): a removal on a machine may be silent in a beta, never at stable.
   it('names each session folder its sweep removed (one log line each, and one sentence with their size in its answer) and each it kept (a log line only); a sweep that fails changes nothing of its answer', async () => {
     const ssh = new FakeSsh(linuxHost())
@@ -921,7 +921,7 @@ describe('remote machines: Check', () => {
     expect(m.views(() => 'b'.repeat(64))[0]).toMatchObject({ checked: false, lastCheck: { at, ok: false, detail: REMOTE_OTHER_HELPER } })
     // A build with no Linux helper: nothing to compare with (the page says the build has none).
     expect(m.views(() => null)[0]).toMatchObject({ checked: true })
-    // 2.1.3-beta.32 (lane L15; planning #566): its tabs wait for the update a
+    // 2.1.3-beta.32 (lane L15): its tabs wait for the update a
     // tab's start runs there (route otherHelper), no longer the usual path until Check.
     expect(routeSshTab({ platform: 'win32', ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.list()[0], bundledSha256: () => 'b'.repeat(64) })).toMatchObject({ via: 'helper', otherHelper: true })
     // The compare is by the file's SHA-256: here the machine's helper and the
@@ -960,7 +960,7 @@ describe('remote machines: Check', () => {
 
   // 2.1.3-beta.19 (the host lines after an update: helper/0.1.0-<earlier hash>
   // stayed beside this build's folder until Remove); per folder and named from
-  // 2.1.3-beta.24 (aicc_planning#442; the owner, 2026-11-26: "This needs to
+  // 2.1.3-beta.24 (the owner, 2026-11-26: "This needs to
   // not be something that happens silently in the final version"). A kept
   // session runs the helper its launch named, so an earlier folder that a held
   // session's own files name stays, and one no held session names goes at the
@@ -1020,7 +1020,7 @@ describe('remote machines: Check', () => {
     expect(tree.names('helper')).toEqual(['.new-0123abcd', NEW.folder, 'notes_1'])
     expect(tree.names('')).toEqual(['helper', 'owner', 'sessions', 'store'])
     expect(tree.names('store')).toEqual(['.lock'])
-    // aicc_planning#475: the ended session's folder goes at that Check too, named.
+    // The ended session's folder goes at that Check too, named.
     expect(logs.filter((l) => l.includes('folder'))).toEqual([
       `[remote-helper] rocky.lan: removed the earlier session helper folder helper/${HELPER.folder} (1258291 bytes); no session kept there uses it`,
       `[remote-helper] rocky.lan: removed the session folder sessions/${SID} (${Buffer.byteLength(files.settings) + Buffer.byteLength(files.mcp)} bytes); its session has ended`,
@@ -1110,7 +1110,7 @@ describe('remote machines: Check', () => {
   })
 })
 
-// aicc_planning#442: a Check removes the earlier builds' helper folders that
+// A Check removes the earlier builds' helper folders that
 // no kept session uses, keeps the others, and names both in its answer.
 describe('remote machines: a Check names the earlier helper copies it removes and keeps', () => {
   // A kept session runs the earlier helper by the path its launch wrote in
@@ -1280,7 +1280,7 @@ describe('remote machines: a Check names the earlier helper copies it removes an
   }
 })
 
-// aicc_planning#475 (2.1.3-beta.25): the folders that ended sessions left (a
+// 2.1.3-beta.25: the folders that ended sessions left (a
 // quit, or a dropped connection, before the session's own end could remove
 // them) go only at a Check the user started, and the Check names them: its
 // answer says how many and their size, and the log has one line per folder.
@@ -1510,7 +1510,7 @@ describe('a machine where neither CLI is found', () => {
     const { m } = await addedOn('x86_64', HELPER)
     const rec = m.list()[0]
     expect(rec.check).toEqual({ at: rec.check.at, ok: false, detail: NO_CLI_FOUND })
-    // 2.1.3-beta.32 (planning #551): its probe here prints no name of its own, so it is user@host.
+    // 2.1.3-beta.32: its probe here prints no name of its own, so it is user@host.
     expect(await m.check(rec.did)).toEqual({ ok: false, message: `dev@rocky.lan (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
     // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing starts now.
@@ -1580,7 +1580,7 @@ describe('a machine where neither CLI is found', () => {
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
   })
 
-  // 2.1.3-beta.30 (plan step L5.8; planning #531): a Check that passes on a row
+  // 2.1.3-beta.30 (plan step L5.8): a Check that passes on a row
   // with a vendor CLI build but finds no Claude Code says so on the card, in one
   // quiet line, as its Claude Code tabs then do not go through the helper (the
   // owner's rule: a fallback says why on the tab or on the card).
@@ -1617,7 +1617,7 @@ describe('a machine where neither CLI is found', () => {
   })
 })
 
-// 2.1.3-beta.30 (plan lane L1; planning #492): a Windows record's Codex path is
+// 2.1.3-beta.30 (plan lane L1): a Windows record's Codex path is
 // a Windows path, as its other host paths are (host-flavour.ts); the rest of
 // what a Windows record holds is machines-windows-record.test.ts's.
 describe('a Windows record\'s Codex is read with the Windows path rules', () => {

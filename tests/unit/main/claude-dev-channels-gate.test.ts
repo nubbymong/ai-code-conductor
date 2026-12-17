@@ -1,4 +1,4 @@
-// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.4): nothing the app
+// 2.1.3-beta.31, lane L16.4: nothing the app
 // types reaches Claude Code's development channels warning.
 //
 // Claude Code (2.1.332) shows that warning before a session that loads

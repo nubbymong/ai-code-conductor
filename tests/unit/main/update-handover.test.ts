@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): main's answer to the restore notice
  * (src/main/update-handover.ts) and where an SSH tab stands before it starts
  * (remote-helper/index.ts restoredTabStanding, the route's own reason key).
@@ -46,8 +46,14 @@ describe('each route reason as the notice\'s state', () => {
     expect(handoverReasonOf('sudoNotByName')).toBe('sudoPassword')
     expect(handoverReasonOf('windowsSudo')).toBe('sudoPassword')
     expect(handoverReasonOf('windowsShell')).toBe('windowsShell')
-    expect(handoverReasonOf('container')).toBe('container')
-    expect(handoverReasonOf('windowsContainer')).toBe('container')
+    // 2.1.3-beta.39 (containers under machines, PR 4): a container on a Windows machine goes through the session helper, so its reason is no route reason.
+    expect(Object.keys(ROUTE_REASON_STATE)).not.toContain('windowsContainer')
+    // 2.1.3-beta.39 (containers under machines): the four states of a container start read as the container's.
+    for (const k of ['containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine'] as const) expect(handoverReasonOf(k), k).toBe('container')
+    // A container's engine that needs a sudo password the config does not save (or the machine does not take) is a sudo password's notice; a container config's own command that did not succeed on the machine (2.1.3-beta.39, lane CPC39) is the container's.
+    expect(handoverReasonOf('containerSudo')).toBe('sudoPassword')
+    expect(handoverReasonOf('containerCommandFailed')).toBe('container')
+    expect(Object.keys(ROUTE_REASON_STATE)).not.toContain('containerPostCommand')
     expect(handoverReasonOf('postCommandOpens')).toBe('postConnect')
     expect(handoverReasonOf('noHelper')).toBe('noHelperBuild')
     expect(handoverReasonOf('oldHelper')).toBe('helperUpdateFailed')
@@ -270,6 +276,12 @@ describe('savedSshOf: the SSH block the tab\'s start is bound to', () => {
     const s = savedSshOf('cfg1', read())!
     expect(s).toEqual({ host: 'box.example', port: 2222, username: 'dev', remotePath: '~/w', postCommand: 'cd x', runtime: { kind: 'docker', container: 'c1' }, detachable: true, remoteOs: 'auto', password: 'saved', sudoPassword: 'saved' })
     expect(JSON.stringify(s)).not.toContain('never-read-from-here')
+  })
+
+  it('the saved containerRef a config names (2.1.3-beta.39), and none where it names none', () => {
+    const withRef = [{ id: 'cfgR', sessionType: 'ssh', sshConfig: { host: 'box.example', port: 22, username: 'dev', remotePath: '~', containerRef: 'maps-dev' } }]
+    expect(savedSshOf('cfgR', { ...read(), configs: () => withRef })).toMatchObject({ containerRef: 'maps-dev' })
+    expect(savedSshOf('cfg1', read())).not.toHaveProperty('containerRef')
   })
 
   it('a machine added as a Windows machine resolves its remote OS', () => {

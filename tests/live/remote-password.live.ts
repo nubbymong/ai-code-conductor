@@ -1,6 +1,6 @@
 /**
- * Password sign-in through the session helper (2.1.3-beta.26, planning
- * #487): the app's own remote-helper code, under Node, against a real sshd
+ * Password sign-in through the session helper (2.1.3-beta.26):
+ * the app's own remote-helper code, under Node, against a real sshd
  * over real ssh, that takes a password and no key, with the app's askpass
  * (src/main/remote-helper/askpass.ts, and the helper's askpass mode,
  * helper/src/askpass.rs, as SSH_ASKPASS).
@@ -65,7 +65,7 @@
  * them keeping the user's own sign-in methods with keyboard-interactive off,
  * and past that window an automatic step asks nothing again; with Keep a
  * later automatic step signs in with it and asks nothing, its password
- * sign-in left on (the recheck of planning #487, F1, F2 and F3); a key with a passphrase: an automatic step
+ * sign-in left on; a key with a passphrase: an automatic step
  * asks nothing and its key sign-in fails, the user's press asks for that
  * key's passphrase and the ssh signs in with it, and without Keep the next
  * automatic step asks nothing again; Remove. The password and the passphrase
@@ -91,9 +91,12 @@
  * released at ssh's own prompt, which names that user.
  *
  * What it cannot reach (each named in the job's comment): an app folder whose name has a letter outside
- * ASCII (given to ssh by its 8.3 short name; unit tested with cmd.exe's
- * answer stood in), an OpenSSH older than 8.4 (the runner has a newer one;
- * key sign-in as before, unit tested), a host that offers
+ * ASCII (given to ssh by its 8.3 short name, else by an owner-only copy of the
+ * program; unit tested with cmd.exe's answer and the copy stood in), an OpenSSH
+ * older than 8.4 (the runner has a newer one; off Windows the older askpass rule
+ * is held on OpenSSH 8.2 by the askpass-older-ssh job, scripts/ci/askpass-older-ssh-probe.sh,
+ * and unit tested; a Windows ssh older than 8.4 is the app's problem, Update ssh),
+ * a host that offers
  * keyboard-interactive sign-in only (refused by the argv: password and key
  * only), and the app's dialog itself (the check answers in its place). Not
  * run over this sshd: an SSH Persistent tab's detach and re-attach, and a
@@ -402,7 +405,7 @@ describe('password sign-in through the session helper', () => {
     expect(String((first as { message?: string }).message)).toContain(ASKPASS_TEXT.passwordRefused)
     expect(ends[ends.length - 1]).toEqual({ host: target.host, released: true, refusedPrompts: 0, failed: true })
     // An automatic step (here an exec of the helper's version): its ssh signs
-    // in by key only, as before planning #487 (BatchMode on, no askpass), so
+    // in by key only, as before 2.1.3-beta.26 (BatchMode on, no askpass), so
     // nothing is asked and no password try is made; this sshd takes no key,
     // and the words say why.
     const keyOnlyStep = async (id: string, when: string) => {
@@ -478,7 +481,7 @@ describe('password sign-in through the session helper', () => {
       expect(asked).toEqual([])
       expect(before.code).toBe(255)
       // Keep unticked: every ssh of the Check (probe, version, self-test,
-      // sweep) takes the one answer (the recheck of planning #487, F2), each
+      // sweep) takes the one answer, each
       // keeping the user's own sign-in methods, keyboard-interactive off (F3).
       reply = () => ({ answer: password, keep: false })
       const from = started.length
@@ -511,7 +514,7 @@ describe('password sign-in through the session helper', () => {
       expect(asked).toHaveLength(2)
       // The held answer can answer its password prompt, so that ssh keeps
       // password sign-in on (an ssh no password answer can come to turns it
-      // off: the recheck of planning #487, F1; unit tested).
+      // off; unit tested).
       const last = started[started.length - 1]
       expect(last.args).toContain('BatchMode=no')
       expect(last.args).not.toContain('PasswordAuthentication=no')

@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439): a Codex session starts by its
+// 2.1.3-beta.19 section 2: a Codex session starts by its
 // package's local launch group (SessionProvider.localLaunch), and each
 // provider's bindings, take-over, serving, unbind and description are its
 // package's lifecycle object (SessionProvider.lifecycle). The PTY manager and
@@ -17,9 +17,24 @@
 //
 //   vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (FACTORY)()))
 //   await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
-import type { ProviderLifecycle, ProviderLocalLaunch } from '../../src/main/providers/types'
+//
+// A launch is the shared part and one harness part (SpawnOptions.harnessPart),
+// checked by the session's package (SessionProvider.spawnPart). A stand-in
+// provider has no part of its own, so it gets its package's contract (to fold
+// the flat fields into a part, as the launch paths do), and its builder, which
+// is the test's own and reads flat fields, is handed the flat view of the
+// launch (flatLaunchView): what it records is what it always recorded.
+import { vi } from 'vitest'
+import type { ProviderLifecycle, ProviderLocalLaunch, SpawnOptions, SpawnPartContract } from '../../src/main/providers/types'
+import { flatLaunchView } from './flat-launch'
 
-const loaded: { localLaunch?: ProviderLocalLaunch; lifecycle: Record<string, ProviderLifecycle | undefined> } = { lifecycle: {} }
+const loaded: {
+  localLaunch?: ProviderLocalLaunch
+  claudeLocalLaunch?: ProviderLocalLaunch
+  lifecycle: Record<string, ProviderLifecycle | undefined>
+  spawnPart: Record<string, SpawnPartContract | undefined>
+  terminalTabEnv?: (settings: Readonly<Record<string, unknown>> | null) => Record<string, string>
+} = { lifecycle: {}, spawnPart: {} }
 
 /** Load the packages' parts; at the test's top level, after its mocks. */
 export async function loadProviderPackageParts(): Promise<void> {
@@ -27,8 +42,16 @@ export async function loadProviderPackageParts(): Promise<void> {
   const codexLifecycle = await import('../../src/main/providers/codex/lifecycle')
   const claudeLifecycle = await import('../../src/main/providers/claude/lifecycle')
   loaded.localLaunch = codexLaunch.CODEX_LOCAL_LAUNCH
+  loaded.claudeLocalLaunch = (await import('../../src/main/providers/claude/local-launch')).CLAUDE_LOCAL_LAUNCH
   loaded.lifecycle.codex = codexLifecycle.CODEX_LIFECYCLE as ProviderLifecycle
   loaded.lifecycle.claude = claudeLifecycle.CLAUDE_LIFECYCLE as ProviderLifecycle
+  // The launch parts come from the real modules even where the test mocks the
+  // package's spawn module (the mock stands in the builder, not the contract).
+  const claudeSpawn = await vi.importActual<typeof import('../../src/main/providers/claude/spawn')>('../../src/main/providers/claude/spawn')
+  const codexSpawn = await vi.importActual<typeof import('../../src/main/providers/codex/spawn')>('../../src/main/providers/codex/spawn')
+  loaded.spawnPart.claude = claudeSpawn.CLAUDE_SPAWN_PART
+  loaded.spawnPart.codex = codexSpawn.CODEX_SPAWN_PART
+  loaded.terminalTabEnv = claudeSpawn.claudeTerminalTabEnv
 }
 
 function need<T>(part: T | undefined): T {
@@ -37,6 +60,7 @@ function need<T>(part: T | undefined): T {
 }
 
 const localLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, core) => need(loaded.localLaunch).start(request, core) })
+const claudeLocalLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, core) => need(loaded.claudeLocalLaunch).start(request, core) })
 
 /** S2.7: the lifecycle object's optional members (its run part, tab facts and records), each handed on when the package has it. */
 const OPTIONAL_MEMBERS = [
@@ -60,9 +84,20 @@ function lifecycleOf(id: string): ProviderLifecycle {
     describe: (sessionId, core) => of().describe(sessionId, core),
   })
 }
+/** The package's contract, resolved when a launch folds into it (the parts are loaded after the registry mock is made). */
+function spawnPartOf(id: string): SpawnPartContract {
+  const of = (): SpawnPartContract => need(loaded.spawnPart[id])
+  return Object.freeze<SpawnPartContract>({
+    get owner() { return of().owner },
+    get keys() { return of().keys },
+    get windowKeys() { return of().windowKeys },
+    get requires() { return of().requires },
+    parse: (raw, origin) => of().parse(raw, origin),
+  })
+}
 const PARTS: Record<string, Record<string, unknown>> = {
-  codex: { localLaunch, lifecycle: lifecycleOf('codex') },
-  claude: { lifecycle: lifecycleOf('claude') },
+  codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },
+  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude') },
 }
 
 /** The registry mock `mod`, with each package's parts on the provider it
@@ -84,6 +119,10 @@ export function withProviderPackageParts<M extends object>(mod: M): M {
       return provider
     }
   }
+  // What a terminal tab carries (terminalTabEnvOf): a mock that names none gets the Claude Code package's.
+  if (typeof out.terminalTabEnvOf !== 'function') {
+    out.terminalTabEnvOf = (settings: Readonly<Record<string, unknown>> | null) => loaded.terminalTabEnv?.(settings) ?? {}
+  }
   for (const name of ['getProvider', 'tryGetProvider']) {
     const lookup = out[name]
     if (typeof lookup !== 'function') continue
@@ -91,8 +130,19 @@ export function withProviderPackageParts<M extends object>(mod: M): M {
       const provider: unknown = (lookup as (...a: unknown[]) => unknown)(id, ...rest)
       const parts = typeof id === 'string' && Object.hasOwn(PARTS, id) ? PARTS[id] : undefined
       if (parts && provider && typeof provider === 'object') {
+        // A provider with no part of its own is a stand-in: its builder is the
+        // test's, and reads the flat fields (see the top of this file).
+        const standIn = !('spawnPart' in provider)
         for (const [key, value] of Object.entries(parts)) {
           if (!(key in provider)) Object.defineProperty(provider, key, { value, configurable: true, enumerable: true, writable: true })
+        }
+        const build = (provider as { buildSpawnCommand?: unknown }).buildSpawnCommand
+        if (standIn && typeof build === 'function' && !(build as { flatView?: boolean }).flatView) {
+          const flat = Object.assign(
+            (launch: SpawnOptions, ...rest: unknown[]) => (build as (...a: unknown[]) => unknown).call(provider, flatLaunchView(launch), ...rest),
+            { flatView: true },
+          )
+          Object.defineProperty(provider, 'buildSpawnCommand', { value: flat, configurable: true, enumerable: true, writable: true })
         }
       }
       return provider

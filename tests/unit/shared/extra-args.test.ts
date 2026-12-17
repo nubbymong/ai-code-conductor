@@ -1,6 +1,6 @@
 // A Claude Code session's extra CLI arguments: the rule the session dialog,
 // the pty:spawn schema and the restore sanitizer share (src/shared/extra-args.ts).
-// aicc_planning #544 part 2 (lane L16): one row per option of Claude Code's,
+// Lane L16: one row per option of Claude Code's,
 // each with its own decision and reason (CLAUDE_ARG_TABLE); six of the plan's
 // eight options (and --plugin-dir-no-mcp, the census's) are taken with their
 // values checked, and --setting-sources and --restricted are refused again
@@ -98,18 +98,18 @@ describe('every row of the table: each name is refused, or taken, by its own row
     expect([...CLAUDE_ALLOWED.keys()].sort()).toEqual(CLAUDE_ARG_TABLE.filter((x) => x.decision === 'allow').flatMap((x) => x.names).sort())
   })
   it('an app-control row names the control on screen, as the screen names it', () => {
-    expect(WHY('model')).toBe('sets the model; the app sets it from Starting model')
-    expect(WHY('effort')).toBe('sets the effort; the app sets it from Starting effort')
-    expect(WHY('permission-mode')).toBe('sets the permission mode; the app sets it from Permission mode')
-    expect(WHY('dangerously-skip-permissions')).toMatch(/from Permission mode, as Bypass$/)
-    expect(WHY('enable-auto-mode')).toMatch(/from Permission mode, as Auto$/)
+    expect(WHY('model')).toBe('sets the model; the app sets it from Model')
+    expect(WHY('effort')).toBe('sets the effort; the app sets it from Effort')
+    expect(WHY('permission-mode')).toBe('sets the permission mode; the app sets it from Permissions')
+    expect(WHY('dangerously-skip-permissions')).toMatch(/from Permissions, as Bypass$/)
+    expect(WHY('enable-auto-mode')).toMatch(/from Permissions, as Auto$/)
     expect(WHY('resume')).toMatch(/the resume list a session opens with, and with Restart$/)
     expect(WHY('continue')).toMatch(/the resume list a session opens with, and with Restart$/)
     // Review fix round (MINOR): the plan's reason, the control that makes no
     // worktree, and what to do instead.
     expect(WHY('worktree')).toMatch(/^starts the session in a new git worktree, a folder other than the config's, and the app has no control that makes one: .* Working directory \(Remote directory over SSH\)\. Make the worktree first, and set its folder as the Working directory$/)
     for (const r of CLAUDE_ARG_TABLE.filter((x) => x.decision === 'app-control')) {
-      expect(r.why, r.names[0]).toMatch(/Starting model|Starting effort|Permission mode|the resume list a session opens with/)
+      expect(r.why, r.names[0]).toMatch(/Model|Effort|Permissions|the resume list a session opens with/)
     }
   })
   it('a row with its own pointer says where to go instead', () => {
@@ -556,7 +556,7 @@ describe('the character guard comes first', () => {
   })
 })
 
-// aicc_planning #544: a Claude Code channel (an MCP server that pushes
+// A Claude Code channel (an MCP server that pushes
 // messages into the session) is taken in the value place of --channels or
 // --dangerously-load-development-channels, in Claude Code's own syntax: each
 // entry server:<name> or plugin:<name>@<marketplace>, several space-separated,
@@ -651,7 +651,7 @@ describe('a channel is refused outside the value place, in another shape, or wit
   }
 
   // Every other dangerously- option is refused, each for its own row's reason:
-  // --dangerously-skip-permissions is Permission mode's Bypass, and any other
+  // --dangerously-skip-permissions is the Permissions row's Bypass, and any other
   // (a later build's too) falls to the `dangerously` row. Only
   // --allow-dangerously-skip-permissions is taken, spelled exactly.
   for (const [v, word, name] of [

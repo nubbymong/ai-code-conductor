@@ -1,6 +1,6 @@
 ## 2026-11-30 -- A beta or rc build checks the beta channel from its first update check
 
-aicc_planning#469, for 2.1.3-beta.23. Found on the beta.22 fresh-install run: the first update
+For 2.1.3-beta.23. Found on the beta.22 fresh-install run: the first update
 checks of a beta build ran on `channel: stable` (nothing newer offered) until the first-run
 Review page saved `beta`, 4 min 28 s in. A beta installed over a finished stable install never
 shows that page, so it stayed on stable for good. The verbose logging baseline and the Beta
@@ -21,7 +21,7 @@ chip and pill read the same saved value, so they were missing for the same time.
   sets `updateChannelChosen`. After settings load, the Review page's write on mount does
   nothing: the store already holds the build's channel, so its check returns. It is kept only
   for a store that was not loaded through `hydrate` (the recap tests set the store directly),
-  and it still never sets the flag. aicc_planning#455's re-check on a channel change is
+  and it still never sets the flag. The re-check on a channel change is
   unchanged.
 - **Existing installs need no recovery step.** The bad state on disk (`stable` saved with no
   flag on a beta build) is read through the rule at every start, so it is corrected without a
@@ -42,7 +42,7 @@ chip and pill read the same saved value, so they were missing for the same time.
   `tests/unit/main/verbose-baseline-channel-wiring.test.ts` (the baseline asks
   `getUpdateChannel`). Red with the source fix reverted; the chosen-stable cases are red with
   only the flag check removed, and the downgrade pin is red with `>= 0` or no version check.
-  aicc_planning#455's test (`tests/unit/renderer/bottombar-update-channel-change.test.ts`)
+  The test (`tests/unit/renderer/bottombar-update-channel-change.test.ts`)
   told the old story (a stable default, then onboarding saves beta), which no longer happens.
   It now starts from a chosen stable and has the user pick beta, the write the Review page and
   Settings make, and its mocked main reads the saved settings through `effectiveUpdateChannel`.

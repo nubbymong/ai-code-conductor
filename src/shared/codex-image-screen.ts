@@ -1,6 +1,6 @@
 /**
- * Codex's image placeholder, read from its screen (2.1.3-beta.17 section C6,
- * aicc_planning#415): what main's clipboard paste rule for a Codex session
+ * Codex's image placeholder, read from its screen (2.1.3-beta.17 section C6):
+ * what main's clipboard paste rule for a Codex session
  * (src/main/providers/codex/session-screen.ts,
  * pasteClipboardIntoCodexComposer, since 2.1.3-beta.21; the C6 path rule it
  * was written for was deleted in 2.1.3-beta.22) reads beside the composer
@@ -52,7 +52,7 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  *   text, and its typed and inverse readings, cut at the same cells; CODEX177,
  *   2.1.3-beta.37: less the cells Codex never wrote first, as the readers
  *   read the composer, so none is marked at a place the cut moved). Since
- *   2.1.3-beta.17 C9 (aicc_planning#420) Codex's warning count alone under
+ *   2.1.3-beta.17 C9 Codex's warning count alone under
  *   the footer is left out as well, where ./codex-screen.ts's readers take it
  *   under the composer Codex shows (codexScreenLessCountAlone): with the
  *   placeholder cut that composer reads empty, and the count alone under an
@@ -63,7 +63,7 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  *   types nothing more and presses no Enter. The clipboard rule takes
  *   nothing back, so an emptied composer is no clear to read. (The case that
  *   read it as ready once the sentence was written served the deleted C6
- *   path rule's take-back; it went in 2.1.3-beta.23, aicc_planning#462. For
+ *   path rule's take-back; it went in 2.1.3-beta.23. For
  *   the clipboard rule it changed nothing on an emptied composer or on any
  *   recorded screen, but on one screen not recorded, the placeholder gone
  *   and the whole sentence on a row under an empty composer row, it let

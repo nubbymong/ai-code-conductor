@@ -135,14 +135,14 @@ export const SHOWCASES_21: ShowcasePage[] = [
     id: 'multiSpawn',
     since: '2.1.0-rc.12',
     heading: 'Several copies of one config, on purpose',
-    tagline: 'A saved config runs one session at a time unless you say otherwise. Mark it Allow Multi Spawn and it gains a copy count, a batch launcher, and a firm stop on the accidental double.',
+    tagline: 'A saved config runs one session at a time unless you say otherwise. Turn on Multi spawn and it gains a copy count, a batch launcher, and a firm stop on the accidental double.',
     points: [
       { lead: 'Off unless you ask.', rest: 'A running config that is not Multi Spawn declines a second launch, and offers to enable it.' },
       { lead: 'A copy count on the row.', rest: 'Set it to 3, press once, three sessions start. It remembers the number you chose.' },
       { lead: 'Select, then launch the lot.', rest: 'Tick boxes on Saved and Quick Start, with a bar that counts what you picked.' },
       { lead: 'It reads what you already run.', rest: 'Configs you genuinely keep several copies of are switched on for you, once, after an update.' },
     ],
-    where: { pre: "Where: a config's settings, under the ", em: 'connection cards', post: ' — then on the row itself.' },
+    where: { pre: "Where: a config's editor, under More, ", em: 'Session behaviour', post: ' — then on the row itself.' },
     art: 'multiSpawn',
   },
   {
@@ -166,7 +166,7 @@ export const SHOWCASES_21: ShowcasePage[] = [
     heading: 'Read the sidebar at a glance',
     tagline: 'Three kinds of remote session wear three different marks, the account dot leads every row, and nothing hides behind the buttons that appear on hover.',
     points: [
-      // aicc_planning#88: not "plain", which reads as "no AI" (Terminal only's word).
+      // Not "plain", which reads as "no AI" (Terminal only's word).
       { lead: 'Blue SSH.', rest: 'A remote session that ends when the link drops.' },
       { lead: 'Green SSH, with a chain link.', rest: 'Persistent, so it keeps running on the host without you.' },
       { lead: 'A teal container mark.', rest: 'The session runs inside a container on that host, named on hover.' },
@@ -292,10 +292,10 @@ export const SHOWCASES_211: ShowcasePage[] = [
     points: [
       { lead: 'From a Codex session (new).', rest: 'Ask for a "Claude review", and Claude reviews the change on your Claude reviewer account.' },
       { lead: 'Reviewer accounts.', rest: 'Each review runs on the reviewer account of the assistant asked, or its default when none is set.' },
-      { lead: 'A switch each way.', rest: 'Settings, General, Built-in Tools names the account each direction uses, and says why when a review cannot run.' },
+      { lead: 'A switch each way.', rest: 'The Agent tools page has the switch for each direction, and says why when a review cannot run.' },
       { lead: 'A separate reviewer.', rest: 'Each review is a one-off, read-only reviewer in the project; it never uses one of your open sessions.' },
     ],
-    where: { pre: 'Where: ask in ', em: 'any session', post: '; the switches are in Settings, General, Built-in Tools.' },
+    where: { pre: 'Where: ask in ', em: 'any session', post: '; the switches are on the Agent tools page.' },
     art: 'codexReview',
   },
   {

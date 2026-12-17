@@ -1,9 +1,9 @@
-// The banner above a sign-in tab (nubbymong/aicc_planning#444): a re-auth of
+// The banner above a sign-in tab: a re-auth of
 // an existing account no longer says "Setting up a new account". Starting
 // Claude Code in that tab renews a sign-in that is still valid by itself;
 // only one that has truly expired needs /login, and then as the same account.
 //
-// nubbymong/aicc_planning#458: the tab starts Claude Code itself
+// The tab starts Claude Code itself
 // (signInTabStartsClaude asks main to), so no banner tells the user to type
 // `claude`: on Windows PowerShell that name could run npm's claude.ps1, which
 // the default script policy refuses.
@@ -52,7 +52,7 @@ describe('signInBannerText', () => {
   })
 })
 
-// nubbymong/aicc_planning#444 review P4-1: a duplicate is cleared by signing
+// A duplicate is cleared by signing
 // this profile in as its own account, never "this same account" (that keeps
 // the duplicate); a wrong-account profile by signing in as its label.
 describe('signInBannerText with the reason the card gave', () => {

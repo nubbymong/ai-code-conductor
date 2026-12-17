@@ -33,7 +33,7 @@
  * Claude package reads the paste's placeholder. A start that attaches to a
  * session kept for its tab writes no files: it reads whether the stand-in
  * that session's own launch wrote is still there (2.1.3-beta.25,
- * aicc_planning#484: the `standin` exec), and its image paste works when it is.
+ * the `standin` exec), and its image paste works when it is.
  *
  * Its own files (2.1.3-beta.18 section 3.2): before the hold, one exec reads
  * the host files the provider names (its hostReads: for Claude Code, the
@@ -50,7 +50,7 @@
  * next Check removes, and names, any whose holder is gone (`sweep`); a quit
  * does not wait for the unsession exec, so a folder a quit leaves stays until
  * that Check. The list of kept sessions taken at start-up removes none (from
- * 2.1.3-beta.25, aicc_planning#475; 2.1.3-beta.19 section 6.3 to
+ * 2.1.3-beta.25; 2.1.3-beta.19 section 6.3 to
  * 2.1.3-beta.24 it did: ./kept.ts listKept). A session kept until it is ended
  * keeps its folder.
  *
@@ -114,7 +114,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
@@ -134,7 +134,11 @@ import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, 
 import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
 import { hostFlavour, hostHelperOs, hostPathIsAbsolute, type WindowsJobReading } from './host-flavour'
-import { postConnectShell } from './route'
+import { postConnectShell, type PostConnectShell } from './route'
+import { cmdCommandTakesTheLine, postCommandOpensOn } from '../../shared/post-connect-shape'
+import { TMUX_REATTACH_STEP, TMUX_SID_RE } from './tmux-reattach'
+import { routeStateLine } from '../../shared/remote-machines'
+import { ContainerRefusal, type ContainerOpen, type ContainerReason } from './container'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, noInboxWhy, readsHookReply, type InboxHolderPort } from '../canvas/decision-inbox'
 import { tryGetProvider } from '../providers'
 import { ASKPASS_ENDPOINT_ENV, ASKPASS_TOKEN_ENV } from './askpass'
@@ -148,7 +152,7 @@ export function remoteSessionId(appPtyId: string): string {
 /** The waits between tries for a dropped link: section 11's 1, 2, 4, 8, 16 s, then 32 s twice; 95 s in all, inside a plain SSH tab's two-minute away clock. */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 32000, 32000]
 /** End's folder removal, asked again after `held` (2.1.3-beta.25, found by
- *  the remote e2e after aicc_planning#475): the waits before each new try,
+ *  the remote e2e): the waits before each new try,
  *  3.25 s in all. A holder answers term.end before it drops its record
  *  (helper/src/serve.rs carry_out_end), and one killed on the host leaves
  *  its record until list mode drops it; until beta.24 the start-up list
@@ -276,7 +280,7 @@ export function hostLang(m: Pick<RemoteMachineRecord, 'lang' | 'os'>): string {
   return m.lang ?? (m.os === 'Darwin' ? 'en_US.UTF-8' : 'C.UTF-8')
 }
 
-/** 2.1.3-beta.21 (aicc_planning#446): what a program the helper's run mode
+/** 2.1.3-beta.21: what a program the helper's run mode
  *  starts on the host gets as its environment (no terminal, no shell): the
  *  host account's own variables, as a launch has them, and LANG. Nothing of
  *  this computer's. 2.1.3-beta.30 (plan step L8.2, C11): on a Windows
@@ -330,6 +334,10 @@ export interface RemoteLaunchPlan {
    *  the same. */
   readonly first: RemoteLaunch
   readonly spec: LaunchSpec
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): files of core's own for the session's folder on the host, written with the
+   *  provider's (the `files` exec) before the launch: the file a Windows machine's post-connect command runs from
+   *  (postConnectFilesOf). Absent: none. */
+  readonly ownFiles?: RemoteLaunch['files']
 }
 
 /**
@@ -350,14 +358,15 @@ export interface RemoteLaunchPlan {
  * Check that fills it; the scripts' gap is said first. Any other launch,
  * and every launch on a POSIX machine: null.
  */
-export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript): string | null {
-  if (!plan || hostFlavour(m) !== 'windows') return null
-  const reads = plan.reads.length > 0
-  const files = plan.first.files.length > 0
+export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchPlan, 'name' | 'reads' | 'first' | 'ownFiles'> | undefined, has: (name: ScriptName) => boolean = hasWindowsScript, ownFiles = 0): string | null {
+  if ((!plan && ownFiles === 0) || hostFlavour(m) !== 'windows') return null
+  const reads = (plan?.reads.length ?? 0) > 0
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the session's own files of core's (the post-connect command's file) are written by the same exec.
+  const files = (plan?.first.files.length ?? 0) + (plan?.ownFiles?.length ?? 0) + ownFiles > 0
   const needs: string[] = []
   if (reads && !has('reads')) needs.push('read its settings files on the machine')
   if (files && !has('files')) needs.push('write the session\'s own files there')
-  const name = plan.name ?? 'Claude Code'
+  const name = plan ? plan.name ?? 'Claude Code' : 'The terminal'
   if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
   if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
   return null
@@ -408,26 +417,62 @@ export class WindowsStartRefused extends Error {
  * sh family; for one outside it, which runs no rc file here, in front of the
  * host account's PATH.
  *
- * 2.1.3-beta.26 (planning #486; ADR-030 D8): with its config's post-connect
+ * 2.1.3-beta.26 (ADR-030 D8): with its config's post-connect
  * command (`preLaunch`), the launch is `<shell> -il -c
  * POST_CONNECT_CLI_WRAPPER <shell> <folder> <stand-in folder or ''> <name>
  * <program> <args>` in the home folder, the command in POST_CONNECT_ENV
- * (never an argument). Throws for one on a login shell outside the sh family
- * (the route keeps such a tab off the helper).
+ * (never an argument). A login shell outside the sh family (2.1.3-beta.39, lane
+ * LEG39, PR 2): fish `<shell> -il -c FISH_POST_CONNECT`, csh and tcsh
+ * `<shell> -ic CSH_POST_CONNECT`, each with the tail LOGIN_CLI_TAIL and the hand-over
+ * (the shell, the folder, the stand-in's folder, the CLI's name, its program and
+ * arguments: shWords) in the environment (POST_CONNECT_TAIL_ENV,
+ * POST_CONNECT_HAND_ENV); any other, the machine's sh: `/bin/sh -il -c
+ * OTHER_POST_CONNECT_CLI_WRAPPER <shell> <folder> ...`, with the login shell as
+ * its `$0`.
+ *
+ * 2.1.3-beta.39 (lane LEG39, PR 1): `tmuxName` (tmuxSidOf's name) puts the
+ * tmux re-attach step (tmux-reattach.ts TMUX_REATTACH_STEP) first in the
+ * `-c` text of every shape below and the name first among the arguments
+ * after the program, where the step takes it off: a tab whose session an
+ * earlier build left running under tmux attaches to it; where none runs the
+ * step says so and ends the launch (the none mark: the CLI is not started),
+ * and the app starts the tab again with no step (index.ts). Throws for a name
+ * outside the gate and for a Windows machine (no tmux there).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
+  if (tmuxName !== undefined) {
+    if (!TMUX_SID_RE.test(tmuxName)) throw new Error('the tmux session name is outside the gate (letters, digits, _ and -, at most 128)')
+    if (hostFlavour(m) === 'windows') throw new Error(`${m.host} is a Windows machine: there is no tmux to attach to`)
+  }
+  // The step and its argument, where a name is given: the machine's shell reads the name first.
+  const step = tmuxName === undefined ? '' : `${TMUX_REATTACH_STEP}; `
+  const sid = tmuxName === undefined ? [] : [tmuxName]
   const bin = clipStandInFolder(m, cli, sessionFolder)
-  // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command runs
+  // 2.1.3-beta.26 (ADR-030 D8): a post-connect command runs
   // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
   // only spaces. The route sends one only to a login shell of the sh family.
   const command = preLaunch !== undefined && preLaunch.command.trim() !== '' ? preLaunch.command : undefined
   // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
-  // (route.ts postConnectShell): a login shell of the sh family, or on a
-  // Windows machine its ssh shell, cmd.exe or Windows PowerShell.
+  // (route.ts postConnectShell): its login shell's kind, or on a
+  // Windows machine its ssh shell.
   const runsIn = command !== undefined ? postConnectShell(m) : undefined
   if (command !== undefined && runsIn === undefined) throw new Error(postConnectShellRefused(m))
-  if (runsIn === 'git-bash') throw new Error(gitBashCliRefused(m))
+  // 2.1.3-beta.39 (lane LEG39, PR 2): a tab under tmux (tmuxName) runs none of it (the step ends the launch), so it takes the
+  // form a login shell outside the sh family has with no command.
+  const wrapped = command !== undefined && tmuxName === undefined
+  const login = wrapped && (runsIn === 'fish' || runsIn === 'csh') ? runsIn : undefined
+  // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe and Git Bash run the command from its file (postConnectFileOf), the step of a line of cmd.exe's own.
+  const fileStep = fileStepShellOf(runsIn, false, command)
   const folder = sessionFolderOn(m, remotePath)
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell of the closed table is given the CLI's start as that shell's own command,
+  // and the machine's sh runs it (POST_CONNECT_OPENS_WRAPPER): the login shell for one of the sh family, `/bin/sh -il` for any other login shell
+  // outside it that is not fish or csh (PR 2 reads their command as sh text there too). Fish and the csh family read the command as their own text
+  // and have no wrapper that hands the CLI to a shell it opens, so a shell of the table is refused there as any other is (postCommandOpensOn):
+  // never started wrongly. Not for a start that attaches to a session left under tmux: the attach step never runs the command, so it is no reason
+  // to refuse that attach.
+  const opens = command !== undefined && (runsIn === 'sh' || runsIn === 'fish' || runsIn === 'csh' || runsIn === 'other') && tmuxName === undefined ? postCommandOpensOn(command, runsIn) : undefined
+  if (opens?.kind === 'refused') throw new Error(POST_CONNECT_OPENS_REFUSED)
+  if (fileStep !== undefined && sessionFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
   const name = preLaunch?.name || 'the CLI'
   // 2.1.3-beta.30 (plan step L6.2): on a Windows machine the program starts
   // itself, an .exe by its argument list and a command file by cmd.exe's
@@ -436,31 +481,52 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // powershellCliScript).
   const windows: { argv: string[]; line?: string; env?: Record<string, string> } | undefined = hostFlavour(m) !== 'windows'
     ? undefined
-    : runsIn === 'cmd'
-      ? windowsCmdCliLine(m, folder, name, cli.program, cli.args)
+    : runsIn === 'cmd' || runsIn === 'git-bash'
+      ? windowsCmdCliLine(m, folder, name, cli.program, cli.args, fileStep !== undefined ? { shell: fileStep, folder: sessionFolder!, wide: postConnectIsWide(command) } : undefined)
       : runsIn === 'powershell' || runsIn === 'pwsh'
         ? { argv: [windowsOuterShellProgram(m), '-NoExit', '-EncodedCommand', powershellEncoded(powershellCliScript(m, folder, name, cli.program, cli.args))] }
         : windowsProgramStart(m, cli.program, cli.args)
   const argv = windows
     ? windows.argv
-    : command !== undefined
-      ? [m.shell, '-il', '-c', POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
-      : !m.shellIsSh
-        ? [cli.program, ...cli.args]
+    : opens?.kind === 'table'
+      ? [runsIn === 'other' ? '/bin/sh' : m.shell, '-il', '-c', step + POST_CONNECT_OPENS_WRAPPER, m.shell, ...sid]
+      : login !== undefined
+        ? loginShellArgv(m, login)
+        : wrapped && runsIn === 'other'
+          ? ['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, m.shell, folder, bin ?? '', name, cli.program, ...cli.args]
+          : command !== undefined && runsIn === 'sh'
+            ? [m.shell, '-il', '-c', step + POST_CONNECT_CLI_WRAPPER, m.shell, ...sid, folder, bin ?? '', name, cli.program, ...cli.args]
+            : !m.shellIsSh
+        // A login shell outside the sh family runs no wrapper (the program starts itself); the step needs one, so the machine's sh runs it, as the wrapper's own text is the same one word.
+        ? (tmuxName === undefined ? [cli.program, ...cli.args] : ['/bin/sh', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args])
         : bin
-          ? [m.shell, '-il', '-c', CLIP_STAND_IN_WRAPPER, cli.program, bin, ...cli.args]
-          : [m.shell, '-il', '-c', PLAIN_WRAPPER, cli.program, ...cli.args]
+          ? [m.shell, '-il', '-c', step + CLIP_STAND_IN_WRAPPER, cli.program, ...sid, bin, ...cli.args]
+          : [m.shell, '-il', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args]
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
-  if (bin && !m.shellIsSh) own.PATH = m.path ? `${bin}:${m.path}` : bin
-  // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
+  // (A wrapper of a post-connect command puts it there itself, after the command.)
+  if (bin && !m.shellIsSh && !wrapped) own.PATH = m.path ? `${bin}:${m.path}` : bin
+  // 2.1.3-beta.26: the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
-  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...Object.keys(windows?.env ?? {}), ...(command !== undefined ? [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
+  // 2.1.3-beta.39 (lane LEG39, PR 2): fish and csh have none: SUDO_STEP is sh text, and their command does not run in sh.
+  const sudoEnv = (runsIn === 'sh' || (runsIn === 'other' && wrapped)) && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const taken = new Set([...Object.keys(own), ...Object.keys(terminalEnv), ...windowsUnsent(m), ...Object.keys(windows?.env ?? {}), ...(command !== undefined ? [POST_CONNECT_ENV, POST_CONNECT_TAIL_ENV, POST_CONNECT_HAND_ENV, ...Object.values(SUDO_ENV)] : [])].map((k) => k.toUpperCase()))
   for (const k of Object.keys(cli.env)) {
     if (taken.has(k.toUpperCase())) throw new Error(`the provider's launch sets ${k}, which the session helper's launch sets itself`)
   }
-  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(command !== undefined ? { [POST_CONNECT_ENV]: command, ...sudoEnv } : {}) }
+  // 2.1.3-beta.39 (lane LEG39, PR 4): the start the shell opened by the command runs sets the launch's own variables first (opensCliStart): a shell
+  // that clears its environment (nix-shell --pure, nix develop -i) would otherwise hand the CLI none of them, and a tab set to an account would start
+  // on the machine's own sign-in. The provider's and the terminal's are set outright; the account's LANG, TERM and COLORTERM only where the shell has
+  // none (what the user's command exported is kept). Not the account's HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's or the
+  // sudo answer's variables. The text is an argument of the opened shell's process: no secret goes in it (opensCliStart's note).
+  const opened = opens?.kind === 'table'
+    ? opens.rewrite(opensCliStart(folder, bin, cli.program, cli.args, { ...cli.env, ...terminalEnv }, { LANG: own.LANG, TERM: own.TERM, COLORTERM: own.COLORTERM }))
+    : undefined
+  const loginEnv: Record<string, string> = login !== undefined ? { [POST_CONNECT_TAIL_ENV]: LOGIN_CLI_TAIL, [POST_CONNECT_HAND_ENV]: shWords([m.shell, folder, bin ?? '', name, cli.program, ...cli.args]) } : {}
+  // 2.1.3-beta.39 (lane LEG39, PR 2): under tmux the step ends the launch, so a login shell outside the sh family (whose plain form
+  // follows the step) is given no command; the sh family's wrapper follows the step as it always did, and keeps its.
+  const carriesCommand = command !== undefined && fileStep === undefined && (wrapped || runsIn === 'sh')
+  const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(carriesCommand ? { [POST_CONNECT_ENV]: opened ?? command, ...sudoEnv } : {}), ...loginEnv }
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
   return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
@@ -499,20 +565,13 @@ export function windowsOuterShellProgram(m: RemoteMachineRecord): string {
   throw new Error(`the record of ${m.host} does not keep where its ssh shell (${shell}) is, so a terminal there does not start through the session helper; press Check on its card`)
 }
 
-/** Lane L6's second fix round (review MAJOR F5(b)): why a CLI tab's
- *  post-connect command does not run in Git Bash on machine `m` (route.ts
- *  `windowsGitBashCli` keeps such a tab on the usual path). */
-function gitBashCliRefused(m: RemoteMachineRecord): string {
-  return `its post-connect command would run in Git Bash, the ssh shell of ${m.host}, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there`
-}
-
 /** 2.1.3-beta.30 (plan C7, step L6.5): why a post-connect command cannot
  *  run through the session helper on machine `m`, whose shell runs none
  *  (route.ts postConnectShell; the route keeps such a tab on the usual path). */
 function postConnectShellRefused(m: RemoteMachineRecord): string {
   return hostFlavour(m) === 'windows'
     ? 'its Windows machine\'s record does not keep where its ssh shell is, so its post-connect command cannot run through the session helper; press Check on its card'
-    : 'its machine\'s login shell is not of the sh family, so its post-connect command cannot run through the session helper'
+    : 'its machine\'s login shell is not read, so its post-connect command cannot run through the session helper'
 }
 
 /** 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: any
@@ -636,13 +695,13 @@ const windowsUnsent = (m: RemoteMachineRecord): readonly string[] => (hostFlavou
  *  system one once when the holder cannot use it); none on a POSIX one. */
 const windowsLaunchFields = (m: RemoteMachineRecord): Pick<LaunchSpec, 'envBase' | 'conpty'> => (hostFlavour(m) === 'windows' ? { envBase: 'own', conpty: 'bundled' } : {})
 
-/** 2.1.3-beta.26 (planning #485): the variable that carries a Terminal only
+/** 2.1.3-beta.26: the variable that carries a Terminal only
  *  tab's post-connect command to POST_CONNECT_WRAPPER: never an argument
  *  (another user of the machine can read a process's arguments, not its
  *  environment), and unset before the command runs. */
 export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
 
-/** 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo):
+/** 2.1.3-beta.26 (ADR-030 parity row Containers and sudo):
  *  the variables that carry a launch's sudo answer to the post-connect
  *  wrappers (SUDO_STEP), beside its post-connect command: the token the app
  *  made for this launch, the session's store and id, and the helper's own
@@ -651,7 +710,7 @@ export const POST_CONNECT_ENV = 'AICC_POST_CONNECT'
  *  to one ask carrying the token (RemoteDriver.answerSudo). */
 export const SUDO_ENV = { token: 'AICC_SUDO_TOKEN', store: 'AICC_SUDO_STORE', session: 'AICC_SUDO_SESSION', askpass: 'AICC_SUDO_ASKPASS' } as const
 
-/** 2.1.3-beta.26 (planning #488): what a launch needs to answer sudo in its
+/** 2.1.3-beta.26: what a launch needs to answer sudo in its
  *  post-connect command through the helper. */
 export interface SudoLaunch {
   /** 64 lower-case hex, made for this launch (newSudoToken). */
@@ -679,7 +738,7 @@ const SUDO_VARIABLES = 'aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass'
 /** The `sudo` function SUDO_STEP made, forgotten (none was made with no token). */
 const SUDO_FORGET = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
 
-/** planning #488's live check: the `case` patterns (`${#}:${1-}`) of sudo's
+/** The `case` patterns (`${#}:${1-}`) of sudo's
  *  forms that ask for no password and take no other option: `-k`, `-K`,
  *  `-V` and `-h` alone, and their long names. sudo-rs (Ubuntu's sudo from
  *  25.10, and the CI runner's from ubuntu-26.04) refuses each of them beside
@@ -689,7 +748,7 @@ const SUDO_FORGET = '[ -z "${aicc_sudo-}" ] || unset -f sudo'
 const SUDO_ASKS_NOTHING = '1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help'
 
 /**
- * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * 2.1.3-beta.26 (ADR-030 parity row Containers and sudo): the
  * post-connect wrappers' step before the command. It takes the launch's sudo
  * variables (SUDO_ENV) into its own and unsets them, so neither the command's
  * programs nor the CLI or shell after it are given them, with an rc file's
@@ -709,7 +768,7 @@ const SUDO_ASKS_NOTHING = '1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-ti
  * forgotten after the command (SUDO_FORGET). With no token nothing changes:
  * sudo asks in the terminal, as before. A sudo the command does not call by
  * that name (one in a script, or by its full path) asks in the terminal too.
- * planning #488's live check: a form of sudo's that asks for nothing
+ * A form of sudo's that asks for nothing
  * (SUDO_ASKS_NOTHING: `sudo -k` and the like, alone) runs as typed, with no
  * `-A` and none of the variables, as sudo-rs refuses it beside `-A`.
  */
@@ -746,7 +805,7 @@ export function forgetOnBash(names: string): string {
 }
 
 /**
- * 2.1.3-beta.26 (planning #485, its review fix round and recheck C2): the
+ * 2.1.3-beta.26: the
  * `-c` text that runs `onStop` (fixed text of the app's) when Ctrl-C stops
  * the post-connect command, set before the command and cleared after it
  * (`trap - INT EXIT HUP`). An interactive shell gives up the rest of a typed
@@ -775,7 +834,7 @@ export function postConnectStopGuard(onStop: string): string {
 }
 
 /**
- * 2.1.3-beta.26 (planning #485; ADR-030 D20, with D8's login shell and
+ * 2.1.3-beta.26 (ADR-030 D20, with D8's login shell and
  * protocol change 10's fixed wrapper): the login shell's `-c` text for a
  * Terminal only tab with a post-connect command. After the rc files it takes
  * the command from POST_CONNECT_ENV, unsets that, runs the command (`eval`,
@@ -790,9 +849,9 @@ export function postConnectStopGuard(onStop: string): string {
  * interactive shell, as the usual path's typed line leaves a prompt). The
  * wrapper's own variable is unset on every way out (an rc file's `set -a`
  * would export it into the shell after), and on bash its own functions are
- * forgotten (forgetOnBash; planning #485, found with #486).
+ * forgotten (forgetOnBash).
  *
- * 2.1.3-beta.26 (planning #488): SUDO_STEP before the command, so a saved
+ * 2.1.3-beta.26: SUDO_STEP before the command, so a saved
  * sudo password answers its sudo through the helper; its function and
  * variables go on every way out too.
  */
@@ -807,6 +866,32 @@ export const POST_CONNECT_WRAPPER = [
   `unset aicc_post_connect ${SUDO_VARIABLES}`,
   forgetOnBash('exit logout'),
   'exec "$0" -i',
+].join('; ')
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): the login shell's `-c` text for a container
+ * config's own post-connect command, run on its MACHINE as a one-shot step of
+ * its own before the tab enters the container (machineStepLaunchSpec). After
+ * the rc files it takes the command from POST_CONNECT_ENV and unsets that, runs
+ * it (`eval`, as the usual path's typed line ran it at the login shell's
+ * prompt) with no positional parameters, and ends with the command's own exit
+ * status: the tab enters the container only on 0. Ctrl-C while the command
+ * runs ends the step with 130 (postConnectStopGuard, with `exit 130` as its
+ * action), and `exit N` in the command ends it with N. No shell is started
+ * after the command, and no sudo answer is made: the step is given no token,
+ * so a sudo in the command asks in the terminal, and the config's saved sudo
+ * password is the container engine's alone (it never reaches this text, a
+ * variable of the step's or its argv). The command is the user's own saved
+ * text, never an argument; this text is fixed.
+ */
+export const MACHINE_STEP_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  postConnectStopGuard('exit 130'),
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  'exit $aicc_status',
 ].join('; ')
 
 /** Lane L6's second fix round (review MAJOR F5(b)): the variable that
@@ -830,8 +915,99 @@ export const GIT_BASH_PLAIN_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${POST_CON
  *  for GIT_BASH_PLAIN_WRAPPER: one word in double quotes, no backslash. */
 export const GIT_BASH_TAKE_WRAPPER = `eval "$${GIT_BASH_WRAPPER_ENV}"`
 
+/** 2.1.3-beta.39 (lane CPC39): MACHINE_STEP_WRAPPER for a Git Bash machine's step, in GIT_BASH_WRAPPER_ENV as GIT_BASH_PLAIN_WRAPPER is, its own variable unset first. It needs no file: it ends with the command's status and hands nothing on. */
+export const GIT_BASH_STEP_WRAPPER = `unset ${GIT_BASH_WRAPPER_ENV}; ${MACHINE_STEP_WRAPPER}`
+
 /**
- * 2.1.3-beta.26 (planning #486, its review fix round): the `-c` text that
+ * 2.1.3-beta.39 (lane LEG39, PR 4): the login shell's `-c` text for a CLI tab
+ * whose post-connect command opens a shell of the closed table (nix develop,
+ * nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh;
+ * shared/post-connect-shape.ts postCommandOpensRewrite). The command it runs
+ * has the CLI's start already made that shell's own command (opensCliStart:
+ * the session's folder, the launch's own variables, the stand-in's folder first on PATH, the CLI by
+ * `exec`), so the CLI runs INSIDE the shell the command opened, as the usual
+ * path typed it in, and nothing is left to start after the command: the text
+ * ends with the command's own status, as MACHINE_STEP_WRAPPER does. After the
+ * rc files it takes the command from POST_CONNECT_ENV and unsets that, makes
+ * SUDO_STEP's answer for a sudo the command calls by that name (its function
+ * goes with the wrapper's variables once the command ends), and runs the
+ * command (`eval`) with no positional parameters, in the home folder. Ctrl-C
+ * ends the wrapper as postConnectStopGuard does, with 130, after the CLI's own
+ * handling of it. The guard's own functions on bash are made with an rc file's
+ * `set -a` off, so none is exported into the CLI, which runs inside the
+ * command (the CLI wrapper's forgetOnBash does that for what runs after it).
+ * The command is the user's own saved text, never an argument of the login
+ * shell (it rides in POST_CONNECT_ENV); this text is fixed. The start text the
+ * rewrite put inside the command is NOT out of reach of the machine's other
+ * users: it is an argument of the process the command opens (opensCliStart's
+ * note says what it may and may not hold).
+ */
+export const POST_CONNECT_OPENS_WRAPPER = [
+  `aicc_post_connect=$${POST_CONNECT_ENV}`,
+  `unset ${POST_CONNECT_ENV}`,
+  SUDO_STEP,
+  'case $- in *a*) aicc_all=1; set +a ;; *) aicc_all= ;; esac',
+  postConnectStopGuard(`${SUDO_FORGET}; unset aicc_post_connect ${SUDO_VARIABLES}; exit 130`),
+  'case $aicc_all in 1) set -a ;; esac',
+  'unset aicc_all',
+  'eval "$aicc_post_connect"',
+  'aicc_status=$?',
+  'trap - INT EXIT HUP',
+  SUDO_FORGET,
+  `unset aicc_post_connect ${SUDO_VARIABLES}`,
+  'exit $aicc_status',
+].join('; ')
+
+/** 2.1.3-beta.39 (lane LEG39, PR 4): why a launch refuses a command that opens a shell the table does not take (route.ts gives `postCommandOpens` for it and never sends one). */
+const POST_CONNECT_OPENS_REFUSED = 'its post-connect command opens a shell the session helper cannot start the assistant inside'
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 4): the CLI's start as the shell its
+ * post-connect command opened is to run it (postCommandOpensRewrite's `start`),
+ * a shell text: the session's folder, the launch's own variables set by
+ * `export` with each value in single quotes (a shell that clears its
+ * environment, nix-shell --pure or nix develop -i, would give the CLI none of
+ * what the login shell's environment held), the clipboard stand-in's folder
+ * first on PATH where there is one (after what the shell's environment put
+ * there), and the CLI's program and arguments, each in single quotes, in the
+ * process's own place (`exec`). A folder that cannot be opened ends it with 1,
+ * the shell's own message above. A variable name a shell cannot set throws, as
+ * a name the launch itself sets does: none is dropped.
+ *
+ * `vars` are the provider's variables and the terminal's, set outright. `defaults` are the account's LANG, TERM and COLORTERM, set only
+ * where the shell has none: a value the user's own command exported, or the opened environment set (a locale, `export LANG=de_DE.UTF-8`),
+ * is the one the CLI gets, as it is on the step path (POST_CONNECT_CLI_WRAPPER hands on what the command exported); a shell that cleared
+ * them gets the account's. TERM reads `dumb` as none too: bash gives itself TERM=dumb when its environment has none (`nix develop -i` drops
+ * TERM, and the `sh` of a nix shell is bash), so a test for an empty TERM would keep `dumb` for the CLI, which current Codex warns about and
+ * asks to continue on at every start, and which takes the colours from a CLI. A `dumb` the user's command exported itself is read the same
+ * way: the tab's terminal is not one. A name in `vars` is never also a default.
+ *
+ * SECURITY (ADR-009 note): this text is an ARGUMENT of the process the command opens (`bash -lc '<start>'`, `nix develop -c sh -c '<start>'`,
+ * `nix-shell --run '<start>'`, `poetry run sh -c '<start>'`, `scl enable <collections> '<start>'`), so it can be read from the machine's
+ * process list by its other users for as long as that process lives (with scl 1.x, the whole session). It is NOT confined to the holder's
+ * environment variable: only the command's own text, before the rewrite, is. The values today are paths, switches and ids (the account's folder,
+ * the terminal's colours, the locale, the CLI's own flags), never a credential. NO SECRET may be added to the launch's variables without moving
+ * it out of this text first (tests/unit/remote-helper/post-connect-opens.test.ts pins the names the Claude Code launch sets today and reads
+ * them for a secret's name; the other provider's names are its own launch tests' to keep).
+ */
+function opensCliStart(folder: string, bin: string | null, program: string, args: readonly string[], vars: Readonly<Record<string, string>>, defaults: Readonly<Record<string, string>>): string {
+  const names = Object.keys(vars)
+  const defaulted = Object.keys(defaults).filter((k) => !names.includes(k))
+  for (const k of [...names, ...defaulted]) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`the launch sets a variable name a shell cannot set (${JSON.stringify(k)}), which the shell its post-connect command opens is given by name`)
+  }
+  return [
+    `cd -- ${bashLiteral(folder)} || exit 1`,
+    ...defaulted.map((k) => (k === 'TERM' ? `case \${TERM-} in ''|dumb) TERM=${bashLiteral(defaults[k])} ;; esac` : `[ -n "\${${k}-}" ] || ${k}=${bashLiteral(defaults[k])}`)),
+    ...(defaulted.length > 0 ? [`export ${defaulted.join(' ')}`] : []),
+    ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
+    ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
+    `exec ${[program, ...args].map(bashLiteral).join(' ')}`,
+  ].join('; ')
+}
+
+/**
+ * 2.1.3-beta.26: the `-c` text that
  * keeps the CLI's program and arguments (the wrapper's `"$@"` once its own
  * three are shifted off) in `aicc_exec`, each in single quotes with a `'`
  * inside one written `'\''`, so `eval "set -- $aicc_exec"` gives each back
@@ -847,13 +1023,27 @@ const KEEP_CLI_ARGS = `aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do c
  *  file's `set -a` would export them to the CLI or the shell after). */
 const WRAPPER_VARIABLES = `aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec ${SUDO_VARIABLES}`
 
-/** planning #486's review fix round: what a failed post-connect command's
+/** What a failed post-connect command's
  *  line adds, since Restart runs the same command again (`$aicc_cli` is the
  *  CLI's name). */
 const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and $aicc_cli starts anyway.'
 
+/** The function a CLI tab's wrapper (and, from 2.1.3-beta.39, LOGIN_CLI_TAIL) ends in when the CLI cannot be started: one line saying why, then the login shell, interactive, in its place. */
+const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`
+
+/** What a CLI tab's wrapper does once its command has ended with `$aicc_status`: the status's answer, the session's folder, the stand-in on PATH, the CLI's arguments back, its own variables unset, and the CLI in its place. Shared with LOGIN_CLI_TAIL. */
+const CLI_AFTER_COMMAND: readonly string[] = [
+  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
+  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
+  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
+  'eval "set -- $aicc_exec"',
+  `unset ${WRAPPER_VARIABLES}`,
+  forgetOnBash('exit logout aicc_plain'),
+  'exec "$@"',
+]
+
 /**
- * 2.1.3-beta.26 (planning #486; ADR-030 D8): the login shell's `-c` text for
+ * 2.1.3-beta.26 (ADR-030 D8): the login shell's `-c` text for
  * a CLI tab (Claude Code, Codex) whose config has a post-connect command,
  * run as a step before the CLI starts. Its arguments: `$0` the login shell's
  * path, `$1` the session's folder, `$2` the clipboard stand-in's folder or
@@ -865,7 +1055,7 @@ const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, en
  * runs, so the command, and a script it sources with no arguments of its own
  * (an environment's setup script that reads `$1` as its folder, or one that
  * shifts its arguments away), sees no positional parameters, as at the usual
- * path's prompt (planning #486's review fix round).
+ * path's prompt.
  *
  * After the rc files it takes the command from POST_CONNECT_ENV, unsets that
  * and runs the command (`eval`) in the home folder, where the usual path
@@ -894,7 +1084,7 @@ const HARMLESS_FAILURE_HINT = 'If the command can fail for a harmless reason, en
  * The command is the user's own saved text, never an argument; this text is
  * fixed.
  *
- * 2.1.3-beta.26 (planning #488): SUDO_STEP before the command, so a saved
+ * 2.1.3-beta.26: SUDO_STEP before the command, so a saved
  * sudo password answers its sudo through the helper; its function goes as
  * soon as the command ends (SUDO_FORGET), before the CLI or a shell starts,
  * and its variables with the wrapper's own.
@@ -912,42 +1102,403 @@ export const POST_CONNECT_CLI_WRAPPER = [
   KEEP_CLI_ARGS,
   // The command sees no positional parameters of the wrapper's.
   'set --',
-  `aicc_plain() { printf '\\r\\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\\r\\n' "$1" "$aicc_cli" "\${2-}"; set -- "$aicc_sh"; ${SUDO_FORGET}; unset ${WRAPPER_VARIABLES}; ${forgetOnBash('exit logout aicc_plain')}; exec "$1" -i; }`,
+  CLI_PLAIN_FUNCTION,
   postConnectStopGuard('aicc_plain "The post-connect command was stopped"'),
   'eval "$aicc_post_connect"',
   'aicc_status=$?',
   'trap - INT EXIT HUP',
   SUDO_FORGET,
-  `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
-  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
-  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
-  'eval "set -- $aicc_exec"',
-  `unset ${WRAPPER_VARIABLES}`,
-  forgetOnBash('exit logout aicc_plain'),
-  'exec "$@"',
+  ...CLI_AFTER_COMMAND,
 ].join('; ')
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): the words of `words`, each in single quotes with a `'` inside one written `'\''`
+ * (KEEP_CLI_ARGS's own form), so an sh reads each back whole with `eval "set -- $words"` (spaces, quotes, newlines and an empty
+ * one included). A login shell outside the sh family is handed the CLI's program and arguments this way, in an environment
+ * variable, so no fish or csh quoting is ever in play.
+ */
+export const shWords = (words: readonly string[]): string => words.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ')
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): the variable that carries the machine's-sh text a fish or csh launch hands its status to (LOGIN_PLAIN_TAIL, LOGIN_CLI_TAIL): fixed text of the app's, in the environment because a login shell of either kind would need its own quoting for it. */
+export const POST_CONNECT_TAIL_ENV = 'AICC_POST_CONNECT_TAIL'
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): the variable that carries what that tail starts from: the login shell, then for a CLI tab the session's folder, the stand-in's folder or empty, the CLI's name, its program and its arguments, each single-quoted (shWords). */
+export const POST_CONNECT_HAND_ENV = 'AICC_POST_CONNECT_HAND'
+
+/** What both tails begin with: the hand-over taken into the positional parameters, and the two variables gone. */
+const LOGIN_TAKE_HAND = [
+  `aicc_hand=$${POST_CONNECT_HAND_ENV}`,
+  `unset ${POST_CONNECT_TAIL_ENV} ${POST_CONNECT_HAND_ENV}`,
+  'eval "set -- $aicc_hand"',
+  'unset aicc_hand',
+]
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): what the machine's sh runs after a Terminal only tab's post-connect command ended in a fish or
+ * csh login shell (FISH_POST_CONNECT, CSH_POST_CONNECT): the login shell started again, interactive, in its place, with the folder
+ * and the environment the command left, as POST_CONNECT_WRAPPER's own last step does. Its first argument is the command's status,
+ * which a plain tab does not read (it is left at a shell whatever the command's status was).
+ */
+export const LOGIN_PLAIN_TAIL = [...LOGIN_TAKE_HAND, 'exec "$1" -i'].join('; ')
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): what the machine's sh runs after a CLI tab's post-connect command ended in a fish or csh login
+ * shell: its status is the first argument and what it starts from is POST_CONNECT_HAND_ENV (the login shell, the session's folder,
+ * the stand-in's folder, the CLI's name, the CLI and its arguments). It keeps the CLI's program and arguments as
+ * POST_CONNECT_CLI_WRAPPER does (KEEP_CLI_ARGS), clears the positional parameters, and then ends as that wrapper ends after its
+ * command (CLI_AFTER_COMMAND): on 0 the session's folder, the stand-in first on PATH after anything the command put there, the
+ * variables unset and the CLI in place; otherwise one line saying why and the login shell, interactive (`-i`), in its place. The
+ * command's exit and environment are the login shell's own: the CLI starts with what the command exported (`set -gx`, `setenv`)
+ * and not with its shell-only variables, and every sudo is the terminal's, since SUDO_STEP is sh text and the command did not run in sh.
+ */
+export const LOGIN_CLI_TAIL = [
+  'aicc_status=$1',
+  ...LOGIN_TAKE_HAND,
+  'aicc_sh=$1',
+  'aicc_dir=$2',
+  'aicc_bin=$3',
+  'aicc_cli=$4',
+  'shift 4',
+  KEEP_CLI_ARGS,
+  'set --',
+  CLI_PLAIN_FUNCTION,
+  ...CLI_AFTER_COMMAND,
+].join('; ')
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): the login shell's `-c` text for a post-connect command on a fish login shell
+ * (`<shell> -il -c FISH_POST_CONNECT`, in the folder the launch gives it as the sh family's wrappers' are: the home folder for a CLI tab, the session's folder for a Terminal only tab). After the rc files it takes the
+ * command from POST_CONNECT_ENV, erases that variable in the same `eval` (so no program the command starts is given it), runs the
+ * command in fish's own syntax, and hands the command's status to the machine's sh (`exec /bin/sh -c "$TAIL" sh $status`): the tail
+ * (LOGIN_PLAIN_TAIL, LOGIN_CLI_TAIL) is in POST_CONNECT_TAIL_ENV, the environment the command left goes on with the exec. `exit`
+ * in the command ends the launch with its status, as it ends the sh wrappers'. One line, with no quote and no `!`: the text is the
+ * same for every command and holds nothing of it.
+ *
+ * A Ctrl-C: the terminal's SIGINT reaches fish too, and fish ends its whole `-c` text on it (status 130: the tab ended with no line and
+ * no shell, measured on a pseudo-terminal in CI, run 49935139599, where a bare launch ended so). The function on the signal, defined
+ * first, hands the same tail status 130 instead (the tail says the command was stopped and starts the login shell, as the sh wrappers'
+ * stop guard does: postConnectStopGuard). A handler on the `fish_exit` event did not run on that stop, so the signal is the guard's hook.
+ */
+export const FISH_POST_CONNECT = `function aicc_stop --on-signal INT; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh 130; end; eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): FISH_POST_CONNECT for csh and tcsh (`<shell> -ic CSH_POST_CONNECT`: `-l` is valid in the csh family
+ * only alone, so no start-up file for a login shell is read, as for the exec the Check and a CLI with no command run in). The command
+ * is taken into a shell variable by `:q` (one quoted word, newlines kept) and read from it by `eval ...:q`, with its environment
+ * variable unset between: csh refuses a newline from a variable inside double quotes (`Unmatched '"'`, measured on tcsh in CI, run
+ * 49918011739), so the `eval "...$VAR"` form of fish does not carry a command of more than one line. The shell variable is the
+ * login shell's own and reaches no program.
+ */
+export const CSH_POST_CONNECT = `set aicc_command = $${POST_CONNECT_ENV}:q; unsetenv ${POST_CONNECT_ENV}; eval $aicc_command:q; exec /bin/sh -c "$${POST_CONNECT_TAIL_ENV}" sh $status`
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): a container config's own command on a fish login shell, as MACHINE_STEP_WRAPPER is for the sh family: it ends with the command's exit status, and starts nothing after it. */
+export const FISH_STEP = `eval "set -e ${POST_CONNECT_ENV}; $${POST_CONNECT_ENV}"; exit $status`
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): FISH_STEP for csh and tcsh, the command taken as CSH_POST_CONNECT takes it. */
+export const CSH_STEP = `set aicc_command = $${POST_CONNECT_ENV}:q; unsetenv ${POST_CONNECT_ENV}; eval $aicc_command:q; exit $status`
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2): POST_CONNECT_WRAPPER for a login shell outside the sh family, fish and the csh family aside
+ * (nu, xonsh, a PowerShell on Linux and the like): the machine's own sh (`/bin/sh -il -c`) runs the wrapper, with the login shell
+ * as its `$0`, and starts the login shell again after the command with `-l`, the flag a plain tab starts it with (`-i` is the sh
+ * family's, which not every shell takes). The command is read as sh text.
+ */
+export const OTHER_POST_CONNECT_WRAPPER = POST_CONNECT_WRAPPER.split('exec "$0" -i').join('exec "$0" -l')
+
+/** 2.1.3-beta.39 (lane LEG39, PR 2): POST_CONNECT_CLI_WRAPPER for the same kind of login shell: the shell it falls back to when the CLI cannot be started is started with `-l`. */
+export const OTHER_POST_CONNECT_CLI_WRAPPER = POST_CONNECT_CLI_WRAPPER.split('exec "$1" -i').join('exec "$1" -l')
+
+/** The argv of a post-connect command's launch on a fish or csh login shell: the shell itself with its own text (`-il` for fish; the csh family takes `-l` only alone, so `-ic`). */
+const loginShellArgv = (m: Pick<RemoteMachineRecord, 'shell'>, kind: 'fish' | 'csh'): string[] => (kind === 'fish' ? [m.shell, '-il', '-c', FISH_POST_CONNECT] : [m.shell, '-ic', CSH_POST_CONNECT])
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 3): a post-connect command on a Windows
+ * machine whose ssh shell is Git Bash, and a cmd.exe one the one-line form
+ * (CMD_TAKE_COMMAND) cannot run as typed (cmdCommandNeedsFile: it holds `%`,
+ * or, in a CLI tab, it takes the rest of the line), runs from a FILE, as a
+ * step of its own, and the CLI (or the tab's shell) starts after it with the
+ * environment the step leaves. A cmd.exe command the one-line form carries
+ * (every one it carried before this lane) keeps that form, which runs it in
+ * the tab's own shell: its variables, its folder, a Ctrl-C and a `chcp` or
+ * a letter outside ASCII in it behave as they did, so no saved shape ends up
+ * worse off (the review's finding of 15 Dec 2026). One mechanism for every
+ * shape the one-line form could not run as typed:
+ *
+ * - the file (POST_CONNECT_FILE) is the session's own file on the machine,
+ *   written before the launch by the `files` exec (data, never run by it),
+ *   next to the session's other files, and gone with the folder at the
+ *   session's end; the command is in no argument and no variable;
+ * - the step is the ssh shell reading that file as its input, so the command
+ *   runs by that shell's own rules for a typed line, not a batch file's: for
+ *   cmd.exe a lone `%` stays, `%NAME%` expands once and `rem` takes only its
+ *   own line (`type FILE | cmd /d /q /k "@echo off"`: the file is cmd.exe's
+ *   standard input through a pipe; a batch file would drop the `%` and expand
+ *   `%%`); for Git Bash its own bash (`bash.exe FILE`, the file an argument, so
+ *   its standard input stays the tab's: the file's first line starts that bash
+ *   again as an interactive one on the same file, `bash -i`, the shell the usual
+ *   path types the line at; the first run is not interactive, so it has read no
+ *   start-up file when it writes the baseline below). The pipe's left side (`type`) runs in a child cmd.exe that reads
+ *   its text a second time, so it is given the session's folder as
+ *   `!AICC_STEP_FOLDER!` (`/v:on`), never `%AICC_STEP_FOLDER%`: a `%NAME%` in
+ *   the folder's path is read once, by the line's own cmd.exe. A pipe and not
+ *   `< FILE` (for a command that holds ASCII only):
+ *   cmd.exe reading its standard input from a file loses every line after a
+ *   `chcp` (its own, or one in the command, as a UTF-8 set-up line runs: the
+ *   step then ends before its last lines; seen in the first cmd.exe live round
+ *   and reproduced on Windows 11), where read from a pipe the lines after it
+ *   run. A command with a letter outside ASCII is read from the file
+ *   (`cmd /d /q /k "@echo off" < FILE`) under code page 65001, which the line
+ *   sets before it: cmd.exe reads a pipe one byte at a time, so a letter of
+ *   two or more bytes would reach the command as replacement characters.
+ *   Such a command that runs `chcp` itself ends the step early, with no
+ *   marker (below), as one that reads the keyboard does;
+ * - the file ends with the step's own lines: the command's last status, a
+ *   marker, the environment it leaves (cmd.exe's `set`, for Git Bash too, run
+ *   through `cmd //c set`, so the CLI gets the values a Windows program
+ *   started from that prompt gets; in Git Bash from a subshell that leaves out
+ *   every function and every variable whose value holds a line end, which the
+ *   take below, reading line by line, cannot carry: a continuation line is no
+ *   `NAME=value`) into POST_ENV_FILE, and for cmd.exe the
+ *   folder it leaves into POST_CD_FILE; the step ends with the command's
+ *   last status;
+ * - the line of cmd.exe that started the step takes back only what the
+ *   command CHANGED: each line of POST_ENV_FILE that is not a line of
+ *   PRE_ENV_FILE (the environment as it stood without the command, written by
+ *   the same `set`: by the line itself after the step for cmd.exe, so a
+ *   `chcp` of the command's own leaves both in one code page; by the file's
+ *   first line for Git Bash, written by the first run of its bash, which is not
+ *   interactive: what the account's start-up files export (~/.bashrc,
+ *   /etc/bash.bashrc) is read after it, so it reaches the CLI like a value the
+ *   command sets, while what Git Bash's own program adds to the environment on
+ *   its start, HOME, MSYSTEM and its PATH prefix, is in the baseline and not
+ *   handed over unless the command or a start-up file changes it (a start-up
+ *   file that changes PATH hands the whole PATH over, through the code page,
+ *   and Git Bash's own prefix with it: `export PATH="$HOME/bin:$PATH"` does),
+ *   as in a Git Bash tab with no command; a command that runs `chcp` there
+ *   makes the two differ in encoding). A value the command never touched is
+ *   thus never read back through the console's code page; one it sets still is (a letter outside
+ *   the page is lost; on the wide path every letter outside ASCII changes), and
+ *   so is one the start-up files set in Git Bash. The line that takes the
+ *   baseline for cmd.exe runs in a child cmd.exe (`for /f` over `set`), which
+ *   reads the machine's AutoRun as the line's own cmd.exe did; an AutoRun that
+ *   changes a variable every time it runs (a PATH it adds to) makes that one
+ *   variable differ from the step's, which runs `/d`, so it is set again
+ *   through the code page, as in the first round. Each changed line is set as
+ *   `set "NAME=value"` (`for /f`); the folder the step left (a Terminal only tab's
+ *   shell) is entered the same way, only when it differs from the folder the line
+ *   is in (PRE_CD_FILE, written by a child cmd.exe, as the step's own `cd` is):
+ *   a folder whose name holds a letter the machine's code page lacks is not
+ *   entered (the page reads it as another folder: "path not found", and the
+ *   shell stays where it started), and when the command itself holds a letter
+ *   outside ASCII (the step writes the folder as UTF-8, the line reads it in
+ *   the page) a folder whose name holds any letter outside ASCII is not
+ *   entered either;
+ *   the line then empties the environment files and
+ *   the command's file (the environment may hold secrets, and so may the
+ *   command: neither stays on the machine's disk for the session), clears its
+ *   own variables, and goes on with the status the step ended with: the CLI's
+ *   start (windowsCmdCliLine's tail), or the tab's own shell (/k). A step
+ *   that ended before its last lines (the command ran `exit`, or read the
+ *   lines a pipe still held: a command that reads the keyboard) leaves no
+ *   marker: the line ends too, with that status, as `exit` in the command
+ *   ends the tab on the usual path.
+ *
+ * The path of the session's own folder rides in STEP_FOLDER_ENV, never the
+ * line (a folder may hold `%`), cleared once the step has run (a Ctrl-C that
+ * stops the step ends the line before it: the variable stays set in that
+ * tab's shell, with nothing else of the step's). A command with a character
+ * outside ASCII runs under code page 65001 (its file is UTF-8): the line sets
+ * it before the step, on the line of the outer cmd.exe and never in the file,
+ * and the tab keeps it, where a code page of another kind would read the
+ * file's bytes as other letters.
+ */
+export const POST_CONNECT_FILE = 'post-connect.txt'
+/** The environment the step leaves, as cmd.exe's `set` prints it (and the marker's line). */
+export const POST_ENV_FILE = 'post-env.txt'
+/** The environment as it stood without the command, as `set` prints it: the line sets again only what differs from it (stepTake). */
+export const PRE_ENV_FILE = 'pre-env.txt'
+/** The folder the step leaves (cmd.exe only; a CLI tab goes to its own folder). */
+export const POST_CD_FILE = 'post-cd.txt'
+/** The folder the line itself is in, written the same way: the shell of a Terminal only tab goes to POST_CD_FILE's folder only when it differs. */
+export const PRE_CD_FILE = 'pre-cd.txt'
+/** The variable that carries the session's own folder to the line and to the step's own lines. */
+export const STEP_FOLDER_ENV = 'AICC_STEP_FOLDER'
+/** The marker the step's last lines set, so the line knows the step reached them. */
+const STEP_DONE = 'AICC_DONE'
+/** The command's last status, as the step's own lines keep it. */
+const STEP_STATUS = 'AICC_S'
+/** The line's own flag while it compares a line of the step's environment with the baseline's. */
+const STEP_SAME = 'AICC_K'
+
+/** The two ssh shells whose post-connect command runs from a file. */
+export type FileStepShell = 'cmd' | 'git-bash'
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): the cmd.exe text that takes a
  *  post-connect command from POST_CONNECT_ENV and clears that variable,
  *  then runs the command as its line (`%AICC_POST_CONNECT%`, read once:
  *  cmd.exe reads its `&`, `|`, quotes, brackets and carets as it reads a
  *  typed line, and expands no `%NAME%` inside it again, so a command that
- *  holds `%` keeps the usual path: route.ts `windowsCmdPercent`). */
+ *  holds `%` runs from a file instead: cmdCommandNeedsFile). */
 const CMD_TAKE_COMMAND = `set "${POST_CONNECT_ENV}=" & %${POST_CONNECT_ENV}%`
+
+/** 2.1.3-beta.39 (lane CPC39): CMD_TAKE_COMMAND for a step that ends with the command's own status (windowsCmdStepLine): the status reset first (`(call )`, as the CLI line does), so a command that sets none ends 0. */
+const CMD_STEP_COMMAND = `set "${POST_CONNECT_ENV}=" & (call ) & %${POST_CONNECT_ENV}%`
+
+/** Whether a cmd.exe post-connect command runs from a file and not as CMD_TAKE_COMMAND's one line: any command that holds `%` (the one-line form expands a `%NAME%` in it never, where a typed line expands it), and, in a CLI tab, one that would take the CLI's start with it (rem, if, for, a label, a line end, an open quote or bracket; post-connect-shape.ts cmdCommandTakesTheLine). A Terminal only tab's `/k` shell comes after the command either way. */
+export const cmdCommandNeedsFile = (command: string, plain: boolean): boolean => command.includes('%') || (!plain && cmdCommandTakesTheLine(command))
+
+/** Whether a post-connect command in `shell` on a Windows machine runs from a file: Git Bash for a CLI tab (a Terminal only tab in Git Bash keeps its own wrapper, GIT_BASH_PLAIN_WRAPPER), cmd.exe for a command the one-line form cannot carry (cmdCommandNeedsFile). */
+const fileStepShellOf = (runsIn: ReturnType<typeof postConnectShell>, plain: boolean, command: string | undefined): FileStepShell | undefined => (runsIn === 'cmd' ? (command !== undefined && cmdCommandNeedsFile(command, plain) ? 'cmd' : undefined) : runsIn === 'git-bash' && !plain ? 'git-bash' : undefined)
+
+/** A value as a bash single-quoted word: each `'` closed, escaped and opened again. */
+const bashLiteral = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`
+
+/**
+ * The file a post-connect command runs from (see the block's note): the
+ * command, then the step's own lines for `shell`. Throws for Git Bash when
+ * the record keeps no cmd.exe to take its environment through.
+ *
+ * 2.1.3-beta.39 (lane CPC39), `statusOnly` (cmd.exe): the file of a container
+ * config's command run on its machine as a step of its own (machineStepLaunchSpec):
+ * the command's lines, then `exit %errorlevel%`, and nothing is written for a
+ * line to take back (no environment, no folder: the step hands none on), so the
+ * step's cmd.exe ends under /c with the command's last status.
+ */
+export function postConnectFileOf(m: RemoteMachineRecord, command: string, shell: FileStepShell, statusOnly = false): { name: string; content: string } {
+  const env = `"%${STEP_FOLDER_ENV}%\\${POST_ENV_FILE}"`
+  if (shell === 'cmd' && statusOnly) return { name: POST_CONNECT_FILE, content: `${[...command.split(/\r\n|\r|\n/), 'exit %errorlevel%'].join('\r\n')}\r\n` }
+  if (statusOnly) throw new Error('only a cmd.exe command has a status-only file')
+  if (shell === 'cmd') {
+    // No `chcp` line here, whatever the command holds: the line of cmd.exe sets the code page before the step (stepLine, `wide`).
+    const lines = [
+      ...command.split(/\r\n|\r|\n/),
+      `set "${STEP_STATUS}=%errorlevel%"`,
+      `set "${STEP_DONE}=1"`,
+      `(set) > ${env}`,
+      `cd > "%${STEP_FOLDER_ENV}%\\${POST_CD_FILE}"`,
+      `exit %${STEP_STATUS}%`,
+    ]
+    return { name: POST_CONNECT_FILE, content: `${lines.join('\r\n')}\r\n` }
+  }
+  const out = `"$${STEP_FOLDER_ENV}/${POST_ENV_FILE}"`
+  const cmdExe = bashLiteral(windowsCmdExe(m))
+  const lines = [
+    // The environment as it stands before the command, written by the same `set`, so the line sets again only what the command changed. The file runs
+    // as a script first (the step names no -i): that bash is not interactive, so it has read no ~/.bashrc and /etc/bash.bashrc, and what they export is
+    // not in the baseline and reaches the CLI. It then starts bash again as an interactive one on this very file (`exec`), which skips the baseline (`*i*`)
+    // and drops its history first (an interactive bash writes every line it read to ~/.bash_history at exit, and the command may hold a secret; the start-up files have run by then,
+    // so a HISTFILE they set goes too). HISTFILE is normally not exported, so the CLI's environment is unchanged; one a start-up file exports no longer reaches the CLI (harmless). Nothing else changes.
+    `case $- in *i*) unset HISTFILE;; *) ${cmdExe} //c set > "$${STEP_FOLDER_ENV}/${PRE_ENV_FILE}"; exec "$BASH" -i "$0";; esac`,
+    ...command.split(/\r\n|\r|\n/),
+    'aicc_s=$?',
+    // The dump, in a subshell that leaves out every function and every variable whose value holds a line end: the take reads the dump line by line, and a
+    // continuation line (the rest of an exported function, a PEM or JSON value) is no `NAME=value`, so it made the take fail and the tab say the command failed.
+    // The loop's own variable is unset before the dump: a command that left allexport on (`set -a`) would have exported it, and the CLI would get it.
+    `(IFS=$' \\t\\n'; set -f; unset -f $(compgen -A function); for aicc_n in $(compgen -e); do [[ \${!aicc_n} == *$'\\n'* ]] && unset "$aicc_n"; done; unset aicc_n; ${cmdExe} //c set) > ${out}`,
+    `echo ${STEP_DONE}=1 >> ${out}`,
+    'exit $aicc_s',
+  ]
+  return { name: POST_CONNECT_FILE, content: `${lines.join('\n')}\n` }
+}
+
+/** Whether a post-connect command holds a character outside ASCII: cmd.exe reads its file's bytes in the console's code page, so such a command is read under 65001 (UTF-8, as the file is written). */
+// eslint-disable-next-line no-control-regex
+export const postConnectIsWide = (command: string | undefined): boolean => command !== undefined && /[^\x00-\x7f]/.test(command)
+
+/**
+ * The session's own files a post-connect command needs on machine `m`: the
+ * command file (postConnectFileOf), for a tab whose command runs from one;
+ * none otherwise (a login shell of the sh family, PowerShell, a cmd.exe
+ * command the one-line form carries, and a Terminal only tab in Git Bash run
+ * the command from their own wrapper's variable).
+ * `plain`: a Terminal only tab or a partner terminal.
+ */
+export function postConnectFilesOf(m: RemoteMachineRecord, command: string | undefined, plain: boolean): RemoteLaunch['files'] {
+  if (command === undefined || command.trim() === '' || hostFlavour(m) !== 'windows') return []
+  const shell = fileStepShellOf(postConnectShell(m), plain, command)
+  return shell === undefined ? [] : [postConnectFileOf(m, command, shell)]
+}
+
+/** What the line of cmd.exe does before the step and after it, for the
+ *  step's own files (the folder's variable, expanded as the line is read).
+ *  A file is emptied by `(break) >`, which leaves a file of no bytes and the
+ *  status of the step as it was: `echo.>` leaves a line of one space, which
+ *  the `for /f` that takes the environment back reads as `set " "`, and that
+ *  prints every variable into the tab (seen when a step ended before its last
+ *  lines). `@` in the loop: a command in a `for` body is shown as it runs, and
+ *  one of them would show every variable of the environment. */
+const stepFile = (name: string): string => `"%${STEP_FOLDER_ENV}%\\${name}"`
+const stepEmptyEnv = `(break) > ${stepFile(POST_ENV_FILE)} & (break) > ${stepFile(PRE_ENV_FILE)}`
+const stepEmptyBoth = `${stepEmptyEnv} & (break) > ${stepFile(POST_CONNECT_FILE)}`
+/** The line's own environment, as `set` prints it, written after the step for cmd.exe (a Git Bash step writes it as its first line): the baseline for stepTake. */
+const stepBaseline = `(for /f "eol== delims=" %b in ('set') do @echo(%b) > ${stepFile(PRE_ENV_FILE)}`
+/** The step's environment taken back: each line of it that is not a line of the baseline is set again (`set "NAME=value"`), so a value the command never touched is not read back through the console's code page. */
+const stepTake = `(for /f "usebackq eol== delims=" %a in (${stepFile(POST_ENV_FILE)}) do @(set "${STEP_SAME}=" & (for /f "usebackq eol== delims=" %b in (${stepFile(PRE_ENV_FILE)}) do @if "%a"=="%b" set "${STEP_SAME}=1") & if not defined ${STEP_SAME} set "%a")) & set "${STEP_SAME}="`
+/** The console's code page set to UTF-8 before the step, for a command with a letter outside ASCII. */
+const STEP_UTF8 = 'chcp 65001>nul'
+
+/** The step's run: the ssh shell reading the command file (see the block's note). `wide`: a command with a letter outside ASCII, which cmd.exe reads from the file itself under UTF-8, not through a pipe. */
+function stepRun(m: RemoteMachineRecord, shell: FileStepShell, wide: boolean): string {
+  const file = stepFile(POST_CONNECT_FILE)
+  if (shell === 'git-bash') return `"${windowsOuterShellProgram(m)}" ${file}`
+  return wide ? `"${windowsCmdExe(m)}" /d /q /k "@echo off" < ${file}` : `"${windowsCmdExe(m)}" /d /v:on /c type "!${STEP_FOLDER_ENV}!\\${POST_CONNECT_FILE}" | "${windowsCmdExe(m)}" /d /q /k "@echo off"`
+}
+
+/** The step, then what takes its environment back; `then` runs where the step reached its last lines, else the line ends with the step's status. `wide`: a command with a letter outside ASCII (cmd.exe's step reads it as UTF-8). */
+function stepLine(m: RemoteMachineRecord, shell: FileStepShell, then: string, wide: boolean): string {
+  const utf8 = shell === 'cmd' && wide ? `${STEP_UTF8} & ` : ''
+  // A Git Bash step writes its baseline itself, before the command (postConnectFileOf); cmd.exe's is written by this line after the step, in the code page the step's own `set` wrote in.
+  const baseline = shell === 'cmd' ? `${stepBaseline} & ` : ''
+  return `set "${STEP_DONE}=" & (call ) & ${stepEmptyEnv} & ${utf8}${stepRun(m, shell, wide)} & ${baseline}${stepTake} & ${stepEmptyBoth} & if not defined ${STEP_DONE} (exit) else (set "${STEP_FOLDER_ENV}=" & set "${STEP_DONE}=" & set "${STEP_STATUS}=" & ${then})`
+}
 
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a Terminal
  * only tab's post-connect command on a Windows machine whose ssh shell is
- * cmd.exe (`cmd`, windowsCmdExe's): `/s /k` with CMD_TAKE_COMMAND, the
- * command carried in POST_CONNECT_ENV, never on the line itself. `/k` keeps
- * cmd.exe after the command as the tab's shell, with its folder and the
- * variables it set, as the usual path's typed line leaves its prompt;
- * Ctrl-C in the command comes back to that prompt, and `exit` in it ends
- * the tab. Without `/d`, so cmd.exe's AutoRun runs first, as for
- * `ssh host`.
+ * cmd.exe (windowsCmdExe's): `/s /k` with CMD_TAKE_COMMAND, the command
+ * carried in POST_CONNECT_ENV, never on the line itself. `/k` keeps cmd.exe
+ * after the command as the tab's shell, with its folder and the variables it
+ * set, as the usual path's typed line leaves its prompt; Ctrl-C in the
+ * command comes back to that prompt, and `exit` in it ends the tab. Without
+ * `/d`, so cmd.exe's AutoRun runs first, as for `ssh host`.
+ *
+ * 2.1.3-beta.39 (lane LEG39, PR 3), with `step` (a command that holds `%`:
+ * cmdCommandNeedsFile): the step (the block's note) in place of the one
+ * line, then the folder the command left (cmd.exe's `cd`), and `/k` keeps
+ * cmd.exe after it as the tab's shell, with the variables the step left.
+ * Ctrl-C in the step ends the line before it takes them back: the tab's
+ * shell is there, with AICC_STEP_FOLDER still set and nothing the command
+ * set. `wide`: the command holds a letter outside ASCII.
  */
-export function windowsCmdPlainLine(cmd: string): string {
-  return `"${cmd}" /s /k "${CMD_TAKE_COMMAND}"`
+export function windowsCmdPlainLine(m: RemoteMachineRecord, step?: { wide: boolean }): string {
+  if (step === undefined) return `"${windowsCmdExe(m)}" /s /k "${CMD_TAKE_COMMAND}"`
+  // The folder is set only when the command moved it: read back through the console's code page, the folder the tab started in (a home with a letter the page lacks) would not be found, and `cd /d` would print an error at every start.
+  // The folder the line is in is written by a child cmd.exe (`for /f` over `cd`), as the step's own `cd` is, so both files hold the same bytes: the line's own `cd >` writes in the code page it started with, which a `chcp` before the step leaves behind.
+  const cd = `(for /f "delims=" %e in ('cd') do @echo(%e) > ${stepFile(PRE_CD_FILE)} & (for /f "usebackq delims=" %c in (${stepFile(POST_CD_FILE)}) do @(set "${STEP_SAME}=" & (for /f "usebackq delims=" %d in (${stepFile(PRE_CD_FILE)}) do @if "%c"=="%d" set "${STEP_SAME}=1") & if not defined ${STEP_SAME} cd /d "%c")) & set "${STEP_SAME}="`
+  return `"${windowsCmdExe(m)}" /s /k "${stepLine(m, 'cmd', cd, step.wide)}"`
+}
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): the exact cmd.exe line of a container config's own
+ * post-connect command, run on its Windows machine as a step of its own
+ * (machineStepLaunchSpec). `/c`, so cmd.exe ends with the command's status
+ * (a `/k` shell would never end), and `/d`, so no AutoRun runs the step has
+ * no use for. The one-line form (no `step`) is CMD_STEP_COMMAND: the command
+ * from POST_CONNECT_ENV, read once as the line is parsed, never on the
+ * line itself. With `step` (a command that holds `%`: cmdCommandNeedsFile) the
+ * command runs from its file (postConnectFileOf's status-only ending) by
+ * the same read as a Terminal only tab's (stepRun), under code page 65001
+ * when `wide`; the line then empties the file and ends with the step's
+ * status (the tail's note), so the step's status is cmd.exe's exit code.
+ */
+export function windowsCmdStepLine(m: RemoteMachineRecord, step?: { wide: boolean }): string {
+  if (step === undefined) return `"${windowsCmdExe(m)}" /d /s /c "${CMD_STEP_COMMAND}"`
+  const utf8 = step.wide ? `${STEP_UTF8} & ` : ''
+  // The file is emptied once the step ran, and the status is kept: a lone `(break) >` leaves cmd.exe's exit code at 0 (measured on
+  // Windows 11: the step's status was lost), so the status is read first (`call set`, which expands `%^errorlevel%` on its second
+  // pass, with no space before the `&` that follows, so the value has none), and the line ends with a child cmd.exe that exits with it.
+  const tail = `call set ${STEP_STATUS}=%^errorlevel%& (break) > ${stepFile(POST_CONNECT_FILE)} & call "${windowsCmdExe(m)}" /d /c exit %^${STEP_STATUS}%`
+  return `"${windowsCmdExe(m)}" /d /s /c "${utf8}${stepRun(m, 'cmd', step.wide)} & ${tail}"`
 }
 
 /** Text for a cmd.exe `echo` inside a bracketed block of its line: the
@@ -958,42 +1509,49 @@ const cmdEchoText = (text: string): string => text.replace(/[\^&|<>()]/g, (c) =>
 const WINDOWS_PLAIN_SHELL = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
 
 /**
- * 2.1.3-beta.30 (plan C7, step L6.5): the exact cmd.exe line of a CLI tab
- * with a post-connect command on a Windows machine whose ssh shell is
- * cmd.exe, as POST_CONNECT_CLI_WRAPPER is for the sh family: the command
- * (CMD_TAKE_COMMAND, the status reset first) in the home folder; when it
- * succeeded (status 0), the session's folder, the CLI's start, and `exit`
- * after it, so the tab ends with the CLI; when it failed or the folder is
- * not there, one line that says why, and cmd.exe as a plain shell (`/k`).
- * `/v:off`, so a `!` on the line is a letter. The CLI's program, its values
- * and the CLI's name are on the line in double quotes, so each of them with
- * `%`, `"` or a control character (and a shim with `&` or `^`) is refused
- * with a sentence (windowsProgramIsShim, checkWindowsLineValues).
- * 2.1.3-beta.30 (lane L7 part 2f): the folder is not on the line: the line
- * names CMD_FOLDER_ENV, which the launch's `env` carries, so a folder with
- * `%` or any other character Windows allows in a path starts there; only a
- * `"` (Windows forbids it) or a control character in it is refused.
+ * 2.1.3-beta.30 (plan C7, step L6.5), 2.1.3-beta.39 (lane LEG39, PR 3): the
+ * exact cmd.exe line of a CLI tab with a post-connect command on a Windows
+ * machine, as POST_CONNECT_CLI_WRAPPER is for the sh family: the command in
+ * the home folder (CMD_TAKE_COMMAND's one line, the status reset first; or,
+ * with `step`, the step of the block's note, whose `shell` is the ssh shell
+ * that reads the command file, cmd.exe or Git Bash: the line itself is
+ * cmd.exe's from the record's SystemRoot either way); when it succeeded (status 0), the
+ * session's folder, the CLI's start, and `exit` after it, so the tab ends
+ * with the CLI; when it failed or the folder is not there, one line that
+ * says why, and cmd.exe as a plain shell (`/k`). `/v:off`, so a `!` on the
+ * line is a letter. The CLI's program, its values and the CLI's name are on
+ * the line in double quotes, so each of them with `%`, `"` or a control
+ * character (and a shim with `&` or `^`) is refused with a sentence
+ * (windowsProgramIsShim, checkWindowsLineValues). 2.1.3-beta.30 (lane L7
+ * part 2f): the folder is not on the line: the line names CMD_FOLDER_ENV,
+ * which the launch's `env` carries, so a folder with `%` or any other
+ * character Windows allows in a path starts there; only a `"` (Windows
+ * forbids it) or a control character in it is refused. The session's own
+ * folder, where the step's files are, rides in STEP_FOLDER_ENV the same way.
  * Lane L7 part 2f's fix round (the independent review): the CLI starts only
  * when `cd /d` went there (`&&`); a folder that is there but cannot be
- * entered (one the account has no right to enter, or a network path, which
- * cmd.exe will not make its current folder) gives the folder's line and a
- * plain shell (`||`), as the sh wrapper does (`cd -- "$aicc_dir" ||`).
- * Before, the CLI started in the home folder, the launch's own, unsaid.
- * A command that takes the rest of the line with it
- * (post-connect-shape.ts cmdCommandTakesTheLine) never gets here: the
- * route keeps it on the usual path (route.ts `windowsCmdLine`).
+ * entered gives the folder's line and a plain shell (`||`), as the sh
+ * wrapper does (`cd -- "$aicc_dir" ||`). Every command the step runs is
+ * read by the shell as a typed line, so no shape of command takes the
+ * CLI's start with it (the one-line form's `rem`, `if`, `for`, a label or an
+ * open quote did).
  */
-export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[]): { argv: string[]; line: string; env: Record<string, string> } {
+export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: string, program: string, args: readonly string[], step?: { shell: FileStepShell; folder: string; wide?: boolean }): { argv: string[]; line: string; env: Record<string, string> } {
   const shim = windowsProgramIsShim(m, program)
   checkWindowsLineValues(m, program, shim ? [...args, name] : [program, ...args, name])
   // eslint-disable-next-line no-control-regex
-  if (/["\x00-\x1f\x7f]/.test(folder)) throw new Error(`the session's folder on ${m.host} holds a character cmd.exe would act on (" or a control character), so it is not started through the session helper`)
+  if (/["\x00-\x1f\x7f]/.test(folder) || (step !== undefined && /["\x00-\x1f\x7f]/.test(step.folder))) throw new Error(`the session's folder on ${m.host} holds a character cmd.exe would act on (" or a control character), so it is not started through the session helper`)
   const cmd = windowsCmdExe(m)
-  const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with & (call ) in the config's After connecting, run, and ${name} starts anyway.]`)}`
+  const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ${step?.shell === 'git-bash' ? '; true' : '& (call )'} in the config's After connecting, run, and ${name} starts anyway.]`)}`
   const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
   const start = `cd /d "%${CMD_FOLDER_ENV}%\\" && ("${program}"${windowsLineArgs(args)} & exit) || (${noFolder})`
   const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%${CMD_FOLDER_ENV}%\\" (${start}) else (${noFolder})`
-  return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & set "${CMD_FOLDER_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"`, env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, '') } }
+  if (step === undefined) return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & set "${CMD_FOLDER_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"`, env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, '') } }
+  return {
+    argv: [cmd],
+    line: `"${cmd}" /v:off /s /k "set "${CMD_FOLDER_ENV}=" & ${stepLine(m, step.shell, tail, step.wide === true)}"`,
+    env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, ''), [STEP_FOLDER_ENV]: step.folder.replace(/\\+$/, '') },
+  }
 }
 
 /** 2.1.3-beta.30 (plan C7, step L6.5): a script as Windows PowerShell's
@@ -1022,6 +1580,27 @@ const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-I
  * the tab.
  */
 export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }`
+
+/** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` set. */
+const PS_RUN_COMMAND = 'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }'
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): Windows PowerShell's (or PowerShell 7's) script for
+ * a container config's own post-connect command, run on its machine as a step
+ * of its own (machineStepLaunchSpec), started `-EncodedCommand` with no
+ * -NoExit, so PowerShell ends when the script does: the command (taken from
+ * POST_CONNECT_ENV, that variable cleared, and run as powershellCliScript runs
+ * it, its failure read as sh reads a status) in the home folder, then exit 1
+ * after a failed command and 0 after a clean one. An `exit N` in the command
+ * ends PowerShell with N. Nothing is handed on and no sudo answer is made.
+ */
+export const POWERSHELL_STEP_SCRIPT = [
+  PS_TAKE_COMMAND,
+  '$aicc_failed = $true',
+  PS_RUN_COMMAND,
+  'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+  'if ($aicc_failed) { exit 1 } else { exit 0 }',
+].join('\n')
 
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a CLI
@@ -1072,10 +1651,8 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
   return [
     PS_TAKE_COMMAND,
     '$aicc_failed = $true',
-    // The command's last step's own success ($?), read on a line after it,
-    // as sh reads the status of a command's last step; an error that stops
-    // it leaves $aicc_failed set.
-    'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
+    // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND).
+    PS_RUN_COMMAND,
     'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
     `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
     `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
@@ -1107,7 +1684,7 @@ function powershellShimStart(m: RemoteMachineRecord, folder: string, program: st
   ].join('; ')
 }
 
-/** 2.1.3-beta.26 (planning #486; ADR-030 D8): a CLI tab's post-connect
+/** 2.1.3-beta.26 (ADR-030 D8): a CLI tab's post-connect
  *  command, the step before its CLI (POST_CONNECT_CLI_WRAPPER), and the CLI's
  *  name for the line the tab is shown when the CLI is not started. */
 export interface PreLaunch {
@@ -1115,7 +1692,7 @@ export interface PreLaunch {
   readonly name: string
 }
 
-/** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper is. */
+/** 2.1.3-beta.26: what a plain terminal through the helper is. */
 export interface PlainTerminal {
   /** A session's partner terminal (its PTY id ends in `-partner`), or else a
    *  Terminal only tab. Each opens in the session's folder there, as the
@@ -1125,13 +1702,13 @@ export interface PlainTerminal {
    *  folder, as on the usual path. */
   partner: boolean
   /** A Terminal only tab's post-connect command (D20), run first; none when
-   *  it is only spaces. The route sends one only to a machine whose login
-   *  shell is of the sh family (route.ts postCommandShell). */
+   *  it is only spaces. Run by the machine's login shell's kind
+   *  (route.ts postConnectShell). */
   postCommand?: string
 }
 
 /**
- * 2.1.3-beta.26 (planning #485; ADR-030 parity rows Plain terminal and
+ * 2.1.3-beta.26 (ADR-030 parity rows Plain terminal and
  * Partner terminal, D20): a plain terminal's launch on machine `m`: the host
  * user's login shell itself (`-il` for one of the sh family, `-l` for any
  * other, as sshd starts it as a login shell on the usual path), with the host
@@ -1139,8 +1716,11 @@ export interface PlainTerminal {
  * remoteLaunchSpec gives a CLI. With a post-connect command (a Terminal only
  * tab's, D20): `<shell> -il -c POST_CONNECT_WRAPPER <shell>`, the command in
  * POST_CONNECT_ENV. Nothing of any provider: no CLI, no session files, no
- * status line, hooks or tools. Throws for a post-connect command on a login
- * shell outside the sh family (the route keeps such a tab on the usual path).
+ * status line, hooks or tools. A login shell outside the sh family (2.1.3-beta.39, lane
+ * LEG39, PR 2): fish `<shell> -il -c FISH_POST_CONNECT`, csh and tcsh
+ * `<shell> -ic CSH_POST_CONNECT` (each with LOGIN_PLAIN_TAIL and the shell as the
+ * hand-over, in the environment), any other `/bin/sh -il -c OTHER_POST_CONNECT_WRAPPER
+ * <shell>`.
  *
  * 2.1.3-beta.37 (the remote Terminal-only folder report; the owner's parity
  * rule): in the session's folder there (sessionFolderOn), a Terminal only
@@ -1150,7 +1730,7 @@ export interface PlainTerminal {
  * The folder is the one it is given: index.ts plainTerminalLaunchOf gives
  * none (the home folder) to a Terminal only tab that enters a container.
  */
-export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
+export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch, stepFolder?: string): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
   // 2.1.3-beta.30 (plan C7, step L6.5): run by the machine's own shell
   // (route.ts postConnectShell), as remoteLaunchSpec's.
@@ -1165,16 +1745,104 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
       ? [windowsShell, '-NoExit', '-EncodedCommand', powershellEncoded(POWERSHELL_PLAIN_SCRIPT)]
       : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
     : postCommand !== undefined
-      ? [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
+      ? runsIn === 'fish' || runsIn === 'csh'
+        ? loginShellArgv(m, runsIn)
+        : runsIn === 'other'
+          ? ['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_WRAPPER, m.shell]
+          : [m.shell, '-il', '-c', POST_CONNECT_WRAPPER, m.shell]
       : [m.shell, m.shellIsSh ? '-il' : '-l']
-  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdPlainLine(windowsShell) : undefined
+  // 2.1.3-beta.39 (lane LEG39, PR 3): cmd.exe runs the command from its file (postConnectFileOf), in the session's own folder, stepFolder.
+  const fileStep = fileStepShellOf(runsIn, true, postCommand)
+  if (fileStep !== undefined && stepFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
+  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdPlainLine(m, fileStep === 'cmd' ? { wide: postConnectIsWide(postCommand) } : undefined) : undefined
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
-  // 2.1.3-beta.26 (planning #488): the sudo answer's variables, only beside a
+  // 2.1.3-beta.26: the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
-  const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
-  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
+  // 2.1.3-beta.39 (lane LEG39, PR 2): none for fish and csh (SUDO_STEP is sh text, and their command does not run in sh).
+  const sudoEnv = (runsIn === 'sh' || runsIn === 'other') && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
+  const loginEnv: Record<string, string> = postCommand !== undefined && (runsIn === 'fish' || runsIn === 'csh') ? { [POST_CONNECT_TAIL_ENV]: LOGIN_PLAIN_TAIL, [POST_CONNECT_HAND_ENV]: shWords([m.shell]) } : {}
+  const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined && fileStep === undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...loginEnv, ...(fileStep !== undefined && stepFolder !== undefined ? { [STEP_FOLDER_ENV]: stepFolder.replace(/\\+$/, '') } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
   return { argv, cwd: sessionFolderOn(m, remotePath), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+}
+
+/** The id the step of a tab with a post-connect command on its machine has: its own session of the helper (remoteSessionId), made for the tab (RemoteSessionOptions.step), so the step never shares a folder or a holder with the tab. */
+export const stepPtyId = (appPtyId: string): string => `${appPtyId}:step`
+
+/** 2.1.3-beta.39 (lane CPC39): the words of a container config's command that did not succeed on the machine (the tab's log and its note), by how its step ended. */
+export function stepFailureWhy(code: number): string {
+  const tail = 'so nothing was started in its container'
+  // -1 is the link's loss and also what the machine's holder reports when it cannot read a status (holder.rs): the words say both.
+  if (code === LOST_EXIT_CODE) return `its config's post-connect command did not end with a status on the machine (the link dropped, or no status could be read), ${tail}`
+  if (code === NO_EXIT_CODE) return `its config's post-connect command ended on the machine with no exit status, ${tail}`
+  if (code === 130) return `its config's post-connect command was stopped (Ctrl-C) on the machine, ${tail}`
+  return `its config's post-connect command ended with exit status ${code} on the machine, ${tail}`
+}
+
+/** The log line of how a container config's command ended on the machine (2.1.3-beta.39, lane CPC39). */
+function stepEndLine(appPtyId: string, code: number): string {
+  if (code === LOST_EXIT_CODE) return `[remote-helper] ${appPtyId}: its post-connect command did not end with a status on the machine (the link dropped, or no status could be read)`
+  if (code === NO_EXIT_CODE) return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with no exit status`
+  return `[remote-helper] ${appPtyId}: its post-connect command ended on the machine with exit status ${code}`
+}
+
+/**
+ * 2.1.3-beta.39 (lane CPC39): the launch of a container config's own post-connect
+ * command on its MACHINE, as a one-shot step of its own through the session
+ * helper (RemoteSessionOptions.step): the command and nothing else, in the
+ * machine's home folder, by `shell` (route.ts postConnectShell: the machine's own
+ * way to run a command, which `shell` must be). It ends with the command's exit
+ * status, and the tab enters its container only on 0.
+ *
+ * - the sh family (Linux and Mac): `<shell> -il -c MACHINE_STEP_WRAPPER <shell>`;
+ * - fish: `<shell> -il -c FISH_STEP`; csh and tcsh: `<shell> -ic CSH_STEP` (2.1.3-beta.39,
+ *   lane LEG39, PR 2: the command in that shell's own syntax, ending with its status);
+ *   any other login shell: `/bin/sh -il -c MACHINE_STEP_WRAPPER <shell>`, the command read as sh text;
+ * - cmd.exe: windowsCmdStepLine, the command taken from POST_CONNECT_ENV (a
+ *   command that holds `%`: from the session's own file, with its status-only
+ *   ending, in `stepFolder`, the step's own session folder, which the caller names);
+ * - Windows PowerShell and PowerShell 7 (the program the record keeps):
+ *   `-EncodedCommand` with POWERSHELL_STEP_SCRIPT;
+ * - Git Bash (the program the record keeps): the plain launch form, with
+ *   GIT_BASH_STEP_WRAPPER in GIT_BASH_WRAPPER_ENV.
+ *
+ * It takes NO sudo parameter and makes no sudo answer: the step has no token and
+ * no askpass, so a sudo in the command asks in the terminal, and the config's saved
+ * sudo password is the container engine's alone. Nothing of the step's
+ * environment or folder is handed on. Throws for a shell it has no form for
+ * (a Windows shell whose program the record does not keep), and for a `shell`
+ * that is not the machine's own kind.
+ */
+export function machineStepLaunchSpec(m: RemoteMachineRecord, command: string, shell: PostConnectShell, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number, stepFolder?: string): { spec: LaunchSpec; files: RemoteLaunch['files'] } {
+  if (command.trim() === '') throw new Error('a step has a post-connect command to run')
+  const runsIn = postConnectShell(m)
+  if (runsIn === undefined) throw new Error(postConnectShellRefused(m))
+  if (runsIn !== shell) throw new Error(`its machine runs a post-connect command in ${runsIn}, which is not ${shell}`)
+  const windowsShell = hostFlavour(m) === 'windows' ? windowsOuterShellProgram(m) : undefined
+  // cmd.exe runs a command that holds `%` from its file (postConnectFileOf), in the step's own folder.
+  const fileStep = runsIn === 'cmd' && cmdCommandNeedsFile(command, true)
+  if (fileStep && stepFolder === undefined) throw new Error('a post-connect command runs from a file in the session\'s own folder there, which this launch does not name')
+  const argv = windowsShell !== undefined
+    ? runsIn === 'powershell' || runsIn === 'pwsh'
+      ? [windowsShell, '-EncodedCommand', powershellEncoded(POWERSHELL_STEP_SCRIPT)]
+      : runsIn === 'git-bash' ? [windowsShell, '-i', '-c', GIT_BASH_TAKE_WRAPPER, 'bash'] : [windowsShell]
+    : runsIn === 'fish'
+      ? [m.shell, '-il', '-c', FISH_STEP]
+      : runsIn === 'csh'
+        ? [m.shell, '-ic', CSH_STEP]
+        : runsIn === 'other'
+          ? ['/bin/sh', '-il', '-c', MACHINE_STEP_WRAPPER, m.shell]
+          : [m.shell, '-il', '-c', MACHINE_STEP_WRAPPER, m.shell]
+  const line = windowsShell !== undefined && runsIn === 'cmd' ? windowsCmdStepLine(m, fileStep ? { wide: postConnectIsWide(command) } : undefined) : undefined
+  const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+  const env: Record<string, string> = {
+    ...own,
+    ...terminalEnv,
+    ...(fileStep ? { [STEP_FOLDER_ENV]: stepFolder!.replace(/\\+$/, '') } : { [POST_CONNECT_ENV]: command }),
+    ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_STEP_WRAPPER } : {}),
+  }
+  const spec: LaunchSpec = { argv, cwd: sessionFolderOn(m, undefined), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+  return { spec, files: fileStep ? [postConnectFileOf(m, command, 'cmd', true)] : [] }
 }
 
 class Emitter<T> {
@@ -1230,24 +1898,24 @@ async function afterEnding(sid: string): Promise<void> {
   if (timer) clearTimeout(timer)
 }
 
-/** 2.1.3-beta.25 (aicc_planning#484): a let-go that waits for the writes
+/** 2.1.3-beta.25: a let-go that waits for the writes
  *  owed to its tab (RemoteHelperPty.owedWrite): the tab's next start (a
  *  Restart reuses the id) waits for it, as for an ending, so the Enter owed
  *  to the session goes before another connection takes the holder. */
-function waitBeforeNextStart(sid: string, until: Promise<void>): void {
+export function waitBeforeNextStart(sid: string, until: Promise<void>): void {
   const prior = endings.get(sid)
   const whole = prior ? Promise.all([prior.catch(() => undefined), until]).then(() => undefined) : until
   endings.set(sid, whole)
   void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
 }
 
-/** 2.1.3-beta.25 (aicc_planning#484): the longest a tab kept until it is
+/** 2.1.3-beta.25: the longest a tab kept until it is
  *  ended, closed, restarted or quit, waits for the writes owed to it (a
  *  canvas note's Enter, PROMPT_ENTER_DELAY_MS after its line) before it lets
  *  go of its holder. */
 export const OWED_WRITE_WAIT_MS = 3_000
 
-/** 2.1.3-beta.25 (aicc_planning#484): the longest an attach to a kept
+/** 2.1.3-beta.25: the longest an attach to a kept
  *  session waits for its `standin` read (readKeptStandIn), which runs before
  *  the terminal is shown. Just over ssh's own ConnectTimeout (8 s, ssh-exec.ts),
  *  so a slow connect still answers; a host that stalls past it holds the
@@ -1263,7 +1931,7 @@ class FinalError extends Error {}
  *  it), given the refusal's own sentence (machines.ts refusalText). A tab's
  *  start (startHolder) and the bridge it attaches by (connectOnce) say it the
  *  same way. It does not tell the tab's next step: the tab's note does
- *  (direct). planning #527. */
+ *  (direct). */
 function launcherRefusedText(host: string, why: string): string {
   return `${host} did not start the session helper: ${why}`
 }
@@ -1320,11 +1988,14 @@ export interface RemoteSessionOptions {
    *  read first, the session's files written before the launch and removed at
    *  its end, and the keep-lists. Absent: none of that, the spec alone. */
   plan?: RemoteLaunchPlan
-  /** 2.1.3-beta.26 (planning #485): what the program it launches is called in
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): a plain terminal's files of core's own (a tab with a plan carries
+   *  them on its plan: RemoteLaunchPlan.ownFiles). Absent: none. */
+  ownFiles?: RemoteLaunch['files']
+  /** 2.1.3-beta.26: what the program it launches is called in
    *  its notes when it has no plan (a plain terminal's login shell). Absent:
    *  its plan's name, else Claude Code. */
   programName?: string
-  /** 2.1.3-beta.26 (planning #485, review fix round): the folder its launch
+  /** 2.1.3-beta.26: the folder its launch
    *  is made in once more when the holder could not start it in `spec.cwd`
    *  (`io`; a later launch may try again): a plain terminal's home folder
    *  there (a partner's; from 2.1.3-beta.37 a Terminal only tab's too), as
@@ -1340,7 +2011,7 @@ export interface RemoteSessionOptions {
   /** The holder's kind (2.1.3-beta.19 section 1.2): `away` (a plain SSH
    *  tab's; the default) or `until-ended` (an SSH Persistent tab's). */
   kind?: HolderKind
-  /** planning #489 (route.ts Route.anchored): the holder starts from an exec
+  /** Route.ts Route.anchored: the holder starts from an exec
    *  that stays open until the tab ends (scripts.ts `anchor`), on a machine
    *  whose logind ends the user's processes when the login that started them
    *  ends (a sign-in tab's too). That exec closes once the holder has
@@ -1350,13 +2021,13 @@ export interface RemoteSessionOptions {
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
-  /** 2.1.3-beta.26 (planning #488): the sudo password the tab's config saves
+  /** 2.1.3-beta.26: the sudo password the tab's config saves
    *  for its post-connect command, and the token its launch carries
    *  (SUDO_ENV.token): the tab's connections ack `sudo`, and one ask carrying
    *  that token is answered with the password (RemoteDriver.answerSudo).
    *  Absent: they ack no `sudo`. Never logged. */
   sudo?: { readonly token: string; readonly secret: string }
-  /** planning #498 (Restart Claude Code, or Codex, on its machine): the start
+  /** Restart Claude Code, or Codex, on its machine: the start
    *  after that Restart. Its earlier session there was ended by the Restart's
    *  kill (RemoteHelperPty.endAtRestart); one still found kept for the tab
    *  (that end not done yet) is ended first and never attached to, so the
@@ -1367,6 +2038,31 @@ export interface RemoteSessionOptions {
    *  that disagrees with the machine's record (jobReadingChange), so the
    *  record can be corrected. Absent: the tab's note and the log say it. */
   onJobReading?: (reading: WindowsJobReading) => void
+  /** 2.1.3-beta.39 (containers under machines): the tab runs in a container of `machine`. Its start opens the
+   *  container first (container.ts), then makes its launch again for the container's own record, which the
+   *  rest of the start runs from (`machine`, `plan` and `spec` above are the provisional ones a launch could
+   *  be made from before the container was read). Absent: a tab on the machine itself. */
+  container?: ContainerStart
+  /** 2.1.3-beta.39 (lane CPC39): the container config's own command, run FIRST on `machine` as a one-shot step session of its own
+   *  (a nested session of this module: its id is stepPtyId(appPtyId), its holder the away kind, anchored where `anchored`, no
+   *  plan, no account, no sudo answer, no container). The tab enters its container only when the step ends with exit status 0;
+   *  any other end (a status, Ctrl-C, a lost link, an exit with no status) starts nothing in it, and the tab says so
+   *  (`containerCommandFailed`). `spec` is the step's launch (machineStepLaunchSpec) and `ownFiles` the command file a cmd.exe step
+   *  reads. `machine` is the machine's OWN record: the tab's `machine` is the provisional one of a container (a Linux container's
+   *  rules, with a Windows machine's fields gone), and a step is a program of the machine itself. Only with `container`. */
+  step?: { spec: LaunchSpec; machine: RemoteMachineRecord; ownFiles?: RemoteLaunch['files']; anchored?: boolean }
+  /** 2.1.3-beta.39 (lane CPC39): this session IS a container tab's step (its holder's exit with no status ends it with NO_EXIT_CODE, never 0). Set by RemoteHelperPty for the session it nests; no caller sets it. */
+  asStep?: true
+}
+
+/** What a tab in a container needs of its start (index.ts makes it from the route's container). */
+export interface ContainerStart {
+  /** Open the container: read it, start it where its entry says to, place the helper in it (container.ts openContainer). */
+  open(): Promise<ContainerOpen>
+  /** The launch the tab's program runs with, made for the container's own record. Throws where it cannot be made. */
+  rebuild(m: RemoteMachineRecord): { plan?: RemoteLaunchPlan; spec: LaunchSpec }
+  /** A refusal said on the tab as its state (index.ts: its toast, with the action's button). */
+  refused(reason: ContainerReason, why: string): void
 }
 
 /** 2.1.3-beta.30 (plan step L6.6): the job reading a Windows hold's exec
@@ -1411,7 +2107,7 @@ export function jobReadingChange(m: Pick<RemoteMachineRecord, 'flavour' | 'host'
   return { reading, why: `the session helper on ${m.host} reads that a session there now ${now}, where its last Check ${then}, so the session started for this tab was ended` }
 }
 
-/** 2.1.3-beta.26 (planning #488): how long after a tab's start its saved sudo
+/** 2.1.3-beta.26: how long after a tab's start its saved sudo
  *  password may be given, at most; its CLI's first hook event or status line
  *  ends that sooner. */
 export const SUDO_ANSWER_WINDOW_MS = 120_000
@@ -1422,7 +2118,7 @@ export const SUDO_ANSWER_WINDOW_MS = 120_000
 export const HOLDER_LAUNCH_FAILED = 'could not start the program'
 
 /**
- * 2.1.3-beta.26 (planning #485 recheck C1): whether a launch failed because
+ * 2.1.3-beta.26: whether a launch failed because
  * the holder answered that it could not start the program, on a connection
  * that is still open. Not a local `io` of this computer's (connection.ts: a
  * connection that closed under the request, or a write that failed), which
@@ -1450,12 +2146,12 @@ export class RemoteDriver implements HelperPtyDriver {
   closed = false
   /** The bridge exec's ssh process now (for the host line and the e2e job). */
   linkPid: number | undefined
-  /** planning #489: the anchored hold's exec, open from the hold until the
+  /** The anchored hold's exec, open from the hold until the
    *  holder ended (RemoteSessionOptions.anchored). */
   private anchor: OpenExec | undefined
-  /** planning #489: its ssh process now (the e2e job's). */
+  /** Its ssh process now (the e2e job's). */
   get anchorPid(): number | undefined { return this.anchor?.pid }
-  /** planning #489: that exec ended before the tab did, with why. */
+  /** That exec ended before the tab did, with why. */
   onAnchorLost: ((why: string) => void) | undefined
   /** `direct` starts no program: it only says why (a NoticePty). */
   readonly startsNothing = true as const
@@ -1470,7 +2166,7 @@ export class RemoteDriver implements HelperPtyDriver {
   private readonly signals: RemoteSignals | undefined
   /** Set once the session's files were sent to the host: its end removes the folder. */
   private filesSent = false
-  /** 2.1.3-beta.31 (planning #536): this start's launch asked its holder to
+  /** 2.1.3-beta.31: this start's launch asked its holder to
    *  keep the session's canvas decisions (launchInbox). Not set: no launch
    *  of this run did, so an attach is a take-over of the session kept
    *  running (its launch was an earlier run's). */
@@ -1485,7 +2181,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  is not Linux, or the scripts were not written. It stays as it is while
    *  the tab re-attaches over its link (bin/ stays with the session's
    *  folder). A start that attaches to a kept session runs no `files` exec:
-   *  from 2.1.3-beta.25 (aicc_planning#484) it reads that session's own
+   *  from 2.1.3-beta.25 it reads that session's own
    *  stand-in instead (readKeptStandIn, the `standin` exec), true when it
    *  answers `clip ok` (the launch that wrote it put bin/ first on that
    *  CLI's PATH). The app's paste route reads this (RemoteHelperPty
@@ -1550,12 +2246,22 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
 
-  /** 2.1.3-beta.26 (planning #488): the sudo answer still to give
+  /** 2.1.3-beta.26: the sudo answer still to give
    *  (RemoteSessionOptions.sudo), until it is given, its CLI's first hook
    *  event or status line comes, or SUDO_ANSWER_WINDOW_MS has passed. */
   private sudoLeft: { token: Buffer; secret: string; until: number } | undefined
 
-  constructor(private readonly o: RemoteSessionOptions) {
+  /** The options of the start. A tab in a container takes the container's own record, plan and spec once the container is opened (openContainer). */
+  private o: RemoteSessionOptions
+  /** A container tab's end of its session there (container.ts), once the container was opened. */
+  private releaseContainer: (() => void) | undefined
+  /** The words a container tab that started nothing says (its state). */
+  private containerRefused: string | undefined
+  /** 2.1.3-beta.39 (lane CPC39): the container config's command did not succeed on the machine (its step ended with this code): the container is not read or entered. Set by RemoteHelperPty before prepare. */
+  stepFailure: { code: number } | undefined
+
+  constructor(o: RemoteSessionOptions) {
+    this.o = o
     if (o.sudo) this.sudoLeft = { token: Buffer.from(o.sudo.token, 'utf8'), secret: o.sudo.secret, until: Date.now() + SUDO_ANSWER_WINDOW_MS }
     this.current = { plan: o.plan, spec: o.spec }
     this.target = { host: o.machine.host, port: o.machine.port, user: o.machine.user }
@@ -1565,18 +2271,18 @@ export class RemoteDriver implements HelperPtyDriver {
       this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
-    // planning #489: a session kept until it is ended outlives every connection; an anchored one ends with its exec.
+    // A session kept until it is ended outlives every connection; an anchored one ends with its exec.
     if (o.anchored && o.kind === 'until-ended') throw new Error('a holder kept until it is ended is never anchored')
   }
 
   /**
-   * 2.1.3-beta.26 (planning #488): a sudo ask the holder passed on, from the
+   * 2.1.3-beta.26: a sudo ask the holder passed on, from the
    * helper's asker mode that sudo in the post-connect command ran. Answered
    * with the saved sudo password once: the first ask that carries this
    * launch's token (compared in constant time), before its CLI's first hook
    * event or status line and within SUDO_ANSWER_WINDOW_MS of the start.
    * Every other ask is declined, and the asker then asks in the terminal
-   * (planning #488's review; helper/src/sudo.rs tty::ask), so a wrong saved
+   * (helper/src/sudo.rs tty::ask), so a wrong saved
    * password or a second sudo is typed in the tab, as on the usual SSH path.
    * The password, the token and sudo's prompt are never logged.
    */
@@ -1598,7 +2304,7 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /**
-   * 2.1.3-beta.26 (planning #488): a tab's connection that acked `sudo`
+   * 2.1.3-beta.26: a tab's connection that acked `sudo`
    * passes its sudo asks to answerSudo, and its CLI's first hook event or
    * status line closes the answer's window (no ask after it is the
    * post-connect command's). A connection that did not ack `sudo` is left as
@@ -1642,14 +2348,14 @@ export class RemoteDriver implements HelperPtyDriver {
   private failWith(why: string, ownSteps = false): never {
     this.why = why
     this.whySteps = ownSteps ? why : undefined
-    // planning #489: a start that fails lets go of its anchored hold's exec
+    // A start that fails lets go of its anchored hold's exec
     // (every caller is a step of the start; a holder it made was ended first).
     this.closeAnchor()
     throw new Error(why)
   }
 
   /**
-   * planning #489: the hold's exec. On an anchored tab (RemoteSessionOptions
+   * The hold's exec. On an anchored tab (RemoteSessionOptions
    * .anchored) the `anchor` script: the same hold with the away clock, in an
    * exec that answers once the holder's record is out (ANCHOR_HELD) and stays
    * open, kept at once (keepAnchor), so every failure from here closes it.
@@ -1661,7 +2367,7 @@ export class RemoteDriver implements HelperPtyDriver {
     return r
   }
 
-  /** planning #489: the anchored hold's exec, kept until closeAnchor. One
+  /** The anchored hold's exec, kept until closeAnchor. One
    *  that ends first (its ssh link lost, or ended on the machine) takes the
    *  holder with it on a machine whose logind ends a login's processes: the
    *  log says so, and onAnchorLost ends the tab's session. */
@@ -1677,7 +2383,7 @@ export class RemoteDriver implements HelperPtyDriver {
     })
   }
 
-  /** planning #489: the anchored hold's exec is let go of, when there is one. */
+  /** The anchored hold's exec is let go of, when there is one. */
   private closeAnchor(): void {
     const open = this.anchor
     if (!open) return
@@ -1695,6 +2401,58 @@ export class RemoteDriver implements HelperPtyDriver {
    * written at its launch, are not written again (its end removes them).
    */
   async prepare(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
+    if (!this.o.container) return this.prepareHere(sid, label, abandoned)
+    await afterEnding(sid)
+    await this.openContainerTab(abandoned)
+    try {
+      return await this.prepareHere(sid, label, abandoned)
+    } catch (err) {
+      // The start failed after the container was opened: this tab's hold of it is let go.
+      this.dropContainer()
+      throw err
+    }
+  }
+
+  /** 2.1.3-beta.39 (containers under machines): open the container, then make the launch again for its record. */
+  private async openContainerTab(abandoned: () => boolean): Promise<void> {
+    const c = this.o.container
+    if (!c) return
+    if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
+    // 2.1.3-beta.39 (lane CPC39): the config's own command ran on the machine first and did not succeed: nothing of the container is read.
+    if (this.stepFailure) return this.refuseContainer(c, 'containerCommandFailed', stepFailureWhy(this.stepFailure.code))
+    const r = await c.open()
+    if (!r.ok) return this.refuseContainer(c, r.reason, r.why)
+    this.releaseContainer = r.release
+    if (abandoned()) { this.dropContainer(); throw new NothingStartedError('the tab was closed while it started') }
+    let made: { plan?: RemoteLaunchPlan; spec: LaunchSpec }
+    try {
+      made = c.rebuild(r.machine)
+    } catch (err) {
+      this.dropContainer()
+      // The container is read and its helper placed, and what the tab runs is not there (no CLI): a state of its own, said as the others are.
+      if (err instanceof ContainerRefusal) this.refuseContainer(c, err.reason, err.why)
+      throw err
+    }
+    this.o = { ...this.o, machine: r.machine, spec: made.spec, ...(made.plan ? { plan: made.plan } : {}), ...(this.o.cwdFallback !== undefined ? { cwdFallback: r.machine.home } : {}) }
+    this.current = { plan: made.plan, spec: made.spec }
+  }
+
+  /** A refusal of the start, said on the tab as its state (with the action that mends it, the route's map) and in its words: nothing started. */
+  private refuseContainer(c: ContainerStart, reason: ContainerReason, why: string): never {
+    this.containerRefused = routeStateLine(reason)
+    this.o.log(`[remote-helper] ${this.o.appPtyId}: nothing started, because ${why}`)
+    try { c.refused(reason, why) } catch { /* the toast is the app's own */ }
+    throw new NothingStartedError(why)
+  }
+
+  /** This tab lets go of its container (once). */
+  private dropContainer(): void {
+    const release = this.releaseContainer
+    this.releaseContainer = undefined
+    try { release?.() } catch { /* the container's own */ }
+  }
+
+  private async prepareHere(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
     await afterEnding(sid)
     if (this.o.account) {
       const refused = await this.bindAccount(this.o.account)
@@ -1703,7 +2461,7 @@ export class RemoteDriver implements HelperPtyDriver {
         // kept for this tab runs on with the sign-in it started with, so its
         // account's read only names its state (the read went to the
         // renderer) and never stops the attach; a launch it does stop.
-        // planning #498: never the session a Restart of its CLI ended.
+        // Never the session a Restart of its CLI ended.
         const kept = this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
         if (!kept) this.refuseForAccount(this.o.account, refused)
         this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
@@ -1735,6 +2493,7 @@ export class RemoteDriver implements HelperPtyDriver {
       this.adopted = true
       this.untilEnded = true
     }
+    const own = this.o.ownFiles ?? this.current.plan?.ownFiles ?? []
     // Launch or attach, now that the holder answered: which account the
     // tab's usage is filed under (statusline-watcher.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
@@ -1744,12 +2503,12 @@ export class RemoteDriver implements HelperPtyDriver {
       this.imagePasteKey = launch.imagePasteKey
       if (held.attach) {
         this.filesSent = launch.files.length > 0
-        // 2.1.3-beta.25 (aicc_planning#484): the stand-in its own launch wrote.
+        // 2.1.3-beta.25: the stand-in its own launch wrote.
         await this.readKeptStandIn(sid, launch)
         // Plan phase 5: the data-control socket its own launch was given.
         await this.readKeptWayland(sid, launch)
-      } else if (launch.files.length > 0) await this.writeFiles(sid, held.record, launch)
-    }
+      } else if (launch.files.length + own.length > 0) await this.writeFiles(sid, held.record, { ...launch, files: [...launch.files, ...own] })
+    } else if (own.length > 0 && !held.attach) await this.writeFiles(sid, held.record, { files: own })
     return held
   }
 
@@ -1765,7 +2524,7 @@ export class RemoteDriver implements HelperPtyDriver {
     return !!plan && (clipStandInFolder(this.o.machine, plan.first, plan.helper.folder) !== null || hostClipboardPaste(this.o.machine, plan.first) || plan.first.readsScreen === true)
   }
 
-  /** 2.1.3-beta.31 (planning #536): the tab's own connection asks for
+  /** 2.1.3-beta.31: the tab's own connection asks for
    *  `inbox` when its provider's CLI reads a hook's reply and its hook events
    *  go through its holder: a tab through the helper on another machine
    *  always has its hooks on its holder (its launch writes them). */
@@ -1908,7 +2667,7 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /**
-   * 2.1.3-beta.25 phase 2 (aicc_planning#481): the launch on `conn` names the
+   * 2.1.3-beta.25 phase 2: the launch on `conn` names the
    * hook kinds its CLI's events are named by, when its provider's launch
    * names its own (RemoteLaunch.hookKinds: Codex's six, PermissionRequest
    * among them) and the holder takes them (it offers HOOK_KINDS_OFFERED_WITH,
@@ -2136,7 +2895,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  into the session's bin/ folder when the launch asks for them (`clip`,
    *  with the helper's folder, which they name); a stand-in it could not write
    *  fails nothing: the start goes on, and the log says why. */
-  private async writeFiles(sid: string, record: HolderRecord, launch: RemoteLaunch): Promise<void> {
+  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'clipStandIn'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
     const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
@@ -2171,7 +2930,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.o.log(`[remote-helper] ${sid}: ${what} on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
   }
 
-  /** 2.1.3-beta.25 (aicc_planning#484): an attach to a session kept for this
+  /** 2.1.3-beta.25: an attach to a session kept for this
    *  tab writes no files, so it reads the clipboard stand-in that session's
    *  own launch wrote (the `standin` exec, which writes nothing): that launch
    *  put the session's bin/ first on its CLI's PATH, so both scripts still
@@ -2214,7 +2973,7 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The session's own folder goes (the `unsession` exec), once its holder
    *  ended. Never throws; one that is not removed stays until the next Check
    *  on the Machines page, which removes it and names it (from
-   *  2.1.3-beta.25, aicc_planning#475, the start-up list removes none).
+   *  2.1.3-beta.25, the start-up list removes none).
    *  `ended`: End's own call, whose holder answered term.end or was gone
    *  already. Its holder's record still there (`held`) is then one that
    *  holder has not dropped yet, or one it left when it was killed: list
@@ -2245,7 +3004,7 @@ export class RemoteDriver implements HelperPtyDriver {
 
   private async startHolder(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
     const host = this.o.machine.host
-    // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
+    // The launcher's refusal (scripts.ts EXISTING, before its
     // hash line) is named, as a Check names it (machines.ts launchFailure).
     // None of these sentences says what to do next: the tab's note (direct)
     // adds that, Press Check on the Machines page, after any reason.
@@ -2268,7 +3027,7 @@ export class RemoteDriver implements HelperPtyDriver {
         // 2.1.3-beta.19: a holder that runs until it is ended keeps this tab's
         // session (a quit, an update, Leave running, a link that stayed down):
         // the tab attaches to it, and nothing is launched.
-        // planning #498: not after a Restart of its CLI (replaceKept): that
+        // Not after a Restart of its CLI (replaceKept): that
         // session is the one the Restart ended, whose end is not done yet.
         if (found && untilEnded(found) && found.child !== 'waiting' && this.o.replaceKept !== true) {
           this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${host}; attaching to it, nothing is launched`)
@@ -2284,7 +3043,7 @@ export class RemoteDriver implements HelperPtyDriver {
         if (attempt === 0 && !abandoned()) { this.o.log(`[remote-helper] ${sid}: a holder runs for it, and list mode does not show it`); continue }
         this.failWith(`a session the app could not end still runs for this tab on ${host}`)
       }
-      // An anchored hold's exec that answered runs on (code null: planning #489).
+      // An anchored hold's exec that answered runs on (code null).
       // Its reason is the helper's own line, never the job note a Windows
       // machine's hold prints first (protocol.ts holdReasonLine, as the local
       // start picks it), cut at 200 characters; with none, the exit alone.
@@ -2394,7 +3153,7 @@ export class RemoteDriver implements HelperPtyDriver {
       }
     }
     this.why = last.message
-    // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): a tab that had a
+    // 2.1.3-beta.32 (lane L17 step L17.2): a tab that had a
     // link, still open, whose every try failed with the machine saying
     // nothing of its holder: the link stayed down. The Services overlay keeps
     // the machine's helper lost, with this tab ended, until a link opens
@@ -2450,11 +3209,11 @@ export class RemoteDriver implements HelperPtyDriver {
           }
         }
         if (msg.t === 'term.launch') {
-          // 2.1.3-beta.26 (planning #485, review fix round): a launch with a
+          // 2.1.3-beta.26: a launch with a
           // folder to fall back on (a plain terminal's: cwdFallback) is made
           // once more there, as the usual path's failed cd left it at home.
           // Only when the holder itself answered that it could not start the
-          // program (heldLaunchFailed; planning #485 recheck C1): a link that
+          // program (heldLaunchFailed): a link that
           // closed under the launch fails the same way at once, and its tab
           // names the session's folder, not the home folder.
           const home = this.o.cwdFallback
@@ -2497,7 +3256,7 @@ export class RemoteDriver implements HelperPtyDriver {
     } catch (err) {
       const e = err as Error & { final?: boolean; startError?: string; refused?: string }
       if (typeof e.startError === 'string') this.o.log(notStartedLogLine(this.o.machine.host, e.startError))
-      // planning #527: the launcher on the machine refused to start (the folder
+      // The launcher on the machine refused to start (the folder
       // changed since the hold, or a link came back to one that changed): named
       // as a start names it, and final (openScriptStream).
       if (typeof e.refused === 'string') throw new FinalError(launcherRefusedText(this.o.machine.host, refusalText(e.refused)))
@@ -2512,7 +3271,7 @@ export class RemoteDriver implements HelperPtyDriver {
         // The endpoint is on the host: the bridge, as this user there, connects to it.
         checkEndpointFolder: () => null,
         openStream: async () => opened.stream,
-        // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): its machine, for
+        // 2.1.3-beta.32 (lane L17 step L17.2): its machine, for
         // the helper reports in the Services overlay (src/main/helper-health.ts).
         machine: this.o.machine.did,
         helloTimeoutMs: BRIDGE_HELLO_MS,
@@ -2529,10 +3288,10 @@ export class RemoteDriver implements HelperPtyDriver {
         // 2.1.3-beta.25 phase 3 fix round 1: and for a provider whose run
         // screen types by reading it (RemoteLaunch.readsScreen).
         ...(tabs && this.readsScreen() ? { screen: true, title: true } : {}),
-        // 2.1.3-beta.26 (planning #488): the tab's own connection answers the
+        // 2.1.3-beta.26: the tab's own connection answers the
         // sudo asks of its post-connect command while its answer is still to give.
         ...(tabs && this.sudoLeft ? { sudo: true } : {}),
-        // 2.1.3-beta.31 (planning #536): and keeps the session's canvas
+        // 2.1.3-beta.31: and keeps the session's canvas
         // decisions with its holder, for a CLI that reads a hook's reply.
         ...(tabs && this.takesInbox() ? { inbox: true } : {}),
       })
@@ -2575,6 +3334,8 @@ export class RemoteDriver implements HelperPtyDriver {
 
   direct(): IPty {
     const m = this.o.machine
+    // 2.1.3-beta.39: a tab whose container could not be used says its state.
+    if (this.containerRefused) return new NoticePty(this.containerRefused, this.o.spec.cols, this.o.spec.rows)
     // 2.1.3-beta.20 section 3.1.7: a tab that started nothing for its account says only why, and its steps.
     if (this.accountRefused) return new NoticePty(this.accountRefused.text, this.o.spec.cols, this.o.spec.rows)
     // A tab whose session the helper keeps never takes the usual path
@@ -2603,7 +3364,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // a new holder for the same id (a Restart, which reuses the tab's id)
     // waits for all of it.
     // A session kept until it is ended and only let go of keeps its folder.
-    // planning #489: an anchored hold's exec closes last, once the holder
+    // An anchored hold's exec closes last, once the holder
     // ended and its folder went (closed sooner, the machine's logind could
     // end the holder before it dropped its record).
     // A kept session only let go of runs on, and a Restart attaches to it
@@ -2611,7 +3372,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const whole = done.catch(() => { /* ended either way */ })
       .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
-      .finally(() => this.closeAnchor())
+      .finally(() => { this.closeAnchor(); this.dropContainer() })
     endings.set(sid, whole)
     void whole.finally(() => { if (endings.get(sid) === whole) endings.delete(sid) })
   }
@@ -2621,7 +3382,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  then (2.1.3-beta.19 fix round). */
   onFirstAttach: (() => void) | undefined
 
-  /** 2.1.3-beta.26 (planning #485, review fix round): a line of the app's own
+  /** 2.1.3-beta.26: a line of the app's own
    *  for the tab, before its program's output (a launch made again in the
    *  home folder, cwdFallback). */
   onNote: ((text: string) => void) | undefined
@@ -2637,10 +3398,18 @@ export class RemoteDriver implements HelperPtyDriver {
   log(message: string): void { this.o.log(message) }
 }
 
+/** 2.1.3-beta.39 (lane CPC39): a container tab's step never ran on the machine (its own start failed, and said why on the tab), so there is no status to read and the tab ends with the step's exit. */
+class StepNotRun extends Error {
+  constructor(readonly exitCode: number) {
+    super('the step on the machine did not start')
+    this.name = 'StepNotRun'
+  }
+}
+
 /** Input a tab typed while its start was still finding its holder, at most. */
 const EARLY_INPUT_MAX = 1024 * 1024
 
-/** 2.1.3-beta.25 (aicc_planning#484): a terminal that takes writes owed to
+/** 2.1.3-beta.25: a terminal that takes writes owed to
  *  its session through a close, a Restart or a quit (RemoteHelperPty's
  *  owedWrite and lettingGo), as the session input module reads it off the
  *  run it was asked for (no import of this module there). */
@@ -2668,6 +3437,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   readonly pid = 0
   readonly sid: string
   readonly machineDid: string
+  /**
+   * 2.1.3-beta.39: the tab runs in a container (its `machineDid` is the machine's, as its record was made before the
+   * container was read). A program there is the container's own: the app installs nothing in it (index.ts updateRemoteProgram).
+   */
+  readonly inContainer: boolean
   /** 2.1.3-beta.20 section 3: the tab's account (its profile id), when its config names one. */
   readonly profileId: string | undefined
   private inner: HelperPty | undefined
@@ -2685,19 +3459,27 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  failed. End asked before it settles waits for it (end()). */
   private readonly preparing: Promise<HeldStart | Error>
   private exited = false
+  /** 2.1.3-beta.39 (lane CPC39): the container config's command's step session, once started (RemoteSessionOptions.step), and how it ended. */
+  private stepPty: RemoteHelperPty | undefined
+  private stepExited: Promise<{ exitCode: number }> | undefined
+  /** True while the step runs: what the tab types and its size go to it, and a close or End ends it. */
+  private stepRunning = false
 
   constructor(private readonly o: RemoteSessionOptions) {
     // 2.1.3-beta.30 (lane L6's fix round): a launch on a Windows machine that
     // needs a script its table does not have yet is refused before anything
     // is made (the tab keeps the usual path). A tab on an account's other
     // launch is the same provider's on the same machine, with the same needs.
-    const gap = windowsStartGap(o.machine, o.plan)
+    const gap = windowsStartGap(o.machine, o.plan, hasWindowsScript, o.ownFiles?.length ?? 0)
     // Lane L6's second fix round (review item 6a): a gap the table's scripts
     // would close is this build's (no Check mends it); one they would not is
     // the record's (its local folder: a Check mends it).
-    if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true))
+    if (gap) throw new WindowsStartRefused(gap, gap !== windowsStartGap(o.machine, o.plan, () => true, o.ownFiles?.length ?? 0))
+    // 2.1.3-beta.39 (lane CPC39): the step gates the container (the driver's prepare reads its outcome); with no container there is nothing to gate and the outcome would be ignored.
+    if (o.step && !o.container) throw new Error('a step is made for a tab in a container only: it gates the container\'s start')
     this.sid = remoteSessionId(o.appPtyId)
     this.machineDid = o.machine.did
+    this.inContainer = !!o.container
     this.driver = new RemoteDriver(o)
     this.driver.onFirstAttach = () => this.running.fire()
     this.driver.onNote = (text) => this.data.fire(text)
@@ -2709,9 +3491,44 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     }
     this.profileId = o.account?.profileId
     this.endedP = new Promise<void>((r) => { this.resolveEnded = r })
-    const prepared = this.driver.prepare(this.sid, o.appPtyId, () => this.early.killed && !this.driver.endAsked)
+    const abandoned = (): boolean => this.early.killed && !this.driver.endAsked
+    // 2.1.3-beta.39 (lane CPC39): the container config's own command runs first, on the machine, as a step session of its own;
+    // the container is read and entered only when it ended with exit status 0.
+    if (o.step) this.startStep(o, o.step)
+    const prepared = this.stepPty ? this.afterStep(this.stepPty, abandoned) : this.driver.prepare(this.sid, o.appPtyId, abandoned)
     this.preparing = prepared.then((held) => held, (err: unknown) => (err instanceof Error ? err : new Error(String(err))))
     void prepared.then((held) => this.started(held), (err: Error) => this.startFailed(err))
+  }
+
+  /** 2.1.3-beta.39 (lane CPC39): the step session on the machine itself: no plan, no account, no sudo answer, no container (its spec is machineStepLaunchSpec's). Its output is this tab's. */
+  private startStep(o: RemoteSessionOptions, step: NonNullable<RemoteSessionOptions['step']>): void {
+    const nested = new RemoteHelperPty({
+      appPtyId: stepPtyId(o.appPtyId), machine: step.machine, installId: o.installId, runner: o.runner, spec: step.spec, log: o.log,
+      ...(step.ownFiles ? { ownFiles: step.ownFiles } : {}),
+      programName: 'its post-connect command',
+      ...(o.reconnectDelaysMs ? { reconnectDelaysMs: o.reconnectDelaysMs } : {}),
+      ...(o.sleep ? { sleep: o.sleep } : {}),
+      kind: 'away',
+      ...(step.anchored ? { anchored: true } : {}),
+      ...(o.onJobReading ? { onJobReading: o.onJobReading } : {}),
+      asStep: true,
+    })
+    nested.onData((d) => this.data.fire(d))
+    this.stepExited = new Promise<{ exitCode: number }>((resolve) => { nested.onExit((e) => resolve({ exitCode: e.exitCode })) })
+    this.stepPty = nested
+    this.stepRunning = true
+  }
+
+  /** The start once the step ended: a step that never ran ends the tab with its exit (its own start said why on the tab); one that ran and did not end with status 0 makes the container's start refuse (RemoteDriver.stepFailure). */
+  private async afterStep(step: RemoteHelperPty, abandoned: () => boolean): Promise<HeldStart> {
+    const end = await this.stepExited!
+    this.stepRunning = false
+    // Closed, or ended, while the step ran: nothing of the container is read.
+    if (this.early.killed) throw new NothingStartedError('the tab was closed while it started')
+    if (!step.everShown) throw new StepNotRun(end.exitCode)
+    this.o.log(stepEndLine(this.o.appPtyId, end.exitCode))
+    if (end.exitCode !== 0) this.driver.stepFailure = { code: end.exitCode }
+    return this.driver.prepare(this.sid, this.o.appPtyId, abandoned)
   }
 
   /** The holder was found: the HelperPty that shows it is made. */
@@ -2730,6 +3547,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // Closed while it started: nothing to show (End asked meanwhile answers
     // this error: end()).
     if (this.early.killed) { this.finishEarly(0); return }
+    // 2.1.3-beta.39 (lane CPC39): the step on the machine never started; its own tab text said why, and the tab ends with its exit.
+    if (err instanceof StepNotRun) { this.finishEarly(err.exitCode); return }
     this.driver.setPrepared({ error: err })
     this.make(undefined)
   }
@@ -2737,7 +3556,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   private make(adopt: HolderRecord | undefined): void {
     // Its provider (the launch plan's) decides a queued lone Enter's wait (2.1.3-beta.19 section 6.2).
     // The launch its start chose (2.1.3-beta.20 section 3.1.7: on its account's folder, or on the machine's own sign-in).
-    const inner = new HelperPty({ sid: this.sid, label: this.o.appPtyId, spec: this.driver.spec, driver: this.driver, redraw: 'nudge', ...(adopt ? { adopt } : {}), ...(this.o.plan ? { provider: this.o.plan.provider } : {}) })
+    const inner = new HelperPty({ sid: this.sid, label: this.o.appPtyId, spec: this.driver.spec, driver: this.driver, redraw: 'nudge', ...(adopt ? { adopt } : {}), ...(this.o.plan ? { provider: this.o.plan.provider } : {}), ...(this.o.asStep ? { exitWithoutCode: NO_EXIT_CODE } : {}) })
     this.inner = inner
     inner.onData((d) => this.data.fire(d))
     inner.onExit((e) => {
@@ -2771,7 +3590,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.resolveEnded()
   }
 
-  /** planning #489: the anchored hold's exec ended before the tab: on its
+  /** The anchored hold's exec ended before the tab: on its
    *  machine the holder ends with it (or the next login's end would end it),
    *  so the session is ended now, and the tab says so, not a link that might
    *  come back. Its Restart starts it again (a CLI tab's carries on its
@@ -2797,7 +3616,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get onRunning(): IEvent<void> { return this.running.event }
   /** The bridge exec's ssh process now, when there is one. */
   get linkPid(): number | undefined { return this.driver.linkPid }
-  /** planning #489: the anchored hold's exec's ssh process, while it is open. */
+  /** The anchored hold's exec's ssh process, while it is open. */
   get anchorPid(): number | undefined { return this.driver.anchorPid }
   /** Settles once the session is over, or let go of. */
   get ended(): Promise<void> { return this.endedP }
@@ -2813,8 +3632,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get clipStandInReady(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as
    *  the app's paste route takes it (clipStandInReady): written by this
-   *  start's launch, or, for an attach to a kept session (2.1.3-beta.25,
-   *  aicc_planning#484), still there from that session's own launch. */
+   *  start's launch, or, for an attach to a kept session (2.1.3-beta.25),
+   *  still there from that session's own launch. */
   get pasteStandIn(): boolean { return this.driver.clipStandInReady || this.driver.waylandReady || this.driver.hostClipboardReady }
   /** 2.1.3-beta.25 plan phase 5: the tab's CLI reads its pictures from the
    *  session's data-control socket (Codex), which serves a PNG only. */
@@ -2869,6 +3688,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
 
   write(data: string | Buffer): void {
     if (this.inner) { this.inner.write(data); return }
+    // 2.1.3-beta.39 (lane CPC39): while the container config's command runs on the machine, what is typed is the step's.
+    if (this.stepRunning && this.stepPty) { this.stepPty.write(data); return }
     const n = typeof data === 'string' ? Buffer.byteLength(data) : data.length
     if (this.early.bytes + n > EARLY_INPUT_MAX) return
     this.early.input.push(data)
@@ -2877,13 +3698,16 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
 
   resize(cols: number, rows: number): void {
     if (this.inner) this.inner.resize(cols, rows)
-    else this.early.size = { cols, rows }
+    else {
+      this.early.size = { cols, rows }
+      if (this.stepRunning) this.stepPty?.resize(cols, rows)
+    }
   }
   clear(): void { this.inner?.clear() }
   pause(): void { this.inner?.pause() }
   resume(): void { this.inner?.resume() }
 
-  /** planning #498: the CLI this tab runs on its machine, by its name, when
+  /** The CLI this tab runs on its machine, by its name, when
    *  it runs one there (a launch of its provider's that is not a sign-in);
    *  null for a plain terminal (a login shell) and a sign-in tab. */
   get program(): string | null {
@@ -2898,15 +3722,15 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     return this.o.plan.provider
   }
 
-  /** planning #498: this start follows a Restart of the tab's CLI on its
+  /** This start follows a Restart of the tab's CLI on its
    *  machine (replaceKept): it never attaches to a session kept for the tab. */
   get replacesKept(): boolean { return this.o.replaceKept === true }
 
-  /** planning #498: set by endAtRestart; the next kill ends the session. */
+  /** Set by endAtRestart; the next kill ends the session. */
   private endOnKill = false
 
   /**
-   * planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
+   * Restart Claude Code, or Codex, on its machine: the tab's
    * next kill (its Restart's) ends its session there, whatever its kind, as
    * End does (term.end, then its folder), instead of letting go of one kept
    * until it is ended, so the CLI that ran there is ended and the tab's next
@@ -2924,17 +3748,22 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   }
 
   /** A close, a Restart, a quit or an update. A holder that runs until it is
-   *  ended is let go of (no term.end); any other ends its session. planning
-   *  #498: after endAtRestart, it is ended whatever its kind. */
+   *  ended is let go of (no term.end); any other ends its session.
+   *  After endAtRestart, it is ended whatever its kind. */
   kill(signal?: string): void {
-    // planning #498: End asked, so nothing lets go of it and its end may go
+    // End asked, so nothing lets go of it and its end may go
     // over the tab's own connection (RemoteDriver keepsRunning).
     if (this.endOnKill) this.driver.endAsked = true
     this.driver.closed = true
     const inner = this.inner
-    if (!inner) { this.early.killed = true; return }
+    if (!inner) {
+      this.early.killed = true
+      // 2.1.3-beta.39 (lane CPC39): the container config's command, still running on the machine, ends with the tab.
+      if (this.stepRunning) this.stepPty?.kill(signal)
+      return
+    }
     if (this.letGo === 'waiting') return
-    // 2.1.3-beta.25 (aicc_planning#484): a tab kept until it is ended lets go
+    // 2.1.3-beta.25: a tab kept until it is ended lets go
     // of its holder only once what is owed to its session went (a canvas
     // note's Enter after its line), at most OWED_WRITE_WAIT_MS; its exit,
     // and the tab's next start, wait for it. Only while its link is up and
@@ -2961,7 +3790,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     inner.kill(signal)
   }
 
-  /** 2.1.3-beta.25 (aicc_planning#484): 'open' until the tab is closed,
+  /** 2.1.3-beta.25: 'open' until the tab is closed,
    *  restarted or quit; 'waiting' while a tab kept until it is ended waits
    *  for the writes owed to its session before it lets go of its holder;
    *  'done' from then on (and after End). */
@@ -2972,7 +3801,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get lettingGo(): boolean { return this.letGo === 'waiting' }
 
   /**
-   * 2.1.3-beta.25 (aicc_planning#484): `data` owed to the session once
+   * 2.1.3-beta.25: `data` owed to the session once
    * `after` settles (a canvas note's Enter, its own write once its line has
    * gone: the Claude package's run screen, through the session input
    * module's owedWrite). While the tab is open it goes through `port` (the
@@ -3018,6 +3847,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.driver.closed = true
     // Nothing owed is written once End was asked: the session ends.
     this.letGo = 'done'
+    // 2.1.3-beta.39 (lane CPC39): End asked while the container config's command runs on the machine ends that step's session; nothing of the container was started.
+    if (this.stepRunning && this.stepPty && !this.inner) {
+      this.early.killed = true
+      return this.stepPty.end()
+    }
     const inner = this.inner
     const record = inner?.heldRecord ?? this.held?.record
     if (inner) {
@@ -3033,7 +3867,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   }
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether a remote tab's helper
+/** beta.34 S2.1.2: whether a remote tab's helper
  *  session (`sid`, remoteSessionId of its tab) is still ending (`endings`),
  *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function remoteEndingForTest(sid: string): boolean {

@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, plan section 3.4, lane L7): canvas_inbox, the
+// 2.1.3-beta.31 (plan section 3.4, lane L7): canvas_inbox, the
 // agent's pull of its session's canvas decisions that have not reached it.
 // Through the app's real record (decision-inbox.ts): each decision is claimed
 // BEFORE it is listed, so a listed one is delivered ("pulled") and nothing

@@ -1,6 +1,6 @@
 ## 2026-11-22 -- a held Codex session's composer rule reads the holder's screen (2.1.3-beta.14 B2)
 
-aicc_planning#388, S13's first reader move. Before this, every local Codex
+S13's first reader move. Before this, every local Codex
 session had a headless pane in main, fed from its first byte, which the
 composer rule read before main typed into Codex; a session the helper holds
 already has a screen of record in its holder, so it was parsed twice.

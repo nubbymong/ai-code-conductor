@@ -1,6 +1,6 @@
 ## 2026-11-19 -- A held terminal shown again from the middle of its output says so and asks its program to redraw
 
-Plan 2.1.3-beta.12, section A1 (aicc_planning#352). The fix probe P19 handed over (S13). Only a
+Plan 2.1.3-beta.12, section A1. The fix probe P19 handed over (S13). Only a
 terminal through a holder changes, and both session helper switches are off by default.
 
 - **When it happens.** The holder keeps the last 2 MiB of output. A held terminal taken over

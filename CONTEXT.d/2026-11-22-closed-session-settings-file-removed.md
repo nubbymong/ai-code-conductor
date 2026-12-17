@@ -1,4 +1,4 @@
-## 2026-11-22 -- A closed session's settings file is removed, at the quit and at the next start (aicc_planning#385)
+## 2026-11-22 -- A closed session's settings file is removed, at the quit and at the next start
 
 Measured first (beta.14 C1.4, the published beta.13 on the test VM): a quit
 with Close sessions and a Claude Code tab open left its three per-session

@@ -10,8 +10,9 @@
  * path), and either way one log line says which and why. 2.1.3-beta.38 (the
  * remote cutover): the remote sessions switch, read first until then, is
  * gone; null is answered only for a route on the NOT-YET list
- * (shared/remote-machines.ts REMOTE_NOT_YET), and any other tab the helper
- * cannot take starts nothing and says its state. machineSystems below reads
+ * (shared/remote-machines.ts REMOTE_NOT_YET, empty from 2.1.3-beta.39, lane
+ * LEG39, PR 5: nothing reaches the old path from the route), and any other tab
+ * the helper cannot take starts nothing and says its state. machineSystems below reads
  * the records for every SSH tab's remote OS, and the first such read on an
  * install that has none makes the file (see there). Until main plugs in the deps
  * (setRemoteHelperDeps, from ipc/remote-machines-handlers.ts at start-up)
@@ -39,7 +40,7 @@
  * start-up list's reads (readRemoteAccounts) and Remove's sign-outs
  * (signOutForRemove).
  *
- * 2.1.3-beta.25 phase 2 (aicc_planning#481): a tab whose provider's remote
+ * 2.1.3-beta.25 phase 2: a tab whose provider's remote
  * launch is helper-only (Codex) never takes the usual path: wherever this
  * would answer null for it, it starts nothing and the tab says the step that
  * mends it (route.ts HELPER_ONLY_STEP; decided Q1). Its provider may read
@@ -49,12 +50,12 @@
  * the tab's record (remoteTabResumeTarget), so a tab the next run restores
  * carries on with it too (its spawn's `resume`), also when its first start
  * this run starts nothing. A Restart and pick a conversation
- * (`useResumePicker`) opens the CLI's own list there instead. planning
- * #489's review: Claude Code's does too, and its reconnect resumes the
+ * (`useResumePicker`) opens the CLI's own list there instead.
+ * Claude Code's does too, and its reconnect resumes the
  * conversation by id only in the folder it ran in (resumesInItsFolder);
  * a tab that takes the usual path keeps none.
  *
- * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): every provider whose remote
+ * 2.1.3-beta.25 plan phase 4: every provider whose remote
  * launch gives accounts (Claude Code, and Codex) has them signed in on
  * machines; each machine is read, signed out and removed per provider
  * (remoteAccountsProviders), and a tab's account is the spawn option its
@@ -65,19 +66,22 @@
  */
 import type { IPty } from 'node-pty'
 import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
-import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SshEndRemoteResult, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
+import { CONTAINER_REF_WHY, HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, postConnectShell, routeSshTab, type ContainerRun, type ContainerStepRoute, type PersistentStanding, type Route, type RouteReason } from './route'
+import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
+import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
+import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
-import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
@@ -87,7 +91,7 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
-import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
+import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -136,7 +140,7 @@ export interface RemoteHelperDeps {
    *  readDetachedRemotesRegistry), read at an SSH Persistent tab's start for
    *  its config's tmux entries (2.1.3-beta.19). Absent: none. */
   registry?: () => readonly DetachedRemote[]
-  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the session input
+  /** 2.1.3-beta.25 plan phase 3: the session input
    *  module's door for a launch's command at its CLI's first ready prompt
    *  (session-input submitFirstCommand), given by
    *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
@@ -159,20 +163,21 @@ export interface RemoteWatchdogDeps {
 
 let deps: RemoteHelperDeps | null = null
 
-/** 2.1.3-beta.26 (planning #487): the route's password sign-in input: why the
+/** 2.1.3-beta.26: the route's password sign-in input: why the
  *  runner's askpass cannot run the saved password of the tab's machine now
  *  (the app's reasons, and its configs': different passwords, one that does
  *  not read or is too long), or null when it can; nothing when the runner
- *  has none (such a tab keeps the usual path). */
-function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null; savedPassword?: string } {
+ *  has none (such a tab starts nothing and says No password sign-in). */
+function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'port' | 'username'>): { passwordSignIn?: string | null; savedPassword?: string; oldSsh?: true } {
   const signIn = d.runner.signIn
   if (!signIn) return {}
   // 2.1.3-beta.38 (the remote cutover): the app's own problem (asked with no
-  // target) apart from this config's saved password's (asked with it): the
-  // route starts the first on the old path, and nothing for the second.
+  // target) apart from this config's saved password's (asked with it).
+  // 2.1.3-beta.39 (lane LEG39, PR 5): each starts nothing; the route is told
+  // when the app's problem is the ssh's version, never reading it from the words.
   try {
     const app = signIn.problem()
-    if (app !== null) return { passwordSignIn: app }
+    if (app !== null) return { passwordSignIn: app, ...(signIn.sshTooOld?.() === true ? { oldSsh: true as const } : {}) }
     const saved = signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username })
     return { passwordSignIn: null, ...(saved !== null ? { savedPassword: saved } : {}) }
   } catch (err) { return { passwordSignIn: (err as Error).message } }
@@ -209,7 +214,7 @@ export function setRemoteMachinesUnavailable(why: string | null): void {
 }
 
 /**
- * 2.1.3-beta.31 (plan step L10.2, planning #543): each added machine's
+ * 2.1.3-beta.31 (plan step L10.2): each added machine's
  * `user@host:port` and whether it is a Windows machine (its record's
  * flavour, which Add's probe set), for the remote OS rule
  * (shared/remote-os.ts) that the spawn's door and End ask for every SSH tab
@@ -307,14 +312,21 @@ function openTerminals(): RemoteHelperPty[] {
  *  closes the account's sign-in window (account-web/sign-in-link.ts): nothing
  *  that window shows can finish once the CLI that would take its code is gone. */
 const signInTabs = new Map<string, string>()
+/** 2.1.3-beta.39 (lane LEG39, PR 1): a tab through the helper that is
+ *  attached to its session under tmux (its start's step found the session and
+ *  said so: tmux-reattach.ts): how that session is ended (End; a Restart of
+ *  the tab), and the window's word that it is not under tmux once it has been. */
+interface UnderTmux {
+  end(): Promise<SshEndRemoteResult>
+  left(): void
+}
 /** 2.1.3-beta.19: each SSH tab's last path this run, by app session id,
  *  until the tab is closed: `kept` through the helper until it is ended (an
  *  SSH Persistent tab's), `clock` through it with the away clock, `today`
- *  the usual path. */
-const lastPath = new Map<string, 'kept' | 'clock' | 'today'>()
-/** The SSH Persistent tabs whose last start took the usual path, by app
- *  session id, with their config's id: their config is under tmux. */
-const todayTabs = new Map<string, string | undefined>()
+ *  the usual path, and (2.1.3-beta.39) an UnderTmux once the tab attached to
+ *  its session under tmux, back to `clock` when that session is ended. Read
+ *  by `===` and `has`, so an UnderTmux is read as none of the three words. */
+const lastPath = new Map<string, 'kept' | 'clock' | 'today' | UnderTmux>()
 /** The tabs the last restore brought back (their saved mark, if any, comes
  *  with their spawn): one with no mark reads as tmux. */
 const restoredTabs = new Set<string>()
@@ -323,7 +335,7 @@ const restoredTabs = new Set<string>()
 const keptOn = new Map<string, string>()
 /** The kept tabs whose terminal attached at least once this run, by app session id, until the tab is closed: only such a tab, one a restore brought back, or one opened by Re-attach launches again on its conversation when its kept session is gone; a tab whose first start failed starts fresh. */
 const keptShown = new Set<string>()
-/** 2.1.3-beta.25 (aicc_planning#484): the tabs with the away clock (whose
+/** 2.1.3-beta.25: the tabs with the away clock (whose
  *  Connection is SSH) whose terminal attached at least once this run, by app
  *  session id, until the tab is closed. A Restart ends such a tab's holder,
  *  so its next start launches again on its conversation (--continue), as a
@@ -340,7 +352,7 @@ const clockShown = new Set<string>()
  *  writes it to the tab's record (remoteTabResumeTarget), so a tab the next
  *  run restores carries on with it too. */
 const conversations = new Map<string, { id: string; cwd: string }>()
-/** planning #533 (L5.2; plan D32): the tabs that asked for a new conversation
+/** L5.2; plan D32: the tabs that asked for a new conversation
  *  at main's spawn door (a Switch Account's "Start a new conversation",
  *  the spawn option `freshConversation`), by app session id, until a hook
  *  event of the tab names a conversation (the new one) or the tab is
@@ -354,7 +366,7 @@ const conversations = new Map<string, { id: string; cwd: string }>()
  *  conversation, as the asked one would have. It can only remove a
  *  resume, never add one. */
 const freshAsked = new Set<string>()
-/** aicc_planning#570 (beta.33 lane V5): each tab's start's account, and the
+/** beta.33 lane V5: each tab's start's account, and the
  *  carry of its workflow journals a Switch Account that carried its
  *  conversation armed (journals.ts), until the tab is closed. */
 const journalCarries = new RemoteJournalCarries((msg) => deps?.log(msg))
@@ -438,12 +450,15 @@ export function remoteTabScreen(sessionId: string): (() => Promise<HeldScreenRow
  *  forgotten. A close also forgets its path (2.1.3-beta.19); a Restart keeps
  *  it, so the tab starts again on the path it started on. */
 export function forgetRemoteHelperTab(sessionId: string, restart = false): void {
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a Restart of a tab attached to its
+  // session under tmux ends that session first; the tab's next start is a new
+  // session of the helper's, which never attaches, and waits for the End.
+  if (restart) endUnderTmuxAtRestart(sessionId)
   forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
   forgetHelperUpdateTab(sessionId)
   lastPath.delete(sessionId)
-  todayTabs.delete(sessionId)
   restoredTabs.delete(sessionId)
   freshAsked.delete(sessionId)
   keptOn.delete(sessionId)
@@ -454,6 +469,47 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
   journalCarries.forget(sessionId)
+}
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): ends tab `sessionId`'s tmux session on
+ *  machine `m` through the migration's ender (upgrade/end-left-tmux.ts): one
+ *  exec over the runner, signed in by the machine's own record. Says what it
+ *  came to as the End's result; never throws. */
+async function endTmuxOf(d: RemoteHelperDeps, m: RemoteMachineRecord, sessionId: string): Promise<SshEndRemoteResult> {
+  try {
+    const r = await endTmuxSession({ runner: d.runner }, sessionId, { host: m.host, port: m.port, user: m.user })
+    if (r.kind === 'ended') {
+      d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was ended`)
+      return { outcome: 'completed' }
+    }
+    d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was not ended (${r.kind === 'notReached' ? r.why : r.kind})`)
+  } catch (err) {
+    d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was not ended (${(err as Error).message})`)
+  }
+  return { outcome: 'failed' }
+}
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 1): End for a tab attached to its session under
+ * tmux (the close dialog's End, the toast's End): the tmux session is ended on
+ * its machine, and the tab's own session of the helper's ends with it (its
+ * attach returns). Read the moment it is called, as every End is (the
+ * ssh:endRemote handler, which nothing may precede): the renderer's kill
+ * follows at once. Null for any other tab: a tab not attached (a new tab, a
+ * kept one, one whose session was gone when it started, one not marked yet).
+ */
+export function endRemoteTmuxTab(sessionId: string): Promise<SshEndRemoteResult> | null {
+  const path = lastPath.get(sessionId)
+  return typeof path === 'object' ? path.end() : null
+}
+
+/** A Restart of tab `sessionId` (forgetRemoteHelperTab): where it is still attached to its session under tmux (no End has completed), that session is ended (the End in flight, or a new try where one failed), the window is told the tab is not under tmux, and the tab's next start waits for the End. */
+function endUnderTmuxAtRestart(sessionId: string): void {
+  const path = lastPath.get(sessionId)
+  if (typeof path !== 'object') return
+  lastPath.set(sessionId, 'clock')
+  path.left()
+  waitBeforeNextStart(remoteSessionId(sessionId), path.end().then(() => undefined))
 }
 
 /** A sign-in tab was closed (not restarted): its account's sign-in window goes
@@ -469,13 +525,13 @@ function closedSignInTab(sessionId: string): void {
   notifyRemoteSignInDone(profileId)
 }
 
-/** planning #498: the tabs whose next start follows a Restart of their CLI
+/** The tabs whose next start follows a Restart of their CLI
  *  on its machine (restartRemoteProgram), by app session id, until that
  *  start (or the tab's close). */
 const programRestarts = new Set<string>()
 
 /**
- * planning #498 (Restart Claude Code, or Codex, on its machine; ADR-030):
+ * Restart Claude Code, or Codex, on its machine (ADR-030):
  * the tab's CLI on its machine is ended and started again, so an update
  * installed there since it started is applied, and the tab carries on its
  * conversation. The renderer asks this, then restarts the tab as a Restart
@@ -522,6 +578,8 @@ export async function updateRemoteProgram(sessionId: string, providerId: string,
   const d = deps
   if (!d) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
   const open = transportOf(sessionId)?.open
+  // A tab in a container runs a program the container has: the app installs nothing in it, and an install on its machine would change a program the tab does not run.
+  if (open?.inContainer) return { ok: false, reason: UPDATE_FAILURE_WORDS.container, line: 'A program in a container is installed in the container, not by the app: install or update it there, then restart the session' }
   const machineDid = open ? open.machineDid : did
   const provider = (open ? open.programProvider : null) ?? providerId
   let m: RemoteMachineRecord | undefined
@@ -537,29 +595,28 @@ export async function updateRemoteProgram(sessionId: string, providerId: string,
 }
 
 /** The tabs a restore brought back (pty:tabsRestored, 2.1.3-beta.19): an SSH
- *  Persistent one that starts with no mark takes the usual path. One the
- *  renderer names with `tmuxConfigId` (a restored SSH Persistent tab with no
- *  mark) puts its config under tmux at once, before it spawns: a restored tab
- *  not on screen spawns only once shown, and a new tab of that config
- *  meanwhile must not take the helper (D13: one config, one path). A forged
- *  value can only keep a config on the usual path. */
+ *  Persistent one that starts with no mark is attached to its session under
+ *  tmux through the helper (2.1.3-beta.39; until then it took the usual path).
+ *  `tmuxConfigId` (a restored SSH Persistent tab with no mark, by its
+ *  config) held that config on the usual path until 2.1.3-beta.39; nothing
+ *  reads it now, and the PR that takes the old path's standing off this
+ *  module takes the field with it. */
 export function noteRestoredRemoteTabs(tabs: ReadonlyArray<{ id: string; tmuxConfigId?: string }>): void {
-  for (const t of tabs) {
-    restoredTabs.add(t.id)
-    if (t.tmuxConfigId !== undefined) todayTabs.set(t.id, t.tmuxConfigId)
-  }
+  for (const t of tabs) restoredTabs.add(t.id)
 }
 
 /** Where a restored SSH tab stands before it starts (restoredTabStanding). */
 export type RestoredTabStanding = 'reattach' | 'notPersistent' | 'notKeptThere' | 'notKept' | RouteReason
 
 /**
- * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): where an SSH tab
+ * 2.1.3-beta.34 (lane UH): where an SSH tab
  * that an after-update restore brought back stands before it starts, for the
  * restore notice. `reattach`: its start goes back to the session its machine
  * kept for it, its session helper's (a tab with the mark: `marked`) or
- * tmux's (an SSH Persistent tab on the usual path, to a machine that is not
- * a Windows one; the restore's own probe says when that session is gone).
+ * tmux's (an SSH Persistent tab with no mark, to a machine that is not a
+ * Windows one: through the helper from 2.1.3-beta.39, which attaches to it
+ * (`tmux` on the route), or on the usual path; the restore's own probe says
+ * when that session is gone).
  * Otherwise why not: `notPersistent` (its config's Connection is SSH, which
  * nothing keeps), `notKeptThere` (its machine ends a session with its
  * connection: the route's no re-attach), `notKept` (the helper starts it
@@ -587,6 +644,8 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
     const noTmux = machine?.flavour === 'windows'
     windows = windows || noTmux
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
+    // No tmux session to attach this tab to: a Windows machine has none, nor has a tab whose id the name gate refuses.
+    const noSession = noTmux || tmuxSidOf(sessionId) === null
     route = routeSshTab({
       platform: d.platform,
       ssh,
@@ -595,9 +654,9 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
       bundledSha256: d.bundledSha256,
       standing: {
         marked,
-        sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
-        restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
-        configUnderTmux: !noTmux && !marked && configUnderTmux(d, tab.configId, ssh, sessionId, cleansUp),
+        sessionUnderTmux: !noSession && lastPath.get(sessionId) === 'today',
+        restoredUnmarked: !noSession && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && !marked,
+        configUnderTmux: !noSession && !marked && sessionLeftUnderTmux(d, ssh, sessionId, cleansUp, false),
       },
       helperOnly,
       ...passwordSignInOf(d, ssh),
@@ -606,13 +665,13 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
   } catch {
     return 'notKept'
   }
-  if (route.via === 'helper') return marked ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
+  if (route.via === 'helper') return marked || route.tmux ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
   if (route.via === 'today' && !windows) return 'reattach'
   // 2.1.3-beta.38 (the remote cutover): the route's own key, never its words.
   return route.reason
 }
 
-/** planning #489's review (MINOR): how the helper holds each tab's session
+/** How the helper holds each tab's session
  *  its latest start started, by app session id, as that start's route said:
  *  `anchored`, from an exec kept open for it (its session ends with that
  *  connection), and `noReattach`, an SSH Persistent tab its machine does not
@@ -644,10 +703,10 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
   return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held }
 }
 
-/** 2.1.3-beta.32 (lane L15; planning #566): tab `sessionId` waits for the
+/** 2.1.3-beta.32 (lane L15): tab `sessionId` waits for the
  *  update of machine `m`'s helper (helper-update.ts), through the helper as
  *  far as the app's other parts can tell, with nothing started yet. */
-function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number }): IPty {
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean }): IPty {
   // An update that put this build's helper there reads the machine's
   // accounts again, as a Check that passed does (remote-machines-handlers.ts).
   const onInstalled = (did: string): void => {
@@ -664,31 +723,43 @@ function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: s
   return wait
 }
 
-/** 2.1.3-beta.26 (planning #485, review fix round): the flow state of a tab
+/** 2.1.3-beta.26: the flow state of a tab
  *  through the helper that started nothing (a note that says why and the
  *  step): through the helper, as every such tab is, and `nothing`, so the
  *  command bar does not count a partner terminal of that kind as at its shell
  *  and type into its note. */
 const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as const
 
-/** The left-running entries that hold a config under tmux: a tmux one (or
- *  one from before the field had another value) for this config, by its id,
- *  or by its host, user and port when the entry has no config id.
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 1): whether tab `sessionId`'s own session was
+ * left running under tmux (PersistentStanding.configUnderTmux): a tmux entry
+ * (or one from before the field had another value) of the left-running
+ * registry named by its session id, for the destination the tab reaches; or a
+ * Re-attach (`reconnect`), whose resume dropped its entry before this spawn may
+ * read it, of a first start this run; or a tab attached to its session already
+ * (its `lastPath` is an UnderTmux, until an End completes) that starts again. Until 2.1.3-beta.39 this was any
+ * session of the tab's config under tmux, or an open tab of it on the usual
+ * path (one config, one path); each tab has a session of its own now, and the
+ * helper attaches to it by that id, so a new tab of the config is kept as any
+ * new tab is.
  *
- *  planning #489: `startedOnly` (a machine whose logind reads `on`): only a
- *  tab of the config that started on the usual path this run holds it. No
- *  session the app started under tmux there outlived the connection that
- *  started it, and the last run's quit closed every one, so a left-running
- *  entry, and a tab the restore brought back that has not started since,
- *  names none. */
-function configUnderTmux(d: RemoteHelperDeps, configId: string | undefined, ssh: SSHOptions, sessionId: string, startedOnly = false): boolean {
-  for (const [id, cfg] of todayTabs) if (id !== sessionId && configId !== undefined && cfg === configId && (!startedOnly || lastPath.get(id) === 'today')) return true
-  if (startedOnly) return false
+ * `cleansUp` (a machine whose logind reads `on`): no session the app started
+ * under tmux there outlived the connection that started it, and the last
+ * run's quit closed every one, so an entry names none. A tab attached to its
+ * session this run is no entry: that session exists, wherever logind says.
+ */
+function sessionLeftUnderTmux(d: RemoteHelperDeps, ssh: SSHOptions, sessionId: string, cleansUp: boolean, reconnect: boolean): boolean {
+  const path = lastPath.get(sessionId)
+  // A tab attached to its session that starts again with no End between (its pty gone, a Re-attach asked of it) attaches again.
+  if (typeof path === 'object') return true
+  if (cleansUp) return false
+  // A tab already started this run otherwise is no session left running: its own path says where it stands (a Restart after its End starts new).
+  if (path !== undefined) return false
+  if (reconnect) return true
   let entries: readonly DetachedRemote[] = []
   try { entries = d.registry?.() ?? [] } catch { entries = [] }
-  return entries.some((e) => e.mux !== 'helper' && (configId !== undefined && e.configId !== undefined
-    ? e.configId === configId
-    : e.host === ssh.host && e.username === ssh.username && (e.port ?? 22) === ssh.port))
+  const sid = safeSid(sessionId)
+  return entries.some((e) => e.mux !== 'helper' && safeSid(e.sessionId) === sid && e.host === ssh.host && e.username === ssh.username && (e.port ?? 22) === ssh.port)
 }
 
 /** The spawn options this reads: pty-manager's own, structurally. */
@@ -803,7 +874,7 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  * section 3), and the conversation the tab is on, or the user's ask to pick
  * one (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
   const launchOptions: RemoteLaunchOptions = {
@@ -827,8 +898,8 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     // its conversation (2.1.3-beta.19), as a reconnect does: one whose
     // terminal attached this run, one a restore brought back, or one opened
     // by Re-attach (remoteHelperPty); so does the Restart of a tab with the
-    // away clock whose terminal attached this run (2.1.3-beta.25,
-    // aicc_planning#484); a tab whose first start failed starts fresh.
+    // away clock whose terminal attached this run (2.1.3-beta.25);
+    // a tab whose first start failed starts fresh.
     reconnect: !!options.ssh?.reconnect || resumes,
     cwd: remoteCwd(remotePath, m.home),
     settings,
@@ -847,20 +918,22 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   const provider = options.provider ?? DEFAULT_PROVIDER_ID
   // 2.1.3-beta.25 phase 2: its CLI's name, for the tab's notes.
   const name = tryGetProvider(provider)?.displayName
-  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its config's post-connect
+  // 2.1.3-beta.26 (ADR-030 D8): its config's post-connect
   // command, run in its login shell before the CLI (none when only spaces).
   const postCommand = options.ssh?.postCommand
   const preLaunch = postCommand !== undefined && postCommand.trim() !== '' ? { command: postCommand, name: name ?? 'Claude Code' } : undefined
-  // 2.1.3-beta.26 (planning #488): the sudo answer's variables beside the
+  // 2.1.3-beta.26: the sudo answer's variables beside the
   // command, when the tab's start made a token for its saved sudo password.
   const sudo = preLaunch && sudoToken ? sudoLaunchOf(helper, sudoToken) : undefined
   // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
-  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo)
-  return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec }
+  const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo, tmuxName)
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the file a Windows machine's post-connect command runs from.
+  const ownFiles = postConnectFilesOf(m, preLaunch?.command, false)
+  return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec, ...(ownFiles.length > 0 ? { ownFiles } : {}) }
 }
 
 /**
- * 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): the
+ * 2.1.3-beta.26 (ADR-030 parity row Containers and sudo): the
  * sudo answer a tab's start gives its launch: a new token for this start,
  * with the sudo password its config saves, when it has a post-connect
  * command (`command`, as its launch runs it) and the password can be passed
@@ -871,6 +944,18 @@ export function sudoAnswerOf(ssh: Pick<SSHOptions, 'sudoPassword'> | undefined, 
   const secret = ssh?.sudoPassword
   if (typeof secret !== 'string' || command === undefined || command.trim() === '' || !sudoSecretFits(secret)) return undefined
   return { token: token(), secret }
+}
+
+/**
+ * 2.1.3-beta.39 (lane LEG39, PR 2, review fix): sudoAnswerOf, for a launch on `m`, only where the machine's post-connect command runs in
+ * sh text (the sh family, and any login shell the machine's own sh runs it for): that is where the launch carries the answer's variables
+ * (SUDO_STEP is sh text). On fish, csh and tcsh and on the Windows shells it carries none, so no token is made and no secret is kept
+ * for that start: a sudo in the command asks in the terminal.
+ */
+export function sudoAnswerFor(m: Parameters<typeof postConnectShell>[0], ssh: Pick<SSHOptions, 'sudoPassword'> | undefined, command: string | undefined, token?: () => string): { token: string; secret: string } | undefined {
+  const runsIn = postConnectShell(m)
+  if (runsIn !== 'sh' && runsIn !== 'other') return undefined
+  return sudoAnswerOf(ssh, command, token)
 }
 
 /** The launch's side of a sudo answer: its token, and the helper's path, the
@@ -902,9 +987,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // Each start asks the route again; what it keeps from the last one is the
   // tab's path (lastPath) and its mark, so a tab stays on the path it started on.
   setTransport(sessionId, 'started', null)
-  // planning #498: this start follows a Restart of the tab's CLI on its machine (taken once, whatever it starts).
+  // This start follows a Restart of the tab's CLI on its machine (taken once, whatever it starts).
   const replacing = programRestarts.delete(sessionId)
-  // planning #533: a start of a tab that asked for a new conversation and has
+  // A start of a tab that asked for a new conversation and has
   // none of its own yet (freshAsked) is one that asks for it again: it
   // resumes none, whatever the start before it did.
   if (freshAsked.has(sessionId) && !startsFresh(options)) options = { ...options, freshConversation: true } as RemoteSpawnOptions
@@ -918,7 +1003,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // 2.1.3-beta.25 phase 2 (decided Q1): a tab whose provider runs on another
   // machine through the helper only (Codex) never takes the usual path.
   const helperOnly = provider?.remoteLaunch?.helperOnly === true
-  // planning #533 (L5.2; plan D32): a start that begins a new conversation (a
+  // L5.2; plan D32: a start that begins a new conversation (a
   // Switch Account's "Start a new conversation": the spawn option
   // `freshConversation`, true only) lets go of the conversation the tab was
   // on, so it is neither resumed below nor saved for the next run. It can
@@ -940,7 +1025,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // make does, a helper-only one too.
   if (ssh && !d && machinesUnavailable !== null) return machinesUnavailableNotStarted(win, sessionId, machinesUnavailable, cols, rows)
   // Its deps are plugged in early in the start, on every system from
-  // 2.1.3-beta.30 (planning #491; ipc/remote-machines-handlers.ts).
+  // 2.1.3-beta.30 (ipc/remote-machines-handlers.ts).
   if (ssh && helperOnly && !d) return helperOnlyNotStarted(win, sessionId, HELPER_NOT_READY, 'Restart in a moment', cols, rows)
   if (!ssh) return null
   // Lane L7 part 2g (item F): the usual path takes the folders the spawn's
@@ -975,7 +1060,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   } catch {
     settings = null
   }
-  // 2.1.3-beta.26 (planning #485): a plain terminal is never kept (shared/ssh-persistent.ts persistentTab).
+  // 2.1.3-beta.26: a plain terminal is never kept (shared/ssh-persistent.ts persistentTab).
   const persistent = persistentTab(ssh, options.shellOnly === true)
   // A tab's mark (2.1.3-beta.19): its saved record's, or its last start's this run.
   const marked = persistent && (options.remoteVia === 'helper' || lastPath.get(sessionId) === 'kept')
@@ -1018,16 +1103,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // (part 2f), nor for a login name its ssh refuses (part 2g, item G; its
     // fix round's MINOR 1).
     if (folderRefused || userRefused) return usual(why)
-    // planning #489's review (MINOR): on the usual path the tab's CLI is on
+    // On the usual path the tab's CLI is on
     // a conversation no hook event of the helper's names, so the one kept
     // (a restored tab's saved one) no longer says which: none is saved or
     // resumed by id for it (as before Claude Code's tabs kept one).
     conversations.delete(sessionId)
-    if (persistent) {
-      lastPath.set(sessionId, 'today')
-      todayTabs.set(sessionId, options.configId)
-    }
-    // 2.1.3-beta.30 (planning #531): the tab says why on the tab as well as
+    if (persistent) lastPath.set(sessionId, 'today')
+    // 2.1.3-beta.30: the tab says why on the tab as well as
     // in the log (sayRouteNote). 2.1.3-beta.38 (the remote cutover): every
     // time, with no switch to gate it, as its state (Usual SSH path).
     sayRouteNote(win, sessionId, reason, why)
@@ -1049,20 +1131,23 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   try {
     const machine = d.machines.findByTarget(ssh)
     sayLaunch(sessionId, { machine: machine?.did ?? null }) // S2.8: the machine this launch resolved
-    // planning #489: on a machine whose logind reads `on`, only a session of
+    // On a machine whose logind reads `on`, only a session of
     // this run's on the usual path is under tmux (configUnderTmux startedOnly).
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
     // 2.1.3-beta.30 (plan step L5.6): a Windows machine has no tmux (the
     // usual path starts its tabs with none: ssh-tmux.ts), so no session of
     // its is under tmux there to keep a tab on the usual path for.
-    const noTmux = machine?.flavour === 'windows'
+    // 2.1.3-beta.39 (lane LEG39, PR 1): a tab whose id the name gate refuses
+    // has no tmux session to attach to (the step needs a name): it is no tab
+    // under tmux, whatever else says so, and starts as any new tab does.
+    const noTmux = machine?.flavour === 'windows' || tmuxSidOf(sessionId) === null
     const standing: PersistentStanding | undefined = persistent
       ? {
           marked,
           sessionUnderTmux: !noTmux && lastPath.get(sessionId) === 'today',
-          // planning #489: a restored tab with no mark, not started since (the route reads it with the machine's logind).
+          // A restored tab with no mark, not started since (the route reads it with the machine's logind).
           restoredUnmarked: !noTmux && !lastPath.has(sessionId) && restoredTabs.has(sessionId) && options.remoteVia !== 'helper',
-          configUnderTmux: !noTmux && !marked && configUnderTmux(d, options.configId, ssh, sessionId, cleansUp),
+          configUnderTmux: !noTmux && !marked && sessionLeftUnderTmux(d, ssh, sessionId, cleansUp, ssh.reconnect === true),
         }
       : undefined
     route = routeSshTab({
@@ -1073,7 +1158,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       bundledSha256: d.bundledSha256,
       ...(standing ? { standing } : {}),
       helperOnly,
-      // 2.1.3-beta.26 (planning #487): a saved password signs in through the app's askpass.
+      // 2.1.3-beta.26: a saved password signs in through the app's askpass.
       ...passwordSignInOf(d, ssh),
       // 2.1.3-beta.32 (lane L15 review, MINOR): a tab started within
       // UPDATE_FAILED_HOLD_MS of a failed update there makes no new attempt;
@@ -1081,49 +1166,85 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // (the remote cutover): it starts nothing and says Helper update
       // failed, with Retry (its next start, which tries again).
       ...(machine !== undefined && !marked && !helperOnly && !retryPress && updateFailedLately(machine.did) ? { otherHelperFailed: true as const } : {}),
+      // 2.1.3-beta.39 (lane LEG39, PR 3): this run read its ssh shell already.
+      ...(machine !== undefined && shellReadThisRun(machine.did) ? { shellRead: true as const } : {}),
     })
   } catch (err) {
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.launch)
   }
   if (route.via === 'nothing') return startsNothing(route)
   // 2.1.3-beta.38 (the remote cutover): only a reason on the NOT-YET list.
-  if (route.via === 'today') return usualPath(route.reason, route.why)
-  // 2.1.3-beta.32 (lane L15; planning #566): another helper file there. The
+  // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine never
+  // starts on the usual path, which would run it on the machine itself, outside the container it names.
+  if (route.via === 'today') return ssh.containerRef !== undefined ? cannotTake(CONTAINER_REF_WHY, HELPER_ONLY_STEP.launch) : usualPath(route.reason, route.why)
+  // 2.1.3-beta.32 (lane L15): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
   // session again; a failed update says so, with Retry (2.1.3-beta.38: for
   // every tab, as for a kept one before).
-  if (route.otherHelper) {
+  // 2.1.3-beta.39 (lane LEG39, PR 3): so does a tab whose machine's record does not name its ssh shell
+  // (Route.readShell): the update's Check reads it, then the tab starts again.
+  if (route.otherHelper || route.readShell) {
     // Lane L15 review (MAJOR): the update's ssh may ask for a key passphrase
     // or a password as the tab's own start would (below): Retry is the
     // user's press (as Check), a tab the user opens (or re-attaches) opens
     // the asking window, and a restored one asks nothing.
     if (retryPress) retryPressOn(d, route.machine)
     else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows })
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}) })
   }
   const m = route.machine
-  // 2.1.3-beta.26 (planning #487): a tab the user opens (or re-attaches) may
+  // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of
+  // its machine until its container is opened (session.ts ContainerStart), and from the container's own then.
+  // Its folder is the container's; its post-connect command (2.1.3-beta.39, lane CPC39) runs first on the MACHINE, as
+  // a step session of its own (route.step, containerStepOf), and is no part of the container's launch; its sudo password
+  // is the engine's, with no answer made for the container, and none for the step; it has no account on the machine, no review there,
+  // and no carried journals (named gaps, ADR-054).
+  const run = route.container
+  const mm = run ? provisionalRecord(m) : m
+  // 2.1.3-beta.39 (containers under machines): a container config whose session an earlier build left under tmux is
+  // attached to on its machine (route.ts, `tmux.containerConfig`): the launch is the tmux lane's step alone (it ends the
+  // launch, after an attach and on the none mark, so no command and no CLI run), and what the container route gives its
+  // tab goes nowhere there: no command of the config's (a docker line is the way into the container, never run on the
+  // machine), no sudo answer (the saved sudo password is the engine's, never a machine session's), no account read on the
+  // machine and no review there. The start after the none mark has no tmux standing and takes the container route.
+  const containerTmux = route.tmux?.containerConfig === true
+  const apart = run !== undefined || containerTmux
+  // 2.1.3-beta.39 (lane CPC39): the config's own command is the step's, run on the machine before the container (route.step); the container's launch carries none.
+  const sshHere: SSHOptions = run ? { ...ssh, remotePath: run.folder ?? '~', postCommand: undefined, sudoPassword: undefined } : containerTmux ? { ...ssh, postCommand: undefined, sudoPassword: undefined } : ssh
+  // The config's folder may exist only inside the container (the 2.1.2 path made it with a `cd` after the container hop), so the
+  // machine may have none of it, and a holder asked to spawn into a missing folder fails before the step runs: no attach, no none
+  // mark, and the user's Restart then takes the container route beside the old CLI still under tmux. The step ends the launch before
+  // any wrapper's `cd`, so a container config's tmux launch needs no folder: `~` is the machine's home. Only that launch: the
+  // conversation bookkeeping below (`sameFolder`, `keepingConversation`) keeps reading the config's folder, as the container route
+  // after the none mark does, and a tab that is not a container config keeps its own folder as the launch's cwd.
+  const launchSsh: SSHOptions = containerTmux ? { ...sshHere, remotePath: '~' } : sshHere
+  // 2.1.3-beta.26: a tab the user opens (or re-attaches) may
   // ask them for a key passphrase or a password; a tab a restore brought back
   // asks nothing (askpass.ts: it uses what is held, or says sign-in is needed).
   if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, m)
   const kind: HolderKind = route.kind
-  // planning #489: its holder starts from an exec kept open for the tab.
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a tab under tmux attaches to its session
+  // by the fixed step at the head of its launch (tmux-reattach.ts), given the
+  // tmux session's name only through the gate; a name the gate refuses has no
+  // tmux standing at all (noTmux below), so its tab routes as any new tab.
+  const tmuxName = route.tmux ? tmuxSidOf(sessionId) ?? undefined : undefined
+  // Its holder starts from an exec kept open for the tab.
   const anchored = route.anchored === true
   // Launched again on its conversation when its kept session is gone: only a
   // marked tab that showed its session this run, was restored, or is a Re-attach.
-  // 2.1.3-beta.25 (aicc_planning#484): and a tab with the away clock that
+  // 2.1.3-beta.25: and a tab with the away clock that
   // showed its session this run (its Restart ended that holder).
-  // planning #489: and an SSH Persistent tab its machine cannot keep (no
+  // And an SSH Persistent tab its machine cannot keep (no
   // re-attach), as a kept one: its session ends with the tab, a quit or a
   // lost connection, so its next start carries on its conversation once it
   // showed it this run, was restored, or is a Re-attach.
-  // planning #533: never a start that begins a new conversation (`fresh`).
+  // Never a start that begins a new conversation (`fresh`).
   const resumes = !fresh && (marked || route.noReattach === true
     ? (marked ? keptShown : clockShown).has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
     : !persistent && clockShown.has(sessionId))
-  // 2.1.3-beta.26 (planning #485): a plain terminal is its machine's login shell, with nothing of its provider.
-  if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake, anchored)
+  // 2.1.3-beta.26: a plain terminal is its machine's login shell, with nothing of its provider.
+  if (options.shellOnly === true) return plainTerminalPty(win, d, sessionId, ssh, m, settings, cols, rows, cannotTake, anchored, route.container, route.step)
   if (!provider?.remoteLaunch) return cannotTake(`its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`, marked ? MARKED_STEP.end : HELPER_ONLY_STEP.launch)
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
@@ -1141,22 +1262,24 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // there instead, never that one.
     const pick = !!remote.conversationOf && options.useResumePicker === true
     const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined
-    // planning #489's review (MINOR): a provider that resumes by id only in
+    // A provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
     // a launch in that folder; a reconnect elsewhere carries on with the
     // newest one there, as before.
-    const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(ssh.remotePath, m.home)
+    const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(sshHere.remotePath, mm.home)
     if (!sameFolder) d.log(`[remote-helper] ${sessionId}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
     const conversation = kept && sameFolder ? kept.id : undefined
-    // 2.1.3-beta.26 (planning #488): one sudo token for this start, in both
+    // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
-    const sudo = sudoAnswerOf(ssh, ssh.postCommand)
-    const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, m, { ...options, provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token)
+    // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
+    const sudo = apart ? undefined : sudoAnswerFor(mm, ssh, ssh.postCommand)
+    const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
+      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
+    const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
-    const accounts = remote.accounts?.()
+    const accounts = apart ? undefined : remote.accounts?.()
     // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
@@ -1168,26 +1291,28 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     }
     pty = helperPtyOf(d, {
       appPtyId: sessionId,
-      machine: m,
+      machine: mm,
       installId: d.machines.installId(),
       runner: d.runner,
       spec: plan.spec,
       plan,
       kind,
+      ...(run ? { container: containerStartOf(d, win, sessionId, m, run, ssh.sudoPassword, (dm) => { const rebuilt = launchFor(dm); return { plan: rebuilt, spec: rebuilt.spec } }) } : {}),
+      ...(run && route.step && run.postCommand !== undefined ? { step: containerStepOf(d, sessionId, m, run.postCommand, route.step, settings, cols, rows) } : {}),
       ...(anchored ? { anchored: true } : {}),
-      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(ssh.remotePath, m.home)) : d.signals) } : {}),
+      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
-      // planning #498: never attached to the session its CLI's Restart ended.
+      // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),
       log: d.log,
     })
     firstCommand = plan.first.firstCommand
-    // aicc_planning#570: a start on another account than the tab's start
+    // A start on another account than the tab's start
     // before, resuming its conversation by id, carries that conversation's
     // workflow journals to the id the CLI goes on under there.
     const home = remote.companionHome
-    journalCarries.launched(sessionId, home ? {
+    journalCarries.launched(sessionId, home && !apart ? {
       account: profileId ?? '',
       resumes: resumes ? conversation : undefined,
       carry: (from, folder, to) => carryOnMachine({ runner: d.runner, installId: d.machines.installId() }, m, home, folder, from, to),
@@ -1199,27 +1324,31 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const later = err instanceof WindowsStartRefused && err.later
     return cannotTake((err as Error).message, later ? (marked ? MARKED_STEP.end : WINDOWS_LAUNCH_LATER_STEP) : HELPER_ONLY_STEP.launch)
   }
-  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the doors that type into
+  // 2.1.3-beta.25 plan phase 3: the doors that type into
   // the tab (session-input: the Watchdog's retry, prompt buttons and
   // broadcast, canvas notes) read its holder's screen there, by its
   // provider's composer rule with the stricter check for a screen a remote
   // machine drew; a provider that reads no screen of its own does nothing.
   promptsSeen.delete(sessionId)
-  // aicc_planning#506: a start's run has reported no model yet (tabModels).
+  // A start's run has reported no model yet (tabModels).
   statusModels.delete(sessionId)
   openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log, win)
-  // 2.1.3-beta.26 (planning #486): whether its post-connect command runs first; never the command.
-  const preStep = options.ssh?.postCommand?.trim() ? ', its post-connect command first' : ''
-  // planning #489: what holds it on a machine whose logind ends a login's
+  // 2.1.3-beta.26: whether its post-connect command runs first; never the command. A container tab's is the step's (route.step,
+  // the test that builds it): a 2.1.2 docker exec line stays in ssh.postCommand as the way in, is never run, and is no step.
+  const stepRuns = run !== undefined && route.step !== undefined && run.postCommand !== undefined
+  const preStep = run ? (stepRuns ? ', its post-connect command first, on the machine, as a step of its own' : '') : options.ssh?.postCommand?.trim() ? ', its post-connect command first' : ''
+  // What holds it on a machine whose logind ends a login's
   // processes; review (MAJOR): a helper-only tab on one whose logind gave
   // the Check no answer is not kept either, on the one-shot hold.
-  const held = route.noReattach
-    ? anchored
-      ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'
-      : ', not kept (no re-attach: its machine\'s last check got no answer from logind)'
-    : anchored ? ', held by a connection kept open for it' : ''
-  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}${pty.replacesKept ? ', its CLI launched again after its Restart on the machine' : ''}`)
-  // 2.1.3-beta.21 (aicc_planning#446): a tab whose provider's remote launch
+  const held = route.tmux && tmuxName !== undefined
+    ? ', not kept (it attaches to its session under tmux where one runs, and where none does it starts again as a new tab, kept)'
+    : route.noReattach
+      ? anchored
+        ? ', not kept (no re-attach: on its machine a session lasts only as long as the connection that started it)'
+        : ', not kept (no re-attach: its machine\'s last check got no answer from logind)'
+      : anchored ? ', held by a connection kept open for it' : ''
+  d.log(`[remote-helper] ${sessionId}: through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})${run ? `, in container ${run.entry.name}` : ''}, session ${pty.sid}${kind === 'until-ended' ? ', kept until it is ended' : ''}${held}${preStep}${pty.replacesKept ? ', its CLI launched again after its Restart on the machine' : ''}`)
+  // 2.1.3-beta.21: a tab whose provider's remote launch
   // says it reviews on its machine (a Claude Code tab) may ask for a review
   // there, in its folder there; never for the
   // home folder there or a folder above it, as a local tab is never
@@ -1227,7 +1356,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // the session's (the tool host's unregister at the session's teardown);
   // whether the tool is offered is decided per connection, from the
   // machine's record.
-  if (remote.reviewsOnMachine === true) {
+  if (remote.reviewsOnMachine === true && !apart) {
     const reviewCwd = remoteCwd(ssh.remotePath, m.home)
     if (!registerRemoteReviewSession(sessionId, { did: m.did, cwd: reviewCwd }, m.home)) {
       d.log(`[remote-helper] ${sessionId}: a review on its machine is NOT registered: its folder on ${m.host} resolves to the home folder or above it. Set a real project folder to enable review.`)
@@ -1249,15 +1378,16 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked && !lastPath.has(sessionId) }) } catch { /* the start goes on */ }
   }
   setTransport(sessionId, 'started', pty)
-  if (persistent) todayTabs.delete(sessionId)
   lastPath.set(sessionId, kind === 'until-ended' ? 'kept' : 'clock')
+  // The window reads this start as not under tmux until its session says it is (the mark below).
+  if (tmuxName !== undefined) sayUnderTmux(win, sessionId, false)
   if (kind === 'until-ended') keptOn.set(sessionId, m.did)
   else keptOn.delete(sessionId)
   // The tab's SSH flow overlay hides now, also over a card the usual path
   // left on it (a Restart after an earlier start there); its catch-up poll reads
   // the same from isRemoteHelperTab. A kept tab's names its machine, so the
   // renderer marks its saved record at this start (a crash keeps the mark).
-  // planning #489's review (MINOR): and how the helper holds it (its part's held).
+  // And how the helper holds it (its part's held).
   noteHeldAs(sessionId, { anchored, noReattach: route.noReattach })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
@@ -1268,6 +1398,64 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // it is its session's current run (S2.6 H4: the one answer, isCurrent).
   const output: SessionOutputRoute = { current: () => currentTerminal(pty), screen: provider.runScreen }
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
+  // 2.1.3-beta.39 (lane LEG39, PR 1): the step's two marks in the output (each read across chunks) say how its start came
+  // out. The attached mark: the tab is attached to its session under tmux (the first one; the step prints it once for each
+  // tmux location that has the session): its state reads Under tmux with End, and the window is told its session runs there
+  // (its close dialog's End and Leave, its wheel). The none mark, which is the step's last word before it ends the launch:
+  // no location attached (no session there, or every attach failed), so the CLI never started. The tab is not under tmux
+  // then (a mark before it is taken back: the window is told), and the window is told to start it again by its own Restart,
+  // which is the start of any new tab: kept until it is ended, on its conversation, with no step (its path is `clock` now,
+  // so no standing reads it as under tmux and nothing asks again). Not where End or a Restart asked for the end of the
+  // attach: the attach ends then, as asked, and the tab's own end is the answer.
+  const underTmux = route.tmux
+  if (underTmux && tmuxName !== undefined) {
+    const scan = tmuxMarkScanner()
+    let attached = false
+    let asked = false
+    let finished = false
+    let here: UnderTmux | null = null
+    pty.onData((data) => {
+      if (finished) return
+      for (const mark of scan(data)) {
+        if (over || transportOf(sessionId)?.open !== pty) return
+        if (mark === 'attached') {
+          if (attached) continue
+          attached = true
+          // One End at a time (the dialog's and the toast's, or a Restart's, give one answer); one that failed is tried again; one that completed leaves the tab as ended: the window is told, and a start of it attaches to nothing.
+          let ending: Promise<SshEndRemoteResult> | null = null
+          const mine: UnderTmux = {
+            end: () => {
+              asked = true
+              return (ending ??= endTmuxOf(d, m, sessionId).then((r) => {
+                if (r.outcome !== 'completed') { ending = null; return r }
+                if (lastPath.get(sessionId) === mine) {
+                  lastPath.set(sessionId, 'clock')
+                  sayUnderTmux(win, sessionId, false)
+                }
+                return r
+              }))
+            },
+            left: () => { asked = true; sayUnderTmux(win, sessionId, false) },
+          }
+          here = mine
+          lastPath.set(sessionId, mine)
+          d.log(`[remote-helper] ${sessionId}: attached to its session under tmux on ${m.user}@${m.host}:${m.port} (${underTmux.reason})`)
+          sayUnderTmux(win, sessionId, true)
+          sayRouteNote(win, sessionId, underTmux.reason, underTmux.why)
+          continue
+        }
+        finished = true
+        if (asked) return
+        if (here !== null && lastPath.get(sessionId) === here) {
+          lastPath.set(sessionId, 'clock')
+          sayUnderTmux(win, sessionId, false)
+        }
+        d.log(`[remote-helper] ${sessionId}: ${attached ? 'its attach to its session under tmux' : 'no session of its under tmux'} on ${m.user}@${m.host}:${m.port} ${attached ? 'did not hold' : 'was there'}; it starts again as a new tab, kept as any is`)
+        tellStartAgain(win, sessionId)
+        return
+      }
+    })
+  }
   // 2.1.3-beta.19 fix round: the Watchdog arms once the CLI runs in the
   // holder (the tab's first attach), as an SSH tab's: the pane is drawn by
   // the host, so its retry needs the CLI's own chrome on screen (2.1.3-beta.25
@@ -1285,8 +1473,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // session kept for the tab, which launched nothing.
     if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
   })
-  // The tab showed its session: a kept tab's, or (2.1.3-beta.25,
-  // aicc_planning#484) one with the away clock's, for its next start's --continue.
+  // The tab showed its session: a kept tab's, or (2.1.3-beta.25)
+  // one with the away clock's, for its next start's --continue.
   const noteShown = (): void => {
     if (!pty.everShown) return
     if (pty.untilEnded) keptShown.add(sessionId)
@@ -1298,9 +1486,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     if (!over) noteShown()
     over = true
     letGoOf(sessionId, 'open', pty)
-    // 2.1.3-beta.32 (lane L15; planning #566): a session there ended, so an
+    // 2.1.3-beta.32 (lane L15): a session there ended, so an
     // earlier helper copy kept for it may go now (no user step).
-    sweepEarlierSoon(d, m.did)
+    if (!run) sweepEarlierSoon(d, m.did)
   })
   // A Restart or a close: its late output never reaches the tab's next terminal.
   const kill = pty.kill.bind(pty)
@@ -1314,29 +1502,73 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   return pty
 }
 
-/** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper
+/**
+ * The sentence each provider's launch throws for a machine whose last Check found none of its program
+ * ("<name> was not found on its machine at its last Check (...)": providers/types.ts remoteCliNotFoundWhere,
+ * each provider's remote-launch.ts). A container tab reads it as the container's to mend, not the machine's.
+ * Matched here, not imported from a provider (a provider's files are not this folder's): a tripwire test
+ * (tests/unit/remote-helper/pty-manager-route-*.test.ts) calls each provider's real launch and asserts this matches what it throws.
+ */
+export const CLI_NOT_FOUND_RE = /^(.{1,40}) was not found on its machine at its last Check/
+
+/**
+ * 2.1.3-beta.39 (containers under machines): what a tab in a container hands its driver: open the container
+ * (container.ts: the machine's facts, the helper placed in it), make its launch again for the container's own
+ * record, and say a refusal as the tab's state. `password` is the config's saved sudo password, for the engine's
+ * sudo only: it goes to openContainer, which holds it in one closure and never copies it to a record.
+ */
+/**
+ * 2.1.3-beta.39 (lane CPC39): the step a container config's own command runs as, on the MACHINE, before its container is entered
+ * (route.ts Route.step): its launch (session.ts machineStepLaunchSpec) from the machine's own record, in its home folder, the
+ * command in the one variable its fixed wrapper evals. It takes NO sudo answer of its own (the saved sudo password is the engine's
+ * alone, the first line of the `container` exec's input), and the cmd.exe file form's file is written into the step's own session
+ * folder (its id is stepPtyId's, never the tab's).
+ */
+function containerStepOf(d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, command: string, step: ContainerStepRoute, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number): NonNullable<RemoteSessionOptions['step']> {
+  const folder = step.shell === 'cmd' ? remoteHelperCommands(m, remoteSessionId(stepPtyId(sessionId))).folder : undefined
+  const made = machineStepLaunchSpec(m, command, step.shell, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows, folder)
+  return { spec: made.spec, machine: m, ...(made.files.length > 0 ? { ownFiles: made.files } : {}), ...(step.anchored ? { anchored: true } : {}) }
+}
+
+function containerStartOf(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, host: RemoteMachineRecord, run: ContainerRun, password: string | undefined, build: ContainerStart['rebuild']): ContainerStart {
+  const cd: ContainerDeps = { ...d.machines.containerDeps(), log: d.log }
+  return {
+    open: () => openContainer(cd, host, run.entry, password),
+    rebuild: (dm) => {
+      try {
+        return build(dm)
+      } catch (err) {
+        // The launch of the program the tab runs asks its record for the CLI, which the container may not have: the container's to install, never "its machine's last Check".
+        const missing = CLI_NOT_FOUND_RE.exec((err as Error).message ?? '')
+        if (missing) throw new ContainerRefusal('containerNotSupported', `its container has no ${missing[1]} on the PATH of its login shell; install it in the container, then start the tab again`)
+        throw err
+      }
+    },
+    refused: (reason, why) => sayRouteNote(win, sessionId, reason, why),
+  }
+}
+
+/** 2.1.3-beta.26: what a plain terminal through the helper
  *  is, from its tab: a partner terminal by its PTY id, else a Terminal only
  *  tab, with its config's post-connect command (D20).
  *
- *  2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and sudo): a
- *  Terminal only tab whose config runs in a container (its Runtime) enters
- *  it as a step in its login shell, after its post-connect command, joined
- *  by `&&`, as the usual path types the two (pty-manager.ts: the command,
- *  then the container's entry); the entry is composeRuntimeCommand's, which
- *  throws for container settings it does not accept (the route keeps such a
- *  tab on the usual path, which says so). Leaving the container leaves the
- *  tab at its login shell on the machine, as on the usual path. A legacy
- *  docker post-connect command is run as it is written. A partner terminal
- *  never enters one (its config's Runtime is not its). The text is the
- *  route's own (route.ts helperPostConnect), so the route reads the sudo it
- *  calls from what the tab runs (planning #488's review). */
-export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>): PlainTerminal {
+ *  2.1.3-beta.39 (containers under machines, one way in): a Terminal only
+ *  tab whose config runs in a container is that container's login shell,
+ *  through a session helper placed in the container (container.ts), and
+ *  its post-connect command (only a containerRef's config has one here: a
+ *  Runtime config with one keeps the usual path) runs in that shell before
+ *  its program; the entering step this said until then, and the line that said the tab was
+ *  back on the machine, are gone. A partner terminal never enters one (its
+ *  config's Runtime is not its). The text is the route's own (route.ts
+ *  helperPostConnect), so the route reads the sudo it calls from what the
+ *  tab runs. */
+export function plainTerminalOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand'>): PlainTerminal {
   const partner = isPartnerPtyId(sessionId)
-  const postCommand = helperPostConnect(ssh, !partner)
+  const postCommand = helperPostConnect(ssh)
   return { partner, ...(postCommand !== undefined ? { postCommand } : {}) }
 }
 
-/** planning #488's review: what a plain terminal through the helper starts
+/** What a plain terminal through the helper starts
  *  with (plainTerminalLaunchOf). */
 export interface PlainTerminalLaunch {
   /** What it is: a partner or a Terminal only tab, and its command (plainTerminalOf). */
@@ -1345,20 +1577,28 @@ export interface PlainTerminalLaunch {
   readonly sudo: { readonly token: string; readonly secret: string } | undefined
   /** Its launch (remotePlainLaunchSpec), with that answer's variables beside its command. */
   readonly spec: LaunchSpec
+  /** 2.1.3-beta.39 (lane LEG39, PR 3): the session's own files its command runs from on a Windows machine
+   *  (session.ts postConnectFilesOf); none elsewhere. They go to the tab's session (RemoteSessionOptions.ownFiles). */
+  readonly files: ReturnType<typeof postConnectFilesOf>
 }
 
 /**
- * planning #488's review (MINOR): a plain terminal's launch through the
+ * A plain terminal's launch through the
  * helper, made in one place: plainTerminalPty starts the tab with it, and
  * the remote helper e2e job's live sudo check (tests/live/remote-sudo.live.ts)
  * makes its tabs with it, so the dispatch runs the app's own composition:
  * what it is (plainTerminalOf: its command, then a Terminal only tab's
- * container entry), the sudo answer for that whole text (sudoAnswerOf, so a
- * container's own sudo is answered with no command of the config's), its
+ * container entry), the sudo answer for that whole text (sudoAnswerFor:
+ * sudoAnswerOf, so a container's own sudo is answered with no command of the
+ * config's, but only where the machine runs a command as sh text, the sh
+ * family and any login shell its own sh runs it for; on fish, csh, tcsh and
+ * the Windows shells it makes none, and a sudo asks in the terminal), its
  * token's variables (sudoLaunchOf, on the tab's own session there), and its
- * launch (remotePlainLaunchSpec). Throws where its launch cannot be made
- * (container settings the app does not accept, a command on a login shell
- * outside the sh family), which the caller turns into its tab's reason.
+ * launch (remotePlainLaunchSpec). Throws where its launch cannot be made:
+ * container settings the app does not accept, and a Windows machine whose ssh
+ * shell its record does not read (postConnectShell; a login shell of a POSIX
+ * machine throws for none from 2.1.3-beta.39, lane LEG39 PR 2), which the
+ * caller turns into its tab's reason.
  *
  * 2.1.3-beta.37: its folder there is its config's (remotePlainLaunchSpec),
  * except a Terminal only tab that enters a container (its Runtime, or a
@@ -1367,17 +1607,17 @@ export interface PlainTerminalLaunch {
  * before the container's entry: such a config's folder is one inside the
  * container.
  */
-export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
+export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
   const plain = plainTerminalOf(sessionId, ssh)
-  const sudo = sudoAnswerOf(ssh, plain.postCommand)
+  const sudo = sudoAnswerFor(m, ssh, plain.postCommand)
   const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
-  const entersContainer = !plain.partner && isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
-  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, entersContainer ? undefined : ssh.remotePath, cols, rows, sudoLaunch)
-  return { plain, sudo, spec }
+  const folder = remoteHelperCommands(m, remoteSessionId(sessionId)).folder
+  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch, folder)
+  return { plain, sudo, spec, files: postConnectFilesOf(m, plain.postCommand, true) }
 }
 
 /**
- * 2.1.3-beta.26 (planning #485; ADR-030 parity rows Plain terminal and
+ * 2.1.3-beta.26 (ADR-030 parity rows Plain terminal and
  * Partner terminal, D20): a Terminal only tab or a partner terminal the route
  * sent through the helper on machine `m`: its login shell there
  * (remotePlainLaunchSpec), held with the away clock, so it ends when its tab
@@ -1389,36 +1629,41 @@ export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, '
  * never logged. Where its launch cannot be made, `cannotTake` decides, as for
  * any tab.
  *
- * 2.1.3-beta.26 (planning #488): its container entered after its command
+ * 2.1.3-beta.26: its container entered after its command
  * (plainTerminalOf), and sudo in either answered with its config's saved sudo
  * password through the helper (sudoAnswerOf; RemoteDriver.answerSudo), all
  * made by plainTerminalLaunchOf.
  */
-function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, m: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null, anchored = false): IPty | null {
+function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, ssh: SSHOptions, host: RemoteMachineRecord, settings: Readonly<Record<string, unknown>> | null, cols: number, rows: number, cannotTake: (why: string, step: string) => IPty | null, anchored = false, run?: ContainerRun, step?: ContainerStepRoute): IPty | null {
   let plain: PlainTerminal
   let pty: RemoteHelperPty
   let sudo: { token: string; secret: string } | undefined
+  // 2.1.3-beta.39 (containers under machines): a Terminal only tab in a container is its login shell there,
+  // through the session helper placed in the container; its own post-connect command and its folder are
+  // the config's, its sudo password is the engine's (never the container's: no answer is made for it).
+  const m = run ? provisionalRecord(host) : host
+  // 2.1.3-beta.39 (lane CPC39): the config's own command is the step's (route.step), run on the machine before the container; the container's login shell runs none.
+  const sshHere: Pick<SSHOptions, 'postCommand' | 'sudoPassword' | 'remotePath'> = run ? { remotePath: run.folder ?? '~' } : ssh
   try {
-    const launch = plainTerminalLaunchOf(sessionId, ssh, m, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows)
+    const launch = plainTerminalLaunchOf(sessionId, sshHere, m, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows)
     plain = launch.plain
     sudo = launch.sudo
     const spec = launch.spec
+    const ownFiles = launch.files
     // A plain terminal whose folder there cannot be opened opens in the home
     // folder, as the usual path's failed cd line left it (review fix round;
     // 2.1.3-beta.37: a Terminal only tab's too, now opened in its folder).
-    // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
-    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), log: d.log })
+    // From an exec kept open for it, on a machine whose logind ends a login's processes.
+    const container = run ? containerStartOf(d, win, sessionId, host, run, ssh.sudoPassword, (mm) => ({ spec: plainTerminalLaunchOf(sessionId, sshHere, mm, remoteTerminalEnv(settings, d.systemPrefersDark), cols, rows).spec })) : undefined
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(ownFiles.length > 0 ? { ownFiles } : {}), ...(sudo ? { sudo } : {}), ...(container ? { container } : {}), ...(container && step && run?.postCommand !== undefined ? { step: containerStepOf(d, sessionId, host, run.postCommand, step, settings, cols, rows) } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.launch)
   }
-  const container = !plain.partner && isContainerRuntime(ssh.runtime)
-  const first = container ? (ssh.postCommand?.trim() ? 'its post-connect command and its container entry first' : 'its container entry first') : 'its post-connect command first'
-  const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? `a Terminal only tab (${first}${sudo ? ', sudo answered with its saved sudo password' : ''})` : 'a Terminal only tab'
-  d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
+  const where = run ? ` in container ${run.entry.name}` : ''
+  const what = plain.partner ? 'a partner terminal' : run && step ? `a Terminal only tab${where} (its post-connect command first, on the machine, as a step of its own)` : plain.postCommand !== undefined ? `a Terminal only tab${where} (its post-connect command first${sudo ? ', sudo answered with its saved sudo password' : ''})` : `a Terminal only tab${where}`
+  d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${host.user}@${host.host}:${host.port} (${host.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
   setTransport(sessionId, 'open', pty)
   setTransport(sessionId, 'started', pty)
-  // It holds nothing under tmux, whatever a restore said of it.
-  todayTabs.delete(sessionId)
   lastPath.set(sessionId, 'clock')
   keptOn.delete(sessionId)
   noteHeldAs(sessionId, { anchored })
@@ -1457,9 +1702,9 @@ function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunc
       try { id = via.conversationOf?.(e.payload) ?? null } catch { id = null }
       if (id && lastPath.has(appPtyId)) {
         conversations.set(appPtyId, { id, cwd })
-        // The tab has a conversation of its own now (planning #533: freshAsked).
+        // The tab has a conversation of its own now (freshAsked).
         freshAsked.delete(appPtyId)
-        // aicc_planning#570: the id a switched start goes on under takes its
+        // The id a switched start goes on under takes its
         // journals; a prompt on the carried id itself means the CLI stayed on
         // it. Never in the way of the tab's signal below.
         try {
@@ -1507,7 +1752,7 @@ function notingTyping(signals: RemoteSignalDeps): RemoteSignalDeps {
  * read as for every run: any model with one of Codex's levels) until the
  * status line has reported a model since the tab's latest start.
  *
- * aicc_planning#506: the config's model is the one the session was asked
+ * The config's model is the one the session was asked
  * for, not always the one Codex runs. An account's first Codex session can
  * offer a newer model ("Meet <model>"), and after "Try new model" the footer
  * names that one; Codex reports a model only after the first turn (its
@@ -1640,7 +1885,7 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
 
 /** Why a tab started before the helper's deps are in starts nothing: a
  *  helper-only tab (helperOnlyNotStarted) or a sign-in tab (signInPty). The
- *  same words on every system from 2.1.3-beta.30 (planning #491), where the
+ *  same words on every system from 2.1.3-beta.30, where the
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
 
@@ -1733,6 +1978,8 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
  * a launch refused for a reason no Check mends (WINDOWS_LAUNCH_LATER_STEP).
  */
 function mappedFor(reason: RouteReason, step?: string): boolean {
+  // A tab under tmux (2.1.3-beta.39) starts through the helper, never nothing: no step names it.
+  if (isUnderTmuxReason(reason)) return false
   const c = REMOTE_ROUTE_REASONS[reason].class
   return (c === 'machine' || c === 'refused') && (step === undefined || step === HELPER_ONLY_STEP[reason])
 }
@@ -1753,7 +2000,7 @@ function machinesUnavailableNotStarted(win: OutputWindow, sessionId: string, why
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────
 
 /**
- * 2.1.3-beta.30 (plan step L5.8; planning #531): the note an SSH tab gets
+ * 2.1.3-beta.30 (plan step L5.8): the note an SSH tab gets
  * when its start takes the usual SSH path, with the route's reason, on the
  * tab's own pty:usualPathNote channel. Owner, 5 Dec 2026: "THe ux was prety
  * bad doesnt tell you what was happening", and the rule from it: a fallback
@@ -1768,6 +2015,19 @@ function machinesUnavailableNotStarted(win: OutputWindow, sessionId: string, why
 function sayRouteNote(win: OutputWindow, sessionId: string, reason: RouteReason, why: string): void {
   if (win.isDestroyed()) return
   try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), routeNoteOf(reason, why)) } catch { /* the window is going */ }
+}
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): tells the window whether tab `sessionId`'s session runs under tmux
+ *  (its `ssh:sessionInfo` push, as pty-manager.ts's: the close dialog's End and Leave, the wheel). */
+function sayUnderTmux(win: OutputWindow, sessionId: string, on: boolean): void {
+  if (win.isDestroyed()) return
+  try { win.webContents.send(`${IPC.SSH_SESSION_INFO}:${sessionId}`, { tmuxPersistent: on }) } catch { /* the window is going */ }
+}
+
+/** 2.1.3-beta.39 (lane LEG39, PR 1): tells the window to start tab `sessionId` again by its own Restart (its helper-update channel's `again`: the renderer's Restart, the path a manual Restart takes; renderer/utils/helperUpdate.ts). */
+function tellStartAgain(win: OutputWindow, sessionId: string): void {
+  if (win.isDestroyed()) return
+  try { win.webContents.send(IPC.REMOTE_HELPER_UPDATE, { sessionId, state: 'again' } satisfies HelperUpdateNotice) } catch { /* the window is going */ }
 }
 
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */
@@ -1806,7 +2066,7 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
  * Section 3.1.4: a sign-in tab. The CLI's own sign-in runs in the account's
  * folder on the tab's machine (made at its start: scripts.ts `account
  * make`), through the session helper as a plain SSH tab (the away clock, no
- * tmux, no mark; planning #489: anchored where the route says so, as a plain
+ * tmux, no mark; anchored where the route says so, as a plain
  * SSH tab is), with no status line, hooks or tools. It never takes the
  * usual path: when the helper cannot take it, it starts nothing and says
  * why. Its end (the sign-in done, given up, or the tab closed) reads the
@@ -1831,12 +2091,13 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     // As a plain SSH tab: the sign-in ends with its tab, and no tmux question applies.
     // It never runs the config's post-connect command (below), so none of
     // that command's reasons (its login shell, a shell it opens, a sudo it
-    // does not call by name: planning #488's review) holds it back; a legacy
-    // docker command is still read as the container it names.
-    const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
+    // does not call by name) holds it back. 2.1.3-beta.39 (containers under
+    // machines): it signs in on the machine itself, as the account is the
+    // machine's, so a config that runs in a container is read as the plain
+    // block it is under it (no Runtime, no container name).
     const machine = d.machines.findByTarget(ssh)
     sayLaunch(sessionId, { machine: machine?.did ?? null }) // S2.8: the machine this launch resolved
-    route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine, bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
+    route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime: undefined, containerRef: undefined }, shellOnly: false, machine, bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
   } catch (err) {
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows, 'launch')
   }
@@ -1861,9 +2122,9 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     let held: { email?: string; method?: string } = {}
     try { held = d.profileSignIn?.(profileId) ?? {} } catch { held = {} }
     const signIn = { ...(held.email ? { email: held.email } : {}), ...(held.method ? { method: held.method } : {}) }
-    // A sign-in starts its CLI's sign-in, never the config's post-connect command (planning #486).
+    // A sign-in starts its CLI's sign-in, never the config's post-connect command.
     const plan = remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false, postCommand: undefined } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { configDir: accountFolder(m, profileId), signIn })
-    // planning #489's review (MAJOR): on a machine whose logind ends a
+    // On a machine whose logind ends a
     // login's processes, its holder starts from an exec kept open for it, as
     // every other tab's there: the one-shot hold's holder is gone 10 s after
     // its exec ends (P3), before any sign-in could finish.
@@ -2269,7 +2530,7 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
   return { outcome: 'verified', liveSessionIds: sessionIds.filter((id) => held.has(remoteSessionId(id))) }
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-tab stores holds `sessionId`, store by store, for the teardown ledger
  *  only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function remoteTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
@@ -2277,7 +2538,7 @@ export function remoteTabStoresForTest(sessionId: string): Readonly<Record<strin
     openTabs: !!transportOf(sessionId)?.open, startedThroughHelper: !!transportOf(sessionId)?.started, heldAs: !!transportOf(sessionId)?.held,
     signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
-    lastPath: lastPath.has(sessionId), todayTabs: todayTabs.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
+    lastPath: lastPath.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
     keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: conversations.has(sessionId),
   }
 }

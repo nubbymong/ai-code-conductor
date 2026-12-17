@@ -102,7 +102,7 @@ describe('switched off, the page does no hover work at all', () => {
     const reply = await setHoverReporting(false)
     expect(reply.ok).toBe(true)
     // Clicks follow hover when the request names no click setting of its own:
-    // the request shape from before aicc_planning#107 keeps exactly its old
+    // the request shape from before the two switches keeps exactly its old
     // meaning.
     expect(reply.result).toEqual({ enabled: false, clicks: false })
   })
@@ -180,7 +180,7 @@ describe('the switch is reversible and fails live', () => {
   })
 })
 
-// -- Clicks are their own switch (aicc_planning#107) ------------------------
+// -- Clicks are their own switch ------------------------
 //
 // A PLAN resolves no hover (it flashed and corrupted the pane on every mouse
 // move), so the host asks its frame to stop the pointer stream. In beta.2 that

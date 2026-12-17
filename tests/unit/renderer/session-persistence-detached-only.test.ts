@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// rc.14 review F9 (aicc_planning#53): the left-running registry (Remote
+// rc.14 review F9: the left-running registry (Remote
 // Resumable) must outlive the attached session set.
 //
 // Leaving the last SSH session running gives `sessions: []` with a non-empty

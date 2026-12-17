@@ -1,4 +1,4 @@
-//! The askpass mode (2.1.3-beta.26, planning #487; `askpass.rs`) as a
+//! The askpass mode (2.1.3-beta.26; `askpass.rs`) as a
 //! program, the way ssh on the app's computer runs it: with its prompt as the
 //! argument, `AICC_ASKPASS_TOKEN` and `AICC_ASKPASS_ENDPOINT` set. It sends
 //! one line to the app's server at that endpoint and prints the answer with

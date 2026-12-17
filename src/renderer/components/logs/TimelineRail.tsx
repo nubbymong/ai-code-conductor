@@ -1,16 +1,18 @@
 // src/renderer/components/logs/TimelineRail.tsx
 //
 // Layout C sidebar: a vertical rail that gives a bird's-eye view of the entire
-// transcript. It self-fetches `turnSummary` (a lightweight per-turn index) for
-// the given scope, decimates into at most 2000 coloured cells, and renders
-// overlay markers for clear/relaunch dividers, search hits, and the current
-// viewport window.
+// transcript. It self-fetches `turnSummary` (a small summary of the scope: one
+// item for each group of up to 32 rows, at most 2000 items) once it is enabled,
+// decimates into at most 2000 coloured cells, and renders overlay markers for
+// clear/relaunch dividers, search hits, and the current viewport window.
 //
 // Clicking a cell fires `onJump({ runId, idx })` — the first turn of that
 // bucket — which the parent wires to `win.jumpTo` from useWindowedTurns.
 //
 // NOTE: `turnSummary` is a *separate* lightweight query from `readMessages`;
-// self-fetching here does NOT duplicate the transcript pager hook.
+// self-fetching here does NOT duplicate the transcript pager hook. The parent
+// enables the rail only once the transcript's first page is in (LOG1), so the
+// worker's one queue never puts the rail's read ahead of the page's.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { Logs2Scope } from '../../hooks/useWindowedTurns'
@@ -113,13 +115,18 @@ function kindToColour(kind: TurnSummaryItem['kind']): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Map a (runId, idx) pair to a bucket index in the decimated rail.
+ * Map a (runId, idx) pair to a cell index in the decimated rail, by
+ * CONTAINMENT: an item stands for a group of rows (the first stored idx of its
+ * group is its idx), so a hit or the viewport's end belongs to the last item of
+ * the same run whose idx is at or before the target; else (a target before the
+ * run's first item) to that run's first item. Where each item is one row this is
+ * the exact match it always was.
  *
- * Matches on BOTH runId AND idx so that, in a configId scope where turnSummary
- * returns turns from multiple runs each starting at idx=0, a hit for
- * {runId:2, idx:5} cannot collide with run-1's idx=5.
+ * Matches on the run too, so that in a configId scope where turnSummary returns
+ * items from multiple runs each starting at idx 0, a hit for {runId:2, idx:5}
+ * cannot land on run-1's idx 5.
  *
- * Returns -1 when the turn is not found; callers should skip -1 markers.
+ * Returns -1 when the run has no item; callers should skip -1 markers.
  */
 export function idxToBucket(
   runId: number,
@@ -129,7 +136,17 @@ export function idxToBucket(
 ): number {
   if (turns.length === 0 || numBuckets === 0) return -1
   const bucketSize = Math.ceil(turns.length / numBuckets)
-  const pos = turns.findIndex((t) => t.runId === runId && t.idx === idx)
+  let pos = -1
+  let firstOfRun = -1
+  for (let i = 0; i < turns.length; i++) {
+    const t = turns[i]
+    if (t.runId !== runId) continue
+    if (firstOfRun < 0) firstOfRun = i
+    // A run's items are in idx order: the first one past the target ends it.
+    if (t.idx > idx) break
+    pos = i
+  }
+  if (pos < 0) pos = firstOfRun
   if (pos < 0) return -1
   return Math.min(Math.floor(pos / bucketSize), numBuckets - 1)
 }
@@ -152,6 +169,9 @@ export interface ViewportRange {
 
 export interface TimelineRailProps {
   scope: Logs2Scope
+  /** Whether the rail reads its summary yet (default true). The page that owns
+   *  it holds it back until the transcript's first page is in. */
+  enabled?: boolean
   onJump: (target: JumpTarget) => void
   searchHits?: SearchHit[]
   viewportRange?: ViewportRange
@@ -162,6 +182,7 @@ const MAX_CELLS = 2000
 
 function TimelineRail({
   scope,
+  enabled = true,
   onJump,
   searchHits,
   viewportRange,
@@ -178,6 +199,7 @@ function TimelineRail({
   scopeRef.current = scope
 
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
     setError(false)
     window.electronAPI.logs2
@@ -191,9 +213,9 @@ function TimelineRail({
     return () => {
       cancelled = true
     }
-    // Re-fetch when the scope identity changes.
+    // Re-fetch when the scope identity changes, and once the rail is enabled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopeKey])
+  }, [scopeKey, enabled])
 
   // Decimation is O(turns) and allocates up to MAX_CELLS bucket objects (each a
   // .slice()). Memoize on `turns` so a live-follow re-render (parent feeds a
@@ -202,7 +224,7 @@ function TimelineRail({
   const numBuckets = buckets.length
 
   // --- Search hit markers (deduped by bucket index) ---
-  // Each idxToBucket is an O(turns) findIndex; memoize so search-hit mapping
+  // Each idxToBucket is an O(turns) scan; memoize so search-hit mapping
   // doesn't recompute on every render (only when hits/turns/numBuckets change).
   const hitBuckets = useMemo(() => {
     const s = new Set<number>()
@@ -234,7 +256,9 @@ function TimelineRail({
     <div
       data-testid="timeline-rail"
       className={[
-        'relative flex flex-col gap-px overflow-hidden',
+        // No gap and no fixed cell height: the cells share the rail's height
+        // (each flex 1 1 0, min-height 0), as the viewport band below assumes.
+        'relative flex flex-col overflow-hidden',
         'w-3 min-w-3',
         'select-none',
         className ?? '',
@@ -270,7 +294,10 @@ function TimelineRail({
             onClick={() => onJump({ runId: bucket.firstTurn.runId, idx: bucket.firstTurn.idx })}
             className="relative cursor-pointer"
             style={{
-              height: isDivider ? 2 : 1,
+              flexGrow: isDivider ? 2 : 1,
+              flexShrink: 1,
+              flexBasis: 0,
+              minHeight: 0,
               backgroundColor: colour,
               opacity: isDivider ? 1 : 0.55,
               transition: 'opacity 150ms ease',

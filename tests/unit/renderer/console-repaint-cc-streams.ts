@@ -1,4 +1,4 @@
-// aicc_planning#404: a Claude Code tab that grows keeps the rows above its banner.
+// A Claude Code tab that grows keeps the rows above its banner.
 //
 // beta.15 M1 recorded a Claude Code tab (Claude Code 2.1.328 in PowerShell, both
 // helper switches off) on the published beta.14, Windows 11 build 22621, while its
@@ -319,7 +319,7 @@ export function controlPaint(gccmainPaint: string): string {
 }
 
 /**
- * aicc_planning#414 (beta.17 C5b): C5's VM line on the published beta.16 (Windows 11
+ * beta.17 C5b: C5's VM line on the published beta.16 (Windows 11
  * build 22621, Claude Code 2.1.330, out/vmout/records). A Claude Code tab started at
  * 140x28 and maximised back to 103x27 (pn-pcn1): the console painted its own re-wrap
  * of its screen first, 20 lines over 27 rows (each full-width rule runs on into the

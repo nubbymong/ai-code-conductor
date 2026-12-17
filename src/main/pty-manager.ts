@@ -34,11 +34,10 @@ import { openNotIndexedWindow, closeNotIndexedWindow, releaseNotIndexedWindow, k
 import { codexFolderKey } from './logging/codex-folder-key'
 import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service'
 import { getCodexLogBinder } from './logging/codex-log-binder'
-import { claudeProjectDirName, UUID_RE } from './logging/transcript-discovery'
-import { captureResumeTarget, noteKillForResume, resumableTarget } from './restart-resume-target'
+import { UUID_RE } from './logging/transcript-discovery'
+import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
-import { claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
-import { ensureCompanionDir, nodeFsCompanionDeps } from './logging/companion-dir'
+import { buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logDebug, logError, logWarn } from './debug-logger'
 import { checkDeployedScript } from './script-folders'
@@ -53,25 +52,22 @@ import { buildSshArgs, buildSshExecArgs } from './ssh-args'
 import { getRemoteMcpPort } from './ssh-remote-port'
 import { partnerFolderLine, partnerPromptTail, isPartnerShellPrompt, partnerRecentOutput, partnerRecentText, PARTNER_BARE_PROMPT_RE, PARTNER_SIGN_IN_RE, isPartnerUserInput } from './ssh-partner-folder'
 import { resolveHostColorScheme, colorFgBgEnvToken } from './providers/host-color-scheme'
-import { getProvider, providerCapability } from './providers'
+import { getProvider, providerCapability, terminalTabEnvOf } from './providers'
+import { foldFlatSpawn } from './providers/spawn-part'
 import { isSshCapable, KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX, CLAUDE_TRANSCRIPTS_MAX } from './providers/types'
 import type { SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
 import { resolveCwd, isHomeOrAncestor } from './path-utils'
-import { AGENTS_ENV, PS_SET_LOCATION, agentsEnvValue, agentsRef, buildTerminalLaunchLine } from './terminal-launch-line'
-import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue, sshSessionNameFlag } from './session-name-launch'
+import { PS_SET_LOCATION, buildTerminalLaunchLine } from './terminal-launch-line'
+import { launchSessionName, sshSessionNameFlag } from './session-name-launch'
 import { pickerCandidateDirs } from './resume-picker-worktrees'
 export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-worktrees'
 import { sshProgram } from './ssh-program'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { isShFamilyShell, localSessionShell } from './login-shell'
-import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
-import { injectHooks } from './hooks/session-hooks-writer'
-import { writeLocalSessionSettings, writeLocalSessionMcpConfig } from './hooks/per-session-settings'
 import { unregisterCodexReviewSession, releaseMcpSessionProvider } from './conductor-mcp-server'
-import { ensureCanvasPlugin } from './canvas/canvas-plugin'
 import { designatedWorktreeDir } from './canvas/canvas-worktree'
 import { CANVAS_CONFIG_ID_RE } from '../shared/canvas'
 import { forgetSessionForCanvas, setCanvasCodexConversationLookup } from './canvas/canvas-session-link'
@@ -79,7 +75,7 @@ import { disposeSession as disposeCodexReviewUsage } from './codex-review-usage'
 import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidProfileId, backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, assertAccountActive, MANAGED_LAUNCH_REFUSAL, refusalSentenceOrMessage } from './account-profiles'
 export { withProfileHome } from './account-profiles'
 import { gateManagedLaunchDirs, gatePickerSiblingDirs, recordManagedLaunchPreflight, displayPath } from './managed-launch-diagnostics'
-import { stripSpoofableText } from '../shared/safe-text'
+import { stripSpoofableText, describePathForLog } from '../shared/safe-text'
 import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
@@ -122,7 +118,7 @@ export function _getSshNonceForTest(sessionId: string): string | undefined {
 }
 
 /**
- * rc.15 review R1 (aicc_planning#45): the container-entry nonce of the CURRENT
+ * rc.15 review R1: the container-entry nonce of the CURRENT
  * attempt, keyed by sessionId. Unlike sshNonceBySession (one per session, baked
  * into every setup/stage/push script) this one is minted per ATTEMPT -- every
  * runPostCommand, including Run again -- and the entry watch accepts only the
@@ -151,7 +147,7 @@ export function _hasSshTargetForTest(sessionId: string): boolean {
 
 /**
  * DEFINITIVE failure shapes for `<engine> exec -it <name> <shell>` (rc.14
- * review F1, aicc_planning#45): the engine refusing (stopped or missing
+ * review F1): the engine refusing (stopped or missing
  * container, daemon down, socket permission denied, the OCI runtime unable to
  * start the process, podman's stopped-container message) and sudo refusing
  * (attempts exhausted, no password given, not in sudoers, not allowed, or the
@@ -284,7 +280,7 @@ const takenCodexLeases = new WeakSet<AccountLease>()
  *  A sign-in tab on this computer counts for the provider it starts, Claude
  *  Code, while it waits (its wait is held as that provider's launch) and for
  *  as long as its PTY is open (Run.signInProvider): the app starts
- *  Claude Code in it (nubbymong/aicc_planning#458). */
+ *  Claude Code in it. */
 export function countUnleasedAgentSessions(providerId: string): number {
   let n = 0
   for (const s of currentRuns()) {
@@ -384,7 +380,7 @@ function guardSessionPty(win: BrowserWindow, sessionId: string, run: Run): void 
   })
 }
 
-// rc.15 review R3 (aicc_planning#49): a LOCAL spawn whose profile is mid-refresh
+// rc.15 review R3: a LOCAL spawn whose profile is mid-refresh
 // waits for the refresh to settle before its PTY exists. The hold is taken
 // BEFORE the wait (so no further rotation can start), the session is known to
 // killPty/writePty only through its pending start (session-directory.ts
@@ -1403,7 +1399,7 @@ export function _getSshTargetForTest(sessionId: string): { username: string; hos
 // We extract sentinels from each chunk before forwarding the cleaned data to
 // xterm, then dispatch the parsed JSON via statusline-watcher's existing pipeline.
 //
-// aicc_planning#93: the same stream carries the remote session's ATTENTION
+// The same stream carries the remote session's ATTENTION
 // events (ssh-attention.ts), written by the command hook the remote setup gives
 // Claude. They are taken out of what the terminal shows exactly like the
 // status sentinel, whatever they carry, and handed to the attention source only
@@ -1486,8 +1482,8 @@ function partialOpeningLength(s: string, from: number): number {
  * while the HTTP Hooks Gateway switch is on, read as each raise arrives: the
  * remote hook was installed when the session connected, so a session set up
  * while the switch was on keeps sending after it is turned off, and this is
- * what makes the switch reach it at once, as it reaches a local session
- * (aicc_planning#93). A clear is always taken, so an indicator raised
+ * what makes the switch reach it at once, as it reaches a local session.
+ * A clear is always taken, so an indicator raised
  * before the switch went off still clears. The setting is "on unless turned
  * off", so a missing or unreadable settings file leaves raises on.
  */
@@ -1686,10 +1682,6 @@ export function writeDeferredSpawnFailureReason(
  *  told (no id, no path): it starts nothing rather than run on another one. */
 export const REMOVED_ACCOUNT_REFUSAL = 'This session\'s Claude account is no longer set up here. Choose an account for it and start it again.'
 
-/** A user-chosen path as it may go into a log line: the same strip as the
- *  terminal message above, for the same reason (see ../shared/safe-text.ts). */
-const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
-
 /**
  * The directories a managed spawn of `sessionId` may end up running in, for
  * the project gate: the configured one, plus -- for an interactive Claude
@@ -1704,7 +1696,7 @@ const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
-  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // planning #533: a new conversation gates no target folder
+  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // a new conversation gates no target folder
   if (!target?.cwd) return dirs
   if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
@@ -1798,13 +1790,18 @@ function assertGatedDirectory(
  * `direct` runs the provider's CLI as the PTY's own program (it owns its
  * screen), from the launch pty:spawn prepared for it, by the provider's own
  * package: its local launch group (SessionProvider.localLaunch, 2.1.3-beta.19
- * section 2). A provider whose registered package has that group is direct.
+ * section 2). A provider whose registered package has that group and no row
+ * here is direct.
  *
  * `claude-shell` is Claude Code's own launch and no other provider's: a shell
- * is opened and Claude Code's launch line is typed into it, by code that is
- * Claude Code's throughout (its accounts, its resume rules, its resume list).
- * The name says so, and a row of this style under any other id is not a way
- * to start that id (launchStyleOf).
+ * is opened and Claude Code's launch line is typed into it. Claude Code's
+ * package has the local launch group too (its start, providers/claude/
+ * local-launch.ts, which the branch below calls), and it keeps its row: the
+ * prologue is still the manager's (the account the session runs under, the
+ * deferrals, the profile home's variables, the shell it builds), so the
+ * conformance table names that as its tab row until the prologue moves. A row
+ * of this style under any other id is not a way to start that id
+ * (launchStyleOf).
  */
 export type LocalLaunchStyle = 'direct' | 'claude-shell'
 
@@ -2250,7 +2247,7 @@ function spawnPtyResolved(
     /** A sign-in tab on this computer (pty:spawn's localAccountSignIn): with
      *  shellOnly and no SSH, the tab starts the installed Claude Code itself
      *  (buildClaudeSignInLine), so the user only signs in, when it asks or
-     *  with /login (nubbymong/aicc_planning#458). */
+     *  with /login. */
     localAccountSignIn?: true
     /** Terminal-only launcher: command + args run once when the shell opens.
      *  `noCommandSecrets` marks the install or update tab the app opens to run
@@ -2402,7 +2399,7 @@ function spawnPtyResolved(
   let resumeUuidForBind: string | null = null
   let resolvedProfileId: string | undefined = undefined
   // A sign-in tab on this computer whose Claude Code line was built (the
-  // shell-only branch below, nubbymong/aicc_planning#458): the provider it
+  // shell-only branch below): the provider it
   // starts. Its PTY is registered with it (`signInProvider`), so it counts as
   // that provider in use for as long as it is open (countUnleasedAgentSessions).
   let signInPtyProvider: ProviderId | null = null
@@ -2490,7 +2487,7 @@ function spawnPtyResolved(
     // the structured field alone.
     const effectiveRuntime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
     const isContainerSession = isContainerRuntime(effectiveRuntime)
-    // rc.15 review R1 (aicc_planning#45): can this entry be PROVEN? Only an
+    // rc.15 review R1: can this entry be PROVEN? Only an
     // `exec` into a named container can -- the app composes it so a process
     // inside that container prints a per-attempt nonce sentinel, and the flow
     // marks "inner" on that sentinel ALONE (never on prompt shape or silence).
@@ -2540,7 +2537,7 @@ function spawnPtyResolved(
     // the forward (sshd's AllowTcpForwarding and the like; CCC sets no
     // ExitOnForwardFailure, see ssh-remote-port.ts) would log ECONNREFUSED on
     // every tool call. The one consumer that needs a remote session's hook
-    // events, the attention indicator (aicc_planning#93), gets them over the
+    // events, the attention indicator, gets them over the
     // session's own terminal instead: the remote setup writes a command hook
     // that prints a nonce-carrying sentinel there (setupOpts.includeAttention
     // below; ssh-attention.ts), stripped and checked in extractSshOscSentinels.
@@ -2648,7 +2645,7 @@ function spawnPtyResolved(
     // presence -- the launch guard is -- and inert for identical prompts.
     let innerPromptLine = ''
     let afterEntryTrailingLine = ''
-    // rc.14 review F1 round 2 (aicc_planning#45): the post-command has actually
+    // rc.14 review F1 round 2: the post-command has actually
     // been WRITTEN (writePostCommand defers the write 200ms behind its state
     // change). The entry watch buffers output only from here, so a host prompt
     // repaint in flight during that window is never read as the prompt coming
@@ -3197,7 +3194,7 @@ function spawnPtyResolved(
           && !runtimeEntryFailed
         ) {
           if (isContainerSession) {
-            // rc.14 review F1 (aicc_planning#45), round 2+. The prompt path did
+            // rc.14 review F1, round 2+. The prompt path did
             // not promote, so what is on screen is not a recognised NON-host
             // prompt. Decide, in order:
             // (0) the host's own prompt is on screen and nothing followed it in
@@ -3248,7 +3245,7 @@ function spawnPtyResolved(
               failEntry(SSH_ENTRY.FAILED, `a password prompt was still waiting ${(MAX_ENTRY_PROMPT_HOLD_FIRES + 1) * IDLE_FALLBACK_MS}ms after postCommand`)
               return
             }
-            // (4) rc.15 review R1 (aicc_planning#45): a PROVABLE entry that has
+            // (4) rc.15 review R1: a PROVABLE entry that has
             //     not announced itself. Reaching here means the data path saw
             //     no `__CCC_<nonce>_IN__` (that path promotes at once). Nothing
             //     else ever promotes such an entry -- not an unrecognised
@@ -3484,7 +3481,7 @@ function spawnPtyResolved(
     // by writePostCommand with that attempt's nonce (rc.15 review R1), and the
     // echo/host-back comparisons below read whatever was actually typed.
     let postCommand = [ssh.postCommand, runtimeCmd].filter(Boolean).join(' && ') || undefined
-    // rc.15 review R1 (aicc_planning#45): the sentinel-bearing entry for one
+    // rc.15 review R1: the sentinel-bearing entry for one
     // attempt. A structured runtime keeps the free-text prep in front of it; a
     // LEGACY free-text docker line IS the entry (it parsed into effectiveRuntime
     // and nothing else is in it), so it is replaced by the composed shape --
@@ -3504,7 +3501,7 @@ function spawnPtyResolved(
     // before the real prompt arrives, leaking it visibly into the terminal.
     const PASSWORD_PROMPT_RE = /password[:?]\s*$/i
     // The shapes sudo prompts with: `[sudo] password for X:`, sudo-rs's `[sudo: authenticate] Password:`
-    // (Ubuntu from 25.10, planning #488), `password for X:`, `Password:` (macOS). End-of-line anchored so a
+    // (Ubuntu from 25.10), `password for X:`, `Password:` (macOS). End-of-line anchored so a
     // log line that mentions `[sudo]` or `password for` cannot trip it. Used by the sudo auto-type
     // branch and (rc.14 review F1 round 2) by the post-command idle hold.
     const SUDO_PROMPT_RE = /(\[sudo\b[^\]\r\n]*\][^\r\n]*password[^\r\n]*:|password for .+:|^password:)\s*$/i
@@ -3597,7 +3594,7 @@ function spawnPtyResolved(
             // while the settings cannot be read (conductor-tools-switch.ts).
             includeConductorMcp: conductorToolsMasterOn(),
             remoteMcpPort, // #24: bake the remote MCP URL with the per-session port
-            // aicc_planning#93: the remote attention hook, under the same
+            // The remote attention hook, under the same
             // switch that gives a local session its hooks (Settings, Hooks:
             // HTTP Hooks Gateway; on unless turned off). POSIX remotes only:
             // the Windows setup has no such hook and ignores it.
@@ -3834,7 +3831,7 @@ function spawnPtyResolved(
             // while the settings cannot be read (conductor-tools-switch.ts).
             includeConductorMcp: conductorToolsMasterOn(),
             remoteMcpPort, // #24: bake the remote MCP URL with the per-session port
-            // aicc_planning#93: the remote attention hook, under the same
+            // The remote attention hook, under the same
             // switch that gives a local session its hooks (Settings, Hooks:
             // HTTP Hooks Gateway; on unless turned off). POSIX remotes only:
             // the Windows setup has no such hook and ignores it.
@@ -3856,7 +3853,7 @@ function spawnPtyResolved(
     }
 
     /**
-     * rc.15 review R1 (aicc_planning#45): the launch-time guard. Typed into the
+     * rc.15 review R1: the launch-time guard. Typed into the
      * shell the flow believes is this attempt's container shell, BEFORE any
      * ordinary launch write; the shell expands CCC_ENTRY itself, so only a shell
      * descended from this attempt's exec answers `__CCC_<nonce>_HERE__`. The
@@ -4539,7 +4536,7 @@ function spawnPtyResolved(
         // Users who want claude on the bare HOST can use "Launch
         // Claude on host" instead, which DOES run host setup.
         if (runtimeInvalid) { setFlowState('failed', 'container runtime invalid'); return }
-        // rc.14 review F1 round 2 (aicc_planning#45): a FAILED container entry
+        // rc.14 review F1 round 2: a FAILED container entry
         // can be run again in-session -- the user starts the container (or
         // fixes sudo / the engine) elsewhere, then clicks Run again on the
         // failed overlay. Everything the entry watch latched is reset so the
@@ -5146,7 +5143,7 @@ function spawnPtyResolved(
         if (tail !== '' && tail.length < 200 && SHELL_PROMPT_RE.test(tail)) hostPromptLine = tail
       }
 
-      // rc.14 review F1 (aicc_planning#45): a container entry that FAILED returns
+      // rc.14 review F1: a container entry that FAILED returns
       // to the HOST shell, whose next prompt used to be read as the inner shell
       // (the transition further down, and the idle fallback), so Launch Claude
       // wrote the container setup and the claude command to the host. Watch the
@@ -5187,7 +5184,7 @@ function spawnPtyResolved(
           failEntry(SSH_ENTRY.FAILED, 'engine error after the post-command -- staying on the host shell, not marking inner')
           return
         }
-        // rc.15 review R1 (aicc_planning#45): the entry sentinel is judged HERE,
+        // rc.15 review R1: the entry sentinel is judged HERE,
         // before anything else in this handler reads the chunk -- the sudo
         // auto-answer below in particular. `__CCC_<nonce>_IN__` was printed by
         // a process the engine ran INSIDE the named container, before that
@@ -5311,7 +5308,7 @@ function spawnPtyResolved(
 
       // Auto-type SSH password only on a real password prompt, not any MOTD
       // line containing the word -- and only while still AUTHENTICATING (rc.14
-      // review F13, aicc_planning#57): `connecting` ends with the first shell
+      // review F13): `connecting` ends with the first shell
       // prompt (or the idle fallback carrying the flow past it), and from then
       // on the connection is up, so a prompt shaped like a bare `Password:` is
       // sudo's (the macOS shape), not sshd's -- whether or not this session has
@@ -5546,7 +5543,7 @@ function spawnPtyResolved(
     sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
     if (options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
   } else if (localLaunch?.local) {
-    // 2.1.3-beta.19 section 2 (aicc_planning#439): a provider whose CLI is the
+    // 2.1.3-beta.19 section 2: a provider whose CLI is the
     // terminal's own program starts by its package's local launch group
     // (SessionProvider.localLaunch; localLaunchOf gives it to an id no row
     // names, whose package has one). This branch names no provider: the
@@ -5576,7 +5573,7 @@ function spawnPtyResolved(
     // never changed.
     if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id }
     const shellOnly = options?.shellOnly
-    // A sign-in tab on this computer (nubbymong/aicc_planning#458): the
+    // A sign-in tab on this computer: the
     // provider it starts, or null. local-sign-in-tab.ts says which spawn is
     // one, why the app starts Claude Code in it, and on which account.
     const signInProvider = localSignInProvider(options)
@@ -5600,11 +5597,9 @@ function spawnPtyResolved(
     // it is ignored, and the log says so in a fixed sentence.
     const claudeAskPrompt = options?.isAsk === true ? options?.askPrompt : undefined
     if (options?.askPrompt && options?.isAsk !== true) logWarn(`[pty-manager] Claude ${sessionId}: an opening question on a launch that is not Ask Conductor's is ignored`)
-    const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv } = provider.buildSpawnCommand({
-      sessionId,
-      cwd: options?.cwd,
-      cols,
-      rows,
+    // The flat fields folded into the shared part and the session's own part (foldFlatSpawn); a shell also carries the tab variables.
+    const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv } = provider.buildSpawnCommand(foldFlatSpawn(provider.spawnPart, {
+      sessionId, cwd: options?.cwd, cols, rows,
       shellOnly: options?.shellOnly,
       elevated: options?.elevated ?? options?.terminalOptions?.elevated,
       // The install or update tab finds what its line starts only in the
@@ -5612,20 +5607,12 @@ function spawnPtyResolved(
       fullyQualifiedLookup: options?.shellOnly === true && options?.terminalOptions?.noCommandSecrets === true,
       // A sign-in tab's shell is the Claude session's launcher (buildClaudeLocalSpawn).
       signIn: signInTab,
-      terminalSecret: options?.terminalSecret,
-      commandSecrets: options?.commandSecrets,
-      legacyVersion: options?.legacyVersion,
-      effortLevel: options?.effortLevel,
-      disableAutoMemory: options?.disableAutoMemory,
-      model: options?.model,
-      useResumePicker: options?.useResumePicker,
-      agentsConfig: options?.agentsConfig,
-      classicTerminalCopyPaste,
-      clickableQuestions,
-      disableBackgroundTasks,
-      hostColorScheme,
-      askPrompt: claudeAskPrompt,
-    })
+      terminalSecret: options?.terminalSecret, commandSecrets: options?.commandSecrets,
+      legacyVersion: options?.legacyVersion, effortLevel: options?.effortLevel, disableAutoMemory: options?.disableAutoMemory,
+      model: options?.model, useResumePicker: options?.useResumePicker, agentsConfig: options?.agentsConfig,
+      classicTerminalCopyPaste, clickableQuestions, disableBackgroundTasks,
+      hostColorScheme, askPrompt: claudeAskPrompt,
+    }), shellOnly ? terminalTabEnvOf(claudeSpawnSettings) : undefined)
     const wantProfileId = options?.profileId
     // Validate before the join. This is the FOURTH site with the resolver shape,
     // and the only one that is inline rather than a named function, which is why
@@ -5658,7 +5645,7 @@ function spawnPtyResolved(
       const primary = getPrimaryProfileId()
       if (primary && fs.existsSync(getProfileConfigDir(primary))) resolvedProfileId = primary
     }
-    // rc.15 review R3 (aicc_planning#49): if the usage page is rotating this
+    // rc.15 review R3: if the usage page is rotating this
     // profile's token right now, a PTY that starts would read the credential
     // generation being replaced -- and registering it afterwards cannot retract
     // the in-flight POST. Both local paths, the profile-pinned shell and the
@@ -5910,374 +5897,24 @@ function spawnPtyResolved(
         } catch { abandonLaunchHold() /* session died mid-launch */ }
       }), 300)
     } else {
-      // Launch Claude Code interactive mode.
-      // Spawn a shell first, explicitly cd to the project directory, then run claude.
-      // We must cd explicitly because:
-      //   1. PowerShell profiles can change the working directory before our command runs
-      //   2. WinPTY may not always propagate cwd correctly
-      //   3. Spawning claude.cmd directly via pty.spawn fails to propagate cwd on Windows
-      // Without the explicit cd, conversations get stored under the wrong project hash
-      // and won't appear when the user tries to /resume.
-      const { cmd } = resolveClaudeForPty(options?.legacyVersion)
-
-      // T8b (bug #5): EXACT-CONVERSATION RESUME.
-      //
-      // `claude --resume <uuid>` is cwd-SCOPED: it only resolves a conversation
-      // from the LAUNCH cwd's mangled ~/.claude/projects/<mangled> folder, and
-      // needs both <uuid>.jsonl AND a same-name companion dir there. The CLI only
-      // creates that companion dir LAZILY (first subagent/workflow), so a
-      // direct-work conversation lacks one — CCC therefore ENSURES it on demand
-      // (see below) rather than requiring it. The default resume-picker /
-      // newest-in-folder behaviour can also pick a STALE conversation when the
-      // live one ran under a DIFFERENT cwd (e.g. a git worktree). So we must do
-      // BOTH: pass --resume <uuid> AND override the launch cwd to the directory
-      // the conversation actually ran in (read out of the JSONL — the mangled
-      // folder name is lossy and not reversible).
-      //
-      // Effective target precedence (all fail-open):
-      //   options.resume          (app-relaunch: persisted on the restored session)
-      //   resumeTargetTaken       (in-session Restart / Switch-account: self-captured)
-      //
-      // The whole override is gated by the pure resolveResumeLaunch() helper:
-      // transcript file present AND the RAW target cwd is a real directory
-      // (stat'd directly — NOT via the homedir-fallback resolveCwd). A missing
-      // companion dir is NO LONGER a gate — the helper creates it best-effort so
-      // a direct-work conversation stays resumable. ANY OTHER miss → drop resume
-      // entirely and fall back to existing behaviour. We never launch --resume
-      // from os.homedir() (a deleted worktree therefore falls back, it does not
-      // silently retarget home).
-      let resumeUuid: string | undefined = undefined
-      let claudeCwd = resolvedCwd
-      // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
-      // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
-      const persistedTarget = options?.resume
-      const selfCapturedTarget = resumeTargetTaken(sessionId)
-      const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // aicc_planning#235: never a conversation another live tab is on
-      // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
-      // self-captured path — that path's target ORIGINATES from the binder, so
-      // without it there is nothing to capture. The app-relaunch path uses the
-      // PERSISTED options.resume + on-disk file checks and needs no binder, so
-      // logging-off users still get exact-resume on relaunch. (When the target
-      // is self-captured the binder is inherently present anyway.)
-      const usingPersisted = !!persistedTarget
-      const discoveryOn = usingPersisted || !!getTranscriptBinder()
-      if (effectiveTarget && (options?.provider ?? 'claude') === 'claude' && discoveryOn) {
-        // FIX 1 + FIX 2: the cwd/path existence gate lives in the pure, tested
-        // resolveResumeLaunch() helper. It stats the RAW captured cwd directly
-        // (no homedir-fallback resolver), so a DELETED worktree → null → fall
-        // back to picker/direct. We never launch --resume from os.homedir().
-        const launch = resolveResumeLaunch(effectiveTarget, {
-          existsSync: fs.existsSync,
-          statSync: (p) => fs.statSync(p),
-          homedir: os.homedir,
-          // P3.16a round 2 (Q1): the folder Claude Code names (its real path,
-          // on Windows too since fixer 3, F6; past 200 characters, cut with
-          // the folder's hash).
-          mangleCwdToProjectDir: (cwd) => claudeProjectDirName(cwd),
-          projectsRoot: path.join(os.homedir(), '.claude', 'projects'),
-          // Best-effort: ensure a direct-work conversation (no subagent/workflow,
-          // hence no companion dir from the CLI) is resumable. Never throws.
-          ensureCompanionDir: (projectDir, uuid) => { ensureCompanionDir(projectDir, uuid, nodeFsCompanionDeps) },
-        })
-        if (launch) {
-          resumeUuid = launch.resumeUuid
-          claudeCwd = launch.claudeCwd
-          // FIX 4: propagate the override to function scope so the subsequent
-          // runStart/registerRun stamp + scan the folder Claude actually ran in.
-          effectiveLaunchCwd = claudeCwd
-          // Part A: capture the resume uuid at function scope so the registerRun
-          // site can bind the exact transcript IMMEDIATELY (deterministic
-          // resume-bind), independent of the hooks/statusline/heuristic race.
-          resumeUuidForBind = launch.resumeUuid
-          logInfo(`[pty] T8b exact resume for ${sessionId}: uuid=${resumeUuid} cwd=${describePathForLog(claudeCwd)} (was ${describePathForLog(resolvedCwd)})`)
-        } else {
-          // #535: the exact gate failed. When the ONLY reason is a deleted
-          // worktree cwd, the conversation transcript still exists under the
-          // worktree's mangled project folder — relocate it into the surviving
-          // configured cwd's folder and resume there rather than opening fresh.
-          const recovered = recoverOrphanResumeLaunch(effectiveTarget, resolvedCwd, {
-            existsSync: fs.existsSync,
-            statSync: (p) => fs.statSync(p),
-            mkdirp: (dir) => { fs.mkdirSync(dir, { recursive: true }) },
-            renameFile: (src, dst) => { fs.renameSync(src, dst) },
-            copyFile: (src, dst) => { fs.copyFileSync(src, dst) },
-            removeFile: (p) => { fs.rmSync(p, { force: true }) },
-            pid: () => process.pid,
-            warn: (msg) => { logWarn(msg) },
-            homedir: os.homedir,
-            mangleCwdToProjectDir: (cwd) => claudeProjectDirName(cwd),
-            projectsRoot: path.join(os.homedir(), '.claude', 'projects'),
-            isHomeOrAncestor,
-            ensureCompanionDir: (projectDir, uuid) => { ensureCompanionDir(projectDir, uuid, nodeFsCompanionDeps) },
-          })
-          if (recovered) {
-            resumeUuid = recovered.resumeUuid
-            claudeCwd = recovered.claudeCwd
-            effectiveLaunchCwd = claudeCwd
-            resumeUuidForBind = recovered.resumeUuid
-            logInfo(`[pty] T8b ORPHAN-RECOVERED resume for ${sessionId}: uuid=${resumeUuid} relocated to cwd=${describePathForLog(claudeCwd)} (dead worktree was ${describePathForLog(effectiveTarget.cwd)})`)
-          } else {
-            logInfo(`[pty] T8b resume target dropped for ${sessionId} (fail-open existence check; no orphan recovery) — uuid=${effectiveTarget.uuid} cwd=${describePathForLog(effectiveTarget.cwd)}`)
-          }
-        }
-      }
-
-      // P4.3 review RASK-1: an Ask launch runs in the help folder just
-      // rebuilt; a conversation that ran in another folder is not resumed
-      // (claude --resume finds a conversation only from its own folder).
-      // Checked for every resume, the same spelling included (PR 4 final VM
-      // run): the folder holds by its real path, as Codex's local launch's does.
-      if (options?.isAsk === true && (resumeUuid !== undefined || claudeCwd !== resolvedCwd)) {
-        if (resumeUuid !== undefined && !askLaunchFolderHolds(claudeCwd, resolvedCwd)) {
-          logInfo(`[pty] Ask ${sessionId}: its conversation ran in another folder; started afresh in the help folder`)
-          resumeUuid = undefined
-          resumeUuidForBind = null
-        }
-        claudeCwd = resolvedCwd
-        effectiveLaunchCwd = resolvedCwd
-      }
-
-      // The directory the CLI will actually run in, after the resume decision.
-      assertGatedDirectory(options, claudeCwd, 'resume directory', recordUnverifiedDirectory)
-      // Asked once: the launch line below starts the picker exactly when this
-      // spawn's agent templates were written for it.
-      const pickerScript = getResumePickerPath(!!options?.useResumePicker)
-      // Read the app settings ONCE for this spawn: the way it starts, and the
-      // settings, MCP and canvas-plugin blocks below, all key off them, and
-      // reading fresh per spawn is what lets a Settings toggle apply to the
-      // next session without an app restart.
-      const appSettings = readConfig<{ disableClaudeWorkflows?: boolean; statusLineEnabled?: boolean; startClaudeInPowerShell?: boolean }>('settings')
-      // #556: on Windows a native claude.exe starts directly, with no PowerShell under the tab (claude-direct-launch.ts).
-      const startWay = claudeStartWay({ platform: os.platform(), claudeBin: cmd, startInPowerShell: appSettings?.startClaudeInPowerShell === true, sessionId })
-      // #513: a resume-list launch says if its script was ready (if not, the direct line runs); never its path.
-      logInfo(`[pty-manager] Launching Claude ${startWay.direct ? 'directly in PTY:' : `via shell in PTY: ${spawnCmd} ->`} ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
-      // This session's agent templates, as the one object keyed by name that
-      // Claude Code's --agents takes; a set it would not take is refused here,
-      // before anything starts (claudeAgentsObject). Windows: they ride the
-      // session's environment, written for the program the launch line starts
-      // (agentsEnvValue), and the line names the variable only, so Claude Code
-      // gets the JSON whole. Elsewhere they stay on the line (agentsFlag
-      // below), single-quoted for the sh family. A direct start (#556): one argument.
-      const agentTemplates = options?.agentsConfig && options.agentsConfig.length > 0 ? claudeAgentsObject(options.agentsConfig) : null
-      if (agentTemplates && os.platform() === 'win32' && !startWay.direct) {
-        finalSpawnEnv[AGENTS_ENV] = agentsEnvValue(agentTemplates, claudeLaunchProgram({
-          claudeBin: cmd, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
-        }))
-      }
-      // 2.1.3-beta.34 (lane NS): the tab's name, handed to Claude Code at every
-      // start (a fresh one, a Restart, a resume, a carried conversation, an
-      // account switch), never typed into a running session
-      // (session-name-launch.ts). A direct start (#556): its own argument. A
-      // line typed into the shell: only a reference to the session's
-      // variable, set here before the shell starts.
-      const sessionName = launchSessionName(options)
-      if (sessionName !== null && !startWay.direct) {
-        const nameValue = sessionNameEnvValue(sessionName, os.platform() === 'win32')
-        if (nameValue !== null) finalSpawnEnv[SESSION_NAME_ENV] = nameValue
-      }
-
-      const startClaudePty = (file: string, args: string | string[], env: Record<string, string>): pty.IPty => {
-        claudeLaunchedAt = Date.now()
-        const started = spawnAgentPty({ sessionId, kind: 'claude' }, file, args, {
-          name: 'xterm-256color',
-          cols,
-          rows,
-          cwd: claudeCwd,
-          env,
-          useConpty: true
-        })
-        localStarted = started
-        // ADR-009 round 1 (PR 4): where this run works, until it has ended.
-        holdRunFolder(started, sessionId, claudeCwd)
-        // 2.1.3-beta.19 section 2: its bindings, by Claude Code's lifecycle object.
-        provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, lifecycleCore())
-        return started
-      }
-      // The shell now, its line typed below, as before; a direct start (#556) once its options are built.
-      const shellPty = startWay.direct ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
-
-      // Explicitly cd to the project directory, then launch Claude.
-      // The cd is critical — it ensures Claude sees the correct project directory
-      // regardless of PowerShell profile scripts or PTY cwd propagation issues.
-      // The command string + cwd escaping is built by the pure
-      // buildClaudeLaunchCommand() helper (claudeShellLine below); it uses `claudeCwd` (the
-      // resume-target override when active, else resolvedCwd).
-
-      // Build extra CLI flags (--effort, --settings). The tab's name is not
-      // one of them: it goes on as `--name` through the variable set above
-      // (or as its own argument on a direct start), never as text on this
-      // line. Claude Code takes it at its start (2.1.332: its prompt box's
-      // border and its terminal title, capture runs 48125486280 and
-      // 48139820044); the v1.3.2 split was the line's quoting, not the option.
-      let extraFlags = ''
-      if (options?.effortLevel) {
-        extraFlags += ` --effort ${options.effortLevel}`
-      }
-      // MUST be quoted (#144): 1M-context ids contain brackets (`opus[1m]`),
-      // which zsh treats as a glob class and aborts the whole launch line.
-      // modelFlag builds the entire flag so this site cannot interpolate the
-      // raw value by accident. (--effort / --permission-mode need no quoting:
-      // their IPC guards — a `^[a-zA-Z0-9_-]+$` charset and a fixed enum —
-      // exclude every glob and shell metacharacter.)
-      const mFlag = modelFlag(options?.model, os.platform() === 'win32')
-      if (mFlag) extraFlags += ` ${mFlag}`
-      // Per-config permission mode. 'default'/'' => no flag (Claude's own default).
-      if (options?.permissionMode && options.permissionMode !== 'default') {
-        extraFlags += ` --permission-mode ${options.permissionMode}`
-      }
-      // The user's extra CLI args are placed LAST, after the app's own options
-      // (below, after --plugin-dir).
-
-      // P7.7.2: seed a per-session settings file for hooks/statusLine
-      // overrides. P7.7.3: also seed a per-session MCP config file
-      // (--mcp-config), because claude.exe ignores mcpServers in --settings
-      // and reads it ONLY from --mcp-config or ~/.claude.json (appSettings: read once, above).
-      // Built-in tools master (onboarding p6 / Settings): also gates the
-      // canvas workflow plugin + pre-allowed canvas tools — without the
-      // conductor MCP entry there is nothing for either to talk to. Read
-      // through the one checked read: off while the settings cannot be read
-      // (conductor-tools-switch.ts).
-      const conductorOn = conductorToolsMasterOn()
-      try {
-        // v1.5.12: thread the CCC AppSettings.disableClaudeWorkflows flag
-        // through so Claude Code's dynamic-workflow feature can be killed
-        // at the per-session level without the user hand-editing
-        // ~/.claude/settings.json.
-        const disableWorkflows = !!appSettings?.disableClaudeWorkflows
-        // Master status-line switch (onboarding p4 / Settings -> Status line):
-        // absent means ON (pre-upgrade configs). Off = no resourcesDir, so the
-        // per-session clone gets no statusLine key and Claude runs without the
-        // bundled script. Sessions already running keep theirs until restarted.
-        const statusLineOn = appSettings?.statusLineEnabled !== false
-        const sesPath = takeKey(sessionId, 'launchFiles', () => writeLocalSessionSettings(sessionId, {
-          disableWorkflows,
-          resourcesDir: statusLineOn ? getResourcesDirectory() : undefined,
-          // SEC-BATCH FLAG (2026-08-14): pre-allow CCC's own canvas tools so
-          // the render->review loop doesn't stall in approval prompts (the VM
-          // transcript lost 11 minutes to one). Additive allow only — a user
-          // deny still wins under Claude's permission semantics.
-          allowCanvasTools: conductorOn,
-        }), () => releaseRunFiles(sessionId))
-        // injectHooks rewrites the per-session settings file to point Claude's
-        // hook events at our local gateway, which drives the session attention
-        // pulse, statusline ingest, and conversation logging. Skipped only when
-        // the gateway is down (port-bind failure, etc.) so Claude still spawns
-        // cleanly.
-        const gw = getGateway()
-        const gwStatus = gw?.status()
-        if (gw && gwStatus?.listening && gwStatus.port) {
-          try {
-            const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
-            // P3.10 round 1 (B1): this token is a Claude launch's.
-            noteGatewayToken(sessionId, false)
-            injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd })
-          } catch (err) {
-            logError(`[pty] Failed to inject hooks for ${sessionId}: ${(err as Error)?.message ?? err}`)
-          }
-        }
-        // Only pass --settings if the file was actually written. The per-session
-        // writers fail closed now (no insecure fallback), so a transient write
-        // failure can leave no file -- and claude exits 1 on a missing --settings
-        // path. Omit the flag instead so the session still launches on defaults.
-        if (fs.existsSync(sesPath)) {
-          extraFlags += ` --settings ${quoteArgForShell(sesPath, os.platform() === 'win32')}`
-        } else {
-          logWarn(`[pty] per-session settings not written for ${sessionId}; launching without --settings`)
-        }
-      } catch (err) {
-        logError(`[pty] Failed to seed per-session settings for ${sessionId}: ${(err as Error)?.message ?? err}`)
-      }
-      try {
-        const mcpCfgPath = writeLocalSessionMcpConfig(sessionId, conductorOn)
-        // Only pass --mcp-config if the file exists: the writer fails closed, and
-        // claude exits 1 on a missing --mcp-config path. Omit it on a write
-        // failure so the session still launches (without built-in conductor tools).
-        if (fs.existsSync(mcpCfgPath)) {
-          extraFlags += ` --mcp-config ${quoteArgForShell(mcpCfgPath, os.platform() === 'win32')}`
-        } else {
-          logWarn(`[pty] per-session MCP config not written for ${sessionId}; launching without --mcp-config`)
-        }
-      } catch (err) {
-        logError(`[pty] Failed to seed per-session MCP config for ${sessionId}: ${(err as Error)?.message ?? err}`)
-      }
-
-      // Agent Canvas workflow plugin (P6 seed): the skill that drives the
-      // render->review loop so the user never has to know a tool name.
-      // Session-scoped via --plugin-dir (nothing written to ~/.claude).
-      // Every session runs the installed Claude Code (a version pinned in an
-      // older release is not used, 2.1.1-beta.3), so a config that still
-      // carries a pin gets the flag too, as any other does.
-      if (conductorOn) {
-        try {
-          // existsSync for the same reason --settings and --mcp-config check:
-          // a flag pointing at a missing path is at best ignored and at worst
-          // exits the CLI, and this one is appended to every session.
-          const pluginDir = ensureCanvasPlugin()
-          if (pluginDir && fs.existsSync(pluginDir)) {
-            extraFlags += ` --plugin-dir ${quoteArgForShell(pluginDir, os.platform() === 'win32')}`
-          }
-        } catch (err) {
-          logWarn(`[pty] canvas plugin unavailable for ${sessionId}: ${(err as Error)?.message ?? err}`)
-        }
-      }
-
-      // Advanced escape hatch: extra CLI args (IPC-charset-guarded, no shell
-      // metacharacters, CCC-managed flags rejected at the IPC seam), placed by
-      // the launch builder AFTER every option of the app's own (--settings,
-      // --mcp-config, --plugin-dir): an option among them that takes a value
-      // can never take one of the app's options as that value, and one left
-      // without a value makes Claude Code stop and say so. On Windows each word
-      // is single-quoted there, so PowerShell hands each one to Claude Code as
-      // written (claudeUserArgsOnLine). An Ask Conductor launch carries none:
-      // its `-- <question>` stays the last thing on the line.
-      let userArgs: string | undefined
-      if (options?.extraArgs && options.extraArgs.trim()) {
-        if (options?.isAsk === true) logWarn(`[pty] ${sessionId}: an Ask Conductor launch carries no extra CLI arguments; they were not placed`)
-        else userArgs = options.extraArgs.trim()
-      }
-
-      // The agent templates: on Windows by reference to the variable set before
-      // the spawn, read off the env this spawn actually got (as askPrompt
-      // below), so the line names the variable exactly when it is set.
-      const agentsFromEnv = os.platform() === 'win32' && finalSpawnEnv[AGENTS_ENV] !== undefined
-      let agentsFlag = ''
-      if (agentsFromEnv) {
-        logInfo(`[pty] Agents for ${sessionId}: --agents ${agentsRef()} (${finalSpawnEnv[AGENTS_ENV].length} characters in the session environment)`)
-      } else if (agentTemplates && !startWay.direct) {
-        const agentsJson = JSON.stringify(agentTemplates)
-        // Through the shared helper. Agent templates are free text a user
-        // types (and JSON from the resources dir), so a curly apostrophe in a
-        // description is ORDINARY PROSE — it broke launches by accident long
-        // before anyone crafted one deliberately. The old hand-inlined
-        // doubling escaped U+0027 only, and this value is concatenated
-        // straight into the same launch line the quoting fix hardened.
-        agentsFlag = ` --agents ${quoteArgForShell(agentsJson, os.platform() === 'win32')}`
-        logInfo(`[pty] Agents flag for ${sessionId}: ${agentsFlag.slice(0, 200)}...`)
-      }
-
-      // The launch (claude-direct-launch.ts). #556, a direct start: Claude Code
-      // itself, once its options are built, with nothing typed and so nothing
-      // held (the end of spawnPty releases the input hold); a refusal before it
-      // started takes back what this launch set up for it, as the catch below
-      // does once a process started. Otherwise the line typed into the shell.
-      if (shellPty === null) {
-        try {
-          const direct = claudeDirectStart({
-            way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, name: sessionName, sessionId,
-            useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
-            askGit: askCeiling ? (env) => askGitEnvironment(env, askCeiling, os.platform()) : null,
-          })
-          ptyProcess = startClaudePty(direct.file, direct.args, direct.env)
-        } catch (err) {
-          if (!localStarted) { dropGatewayToken(sessionId); removeFailedLaunchFiles(sessionId) }
-          throw err
-        }
-      } else {
-        ptyProcess = shellPty
-        const escapedCmd = claudeShellLine({
-          platform: os.platform(), cwd: claudeCwd, claudeBin: cmd, extraFlags, agentsFlag, agentsFromEnv, env: finalSpawnEnv,
-          userArgs, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid, sessionId,
-        })
+      // Claude Code's start: its package's local launch group (providers/claude/local-launch.ts), given the shell and
+      // the variables this branch prepared above; it answers what it launched and the line to type after its wait.
+      // A package that has no such group is no way to start it: refused, nothing started.
+      if (!provider.localLaunch) throw notStartable(provider.id)
+      const started = provider.localLaunch.start({
+        win, sessionId, id: provider.id, provider, options, resolvedCwd, cols, rows,
+        prepared: {
+          spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory,
+          started: (proc) => { localStarted = proc },
+          resolveProgram: resolveClaudeForPty, getResumePickerPath, assertGatedDirectory, askGitEnvironment,
+        },
+      }, localLaunchCore)
+      ptyProcess = started.ptyProcess
+      claudeLaunchedAt = started.launchedAt
+      effectiveLaunchCwd = started.launchCwd ?? effectiveLaunchCwd
+      resumeUuidForBind = started.conversation ?? null
+      if (started.typedLine !== undefined) {
+        const escapedCmd = started.typedLine
         launchWriteScheduled = true
         setTimeout(() => {
           // Liveness guard (see shell-only branch): the 300ms launch-write can race a kill / Restart / app-quit;
@@ -6292,7 +5929,7 @@ function spawnPtyResolved(
     }
 
     // beta.33 lane S1: through the one output pipeline (session-output.ts).
-    // rc.15 review R9 (aicc_planning#52 adjacent): a restart replaces this id's
+    // rc.15 review R9: a restart replaces this id's
     // PTY synchronously and node-pty still delivers the old process's late
     // output; it must not reach the new terminal, its integrity monitor or its
     // watchdog (the run's own check, S2.3 emitRunOutput). The Watchdog (#235)
@@ -6523,6 +6160,10 @@ setLaunchBindingPorts({
 const localLaunchCore: LocalLaunchCore = {
   ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
   closeRunScreens, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
+  // What Claude Code's start takes back and reads (providers/claude/local-launch.ts). Each is read when it is called, so
+  // a test that stands in for one of these modules is touched only by a launch that asks.
+  releaseRunFiles: (id) => releaseRunFiles(id), releaseRunToken: (id) => releaseRunToken(id), removeFailedLaunchFiles: (id) => removeFailedLaunchFiles(id),
+  resumeTargetTaken: (id) => resumeTargetTaken(id), resourcesDirectory: () => getResourcesDirectory(),
 }
 
 export function writePty(sessionId: string, data: string): void {
@@ -6848,8 +6489,8 @@ export function killAllPty(): void {
   const [running, waiting] = [runningIds(), pendingStarts().map(([id]) => id)]
   const ids = new Set<string>([...running, ...waiting])
   logInfo(`[pty] Killing all PTYs (${running.length} active, ${waiting.length} parked on a refresh wait)`)
-  // The app often exits before node-pty reports these ends, so each session's own files go now, not at its exit
-  // (aicc_planning#385), bar a session an update keeps (S16 step 4). A Codex launch's record stays until its exit (P3.10 B1, R8).
+  // The app often exits before node-pty reports these ends, so each session's own files go now, not at its exit,
+  // bar a session an update keeps (S16 step 4). A Codex launch's record stays until its exit (P3.10 B1, R8).
   for (const id of ids) { killPty(id, { reason: 'quit' }); if (!holdsCodexGatewayToken(id)) unbindLaunchFiles(id) }
 }
 
@@ -6875,7 +6516,7 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
     })
 
     const timeout = setTimeout(() => {
-      // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now (aicc_planning#385).
+      // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now.
       logInfo(`[pty-manager] Graceful exit timeout for ${sessionId}, force killing`)
       killPty(sessionId, { reason: 'quit' }); if (!holdsCodexGatewayToken(sessionId)) unbindLaunchFiles(sessionId)
       resolve()

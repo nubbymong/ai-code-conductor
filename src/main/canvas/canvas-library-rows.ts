@@ -97,7 +97,7 @@ export interface LibraryRowsArgs {
   /** The label recorded at spawn for the session that owns a canvas, used only
    *  when the config id resolves to nothing. */
   spawnLabelOf?: (sessionId: string) => string | undefined
-  /** 2.1.3-beta.31 (planning #536, RC2; fix round 1, review MINOR): the review
+  /** 2.1.3-beta.31 (RC2; fix round 1, review MINOR): the review
    *  ids of a canvas whose decision the app's record has not delivered to the
    *  agent (canvas/decision-notices.ts undeliveredReviewsByCanvas). A round
    *  with the agent whose review is one of these is worded by delivery: its
@@ -150,7 +150,7 @@ function versionLabelOf(anchor: CanvasVersion): string {
  * `owed` is absent when nothing is outstanding — not the empty string, so the
  * renderer never has to tell two spellings of "nothing" apart.
  *
- * 2.1.3-beta.31 (planning #536, RC2): "with the agent" comes from review
+ * 2.1.3-beta.31 (RC2): "with the agent" comes from review
  * state, and a submitted round whose decision never reached the agent is
  * not with it. When the app's record still holds that round's decision
  * undelivered (`undelivered`), the words say so: "N notes not yet with the

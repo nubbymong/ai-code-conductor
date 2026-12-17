@@ -1,7 +1,7 @@
 // An account's name or colour changed both in this app and in its provider
-// (nubbymong/aicc_planning#499, moved from the top of Settings, Accounts to
+// (moved from the top of Settings, Accounts to
 // the top of the Accounts page): the user keeps one. Since 2.1.3-beta.32
-// (planning #565) it says "Name differs" or "Colour differs" with the two
+// it says "Name differs" or "Colour differs" with the two
 // values beside it, its sentence the hover. Quiet: it stops nothing, so it
 // is not coloured as a warning.
 import React, { useState } from 'react'

@@ -1,5 +1,5 @@
-// What the user types for the session helper's ssh (2.1.3-beta.26, planning
-// #487, review MAJOR 2): a key's passphrase, and a password for a machine none
+// What the user types for the session helper's ssh (2.1.3-beta.26):
+// a key's passphrase, and a password for a machine none
 // of whose configs keeps one, asked in a dialog only for an ssh started while
 // the user is at that machine (Add, Check, a tab they opened), shared by ssh
 // asking the same at once, held for the run only when they tick Keep, and
@@ -150,7 +150,7 @@ describe('a key config\'s ssh, and what the user types', () => {
     expect(await b.lease(T, [9, 5])).toBeNull()
   })
 
-  // The recheck of planning #487, F2: one press runs several ssh one after
+  // One press runs several ssh one after
   // another (an Add's probe, install, commit, version and self-test; a
   // Check's; a tab's accounts, files, hold and bridge), each asking anew.
   it('without Keep, the answer serves the next ssh of what the user started on that machine, with no dialog, until its window is over; not another machine\'s', async () => {
@@ -293,7 +293,7 @@ describe('a key config\'s ssh, and what the user types', () => {
     }
   })
 
-  // The second recheck of planning #487, F3: a password question the user
+  // A password question the user
   // cancelled (or let time out) at their own press still ended in one empty
   // password. The askpass said no, OpenSSH's read_passphrase gave an empty
   // string and ssh sent it: sshd logs a failed password, fail2ban counts it,
@@ -416,8 +416,9 @@ describe('a key config\'s ssh, and what the user types', () => {
     expect(execArgv(T, { version: [9, 5], password: true, acceptNew: true }, 'true')).toContain('StrictHostKeyChecking=yes')
   })
 
-  it('where the app cannot run its askpass (an ssh older than 8.4), nothing is asked: key sign-in as before, with a note that says the app cannot ask', async () => {
-    const { b, asked } = broker()
+  // 2.1.3-beta.39 (lane LEG39, PR 5): the Windows rule (olderRule off); elsewhere an ssh older than 8.4 runs the askpass (askpass.test.ts).
+  it('where the app cannot run its askpass (an ssh older than 8.4 on Windows), nothing is asked: key sign-in as before, with a note that says the app cannot ask', async () => {
+    const { b, asked } = broker(undefined, { olderRule: false })
     b.retry(T)
     // The recheck at the lane merge, F2: not null (a Permission denied would
     // then send the user to a Check that cannot ask), and not notSent (no
@@ -452,10 +453,10 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
   const LONG = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
   const SHORT = 'C:\\Users\\JRGEN~1\\AppData\\Local\\Programs\\AICODE~1\\RESOUR~1\\helper\\AICC-H~1.EXE'
 
-  it('is given to ssh by its short name, looked up once; until then, and where there is none, password sign-in is off and says why', async () => {
+  it('is given to ssh by its short name, looked up once (nothing is said while it runs); where there is none, password sign-in is off and says why', async () => {
     const looked: string[] = []
     const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: async (f) => { looked.push(f); return SHORT } })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(b.problem()).toBeNull()
     await b.warm()
     expect(b.problem()).toBeNull()
     b.retry(T)
@@ -477,7 +478,7 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
   it('a lease waits for the lookup the start-up began', async () => {
     let done: (s: string) => void = () => {}
     const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: () => new Promise<string>((r) => { done = r }) })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(b.problem()).toBeNull()
     b.retry(T)
     const p = b.lease(T, [9, 5])
     done(SHORT)
@@ -572,7 +573,7 @@ describe('an exec whose askpass waits on the user', () => {
   })
 })
 
-// The recheck of planning #487, F1: an ssh given no saved password still reached
+// An ssh given no saved password still reached
 // ssh's password prompt when nothing could answer it. The askpass failing there
 // leaves ssh to send an empty password, a failed try the machine counts against
 // the account (fail2ban, a lock): once for every automatic step, on every

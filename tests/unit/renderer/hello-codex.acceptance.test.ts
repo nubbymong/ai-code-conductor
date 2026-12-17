@@ -73,7 +73,9 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { resetProviderChoiceForTests, noteClaudeMissingAtSetup } = await import('../../../src/renderer/onboarding/provider-choice')
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')
 const { DEFAULT_SHORTCUTS } = await import('../../../src/renderer/utils/shortcuts')
-const { default: SessionDialog } = await import('../../../src/renderer/components/SessionDialog')
+const { default: ConfigEditor } = await import('../../../src/renderer/components/ConfigEditor')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
 const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
 const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
 const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
@@ -544,10 +546,10 @@ describe('Hello Codex: the pages', () => {
     expect(byTest('hc-dot-1')!.className).toContain('wn-fdot')
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): amended again. Codex runs
+  // 2.1.3-beta.25 plan phase 2: amended again. Codex runs
   // on a Linux machine through the session helper, a preview off by default;
   // the dialog offers SSH for Codex and says how it runs there.
-  it('AC8 (amended): the first page says Codex sessions run on this computer and, as a preview, on a Linux machine; the launch page says SSH runs Codex through the session helper only and the dialog says so', async () => {
+  it('AC8 (amended): the first page says Codex sessions run on this computer and, as a preview, on a Linux machine; the launch page says SSH runs Codex through the session helper only', async () => {
     await render(h(HelloCodex, { onFinish: vi.fn() }))
     // 2.1.3-beta.25 release review: the remote preview is in the Windows app only.
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and on a Windows machine too.
@@ -556,12 +558,11 @@ describe('Hello Codex: the pages', () => {
     expect(byTest('hc-local-note')!.textContent).toBe('Local sessions; other machines in a preview')
     await click('hc-dot-3')
     expect(heading()).toBe('Launch and resume')
-    expect(pageText()).toContain('Other machines in preview. SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in, and the dialog says so.')
+    expect(pageText()).toContain('Other machines in preview. SSH and SSH Persistent run Codex through the session helper only, on a Codex account signed in on that machine or on its own sign-in.')
     expect(pageText()).toContain("Trust the hooks once. For the attention dot, Codex asks once per account to review this app's hooks: choose Trust all and continue. On another machine it asks again for the first session after an update brings a new session helper there.")
     expect(pageText()).not.toContain('The SSH options are off for Codex')
     expect(byTest('hc-art-launch')!.textContent).toContain('SSHThrough the session helper (preview)')
-    // And the dialog does say so, in the words the page points at.
-    expect(src('src/renderer/components/SessionDialog.tsx')).toContain("On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\\'s own Codex sign-in)")
+    // The config editor draws no note of it (it offers the machine's own sign-in or one of the accounts signed in there); the page above is where it is said.
   })
 
   it('O5 (owner decision 2026-10-11): the Accounts page neither offers nor draws the Codex sign-in already on this computer', async () => {
@@ -628,20 +629,16 @@ describe('Hello Codex: the pages', () => {
     expect(onComplete).toHaveBeenCalledWith(false, { startCodexSession: true })
     remount()
 
-    // The dialog App opens for it: New saved config, Codex card chosen.
-    const codexRadio = () => {
-      const g = container.querySelector('[role="radiogroup"][aria-label="Provider"]')!
-      const lab = Array.from(g.querySelectorAll('label')).find((l) => l.querySelector('span')?.textContent === 'Codex')!
-      return lab.querySelector('input[type="radio"]') as HTMLInputElement
-    }
+    // The editor App opens for it: New config, the Codex tab chosen.
+    const codexTab = () => container.querySelector('[data-ux-id="tab-codex"]') as HTMLElement
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true, codexEnabled: true } })
-    await render(h(SessionDialog as any, { onConfirm: vi.fn(), onCancel: vi.fn(), initialProvider: 'codex' }))
-    expect(container.textContent).toContain('New saved config')
-    expect(codexRadio().checked).toBe(true)
+    await render(h(ConfigEditor as any, { onConfirm: vi.fn(), onCancel: vi.fn(), initialProvider: 'codex' }))
+    expect(container.textContent).toContain('New config')
+    expect(codexTab().getAttribute('aria-checked')).toBe('true')
     remount()
     // Every other way in opens it as before.
-    await render(h(SessionDialog as any, { onConfirm: vi.fn(), onCancel: vi.fn() }))
-    expect(codexRadio().checked).toBe(false)
+    await render(h(ConfigEditor as any, { onConfirm: vi.fn(), onCancel: vi.fn() }))
+    expect(codexTab().getAttribute('aria-checked')).toBe('false')
     // App wires every place's request to exactly that dialog (held while the
     // resume prompt waits; see the round 1 cases below).
     const app = src('src/renderer/App.tsx')

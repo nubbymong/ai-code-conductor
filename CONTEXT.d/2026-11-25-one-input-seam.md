@@ -1,6 +1,6 @@
 ## 2026-11-25 -- one input seam: each door types through the session's own provider (2.1.3-beta.18 section 4)
 
-aicc_planning#432; seam audit S3; ADR-030 component rows 3 and 14.
+Seam audit S3; ADR-030 component rows 3 and 14.
 
 What changed. The session input module's port asked one question, "is it
 Codex?", and five doors decided on it: the Watchdog's retry, a prompt
@@ -58,6 +58,6 @@ package's runScreen deleted and with the Codex package's door members dropped.
 The isAskSession port's doc now says it is the PTY manager's Codex Ask record,
 which a Claude Code Ask launch is not in.
 
-Owed. ADR-009 pass before stable (aicc_planning#320 list): what the app types
+Owed. ADR-009 pass before stable: what the app types
 into a PTY. A VM line on this head (plain and held, Claude Code and Codex,
 each of the four presses), run by the orchestrator's VM lane.

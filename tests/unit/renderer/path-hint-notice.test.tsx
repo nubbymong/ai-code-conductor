@@ -4,13 +4,13 @@
  * installer put in its own folder (PathHintNotice; ADR-024), as reworded in
  * the 2.1.1 closeout:
  *
- *  - F5 (aicc_planning#194): on macOS and Linux the copied text is a command to run
+ *  - F5: on macOS and Linux the copied text is a command to run
  *    once, which adds the folder to the shell file the login shell reads. The
  *    old bare export line changed only the terminal it was pasted into, so
  *    the tool stayed "cannot be found". The words say so, and that an
  *    installer may name ~/.zshrc or ~/.bashrc, which the app does not read.
  *    Provider-neutral: the same notice serves every tool.
- *  - F6 (aicc_planning#190): a restart advised because a
+ *  - F6: a restart advised because a
  *    Windows PATH entry names a variable this app does not have says exactly
  *    that, as a condition, and never claims the tool was seen there. It is
  *    a note (pathHintIsNote): a surface keeps its

@@ -1,4 +1,4 @@
-## 2026-11-14 -- GitHub: github-config.json is never replaced by defaults, the rule profiles.json follows (planning #307, lead B15)
+## 2026-11-14 -- GitHub: github-config.json is never replaced by defaults, the rule profiles.json follows (lead B15)
 
 **What this does.** `github-config.json` holds the saved GitHub accounts next to the GitHub settings. It follows the rule `profiles.json` follows for the Claude accounts (PR #657): a file that is there but did not read is refused and left byte for byte; a writer starts from the defaults only when there is no file; the save is the same `atomicWriteSecure` write; and the user is told in one fixed sentence that names the file and never its path. The sentence also says what to do next: close other programs that may be using the file, or move it out of the CONFIG folder in the resources folder and sign in to GitHub again. It lives once, in `src/shared/github-constants.ts`, for main (which refuses with it) and the settings pages (which show it).
 

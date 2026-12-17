@@ -19,6 +19,7 @@ import {
   PAGE_SIZE,
   type Logs2Message,
 } from '../../../../src/renderer/hooks/useWindowedTurns'
+import { TabOnScreen } from '../../../../src/renderer/stores/paneOcclusionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -335,5 +336,99 @@ describe('useWindowedTurns', () => {
     await flush()
     const ids = result.current.messages.map((m) => `${m.runId}:${m.idx}`)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+// LG1 (2.1.3-beta.39): the live follow is for the pane on screen. A session's Logs
+// pane kept mounted in a tab that is not shown hears no push and reads nothing; when
+// its tab comes back, a pane that follows reads the tail page once, so it is current
+// at once. (Inside a page the page host lets the hook's effects go at a hide and sets
+// them up again at a show, which reads the tail once as well: page-hidden-idle.)
+describe('useWindowedTurns: the live follow is for the pane on screen (LG1)', () => {
+  const subs = new Set<(e: { sessionId: string; configId: string | null; count: number }) => void>()
+  const push = (sessionId = 's1'): void => { for (const cb of [...subs]) cb({ sessionId, configId: null, count: 1 }) }
+
+  beforeEach(() => {
+    subs.clear()
+    ;(globalThis as any).window.electronAPI.logs2.onNewMessages = (fn: (e: { sessionId: string; configId: string | null; count: number }) => void) => {
+      subs.add(fn)
+      return () => { subs.delete(fn) }
+    }
+  })
+
+  function mountInTab(initiallyShown: boolean) {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const result = { current: undefined as unknown as ReturnType<typeof useWindowedTurns> }
+    const Probe: React.FC = () => { result.current = useWindowedTurns(SCOPE); return null }
+    const render = (shown: boolean) => act(() => { root.render(<TabOnScreen shown={shown}><Probe /></TabOnScreen>) })
+    render(initiallyShown)
+    return { result, render, unmount: () => { act(() => root.unmount()); container.remove() } }
+  }
+  const tailReads = (): number => readMessages.mock.calls.filter((c) => c[0].anchor === 'tail').length
+
+  it('on screen a push reads the tail page, as before (control)', async () => {
+    const t = mountInTab(true)
+    await flush()
+    expect(tailReads()).toBe(1)
+    push()
+    await flush()
+    expect(tailReads()).toBe(2)
+    t.unmount()
+  })
+
+  it('a push while its tab is off screen is ignored: nothing is read, and nothing is listened to', async () => {
+    const t = mountInTab(true)
+    await flush()
+    t.render(false)
+    await flush()
+    expect(subs.size).toBe(0)
+    push()
+    push()
+    await flush()
+    expect(tailReads()).toBe(1)
+    t.unmount()
+  })
+
+  it('back on screen it reads the tail page once, and a push is heard again', async () => {
+    const t = mountInTab(true)
+    await flush()
+    t.render(false)
+    await flush()
+    push()
+    await flush()
+    expect(tailReads()).toBe(1) // nothing was read while it was off screen
+    t.render(true)
+    await flush()
+    expect(tailReads()).toBe(2)
+    expect(subs.size).toBe(1)
+    push()
+    await flush()
+    expect(tailReads()).toBe(3)
+    t.unmount()
+  })
+
+  it('a reader scrolled up (not following) is not taken to the tail when the tab comes back', async () => {
+    const t = mountInTab(true)
+    await flush()
+    act(() => t.result.current.setFollow(false))
+    t.render(false)
+    await flush()
+    t.render(true)
+    await flush()
+    expect(tailReads()).toBe(1)
+    t.unmount()
+  })
+
+  it('a pane that mounts in a tab that is not shown reads its first page and hears nothing until it is shown', async () => {
+    const t = mountInTab(false)
+    await flush()
+    expect(tailReads()).toBe(1)
+    expect(subs.size).toBe(0)
+    t.render(true)
+    await flush()
+    expect(subs.size).toBe(1)
+    t.unmount()
   })
 })

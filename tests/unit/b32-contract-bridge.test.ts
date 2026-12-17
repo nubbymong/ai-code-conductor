@@ -33,6 +33,7 @@ beforeEach(() => { el.ipcRenderer.invoke.mockClear() })
 const NEW: Record<string, string> = {
   MACHINES_REMOTE_CONNECT: 'machines:remote:connect',
   MACHINES_REMOTE_RENAME: 'machines:remote:rename',
+  MACHINES_REMOTE_SAVE_CONTAINER: 'machines:remote:saveContainer',
   MACHINES_TOOLS: 'machines:tools',
   PICTURES_SUMMARY: 'pictures:summary',
   PICTURES_CLEAR: 'pictures:clear',
@@ -56,6 +57,8 @@ describe('beta.32 contract preload bridge', () => {
       [() => api.machines.remote.rename('b'.repeat(32), 'Lab box'), IPC.MACHINES_REMOTE_RENAME, ['b'.repeat(32), 'Lab box']],
       [() => api.machines.remote.rename('b'.repeat(32), ''), IPC.MACHINES_REMOTE_RENAME, ['b'.repeat(32), '']],
       [() => api.machines.tools(true), IPC.MACHINES_TOOLS, [true]],
+      // 2.1.3-beta.39 (containers under machines): one container's entry, as exactly its seven fields.
+      [() => api.machines.remote.saveContainer({ did: 'b'.repeat(32), name: 'maps-dev', engine: 'docker', mode: 'join', sudo: false, shell: 'bash', sudoPassword: 'x', id: 'y' }), IPC.MACHINES_REMOTE_SAVE_CONTAINER, [{ did: 'b'.repeat(32), name: 'maps-dev', engine: 'docker', mode: 'join', sudo: false, shell: 'bash' }]],
       [() => api.pictures.summary(), IPC.PICTURES_SUMMARY, []],
       [() => api.pictures.clear(), IPC.PICTURES_CLEAR, []],
     ]
@@ -77,7 +80,7 @@ describe('beta.32 contract preload bridge', () => {
   })
 
   it('Connect sends the machine itself and the Add panel\'s own fields only, each only as a string', async () => {
-    // 2.1.3-beta.32 step L5.5 (planning #551; plan A8, A9): the Add panel's
+    // 2.1.3-beta.32 step L5.5 (plan A8, A9): the Add panel's
     // key file path, the password typed there and the config it was filled
     // from cross, each only as a string; nothing else the caller adds does.
     const extra = { host: 'machine.example', user: 'someone', port: 2222, signIn: 'password', password: 'hunter2', passphrase: 'x', keyFile: 'C:/k', fromConfig: 'cfg-1', token: 't' }

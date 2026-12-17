@@ -10,7 +10,7 @@ import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
-import SessionDialog, { type SessionDialogLaunchAck } from './SessionDialog'
+import ConfigEditor, { type ConfigEditorLaunchAck } from './ConfigEditor'
 import { grantLaunchAcknowledgement } from '../stores/launchAckStore'
 import { requestCloseSession } from '../stores/sshCloseStore'
 import { ViewType } from '../types/views'
@@ -62,7 +62,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { closeSessionBatch } from '../utils/closeSessionBatch'
-import { saveConfigPassword } from '../utils/passwordSaved'
+import { saveConfigSecrets, secretFlagsKept, tabToTell, tellSecretsNotSaved } from '../utils/configSecrets'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
@@ -105,7 +105,7 @@ interface Props {
  *  "Run..." (the full name is the label's title). Every other scale and width
  *  the VM measured shows both labels whole. Literal class names, so Tailwind's
  *  scanner sees them. */
-// planning #567 (the approved sidebar mockup v7): the switch's look is the
+// The approved sidebar mockup v7: the switch's look is the
 // stylesheet's (styles.css .t-seg, raised while selected), and so is #315's
 // narrowing: the icon goes and the padding and gaps tighten below a rem width
 // of the row (styles.css @container panel-tabs). The v7 tab is wider than the
@@ -122,7 +122,7 @@ const PANEL_TAB_CLASS = 't-seg min-w-0 focus-ring'
  *  a little longer than its animation (styles.css, grp-settle). */
 const GROUP_SETTLE_MS = 400
 
-/** planning #542: a dragleave into one of the row's own children is not a
+/** A dragleave into one of the row's own children is not a
  *  leave of the row (the pointer is still over it). */
 function dragStaysInside(e: React.DragEvent): boolean {
   const to = e.relatedTarget
@@ -424,12 +424,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // the id, so it would collide with a running tile. Over ALL sessions (the Ask
   // session included): "is this id taken?" is not a per-view question.
   const liveSessionIds = useMemo(() => allSessions.map((s) => s.id), [allSessions])
-  // planning #542: the config row being dragged, and the list (scope key) it
+  // The config row being dragged, and the list (scope key) it
   // was picked up from. A drop counts only inside that same list.
   const [configDrag, setConfigDrag] = useState<{ id: string; scope: string } | null>(null)
-  // planning #542: the drop line, on the row the pointer is over (see DropMark).
+  // The drop line, on the row the pointer is over (see DropMark).
   const [configDropMark, setConfigDropMark] = useState<DropMark | null>(null)
-  // planning #542: the session card being dragged, and the list (scope key) it
+  // The session card being dragged, and the list (scope key) it
   // was picked up from. A drop counts only inside that same list.
   const [sessionDrag, setSessionDrag] = useState<{ id: string; scope: string } | null>(null)
   const [sessionDropMark, setSessionDropMark] = useState<DropMark | null>(null)
@@ -442,7 +442,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current) }, [])
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set())
-  // planning #542: the keyboard ring is a CARD, not a place in a list. The list
+  // The keyboard ring is a CARD, not a place in a list. The list
   // it walks (the cards on screen) changes under it: a launch into a group
   // drawn above, a collapse, a mouse drag. A number would then sit on another
   // card, and Delete closes the card it sits on.
@@ -534,7 +534,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const handleCreateConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: SessionDialogLaunchAck) => {
+  const handleCreateConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: ConfigEditorLaunchAck) => {
     const config: TerminalConfig = { ...data, id: generateId() }
     addConfig(config)
     // Same stamps as the guided first-config path (App.tsx): without them the
@@ -543,24 +543,19 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
     trackUsage('sessions.create-config')
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
-    if (password) {
-      await saveConfigPassword(config.id, password)
-    }
-    if (sudoPassword) {
-      await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
-    }
-    if (argSecret) {
-      await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
-    }
+    // after the config, by the one helper: a value the keychain did not take puts its flag back and is told.
+    const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
     setShowNewDialog(false)
-    const sessionId = launchFromConfig(config)
-    // The dialog's ticked "launch with the sign-in already on this computer"
+    const sessionId = launchFromConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
+    if (notSaved.length) tellSecretsNotSaved(sessionId)
+    // The editor's ticked "confirm sign-in"
     // covers exactly this launch, never a later one (launchAckStore).
     if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
   }
 
   const handleEditConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string) => {
     if (!editingConfig) return
+    const had = secretFlagsKept(editingConfig, data)
     updateConfig(editingConfig.id, data)
     sessions.forEach((s) => {
       if (s.configId === editingConfig.id) {
@@ -568,15 +563,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       }
     })
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
-    if (password) {
-      await saveConfigPassword(editingConfig.id, password)
-    }
-    if (sudoPassword) {
-      await window.electronAPI.credentials.save(editingConfig.id + '_sudo', sudoPassword)
-    }
-    if (argSecret) {
-      await window.electronAPI.credentials.save(editingConfig.id + '_argsecret', argSecret)
-    }
+    const notSaved = await saveConfigSecrets(editingConfig.id, { password, sudoPassword, argSecret }, had)
+    if (notSaved.length) tellSecretsNotSaved(tabToTell(editingConfig.id, useSessionStore.getState().activeSessionId, useSessionStore.getState().sessions))
     setEditingConfig(null)
   }
 
@@ -954,7 +942,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const showUngroupedConfigsHeader =
     unsectionedUngroupedConfigs.length > 0 && (sectionData.length > 0 || unsectionedGroups.length > 0)
 
-  // planning #542: each list the Saved tab draws is one drag scope, built from
+  // Each list the Saved tab draws is one drag scope, built from
   // the same values the list below renders: a config's scope is the list it is
   // drawn in, so a config whose group id names a removed group moves with the
   // loose configs, where it is drawn. While the search box filters, a scope
@@ -1013,7 +1001,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
            (!sid || !sections.some((sec) => sec.id === sid))
   })
 
-  // planning #542: each list the Running tab draws is one drag scope, built
+  // Each list the Running tab draws is one drag scope, built
   // from the same values the list below renders, so a session's scope is the
   // list it is drawn in (its config's group, its section's loose list, or the
   // loose list), never a group its stored ids name but it is not drawn in.
@@ -1051,7 +1039,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const sectionLooseHeaded = (groupCount: number, looseCount: number) => groupCount > 0 && looseCount > 0
   const unsectionedLooseHeaded =
     unsectionedUngroupedSessions.length > 0 && (sessionSectionData.length > 0 || unsectionedSessionGroups.length > 0)
-  // planning #542: the cards in the order the Running tab draws them, with the
+  // The cards in the order the Running tab draws them, with the
   // collapsed lists left out. The arrow keys walk THIS order (they walked the
   // store's flat array, which is not the order on screen once groups
   // interleave), and Enter, Delete and Alt+Up/Down act on the card it names.
@@ -1173,7 +1161,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     )
   }
 
-  // DnD handlers for config reordering (planning #542): a config row moves
+  // DnD handlers for config reordering: a config row moves
   // inside the list it is drawn in only (a group, a section's loose list, the
   // loose list), as a session card does. The flat array is still the one
   // source of order; only the slots the dragged row's list holds are permuted,
@@ -1289,7 +1277,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     )
   }
 
-  // planning #542: drag a session card above or below another card of the
+  // Drag a session card above or below another card of the
   // same list. The place comes from which half of the target the pointer is
   // over. A target in another list, the card itself, or a place where the card
   // already is gives no place, and so no drop: dragover is not accepted there.
@@ -1331,7 +1319,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setSessionDropMark(null)
   }
 
-  /** Alt+Up / Alt+Down (planning #542): move a card one place up or down
+  /** Alt+Up / Alt+Down: move a card one place up or down
    *  inside its own list, by the drag's rule. Nothing moves at either end of
    *  the list. Returns whether it moved. */
   const moveSession = (sessionId: string, step: -1 | 1): boolean => {
@@ -1424,7 +1412,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     onDrop: (e: React.DragEvent) => handleGroupDrop(e, groupId),
   })
 
-  // planning #567 (mockup v7 tallyFrame): a closed heading says how many of
+  // Mockup v7 tallyFrame: a closed heading says how many of
   // the cards it holds need you and how many carry an alert, each as its card
   // would say it. Asked only while the heading is closed.
   const flagsOf = (list: readonly Session[]): GroupFlags => groupFlagsOf(list.map((s) => cardStateOf(s, {
@@ -1948,7 +1936,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           if (visibleSessions.length === 0) return
           const ringAt = ringedSessionId === null ? -1 : visibleSessionIndex.get(ringedSessionId)!
           if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-            // Alt+Up / Alt+Down (planning #542) move the focused card inside
+            // Alt+Up / Alt+Down move the focused card inside
             // its own list: the card that has the focus itself, else the one
             // the arrow keys put the ring on.
             e.preventDefault()
@@ -2298,18 +2286,22 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       })()}
 
       {showNewDialog && (
-        <SessionDialog
+        <ConfigEditor
           onConfirm={handleCreateConfig}
           onCancel={() => setShowNewDialog(false)}
         />
       )}
 
       {editingConfig && (
-        <SessionDialog
+        <ConfigEditor
+          key={editingConfig.id}
           onConfirm={handleEditConfig}
           onCancel={() => setEditingConfig(null)}
           initial={editingConfig}
           liveSessionCount={runningCounts.get(editingConfig.id) ?? 0}
+          // The same two doors as the row menu's: the editor closes first, so nothing it holds is left to save. Duplicate opens the copy.
+          onDuplicate={() => { const copy = duplicateConfig(editingConfig.id); setEditingConfig(null); if (copy) requestEditConfig(copy); trackUsage('sessions.duplicate-config') }}
+          onDelete={() => { const id = editingConfig.id; setEditingConfig(null); void handleDeleteConfig(id) }}
         />
       )}
 

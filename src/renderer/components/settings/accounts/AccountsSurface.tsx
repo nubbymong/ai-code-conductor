@@ -1,4 +1,4 @@
-// Settings, Accounts (nubbymong/aicc_planning#499): providers and defaults.
+// Settings, Accounts: providers and defaults.
 // Every account is on the Accounts page now, one line each, with everything
 // its row here used to offer; this tab opens with a line that says so and
 // goes there. What stays here is what is not one account's:

@@ -3,7 +3,7 @@
 // the card's shell and its facts line, and the accounts the page names a
 // session's account by. The rest of the page's parts are in machines/.
 //
-// Planning #518 (section 10 item 1) and #540: a session's account, and This
+// A session's account, and This
 // computer's accounts, are named and coloured as the Accounts page names and
 // colours them, from the same lookup that page draws its lines with
 // (accounts/ledger.ts ledgerItems), so a row and the account's line never

@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509: the background checker is the one thing that
+// The background checker is the one thing that
 // asks for an idle account's usage. On fake timers: one check at a time,
 // never a burst, at least CHECK_SPACING_MS (10 minutes) between any two
 // starts, each account at most once per IDLE_CHECK_INTERVAL_MS (3 hours)

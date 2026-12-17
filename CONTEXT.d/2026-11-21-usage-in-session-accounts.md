@@ -1,6 +1,6 @@
 ## 2026-11-21 -- The Usage page never fetches an account a running session uses
 
-Plan 2.1.3-beta.13, section C3 (aicc_planning#378).
+Plan 2.1.3-beta.13, section C3.
 
 - **Why.** The owner (2026-11-21): an account in a running session already has its usage from that
   session's status line, so the page must use that and never ask again. At beta.12 the page still

@@ -1,6 +1,6 @@
 ## 2026-11-25 -- Snap into a Codex tab while Codex shows its warning count, end to end on CI
 
-Plan 2.1.3-beta.18, section 7.5 (aicc_planning#428). Base: origin/beta at d0be048e.
+Plan 2.1.3-beta.18, section 7.5. Base: origin/beta at d0be048e.
 
 - **Why.** beta.17 C9 measured an Alt+V image going into a Codex tab while Codex shows its
   warning count, but not Snap: the test machine is driven over SSH and has no desktop to

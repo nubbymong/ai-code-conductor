@@ -48,7 +48,7 @@ cb1842f17) builds those parts and nothing else: no surface is redesigned.
   no action: going back to its own process while the app runs is still deferred (the
   supervisor spec, section 7: its secret and subscribers would have to move).
 
-### For the pre-stable security round (planning #320)
+### For the pre-stable security round
 
 - The MCP server Relaunch is on the Conductor MCP server path (ADR-009): it starts that server
   again on the port the app already resolves for this build, through the start the app already

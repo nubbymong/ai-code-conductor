@@ -18,6 +18,8 @@ export interface UpgradeMoveRow {
   code?: MachineReasonCode
   data?: string
   did?: string
+  /** 2.1.3-beta.39: the containers its configs name, one line each under the row. Absent: none. */
+  containers?: string[]
 }
 
 export interface UpgradeMoveLeft {

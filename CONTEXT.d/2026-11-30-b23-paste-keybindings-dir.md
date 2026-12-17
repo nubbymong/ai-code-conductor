@@ -1,6 +1,6 @@
 ## 2026-11-30 -- Alt+V reads a managed Claude account's keybindings from the folder Claude Code reads
 
-aicc_planning#465, from probe PK1 of ADR-032 on the 2.1.3-beta.22 VM smoke.
+From probe PK1 of ADR-032 on the 2.1.3-beta.22 VM smoke.
 
 - **The bug.** For an app-managed Claude account, the paste handler gave the
   Claude Code rule the profile home (`getProfileConfigDir`), and the rule read

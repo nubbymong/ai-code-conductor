@@ -1,5 +1,5 @@
 // Codex's launch of a session on another machine through the session helper
-// there (2.1.3-beta.25 plan phase 2, aicc_planning#481), beside Claude Code's
+// there (2.1.3-beta.25 plan phase 2), beside Claude Code's
 // (providers/claude/remote-launch.ts). Core asks it by the tab's provider id
 // (remote-helper/index.ts) and keeps ssh, routing, the login shell's `-il`
 // wrapper, the host account's variables, LANG, TERM and COLORFGBG; this names
@@ -54,7 +54,7 @@
 //   computer's current reading of the tab's account, else the machine's own
 //   five-hour and weekly figures: codexAccountUsage) and image paste (the
 //   session's data-control socket: `wayland`, Ctrl+V) are plan phase 5's.
-// - Its account (2.1.3-beta.25 plan phase 4, aicc_planning#482): as Claude
+// - Its account (2.1.3-beta.25 plan phase 4): as Claude
 //   Code's accounts on a machine since 2.1.3-beta.20. A tab whose Codex
 //   account (its registry id, `providerAccountId`) is signed in on the
 //   machine runs with that account's own folder there,
@@ -336,7 +336,7 @@ async function codexArchivedAccounts(): Promise<Array<{ id: string; name?: strin
 /** Codex's provider id, as the registry names its accounts. */
 const CODEX_PROVIDER = 'codex' as const
 
-/** 2.1.3-beta.25 phase 4 (aicc_planning#482): Codex's accounts on a host
+/** 2.1.3-beta.25 phase 4: Codex's accounts on a host
  *  (RemoteAccounts), as Claude Code's are (claude/remote-launch.ts
  *  CLAUDE_REMOTE_ACCOUNTS): each in its own folder under `~/.aicc/accounts/`
  *  by its registry id (`acct-...`, a shape no Claude Code profile id has:
@@ -394,7 +394,7 @@ function codexTabAccount(o: RemoteLaunchOptions | undefined): string | undefined
 
 /** How far a reading of a Codex account on this computer may be from now and
  *  still stand for the account's use now: the bound Claude Code's running
- *  session figure had until nubbymong/aicc_planning#509 (a Claude Code
+ *  session figure had once (a Claude Code
  *  account in use now reads live from its session, however old; Codex keeps
  *  this bound). */
 export const CODEX_REMOTE_USAGE_CURRENT_MS = 90_000

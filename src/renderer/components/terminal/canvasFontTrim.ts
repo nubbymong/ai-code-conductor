@@ -1,5 +1,5 @@
 /**
- * aicc_planning #313: with GPU rendering on, terminal text was drawn in a small
+ * With GPU rendering on, terminal text was drawn in a small
  * sans font inside cells sized for JetBrains Mono.
  *
  * The cause, measured on the test VM (2.1.3-beta.6, Electron 44.11.3): the

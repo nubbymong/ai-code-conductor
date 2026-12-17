@@ -1,4 +1,4 @@
-// planning #556 (2.1.3-beta.32, lane L3, plan decisions D23 to D28): a local
+// 2.1.3-beta.32, lane L3, plan decisions D23 to D28: a local
 // Claude Code tab on Windows starts Claude Code directly, with no PowerShell
 // under the tab.
 //

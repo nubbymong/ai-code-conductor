@@ -5,7 +5,7 @@ import { useStartNowStore } from './terminal/coveredPane'
 import { HANDOVER_WORDS, handoverNotice, useHandoverNoticeStore, type HandoverNoticeModel, type HandoverRow } from '../lib/update-handover'
 
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): the restore notice after an app update the
  * user chose Keep running for (lib/update-handover.ts says what it says, and
  * when). Drawn as the mockup draws it, over the shown tab's terminal at its

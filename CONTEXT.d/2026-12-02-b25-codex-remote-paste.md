@@ -1,6 +1,6 @@
 ## 2026-12-02 -- A Codex session on a machine takes pictures, and names its account
 
-aicc_planning#481, plan 2.1.3-beta.25 phase 5, app half (ADR-032 R4), with the phase 4 leftover
+Plan 2.1.3-beta.25 phase 5, app half (ADR-032 R4), with the phase 4 leftover
 (E4) and the E5 recheck MINOR. The holder half (the `wayland` capability and socket) landed
 before; this is the app's side of it.
 

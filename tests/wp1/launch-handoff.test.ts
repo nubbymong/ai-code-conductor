@@ -87,7 +87,7 @@ describe('preparing a launch in its account\'s realm (WP1.38, WP1.42)', () => {
   })
 })
 
-// 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+// 2.1.3-beta.25 plan phase 2: Codex runs on another
 // machine through the session helper only, on that machine's own sign-in, so
 // a remote Codex session is never prepared on this computer.
 describe('a Codex session on another machine is never prepared on this computer', () => {
@@ -261,8 +261,8 @@ describe('the spawn request (pty:spawn schema; WP1.42)', () => {
   })
 
   it('bounds the Codex model like the Claude model: it becomes a launch argument', async () => {
-    const { spawnOptionsSchema } = await import('../../src/main/ipc/pty-handlers')
-    const withModel = (model: unknown) => spawnOptionsSchema.safeParse({ ...codex, codexOptions: { ...codex.codexOptions, model } }).success
+    const { doorSafeParse } = await import('../helpers/spawn-door')
+    const withModel = (model: unknown) => doorSafeParse({ ...codex, codexOptions: { ...codex.codexOptions, model } }).success
     for (const good of ['gpt-5.5', 'gpt-oss:20b', 'openai/gpt-5-codex', '']) expect(withModel(good), good).toBe(true)
     for (const bad of ['a&b', '-c', 'gpt 5', 'x'.repeat(65), 'a"b', 'a%b', '(x)']) expect(withModel(bad), bad).toBe(false)
   })

@@ -336,7 +336,7 @@ describe('release-gate runGate', () => {
 describe('release-gate Codex models', () => {
   const clean = () => fakeGitHub([{ number: 7, title: '2.1.0-beta.17' }], { 7: [] })
 
-  // aicc_planning#362: the Codex picker offers the installed Codex's own list,
+  // The Codex picker offers the installed Codex's own list,
   // so a model Codex adds needs no registry row, and no release line.
   it('a Codex model the list names but the registry lacks passes (exit 0): the report says the picker offers it from the installed Codex', async () => {
     const codexExpected = { ...CODEX_EXPECTED, models: [...CODEX_EXPECTED.models, { label: 'GPT-6-Astra', id: 'gpt-6-astra' }] }
@@ -368,7 +368,7 @@ describe('release-gate Codex models', () => {
     expect(r.lines.join('\n')).not.toContain('INFO')
   })
 
-  // aicc_planning#346: several versions are named as a list, commas and "and"
+  // Several versions are named as a list, commas and "and"
   // before the last, not "and" between each pair.
   it('the OK line names several CLI versions as a list', async () => {
     for (const [cliVersions, named] of [

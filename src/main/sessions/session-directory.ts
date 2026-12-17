@@ -1,5 +1,5 @@
 /**
- * The session directory (planning #307 phase 3; plan S2.2): one record per
+ * The session directory (plan S2.2): one record per
  * tab id, for the session's identity and liveness. A partner terminal is its
  * own record (`<id>-partner`), as before.
  *
@@ -237,7 +237,7 @@ export interface Run {
    *  closed. The SSH flow writes it after adoption, only while the run is
    *  current. */
   appStartedCli: boolean
-  /** A sign-in tab on this computer (aicc_planning#458): the provider whose
+  /** A sign-in tab on this computer: the provider whose
    *  CLI the app types into it. The tab is shell-only, so `agent` is null.
    *  Read by countUnleasedAgentSessions alone, so the tab counts as that
    *  provider in use for as long as its process is open, as the CLI setup

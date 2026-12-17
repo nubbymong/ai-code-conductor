@@ -1,5 +1,5 @@
 // The Accounts dashboard's contexts (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, points 2 and 3), in place of the old Provider
+// points 2 and 3), in place of the old Provider
 // and Sort controls: "Availability" (the default: available and in-use
 // accounts) with its "Hide in use" switch, "All", then the user's saved views
 // and "New view". The pressed overview tile shows as a token beside them,

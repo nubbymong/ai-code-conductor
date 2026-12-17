@@ -1,5 +1,5 @@
-// The verbose logging baseline at start follows the update channel in effect
-// (aicc_planning#469). It read the saved setting alone, so the first run of a
+// The verbose logging baseline at start follows the update channel in effect.
+// It read the saved setting alone, so the first run of a
 // beta build, which had saved nothing yet, logged without the verbose lines,
 // and so did every run of a beta installed over a finished stable install. It
 // now asks getUpdateChannel(), the same rule the update check uses (the saved

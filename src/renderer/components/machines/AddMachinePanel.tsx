@@ -1,4 +1,4 @@
-// Add a machine, in the right bar (2.1.3-beta.32, lane L6; planning #551 and
+// Add a machine, in the right bar (2.1.3-beta.32, lane L6;
 // the approved mockup v3's Add panel): the machine itself, never a saved
 // config. Its address, user, port and how it signs in, then its name. "Fill
 // from config" only fills the form in, from any saved SSH config, an
@@ -37,6 +37,7 @@ import { REMOTE_SIGN_IN_ANSWER_MAX } from '../../../shared/remote-sign-in'
 import { REMOTE_USER_MAX } from '../../../shared/remote-names'
 import { MACHINE_REASON_WORDS, reasonDataText } from '../../../shared/machine-reason-words'
 import { DialogButton } from '../ui/Dialog'
+import { useOnChange, usePageCloseEffect } from '../../stores/paneOcclusionStore'
 import { ItemMenu, type MenuEntry } from '../ui/ItemMenu'
 import { RightBarSection } from '../RightBar'
 import type { FillItem } from './model'
@@ -192,14 +193,22 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   const [dup, setDup] = useState<{ did: string; name?: string } | null>(null)
   const [reason, setReason] = useState<Reason | null>(null)
   const [details, setDetails] = useState(false)
+  // False only when the panel goes for good: a connect or an install the user
+  // started goes on while its page is hidden (PageHost), and its answer is
+  // taken when it comes.
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  useEffect(() => { mounted.current = true }, [])
+  usePageCloseEffect(() => { mounted.current = false })
   // Review finding 9: the panel opens on its first field.
   const hostField = useRef<HTMLInputElement>(null)
-  useEffect(() => { hostField.current?.focus() }, [])
+  // Once: a hidden page's effects are set up again when it is shown (PageHost),
+  // and the focus is not taken from the field the user was on.
+  useOnChange(() => { hostField.current?.focus() }, [])
   // 2.1.3-beta.38 (the remote cutover): opened for a tab's config, filled
-  // with it once, as its Fill from config entry fills it.
-  useEffect(() => { if (initial) pick(initial) }, [initial?.configId])
+  // with it once per config, as its Fill from config entry fills it, and not
+  // again when the page is shown (the password, the key file and the answer
+  // to Connect would go).
+  useOnChange(() => { if (initial) pick(initial) }, [initial?.configId])
   // The page's names as they are now, for an answer that lands after a read.
   const latest = useRef({ nameOf })
   latest.current = { nameOf }

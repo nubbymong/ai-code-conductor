@@ -1,4 +1,4 @@
-// The usage dots, shared (2.1.3-beta.31, nubbymong/aicc_planning#534, lane
+// The usage dots, shared (2.1.3-beta.31, lane
 // L14). Moved out of MultiAccountStatusline.tsx, where the bottom bar's
 // minimal mode drew them as private parts, so the Accounts page draws the very
 // same dots: one module, the same pixels in both places. The bottom bar
@@ -54,7 +54,7 @@ export const DOT_SIZE = 9
  * Minimal mode's counterpart to RateLimitBarPending: an account whose statusline
  * has not reported yet. Neutral and hollow, in none of the three traffic-light
  * hues, because any of them would be a claim about usage nobody has measured.
- * planning #533 (L5.5): its words are RateLimitBarPending's. They claim no
+ * L5.5: its words are RateLimitBarPending's. They claim no
  * wait for the status line: the session's report can be held up by other
  * things, such as Claude Code asking which account a conversation belongs to.
  */

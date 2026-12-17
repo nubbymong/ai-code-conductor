@@ -52,10 +52,10 @@ const knownUsageLabels = vi.fn(() => ['5h', 'Weekly', 'Fable'])
 const heldAll = vi.fn(async (..._a: unknown[]) => [] as AccountUsage[])
 const heldOne = vi.fn(async (..._a: unknown[]) => null as AccountUsage | null)
 const backgroundCheck = vi.fn(async (..._a: unknown[]) => null)
-/** nubbymong/aicc_planning#445 (review F1): each profile's newest figure, stale. */
+/** Review F1: each profile's newest figure, stale. */
 const lastKnownUsage = vi.fn((): AccountUsage[] => [{ ...usage('p1'), stale: true, fetchedAt: 5 }])
 vi.mock('../../../src/main/usage/account-usage', () => ({
-  // nubbymong/aicc_planning#509: the page's channels read what main holds;
+  // The page's channels read what main holds;
   // the background check (fetchAccountUsage) must never be reached from them.
   allAccountsUsageNow: (...a: unknown[]) => heldAll(...a), accountUsageNow: (...a: unknown[]) => heldOne(...a),
   fetchAccountUsage: (...a: unknown[]) => backgroundCheck(...a),
@@ -298,7 +298,7 @@ describe('accountProfiles:authInfo handler, Claude Code off (D5)', () => {
     expect(h.readAllProfileAuthInfo).toHaveBeenCalledTimes(1)
   })
 
-  // nubbymong/aicc_planning#509 (review MINOR): the Account usage page's
+  // Review MINOR: the Account usage page's
   // re-read while it is on screen asks quietly, so the duplicate warning its
   // opening read logged is not logged again every 10 s. Only a real
   // `{ quiet: true }` is quiet.
@@ -406,7 +406,7 @@ describe('accountUsage:knownLabels handler', () => {
   })
 })
 
-// nubbymong/aicc_planning#445 (review F1): the page's last readings at its
+// Review F1: the page's last readings at its
 // first opening. Read-only: the handler takes no input and hands back
 // lastKnownUsage's answer (cached figures, no credential read, no request).
 describe('accountUsage:lastKnown handler', () => {

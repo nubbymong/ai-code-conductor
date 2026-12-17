@@ -630,10 +630,10 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // attribution, then the binder (behaviour: pty-codex-hooks.test.ts).
     // P3.16 (M1): first noting the transcript for the not-indexed windows,
     // which returns nothing and gates neither (pty-codex-logs.test.ts).
-    // aicc_planning#423 (B1e): none of it while a session an update kept
+    // B1e: none of it while a session an update kept
     // waits for its tab's take-over, which binds its logging run and
     // transcript first (behaviour: launch-bindings-take-over.test.ts).
-    // aicc_planning#570 (beta.33 lane V5): the bind step then tells the
+    // beta.33 lane V5: the bind step then tells the
     // account switch's carry of workflow journals the path, after the binder
     // and outside its optional call, so it is not gated by logging either and
     // gates nothing before it (behaviour: carried-journals.test.ts).
@@ -642,8 +642,8 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // transcript is noted by the run part the tab's id reaches (transcriptNamed),
     // then the caller's sinks, in the same order.
     expect(code).toMatch(/import \{[^}]*\brouteHookTranscriptPath\b[^}]*\} from '\.\/pty-manager'/)
-    expect(code).toMatch(/import \{[^}]*\bnoteLocalClaudeTranscript\b[^}]*\} from '\.\/sessions\/local-journal-carries'/)
-    const route = /const routeTranscriptPath = \(sessionId: string, path: string\) => \{\s*routeHookTranscriptPath\(sessionId, path, \{\s*attribute: attributeTranscript,\s*bind: \(sid, p\) => \{\s*getTranscriptBinder\(\)\?\.notifyTranscriptPath\(sid, p\)\s*noteLocalClaudeTranscript\(sid, p\)\s*\},\s*\}\)\s*\}/
+    expect(code).toMatch(/import \{[^}]*\bcarryTranscriptReported\b[^}]*\} from '\.\/sessions\/carry-doors'/)
+    const route = /const routeTranscriptPath = \(sessionId: string, path: string\) => \{\s*routeHookTranscriptPath\(sessionId, path, \{\s*attribute: attributeTranscript,\s*bind: \(sid, p\) => \{\s*getTranscriptBinder\(\)\?\.notifyTranscriptPath\(sid, p\)\s*carryTranscriptReported\(sid, p\)\s*\},\s*\}\)\s*\}/
     expect(code).toMatch(route)
     expect(ptyCode).toMatch(/export function routeHookTranscriptPath\([\s\S]*?\): void \{\s*if \(keptForItsTab\(sessionId\) \|\| hookTranscriptTaken\(sessionId, transcriptPath\)\) return\s*(?:\/\/[^\n]*\n\s*)*transcriptNamed\(sessionId, transcriptPath\)\s*sinks\.attribute\(sessionId, transcriptPath\)\s*sinks\.bind\(sessionId, transcriptPath\)\s*\}/)
     // The hooks gateway and the statusline both feed the route.
@@ -669,7 +669,7 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // or, while Tokenomics is switched off, keeps it for when it is on again
     // (tests/unit/tokenomics/tokenomics-optional-service.test.ts).
     expect(code).toMatch(/import \{[^}]*\bnoteTokenomicsSessionAccount\b[^}]*\} from '\.\/tokenomics\/tokenomics-service'/)
-    expect(code).toMatch(/record: \(sessionId, accountKey\) => noteTokenomicsSessionAccount\(sessionId, accountKey\),/)
+    expect(code).toMatch(/record: \(sessionId, accountKey, transcriptPath\) => noteTokenomicsSessionAccount\(sessionId, accountKey, transcriptPath\),/)
     // P3.2: the live usage recorder gets the same folder rule on the same folders.
     expect(code).toMatch(/setLiveUsageTranscriptProfile\(\(path\) => profileOfTranscript\(profileFolders, path\)\)/)
     expect(code).toMatch(/launchProfile: \(sessionId\) => getClaudeProfileId\(sessionId\),\s*\.\.\.profileFolders,/)

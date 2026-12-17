@@ -131,7 +131,7 @@ describe('HooksGatewayProxy fail-open', () => {
     expect(seen).toEqual(['Stop'])
   })
 
-  // planning #323: failOpen copies each subscriber into the in-process
+  // failOpen copies each subscriber into the in-process
   // gateway; an unsubscribe taken before the fall-back reaches that copy too.
   const STOP = { sessionId: 's1', event: 'Stop', summary: 'Stop', payload: {}, ts: 1 } as never
 
@@ -164,7 +164,7 @@ describe('HooksGatewayProxy fail-open', () => {
     expect(later).toEqual(['Stop'])
   })
 
-  // Characterisation (planning #323): the next three cases pin behaviour the
+  // Characterisation: the next three cases pin behaviour the
   // fix keeps, and were green before it too. Only the two cases above cover
   // the fix itself (they were red before it).
   it('an unsubscribe called BEFORE failOpen still removes the callback: it is not copied', () => {

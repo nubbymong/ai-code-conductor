@@ -1,13 +1,13 @@
 ## 2026-11-30 -- the screen past Codex's image placeholder loses the `typed` case the path route left (2.1.3-beta.23)
 
-aicc_planning#462, from the 2.1.3-beta.22 final read.
+From the 2.1.3-beta.22 final read.
 
 - **What was left.** `codexScreenPastPlaceholder` (src/shared/codex-image-screen.ts)
   took a `typed` flag. Its one effect: once the sentence had been written, an
   empty composer with the placeholder gone was read as the screen it is
   (ready and empty) instead of no reading. That case served the C6 path
   rule's take-back, which read its Ctrl+U clear this way. The path route was
-  deleted in 2.1.3-beta.22 (aicc_planning#459). The only caller left, the
+  deleted in 2.1.3-beta.22. The only caller left, the
   clipboard paste (src/main/providers/codex/session-screen.ts,
   pasteClipboardIntoCodexComposer), hands the sentence to the submit
   primitive with `takeBack: false`, and kept a `typed` variable and a wrapped

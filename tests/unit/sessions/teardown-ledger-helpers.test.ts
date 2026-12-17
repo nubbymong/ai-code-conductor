@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.1.2 (planning #307 phase 3, part 2): the teardown ledger, part 2,
+ * beta.34 S2.1.2: the teardown ledger, part 2,
  * for the session helper's kinds.
  *
  * Part 1 (teardown-ledger.test.ts) drives the three tab kinds through the
@@ -238,6 +238,7 @@ const { noteProfileRefreshInFlight } = await import('../../../src/main/profile-c
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { remoteHelperWatchdog } = await import('../../../src/main/watchdog/remote-helper-tab')
 const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
+const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
 const { FakeHelper, FakeHolder } = await import('../main/session-helper-fake-holder')
 type Holder = InstanceType<typeof FakeHolder>
 
@@ -309,7 +310,7 @@ const REMOTE: Fam = {
     sessionEndings: 'gone', 'hooks helperRings': 'gone', 'hooks helperOverflowed': 'gone', 'hooks helperLostLogged': 'gone',
     // The tab's: forgetRemoteHelperTab, a close only.
     signInTabs: 'close', freshAsked: 'close', programRestarts: 'close', statusModels: 'close', promptsSeen: 'close',
-    lastPath: 'close', todayTabs: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
+    lastPath: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
     // The account a helper tab's session is open on (claude-account-identity.ts): T5's clearClaudeAccount.
     'identity remoteProfileBySession': 'end',
     // A review on its machine (remote-helper/review-sessions.ts): T3's unbindLaunchRegistrations, at the kill or the end.
@@ -524,7 +525,7 @@ function runOf(id: string, held: Holder, keys: Omit<Keys, 'runs'>): Run {
 }
 
 /** A run through the real manager: its process the HelperPty pty-manager registered. The app's saved tabs name the tab
- *  first (planning #518), as its store saves them: the manager keeps them by tab id. `prev`: the holder of the run this
+ *  first, as its store saves them: the manager keeps them by tab id. `prev`: the holder of the run this
  *  one replaces (a respawn's holder starts only once that one has ended: manager.ts endingFor and the plain wait). */
 const savedTab = (id: string): void => { manager.noteSavedTabs([{ id, label: 'ledger tab', providerAccountId: `acct-${'0'.repeat(16)}` }]) }
 async function heldRun(id: string, holderSid: string, keys: Omit<Keys, 'runs'>, prev?: Holder): Promise<Run> {
@@ -599,10 +600,11 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
   setRemoteHelperDeps({
     platform: process.platform,
     settings: () => ({}),
-    // A declined start: its machine's login shell is outside the sh family and
-    // the respawn has a post-connect command (on the NOT-YET list: the usual
-    // way), as the switch off declined it until 2.1.3-beta.38.
-    machines: { findByTarget: () => (h.declineRemote ? { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false } : MACHINE), get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as never,
+    // A declined start (h.declineRemote): the respawn has a saved password the app's own askpass cannot run, which takes the usual way for that one
+    // start (old-path-seam.ts: the NOT-YET list is empty since LEG39 PR 4 and PR 5, so nothing the route gives takes that way now; this harness wires no
+    // sign-in check, so the route reads it as absent), as the switch off declined it until 2.1.3-beta.38. (Until 2.1.3-beta.39, lane LEG39 PR 2, it was a
+    // post-connect command on a fish login shell.)
+    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -913,7 +915,9 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       else { h.declineRemote = true; h.failSpawn = true }
       let threw = false
       const opts = kind.options() as { ssh?: Record<string, unknown> }
-      try { spawnPty(win, id, (kind.family === 'remote' ? { ...opts, ssh: { ...opts.ssh, postCommand: 'cd /srv' } } : opts) as never) } catch { threw = true }
+      if (kind.family === 'remote') takeTheUsualPath('password')
+      try { spawnPty(win, id, (kind.family === 'remote' ? { ...opts, ssh: { ...opts.ssh, password: 'pw' } } : opts) as never) } catch { threw = true }
+      restoreUsualPaths()
       h.failLaunch = false; h.failSpawn = false; h.declineRemote = false
       expect(threw, `${kind.name} P6: the respawn's spawn failed`).toBe(true)
       const minted = before.gatewayTokens === true

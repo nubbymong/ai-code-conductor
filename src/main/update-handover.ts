@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): main's answer to the restore notice after an
  * app update the user chose Keep running for. For each tab the restore
  * brought back (shared/update-handover.ts HandoverTab), what came of its
@@ -46,17 +46,17 @@ export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> =
   configUnderTmux: 'notKept',
   cleanUpUnknown: 'notChecked',
   cleanUpUnread: 'notKeptThere',
-  container: 'container',
   containerUnread: 'container',
-  postCommandShell: 'postConnect',
-  windowsPostCommandShell: 'postConnect',
-  windowsGitBashCli: 'postConnect',
-  windowsContainer: 'container',
-  windowsCmdLine: 'postConnect',
-  windowsCmdPercent: 'postConnect',
+  containerNotFound: 'container',
+  containerStopped: 'container',
+  containerNotSupported: 'container',
+  containerNoEngine: 'container',
+  containerSudo: 'sudoPassword',
+  containerCommandFailed: 'container',
   postCommandOpens: 'postConnect',
   sudoNotByName: 'sudoPassword',
   password: 'passwordSignIn',
+  oldSsh: 'passwordSignIn',
   passwordSaved: 'passwordSignIn',
   windowsSudo: 'sudoPassword',
   windowsShell: 'windowsShell',
@@ -230,6 +230,7 @@ export function savedSshOf(configId: string | undefined, read: { configs: () => 
     remotePath: s.remotePath,
     ...(s.postCommand ? { postCommand: s.postCommand } : {}),
     ...(s.runtime ? { runtime: s.runtime } : {}),
+    ...(s.containerRef !== undefined ? { containerRef: s.containerRef } : {}),
     ...(s.detachable !== undefined ? { detachable: s.detachable } : {}),
     ...(s.remoteOs !== undefined ? { remoteOs: s.remoteOs } : {}),
   }

@@ -1,6 +1,6 @@
 ## 2026-11-19 -- Installer: the stop on a removal waiting for the restart reads the "*1\??\" form
 
-Plan 2.1.3-beta.9, the pre-publish VM smoke of the release PR (#728; aicc_planning #328, route 2).
+Plan 2.1.3-beta.9, the pre-publish VM smoke of the release PR (#728).
 
 - What the smoke found (Windows 11 build 22621). After an elevated silent
   all-users uninstall left files to be removed at the next restart, a silent

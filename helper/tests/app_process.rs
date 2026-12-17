@@ -1,5 +1,5 @@
 //! A clock holder and the app process that launched it (capability `app`,
-//! launch field `appPid`, from 2.1.3-beta.24, aicc_planning#473), as a
+//! launch field `appPid`, from 2.1.3-beta.24), as a
 //! program over its local transport:
 //!
 //! - While the app process that launched it runs, a clock holder nobody is
@@ -348,7 +348,7 @@ fn the_next_version_takes_the_terminal_over_within_the_away_time_and_its_away_cl
     assert!(took >= Duration::from_secs(AWAY - 1), "the holder ended {took:?} after the next version let go, before its away time");
 }
 
-/// The reviewer of aicc_planning#473: an update's hand-over where the next
+/// An update's hand-over where the next
 /// version's attach names its own process. The app process that launched
 /// the holder ends; within the away time the next version attaches naming
 /// itself, and then its connection goes (it stalls, as the app that launched

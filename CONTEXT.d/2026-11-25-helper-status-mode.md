@@ -1,6 +1,6 @@
 ## 2026-11-25 -- helper: a status mode, a status capability, and hook kinds that come with the launch
 
-2.1.3-beta.18 section 3.1 (aicc_planning#431, its hook half #433). The helper's
+2.1.3-beta.18 section 3.1. The helper's
 Rust half of the remote status line and of another CLI's hook events; the app
 half is sections 3.2 and 5. Built on d0be048e as feat/helper-status-mode,
 joined into the beta.18 aggregate at 19331daf.
@@ -37,4 +37,4 @@ ignored, kinds list ignored, variables ignored, no rate, the hook mode
 dropping kinds outside the nine) were each red on all three systems on
 throwaway branches (runs 45570252073 and 45570305235), since deleted. Review:
 PASS (four wording findings, applied at the join with the protocol and ADR-030
-text this section owed). ADR-009 pass owed before stable (aicc_planning#320).
+text this section owed). ADR-009 pass owed before stable.

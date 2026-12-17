@@ -1,7 +1,7 @@
-// 2.1.3-beta.31 (planning #536, RC1 candidate c; plan section 3.4, lane L7):
+// 2.1.3-beta.31 (RC1 candidate c; plan section 3.4, lane L7):
 // a hidden tab's batch that xterm never reports parsed. A screen read of a
 // hidden terminal answers "no screen" while a batch it was handed is not
-// parsed (aicc_planning#303); a report that never came held every read back
+// parsed; a report that never came held every read back
 // for good, so a marker was never typed and a paste's placeholder never seen
 // while the tab sat idle. The batch now holds reads back for at most
 // PARSE_WAIT_MAX_MS.

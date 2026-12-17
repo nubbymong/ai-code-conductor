@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * A menu over a native pane: the pane steps aside behind a still image of
- * itself, not a blank (aicc_planning#501).
+ * itself, not a blank.
  *
  * The browser pane and the claude.ai account pane (artifacts) are native views
  * that main paints above all HTML, so a menu over one is cut off unless the

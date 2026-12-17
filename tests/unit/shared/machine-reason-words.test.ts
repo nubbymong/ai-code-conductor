@@ -1,8 +1,8 @@
-// 2.1.3-beta.32 (plan v3.2 D57 and section 3.4, lane L0; planning #566 in
+// 2.1.3-beta.32 (plan v3.2 D57 and section 3.4, lane L0;
 // section 3.10): the Machines page's reason codes and words. Every code of
 // D57's table and the two states of #566 has its line, pinned here against
 // the plan's table, and every line obeys the owner's UI text rule (8 Dec
-// 2026, planning #565): at most 60 characters, no full stop at its end, each
+// 2026): at most 60 characters, no full stop at its end, each
 // action one to three words. The rule is shown to catch a sentence first
 // (verify the verifier).
 import { describe, it, expect } from 'vitest'

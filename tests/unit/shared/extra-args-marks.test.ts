@@ -1,4 +1,4 @@
-// aicc_planning #544 part 2 (lane L16.3; plan section 8, S31 to S36): what a
+// Lane L16.3; plan section 8, S31 to S36: what a
 // Claude Code session's accepted extra CLI arguments show, read against the
 // launch's own rule (src/shared/extra-args-marks.ts). Pure.
 import { describe, it, expect } from 'vitest'

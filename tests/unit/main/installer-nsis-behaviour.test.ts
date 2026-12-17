@@ -42,8 +42,8 @@ const NSH = join(__dirname, '../../../build/installer.nsh')
 
 /** Macros lifted verbatim out of build/installer.nsh into the probe script. */
 const PROBE_MACROS = [
-  // LogicLib's CccNameIs test, which the folder names below compare with
-  // (aicc_planning #476); a LogicLib test is not an !insertmacro, so
+  // LogicLib's CccNameIs test, which the folder names below compare with;
+  // a LogicLib test is not an !insertmacro, so
   // liftMacros does not find it on its own.
   '_CccNameIs',
   'IsLegacyBrandFolder',
@@ -67,7 +67,7 @@ const PROBE_MACROS = [
   'customInit',
   'customInstall',
   'AdoptLegacyValue',
-  // The app-running check (aicc_planning #319), run by the 'apps' probe below.
+  // The app-running check, run by the 'apps' probe below.
   'CccProcessIsMine',
   'CccProcessStart',
   'CccInList',
@@ -243,7 +243,7 @@ interface ProbeConfig {
   shortenInstdir: boolean
   abort: boolean
   seedFromRegistry: boolean
-  /** The local app data folder customInstall's removal of Setup's own copy reads (aicc_planning #468). */
+  /** The local app data folder customInstall's removal of Setup's own copy reads. */
   localAppData: string
 }
 
@@ -256,7 +256,7 @@ function extractMacros(details = false): string {
     .replace(/\$DESKTOP/g, '$cccProbeLinkRoot')
     .replace(/\$SMPROGRAMS/g, '$cccProbeLinkRoot')
     // ...and never the real local app data folder: Setup's copy of itself
-    // goes from a fixture folder (CccRemoveInstallerCopy, aicc_planning #468).
+    // goes from a fixture folder (CccRemoveInstallerCopy).
     .replace(/ReadEnvStr (\$\w+|\$\{\w+\}) LOCALAPPDATA/g, 'StrCpy $1 $cccProbeLocalAppData')
   if (/LOCALAPPDATA|ReadEnvStr/.test(text)) throw new Error(`the probe would reach the real local app data folder: ${text.match(/LOCALAPPDATA|ReadEnvStr/)?.[0]}`)
   // ...and never a real copy of the app.
@@ -758,7 +758,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
       // ...and the ARP record points at the new install
       expect(log.arpInstallLocation).toBe(f.expected)
       expect(log.arpUninstallString).toContain(f.expected)
-      // ...and names it, for what reads the installed programs list (aicc_planning #403)
+      // ...and names it, for what reads the installed programs list
       expect(log.recordInstallLocation).toBe(f.expected)
       expect(existsSync(join(f.expected, 'AI Code Conductor.exe'))).toBe(true)
       // user data untouched
@@ -968,7 +968,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
  * variables both passes declare, and /WX, so a variable or label the
  * uninstaller pass would warn about fails here too. Sandboxed like the cases
  * above: the local app data folder, the profile folder, the temp folder (the
- * Codex pick folders' clean-up, aicc_planning #407) and the registry keys
+ * Codex pick folders' clean-up) and the registry keys
  * are rewritten to fixture paths and the probe key, and the helper's name
  * is the stand-in's everywhere (the force-end by name, the delete by
  * name), so a real holder on the machine is never touched. Every DetailPrint
@@ -1003,12 +1003,11 @@ const UNINSTALL_PROBE_MACROS = [
   'RemoveUserCodexPickFoldersHere',
   'RemoveUserCodexPickFolders',
   // The caches every real uninstall removes, and the user's data when they
-  // ask (aicc_planning #468).
+  // ask.
   'IsLegacyBrandFolder',
   'PathsOverlap',
   'PathsOverlapCanon',
-  // LogicLib's CccNameIs test, which the two name lists compare with
-  // (aicc_planning #476).
+  // LogicLib's CccNameIs test, which the two name lists compare with.
   '_CccNameIs',
   'CccDataName',
   'CccResourcesName',
@@ -1117,7 +1116,7 @@ function extractUninstallMacros(): string {
     // is not rewritten: one left in the macros stops the probe below.
     .replace(/ReadEnvStr (\$\w+|\$\{\w+\}) TEMP\b/g, 'StrCpy $1 $cccProbeTemp')
     .replace(/ReadEnvStr (\$\w+|\$\{\w+\}) TMP\b/g, 'StrCpy $1 $cccProbeTmp')
-    // The data removal (aicc_planning #468): Electron's folder in the roaming
+    // The data removal: Electron's folder in the roaming
     // app data folder, and the Claude Code and Codex folders the environment
     // names, are fixture values too.
     .replace(/ReadEnvStr (\$\w+|\$\{\w+\}) APPDATA\b/g, 'StrCpy $1 $cccProbeAppData')
@@ -1328,7 +1327,7 @@ SectionEnd
 }
 
 /**
- * CccEndListed alone (aicc_planning #400), over a list of one entry, as
+ * CccEndListed alone, over a list of one entry, as
  * CccScanProcesses writes it: a stand-in's pid, with the start this probe
  * reads for it (`start=read`); with that start one 100 ns tick later
  * (`other`), as a process Windows has given that pid since the scan would
@@ -1563,7 +1562,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
    *  app data folder, `claudeDir` and `codexHome` what CLAUDE_CONFIG_DIR and
    *  CODEX_HOME name (unset when left out); `silent` says the run stands for
    *  a silent one, `remove` is the Your data page's Remove them, and `args`
-   *  is the uninstaller's command line (aicc_planning #468). `legacyData`
+   *  is the uninstaller's command line. `legacyData`
    *  records a data folder under a name the app had before as well. The
    *  `outer` values are the user copy's, for customUnInit to fetch: whether
    *  its Your data page was shown (`outerAsked`), its answer
@@ -2100,7 +2099,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     }, 60_000)
   }
 
-  // ----------------------------- the Codex pick folders (aicc_planning #407)
+  // ----------------------------- the Codex pick folders
 
   /**
    * A temp folder as Codex tabs started through the resume list leave it when
@@ -2221,8 +2220,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const t = pickTemp(h.root)
     const { log, pickDetails } = runUninstall({ localAppData: h.lad, profile: h.root, temp: t.temp, admin: true, inner: true, data: join(h.root, 'My Data'), res: join(h.root, 'My Resources') })
 
-    // Once for the helper clean-up, once for this one, once for the caches
-    // (aicc_planning #468), and none ran again here.
+    // Once for the helper clean-up, once for this one, once for the caches,
+    // and none ran again here.
     expect(log.match(/asuser=1/g)).toHaveLength(3)
     for (const [k, p] of Object.entries(t.gone)) expect(existsSync(p), `${k} is removed`).toBe(false)
     for (const [k, p] of Object.entries(t.stays)) expect(existsSync(p), `${k} stays`).toBe(true)
@@ -2299,7 +2298,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(runUninstall({ localAppData: h.lad, profile: h.root, temp: `${empty}\\` }).pickDetails).toEqual([`No Codex pick folders to remove in the temp folder: ${empty}`])
   }, 60_000)
 
-  // --------------- the caches, and the user's data when asked (aicc_planning #468)
+  // --------------- the caches, and the user's data when asked
 
   /** The registry key's two details lines: removed, or kept because a folder was. */
   const KEYS_GONE = 'Removed AI Code Conductor\'s settings from the registry.'
@@ -3092,7 +3091,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     }
     const targets = [canary('profile'), canary('browser'), canary('update')]
     // Beside each junction, a directory symbolic link named as a device too,
-    // to a canary of its own: the other kind of folder link (aicc_planning #476).
+    // to a canary of its own: the other kind of folder link.
     const symTargets = [canary('profile-sym'), canary('browser-sym'), canary('update-sym')]
     const links = [
       linkNamed(join(t.res, 'account-profiles', 'profile-abc123-def456'), 'nul', targets[0]),
@@ -3324,7 +3323,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     expect(existsSync(join(namedRes, 'CONFIG')), 'the resources folder\'s own name goes').toBe(false)
   }, 60_000)
 
-  // --------------- what the #468 re-attack left (aicc_planning #476)
+  // --------------- what the #468 re-attack left
 
   /**
    * A folder path of exactly `length` characters inside `root`, ending in
@@ -3374,7 +3373,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     ]))
     // Found by the climb's listing of the folder above, never taken for not
     // there. The one folder not there is the app's default data folder,
-    // which this profile never had (aicc_planning #476).
+    // which this profile never had.
     expect(r.dataDetails.filter((d) => d.startsWith('Nothing to remove in'))).toEqual([`Nothing to remove in ${join(lad, 'AI Code Conductor')}: it is not there.`])
     // The resources folder's step comes before the data folder's. The data
     // folder has no updates folder, which the caches' look through \\?\
@@ -3561,7 +3560,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     for (const p of own) expect(existsSync(p), `${p} is removed`).toBe(false)
   }, 60_000)
 
-  // --------------- what the review of the #476 fix found (aicc_planning #476)
+  // --------------- what the review of the #476 fix found
 
   it('on a run someone sees, a staged update in an updates folder whose path is too long to read is named in the message, whatever the choice; an updates folder with none in it is not, and the details then say there was none', () => {
     const root = join(uwork, 'un476-long-updates')
@@ -3607,7 +3606,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     // Remove them: the data removal cannot take the updates folder either,
     // so it names the data folder, and the updates folder follows it. Its
     // details give the updates folder's true reason: its own listing is too
-    // long to read (aicc_planning #476).
+    // long to read.
     const m = runUninstall({ localAppData: lad, profile, data, remove: true })
     expect(readFileSync(staged, 'utf-8')).toBe('installer')
     for (const p of readable) expect(existsSync(p), `${p}: what can be read goes`).toBe(false)
@@ -3628,7 +3627,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
   }, 120_000)
 
   it('on a run someone sees, a staged update is named in the message whenever a path the look reads is too long, whatever the updates folder\'s own length: under a data folder of 240 characters the updates folder can be searched but the staged update in it not read, and under one of 245 not even searched', () => {
-    // Decided by the path actually read (aicc_planning #476). By the 260
+    // Decided by the path actually read. By the 260
     // rule (a folder the uninstaller lists has "<folder>\*.*" under 260
     // characters), for a data folder of D characters: "<data>\updates\*.*"
     // is D + 12, the search "<data>\updates\ccc-upd-*" D + 18, and the
@@ -3807,7 +3806,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
 
 /**
  * A probe of its own, so this case compiles against any installer.nsh that
- * has CccEndListed, the one before aicc_planning #400 included: run against
+ * has CccEndListed, an older one included: run against
  * that one, it fails on what the macro does, not on a macro the uninstall
  * probe above names and that file lacks.
  */
@@ -4547,7 +4546,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
     await endAll([outside.pid, helper.pid])
   }, 60_000)
 
-  // ---- A removal waiting for the next restart (aicc_planning #328) ----------
+  // ---- A removal waiting for the next restart ----------
   // An all-users uninstall sets what another user's running copy held to go at
   // the next restart (CccReportLeftFiles). An install into the same folder
   // before that restart would lose the new files at those paths, so an
@@ -4641,7 +4640,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
     expect(none.details.some((d) => d.startsWith('Could not read what Windows will remove')), none.details.join('\n')).toBe(false)
   }, 60_000)
 
-  // ---- Why an end failed (aicc_planning #328): CccWhyNotEnded, for real ----
+  // ---- Why an end failed: CccWhyNotEnded, for real ----
   // The app check's step 3 holds a copy open, checks it, then ends it through
   // that handle; when the end fails it inserts CccWhyNotEnded with the error
   // the call left (installer-branding-guard.test.ts pins that). This probe
@@ -4653,7 +4652,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
   // measured with GetTickCount: the signal wait gets what is left, never less
   // than 0. Apart, each had 30 s, together 60 s, which is what spawnSync and a
   // case allowed then, so a copy that never exited ended in a spawn timeout
-  // with no log of why (aicc_planning#440). Test harness only:
+  // with no log of why. Test harness only:
   // build/installer.nsh is not changed.
   const whyProbe = () => join(awork, 'probe-why.exe')
   const wcfg = () => join(awork, 'probe-why.ini')
@@ -4859,7 +4858,7 @@ SectionEnd
 })
 
 // ---------------------------------------------------------------------------
-// The uninstaller's removal of the program files (aicc_planning #328)
+// The uninstaller's removal of the program files
 // ---------------------------------------------------------------------------
 
 /**
@@ -5149,8 +5148,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the uninstaller nam
     expect(r.rebootflag).toBe(false)
     // The report above read the flag, and then customRemoveFiles cleared the
     // command line, last: a step after it finds no parameters at all, so
-    // electron-builder's own --delete-app-data step finds no flag
-    // (aicc_planning #468, #476). Cleared before the report, the report would
+    // electron-builder's own --delete-app-data step finds no flag.
+    // Cleared before the report, the report would
     // have set the folder to go at the next restart.
     expect(r.params, r.log).toBe('')
     await endHeld(f.pid)

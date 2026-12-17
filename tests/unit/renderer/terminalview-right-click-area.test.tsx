@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#497: TerminalView's right-click handler pastes blind ONLY when
+ * TerminalView's right-click handler pastes blind ONLY when
  * the click lands on the input area (the cursor's row, or the box drawn around
  * it). terminal-input.test.ts proves the pure pieces (isClickOnInputArea,
  * clickBufferRow, contextMenuClickRow, resolveContextMenuIntent); this file

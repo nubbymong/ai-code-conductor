@@ -1,6 +1,6 @@
 ## 2026-12-02 -- Codex accounts sign in on a machine; reviews run both ways there
 
-aicc_planning#482, plan phase 4 of 2.1.3-beta.25. Codex accounts now sign in on a Linux
+Plan phase 4 of 2.1.3-beta.25. Codex accounts now sign in on a Linux
 machine through the session helper, as Claude Code accounts have since beta.20, and a Codex
 session there can ask for a Claude review that runs on the machine.
 

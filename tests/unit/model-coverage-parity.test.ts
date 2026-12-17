@@ -82,7 +82,7 @@ describe('release gate and shared model-coverage agree (#385)', () => {
 // P3.8 round 1 (G1): the Codex half. The gate carries its own copy of
 // evaluateCodexModelCoverage (the registry's pickable codex-family models
 // against resources/codex-model-catalogue.json, exact ids, overlay entries
-// never "extra", fail closed on an empty list; since aicc_planning#362 a
+// never "extra", fail closed on an empty list; a
 // listed id with no registry row is reported but not fatal, and one a Claude
 // model holds is); the same rule: identical verdicts over the same inputs.
 const shippedCodexList = codexCatalogueJson as unknown as ExpectedModelSet
@@ -135,7 +135,7 @@ describe('release gate and shared Codex model coverage agree (P3.8 G1)', () => {
     const v = (c: string) => gateEvaluateCodex(CODEX_CASES.find((x) => x.name === c)!)
     expect(v('exact cover').ok).toBe(true)
     expect(v('a missing model').missing.map((m: { id: string }) => m.id)).toEqual(['gpt-6-astra'])
-    // aicc_planning#362: not fatal, the picker offers it from the installed Codex.
+    // Not fatal, the picker offers it from the installed Codex.
     expect(v('a missing model').ok).toBe(true)
     expect(v('everything missing').ok).toBe(true)
     expect(v('an extra model').extra.map((m: { id: string }) => m.id)).toEqual(['gpt-5.2'])

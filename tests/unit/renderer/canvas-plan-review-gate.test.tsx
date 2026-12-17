@@ -408,7 +408,7 @@ describe('the agent marker leaves through the queue', () => {
     // a marker whose session does not own the named canvas, and it can only ask
     // that question if the payload names one. Mutation to prove this can fail:
     // drop `canvasId` from the deliverAgentMarker call in CanvasNotesPanel.
-    // 2.1.3-beta.31 (planning #536): the line names its version and its
+    // 2.1.3-beta.31: the line names its version and its
     // canvas, and the decision rides along for the app's record.
     expect(agentMarker).toHaveBeenCalledWith({
       sessionId: SID,

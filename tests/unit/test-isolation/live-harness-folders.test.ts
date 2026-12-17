@@ -1,5 +1,4 @@
-// The live SSH pack's harness removes the folders it makes (tests/live/statusline-harness.ts,
-// aicc_planning #332).
+// The live SSH pack's harness removes the folders it makes (tests/live/statusline-harness.ts).
 //
 // The live pack runs outside the unit config's temp redirect (vitest.live.config.ts), so
 // a folder its harness makes and does not remove stays in the machine temp folder: before

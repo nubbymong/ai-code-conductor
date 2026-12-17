@@ -1,6 +1,6 @@
 ## 2026-11-24 -- A Claude Code tab grown and then narrowed again shows its banner once
 
-Plan 2.1.3-beta.17, section C5 (aicc_planning#414). beta.16 B3's VM line (PR #760, B3 note 1)
+Plan 2.1.3-beta.17, section C5. beta.16 B3's VM line (PR #760, B3 note 1)
 read a Claude Code tab grown from 103x27 to 140x28 and maximised back show the top one or two rows
 of its banner twice above the screen, 3 of 3; M1's g-ccmain-max on the published beta.14 read the
 same.

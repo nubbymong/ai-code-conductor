@@ -1,6 +1,6 @@
 /**
  * Clipboard image paste on macOS and Linux app machines (ADR-032; plan
- * 2.1.3-beta.21 phase 3, 3.2 and 3.3; aicc_planning#447). Run ONLY by the
+ * 2.1.3-beta.21 phase 3, 3.2 and 3.3). Run ONLY by the
  * paste-e2e job (ci.yml) on the GitHub macOS and Ubuntu runners, never on
  * this repo's own computers: it launches the built app (out/main/index.js)
  * with real Claude Code 2.1.332 (PASTE_E2E_CLAUDE, the folder holding
@@ -61,7 +61,7 @@
  * NOT MEASURED HERE, and written down as not measured: Wayland desktops
  * (there the hint's rule takes wl-paste alone, as ADR-032's table says), and
  * the macOS privacy prompt (Paste from Other Apps). The real-Mac check is
- * 2.1.3-beta.23's, with aicc_planning#448.
+ * 2.1.3-beta.23's.
  *
  * READINGS (plan 3.3), every press asserted, --retries=0. For each CLI, a
  * picture as Snap leaves it (the app's formats, written in main), then:
@@ -139,6 +139,7 @@ import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type Picture
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { createLocalClaudeConfig } from './helpers/config-editor'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
 const MODE = (process.env.PASTE_E2E ?? '').toLowerCase()
@@ -475,16 +476,7 @@ const atRest = async (cli: 'claude' | 'codex') => { const s = await screenOf(ctx
 
 async function openClaudeTab(projectDir: string): Promise<void> {
   const page = ctx!.page
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 30_000 })
-  await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="claude"])').click()
-  await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-  await page.locator('input[placeholder*="path"]').first().fill(projectDir)
-  await page.locator('input[placeholder="e.g. App Dev"]').fill(tabs.claude.label)
-  await page.locator('[data-testid="session-dialog-submit"]').click()
-  await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: 30_000 })
+  await createLocalClaudeConfig(page, projectDir, tabs.claude.label, 30_000)
   await openSession(page, tabs.claude.label)
   tabs.claude.sid = await activeSessionId(page)
   const answered: string[] = []
@@ -863,7 +855,7 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
     await focusOutside()
     await pressImageKey(ctx!.page)
     await expect(hintShown('xclip')).toBeVisible({ timeout: 5_000 })
-    // The toast (planning #553) draws the note as its words, a state and a hint
+    // The toast draws the note as its words, a state and a hint
     // that names the program, with the sentence as its title: the words are
     // read from the table the toast uses (helpers/paste-toast-words.ts), not
     // copied here.

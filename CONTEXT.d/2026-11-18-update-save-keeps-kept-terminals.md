@@ -36,6 +36,6 @@ first head asked for it.
 and a new preload bridge test (`update-install-bridge.test.ts`). The runs
 that showed each new test red, and the mutants, are listed in PR #717.
 
-**Owed before stable.** The ADR-009 pass owed for B2 (aicc_planning #320
-list) also covers this: the new install-call argument, a discarded state,
+**Owed before stable.** The ADR-009 pass owed for B2
+also covers this: the new install-call argument, a discarded state,
 and a kept terminal left running through an update.

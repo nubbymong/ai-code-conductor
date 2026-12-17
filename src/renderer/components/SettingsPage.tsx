@@ -2,10 +2,11 @@ import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
 import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_CONDUCTOR_TOOLS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel, writeConductorToolSwitch } from '../stores/settingsStore'
+import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { eventToShortcutString, DEFAULT_SHORTCUTS, SHORTCUT_LABELS } from '../utils/shortcuts'
@@ -23,7 +24,6 @@ import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
 import { trackUsage } from '../stores/tipsStore'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
-import { CodeReviewTools } from './settings/CodeReviewTools'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
 import { TokenomicsSettings } from './settings/TokenomicsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
@@ -44,6 +44,22 @@ declare const __APP_VERSION__: string
 
 export const SETTINGS_TAB_IDS = ['general', 'accounts', 'statusline', 'uifont', 'shortcuts', 'github', 'commands', 'hooks', 'about'] as const
 export type SettingsTab = typeof SETTINGS_TAB_IDS[number]
+
+/**
+ * A link that names a Settings tab, as App hands it down. A link is a REQUEST,
+ * not a value: `n` is a counter App bumps for every ask, so the same tab asked
+ * for again is a new request and opens the tab again, whether Settings is on
+ * screen on another tab or was left and comes back. A show with no ask (the
+ * rail's button) carries none and changes nothing. The tab's name cannot tell
+ * the two apart: App takes the ask back when the view leaves Settings, and a
+ * hidden page runs no effect, so a name that goes and comes back while hidden
+ * is no change to useOnChange.
+ */
+export interface SettingsTabRequest {
+  tab: SettingsTab
+  /** Counts every ask, App-wide, and never repeats. */
+  n: number
+}
 
 /** Tab ids that no longer exist, and the tab that replaced each. The Codex
  *  tab (WP2 commit 6g) became the Codex row of Settings, Accounts: its on/off
@@ -116,6 +132,10 @@ interface SettingsPageProps {
   // modal "Set up now" + auto-detect banner Accept/Edit) to deep-link into
   // the GitHub tab instead of landing on the default General view.
   initialTab?: SettingsTab
+  // The counter of the ask `initialTab` came with (SettingsTabRequest.n). A
+  // new number is a new ask: the tab is opened again, even when it is the one
+  // already asked for.
+  tabRequest?: number
   // Called after the user triggers "Add another account" so the parent can
   // switch the view to Sessions (where the login shell opens).
   onNavigateToSessions?: () => void
@@ -130,7 +150,7 @@ interface SettingsPageProps {
   updateBusy?: boolean
 }
 
-export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
+export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   const updateAppMeta = useAppMetaStore((s) => s.update)
@@ -149,12 +169,15 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'general')
 
   // useState's initializer only reads initialTab once on mount. If a parent
-  // updates the deep-link prop while SettingsPage is already mounted (e.g.
-  // user is on Settings, a post-update trigger fires the onboarding modal,
-  // they click Set up now), the new tab wouldn't apply without this sync.
-  useEffect(() => {
+  // asks for a tab while SettingsPage is already mounted (e.g. the user is on
+  // Settings, a post-update trigger fires the onboarding modal, they click Set
+  // up now), the new tab wouldn't apply without this sync.
+  // Keyed on the ASK, not on the tab's name (SettingsTabRequest): the same tab
+  // asked for again opens it again, and a page shown again with no ask keeps the
+  // tab the reader was on (useOnChange, so not at a show of a hidden page).
+  useOnChange(() => {
     if (initialTab) setActiveTab(initialTab)
-  }, [initialTab])
+  }, [tabRequest])
   useEffect(() => {
     window.electronAPI.debug.isEnabled().then(debugEnabled => {
       if (debugEnabled !== settings.debugMode) {
@@ -369,10 +392,6 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                   <span className="text-[10px] text-[var(--text-muted)]">(removes the app's index only; conversations remain in Claude Code's and Codex's own files)</span>
                 </div>
               </Section>
-
-              {/* Built-in Tools (conductor MCP) -- the recovery surface for the
-                  onboarding p6 master ("switch them on anytime in Settings"). */}
-              <BuiltinToolsSection settings={settings} save={save} onOpenAccounts={() => window.dispatchEvent(new CustomEvent('app:openAccounts'))} />
 
               <Section title="Sentinel" testId="settings-sentinel" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
                 <label className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
@@ -1222,13 +1241,12 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
   const channel = useSettingsStore((s) => s.settings.updateChannel)
 
   // A change of update channel starts the field over, so it never keeps
-  // offering what the earlier channel found (aicc_planning#461): main installs
+  // offering what the earlier channel found: main installs
   // only what a fresh check on the new channel finds, so Install now would end
   // at Installer not found. A check still out on the earlier channel is
   // ignored when it answers (`channelNow` no longer matches what it was asked on).
   const channelNow = useRef(channel)
-  useEffect(() => {
-    if (channelNow.current === channel) return
+  useOnChange(() => {
     channelNow.current = channel
     setStatus('idle')
     setInstalling(false)
@@ -1368,7 +1386,7 @@ const TYPOGRAPHY_REGIONS: { key: TypographyRegionKey; label: string; hint: strin
   { key: 'status', label: 'Status bars', hint: 'Per-session strip and the bottom footer' },
   { key: 'sidebar', label: 'Sidebar', hint: 'Session list and the collapsed nav rail' },
   { key: 'header', label: 'Session header + tabs', hint: 'Tab strip and the header above the terminal' },
-  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Vision, Cloud Agents, Logs, Machines' },
+  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Logs, Machines' },
 ]
 
 function asPercent(scale: number): string {
@@ -1555,59 +1573,6 @@ function FontSizeTab({ settings, save }: {
         </Field>
       </Section>
     </>
-  )
-}
-
-/**
- * Settings, General, Built-in Tools: the conductor MCP master, the simple
- * per-tool switches, and the Code review group (one switch per review
- * direction, each live only while that review could run). The master off
- * makes everything below it inert.
- */
-export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
-  settings: AppSettings
-  save: (updates: Partial<AppSettings>) => void | Promise<void>
-  onOpenAccounts: () => void
-}) {
-  return (
-    <Section title="Built-in Tools" icon={<path d="M8 2v4M8 10v4M2 8h4M10 8h4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-      <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={settings.conductorToolsEnabled !== false}
-          onChange={(e) => save({ conductorToolsEnabled: e.target.checked })}
-          className="mt-0.5 rounded border-surface1"
-          data-testid="builtin-tools-master"
-        />
-        <span>
-          Give sessions the built-in tools (conductor MCP)
-          <span className="block text-[10px] text-[var(--text-muted)]">A local helper registered per session (Claude, Codex, local and SSH). Applies to new sessions.</span>
-        </span>
-      </label>
-      <div
-        inert={settings.conductorToolsEnabled === false}
-        className={settings.conductorToolsEnabled !== false ? 'pl-6 space-y-1.5' : 'pl-6 space-y-1.5 opacity-40'}
-        data-testid="builtin-tools-list"
-      >
-        {([
-          ['vision', 'Vision: see & drive a browser'],
-          ['canvas', 'Agent Canvas: read the rendered page'],
-        ] as const).map(([key, label]) => (
-          <label key={key} className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={(settings.conductorTools ?? DEFAULT_CONDUCTOR_TOOLS)[key] !== false}
-              onChange={(e) => { void writeConductorToolSwitch(key, e.target.checked) }}
-              className="rounded border-surface1"
-            />
-            {label}
-          </label>
-        ))}
-        <div className="pt-2">
-          <CodeReviewTools onOpenAccounts={onOpenAccounts} />
-        </div>
-      </div>
-    </Section>
   )
 }
 

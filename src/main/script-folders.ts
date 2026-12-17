@@ -87,7 +87,7 @@ const TIMED_OUT_WORDS = 'the owner-only check ran past its time limit'
 
 /** How long a local launch waits for this run's check and deploys, counted
  *  from that launch's own ask (awaitScriptFolders). Not a deadline counted
- *  from the check's start: aicc_planning#513 tried one and dropped it, since
+ *  from the check's start: one was tried and dropped, since
  *  a tab asked late into a slow check would then start without the app's
  *  status line for the session's whole life, a bigger cost than the wait it
  *  saved. Past this bound the launch no longer waits for the check: one that

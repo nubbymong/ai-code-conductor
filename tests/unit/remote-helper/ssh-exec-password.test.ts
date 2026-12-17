@@ -1,6 +1,6 @@
 /**
  * The session helper's ssh for a machine whose saved config keeps a password
- * (2.1.3-beta.26, planning #487; src/main/remote-helper/ssh-exec.ts with
+ * (2.1.3-beta.26; src/main/remote-helper/ssh-exec.ts with
  * ./askpass.ts): its argv turns BatchMode off, asks one password prompt, key
  * and password sign-in only, and takes only a host key already known (a
  * first connection's included); its environment adds the lease's askpass
@@ -10,7 +10,7 @@
  * key exactly as before and a Permission denied says why. A machine with no
  * saved password is exactly as before, and so is a key config's Add whose
  * machine another config keeps a password for. An askpass that gives no
- * saved password (what the user types: the recheck of planning #487, F3)
+ * saved password (what the user types)
  * keeps the user's own sign-in methods and turns off only
  * keyboard-interactive, and, where no password answer can come to it (the
  * recheck, F1), password sign-in too, so it never reaches a prompt nothing
@@ -19,7 +19,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { KEY_SIGN_IN_REFUSED, NO_PASSWORD_OPTION, PASSWORD_OPTIONS, USER_ONLY_OPTIONS, execArgv, isFinalSshFailure, openScriptStream, runScript, sshFailure, type ExecResult, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
-import { ASKING_WINDOW_MS, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, savedPasswordFor, type LeaseOptions, type SignInAnswer, type SignInLease, type SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { ASKING_WINDOW_MS, ASKPASS_DISPLAY, ASKPASS_TEXT, ASKPASS_TOKEN_ENV, AskpassBroker, savedPasswordFor, type LeaseOptions, type SignInAnswer, type SignInLease, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import type { ChildProcess } from 'child_process'
 import { FakeChild, FakeSsh } from './fake-ssh'
 
@@ -35,7 +35,7 @@ const ASKPASS_ENV = { SSH_ASKPASS: 'C:\\aicc\\aicc-helper.exe', SSH_ASKPASS_REQU
 /** A sign-in that answers `answer` for every target (`user`: a lease that
  *  gives no saved password, only what the user types; `no-password`: the same
  *  where no password answer can come), and keeps each lease's end. */
-function signIn(answer: 'lease' | 'user' | 'no-password' | 'none' | { keyOnly: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]>; options: LeaseOptions[] } {
+function signIn(answer: 'lease' | 'user' | 'no-password' | 'no-terminal' | 'none' | { keyOnly: string }, note: string | null = null): SshSignIn & { ends: Array<{ code: number | null; stderr: string }>; asked: Array<[SshTarget, [number, number] | null]>; options: LeaseOptions[] } {
   const ends: Array<{ code: number | null; stderr: string }> = []
   const asked: Array<[SshTarget, [number, number] | null]> = []
   const options: LeaseOptions[] = []
@@ -46,7 +46,9 @@ function signIn(answer: 'lease' | 'user' | 'no-password' | 'none' | { keyOnly: s
       asked.push([t, v])
       options.push(o ?? {})
       if (answer === 'none') return null
-      if (answer !== 'lease' && answer !== 'user' && answer !== 'no-password') return answer
+      if (answer !== 'lease' && answer !== 'user' && answer !== 'no-password' && answer !== 'no-terminal') return answer
+      // 'no-terminal': an ssh older than 8.4 (askpass.ts lease): DISPLAY, and no terminal for it to read from.
+      if (answer === 'no-terminal') return { env: { ...ASKPASS_ENV, DISPLAY: ASKPASS_DISPLAY }, noTerminal: true, end: (r) => { ends.push(r); return note } }
       return { env: { ...ASKPASS_ENV }, ...(answer !== 'lease' ? { userOnly: true } : {}), ...(answer === 'no-password' ? { noPassword: true } : {}), end: (r) => { ends.push(r); return note } }
     },
     retry: () => {},
@@ -95,7 +97,6 @@ describe('the argv of a password sign-in', () => {
     expect(execArgv(T, { version: [9, 5], password: true }, 'CMD')).not.toContain('KbdInteractiveAuthentication=no')
   })
 
-  // The recheck of planning #487, F1.
   it('no password answer can come: password sign-in off, BatchMode still no (a held passphrase answers), and only then', () => {
     expect(NO_PASSWORD_OPTION).toBe('PasswordAuthentication=no')
     const a = execArgv(T, { version: [9, 5], password: true, userOnly: true, noPassword: true }, 'CMD')
@@ -138,6 +139,27 @@ describe('an exec to a machine whose saved config keeps a password', () => {
     for (const o of USER_ONLY_OPTIONS) expect(opt(a, o), o).toBe(true)
     expect(a.some((x) => x.startsWith('PreferredAuthentications='))).toBe(false)
     expect(a).not.toContain(NO_PASSWORD_OPTION)
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 reads its password from its askpass only with no terminal and DISPLAY set; the
+  // lease says it needs no terminal, and the exec then starts ssh detached (its own session). Any other ssh is started as before.
+  it('a lease that needs no terminal: ssh is started detached, with the lease\'s variables (DISPLAY among them); a lease that does not: not', async () => {
+    const older = new FakeSsh({ answer: ok })
+    older.version = async () => [8, 2]
+    older.signIn = signIn('no-terminal')
+    await runScript(older, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(older.calls[0].detached).toBe(true)
+    expect(older.calls[0].env).toEqual({ PATH: 'C:\\Windows', ...ASKPASS_ENV, DISPLAY: ASKPASS_DISPLAY })
+    for (const o of PASSWORD_OPTIONS) expect(opt(older.calls[0].args, o), o).toBe(true)
+    const newer = new FakeSsh({ answer: ok })
+    newer.signIn = signIn('lease')
+    await runScript(newer, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(newer.calls[0].detached).toBeUndefined()
+    expect(newer.calls[0].env).not.toHaveProperty('DISPLAY')
+    // No sign-in at all: as before.
+    const plain = new FakeSsh({ answer: ok })
+    await runScript(plain, T, 'version', [N, D, I, FOLDER, SHA])
+    expect(plain.calls[0].detached).toBeUndefined()
   })
 
   it('a lease whose password nothing can answer: the argv has password sign-in off', async () => {
@@ -241,19 +263,19 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
   const PASSWORD = { id: 'cfg-pw', sessionType: 'ssh', sshConfig: { host: 'rocky.lan', port: 2222, username: 'dev', hasPassword: true } }
   const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
   const ok = () => ({ stdout: 'fine\n', code: 0 })
-  /** ssh as a key config started it before planning #487: no sign-in at all. */
+  /** ssh as a key config started it before 2.1.3-beta.26: no sign-in at all. */
   async function keyArgv(o: { firstConnection?: boolean } = {}, version: [number, number] = [9, 5]): Promise<{ args: string[]; env?: Record<string, string> }> {
     const plain = new FakeSsh({ answer: ok })
     plain.version = async () => version
     await runScript(plain, T, 'version', [N, D, I, FOLDER, SHA], o)
     return { args: plain.calls[0].args, env: plain.calls[0].env }
   }
-  // Probe P2 is the Windows ssh client's limit (2.1.3-beta.30, planning #491),
+  // Probe P2 is the Windows ssh client's limit (2.1.3-beta.30),
   // so the rule is switched on here (needsAsciiProgram) whatever host runs
   // this, with that host's own endpoint kind for the leases; a case that
   // passes false tries the macOS and Linux rule.
   async function withBroker(program: string, version: [number, number], o: { firstConnection?: boolean; ownPassword?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = ok, before: (b: AskpassBroker) => void = () => {}, needsAsciiProgram = true) {
-    const broker = new AskpassBroker({ platform: process.platform, needsAsciiProgram, program: () => program, exists: () => true, password: (t) => savedPasswordFor([KEY, PASSWORD], t, () => 'the sibling password'), log: () => {} })
+    const broker = new AskpassBroker({ platform: process.platform, needsAsciiProgram, olderRule: false, program: () => program, exists: () => true, password: (t) => savedPasswordFor([KEY, PASSWORD], t, () => 'the sibling password'), log: () => {} })
     const ssh = new FakeSsh({ answer })
     ssh.version = async () => version
     ssh.signIn = broker
@@ -273,6 +295,7 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     expect(a.call.args).toEqual(before.args)
     expect(a.r.code).toBe(0)
     const old = await keyArgv({}, [8, 1])
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the Windows rule (olderRule off, whatever host runs this); below, where the older askpass rule holds.
     const b = await withBroker('C:\\aicc\\aicc-helper.exe', [8, 1])
     expect(b.call, 'an ssh started').toBeDefined()
     expect(b.call.args).toEqual(old.args)
@@ -309,7 +332,7 @@ describe('a key config\'s ssh, where another config of its machine keeps a passw
     expect(opt(own.call.args, 'PreferredAuthentications=publickey,password')).toBe(true)
   })
 
-  // The recheck of planning #487, F3: the app's Add always presses retry() first.
+  // The app's Add always presses retry() first.
   it('the app\'s Add of a key config (its retry first): still no saved password, accept-new kept, and an askpass for what the user types that keeps their own sign-in methods', async () => {
     const pressed = await withBroker('C:\\aicc\\aicc-helper.exe', [9, 5], { firstConnection: true }, ok, (b) => b.retry(T))
     const a = pressed.call.args
@@ -334,7 +357,7 @@ describe('a key config\'s ssh where the app has a sign-in problem of its own (th
   // false tries the macOS and Linux rule.
   async function keyMachine(version: [number, number], over: { program?: string; exists?: boolean; needsAsciiProgram?: boolean } = {}, o: { firstConnection?: boolean } = {}, answer: () => { code: number; stdout?: string; stderr?: string } = denied) {
     const asked: unknown[] = []
-    const broker = new AskpassBroker({ platform: process.platform, needsAsciiProgram: over.needsAsciiProgram ?? true, program: () => over.program ?? 'C:\\aicc\\aicc-helper.exe', exists: () => over.exists ?? true, password: (t) => savedPasswordFor([KEY], t, () => null), ask: async (q) => { asked.push(q); return { answer: 'x', keep: false } }, log: () => {} })
+    const broker = new AskpassBroker({ platform: process.platform, needsAsciiProgram: over.needsAsciiProgram ?? true, olderRule: false, program: () => over.program ?? 'C:\\aicc\\aicc-helper.exe', exists: () => over.exists ?? true, password: (t) => savedPasswordFor([KEY], t, () => null), ask: async (q) => { asked.push(q); return { answer: 'x', keep: false } }, log: () => {} })
     const ssh = new FakeSsh({ answer })
     ssh.version = async () => version
     ssh.signIn = broker
@@ -417,6 +440,19 @@ describe('a session\'s bridge to a machine whose saved config keeps a password',
     for (const o of [...USER_ONLY_OPTIONS, NO_PASSWORD_OPTION]) expect(opt(none.calls[0].args, o), o).toBe(true)
   })
 
+  it('a lease that needs no terminal: the session\'s bridge is started detached too', async () => {
+    const ssh = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
+    ssh.signIn = signIn('no-terminal')
+    const opened = await openScriptStream(ssh, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000)
+    await opened.result
+    expect(ssh.calls[0].detached).toBe(true)
+    expect(ssh.calls[0].env).toEqual({ PATH: 'C:\\Windows', ...ASKPASS_ENV, DISPLAY: ASKPASS_DISPLAY })
+    const newer = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
+    newer.signIn = signIn('lease')
+    await (await openScriptStream(newer, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000)).result
+    expect(newer.calls[0].detached).toBeUndefined()
+  })
+
   it('a saved password it cannot use now: the bridge signs in by key as before, and a Permission denied is final and says why', async () => {
     const plain = new FakeSsh({ answer: () => ({ code: 1 }), bridgeExit: 3 })
     await openScriptStream(plain, T, 'bridge', [N, D, I, FOLDER, SHA, SID], N, 5_000).then((o) => o.result)
@@ -466,7 +502,7 @@ describe('a session\'s bridge to a machine whose saved config keeps a password',
   })
 })
 
-// The recheck of planning #487, F1: once the user ticks Keep on one key's
+// Once the user ticks Keep on one key's
 // passphrase, every automatic ssh to any machine got an askpass with BatchMode
 // off. At a password prompt nothing could answer, the askpass's refusal makes
 // ssh send an empty password: a failed try on the account (fail2ban), once per
@@ -569,7 +605,7 @@ describe('an automatic ssh to a machine nothing can answer a password for (the r
   })
 })
 
-// The second recheck of planning #487, F3: a password question the user
+// A password question the user
 // cancelled, or let time out, at their own press still ended in one empty
 // password: the askpass said no, OpenSSH's read_passphrase gave an empty
 // string, and ssh sent it (sshd logs a failed password; fail2ban counts it).

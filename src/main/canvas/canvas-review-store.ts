@@ -71,6 +71,7 @@ import {
 import { atomicWriteSecure, mkdirSecure } from '../account-profiles'
 import { logInfo } from '../debug-logger'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
+import { reviewDebtOfSnapshot } from './canvas-rules'
 import {
   auditStampForSession,
   clearAwaitingReview,
@@ -1029,8 +1030,6 @@ export function getReviewCountsForCanvas(canvasId: string): CanvasReviewCounts |
   for (const r of record.reviews) {
     if (r.status === 'submitted') submitted.add(r.id)
   }
-  let openNotes = 0
-  let addressedNotes = 0
   const withOpenNotes = new Set<string>()
   const draftVersions = new Set<string>()
   // Per review, so the closeable count below can apply the mutation's own gate.
@@ -1043,16 +1042,13 @@ export function getReviewCountsForCanvas(canvasId: string): CanvasReviewCounts |
     }
     if (!submitted.has(a.reviewId)) continue
     if (a.state === 'open') {
-      openNotes++
       withOpenNotes.add(a.reviewId)
       openByReview.set(a.reviewId, (openByReview.get(a.reviewId) ?? 0) + 1)
     } else if (a.state === 'addressed') {
-      addressedNotes++
       withOpenNotes.add(a.reviewId)
       addressedByReview.set(a.reviewId, (addressedByReview.get(a.reviewId) ?? 0) + 1)
     }
   }
-  let liveRounds = 0
   let verdictRounds = 0
   for (const r of record.reviews) {
     // 'submitted' IS live, by the store's own definition — and since the
@@ -1061,18 +1057,23 @@ export function getReviewCountsForCanvas(canvasId: string): CanvasReviewCounts |
     // re-deriving from the notes is what keeps this and the panel's grouping
     // from being two answers to one question.
     if (r.status !== 'submitted') continue
-    liveRounds++
     if (withOpenNotes.has(r.id)) openReviewIds.push(r.id)
     if ((openByReview.get(r.id) ?? 0) > 0) continue
     if ((addressedByReview.get(r.id) ?? 0) > 0) verdictRounds++
   }
+  // The four counts the completion guard and the resume gate read are ONE
+  // function's (canvas-rules reviewDebtOfSnapshot, which the Library model reads
+  // over a snapshot), so the review store and the model cannot count a debt two
+  // ways. This function keeps the other three (which rounds, which versions, how
+  // many verdict rounds), which only this report wants.
+  const debt = reviewDebtOfSnapshot(record)
   return {
-    draftNotes: draftIds.size,
+    draftNotes: debt.draftNotes,
     draftVersionIds: [...draftVersions],
     openReviewIds,
-    openNotes,
-    addressedNotes,
-    liveRounds,
+    openNotes: debt.openNotes,
+    addressedNotes: debt.addressedNotes,
+    liveRounds: debt.liveRounds,
     verdictRounds,
   }
 }
@@ -2380,7 +2381,7 @@ export interface ReviewPayloadResult {
 
 /** Everything the canvas_review tool needs, or a throw whose message the tool
  *  maps to an operator-authored refusal. Draft reviews are not fetchable (D10).
- *  `canvasId` (2.1.3-beta.31, planning #536, RC3): the canvas the review is
+ *  `canvasId` (2.1.3-beta.31, RC3): the canvas the review is
  *  on, as the marker line names it; only one this session owns (current,
  *  completed or earlier) answers, and a foreign or unknown id answers "no
  *  canvas", so the read never reaches another session's reviews. */

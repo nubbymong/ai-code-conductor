@@ -18,7 +18,7 @@ interface SessionGroupHeaderProps {
   closeAllTitle?: string
   testId?: string
   /** What its cards say while it is closed: how many need you, how many
-   *  carry an alert (planning #567, mockup v7 .grp-flags). */
+   *  carry an alert (mockup v7 .grp-flags). */
   flags?: GroupFlags
   /** A group (not "Ungrouped") can be renamed here, from its menu or by a
    *  double click: the same name Saved's header shows. */

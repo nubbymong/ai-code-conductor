@@ -10,6 +10,7 @@ import { changelog } from '../changelog'
 import { WhatsNewEntries } from './WhatsNewEntries'
 import { showHelloCodexReplay, codexSetUp } from '../onboarding/hello-codex'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { onlyAssistantInUse, type OnlyAssistant } from '../onboarding/provider-choice'
 import type { GuideCardRequest } from '../utils/openGuide'
@@ -116,7 +117,9 @@ export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, op
   // A card asked for (openCard): its section, with no search and no
   // embedded page over it, then the card in view once it is drawn.
   const [shownCard, setShownCard] = useState<GuideCardRequest | null>(null)
-  useEffect(() => {
+  // Only a new ask: the steps, or the callback, changing shows nothing again,
+  // and neither does a hidden page being shown.
+  useOnChange(() => {
     if (!openCard) return
     const step = steps.find((s) => s.id === openCard.id)
     onCardShown?.()
@@ -125,12 +128,13 @@ export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, op
     setExplainedOpen(false)
     setActive(step.section)
     setShownCard(openCard)
-    // Only a new ask: the steps, or the callback, changing shows nothing again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openCard])
+  // Once per ask: the effect is set up again when a hidden page is shown
+  // (PageHost), and the reader is not taken back up to a card they read past.
+  const scrolledTo = useRef<GuideCardRequest | null>(null)
   useEffect(() => {
-    if (!shownCard) return
-    const frame = requestAnimationFrame(() => scrollCardIntoView(shownCard.id))
+    if (!shownCard || scrolledTo.current === shownCard) return
+    const frame = requestAnimationFrame(() => { scrolledTo.current = shownCard; scrollCardIntoView(shownCard.id) })
     return () => cancelAnimationFrame(frame)
   }, [shownCard])
 

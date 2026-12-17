@@ -219,8 +219,8 @@ describe('SSH account pending shimmer (SshAuthPending)', () => {
 // 2.1.3-beta.18 release smoke (crop-helper-header-pills.png, k-question-a2.png
 // against d-today-ccshow.png): a Claude Code tab through the session helper on
 // a Linux machine never reported its account, so its header showed the three
-// loading pills for 20 s and then nothing. 2.1.3-beta.19 section 3
-// (aicc_planning#434): every start of such a tab reads the account on its
+// loading pills for 20 s and then nothing. 2.1.3-beta.19 section 3:
+// every start of such a tab reads the account on its
 // machine, so the header names it as today's SSH tab does; when the start
 // named none, main says why and the header says so at once.
 describe('a tab through the session helper: its account from its start\'s read', () => {

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.24 (aicc_planning#473): every IPC call the main process begins is
+ * 2.1.3-beta.24: every IPC call the main process begins is
  * noted by its channel's name (main-thread-ops.ts noteIpcCall), so the jank
  * detector's line for a stall over 5 s names what the app last started
  * (jank-detector.ts). The owner's app logged nothing for seven minutes while

@@ -21,7 +21,7 @@ describe('formatInstalledVersion', () => {
   })
 })
 
-// aicc_planning#369: Settings and the footer's Update pill say which version is
+// Settings and the footer's Update pill say which version is
 // on offer, its prerelease part kept, so a beta never reads as the stable one.
 describe('formatUpdateOffer', () => {
   it('names a beta, an rc and a stable offer as main sends them', () => {

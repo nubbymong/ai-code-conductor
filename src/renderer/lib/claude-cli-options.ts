@@ -70,7 +70,7 @@ export function effortsForModel(
 export { PICKER_VALUE_RE, isWritablePickerValue } from '../../shared/model-registry'
 
 export const PERMISSION_MODES: OptionItem[] = [
-  { label: 'Ask permissions', value: 'default', hint: 'Claude asks before most actions' },
+  { label: 'Ask each time', value: 'default', hint: 'Claude asks before most actions' },
   { label: 'Accept edits', value: 'acceptEdits', hint: 'Auto-accept file edits, ask for others' },
   { label: 'Auto', value: 'auto', hint: 'Auto-accept most actions' },
   { label: 'Plan mode', value: 'plan', hint: 'Read-only, no file edits' },

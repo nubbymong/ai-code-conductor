@@ -264,7 +264,7 @@ describe('ConductorHealthPill', () => {
   })
 })
 
-// --- a helper that needs the user (2.1.3-beta.32, round F5n, planning #552) ---
+// --- a helper that needs the user (2.1.3-beta.32, round F5n) ---
 //
 // Services v3 draws the dot amber, beating, when anything in the overlay needs
 // the user (2.1.3-beta.33 lane V3: the dot alone, never a tint).

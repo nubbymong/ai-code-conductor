@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.15, plan section C8 (planned for beta.14) (aicc_planning#392, from #374 P3.1): a
+ * 2.1.3-beta.15, plan section C8 (planned for beta.14): a
  * take-over whose tab did not reach its holder's size within the size wait's
  * cap (its window changed size between the two runs) has its replay written
  * at the holder's size. The tab is told that size and the replay's length

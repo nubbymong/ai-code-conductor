@@ -63,7 +63,7 @@ export interface ScreenRow {
 export type ClaudeScreenKind = 'ready' | 'busy' | 'blocked' | 'scrolled-back' | 'no-prompt'
 
 /**
- * 2.1.3-beta.31 (planning #536, RC1; plan section 3.4): why the screen does
+ * 2.1.3-beta.31 (RC1; plan section 3.4): why the screen does
  * not read as Claude Code's ready prompt, in one word, so a log line can say
  * which rule held a marker or a paste back without carrying any screen text:
  *  - 'no-rows': no screen was read (no reader, or a hidden batch not parsed);
@@ -125,15 +125,15 @@ const POINTER_RE = new RegExp(`[${POINTER}>]`)
  *  border is always this. */
 const BORDER_ROW_RE = new RegExp(`^ {0,2}${RULE}{8,} *$`)
 /** A name in the prompt box's top border: no U+2500 in it, and no space at
- *  either end. Any length the row holds (planning #568, 2.1.3-beta.32 lane
+ *  either end. Any length the row holds (2.1.3-beta.32 lane
  *  L18): the row is the bound, not a count. Until then it was at most 80
  *  characters, and Claude Code draws the session's own name there too, so a
  *  tab named past that (the owner's, 108 characters) read as no prompt box,
  *  and every prompt button and Announce on it was refused. */
 const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]*[^\\s${RULE}])?`
 /**
- * The prompt box's top border: a plain border, or (aicc_planning #544 part
- * 2, 2.1.3-beta.31 lane L16) one that carries a name at its right end, as
+ * The prompt box's top border: a plain border, or
+ * (2.1.3-beta.31 lane L16) one that carries a name at its right end, as
  * Claude Code 2.1.332 draws the agent a session was started with (--agent):
  * a run of U+2500, a space, the name, a space, then one to three U+2500 to
  * the row's end (measured on the remote helper e2e job's linux-x64 leg, run
@@ -142,9 +142,9 @@ const BORDER_NAME = `[^\\s${RULE}](?:[^${RULE}]*[^\\s${RULE}])?`
  * buttons, Announce and canvas markers were all held back. Only at the right
  * end: a title set in the middle of a rule (a long run after it) is not the
  * top border, and the bottom border stays plain. The session's name sits in
- * the same place (planning #568), at any length the row holds (BORDER_NAME).
+ * the same place, at any length the row holds (BORDER_NAME).
  *
- * Claude Code fills the row (planning #568, 2.1.3-beta.32 lane L18b; 2.1.332
+ * Claude Code fills the row (2.1.3-beta.32 lane L18b; 2.1.332
  * on the same leg at 80 and 120 columns, capture runs 48125486280 and
  * 48139820044, names set with --name and with /rename): the run before a
  * name of n characters on a row of w columns is w - n - 3 (a space, the
@@ -165,7 +165,7 @@ export const TOP_BORDER_ROW_RE = new RegExp(`^(?: {0,2}${RULE}{8,}(?: ${BORDER_N
 const MAX_PROMPT_ROWS = 24
 /** The most rows under the prompt box: its footer (the mode, the shortcuts
  *  hint, a status line of a few rows, notices). More is not the prompt.
- *  2.1.3-beta.31 (planning #536, RC1 candidate b): it was 12, and a footer
+ *  2.1.3-beta.31 (RC1 candidate b): it was 12, and a footer
  *  that lists background agents, one row each beside a status line of a few
  *  rows, passes that while the prompt takes keys; every row of it must still
  *  be drawn two columns in (onlyFooterBelow), so this bound only keeps a
@@ -195,7 +195,7 @@ const BLOCKING_WORDS_RE: RegExp[] = [
   /\bNo, continue without these permissions\b/,
   /\bDo you trust the files in this folder\b/,
   /\btell Claude what to do differently\b/,
-  // aicc_planning #544 part 2 (L16.4): the warning Claude Code (2.1.332)
+  // L16.4: the warning Claude Code (2.1.332)
   // shows before a session that loads --dangerously-load-development-channels,
   // its title and its option to go on (in screen-reader mode, the same words
   // as a y/n question). A typed digit or y would choose an option.
@@ -327,7 +327,7 @@ const hasBlockingWords = (rows: readonly ScreenRow[]): boolean => rows.some((l) 
  * What Claude Code's live screen shows, what its prompt holds when the prompt
  * is up ('' for empty), and why it does not read ready (ClaudeNotReadyWhy).
  *
- * 2.1.3-beta.31 (planning #536, RC1 candidate a): a question's words and key
+ * 2.1.3-beta.31 (RC1 candidate a): a question's words and key
  * hints are read in the prompt box and under it, and anywhere only on a
  * screen with no prompt box. A question or a picker takes the prompt's place
  * (or is drawn under an earlier frame's box), so the same words in the
@@ -402,7 +402,7 @@ export function claudeWhyOfTag(text: unknown): ClaudeWhyTagged | null {
   return { why: m[1] as ClaudeNotReadyWhy, rows: Number(m[2]), footerRows: Number(m[3]) }
 }
 
-/** A why word handed over as a value (planning #568: the one a prompt
+/** A why word handed over as a value (the one a prompt
  *  button's refusal carries to the renderer), or null for anything that is
  *  not a word CLAUDE_NOT_READY_WHYS lists. */
 export function claudeNotReadyWhyOf(value: unknown): ClaudeNotReadyWhy | null {
@@ -425,7 +425,7 @@ export const CLAUDE_NOT_READY_WORDS: Readonly<Record<ClaudeNotReadyWhy, string>>
   'text-at-prompt': 'something was already typed at the session\'s prompt',
 }
 
-/** planning #498: Claude Code's notice that it installed an update of itself,
+/** Claude Code's notice that it installed an update of itself,
  *  which applies once it is started again ("Update installed", a separator,
  *  "/restart to apply" or "Restart to apply"), in any case and with the row
  *  wrapped where a narrow pane cuts it. 2.1.3-beta.34 (Restart session v2,
@@ -440,7 +440,7 @@ const BACKGROUND_COUNT_RE = /\b(\d{1,3}) (?:background (?:tasks?|agents?|shells?
 const BACKGROUND_WAIT_RE = /\bwaiting for (\d{1,3}) background agents? to finish\b/i
 
 /**
- * planning #498: whether Claude Code's screen shows that it installed an
+ * Whether Claude Code's screen shows that it installed an
  * update of itself that applies once it is started again (the owner's
  * screen: "Update installed (a middle dot) /restart to apply"). Read only
  * in its footer: the rows under the prompt box drawn two columns in, as one

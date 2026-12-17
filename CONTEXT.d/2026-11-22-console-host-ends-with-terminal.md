@@ -1,4 +1,4 @@
-## 2026-11-22 -- A terminal's console host ends with its program (aicc_planning #363, plan 2.1.3-beta.14 C5)
+## 2026-11-22 -- A terminal's console host ends with its program (plan 2.1.3-beta.14 C5)
 
 **Measured first (C1.3, the published beta.13 on the test VM, one app run).**
 Console hosts (`conhost.exe`, children of the app's main process, made after

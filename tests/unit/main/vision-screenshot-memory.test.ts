@@ -1,6 +1,6 @@
 /**
  * Vision's screenshot and the host fetch tool (2.1.3-beta.32, plan v3.3 D19,
- * D20, D21, section 3.2 L2.2, L2.3; planning #554).
+ * D20, D21, section 3.2 L2.2, L2.3).
  *
  *  - VisionManager's screenshot returns the picture from memory and writes
  *    nothing (until this beta each one was saved in the shared screenshots

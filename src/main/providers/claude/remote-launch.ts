@@ -1,11 +1,11 @@
 // Claude Code's launch of a session on another machine through the session
-// helper there (2.1.3-beta.18 section 2, aicc_planning#430). Moved here from
+// helper there (2.1.3-beta.18 section 2). Moved here from
 // core unchanged: the arguments from remote-helper/index.ts's remoteCliArgs,
 // the CLI's variables from its remoteCliEnv, and the program from
 // remote-helper/session.ts's remoteLaunchSpec. Core keeps the login shell's
 // wrapper, the host account's variables, LANG, TERM and COLORFGBG.
 //
-// 2.1.3-beta.18 section 3.2 (aicc_planning#431): the session's own files on
+// 2.1.3-beta.18 section 3.2: the session's own files on
 // the host. settings.json carries the host user's own settings, as the usual
 // SSH setup's session file does, and gives the status line (the helper's
 // status mode) and the hooks: the host's own first (its user settings, then the session
@@ -88,15 +88,15 @@ export const REMOTE_MCP_FILE = 'mcp.json'
  *  transcript file names it and `--resume` takes it. */
 export const CLAUDE_CONVERSATION_ID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
-/** planning #489's recheck (F4): the hook events of a turn, by which a
+/** The hook events of a turn, by which a
  *  conversation's transcript is on the host: a prompt sent, a tool, a
  *  subagent, the turn's end. */
 const CLAUDE_TURN_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure'])
 
-/** planning #489's review (MINOR): the conversation one hook event of the
+/** The conversation one hook event of the
  *  tab names (`session_id`, which CLAUDE_HOOK_KEEP keeps), or null.
  *  Untrusted input from the host: only an id of Claude Code's own shape.
- *  planning #489's recheck (F4): only from an event that shows its
+ *  Only from an event that shows its
  *  transcript is there. Claude Code names a new conversation at its
  *  SessionStart (at its start, and after a /clear) before it writes any
  *  transcript, which it does at the conversation's first message
@@ -114,8 +114,8 @@ export function claudeRemoteConversation(payload: Readonly<Record<string, unknow
   return typeof kind === 'string' && CLAUDE_TURN_EVENTS.has(kind) ? id : null
 }
 
-/** Where a launch starts in the conversation (planning #489's review,
- *  MINOR). Restart and pick a conversation: `--resume` alone, Claude Code's
+/** Where a launch starts in the conversation.
+ *  Restart and pick a conversation: `--resume` alone, Claude Code's
  *  own list of the folder's conversations. A reconnect: `--resume <id>` for
  *  the one the tab's hook events named (core hands it only for the launch's
  *  own folder: resumesInItsFolder), so two tabs of one config in one folder
@@ -181,7 +181,7 @@ export const CLAUDE_HOST_READS: readonly RemoteHostRead[] = [
   { from: 'checkout', path: '.claude/settings.local.json' },
 ]
 
-/** 2.1.3-beta.19 section 3 (aicc_planning#434): the account the host's
+/** 2.1.3-beta.19 section 3: the account the host's
  *  Claude Code is signed in as, for the tab's status line and header: the
  *  one field the usual SSH status line reads on the host
  *  (statusline-gather.ts SHIM_GATHER_JS: `oauthAccount.emailAddress` of
@@ -292,11 +292,11 @@ export function claudeSignInArgs(email: string | undefined, method?: string): st
  *  account field named an account this computer holds: its Claude Code
  *  account profiles (account-profiles.ts listProfiles) and the Account usage
  *  page's figure for one (usage/account-usage.ts accountUsageNow: what main
- *  holds, never a request or a token renewal; nubbymong/aicc_planning#509). Both load
+ *  holds, never a request or a token renewal). Both load
  *  when first asked, so this file still loads in plain Node. One object for
  *  every start, so one reading serves every tab on an account.
  *
- *  nubbymong/aicc_planning#509: the tab is a session open on that account,
+ *  The tab is a session open on that account,
  *  so the Account usage page counts it In use and the background check never
  *  reads it (noteHelperTabSession), and the 5-hour and weekly windows its
  *  frames report are its live reading (recordHelperTabUsage). */
@@ -452,7 +452,7 @@ const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFini
  * the label comes from the account field read at the tab's start
  * (CLAUDE_ACCOUNT_FIELD), and the per-model weekly buckets and extra usage
  * from this computer's own usage read of that account, never from the host
- * (2.1.3-beta.19 section 3, aicc_planning#434: statusline-watcher.ts
+ * (2.1.3-beta.19 section 3: statusline-watcher.ts
  * setHelperAccount). Null when the status holds nothing to show.
  */
 export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>>): RemoteStatusLine | null {
@@ -545,17 +545,17 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     const keys = claudeKeybindingsRead(o, m)
     return keys ? [...CLAUDE_HOST_READS, keys] : CLAUDE_HOST_READS
   },
-  // planning #489's review (MINOR): its hook events name its conversation,
+  // Its hook events name its conversation,
   // which a reconnect resumes by id, in the folder it ran in.
   conversationOf: claudeRemoteConversation,
   resumesInItsFolder: true,
-  // aicc_planning#570: a switch that carried the conversation carries its
+  // A switch that carried the conversation carries its
   // workflow journals to the id Claude Code goes on under there.
   companionHome: '.claude',
   accountField: claudeAccountField,
   accountUsage: () => CLAUDE_ACCOUNT_USAGE,
   accounts: () => CLAUDE_REMOTE_ACCOUNTS,
-  // 2.1.3-beta.21 (aicc_planning#446): a Claude Code tab asks for a review
+  // 2.1.3-beta.21: a Claude Code tab asks for a review
   // on its machine, run there.
   reviewsOnMachine: true,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {

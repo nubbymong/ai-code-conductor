@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useGitHubStore } from '../../../stores/githubStore'
+import { useOnChange } from '../../../stores/paneOcclusionStore'
 import { quietly } from './quietly'
 import AccountsSection from './AccountsSection'
 import AppWideFeatures from './AppWideFeatures'
@@ -20,14 +21,15 @@ export default function GitHubConfigTab() {
   const saveError = useGitHubStore((s) => s.saveError)
   const saveErrorRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    // A refusal from before this page was opened says nothing about it.
-    useGitHubStore.setState({ saveError: null })
-    loadConfig()
-  }, [loadConfig])
+  // A refusal from before this page was opened says nothing about it; one the
+  // reader was reading when they left is still theirs when the page is shown.
+  useOnChange(() => { useGitHubStore.setState({ saveError: null }) }, [])
+  // The config is read again at every show: the page reads afresh.
+  useEffect(() => { loadConfig() }, [loadConfig])
 
-  useEffect(() => {
-    // The page is long and the control that was refused may be far below.
+  // The page is long and the control that was refused may be far below: once
+  // per refusal, not again at a show.
+  useOnChange(() => {
     if (saveError) saveErrorRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [saveError])
 

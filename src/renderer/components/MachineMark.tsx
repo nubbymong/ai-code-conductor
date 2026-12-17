@@ -1,10 +1,10 @@
 import React from 'react'
 import type { MachineKind } from '../../shared/machine-kinds'
 
-// A machine's mark on its Machines page card (planning #518, the approved
+// A machine's mark on its Machines page card (the approved
 // mockup "machines-uniform" v4, section 3.1): its system's shape as a low
 // relief in the card's own surface, at the card's top-left and wholly inside
-// it. It replaces the coloured tile of 2.1.3-beta.23 (aicc_planning#464): no
+// it. It replaces the coloured tile of 2.1.3-beta.23: no
 // system has a hue, so no colour tells one machine from another.
 //
 // One box for every system: 44 by 44 px (the card head's two lines), its

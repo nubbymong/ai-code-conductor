@@ -1,4 +1,4 @@
-// 2.1.3-beta.18 fix round, second pass (aicc_planning#431, PR #762 review):
+// 2.1.3-beta.18 fix round, second pass:
 // the Watchdog's retry into a Claude Code tab that runs through the session
 // helper on its machine sends its Enter as its own write.
 //

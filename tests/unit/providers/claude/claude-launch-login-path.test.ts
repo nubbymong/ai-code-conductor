@@ -11,6 +11,7 @@
 // shell runs here: child_process is mocked (the login shell's answer is the
 // test's), and so are the file tests.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 const h = vi.hoisted(() => ({
   platform: 'darwin' as NodeJS.Platform,
@@ -102,7 +103,8 @@ vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirector
 vi.mock('../../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: () => null }))
 vi.mock('../../../../src/main/provider-launch-gate', () => ({ providerProbeRefusal: () => null, providerLaunchRefusal: () => null }))
 
-const { buildClaudeLocalSpawn, resolveClaudeBinary } = await import('../../../../src/main/providers/claude/spawn')
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, resolveClaudeBinary } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 const { registerCliHandlers } = await import('../../../../src/main/ipc/cli-handlers')
 const { probeClaudeCli, claudeInLoginShellPathAsync, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest, CLAUDE_LOOKUP_REUSE_MS } = await import('../../../../src/main/claude-cli-probe')
 const { LOGIN_SHELL_PATH_COMMAND } = await import('../../../../src/main/login-shell')
@@ -282,7 +284,7 @@ describe('a Claude session of a user whose login shell is not of the sh family',
     expect(h.async).toEqual([])
   })
 
-  // aicc_planning#458: the app types Claude Code's launch line (sh syntax)
+  // The app types Claude Code's launch line (sh syntax)
   // into a sign-in tab, so it runs under the Claude session's launcher with
   // that session's PATH, never the user's fish, and never elevated.
   it('a sign-in tab of a fish user runs under the Claude session\'s launcher, with the PATH fish builds', async () => {

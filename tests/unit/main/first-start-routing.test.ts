@@ -166,7 +166,7 @@ describe('a local launch the accounts service prepares waits for the warm-up; an
     expect(warm).toHaveBeenCalledTimes(2)
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // 2.1.3-beta.25 plan phase 2: Codex runs on another
   // machine through the session helper only, on that machine's own sign-in,
   // so a remote Codex session is not prepared here at all; were a provider's
   // remote session prepared here, it would still never be warmed.

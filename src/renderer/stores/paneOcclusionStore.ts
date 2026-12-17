@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useEffect, type ReactElement, type ReactNode } from 'react'
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { create } from 'zustand'
 import type { ViewType } from '../types/views'
 
@@ -130,16 +130,153 @@ export function TabOnScreen({ shown, children }: { shown: boolean; children?: Re
 }
 
 /**
+ * What a page host (components/PageHost.tsx) keeps for the page it holds: whether
+ * the page is hidden right now, and what its hidden parts owe the page's close.
+ */
+interface PageCloseHost {
+  hidden: boolean
+  owed: Set<{ current: () => void }>
+}
+const PageCloseContext = createContext<PageCloseHost | null>(null)
+
+/**
+ * Where a page's real close is known. The page host wraps each page in one, OUTSIDE
+ * its Activity: a hidden page's effects are all cleaned up, but this part stays, so
+ * it can say "hidden" while the cleanups of a hide run (its layout effect is set
+ * before them) and settle what a hidden part owes when the page really closes.
+ */
+export function PageCloseScope({ shown, children }: { shown: boolean; children?: ReactNode }): ReactElement {
+  const [host] = useState<PageCloseHost>(() => ({ hidden: !shown, owed: new Set() }))
+  useLayoutEffect(() => { host.hidden = !shown }, [host, shown])
+  useEffect(() => () => {
+    // The page really closes: what its hidden parts owe happens now.
+    const owed = [...host.owed]
+    host.owed.clear()
+    for (const part of owed) part.current()
+  }, [host])
+  return createElement(PageCloseContext.Provider, { value: host }, children)
+}
+
+/**
+ * `fn` runs when this component goes away for good, never when its page is only
+ * hidden. A page that is not on screen has every effect cleaned up (PageHost), so
+ * a cleanup that ENDS something the user started (cancels a sign-in, abandons a
+ * setup) must not be a plain one: it would end it the moment the user switched to
+ * a session tab. It runs:
+ *  - when the component unmounts while its page is on screen (a card that leaves,
+ *    the page itself closing);
+ *  - when the page closes while the component was hidden with it (its cleanup
+ *    was let go at the hide, so the page's close settles it).
+ * Not at a hide, and not again when shown. Outside a page (the setup flow's use of
+ * the same cards, a dialog in a session) it is a plain unmount effect, so those
+ * are unchanged. `fn` is read as it is at that moment, not as it was.
+ */
+export function usePageCloseEffect(fn: () => void): void {
+  const host = useContext(PageCloseContext)
+  const latest = useRef(fn)
+  latest.current = fn
+  useEffect(() => {
+    host?.owed.delete(latest)
+    return () => {
+      if (host?.hidden) host.owed.add(latest)
+      else latest.current()
+    }
+  }, [host])
+}
+
+/** Are two lists of keys the same, member by member? */
+function sameKeys(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((v, i) => Object.is(v, b[i]))
+}
+
+/**
+ * An effect that RESETS, FILLS, FOCUSES or SCROLLS when something changes: it
+ * runs at the first set-up and whenever a key changes, and never because a
+ * hidden page was shown.
+ *
+ * Why it exists: a page that is not on screen has every effect cleaned up, and
+ * showing it sets every effect up again, whatever its deps (PageHost,
+ * activity-probe.test.tsx fact 1). A plain `useEffect(() => setName(view.name),
+ * [view.id])` therefore puts back what the user had typed, and a focus effect
+ * selects a name half written for the next key to replace. This is the one
+ * answer; the keys are the effect's own deps, and the same rule holds outside a
+ * page, where it behaves as the plain effect does.
+ *
+ * `effect` returns nothing (no cleanup): what must be let go at a hide is not
+ * a reset, and uses a plain effect. What must end only when the page really
+ * closes uses usePageCloseEffect. A key that changed while the page was hidden
+ * runs at the show, once.
+ *
+ * The limit: a key is compared with the key of the effect's LAST RUN, and a
+ * hidden page runs none, so a key that leaves and comes back while the page is
+ * hidden is no change. That is right for a value the effect mirrors (the id of
+ * what is shown). It is wrong for an ASK that a parent takes back and hands again
+ * with the same value (a link that names a Settings tab: App clears it when the
+ * view leaves): the ask carries its own identity, a counter or a new object per
+ * ask (SettingsTabRequest.n, GuideCardRequest, the Logs jump's nonce), and the
+ * effect is keyed on that, never on the value asked for. tests/unit/architecture/page-effects-run-once.test.ts
+ * fails a page effect that sets state, focuses, selects or scrolls and is
+ * neither on this hook nor on its short list of reasons.
+ */
+export function useOnChange(effect: () => void, keys: readonly unknown[]): void {
+  const ran = useRef<readonly unknown[] | null>(null)
+  useEffect(() => {
+    if (ran.current !== null && sameKeys(ran.current, keys)) return
+    ran.current = keys
+    effect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, keys)
+}
+
+/** useOnChange as a layout effect: it runs before paint (a focus, a scroll, a measure). */
+export function useOnChangeLayout(effect: () => void, keys: readonly unknown[]): void {
+  const ran = useRef<readonly unknown[] | null>(null)
+  useLayoutEffect(() => {
+    if (ran.current !== null && sameKeys(ran.current, keys)) return
+    ran.current = keys
+    effect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, keys)
+}
+
+/**
  * Wraps the content of a portal onto document.body. A portal leaves its tab's
- * box, so hiding the tab does not hide it: it stays on screen (an account
- * dialog opened from Settings still covers the window after Ctrl+Tab), and a
- * registration inside it keeps holding whatever its tab does, as it did
- * before tabs were taken into account. A component that registers itself and
- * portals what it draws says so with `{ onBody: true }` instead (the Restart
- * warning, components/RestartControl.tsx).
+ * box, so hiding the tab does not hide it: a session's or the sidebar's stays
+ * on screen (an account dialog opened from the sidebar still covers the window
+ * after Ctrl+Tab), and a registration inside it keeps holding whatever its tab
+ * does, as it did before tabs were taken into account. A component that
+ * registers itself and portals what it draws says so with `{ onBody: true }`
+ * instead (the Restart warning, components/RestartControl.tsx).
+ *
+ * A PAGE's is different: it leaves with the page (PageLayer). A page that is
+ * not on screen has every effect let go (PageHost), so a dialog left on the
+ * body would stay there hearing nothing: no Escape, no focus trap, the native
+ * panes free to paint over it.
  */
 export function PortalOnScreen({ children }: { children?: ReactNode }): ReactElement {
-  return createElement(TabOnScreenContext.Provider, { value: true }, children)
+  const page = useContext(PageCloseContext)
+  return createElement(TabOnScreenContext.Provider, { value: true }, page ? createElement(PageLayer, null, children) : children)
+}
+
+/**
+ * What a page drew on the body, in a box of its own that goes with the page: it
+ * is hidden when the page is (a layout effect's cleanup runs in the commit that
+ * hides the page, before the browser paints) and shown when the page is. Its
+ * state is the page's, so what was typed in a dialog is there when the page
+ * comes back. `display: contents` leaves its children placed as they always
+ * were (a fixed layer is placed by the window). The box starts hidden and the
+ * layout effect shows it (before the first paint), so a layer is never on
+ * screen without its page being there to hide it.
+ */
+function PageLayer({ children }: { children?: ReactNode }): ReactElement {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.display = 'contents'
+    return () => { el.style.display = 'none' }
+  }, [])
+  return createElement('div', { ref: box, style: { display: 'none' } }, children)
 }
 
 /** Where the surface that registers is drawn. */

@@ -1,6 +1,6 @@
 ## 2026-12-01 -- A Check names the earlier session helper copies it removes, and spares any a kept session uses
 
-aicc_planning#442, for 2.1.3-beta.24. The owner, 2026-11-26: "This needs to not be something that
+For 2.1.3-beta.24. The owner, 2026-11-26: "This needs to not be something that
 happens silently in the final version", and "connections may need passwords. You can't guarantee
 they will all be connected."
 

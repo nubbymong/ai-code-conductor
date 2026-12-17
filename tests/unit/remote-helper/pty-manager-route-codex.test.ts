@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex SSH tab through the
+ * 2.1.3-beta.25 plan phase 2: a Codex SSH tab through the
  * real spawnPty SSH branch, with node-pty's spawn captured (it throws once it
  * has the argv, as pty-manager-route.test.ts does).
  *
@@ -47,15 +47,16 @@ import { join } from 'path'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { spawnPty, killPty } from '../../../src/main/pty-manager'
 import { registerProvider } from '../../../src/main/providers'
-import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabConversation, remoteTabResumeTarget, noteRestoredRemoteTabs, endRemoteTab, remoteHelperFlowState, remoteHelperPty, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { setRemoteHelperDeps, isRemoteHelperTab, forgetRemoteHelperTab, remoteTabConversation, remoteTabResumeTarget, noteRestoredRemoteTabs, endRemoteTab, remoteHelperFlowState, remoteHelperPty, CLI_NOT_FOUND_RE, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, routeNoteOf, routeStateLine } from '../../../src/shared/remote-machines'
 import { ptyUsualPathNoteChannel } from '../../../src/shared/ipc-channels'
 import { CODEX_HOOK_EVENTS } from '../../../src/main/providers/codex/hooks'
-import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
+import { claudeRemoteLaunch, claudeRemoteProgram } from '../../../src/main/providers/claude/remote-launch'
+import { codexRemoteLaunch, codexRemoteProgram } from '../../../src/main/providers/codex/remote-launch'
 import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { FakeSsh, result } from './fake-ssh'
+import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -145,13 +146,13 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     ['a machine not added', SSH_TAB, true, null, 'notAdded'],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
-    ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, 'container'],
-    // 2.1.3-beta.26 (planning #488): Runtime settings the app does not compose.
+    // 2.1.3-beta.39: a container goes through the helper placed in it (pty-manager-route.test.ts); a command that opens a shell of its own is what stays on the list.
+    ['a post-connect command that opens a shell', { ...SSH_TAB, postCommand: 'su -' }, true, MACHINE, 'postCommandOpens'],
+    // 2.1.3-beta.26: Runtime settings the app does not compose.
     ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, 'containerUnread'],
-    // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
-    // through (and from planning #488 with a sudo password saved for it too).
-    ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, 'postCommandShell'],
-    // planning #489: SSH Persistent on a machine whose logind ends your processes
+    // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
+    // through (and with a sudo password saved for it too); from 2.1.3-beta.39 (lane LEG39, PR 2) on a login shell outside the sh family too (route-login-shells.test.ts).
+    // SSH Persistent on a machine whose logind ends your processes
     // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]
   for (const [name, tab, on, machine, reason] of cases) {
@@ -161,7 +162,7 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
       const { shown, reachedNodePty, notes } = await startCodex('cx-route', tab)
       expect(reachedNodePty).toBe(false)
       expect(ssh.calls).toHaveLength(0)
-      // 2.1.3-beta.26 (planning #487): a password's reason names why its sign-in cannot run (here: none plugged in).
+      // 2.1.3-beta.26: a password's reason names why its sign-in cannot run (here: none plugged in).
       const why = `${HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]}${reason === 'password' ? `: ${PASSWORD_SIGN_IN_ABSENT}` : ''}`
       // 2.1.3-beta.38 fix round (the remote cutover): a machine or refused
       // reason says the one map's state and action, in the terminal and the
@@ -206,6 +207,24 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     expect(notes[0]).toMatch(/^launch: This tab cannot start through the session helper now: .*Codex was not found on its machine at its last Check .*install Codex there\.$/)
   })
 
+  it('a container tab\'s refusal reads each provider\'s own missing-CLI sentence, thrown by its real launch: a provider that words it otherwise fails here, not in a tab', () => {
+    const said = (f: () => unknown): string => {
+      try { f() } catch (err) { return (err as Error).message }
+      return ''
+    }
+    const none = { flavour: 'linux', claudePath: null, codex: undefined } as never
+    const noneWindows = { flavour: 'windows', claudePath: null, codex: undefined } as never
+    for (const [name, make] of [['Claude Code', claudeRemoteProgram], ['Codex', codexRemoteProgram]] as const) {
+      for (const m of [none, noneWindows]) {
+        const message = said(() => make(m))
+        expect(message, name).toMatch(/was not found on its machine at its last Check/)
+        expect(CLI_NOT_FOUND_RE.exec(message)?.[1], `${name}: ${message}`).toBe(name)
+      }
+    }
+    // The sentences that say something else about a provider's program are never read as a missing one.
+    expect(CLI_NOT_FOUND_RE.test('the version of Codex on its machine did not read at its last Check')).toBe(false)
+  })
+
   it('the helper not plugged in (no deps): nothing starts, never the usual path', async () => {
     forgetRemoteHelperTab('cx-nodeps')
     setRemoteHelperDeps(null)
@@ -223,7 +242,7 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     }
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2.1): the deps are plugged in on
+  // 2.1.3-beta.30 (plan step L2.1): the deps are plugged in on
   // every system, so a start before they are in says the same on each: not
   // ready yet, Restart in a moment. Until beta.29 the app on macOS or Linux
   // said the preview ran from Windows only (red there before the change).
@@ -260,7 +279,7 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.notChecked}. Next: ${MARKED_STEP.check}.`)
   })
 
-  // 2.1.3-beta.26 (planning #485, review fix round): a start that starts
+  // 2.1.3-beta.26: a start that starts
   // nothing tells the renderer so (`nothing`), pushed and caught up, so the
   // command bar never counts such a partner terminal as at its shell and types
   // into its note; a start through the helper that starts its terminal does not.
@@ -280,7 +299,8 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     spawnPty(partner.tabWin, 'cx-nothing-s1-partner', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30, ...CODEX, shellOnly: true })
     await until(() => partner.shown.length > 0)
     expect(captured).toBeNull()
-    expect(partner.shown.join('')).toContain(`cannot start now: ${ROUTE_WHY.password}`)
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the password shape has its own state (a machine reason, with its step), so the terminal says it.
+    expect(partner.shown.join('')).toContain(routeStateLine('password'))
     expect(partner.flows).toEqual([NOTHING])
     expect(remoteHelperFlowState('cx-nothing-s1-partner')).toEqual(NOTHING)
     // The helper not plugged in (helperOnlyNotStarted), and a sign-in tab (signInNotStarted).
@@ -306,14 +326,40 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     for (const id of ['cx-nothing-s1-partner', 'cx-nothing-nodeps', 'cx-nothing-signin', 'cx-through-s1-partner']) forgetRemoteHelperTab(id)
   })
 
-  // 2.1.3-beta.38 (the remote cutover): the switch off until then; now a
-  // shape on the NOT-YET list, a container.
-  it('a Claude Code tab in a container still takes the usual path (its route is unchanged)', () => {
+  // 2.1.3-beta.38 (the remote cutover): the switch off until then; then a
+  // shape on the NOT-YET list, a saved password the app cannot sign in with. 2.1.3-beta.39 (lane LEG39, PR 5): it starts nothing, for
+  // Claude Code as for the other assistant; the usual path stays reachable for one start (old-path-seam.ts) until the deletion lane.
+  it('a Claude Code tab with a saved password the app cannot sign in with starts nothing: node-pty is not called', () => {
     forgetRemoteHelperTab('cl-route')
     plugIn(true)
     captured = null
-    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    expect(captured).toBeNull()
+    forgetRemoteHelperTab('cl-route')
+  })
+
+  it('a Claude Code tab with a saved password, the usual path taken for one start (old-path-seam.ts): node-pty is reached (its route is unchanged)', () => {
+    forgetRemoteHelperTab('cl-route-usual')
+    plugIn(true)
+    captured = null
+    takeTheUsualPath('password')
+    try {
+      try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route-usual', { ssh: { ...SSH_TAB, password: 'pw' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    } finally {
+      restoreUsualPaths()
+    }
     expect(captured).not.toBeNull()
+    forgetRemoteHelperTab('cl-route-usual')
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing, for Claude Code as for Codex.
+  it('a Claude Code tab whose command opens a shell the table does not take starts nothing: node-pty is not called', () => {
+    forgetRemoteHelperTab('cl-opens')
+    plugIn(true)
+    captured = null
+    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-opens', { ssh: { ...SSH_TAB, postCommand: 'su -' }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    expect(captured).toBeNull()
+    forgetRemoteHelperTab('cl-opens')
   })
 })
 
@@ -396,7 +442,7 @@ describe('a Codex SSH tab through the session helper', () => {
   }
   const tabWin = { webContents: { send() {} }, isDestroyed: () => false } as never
 
-  // 2.1.3-beta.26 (planning #486; ADR-030 D8): its config's post-connect
+  // 2.1.3-beta.26 (ADR-030 D8): its config's post-connect
   // command runs first, in its login shell, where it started nothing before.
   it('a Codex tab whose config has a post-connect command: through the helper, the CLI wrapper first, the command in a variable only, then Codex as without it', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-codex-d8-'))
@@ -482,7 +528,7 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(remoteTabResumeTarget(id)).toBeUndefined()
   })
 
-  // planning #489 (ADR-030 P3 on a clean-up host, its fallback): where logind
+  // ADR-030 P3 on a clean-up host, its fallback: where logind
   // ends your processes at logout, an SSH Persistent Codex tab goes through
   // the helper not kept, its holder from the anchored hold, and a restored one
   // (no mark) carries on with the conversation it was saved on, by its id.
@@ -529,7 +575,7 @@ describe('a Codex SSH tab through the session helper', () => {
     forgetRemoteHelperTab(id2)
   })
 
-  // planning #489's review (MAJOR): where logind gave the Check no answer, a
+  // Where logind gave the Check no answer, a
   // Claude Code SSH Persistent tab keeps the usual path, as before; a Codex
   // one has none (it used to start nothing there), so it goes through the
   // helper not kept, on the one-shot hold (no anchor: nothing measured that
@@ -560,7 +606,7 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(ssh.calls.find((c) => c.script === 'hold')!.values.at(-1)).toBe('away')
     expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', ID])
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes(', not kept (no re-attach: its machine\'s last check got no answer from logind)'))).toBe(true)
-    // planning #489's review (MINOR): not kept, and not held by a connection kept open for it.
+    // Not kept, and not held by a connection kept open for it.
     expect(remoteHelperFlowState(id)).toEqual({ state: SSH_THROUGH_HELPER, noReattach: true })
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)

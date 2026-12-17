@@ -1,16 +1,17 @@
 // Codex provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SessionProvider, SessionRunScreen, SpawnOptions, TelemetrySource, HistorySession, ProviderSpawnCommand, TelemetryOptions, HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ExitKey, ResumePick, ProviderLocalLaunch } from '../types'
+import type { SessionProvider, SessionRunScreen, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ProviderSpawnCommand, TelemetryOptions, HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ExitKey, ResumePick, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import type { ProviderCapabilities, AuthRealm, RealmUse } from '../../../shared/providers'
 import type { ProviderPackage, ProviderPricingOperations, RealmRef } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
+import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
-import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
+import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
@@ -74,7 +75,7 @@ export {
 export type { CodexCliOperation, CodexCommand, CodexRunResult, CodexRunOptions, CodexRunDeps, CodexProcessEntry, CodexKillTree, CodexKillScope, CodexObserveReason, CodexRunWindow, CodexRunMember, CodexStdinWriter } from './cli-runner'
 export { discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse } from './discovery'
 // P3.9 (row 39): the installed CLI's own model list, for the Codex model
-// picker (aicc_planning#362) and Sentinel.
+// picker and Sentinel.
 export {
   readCodexModelCatalogue, parseCodexModelCatalogue, CODEX_CATALOGUE_TIMEOUT_MS, CODEX_CATALOGUE_MAX_CHARS, CODEX_CATALOGUE_MAX_MODELS, CODEX_CATALOGUE_LABEL_MAX,
   CODEX_CATALOGUE_MAX_LEVELS,
@@ -150,7 +151,7 @@ const CODEX_MANAGED_LAUNCH_ONLY = 'not used for Codex: launches go through the m
  *  Since 2.1.3-beta.18 section 4 the module's doors ask it for a Codex
  *  session through its door members (run-screen-doors.ts), built over these
  *  same primitives. (The 2.1.3-beta.17 C6 image rule, submitCodexImage, went
- *  with the path route in 2.1.3-beta.22: aicc_planning#459.) */
+ *  with the path route in 2.1.3-beta.22.) */
 const CODEX_SCREEN_PRIMITIVES: CodexScreenPrimitives = {
   has: (sessionId) => hasCodexScreen(sessionId),
   submit: (sessionId, text, opts) => submitCodexText(sessionId, text, opts),
@@ -175,6 +176,8 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
 /** WP2 PR 4: Codex's model prices (pricing.ts), offered to Tokenomics through
  *  the registered package rather than by deep import. */
 const CODEX_PRICING: ProviderPricingOperations = {
+  savedAs: 'openai-model-pricing.json',
+  takesEmptyList: true,
   keys: () => codexPricingKeys(),
   price: (model) => priceForModel(model),
   cachedInputPer1M: (p) => codexCachedInputPer1M(p),
@@ -184,7 +187,7 @@ const CODEX_PRICING: ProviderPricingOperations = {
   setLive: (map) => setLiveCodexPricing(map),
 }
 
-/** 2.1.3-beta.15 B3 (aicc_planning#393): the keys a quit types into a Codex
+/** 2.1.3-beta.15 B3: the keys a quit types into a Codex
  *  the app started: Escape at once, Ctrl-C at 30 ms, and Ctrl-C again at
  *  1,500 ms. Measured on Codex CLI 0.157.1, Windows 11 build 22621 (the test
  *  VM, 23 Nov, direct and held tabs). At its "Hooks need review" screen
@@ -227,6 +230,11 @@ export class CodexProvider implements SessionProvider {
     throw new Error(`resolveBinary is ${CODEX_MANAGED_LAUNCH_ONLY}`)
   }
 
+  /** Codex's own part of a launch (spawn.ts CodexSpawnPart). Read when a
+   *  launch is folded or its request is checked, so it is on the prototype,
+   *  not built with each instance. */
+  get spawnPart(): SpawnPartContract { return CODEX_SPAWN_PART }
+
   buildSpawnCommand(opts: SpawnOptions): ProviderSpawnCommand {
     return buildCodexSpawn(opts)
   }
@@ -245,7 +253,7 @@ export class CodexProvider implements SessionProvider {
   readonly localLaunch: ProviderLocalLaunch = CODEX_LOCAL_LAUNCH
   /** 2.1.3-beta.19 section 2: what the app makes around a local session and drops when it ends (lifecycle.ts). */
   readonly lifecycle = CODEX_LIFECYCLE
-  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a session on another machine
+  /** 2.1.3-beta.25 phase 2: a session on another machine
    *  through the session helper there, and only there (remote-launch.ts). */
   readonly remoteLaunch = codexRemoteLaunch
 
@@ -434,7 +442,7 @@ export class CodexProvider implements SessionProvider {
     try { removeKeptCodexHookFolder(dir, codexHookDataDir()) } catch { /* best-effort; the sweep remains */ }
   }
 
-  /** 2.1.3-beta.17 (aicc_planning#407): at start, the resume list's pick
+  /** 2.1.3-beta.17: at start, the resume list's pick
    *  folders a run left in the temp folder when it ended without its
    *  sessions' own end, a day old or more (spawn.ts
    *  sweepStaleCodexPickFolders); one log line when any went. */
@@ -466,7 +474,7 @@ export class CodexProvider implements SessionProvider {
     }
   }
 
-  /** aicc_planning#419: the resume list's pick folder of a session an app
+  /** The resume list's pick folder of a session an app
    *  update kept running, once it is kept no longer (telemetry.ts). */
   removeSessionPickFolder(pick: ResumePick): void {
     try { removeCodexPickFolder(pick.file, pick.folder) } catch { /* best-effort */ }
@@ -643,16 +651,18 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
 }
 
 /** S2.7.3, the harness contract: what Codex owes the app, against the one
- *  checklist (src/shared/providers/harness.ts), item by item at each place:
- *  this package's own members (the realm folders, the launch and the usage
- *  port as the composition root wires them; Sentinel reads its supported
- *  range and its analysis runner from the package, and the check itself is
- *  the app's), a built-in row where the app's own code still does it (its
- *  icon), or a known gap by name where Codex does not do a Full item the way
- *  Claude Code does (parity = the same as Claude Code; the gaps are where
- *  S2.11 starts). A gap may sit on a cell where the members exist: the status
- *  line on a machine has its remote status line, which reads the model and the
- *  reasoning level from the last turn only. Held to it by
+ *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  place: this package's own members (and its window's, `descriptor.<path>`; the
+ *  realm folders, the launch and the usage port as the composition root wires
+ *  them; Sentinel reads its supported range and its analysis runner from the
+ *  package, and the check itself is the app's), a built-in row where the app's
+ *  own code still does it (its icon), the seam gap `doneInAppCode` where the
+ *  app's own code does an item added to the checklist later and the package has
+ *  no member yet (its config options), or a known gap by name where Codex does
+ *  not do an item the way Claude Code does (parity = the same as Claude Code;
+ *  the gaps are where S2.11 starts). A gap may sit on a cell where the members
+ *  exist: the status line on a machine has its remote status line, which reads
+ *  the model and the reasoning level from the last turn only. Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const CODEX_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
 const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
@@ -662,13 +672,28 @@ const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
 const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
 const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
 const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'review'] }
+/** The seam gap: the app's own code does it, and this package has no member that does (the config editor's rows
+ *  and the launch's fields are the app's). */
+const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
+/** The models and effort levels, and how a pick applies: the window part's model control, the same at every place. */
+const CODEX_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
+/** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
+ *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
+ *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and data-control
+ *  socket come from the remote launch. The route serves a Linux host and a Windows host and no other, so on a macOS
+ *  machine there is no way to paste a picture: the cell at helperThere is that gap, pinned in the conformance test. */
+const CODEX_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
+const CODEX_IMAGE_PASTE_ON_MACHINE: HarnessCell = { gap: 'pictureOnMacMachine' }
+/** Sign in: the account's sign-in status, sign-in and sign-out in its realm, and the window's methods. */
+const CODEX_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'] }
 export const CODEX_HARNESS: HarnessClaim = {
   level: 'full',
   firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
-    icon: { builtIn: { file: 'src/renderer/components/sidebar/Badges.tsx', export: 'harnessGlyph' } },
+    icon: { members: ['descriptor.icon'] },
     launchLine: { members: ['session.buildSpawnCommand', 'setup.discover'] },
+    options: CODEX_IN_APP_CODE,
     tab: {
       local: { members: ['session.localLaunch.start', 'session.lifecycle.bind', 'session.lifecycle.unbind', 'session.lifecycle.describe'] },
       helperHere: { members: ['session.heldToolLaunch', 'session.heldHookKinds', 'session.lifecycle.takeOver', 'session.lifecycle.serveUnseen'] },
@@ -682,8 +707,17 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.hookFields', 'session.remoteLaunch.launch'] },
     },
     statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL },
+    modelEffort: { local: CODEX_MODEL_EFFORT, helperHere: CODEX_MODEL_EFFORT, helperThere: CODEX_MODEL_EFFORT },
+    imagePaste: { local: CODEX_IMAGE_PASTE, helperHere: CODEX_IMAGE_PASTE, helperThere: CODEX_IMAGE_PASTE_ON_MACHINE },
+    agentTools: {
+      local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] },
+      helperHere: { members: ['session.heldToolLaunch'] },
+      helperThere: { members: ['session.remoteLaunch.launch'] },
+    },
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
+    tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
     switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
     resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf'] } },
     sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
@@ -777,7 +811,7 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     },
     // A reviewer for another provider's sessions (plan: provider review
     // through MCP), run from a launch the accounts service prepared; and
-    // (2.1.3-beta.21, aicc_planning#446) on the machine a remote session runs
+    // (2.1.3-beta.21) on the machine a remote session runs
     // on, through the session helper there (remote-review.ts).
     review: { ...createCodexReviewOperations(), remote: codexRemoteReview },
     // WP2 PR 4, P4.5 (row 57): a Cloud Agent's headless `codex exec`, run

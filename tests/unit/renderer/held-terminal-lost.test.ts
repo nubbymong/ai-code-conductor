@@ -1,5 +1,5 @@
 /**
- * aicc_planning#473 (the owner, 1 Dec 2026: "Yes they should have resumed not
+ * 2.1.3-beta.24 (the owner, 1 Dec 2026: "Yes they should have resumed not
  * crashed."): a tab whose held terminal could not be attached again starts
  * again on its own, through its own Restart, instead of staying ended
  * (utils/heldTerminalLost.ts). Main says so on one channel with the
@@ -23,9 +23,9 @@
  *   conversation;
  * - exactly one start, and at most one a minute per terminal: a second loss
  *   within a minute leaves it ended, saying so, in the terminal and as the
- *   hover of the tab's Disconnected toast (aicc_planning#479);
+ *   hover of the tab's Disconnected toast;
  * - a start that worked says nothing (lane L15, second review round; the
- *   owner's rule of planning #565): no note is kept for the new view.
+ *   owner's rule): no note is kept for the new view.
  *
  * The real stores, spawn tracker and Restart; main's IPC is a stub.
  */
@@ -52,7 +52,7 @@ const tab = (id: string, over: Record<string, unknown> = {}) => ({
   id, configId: `cfg-${id}`, label: id, workingDirectory: '/work', color: '#fff', status: 'working', createdAt: 1, sessionType: 'local', provider: 'claude', ...over,
 }) as never
 
-/** A loss within the minute (aicc_planning#479): nothing starts, and the
+/** A loss within the minute: nothing starts, and the
  *  toast's hover and the line in the terminal say the same words, the line
  *  in brackets. */
 const notRestarted = (note: string) => ({ restarting: false, line: `[${note}]`, note })
@@ -190,7 +190,7 @@ describe('never a loop: at most one start on its own a minute per terminal', () 
     await settle()
     clock.now += RESTART_GAP_MS - 1
     heldTerminalLost('tab-a', deps)
-    // aicc_planning#479: the toast's hover says so too, in the same words as
+    // The toast's hover says so too, in the same words as
     // the line in the terminal (a Claude Code tab: a session).
     expect(takeLostExit('tab-a')).toEqual(notRestarted(LOST_AGAIN_NOTES.session))
     // Another tab has its own minute.

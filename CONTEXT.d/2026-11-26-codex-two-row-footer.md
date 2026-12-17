@@ -1,6 +1,6 @@
 ## 2026-11-26 -- fix(codex): the reader takes the footer Codex 0.170.0 and 0.172.0 wrap onto two rows (#436)
 
-Plan 2.1.3-beta.19, section 4 (aicc_planning #436, the last part of #357). Once a prompt is sent,
+Plan 2.1.3-beta.19, section 4. Once a prompt is sent,
 Codex 0.170.0 and 0.172.0 add the thread's title to the footer ("<model> <effort> . <folder> .
 <title>"); where that does not fit across the pane, Codex wraps it at a word onto a second row at the
 footer's indent. The reader refused every such screen, so the app typed nothing into that Codex.

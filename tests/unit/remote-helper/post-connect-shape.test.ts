@@ -1,17 +1,16 @@
 /**
- * 2.1.3-beta.26 (planning #486; ADR-030 D8 and D14): which post-connect
+ * 2.1.3-beta.26 (ADR-030 D8 and D14): which post-connect
  * commands of a CLI tab are read as opening a shell or a session of its own
  * (src/shared/post-connect-shape.ts). Such a tab keeps the usual
  * SSH path, which starts the CLI inside that shell; through the session
  * helper the CLI would start only after that shell ends. Every other command
  * is a step before the CLI, through the helper.
  *
- * planning #488's review: which commands call sudo by that name
+ * Which commands call sudo by that name
  * (callsSudoByName), the only sudo the session helper answers.
  */
 import { describe, it, expect } from 'vitest'
 import { callsSudoByName, postCommandOpensShell, simpleCommands } from '../../../src/shared/post-connect-shape'
-import { CONTAINER_LEFT } from '../../../src/main/remote-helper/route'
 
 const OPENS: Array<[string, string]> = [
   ['a login shell as root', 'sudo -i'],
@@ -27,6 +26,13 @@ const OPENS: Array<[string, string]> = [
   ['exec of a shell', 'exec zsh'],
   ['exec of any program (it takes the wrapper\'s place)', 'exec htop'],
   ['exec with -a', 'exec -a myshell bash'],
+  // dash runs none of these (it looks for a program named {fd}, or stops on the here-string and ends the shell), so exec skips only a redirection with a digit or & in front.
+  ['exec with a named descriptor only', 'exec {fd}>>~/log'],
+  ['exec with a named descriptor, written to another descriptor', 'exec {fd}>&1'],
+  ['exec with a here-string only', 'exec <<< text'],
+  ['exec with a here-string on a descriptor', 'exec 3<<< text'],
+  ['exec with a here-string joined to its word', 'exec <<<text'],
+  ['exec with a here-string on a descriptor, joined to its word', 'exec 3<<<text'],
   ['ssh to another machine', 'ssh -p 2222 deploy@inner'],
   ['ssh on through a jump host', 'ssh -t jump ssh inner'],
   ['ssh with a remote command that ends in a shell', 'ssh build "cd /srv && exec bash"'],
@@ -122,6 +128,10 @@ const STEPS: Array<[string, string]> = [
   ['vagrant ssh -c', 'vagrant ssh -c uptime'],
   ['sg with a command', 'sg docker -c "docker ps"'],
   ['exec with redirections only', 'exec >>~/log 2>&1'],
+  ['exec with its input from a file', 'exec <in'],
+  ['exec with a descriptor opened both ways', 'exec 3<>f'],
+  ['exec with a here-document', 'exec <<EOF'],
+  ['exec with its input from a descriptor', 'exec 0<&3'],
   ['a quoted word that reads like a shell', 'echo "bash"'],
   ['a shell named in a comment', 'cd /srv # then bash'],
   ['a program whose name holds a shell\'s', 'bashtop --version; zshdb --help'],
@@ -156,7 +166,7 @@ describe('simpleCommands: the words of each simple command', () => {
   })
 })
 
-// planning #488's review (MAJOR): the helper answers only a sudo the command
+// The helper answers only a sudo the command
 // calls by that name (remote-helper/session.ts SUDO_STEP's function); a config
 // whose command calls none that way, and saves a sudo password, keeps the
 // usual SSH path (route.ts sudoNotByName), which types it at any sudo prompt.
@@ -178,8 +188,9 @@ const BY_NAME: Array<[string, string]> = [
   ['in a command substitution', 'echo $(sudo cat /etc/x)'],
   ['in backquotes', 'echo `sudo cat /etc/x`'],
   ['quoted (a function is still found by its name)', "'sudo' -v"],
-  ['a container entry the app composes', 'cd /srv && sudo docker exec -it dev bash'],
-  ['a container entry the app composes, with its line after it', `cd /srv && sudo docker exec -it dev bash; ${CONTAINER_LEFT}`],
+  // 2.1.3-beta.39: the app composes no container entry any more; a docker line a config types itself (a Runtime on the host) is a command like any other.
+  ['a docker line a config types itself', 'cd /srv && sudo docker exec -it dev bash'],
+  ['a docker line a config types itself, with a line after it', "cd /srv && sudo docker exec -it dev bash; printf 'done\\n'"],
 ]
 const NOT_BY_NAME: Array<[string, string]> = [
   ['a script', './bring-up.sh'],
@@ -195,7 +206,7 @@ const NOT_BY_NAME: Array<[string, string]> = [
   ['an argument', 'echo sudo'],
   ['a comment', 'cd /srv # sudo -v'],
   ['make', 'make install'],
-  ['a container entry with no sudo, with its line after it', `./bring-up.sh && docker exec -it dev bash; ${CONTAINER_LEFT}`],
+  ['a docker line with no sudo, with a line after it', "./bring-up.sh && docker exec -it dev bash; printf 'done\\n'"],
   ['nothing', '   '],
 ]
 

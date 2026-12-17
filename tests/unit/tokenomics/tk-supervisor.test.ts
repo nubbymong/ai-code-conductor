@@ -232,14 +232,14 @@ describe('TokenomicsSupervisor', () => {
   })
 })
 
-// The usage index on the one supervisor (planning #307, B9): its while-down
+// The usage index on the one supervisor (B9): its while-down
 // buffer is bounded, and its restart budget is given back after a period of
 // stable running (it had no way back at all then: it had no manual restart).
 const STABLE_MS = 5 * 60_000
 
 interface Kid { t: FakeTkWorkerTransport; got: ToTkWorker[]; exit: () => void; kills: number }
 
-function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady?: boolean; now?: () => number; queryTimeoutMs?: number; emit?: (channel: string, payload: unknown) => void } = {}) {
+function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady?: boolean; watching?: boolean; now?: () => number; queryTimeoutMs?: number; emit?: (channel: string, payload: unknown) => void } = {}) {
   const { autoReady = true, ...supOpts } = opts
   const kids: Kid[] = []
   const fork = vi.fn((): ForkedTkWorker => {
@@ -1000,5 +1000,192 @@ describe('usage index: the optional service (2.1.3-beta.4)', () => {
     // Still kept after a shutdown, for the next supervisor.
     sup.shutdown()
     expect(sup.keptSessionAccounts()).toHaveLength(2)
+  })
+})
+
+// TK1: the worker watches only when told to. The supervisor opens it with the
+// flag, tells it to watch once, keeps that across a restart, and knows when it
+// is ready to be asked.
+describe('usage index: watching on demand (TK1)', () => {
+  let h: ReturnType<typeof harness> | undefined
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => { h?.sup.shutdown(); h = undefined; vi.useRealTimers() })
+
+  const opened = (kid: { got: ToTkWorker[] }) => kid.got.find((m) => m.type === 'open') as Extract<ToTkWorker, { type: 'open' }>
+  const watches = (kid: { got: ToTkWorker[] }) => kid.got.filter((m) => m.type === 'watch')
+
+  it('opens the worker not watching unless it was made watching, and always says which', () => {
+    h = harness()
+    expect(opened(h.kids[0]).watch).toBe(false)
+    h.sup.shutdown()
+    h = harness({ watching: true })
+    expect(opened(h.kids[0]).watch).toBe(true)
+  })
+
+  it('setWatching tells a listening worker once, and a worker restarted after a crash is opened watching', () => {
+    h = harness()
+    expect(h.sup.isWatching()).toBe(false)
+    h.sup.setWatching()
+    h.sup.setWatching()
+    expect(h.sup.isWatching()).toBe(true)
+    expect(watches(h.kids[0])).toHaveLength(1)
+    h.last().exit(); vi.advanceTimersByTime(300)
+    expect(h.fork).toHaveBeenCalledTimes(2)
+    expect(opened(h.kids[1]).watch).toBe(true)
+  })
+
+  it('setWatching is held until the worker is ready, then sent once', () => {
+    h = harness({ autoReady: false })
+    h.sup.setWatching()
+    expect(h.kids[0].got.map((m) => m.type)).toEqual(['open'])
+    expect(opened(h.kids[0]).watch).toBe(false)
+    h.ready()
+    expect(watches(h.kids[0])).toHaveLength(1)
+  })
+
+  it('a supervisor shut down is told nothing', () => {
+    h = harness()
+    h.sup.shutdown()
+    h.sup.setWatching()
+    expect(watches(h.kids[0])).toHaveLength(0)
+  })
+
+  it('the transcript a session reported is sent again at ready with its account, and only when there is one', () => {
+    h = harness({ autoReady: false })
+    const A = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+    const B = '7d2a9e10-4b3c-4d5e-8f60-718293a4b5c6'
+    h.sup.setSessionAccount(A, 'claude:acct-a', '/p/a.jsonl')
+    h.sup.setSessionAccount(B, 'claude:acct-a')
+    h.ready()
+    expect(h.kids[0].got.filter((m) => m.type === 'set-session-account')).toEqual([
+      { type: 'set-session-account', sessionId: A, accountKey: 'claude:acct-a', transcriptPath: '/p/a.jsonl' },
+      { type: 'set-session-account', sessionId: B, accountKey: 'claude:acct-a' },
+    ])
+    // To a worker that is listening it goes at once, path and all.
+    h.sup.setSessionAccount(A, 'claude:acct-b', '/q/a.jsonl')
+    expect(h.kids[0].got.filter((m) => m.type === 'set-session-account').at(-1)).toEqual({ type: 'set-session-account', sessionId: A, accountKey: 'claude:acct-b', transcriptPath: '/q/a.jsonl' })
+    // And again to a restarted one: the latest per session, its path with it.
+    h.last().exit(); vi.advanceTimersByTime(300)
+    h.ready()
+    expect(h.kids[1].got.filter((m) => m.type === 'set-session-account')).toEqual([
+      { type: 'set-session-account', sessionId: B, accountKey: 'claude:acct-a' },
+      { type: 'set-session-account', sessionId: A, accountKey: 'claude:acct-b', transcriptPath: '/q/a.jsonl' },
+    ])
+  })
+
+  it('what a stopped supervisor kept is handed on with its paths', () => {
+    h = harness()
+    const A = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
+    h.sup.setSessionAccount(A, 'claude:acct-a', '/p/a.jsonl')
+    expect(h.sup.keptSessionAccounts()).toEqual([[A, 'claude:acct-a', '/p/a.jsonl']])
+    const handedOn = new TokenomicsSupervisor({
+      forkChild: (() => { throw new Error('never started') }) as never, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: () => {},
+      sessionAccounts: [[A, 'claude:acct-a', '/p/a.jsonl']],
+    })
+    expect(handedOn.keptSessionAccounts()).toEqual([[A, 'claude:acct-a', '/p/a.jsonl']])
+    handedOn.shutdown()
+  })
+
+  it('a path is not kept for a session that is dropped, and the paths are bounded as the accounts are', () => {
+    h = harness({ autoReady: false })
+    const id = (i: number) => `${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`
+    for (let i = 0; i <= 4096; i++) h.sup.setSessionAccount(id(i), 'claude:acct-a', `/p/${i}.jsonl`)
+    const kept = h.sup.keptSessionAccounts()
+    expect(kept).toHaveLength(4096)
+    expect(kept[0]).toEqual([id(1), 'claude:acct-a', '/p/1.jsonl'])
+    expect(kept.at(-1)).toEqual([id(4096), 'claude:acct-a', '/p/4096.jsonl'])
+    expect(kept.some(([sessionId]) => sessionId === id(0))).toBe(false)
+  })
+
+  describe('whenReady', () => {
+    it('is settled at once for a worker that is listening', async () => {
+      h = harness()
+      await expect(h.sup.whenReady()).resolves.toBeUndefined()
+    })
+
+    it('waits for ready, and then resolves', async () => {
+      h = harness({ autoReady: false })
+      let done = false
+      const w = h.sup.whenReady().then(() => { done = true })
+      await Promise.resolve()
+      expect(done).toBe(false)
+      h.ready()
+      await w
+      expect(done).toBe(true)
+      // No timer is left behind by the wait.
+      expect(vi.getTimerCount()).toBeLessThanOrEqual(1)
+    })
+
+    it('rejects when the worker reports a fault before it is ready, not after the timeout', async () => {
+      h = harness({ autoReady: false })
+      const w = h.sup.whenReady()
+      h.last().t.emitToMain({ type: 'error', message: 'open failed: disk I/O error' })
+      await expect(w).rejects.toThrow('open failed')
+    })
+
+    it('rejects after the query timeout when nothing comes', async () => {
+      h = harness({ autoReady: false, queryTimeoutMs: 5000 })
+      const w = h.sup.whenReady()
+      const failed = expect(w).rejects.toThrow('not ready after 5000ms')
+      await vi.advanceTimersByTimeAsync(5000)
+      await failed
+    })
+
+    /** What a call to whenReady has come to after the microtasks ran and no
+     *  timer was moved: still 'waiting', or the reason it was refused. */
+    const outcomeNow = async (sup: TokenomicsSupervisor): Promise<string> => {
+      let outcome = 'waiting'
+      void sup.whenReady().then(() => { outcome = 'ready' }, (e: Error) => { outcome = e.message })
+      await Promise.resolve()
+      return outcome
+    }
+
+    it('rejects at once, not after the timeout, when the restarts were already used up', async () => {
+      h = harness({ maxRestarts: 1, autoReady: false, queryTimeoutMs: 5000 })
+      h.last().exit(); vi.advanceTimersByTime(300)    // the one restart
+      h.last().exit(); vi.advanceTimersByTime(60_000)
+      expect(rowOf(h.sup).state).toBe('degraded')
+      expect(await outcomeNow(h.sup)).toBe('tokenomics worker out of restarts')
+    })
+
+    it('rejects at once, not after the timeout, when the worker reported a fault before the call and never became ready', async () => {
+      h = harness({ autoReady: false, queryTimeoutMs: 5000 })
+      h.last().t.emitToMain({ type: 'error', message: 'open failed: disk I/O error' })
+      expect(await outcomeNow(h.sup)).toBe('open failed: disk I/O error')
+    })
+
+    it('a worker that exited and is to be forked again is still waited for', async () => {
+      h = harness({ autoReady: false, queryTimeoutMs: 5000 })
+      h.last().exit()                                  // exited; the next one is forked after the backoff
+      expect(await outcomeNow(h.sup)).toBe('waiting')
+      vi.advanceTimersByTime(300)
+      h.ready()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await outcomeNow(h.sup)).toBe('ready')
+    })
+
+    it('a worker that is ready and then reports an error is still ready', async () => {
+      h = harness()
+      h.last().t.emitToMain({ type: 'error', message: 'worker handling failed: x' })
+      expect(await outcomeNow(h.sup)).toBe('ready')
+    })
+
+    it('rejects when the supervisor is shut down meanwhile, and at once after', async () => {
+      h = harness({ autoReady: false })
+      const w = h.sup.whenReady()
+      h.sup.shutdown()
+      await expect(w).rejects.toThrow('shut')
+      await expect(h.sup.whenReady()).rejects.toThrow('shut')
+      expect(vi.getTimerCount()).toBe(0)
+    })
+  })
+
+  it('its Services row is an on-demand one, whatever its state', () => {
+    h = harness()
+    const row = (h.sup.getDiagnosticsSnapshot().services[0]) as { onDemand?: boolean; state: string }
+    expect(row.state).toBe('listening')
+    expect(row.onDemand).toBe(true)
+    h.sup.shutdown()
+    expect((h.sup.getDiagnosticsSnapshot().services[0] as { onDemand?: boolean }).onDemand).toBe(true)
   })
 })

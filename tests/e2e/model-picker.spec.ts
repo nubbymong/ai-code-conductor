@@ -1,11 +1,11 @@
 /**
  * E2E: the versioned model picker (#385), driven in the REAL packaged app.
  *
- * Before #385 the "Starting model" picker offered only family ALIASES (opus,
+ * Before the versioned rows the starting-model picker offered only family ALIASES (opus,
  * sonnet, …); a user could not pin an exact release, and a stored versioned id
  * had no row to show as selected. This proves the fix end-to-end:
- *   1. a PINNED versioned row ("Opus 4.6" -> claude-opus-4-6) appears under its
- *      family <optgroup> in the dialog's model picker and is selectable, and
+ *   1. a PINNED versioned row ("Opus 4.6" -> claude-opus-4-6) appears in the
+ *      config editor's Model menu and is selectable, and
  *   2. the chosen id round-trips UNCHANGED into the persisted config on disk
  *      (configs.json in the isolated data dir) — no alias flattening.
  *
@@ -17,6 +17,7 @@ import { test, expect } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { editorOf, editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 
 let ctx: IsolatedApp
 let page: IsolatedApp['page']
@@ -52,71 +53,43 @@ async function shot(name: string) {
   await test.info().attach(name, { path: file, contentType: 'image/png' })
 }
 
-// Same visually-hidden-radio-in-a-label pattern the permutations spec drives:
-// click the CARD (the <label>), assert on the <input>.
-const providerCard = (v: string) =>
-  page.locator(`[role="radiogroup"][aria-label="Provider"] label:has(input[value="${v}"])`)
-const transportCard = (v: string) =>
-  page.locator(`[role="radiogroup"][aria-label="Connection"] label:has(input[value="${v}"])`)
-
-// One shared app instance: a previously-open dialog would block the sidebar
-// button, so close it via Cancel first (Escape does not close this dialog).
-// The dialog's own testids (session-dialog-cancel/-submit) are the stable
+// One shared app instance: a previously-open editor would block the sidebar
+// button, so the helper closes it via Cancel first (Escape does not close it).
+// The editor's own testids (config-editor-cancel/-submit) are the stable
 // anchors — bare `button:has-text("Cancel")` can match other dialogs.
-async function openDialog() {
-  const cancel = page.locator('[data-testid="session-dialog-cancel"]')
-  if (await cancel.isVisible().catch(() => false)) {
-    await cancel.click()
-    await expect(page.locator('text=New saved config')).toHaveCount(0)
-  }
-  // Two-mode panel: open the Saved tab first (the panel defaults to Running),
-  // then the central "+ New" button's Config option (#483).
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 10000 })
-}
 
 test.describe('Model picker — versioned ids (#385)', () => {
   test('a pinned versioned row is selectable and round-trips into the persisted config', async () => {
     // A real config create launches the config (spawns a PTY) — needs headroom.
     test.setTimeout(120000)
 
-    await openDialog()
-    await providerCard('claude').click()
-    await transportCard('local').click()
-    await expect(page.locator('text=Starting model')).toBeVisible()
+    await openNewConfigEditor(page)
+    await pickEditorHarness(page, 'claude')
 
-    // The dialog's model control is the native <select> under "Starting model".
-    // Several <select>s exist (model, permission mode, group, section); the one
-    // offering the pinned id is unambiguously the model picker.
-    const modelSelect = page
-      .locator('select')
-      .filter({ has: page.locator('option[value="claude-opus-4-6"]') })
-      .first()
-    await expect(modelSelect).toHaveCount(1)
+    // The editor's Model field is a menu (the one the status strip draws): the
+    // PINNED versioned row carries the EXACT versioned id as its value (not a
+    // flattened alias) — the row that was added. An older pin sits in the menu's
+    // More versions fold, so the fold is opened when the row is not shown.
+    await page.locator('[data-testid="model-control"]').click()
+    const pinned = page.locator('[data-testid="model-menu"] [data-testid="model-menu-item"][value="claude-opus-4-6"]')
+    if (!(await pinned.isVisible().catch(() => false))) await page.locator('[data-testid="model-menu-more"]').click()
+    await expect(pinned).toHaveCount(1)
+    await expect(pinned).toContainText('Opus 4.6')
 
-    // The PINNED versioned row is present, sits under a family <optgroup>, and
-    // carries the EXACT versioned id as its value (not a flattened alias) — this
-    // is the row #385 added. modelGroupsFromRegistry renders each family's pins
-    // in their own <optgroup>, so this asserts the versioned id actually appears.
-    await expect(modelSelect.locator('optgroup option[value="claude-opus-4-6"]')).toHaveCount(1)
-    await expect(modelSelect.locator('option[value="claude-opus-4-6"]')).toHaveText('Opus 4.6')
-
-    // Selectable: choosing it sticks.
-    await modelSelect.selectOption('claude-opus-4-6')
-    await expect(modelSelect).toHaveValue('claude-opus-4-6')
+    // Selectable: choosing it sticks, and the field says it.
+    await pinned.click()
+    await expect(page.locator('[data-testid="model-control"]')).toContainText('Opus 4.6')
 
     // Fill the remaining required fields (Claude × Local needs an absolute
     // working directory and a label). The isolated data dir is an absolute path.
-    await page.locator('input[placeholder*="path"]').first().fill(ctx.dataDir)
-    await page.locator('input[placeholder="e.g. App Dev"]').fill('E2E Opus46')
+    await fillEditorFolder(page, ctx.dataDir)
+    await fillEditorName(page, 'E2E Opus46')
 
     await shot('model-picker-opus46-selected.png')
 
-    await page.locator('[data-testid="session-dialog-submit"]').click()
-    // The dialog closes on a successful create...
-    await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: 15000 })
+    await editorSave(page).click()
+    // The editor closes on a successful create...
+    await expect(editorOf(page)).toHaveCount(0, { timeout: 15000 })
     // ...and the config appears as a row in the Saved panel. The create also
     // launches the config, and the sidebar follows the new session to the
     // Running tab (Sidebar.tsx launchFromConfig), which hides the Saved

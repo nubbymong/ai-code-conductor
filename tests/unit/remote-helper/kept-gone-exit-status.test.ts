@@ -1,6 +1,6 @@
 /**
  * A kept tab whose holder is gone from its machine (plan 2.1.3-beta.19
- * section 1.2; aicc_planning#437; the Rocky host line's in-feature finding 1).
+ * section 1.2; the Rocky host line's in-feature finding 1).
  *
  * On Rocky, with the holder's tree ended on the host as a restart would, the
  * tab tried for 96 s and then said its session "runs on there", while the

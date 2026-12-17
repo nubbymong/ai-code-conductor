@@ -58,7 +58,7 @@ export function openCommandTerminal(opts: { label: string; command: string }): s
     sessionType: 'local',
     shellOnly: true,
     transient: true,
-    // The stored shape of a terminal-only session (see SessionDialog).
+    // The stored shape of a terminal-only session (see the config editor, ConfigEditor.tsx).
     provider: 'claude',
     terminalOptions: installTerminalOptions(opts.command),
   })

@@ -12,7 +12,7 @@ import { useSentinelStore } from '../stores/sentinelStore'
 import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
-import { CardGlyph } from './sidebar/Badges'
+import { HarnessGlyph } from './sidebar/Badges'
 import { CapWord } from './ui/Cap'
 
 interface Props {
@@ -52,7 +52,7 @@ const STATUS_COLORS: Record<string, string> = {
   major_outage: 'bg-red',
 }
 
-/** planning #567 (mockup v7): a part that is not operational is tinted in
+/** Mockup v7: a part that is not operational is tinted in
  *  its tone and says its word in it (styles.css .cap-part[data-tone]). */
 const STATUS_TONES: Record<string, string> = {
   under_maintenance: 'info',
@@ -100,7 +100,7 @@ interface StatusPillProps {
 }
 
 /**
- * One part of a provider's cap (planning #567, the approved sidebar mockup
+ * One part of a provider's cap (the approved sidebar mockup
  * v7's title bar): a dot in its status's colour and its word. While it is
  * not operational it is tinted in its tone and says how (styles.css .cap);
  * the word eases in and out (CapWord).
@@ -294,7 +294,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             {/* Its logo, in the harness colour (styles.css [data-harness]),
                 and Sentinel's mark on it (2.1.3-beta.36). */}
             <span className="cap-logo" data-harness="claude">
-              <span className="cap-glyph" role="img" aria-label="Claude Code" title="Claude Code"><CardGlyph name="h-claude" /></span>
+              <span className="cap-glyph" role="img" aria-label="Claude Code" title="Claude Code"><HarnessGlyph harness="claude" /></span>
               <HarnessMark harness="claude" />
             </span>
             <StatusPill label="Code" status={serviceStatus?.claudeCode?.status} />
@@ -308,7 +308,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
         {codexReadAt && (
           <span className="cap" role="group" aria-label="Codex" title={codexTooltip} data-testid="status-group-codex">
             <span className="cap-logo" data-harness="codex">
-              <span className="cap-glyph" role="img" aria-label="Codex" title="Codex"><CardGlyph name="h-codex" /></span>
+              <span className="cap-glyph" role="img" aria-label="Codex" title="Codex"><HarnessGlyph harness="codex" /></span>
               <HarnessMark harness="codex" />
             </span>
             <StatusPill label="Codex" word="CLI" status={serviceStatus?.codexCli?.status} />

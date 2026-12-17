@@ -2,8 +2,8 @@
 //
 // Two tabs carry it: a new account's (useAddAccount) and a re-auth of an
 // existing one (useReauthAccount, `signInAgain`). The re-auth tab used to say
-// "Setting up a new account", the wrong words for an account that exists
-// (nubbymong/aicc_planning#444). Starting Claude Code in that tab renews a
+// "Setting up a new account", the wrong words for an account that exists.
+// Starting Claude Code in that tab renews a
 // sign-in that is still valid by itself; only one that has truly expired
 // needs /login, and then as the same account. Either way the tab notices once
 // the account's credentials change (the re-auth poll).
@@ -15,7 +15,7 @@
 //
 // The tab starts Claude Code itself (signInTabStartsClaude, main's
 // buildClaudeSignInLine), the one a Claude tab would start, so the banner
-// never asks the user to type `claude` (nubbymong/aicc_planning#458). On
+// never asks the user to type `claude`. On
 // Windows that typed name could run npm's claude.ps1, which the default
 // script policy refuses, and the account was never signed in.
 

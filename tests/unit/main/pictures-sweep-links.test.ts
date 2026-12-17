@@ -1,6 +1,6 @@
 // [CI, VM] The pictures folder's sweep, summary and Clear against REAL links
-// (2.1.3-beta.32, plan v3.3 D17, D18, D22, section 3.2 L2.4, L2.5; planning
-// #554; src/main/pictures-sweep.ts): junctions on Windows, symbolic links
+// (2.1.3-beta.32, plan v3.3 D17, D18, D22, section 3.2 L2.4, L2.5;
+// src/main/pictures-sweep.ts): junctions on Windows, symbolic links
 // elsewhere, planted in a temp folder of this file's own. Nothing here follows
 // a link: a link named like one of the app's pictures is not taken, and a
 // linked folder is never read into. The rest is pictures-folder.test.ts.

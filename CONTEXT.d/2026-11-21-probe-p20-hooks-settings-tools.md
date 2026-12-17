@@ -1,6 +1,6 @@
 ## 2026-11-21 -- Probe P20: a hook endpoint that is gone, files read again, and tools/list_changed (S16's second half, steps 2, 4 and 6)
 
-Plan 2.1.3-beta.13, section C1 (aicc_planning#376, and #358's ADR half). Step 1 of
+Plan 2.1.3-beta.13, section C1. Step 1 of
 CONTEXT.d/2026-11-19-what-a-held-agent-session-needs.md. No product code.
 
 **What was built.** `helper/probes/p20-probe.cjs` (the driver, the hook endpoint and the

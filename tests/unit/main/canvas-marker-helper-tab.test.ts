@@ -1,4 +1,4 @@
-// [host] 2.1.3-beta.19 section 6.1 (aicc_planning#440): an Agent Canvas
+// [host] 2.1.3-beta.19 section 6.1: an Agent Canvas
 // marker line into a Claude Code tab that runs through the session helper on
 // its machine goes as the line, then its Enter as its own write.
 //
@@ -30,7 +30,7 @@
 // PR 763 fix round 7: when the run ends between the line and its Enter, the
 // canvas is told once that the note was not sent (session-gone). Red at
 // 643f0cf3: it was told nothing, and showed the note as sent.
-// 2.1.3-beta.25 plan phase 6 (aicc_planning#484): an SSH Persistent tab
+// 2.1.3-beta.25 plan phase 6: an SSH Persistent tab
 // through the helper (its run takes owed writes: RemoteHelperPty) that is
 // closed, restarted or quit in that gap lets go of its session only once the
 // Enter went, so the note is sent, and the clear tells the canvas nothing

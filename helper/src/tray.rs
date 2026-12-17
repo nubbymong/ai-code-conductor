@@ -88,7 +88,14 @@
 //!   icon, tip and notice as a silent app; no new state or colour), and both
 //!   clearing ends it. Neither counts while the mark says "update"
 //!   (`app_stalled`), and a stall that begins within `WOKE_QUIET` of a wake
-//!   gives no notice, as before.
+//!   gives no notice, as before;
+//! - from 2.1.3-beta.39 (FRZ39) the icon and its tip say it as they did (at
+//!   `HUNG_AFTER` for a window that does not answer, at `SETTLE` for sessions
+//!   let go of), and the notice waits until the app has been silent for
+//!   `notice::NOTICE_AFTER` (20 s): the longest of the three silences
+//!   (`quiet_for`: the sessions', `Hang::quiet` and the page's `Since`), looked
+//!   at again when it can reach that (`until_notice`). A freeze of ten or
+//!   fifteen seconds shows the amber icon and no window.
 //!
 //! With `--agents` (the app routes agent sessions through the helper, on by
 //! default from 2.1.3-beta.38) the tray's first start for a store shows one
@@ -427,6 +434,71 @@ impl Hang {
             *run = Misses { since: now, windows_said: false };
         }
     }
+
+    /// How long the window has gone unanswered, as of `now`: the run of
+    /// misses so far (None: it answered, or there is no window to ask).
+    pub fn quiet(&self, now: Instant) -> Option<Duration> {
+        self.run.map(|run| now.saturating_duration_since(run.since))
+    }
+}
+
+/// When something began, while it holds: the app's page not answering
+/// (`page_stalls`), whose running mark says it does but not for how long.
+#[derive(Debug, Default)]
+pub struct Since {
+    at: Option<Instant>,
+}
+
+impl Since {
+    pub fn new() -> Since {
+        Since::default()
+    }
+
+    /// One look at `now`: it holds, or it does not (which ends it).
+    pub fn look(&mut self, holds: bool, now: Instant) {
+        if holds {
+            self.at.get_or_insert(now);
+        } else {
+            self.at = None;
+        }
+    }
+
+    /// How long it has held, as of `now`; None while it does not.
+    pub fn age(&self, now: Instant) -> Option<Duration> {
+        self.at.map(|at| now.saturating_duration_since(at))
+    }
+
+    /// The PC slept (`slept`): what held counts from `now`.
+    pub fn restart(&mut self, now: Instant) {
+        if self.at.is_some() {
+            self.at = Some(now);
+        }
+    }
+
+    /// A new app process, or none: nothing holds.
+    pub fn reset(&mut self) {
+        self.at = None;
+    }
+}
+
+/// Whether the app's mark says its page does not answer, and the app is not
+/// closing for an update (`app_stalled`'s page half).
+pub fn page_stalls(mark: Option<&[u8]>, app_pid: u32) -> bool {
+    went_of(mark) != Went::Update && page_stalled_of(mark, app_pid)
+}
+
+/// How long the app has been silent: the longest of its silences, each as
+/// long as the tray has seen it unbroken (the held sessions let go of, the
+/// window's unanswered asks, the page's mark). Zero when none holds. The
+/// notice of a stall waits for `notice::NOTICE_AFTER` of it; the icon does not.
+pub fn quiet_for(sessions: Option<Duration>, window: Option<Duration>, page: Option<Duration>) -> Duration {
+    [sessions, window, page].into_iter().flatten().max().unwrap_or(Duration::ZERO)
+}
+
+/// How long until a stall of `quiet` has lasted `notice::NOTICE_AFTER`, when
+/// the tray must look again for its notice; None once it has.
+pub fn until_notice(quiet: Duration) -> Option<Duration> {
+    crate::notice::NOTICE_AFTER.checked_sub(quiet).filter(|left| !left.is_zero())
 }
 
 /// The decision with the app's own stall (`app_stalled`) in it: an app that
@@ -986,9 +1058,9 @@ pub fn hidden(raw: &[OsString]) -> ExitCode {
 #[cfg(windows)]
 mod sys {
     use super::{
-        app_stalled, ask_of, confirm_texts, counted, decide, end_held, first_notice_due, first_text, ico_frames, mark_told, mutex_name, next_look, pick, read_mark, slept, started_words, went, window_title,
-        with_stall, woke, App, Ask, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Start, Went, ANSWER_WAIT, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, FIRST_TITLE, HIDDEN,
-        LINE, OPEN_ITEM, PRODUCT, START_WAIT, WINDOW_LOOK,
+        app_stalled, ask_of, confirm_texts, counted, decide, end_held, first_notice_due, first_text, ico_frames, mark_told, mutex_name, next_look, page_stalls, pick, quiet_for, read_mark, slept, started_words,
+        until_notice, went, window_title, with_stall, woke, App, Ask, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Since, Start, Went, ANSWER_WAIT, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER,
+        EXIT_FAILED, FIRST_TITLE, HIDDEN, LINE, OPEN_ITEM, PRODUCT, START_WAIT, WINDOW_LOOK,
     };
     use crate::cmdline::build_command_line;
     use crate::detach::{self, DetachedChild};
@@ -1962,6 +2034,9 @@ mod sys {
         // answering by the running mark), looked at every WINDOW_LOOK while
         // its process runs, and at no other time.
         let mut hang = Hang::new();
+        // 2.1.3-beta.39 (FRZ39): how long its page has not answered by the
+        // mark, for the notice's wait (`notice::NOTICE_AFTER`).
+        let mut page = Since::new();
         let mut stalled = false;
         let mut probe_at: Option<Instant> = Some(Instant::now() + WINDOW_LOOK);
         let mut records: Vec<Record> = Vec::new();
@@ -1997,6 +2072,7 @@ mod sys {
                 app = AppWatch::open(pid, &start.store);
                 silence.reset();
                 hang.reset();
+                page.reset();
                 stalled = false;
                 probe_at = Some(Instant::now() + WINDOW_LOOK);
                 due = true;
@@ -2004,6 +2080,7 @@ mod sys {
             if app.state() != App::Running {
                 // Gone: no window to ask; what it did says nothing more.
                 probe_at = None;
+                page.reset();
                 if stalled {
                     stalled = false;
                     due = true;
@@ -2012,9 +2089,11 @@ mod sys {
                 let asked = Instant::now();
                 if slept(Some(at), asked) {
                     hang.restart(asked);
+                    page.restart(asked);
                 }
                 let hung = hang.look(window_answers(app.pid, &mut app.window), asked);
                 let mark = read_mark(&start.store).ok().flatten();
+                page.look(page_stalls(mark.as_deref(), app.pid), asked);
                 let now_stalled = app_stalled(hung, mark.as_deref(), app.pid);
                 if now_stalled != stalled {
                     stalled = now_stalled;
@@ -2050,11 +2129,19 @@ mod sys {
                     Decision::End => break,
                     Decision::Show(now) => now,
                 };
-                match rules.look(Facts { app: Some(state), shown: now, silent: silent_for.is_some(), late }) {
+                // How long the app has been silent, by its longest silence:
+                // the icon says a stall at once, the notice waits for
+                // `notice::NOTICE_AFTER` of this.
+                let quiet = if state == App::Running { quiet_for(silent_for, hang.quiet(at), page.age(at)) } else { Duration::ZERO };
+                match rules.look(Facts { app: Some(state), shown: now, silent: silent_for.is_some(), late, quiet }) {
                     Some(says) => note.show(says, if key.is_null() { icons[now.light().index()] } else { key }),
                     None => note.hide(),
                 }
                 let mut wait = next_look(&now, silent_for);
+                // A stall whose notice is not due yet: look again when it is.
+                if let (Shown::NotResponding { .. }, Some(left)) = (now, until_notice(quiet)) {
+                    wait = Some(wait.map_or(left, |w| w.min(left)));
+                }
                 if store_watch.is_none() {
                     wait = Some(wait.map_or(CLOSED_LOOK, |w| w.min(CLOSED_LOOK)));
                 }

@@ -251,7 +251,7 @@ describe('Set up Codex: focus follows the page\'s primary control', () => {
     expect(focused()).toBe('codex-setup-check-again')
   })
 
-  // aicc_planning#288: the off-PATH notice takes the commands' place, and
+  // The off-PATH notice takes the commands' place, and
   // its Add it to PATH for me is the page's primary control then. While the
   // entry check is out the page says it is checking, so focus goes straight
   // there, with no stop on an install command first.

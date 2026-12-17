@@ -12,7 +12,7 @@
  * read by a shell, and anything else is refused before an argv is built.
  *
  * The failure words are the machine's own reason, cut to a state of at most
- * three words (the owner's rule of planning #565): the whole line it printed
+ * three words (the owner's rule): the whole line it printed
  * goes to the toast's Copy line.
  */
 
@@ -79,6 +79,8 @@ export const UPDATE_FAILURE_WORDS = {
   installerOnly: 'Installer only',
   notVersion: 'No release read',
   refused: 'Not allowed',
+  /** A tab in a container: the program there is the container's own to install (2.1.3-beta.39). */
+  container: 'In a container',
 } as const
 
 /** The failures a Retry never changes: the install is one the app has no

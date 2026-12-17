@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #498, then 2.1.3-beta.34 (the approved "Restart session" mockup
+ * Then 2.1.3-beta.34 (the approved "Restart session" mockup
  * v2, canvas 838cdcb5): the status line's one Restart on a tab that runs
  * Claude Code or Codex on another machine through the session helper
  * (components/RestartControl.tsx, lib/restartRun.ts,

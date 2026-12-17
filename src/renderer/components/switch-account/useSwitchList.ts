@@ -1,5 +1,5 @@
-// The Switch Account list of one tab (2.1.3-beta.33, nubbymong/aicc_planning
-// #550): the session menu's list and the dialog behind "Other accounts..."
+// The Switch Account list of one tab (2.1.3-beta.33):
+// the session menu's list and the dialog behind "Other accounts..."
 // read it, so the two never disagree.
 //
 // Its source is the Accounts page's, never a reading of its own:

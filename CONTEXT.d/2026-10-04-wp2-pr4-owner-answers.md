@@ -55,7 +55,7 @@ moves its rows.
   pinned to 1.79.4, clearing the braces advisory from the runtime set
   (eb6c9a02); the remaining http-cache-semantics advisory is recorded as an
   explicit 2.1.1 exception on the build path only, with its exposure
-  assessment and a follow-up for 2.2 (aicc_planning#127). http-cache-semantics
+  assessment and a follow-up for 2.2. http-cache-semantics
   4.3.0, published after the records commit, is not taken: it is unverified
   as a fix. The sass pin is dropped once excalidraw declares sass >= 1.79.
 - **Review fix pass.** The round's spec and quality reviews and its ADR-009

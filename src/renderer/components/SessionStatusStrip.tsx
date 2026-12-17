@@ -181,7 +181,7 @@ function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: 
   )
 }
 
-/** 2.1.3-beta.19 section 3 (aicc_planning#434): the strip's note for a tab
+/** 2.1.3-beta.19 section 3: the strip's note for a tab
  *  through the session helper, in place of the per-model weekly bars and
  *  extra usage it cannot show (main's reason, session.remoteUsageNotShown),
  *  or nothing. Never an empty or zero bar. In the words of the tab's
@@ -211,7 +211,7 @@ function nameByEmail(email: string, profiles: Parameters<typeof resolveAccountNa
 // so the telemetry and the Mode/Model/Compact/Restart writes always key off
 // THIS terminal's session -- not whatever the globally-active session is.
 //
-// 2.1.3-beta.32 (planning #553, lane L19): the tab's toast rises out of the
+// 2.1.3-beta.32 (lane L19): the tab's toast rises out of the
 // strip's top-left corner. Its anchor is a line of no height drawn just
 // above the strip (components/TabToast.tsx), so a notice takes no room and
 // the strip and the terminal above it never move. It is drawn when the strip
@@ -350,7 +350,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   }
   const onCompact = () => {
     if (isClaude) { typeForClaude('/compact\n'); return }
-    // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on another machine
+    // 2.1.3-beta.25 plan phase 3: on another machine
     // main types it, reading the holder's screen there with the stricter
     // check (lib/codexComposer.ts typeCodexCommandOnMachine); its answer is
     // said only while the strip still shows the tab it was pressed on.
@@ -458,19 +458,19 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   )
 
   // The share used: the tokens over Claude Code's auto-compact level where the
-  // session has one below its window, else over the window (planning #525,
-  // statusContextReading), so the bar, the percentage and the colour all
+  // session has one below its window, else over the window
+  // (statusContextReading), so the bar, the percentage and the colour all
   // measure up to where Claude Code compacts.
   const pct = session.contextPercent ?? 0
   // The share as shown, a whole percent. The share itself is unrounded (the
-  // tokens over the level or the window, planning #524), so the colour reads
+  // tokens over the level or the window), so the colour reads
   // the shown figure: 69.6 shows as 70% in the 70% colour, as the card does.
   const shownPct = Math.round(pct)
   // Context-meter thresholds: >85 danger, >=70 warning -- carried over from
   // the BottomBar middle zone verbatim.
   const ctxColor = shownPct > 85 ? 'var(--status-danger)' : shownPct >= 70 ? 'var(--status-warning)' : 'var(--text-muted)'
 
-  // The token figure and the context meter beside it (planning #525). With an
+  // The token figure and the context meter beside it. With an
   // auto-compact level the figure is "258k / 400k (1.0m)": the tokens over the
   // level, then the window in brackets. Where the meter's track is drawn, the
   // window is its own element in the meter's give box, so it drops, whole,
@@ -486,7 +486,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const windowInBrackets = tokensOverLevel != null ? ` (${formatTokens(session.contextWindowSize!)})` : null
   const windowGivesWay = windowInBrackets != null && showContextMeter
 
-  // The row's last figures, in their own give box (planning #526): on a
+  // The row's last figures, in their own give box: on a
   // narrow strip the duration drops first, then the lines changed (+ and -
   // together), then the cost, each whole (session-strip-layout.ts,
   // STRIP_FIGURES_GIVE_CLASS). The box's title names every figure it holds,

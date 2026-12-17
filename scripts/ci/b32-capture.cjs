@@ -12,7 +12,7 @@
  *     B32_CAPTURE_CLI names (the job's real install), on terminals of 80 and
  *     120 columns for F15, then on one of 120 columns that starts a
  *     background agent and then a workflow, for F13 and F14, then (lane
- *     L18b, planning #568) with a session name of 200 characters, longer
+ *     L18b) with a session name of 200 characters, longer
  *     than the row, at 80 and 120 columns: set with --name at the start
  *     (border-name-claude-*) and with /rename in the session
  *     (border-rename-claude-*), then with --name and names that fit the row
@@ -142,7 +142,7 @@ const WORKFLOW_SCRIPT = [
   'return out',
 ].join('\n');
 
-/** Lane L18b (planning #568): a session name longer than any row, 200
+/** Lane L18b: a session name longer than any row, 200
  *  characters. Each word nNNN names the index of its n in the name, so any
  *  piece of it drawn says where in the name it is; the name starts B32-HEAD
  *  and ends B32-TAILEND, so a cut at either end shows. Letters, digits,
@@ -914,7 +914,7 @@ async function runClaude(out) {
     summary.runs.push({ name: r.name, reached: r.reached, why: r.why });
     summary.hookLines = keepLog(path.join(dirs.logs, 'hooks.log'), path.join(out, 'f13-hooks.log'), spec);
     summary.statusLines = keepLog(path.join(dirs.logs, 'status.log'), path.join(out, 'f13-status.log'), spec);
-    // Lane L18b (planning #568): the session's name, LONG_NAME, longer than
+    // Lane L18b: the session's name, LONG_NAME, longer than
     // the row, at 80 and 120 columns, set as a user sets it: at the start
     // with --name (Claude Code's own option, "Set a display name for this
     // session (shown in the prompt box, /resume picker, and terminal

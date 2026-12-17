@@ -26,6 +26,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PathHintView, ProviderId } from '../../shared/providers'
 import { DialogButton, DialogCallout } from '../components/ui/Dialog'
 import { providerAccountActions } from '../stores/providerAccountsStore'
+import { usePageCloseEffect } from '../stores/paneOcclusionStore'
 
 /** Where a user adds a folder to PATH by hand on Windows. */
 const BY_HAND = 'in Windows, search for "Edit environment variables for your account", open Path and add it with New'
@@ -44,7 +45,7 @@ export function pathHintText(hint: PathHintView, toolName: string): string {
 }
 
 /** A hint that adds to what a surface says rather than replacing it: a
- *  restart that may help, though the tool was not seen (aicc_planning#190).
+ *  restart that may help, though the tool was not seen.
  *  The surface keeps its own "not found" words, and what a command it ran ended with, and shows this beside them. */
 export function pathHintIsNote(hint: PathHintView | undefined): boolean {
   return hint?.kind === 'restart' && hint.unresolved === true
@@ -80,14 +81,16 @@ export function PathHintNotice({ hint, toolName, providerId, testIdPrefix: P, on
   const [phase, setPhase] = useState<'offer' | 'adding' | 'declined'>('offer')
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  // False only when the notice goes for good: an Add it to PATH the user pressed
+  // is answered while its page is hidden too (PageHost), and the notice takes the
+  // answer (a refusal is shown, Adding ends).
   const live = useRef(true)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => {
-    live.current = true
-    return () => {
-      live.current = false
-      if (timer.current) clearTimeout(timer.current)
-    }
+  useEffect(() => { live.current = true }, [])
+  usePageCloseEffect(() => { live.current = false })
+  // A hide lets the Copied timer go: so does the word it was timing.
+  useEffect(() => () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; setCopied(false) }
   }, [])
 
   const add = async () => {

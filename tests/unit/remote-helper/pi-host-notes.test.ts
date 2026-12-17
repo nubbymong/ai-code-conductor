@@ -11,7 +11,7 @@
  *   every path a script writes is under the user's own home (or the
  *   helper's own run folder, which only Remove's rmdir names); the only
  *   system files named are the four the probe reads, as any user may, to
- *   say what the machine is (2.1.3-beta.23, aicc_planning#464);
+ *   say what the machine is (2.1.3-beta.23);
  * - note 7: only the helper's own sessions, by its own ids: no script names
  *   tmux or screen, End on a card takes only a helper session id, and a tab's
  *   session id is the helper's own (rm and 30 hex), never another program's;
@@ -19,7 +19,7 @@
  *   and no script starts a listener.
  */
 import { describe, it, expect } from 'vitest'
-import { SCRIPT_NAMES, HOST_KEY_READS, SYSTEM_READS, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { SCRIPT_NAMES, ENGINE_PATH_WORDS, HOST_KEY_READS, SYSTEM_READS, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { execArgv } from '../../../src/main/remote-helper/ssh-exec'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { routeSshTab } from '../../../src/main/remote-helper/route'
@@ -54,23 +54,35 @@ describe('the Pi\'s note 3: no linger, no systemd --user, no /run/user', () => {
 describe('the Pi\'s note 6: no privilege', () => {
   for (const name of NAMES) {
     it(`${name}: calls no sudo, su, doas or pkexec`, () => {
-      expect(scriptText(name)).not.toMatch(/\b(sudo|su|doas|pkexec)\b/)
+      let t = scriptText(name)
+      // 2.1.3-beta.39 (containers under machines): the container script runs the machine's own container engine for
+      // a config that says the engine needs sudo, and that sudo is the engine's alone: `sudo -n`, `sudo -S -k` or the one
+      // auth-only `sudo -S -v` in front of the engine's own words (never su, doas or pkexec, and no sudo anywhere else): the one
+      // other word is the answer's own, `no-sudo`, and the check that sudo is installed (`command -v sudo`, which runs nothing).
+      if (name === 'container') {
+        const allowed = ['sudo -n "$E" "$@"', 'sudo -S -k -p "" "$E" "$@"', 'sudo -S -v -p ""', 'r sudo "$M"', 'command -v sudo >/dev/null 2>&1', 'no no-sudo']
+        for (const a of allowed) { expect(t, a).toContain(a); t = t.split(a).join('') }
+      }
+      expect(t).not.toMatch(/\b(sudo|su|doas|pkexec)\b/)
     })
   }
   it('no script names a system folder outside the probe\'s reads of what the machine is, and the only one outside the home folder is the helper\'s own run folder, named by Remove alone (an rmdir of an empty, private folder of the user\'s)', () => {
     for (const name of NAMES) {
       let t = scriptText(name)
-      // 2.1.3-beta.23 (aicc_planning#464): the probe reads what the machine
+      // 2.1.3-beta.23: the probe reads what the machine
       // is, for its card (SYSTEM_READS, held to reading only below).
       // 2.1.3-beta.32 (plan D40): and the machine's ssh host public keys (HOST_KEY_READS, reading only).
       if (name === 'probe') for (const read of [...SYSTEM_READS, ...HOST_KEY_READS]) t = t.split(read).join('')
+      // 2.1.3-beta.39 (CON39 PR 4): the container script names the container engine's usual install folders once, appended to PATH
+      // (ENGINE_FOLDERS: they are looked in for the engine's own program and read nothing; container-engine-folders.test.ts pins the list).
+      if (name === 'container') t = t.split(ENGINE_PATH_WORDS).join('')
       expect(t, name).not.toMatch(/\/(etc|var|opt|usr|root|srv|run)\//)
       if (name === 'remove') expect(t).toContain('rmdir -- "/tmp/aicc-$u"')
       else expect(t, name).not.toContain('/tmp')
     }
   })
 
-  // 2.1.3-beta.23 (aicc_planning#464): what the machine is, for its card's
+  // 2.1.3-beta.23: what the machine is, for its card's
   // mark (the ticket names os-release and the device tree's model). Every one
   // of these files can be read by any user: no privilege is asked for.
   it('the probe\'s reads of what the machine is name four files anyone may read, and only read them, bounded', () => {

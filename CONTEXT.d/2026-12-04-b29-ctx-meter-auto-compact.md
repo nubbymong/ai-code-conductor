@@ -1,6 +1,6 @@
 ## 2026-12-04 -- beta.29: the context meter reads against Claude Code's auto-compact level
 
-Premise (aicc_planning#525): after #524 the meter showed the share of the full window (258k of
+Premise: after #524 the meter showed the share of the full window (258k of
 1.0m = 26%), which hides when Claude Code compacts. Claude Code 2.1.336 compacts Fable 5.2 at 400k
 under an experiment (and at CLAUDE_CODE_AUTO_COMPACT_WINDOW for any model), and its status line
 JSON names that level nowhere: `used_percentage` is `round(tokens / level * 100)`, held to 0-100.
@@ -27,7 +27,7 @@ What changed:
   end (shares of 100 only) names none.
 - Where the bounds live: on the session record (`autoCompactBounds`, beside `autoCompactLevel`),
   set by the status subscription in the same update as the share, the tokens and the window, so
-  the strip and the card read one reading (planning #508). A Restart and an Ask Conductor revive
+  the strip and the card read one reading. A Restart and an Ask Conductor revive
   clear both; neither is persisted.
 - `statusContextReading` takes the level: the share is tokens over the level where there is one,
   else over the window. The strip's figure reads "258k / 400k (1.0m)" with a level, else

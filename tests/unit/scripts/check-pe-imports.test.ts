@@ -369,7 +369,7 @@ describe('main: the exit code CI acts on', () => {
   })
 })
 
-// 2.1.3-beta.30 (plan step L3.3, planning #530): the machine type is an argument.
+// 2.1.3-beta.30 (plan step L3.3): the machine type is an argument.
 // x64 stays the default, for the app's own helper; the arm64 Windows host helper is
 // checked with --machine arm64, by the same import rules, on any runner.
 describe('the machine type checked for: x64 unless --machine names arm64 (2.1.3-beta.30)', () => {

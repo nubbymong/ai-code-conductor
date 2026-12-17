@@ -1,5 +1,5 @@
 // A date field in the app's own grammar (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, lane L14; the approved v3 mockup's throwaway
+// lane L14; the approved v3 mockup's throwaway
 // date). It shows and writes a day as "9 Dec 2026", never in the machine's
 // locale: "09/12/2026" reads two ways, so the field refuses it, and every
 // other text it cannot read, saying why. A calendar sits behind a button.

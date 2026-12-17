@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L13: a session whose sub-flows run counts as active (aicc_planning #562, D52)
+## 2026-12-08 -- beta.32 lane L13: a session whose sub-flows run counts as active (D52)
 
 Plan 2.1.3-beta.32, lane L13 (D52, section 3.9). The owner, 2026-12-08: a session
 whose main turn has ended while its background workflows or agents run read as asleep

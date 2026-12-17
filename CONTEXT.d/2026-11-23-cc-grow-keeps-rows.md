@@ -1,6 +1,6 @@
 ## 2026-11-23 -- A Claude Code tab that grows keeps the rows above its banner
 
-Plan 2.1.3-beta.16, section B3 (aicc_planning#404). beta.15's VM line (vm:A1, the same on the
+Plan 2.1.3-beta.16, section B3. beta.15's VM line (vm:A1, the same on the
 published beta.14) read a Claude Code tab grown from 103x27 to 140x28 lose the 11 PowerShell rows
 above Claude Code's banner: after the grow they were neither on screen nor in the scrollback.
 

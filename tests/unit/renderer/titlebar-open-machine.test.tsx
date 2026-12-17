@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // Open machine in the Services overlay, as the app draws it (2.1.3-beta.32,
-// round F5n, planning #552): the overlay draws Open machine on a helper
+// round F5n): the overlay draws Open machine on a helper
 // card's menu only when it is given a way to open one (onOpenMachine), so the
 // title bar that mounts it has to carry that from the app root. The approved
 // Services v3 (canvas 3a630ec365a28249cda4d8c6) draws it. The overlay's own

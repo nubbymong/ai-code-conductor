@@ -266,7 +266,7 @@ export default function CanvasEmptyState({ sessionId, onClose }: Props) {
     [sessionId, refreshCanvas, openTiles],
   )
 
-  // 2.1.3-beta.31 (planning #536; plan section 3.4): Resume warns while this
+  // 2.1.3-beta.31 (plan section 3.4): Resume warns while this
   // tab has a canvas in flight (its own, with something owed) or a decision
   // that has not reached its agent. Resume puts the picked canvas on this tab,
   // and the conversation running here has not seen it: it does not know that

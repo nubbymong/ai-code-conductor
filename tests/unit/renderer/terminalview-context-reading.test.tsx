@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #508: a session's context reading jumped to 100% while the real
+ * A session's context reading jumped to 100% while the real
  * context was far lower (pictures pasted, workflow agents running): the strip
  * read "194k / 1.0m" beside a full red bar and "100%", and the sidebar card
  * read 100%, until the next status line put 19% back.

@@ -10,7 +10,7 @@
 // whole line is `data-reason-line`, one per section at most. The page's own
 // words are everything else (tests/unit/renderer/machines-words.test.tsx
 // walks them).
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { MACHINE_REASON_WORDS, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
@@ -363,14 +363,21 @@ export const TOAST_CLASS = 'flex items-center gap-2 min-w-0 h-7 pl-2.5 pr-3 roun
 
 export function PageToast({ toast, onGone, testId = 'machines-toast' }: { toast: Toast | null; onGone: () => void; testId?: string }) {
   const [shown, setShown] = useState(false)
+  // When this toast first showed. A hidden page has its timers let go and set up
+  // again when it is shown (PageHost): the toast then keeps the rest of its time,
+  // and one that has had all of it is gone, not shown again for another four seconds.
+  const since = useRef<{ id: number; at: number } | null>(null)
   useEffect(() => {
     if (!toast) { setShown(false); return }
+    if (since.current?.id !== toast.id) since.current = { id: toast.id, at: Date.now() }
+    const left = TOAST_MS - (Date.now() - since.current.at)
+    if (left <= 0) { setShown(false); onGone(); return }
     setShown(true)
     let leave: ReturnType<typeof setTimeout> | undefined
     const fade = setTimeout(() => {
       setShown(false)
       leave = setTimeout(onGone, TOAST_FADE_MS)
-    }, TOAST_MS)
+    }, left)
     return () => { clearTimeout(fade); if (leave !== undefined) clearTimeout(leave) }
   }, [toast, onGone])
   return (

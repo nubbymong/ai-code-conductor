@@ -1,6 +1,6 @@
 ## 2026-11-24 -- A start sweeps the Codex pick folders a kill left in TEMP; the previous Snap's page closes after its press
 
-Plan 2.1.3-beta.17, section C4 (aicc_planning#407 and #408), at origin/beta e10278e7.
+Plan 2.1.3-beta.17, section C4, at origin/beta e10278e7.
 
 - **#407, the premise read.** Each Codex launch through the resume list makes a `ccc-codex-pick-`
   folder in the temp folder (providers/codex/spawn.ts, the builder) that only the session's watcher

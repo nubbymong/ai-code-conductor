@@ -69,7 +69,10 @@ export const SENTINEL_CSS = `
 .svc-panel.sen-panel .sen-find[data-sev="warn"] { --sev: var(--status-warning); }
 .svc-panel.sen-panel .sen-find-line { display: flex; align-items: center; gap: 8px; height: 26px; }
 .svc-panel.sen-panel .sen-sev { flex: none; width: 7px; height: 7px; margin-left: 1px; border-radius: 50%; background: var(--sev); transition: background-color var(--svc-motion) var(--svc-ease), box-shadow var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease); }
-.svc-panel.sen-panel .sen-find-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-primary); transition: opacity var(--svc-motion) var(--svc-ease); }
+.svc-panel.sen-panel .sen-find-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-primary); cursor: pointer; transition: opacity var(--svc-motion) var(--svc-ease); }
+/* Open, a finding's name is read whole: it goes on to more lines, and its line grows to hold them. */
+.svc-panel.sen-panel .sen-find[data-open] .sen-find-line { height: auto; min-height: 26px; }
+.svc-panel.sen-panel .sen-find[data-open] .sen-find-n { white-space: normal; overflow-wrap: anywhere; padding: 4px 0; }
 .svc-panel.sen-panel .sen-find[data-muted] .sen-sev { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-muted); }
 .svc-panel.sen-panel .sen-find[data-muted] .sen-find-n { opacity: .5; }
 .svc-panel.sen-panel .sen-quiet { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-muted); white-space: nowrap; transition: color var(--svc-motion) var(--svc-ease), background-color var(--svc-motion) var(--svc-ease); }

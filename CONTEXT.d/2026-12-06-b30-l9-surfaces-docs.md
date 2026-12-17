@@ -1,6 +1,6 @@
 ## 2026-12-06 -- beta.30 lane L9: surfaces, docs and the release copy (items A to I)
 
-Premise: the beta.30 remote plan (planning #491, #492, #530, #519), approved v1 on the Agent
+Premise: the beta.30 remote plan, approved v1 on the Agent
 Canvas, every section 13 default standing. Lane L9 owns the long user-facing texts, the
 changelog, README and the ADRs (plan section 8). It was interrupted by a planned restart after
 two commits (fad5398f9, the entry and the version; d2490f8fd, gap G11's texts) and relaunched

@@ -1,5 +1,5 @@
 // The Accounts dashboard's pure rules (2.1.3-beta.31,
-// nubbymong/aicc_planning#534, plan 3.1): which cards a context shows, a
+// plan 3.1): which cards a context shows, a
 // throwaway's days-left mark, and the add mode's defaults. No React, no
 // IPC, no store. (2.1.3-beta.32: the overview tiles and their counts went
 // with the approved "Accounts page" mockup v1.)

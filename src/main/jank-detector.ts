@@ -5,7 +5,7 @@
 // main-thread operation in flight during the stall (main-thread-ops.ts), or
 // says that none was, rather than a constant label.
 //
-// 2.1.3-beta.24 (aicc_planning#473): a stall over LONG_STALL_MS (5 s) also
+// 2.1.3-beta.24: a stall over LONG_STALL_MS (5 s) also
 // names the last IPC call the main process began and when, by its channel's
 // name only (main-thread-ops.ts lastIpcCall), so a stall of minutes says what
 // the app last started even when no tracked operation was in flight. Still one
@@ -25,7 +25,7 @@ import { lastIpcCall, stallReport, type StallReport } from './main-thread-ops'
 
 const INTERVAL_MS = 250
 const STALL_FACTOR = 4   // log when actual gap > 4x expected (>1s here)
-/** A stall longer than this also names the last IPC call begun (aicc_planning#473). */
+/** A stall longer than this also names the last IPC call begun. */
 export const LONG_STALL_MS = 5_000
 
 export function reportIfStalled(actualGap: number, expected: number, log: (m: string) => void, label: string): void {

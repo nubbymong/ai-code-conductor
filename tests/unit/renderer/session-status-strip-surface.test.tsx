@@ -33,7 +33,7 @@ const { default: SessionStatusStrip } = await import('../../../src/renderer/comp
 let container: HTMLDivElement
 let root: Root
 /** The strip itself: the last child, after the tab toast's anchor of no
- *  height (planning #553, components/TabToast.tsx). */
+ *  height (components/TabToast.tsx). */
 const stripEl = () => container.lastElementChild as HTMLElement
 
 beforeEach(() => {

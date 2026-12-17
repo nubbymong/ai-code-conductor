@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L15: the session helper updates itself (planning #566, #532's automatic slice)
+## 2026-12-08 -- beta.32 lane L15: the session helper updates itself
 
 Owner, on pulling this into beta.32: "Yes ok". The words it answers: "the user shouldnt have to
 deal with this"; "if the helper needs upgrading it should happen seamlessly"; "clicking check to

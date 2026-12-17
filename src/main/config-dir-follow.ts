@@ -1,5 +1,5 @@
 /**
- * The CONFIG folder follows the resources folder (aicc_planning#452).
+ * The CONFIG folder follows the resources folder.
  *
  * First-run setup chooses the resources folder while the app runs, AFTER
  * start-up has already written to CONFIG in the default one (the Conductor

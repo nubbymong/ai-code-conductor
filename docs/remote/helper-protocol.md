@@ -49,8 +49,8 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   and moved over its name. Besides the host's own settings, they name the
   helper's path, the store and the session id only. `unsession` removes
   the folder once the holder's record is gone; at a Check, `sweep` removes
-  any folder whose holder is gone, and names each (from 2.1.3-beta.25,
-  aicc_planning#475); nothing else but Remove removes one. Such a session's app connection acks
+  any folder whose holder is gone, and names each (from 2.1.3-beta.25);
+  nothing else but Remove removes one. Such a session's app connection acks
   `status` and `hooks`, and `mcp` while the app serves its tools, beside
   `local`. From 2.1.3-beta.19 (section 3), beside `reads` at every start of
   such a session, launch or attach, the `field` script runs the helper's
@@ -191,7 +191,7 @@ an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6 and
 later and the earlier builds with the same fix (the 9.5p2 Windows ships among
 them), and a backslash or a `$` under 10.6 and later (a domain account is
 then written `user@domain`). Add and Check say so before connecting, and a
-tab keeps the usual SSH path with the reason. The target (name, address or
+tab starts nothing and says the reason. The target (name, address or
 config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
 the port 1 to 65535; a value that breaks its pattern stops before ssh starts.
 
@@ -254,7 +254,7 @@ refused as named.
 ## 3 askpass
 
 ssh asks for passwords, codes and host-key answers through the app's askpass
-program (per app OS; OpenSSH 8.4+, else only passphrase-free keys; it says why).
+program (per app OS; OpenSSH 8.4+, or off Windows the older rule below, else only passphrase-free keys; it says why).
 
 - **How it is reached.** Each ssh gets `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`
   and `AICC_ASKPASS_TOKEN`, random, bound to that connection and device, for
@@ -273,7 +273,7 @@ program (per app OS; OpenSSH 8.4+, else only passphrase-free keys; it says why).
 - **A failed release** (ssh ends before a hello or result, or prints
   `Permission denied`) stops release and automatic reconnect until the user acts.
 
-**As built in 2.1.3-beta.26 (planning #487).** The program is the session helper
+**As built in 2.1.3-beta.26.** The program is the session helper
 itself in its askpass mode (`helper/src/askpass.rs`: `AICC_ASKPASS_TOKEN` set and a
 first argument that is none of its commands), and the server is the app's
 `src/main/remote-helper/askpass.ts`. `AICC_ASKPASS_ENDPOINT` names the endpoint:
@@ -336,11 +336,25 @@ configuration names (GSSAPI, host-based); every other ssh signs in by key exactl
 before. A machine reached through a jump host signs in by key as before. On Windows the
 program's path goes to ssh in ASCII letters only (P2's one failure, the Windows ssh
 client's): an app folder whose name has a letter outside ASCII is given by its 8.3 short
-name, looked up once through cmd.exe. On macOS and Linux the program goes to ssh as it
-is, whatever its folder's name. Where the app cannot run this (no helper program, on
-Windows no plain short name, an ssh before 8.4), a tab whose config keeps a password
-keeps the usual SSH path and says why, and every ssh signs in by key as before and asks
-nothing, at a press of Check or Add too. A `Permission denied` of such an ssh says why:
+name, looked up once through cmd.exe, else (2.1.3-beta.39) by an owner-only copy of the
+program in this account's folder of plain ASCII under ProgramData
+(`aicc-askpass-<12 hex of a hash of the account>`), made owner-only before anything is put
+in it, named by its SHA-256 (`aicc-helper-<12 hex>.exe`), written whole and then moved into
+place, and checked against that SHA-256 before each lease (made again once when it
+changed; not run when it still does not match: key sign-in, with a note). On macOS and
+Linux the program goes to ssh as it is, whatever its folder's name. An ssh before 8.4
+ignores `SSH_ASKPASS_REQUIRE`; off Windows it runs the askpass by its older rule, with no
+terminal attached and `DISPLAY` set: the lease of such an ssh adds `DISPLAY` and the app
+starts that ssh detached (a session of its own), which the probe job
+(`scripts/ci/askpass-older-ssh-probe.sh`, OpenSSH 8.2) holds. A Windows ssh before 8.4 was
+not probed (neither with `DISPLAY` set nor with no console at all; P2 ran a 9.5 ssh with a
+hidden console, no `DISPLAY` and no `SSH_ASKPASS_REQUIRE`, which waited on the console), so
+there the ssh's version is the app's problem, until a probe holds the rule there; the app
+runs the first `ssh.exe` that `PATH` names. Where the
+app cannot run this (no helper program, on Windows no plain short name and no copy, a
+Windows ssh before 8.4), a tab whose config keeps a password starts nothing and says
+its state (No password sign-in, or Update ssh), and every ssh signs in by key as before
+and asks nothing, at a press of Check or Add too. A `Permission denied` of such an ssh says why:
 its saved password was not sent, or, for a machine whose configs keep no password, that
 the app cannot ask for a key's passphrase or a password here (`ASKPASS_TEXT.cannotAsk`),
 never to press Check.
@@ -370,15 +384,15 @@ Values come as arguments after the script; content comes on stdin.
 | `attach --session <sid> --from <offset>` | `ssh -tt`, the terminal, while connected | R9; superseded by `bridge` in step 1 (one connection per session) |
 | `bridge --store <store> --session <sid>` | `ssh -T`, the session's one connection (its terminal and its messages), while connected | step 1 (2.1.3-beta.17): copies its standard input to the holder's socket and the socket to its standard output, byte for byte; exit 0 the holder closed, 3 no holder, 2 usage, 1 otherwise |
 | `selftest`, `list`, `end --session <sid>`, each `--nonce <n>` | one-shot exec | R6 |
-| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below; aicc_planning#446); Windows from 2.1.3-beta.30 |
-| `tools` | one-shot exec, nothing on standard input; This computer runs the app's bundled helper file itself (plan 2.1.3-beta.32 D55) | 2.1.3-beta.32, helper 0.2.0 (the tools mode, below; aicc_planning#535); the app's side is plan lane L5 |
+| `run --nonce <n> --timeout <seconds>` | one `ssh -T` exec with no terminal; its request and the program's input on standard input | 2.1.3-beta.21 (protocol change 6, the one-shot run mode, below); Windows from 2.1.3-beta.30 |
+| `tools` | one-shot exec, nothing on standard input; This computer runs the app's bundled helper file itself (plan 2.1.3-beta.32 D55) | 2.1.3-beta.32, helper 0.2.0 (the tools mode, below); the app's side is plan lane L5 |
 | `memory` | one-shot exec, nothing on standard input; another machine only (This computer is read by the app itself, in a worker thread) | 2.1.3-beta.34, lane MB (the memory mode, below); the Memory page |
 
 The CLI or sudo starts `emit` (statusline and hook command, R6, R7), `mcp`
 (stdio MCP server, R8) and `askpass` (sudo wrapper, R11), each with
 `--session <sid>`. The prompt sudo passes to `askpass` is not forwarded.
-(R11's `askpass` command line was not built. From 2.1.3-beta.26, planning
-#488, sudo in a post-connect command starts the helper itself as its askpass,
+(R11's `askpass` command line was not built. From 2.1.3-beta.26,
+sudo in a post-connect command starts the helper itself as its askpass,
 in its asker mode, with no command line of its own: section 8, sudo in a
 post-connect command, and section 15, sudo asks.)
 
@@ -395,7 +409,7 @@ a side connection (ADR-030 protocol change 16).
 From 2.1.3-beta.19 `hold` takes the holder kind K (`away` | `until-ended`):
 `away` runs `--away 120`, `until-ended` runs `--until-ended`. The app reads the
 record `hold` prints with `readRecord` and uses it only when its kind is the one
-asked for. From 2.1.3-beta.26 (planning #489) `anchor` (the same values, no kind)
+asked for. From 2.1.3-beta.26 `anchor` (the same values, no kind)
 runs that `hold` with `--away 120`, not by `exec`: when it exits with a status
 other than 0 the script exits with it (3: a holder for that session runs
 already), and once the record is out it prints `AICC-RESULT <nonce> anchored
@@ -409,7 +423,7 @@ script ran the self-test's line echo, `__echo`, there before that mode came.
 `list` (section 1.2): through the launcher, list mode's one line printed as
 it is, and nothing else; the list Remove and a tab's start take, and, from 2.1.3-beta.25, the app's start-up and Machines list, the list before
 an End or a sign-out and for a session left running. It removes no session
-folder and no helper copy (aicc_planning#475: those lists run on connections
+folder and no helper copy (those lists run on connections
 the user did not start for a clean-up). From 2.1.3-beta.19 (section 6.3) to
 2.1.3-beta.24 the start-up and Machines list was a script of its own,
 `sessions`, that also removed every private session folder whose holder had
@@ -419,7 +433,7 @@ that have ended, with their socket files, and the store's old temporary
 files. `probe` adds `logind-kill`, `logind-exclude` and
 `linger` (`loginctl show-session -p KillUserProcesses` / `KillExcludeUsers
 --value`; `loginctl show-user <user> -p Linger --value`; empty when not read).
-From 2.1.3-beta.23 (aicc_planning#464) `probe` also adds `os-release` (the
+From 2.1.3-beta.23 `probe` also adds `os-release` (the
 first 4096 bytes of `/etc/os-release`, else `/usr/lib/os-release`) and `board`
 (the first 128 bytes of `/proc/device-tree/model`), each printed as one run of
 lower-case hex so nothing in the file can end its line, and `rpi-os yes` when
@@ -442,8 +456,8 @@ the install requires) has nothing under it read or removed. It prints
 `AICC-RESULT helpers-kept <folder> ...`; the app names both
 in the Check's answer and logs one line per folder, also from an answer cut
 short before its end line, but never from a last line that no line end follows
-(it may be cut inside a word) (from 2.1.3-beta.24,
-aicc_planning#442; before it, `helpers <n>`, and none went while any holder had
+(it may be cut inside a word) (from 2.1.3-beta.24;
+before it, `helpers <n>`, and none went while any holder had
 a record). Last, each session folder whose holder has no record goes, and each
 whose holder has one stays: only when `sessions/` and the folder are private
 real folders of the user's (`pv`; a link is not one) and its name is a session
@@ -457,15 +471,15 @@ next Check. It prints `AICC-RESULT sessions-removed <sid>:<bytes> ...` and
 `AICC-RESULT sessions-kept <sid> ...`; the app reads them as strictly (SID_RE,
 plain digits), says in the Check's answer how many ended sessions' files it
 removed and their total size, and logs one line per folder, removed or kept
-(from 2.1.3-beta.25, aicc_planning#475; before it, `swept <n>`). The script
+(from 2.1.3-beta.25; before it, `swept <n>`). The script
 removes each folder inside its loop and prints a kind's lines after it, and a
 dropped link does not stop it on the machine, so an answer that ends after the
 launcher's hash line and before a kind's removed line says so in the log: any
 folder it removed is not named. `list` never removes a helper folder or a
 session folder.
 
-No script's shell pattern holds a character range (from 2.1.3-beta.25,
-aicc_planning#475 recheck): each bracket names its characters one by one
+No script's shell pattern holds a character range (from 2.1.3-beta.25):
+each bracket names its characters one by one
 (`[!0123456789abcdef]`, not `[!0-9a-f]`). A range follows the host's locale
 where bash before 5.0 runs as `/bin/sh` (globasciiranges is off; RHEL and
 Rocky 8 ship bash 4.4), so under a UTF-8 locale `[A-Za-z]` also takes an e
@@ -475,7 +489,7 @@ above, and the one that picks git's variables before git runs) runs under
 `LC_ALL=C`, whose ranges go by the characters' codes.
 
 **The one-shot run mode** (ADR-030 protocol change 6, from 2.1.3-beta.21;
-aicc_planning#446; probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is
+probe PV1 of the 2.1.3-beta.21 plan, phase 6, **passed on Linux x86-64** on 28 Nov 2026 and is
 pending on arm64, helper/probes/README.md "Results"). A `codex_review` from a
 Claude Code helper tab runs on that tab's machine: the app starts, through the
 launcher, `run --nonce <n> --timeout <seconds>` on one `ssh -T` exec, beside
@@ -604,7 +618,7 @@ self-test's line echo (`__echo`, not a public command). A helper before
 a script runs it only with a helper of this version or later.
 
 **The tools mode** (from 2.1.3-beta.32, helper 0.2.0, plan v3.3 lane L4,
-aicc_planning#535; `helper/src/tools.rs`, `helper/tests/tools.rs`).
+`helper/src/tools.rs`, `helper/tests/tools.rs`).
 `aicc-helper tools` takes no argument: any, one that is not Unicode
 included, is a usage error (2), with nothing probed. It prints one line of
 JSON, version 1, and a line end, and exits 0; 1 when standard output cannot
@@ -698,7 +712,7 @@ set. The line:
   counted. A refusal that says "permission denied" (the sign-in may not use
   the engine): running, not counted. Any other failure, or no answer in
   time: not running, not counted; a stopped or starting engine can hang
-  its tool (aicc_planning#535), so a slow list is taken as not running.
+  its tool, so a slow list is taken as not running.
 - Podman (Linux): its tool found as Docker's, the same list, run as
   `podman --remote=false ps --all --format {{.State}}`, without
   `CONTAINER_HOST` and `CONTAINER_CONNECTION`. The environment and
@@ -870,7 +884,7 @@ exact version is matched, and nothing of it is written or read on the host.
   60 s in 3 of 3 runs of each form, on a second host that does not clean up at logout
   (KillUserProcesses no, Linger yes). macOS (2026-12-01): P3 held. On a host that does
   clean up (2026-12-01, KillUserProcesses yes, linger off): P3 FAILED, every holder gone
-  10 s after the exec that started it ended. From 2.1.3-beta.26 (planning #489) the app
+  10 s after the exec that started it ended. From 2.1.3-beta.26 the app
   starts each holder on such a host (not on one whose logind gave the Check no answer,
   which keeps the one-shot `hold`) with the `anchor` script (section 4), so the holder
   lives as long as that exec: the
@@ -976,7 +990,7 @@ secret-named (section 2); `files` go only into the session folder by declared
 names; `edits` name rows of the closed list below; `mode` is `external` or `held`.
 
 **A plain terminal's launch, and the post-connect command before it** (ADR-030
-protocol change 10 in part, D20; from 2.1.3-beta.26, planning #485). A Terminal
+protocol change 10 in part, D20; from 2.1.3-beta.26). A Terminal
 only tab or a partner terminal through the helper is one `term.launch`
 (section 15) with no new message, field or capability: the holder sees an
 ordinary launch. Its `argv` is the host user's login shell from the machine's
@@ -990,9 +1004,10 @@ launch that the holder answers `io` (its folder is not there, say) is sent
 once more with `cwd` the home folder, and the tab says so in one line, as the
 usual path's failed `cd` left it at home; any other launch that fails is the
 tab's end. A Terminal only tab's saved post-connect command runs first, as a
-pre-launch step in that same terminal, only on an sh-family login shell:
+pre-launch step in that same terminal. On an sh-family login shell
 `argv` is `[<shell>, '-il', '-c', <wrapper>, <shell>]`, where the wrapper is
-the app's fixed text (`POST_CONNECT_WRAPPER`):
+the app's fixed text (`POST_CONNECT_WRAPPER`; for a login shell outside the sh
+family, from 2.1.3-beta.39, see below):
 
 ```
 aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@" ;; esac; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap '[ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap '[ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i' INT; fi; eval "$aicc_post_connect"; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout; fi; exec "$0" -i
@@ -1007,24 +1022,78 @@ user's shell again as an interactive shell in its place (`exec "$0" -i`), also
 when Ctrl-C stops the command anywhere in it, a loop included (the stop guard,
 set only while the command runs: on bash outside its POSIX mode an EXIT trap,
 which its `-c` path runs after Ctrl-C, with `exit`, `logout` and the
-helper's hangup passing by it; on any other sh-family shell a trap on INT;
-planning #485 recheck C2). `exit` in the command ends the terminal with its
+helper's hangup passing by it; on any other sh-family shell a trap on INT).
+`exit` in the command ends the terminal with its
 status, as it ends the usual path's connection. On bash the wrapper's own
 functions (`exit` and `logout`) are forgotten before the shell takes its
 place (`forgetOnBash`): bash exports a function under an rc file's `set -a`
 (in its POSIX mode too), and they would reach the shell after the command
-and every bash started from it (found with planning #486). A command on a
-login shell outside the sh family keeps the usual SSH path. From
-2.1.3-beta.26 (planning #488) a sudo password saved for the command no longer
-does: its sudo is answered through the helper, and a Terminal only tab whose
-config runs in a container enters it after the command (both below). Not built yet: change 10's
+and every bash started from it. A command on a
+login shell outside the sh family (2.1.3-beta.39, lane LEG39, PR 2; until then it
+kept the usual SSH path, the reason `postCommandShell`) goes through the helper
+too, by the kind of that shell, read from its own file name
+(`loginShellKind`, `src/main/remote-helper/route.ts`): `fish`, `csh` and `tcsh`
+have a wrapper each, and any other (nu, xonsh, a PowerShell on Linux, rc) runs
+the command through the machine's `/bin/sh`. A fish or csh login shell runs only
+the command, in its own syntax, and hands its status to the machine's sh; the
+launch is `[<shell>, '-il', '-c', FISH_POST_CONNECT]` for fish and
+`[<shell>, '-ic', CSH_POST_CONNECT]` for csh and tcsh (the csh family takes `-l`
+only alone), in the folder the launch gives it (the session's folder for a Terminal
+only tab, the home folder for a CLI tab):
+
+```
+function aicc_stop --on-signal INT; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh 130; end; eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
+```
+
+```
+set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exec /bin/sh -c "$AICC_POST_CONNECT_TAIL" sh $status
+```
+
+The wrapper's text is the same for every command and holds nothing of it. The
+command is in `AICC_POST_CONNECT` as for every shell, erased before it runs (by
+the same `eval` in fish; csh takes it into a shell variable of its own by `:q`,
+one word with its newlines kept, because csh refuses a newline from a variable
+inside double quotes, and unsets the environment variable before the `eval`); the text the machine's sh runs next (`AICC_POST_CONNECT_TAIL`,
+`LOGIN_PLAIN_TAIL` here) and what it starts from (`AICC_POST_CONNECT_HAND`: the
+login shell, in single-quoted words as the CLI wrapper keeps its arguments) are
+in the launch's environment too, so no fish or csh quoting is ever in play:
+
+```
+aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; exec "$1" -i
+```
+
+It starts the login shell again, interactive, in the folder and with the
+environment the command left (`set -gx` in fish, `setenv` in csh), whatever the
+command's status was, as the sh family's wrapper does. `exit` in the command ends
+the terminal with its status. A Ctrl-C while the command runs, as measured on a
+pseudo-terminal in CI (the holder starts every tab on one, so the login shell has job
+control; run 49935139599): fish would end its whole `-c` text (status 130, the tab
+ends with no line and no shell), so its text begins with a function on the signal,
+`function aicc_stop --on-signal INT`, which hands the tail status 130 (a handler on the
+`fish_exit` event did not run on that stop); tcsh and a Mac's csh end the command only,
+so the tail runs with status 1 and its line says the command failed (exit status 1);
+Debian's own csh package (the Berkeley csh) ends the whole `-c` text, as it does for any
+builtin of the shell that fails in the command (a `cd` to a missing folder, an
+undefined variable): its own message, status 1, and no line and no
+shell. That last case is named in the known issues, with the way through (the command
+as a call to `sh`, or tcsh or fish as the login shell). Any other login shell outside the sh family is
+`['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_WRAPPER, <shell>]`: the sh family's
+wrapper text with the one change that the shell is started again with `-l`, the
+flag a plain terminal starts it with (`-i` is the sh family's), and the command
+is read as sh text. A sudo password saved for the command is answered for that
+kind only, not for fish or csh (their command does not run in sh: its sudo asks
+in the terminal). From
+2.1.3-beta.26 a sudo password saved for the command no longer
+keeps the usual path: its sudo is answered through the helper (below), and a Terminal only tab whose
+config runs in a container entered the container after the command until
+2.1.3-beta.39; it is now the container's login shell, with the helper placed in
+the container (section 14). Not built yet: change 10's
 "shown on the consent screen" (the command is not shown before it runs on
 the helper path, as it is not on the usual path, which types it at the first
-prompt); it goes with the pre-stable adversarial pass on the session helper
-(planning #320).
+prompt); it goes with the pre-stable adversarial pass on the session helper.
 
 **A CLI tab's post-connect command, as a pre-launch step** (ADR-030 D8;
-from 2.1.3-beta.26, planning #486). A Claude Code or Codex tab through the
+from 2.1.3-beta.26). A Claude Code or Codex tab through the
 helper whose config has a post-connect command is one `term.launch` too, with
 no new message, field or capability. Its `argv` is
 `[<shell>, '-il', '-c', <wrapper>, <shell>, <session folder>, <stand-in
@@ -1056,20 +1125,148 @@ plain shell" after the error; there is no button to press). A failed
 command's line also says to end the command with `; true` when it can fail
 for a harmless reason, because Restart runs it again, where the usual path
 asks whether to launch anyway. `exit` in the command ends the tab with its
-status. A command on a login shell outside the sh family, and one the app
-reads as opening
-a shell or a session of its own (`src/shared/post-connect-shape.ts`: su,
-sudo -i, ssh on, a tmux attach, a container's or a development environment's
-shell, `exec`), which the CLI would wait behind until that shell ends, keep
-the usual SSH path for a Claude Code tab (it starts the CLI inside that
-shell), and start nothing for a Codex tab, which says what to change. Two
+status. A command the app reads as opening a shell or a session of its own
+(`src/shared/post-connect-shape.ts`: su, sudo -i, ssh on, a tmux attach, a
+container's or a development environment's shell, `exec` of a program; `exec` with only
+redirections, as `exec >>log 2>&1`, is a step, but not with a named descriptor or a here-string,
+`exec {fd}>log` or `exec <<< a`, which dash does not run), which the CLI would
+wait behind until that shell ends, is no step: from 2.1.3-beta.39 (lane LEG39,
+PR 4) it is the **opens wrapper's** (below) if it ends in a shell of the closed
+table, and refused (`postCommandOpens`, Opens a shell) otherwise. The table's
+rewrite is sh text, so it is carried only where an sh runs the command: the sh
+family's login shell, and any other login shell outside it that is not fish or
+csh (the machine's own sh, as below). Fish and the csh family read the command
+as their own text and have no wrapper that gives the CLI to a shell it opens, so
+a shell of the table is refused there too (`postCommandOpensOn`).
+
+A command on a login shell outside the sh family (2.1.3-beta.39, lane LEG39, PR 2)
+runs through the helper too, with the forms of a Terminal only tab above: fish
+`[<shell>, '-il', '-c', FISH_POST_CONNECT]`, csh and tcsh
+`[<shell>, '-ic', CSH_POST_CONNECT]`, in the home folder, the command in
+`AICC_POST_CONNECT`, and in the environment the tail the machine's sh runs after it
+(`AICC_POST_CONNECT_TAIL`, `LOGIN_CLI_TAIL`) and the hand-over it starts from
+(`AICC_POST_CONNECT_HAND`: the login shell, the session's folder, the stand-in's
+folder or empty, the CLI's name, its program and its arguments, each in single quotes, a
+`'` in one written `'\''`). The tail is the sh wrapper's own ending, with the command's
+status as its first argument:
+
+```
+aicc_status=$1; aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; aicc_sh=$1; aicc_dir=$2; aicc_bin=$3; aicc_cli=$4; shift 4; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
+```
+
+On status 0 it goes to the session's folder, puts the stand-in first on `PATH`
+after anything the command put there, and starts the CLI in its place with what
+the command exported and none of its shell-only variables; otherwise it says why
+in one line and starts the login shell interactive (`-i`), as the sh wrapper
+does. Any other login shell outside the sh family is
+`['/bin/sh', '-il', '-c', OTHER_POST_CONNECT_CLI_WRAPPER, <shell>, ...]`: the CLI
+wrapper above with the fallback shell started by `-l`. A tab that is attached
+under tmux runs none of these (the re-attach is its step, section 15's tmux
+form). The known issues name what is not as the sh family has it: a fish or csh
+command's sudo asks in the terminal (no saved password is answered there, and no
+token is made or secret kept for that start), and on Debian's own csh package a
+failing builtin or a Ctrl-C ends the tab. One more is recorded here only: the
+command's own children see the tail's two variables for as long as it runs (the
+tail's fixed text and the CLI's program and arguments, never a secret). Two
 deviations from D8's text: "the folder carries over" holds for the variables the
 command exports, not for its folder, because the usual path's setup line
 also goes to the session's folder after the command; and the plain shell is
 opened, not offered (ADR-030, the D8 note of 2026-12-02).
 
-**Sudo in a post-connect command, and a Terminal only tab's container**
-(ADR-030 parity row Containers and sudo; from 2.1.3-beta.26, planning #488).
+**A post-connect command that opens a shell** (from 2.1.3-beta.39, lane LEG39, PR 4).
+A CLI tab's command that ends in a shell of the same user on the same machine
+of a closed table (`nix develop`, `nix-shell`, `poetry shell`, `pipenv shell`,
+`scl enable <collections> bash`, a plain `bash`, `zsh` or `sh`, alone or with
+`-l` or `--login`) has the CLI made that shell's own command, so it runs inside
+the shell as the usual path typed it in. `postCommandOpensRewrite`
+(`src/shared/post-connect-shape.ts`) reads the LAST simple command of the text,
+which must be the only one that opens a shell, with nothing after it but blanks,
+`;` and a comment (read in one pass: a run of `#` cannot make it slow), no
+redirection and no pipe into it, the program by its own name (not through `env`,
+`exec`, `sudo`, `command`, `time`, `nohup` or a path), and not one the command can
+skip: after a `||`, or after a test (`[`, `[[`, `test`, `command`, `type`, `which`,
+`hash`, `false`, the programs whose status says "not found" and nothing else, `grep`,
+`egrep`, `fgrep`, `pgrep`, `pidof`, `getent` and `cmp`, read past `time`, `builtin`, `nohup`,
+`nice`, `env`, `ssh-agent`, `sudo` and `doas`, so `time [ -f x ]` and `sudo test -f /x`
+are tests, past a redirection written before the program too, so `2>/dev/null [ -f x ]`
+and `>/dev/null 2>&1 command -v nix` are tests (a here-string `<<<` and a named descriptor `{fd}>` count as
+redirections: `<<< a grep -q a && bash` and `{fd}>/dev/null [ -f x ] && bash` are refused), or `((`, an arithmetic test, whatever
+opening brackets follow it, but not the `$((` of an expansion, whatever bracket follows
+its two: `echo $(((1+2)*3)) && bash` is rewritten) with `&&`, anywhere back along its list,
+where the shell would not open, the CLI would not start, and nothing would say why.
+That check fails closed: the list is read right to left with the brackets of a
+substitution, a `( )` and a `{ }` group counted, so a `;` or a newline INSIDE one
+does not end it (`[ $(uname) = Linux ] && bash`, ``test `hostname` = a && nix develop``,
+`[[ ( -f x ) ]] && bash` are refused; a group's closing brace counts whether or not a
+redirection follows it, written apart or against the brace, so
+`{ command -v nix; } >/dev/null 2>&1 && nix develop` and `{ [ -f x ]; }>/dev/null && bash`
+are refused too), a `&>` or `&>>` is a redirection and `|&` a pipe
+(`command -v nix &>/dev/null && nix develop` is refused), a newline right after `&&`
+or `||` (blanks and comments between) or after a backslash goes on with the same
+list, and only a `;`, a newline that ends a line or a lone `&` at the list's own
+level ends it. It rewrites that
+command: `nix develop ... -c sh -c <start>`, `nix-shell ... --run <start>`,
+`poetry run sh -c <start>` (`pipenv` too), `scl enable <collections> <start>` (the
+user's `--`, where they wrote one, is dropped: with no `--` scl takes the last word
+as the command and runs a lone word as written, in every version read, while after
+a `--` it joins the words by one of THREE rules that quote nothing or quote every
+word, the 1.x line with bare spaces, 20130529 to 20140815 (RHEL 7's package) with
+EVERY word in double quotes, the first too, and 2.0.x with the first bare and each
+later one in double quotes; so the start is ONE word and both spellings become
+`scl enable <collections> '<start>'`), `bash -lc <start>`. The `<start>` is single-quoted text: `cd -- <folder> || exit 1`,
+`export` of the launch's own variables (the provider's and the terminal's, each value
+in single quotes; a shell that clears its environment, `nix-shell --pure` or
+`nix develop -i`, would otherwise give the CLI none of them, an account's folder
+included; not `HOME`, `USER`, `LOGNAME`, `SHELL` or `PATH`, which the shell owns; a
+name a shell cannot set is refused at the launch), the account's `LANG`, `TERM` and
+`COLORTERM` set only where the shell has none (`[ -n "${LANG-}" ] || LANG=...`, and
+for `TERM` `case ${TERM-} in ''|dumb) TERM=... ;; esac`: bash gives itself
+`TERM=dumb` where its environment has none, as it has in `nix develop -i`, which drops
+`TERM`, so `dumb` reads as none too; then `export LANG TERM COLORTERM`), so what the user's own command exported before the
+shell, as `export LANG=de_DE.UTF-8 && nix develop`, is the value the CLI gets, as it
+is on the step path, the clipboard stand-in's folder first on `PATH` where there is one, and
+`exec` of the CLI's program and arguments, each in single quotes. The holder's own
+`WAYLAND_DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` (the socket Codex reads a picture
+from) are set on the login shell's process by the holder and cannot be carried: a
+shell that clears its environment drops them. The login shell's `-c` text is the
+fixed `POST_CONNECT_OPENS_WRAPPER` (`src/main/remote-helper/session.ts`): the
+rewritten command from `AICC_POST_CONNECT` (unset first), `SUDO_STEP`, the stop
+guard with an rc file's `set -a` off while its functions are made, `eval` of the
+command with no positional parameters, then `exit` with its status. Nothing
+starts after the command, so the CLI's status is the tab's, a failed command
+ends the tab with its status, and Ctrl-C ends it with 130. Any other command that
+opens a shell is refused, in the route (`postCommandOpens`, class `refused`,
+Opens a shell, Edit config) and again at the launch. A Windows machine's are all
+refused: the table is the POSIX shells'. A tab whose session an earlier build left
+under tmux (`tmux` in the route) is attached to first, whatever the command: the
+attach step never runs it, so the route does not refuse it and the launch reads none.
+
+The pair with a login shell outside the sh family (LEG39 PR 2 with PR 4): the shell
+kind decides which wrapper carries a command that opens a shell. The sh family's
+login shell runs the opens wrapper as `[<shell>, '-il', '-c', POST_CONNECT_OPENS_WRAPPER,
+<shell>, ...]`; any other login shell that is not fish or csh (nu, xonsh, a PowerShell
+on Linux, rc) runs it through the machine's own sh, `['/bin/sh', '-il', '-c',
+POST_CONNECT_OPENS_WRAPPER, <shell>, ...]`, as PR 2 runs the command as sh text there,
+and never starts that login shell; fish, csh and tcsh refuse every command that opens
+a shell, a shell of the table too (`postCommandOpens`, Opens a shell, Edit config, in
+the route and at the launch, one decision, `postCommandOpensOn`), because the rewrite
+is sh text and neither has a wrapper that hands the CLI to the shell a command opens.
+A command that opens no shell keeps PR 2's wrappers on every kind.
+
+**What the start text is, and is not** (ADR-009 note, 2.1.3-beta.39). The command
+BEFORE the rewrite stays in `AICC_POST_CONNECT`, never an argument. The REWRITTEN
+command carries the start text as an argument of the process it opens: `bash -lc
+'<start>'`, `nix develop -c sh -c '<start>'`, `nix-shell --run '<start>'`,
+`poetry run sh -c '<start>'`, `scl enable <collections> '<start>'`, so the machine's
+process list shows it to the machine's other users for as long as that process lives
+(with scl 1.x, the whole session). Today's values in it are paths, switches and ids
+(the session's folder, the account's folder, the terminal's colours, the locale, the
+CLI's own flags), never a credential. No secret may be added to the variables a launch
+sets without moving it out of this text first.
+
+**Sudo in a post-connect command** (ADR-030 parity row Containers and sudo;
+from 2.1.3-beta.26; a Terminal only tab's container, which this section once
+covered, is section 14's since 2.1.3-beta.39).
 Both wrappers above begin with the same fixed step (`SUDO_STEP`,
 `src/main/remote-helper/session.ts`). When the tab's config saves a sudo
 password that can be passed on (1 to 1024 bytes, no NUL, CR or LF) and it has
@@ -1085,11 +1282,11 @@ sudo -A "$@"` in a subshell with the token, store and session exported and
 subshell unsets the app's ssh askpass variables (`AICC_ASKPASS_TOKEN`,
 `AICC_ASKPASS_ENDPOINT`) before that sudo runs: an ssh config's `SendEnv`
 and the machine's `AcceptEnv` could carry them to the login shell, and the
-helper reads its askpass mode before its asker mode (the lane-merge recheck
-of planning #488). A form of sudo's that asks for no password, alone (`-k`,
+helper reads its askpass mode before its asker mode.
+A form of sudo's that asks for no password, alone (`-k`,
 `-K`, `-V`, `-h`, and their long names), runs as typed, with no `-A` and none
 of the step's variables: sudo-rs (Ubuntu's sudo from 25.10) refuses each
-beside `-A` (planning #488's live check). After the command the function is
+beside `-A`. After the command the function is
 forgotten and the step's variables are unset, on every way out, before the
 CLI or the shell takes its place. With no token the step changes nothing,
 and sudo asks in the terminal, as before.
@@ -1104,7 +1301,7 @@ prompt (control characters dropped, cut to 256 bytes). It asks again every
 launch), for at most 30 s. On `sudo.answered` it writes the password and a
 line end to sudo and exits 0. On a decline, any other answer, a holder that
 does not offer `sudo`, or the 30 s, it asks in the terminal, as an askpass on
-a terminal does (planning #488's review): it opens `/dev/tty`, and when it is
+a terminal does: it opens `/dev/tty`, and when it is
 in that terminal's foreground process group it writes sudo's prompt there,
 reads one line with echo off (input typed before the prompt dropped), puts
 the terminal's settings back, and writes the line and a line end to sudo
@@ -1125,36 +1322,69 @@ start, and declines every other ask. The password, the token and sudo's
 prompt are never logged; the password goes over the session's own connection
 only, never in a launch, an argument or a variable.
 
-A Terminal only tab whose config's Runtime is a container runs, as its
-post-connect command, the config's command (if any), then `&&`, then the
-container's entry the app composes (`composeRuntimeCommand`,
-`src/shared/container-command.ts`: `[sudo ]<engine> exec -it [-w <dir>
-]<name> <shell>`, or `[sudo ]<engine> start -ai <name>`), as the usual path
-types the two; the Runtime's own sudo is answered as above. After the
-entry comes one fixed line (`CONTAINER_LEFT`, `route.ts`; planning #488's
-review), `printf` of `[Back on the machine, outside the container.]`, which
-holds whether the container's shell ended or the entry failed; then the
-tab's login shell on the machine takes it. A legacy docker post-connect
-command is the command as written, with no line after it. A partner
-terminal never enters it. A CLI tab whose config runs in a container keeps
-the usual SSH path (a Codex tab starts nothing): its CLI would run inside the
-container, where the helper, and with it the status line, hook events, tools
-and image paste, is not. A Runtime the app does not compose (a container name
-or folder it refuses, a Runtime of a kind it does not know) keeps the usual
-path for any tab, which refuses it and says why.
+A tab whose config runs in a container is not entered by a command any more
+(2.1.3-beta.39): the app places a helper in the container (section 14), so the
+tab's shell is the container's own. A config with a post-connect command of its own beside its container (read
+from its Runtime or named by a `containerRef`; 2.1.3-beta.39, lane CPC39) runs
+that command on the machine first, as a one-shot step session of its own (kind
+`away`, the machine's own login shell, no plan and no sudo answer; anchored
+where logind ends a login's processes, as any tab's holder is) started through
+the same helper as any session there, with the command's text in the step's
+launch environment as every post-connect command is (never an argument; a file
+for a Windows cmd.exe command that holds a percent sign, emptied once it ran),
+and the tab enters the container only when the step ends with exit status 0.
+Any other end, a status, Ctrl-C (130), an exit frame with no status or a lost
+link, starts nothing in the container: the refusal `containerCommandFailed`
+(Command failed, Retry) names how it ended, and a step that never started ends
+the tab with the notice of its own start. The step's output is the tab's until
+it ends, its typing, size and close are the step's, and it is the tab until it
+ends (a command that opens a shell of its own, or ends with `exit 0`). The
+saved sudo password is the engine's alone: the step has no token, no askpass
+and no sudo variable, so a sudo in the command asks in the terminal, and what
+the command exports does not reach the engine, which the machine's own
+start-up files give instead (the ones a command run over ssh reads). When the
+step's shell exits, the holder ends what the command left running in the step's
+session (a hang-up, then a kill; on Windows the job), so a background process
+does not live on into the container's phase. A legacy docker or podman exec line in the
+command is the way in and is not run. A partner terminal never enters one. A Runtime the app does not compose (a
+container name or folder it refuses, a Runtime of a kind it does not know) is
+refused with its state. A container on a Windows machine takes the same route (2.1.3-beta.39, CON39 PR
+4): the `windowsContainer` reason is gone, and (CPC39) the reason
+`containerPostCommand` is gone with it, the NOT-YET list held three reasons
+(`password`, `postCommandOpens`, `postCommandShell`), held two after LEG39 PR 2
+(`password`, `postCommandOpens`) and holds one since LEG39 PR 4 (`password`:
+`postCommandOpens` is class `refused`). A step on a login shell outside the sh family is
+`[<shell>, '-il', '-c', FISH_STEP]` for fish and `[<shell>, '-ic', CSH_STEP]` for csh
+and tcsh, the command read in that shell's syntax and the step ended with its
+status, and `['/bin/sh', '-il', '-c', MACHINE_STEP_WRAPPER, <shell>]` for any other:
 
-A config that saves a sudo password, whose own post-connect command (with a
-Terminal only tab's container entry after it) calls no sudo by that name
-(`callsSudoByName`, `src/shared/post-connect-shape.ts`: a simple command
-whose first word, past assignments and reserved words, is `sudo`), keeps the
-usual SSH path, which types the saved password at the first sudo prompt
-whatever ran it, sudo-rs's `[sudo: authenticate] Password:` included
-(planning #488's live check; `ROUTE_WHY.sudoNotByName`). A Codex tab, and a
-tab whose session the helper keeps, have no usual path and go through the
-helper all the same; their sudo asks in the terminal. A Terminal only tab
-with no command of its own runs only the app's composed container entry,
-which calls sudo by name or none, so it goes through the helper either way
-(the usual path would type nothing). A sign-in tab never runs the config's
+```
+eval "set -e AICC_POST_CONNECT; $AICC_POST_CONNECT"; exit $status
+```
+
+```
+set aicc_command = $AICC_POST_CONNECT:q; unsetenv AICC_POST_CONNECT; eval $aicc_command:q; exit $status
+```
+
+The Windows step forms
+are the post-connect command's own, started as a one-shot session that ends
+with the command's status: cmd.exe's one line (`(call )` first, so a command
+that sets no status ends 0), its file for a command that holds a percent sign
+(the command's lines, then `exit %errorlevel%`), Windows PowerShell's and
+PowerShell 7's encoded script and Git Bash's wrapper. The `container` script
+prints one more fixed fact, `mac` (1 where its own `uname -s` says Darwin, 0
+elsewhere; a Windows machine's table says 0), from which a Mac's execs carry
+the engine's folders, never from the system the record saved.
+
+A config that saves a sudo password, whose own post-connect command calls no
+sudo by that name (`callsSudoByName`, `src/shared/post-connect-shape.ts`: a simple command
+whose first word, past assignments and reserved words, is `sudo`), goes through the
+helper all the same (from 2.1.3-beta.38, `ROUTE_WHY.sudoNotByName`), and its sudo asks in the terminal;
+until then it kept the usual SSH path, which typed the saved password at the first sudo prompt
+whatever ran it, sudo-rs's `[sudo: authenticate] Password:` included. A Codex tab, and a
+tab whose session the helper keeps, always went through the helper; their sudo asks in the terminal. A Terminal only tab
+with no command of its own types nothing and goes through the helper either
+way. A sign-in tab never runs the config's
 command, so its route does not read it.
 
 Not answered through the helper, so these ask in the terminal as typed: a
@@ -1435,39 +1665,157 @@ Tested under dash, bash, busybox sh and macOS sh (fixtures: ADR step R2).
 - **R6 wiring.** Per-session settings (R7: `session.prepare`) set the statusline
   command to `"$HOME"/.aicc/<did>/helper/<folder>/aicc-helper emit --session <sid>`,
   `$HOME` quoted, only checked values added (fixture: a home with a space).
+- **Container** (from 2.1.3-beta.39; section 14). Run on the machine, never in a
+  container, and it touches no file: its words are the operation (`inspect` or
+  `start`), the engine (`docker` or `podman`), the sudo policy (`plain`, `n` or
+  `stdin`) and the container's name, each checked against a closed list or a
+  name pattern before ssh starts. It tries each way the policy allows ON THIS
+  CONTAINER, never by whether the engine answers: as its user, then with
+  `sudo -n`, then (only for `stdin`, the saved sudo password the first line of
+  its input, read with `IFS= read -r` and given to sudo once) an auth-only
+  `sudo -S -v` followed by `sudo -n` of the same shell, and the way that
+  finds the container by its name is the way (podman keeps one store for the
+  user and another for root, so an entry that says sudo never reads the user's
+  own). It then reads the id once, by the name, and the state and platform, and
+  starts a stopped container, all by that id. It prints the container's id (64
+  hex), state, system and how it ran the engine, or one refusal word:
+  `no-engine` (the engine, or sudo for an entry that says sudo, is not
+  installed; an entry with no sudo whose user cannot run the engine; the daemon
+  is down), `no-container` (a way that works does not hold it), `no-sudo` (the
+  entry says sudo and the machine's sudo took no password: none saved, or the
+  one saved refused), `no-ticket` (sudo took the saved password and the next
+  `sudo -n` of the same shell found no ticket), `cannot-start`, `bad-name` or
+  `bad-operation`.
 
 ## 14 Containers (R11)
 
-Not built as written. What 2.1.3-beta.26 built (planning #488) places no
-helper in a container: a Terminal only tab enters its container as a step of
-its post-connect command, and sudo there, and in any post-connect command, is
-answered through the host's holder (section 8, sudo in a post-connect
-command, and section 15, sudo asks). A CLI tab in a container keeps the usual
-SSH path. The design below stays for a later helper inside a container.
+Built in 2.1.3-beta.39 (containers under machines, CON39 PR 2) for a Linux or
+Mac machine and a Linux container, and (PR 4) for a Windows machine with
+Docker Desktop and a Linux container: a tab of a config that runs in a container
+(a name saved under its machine, a Runtime, or a typed docker or podman exec
+line) runs through the session helper placed in that container. What it does
+not build is the last bullet. What a Windows machine and a Mac do differently
+is the next-to-last two.
 
-- **Placing.** Each container target has its own `did` and consent. A one-shot
-  `<engine> exec -i <id>` (the id inspect returned, below) runs the install
-  script, binary on stdin, into the container user's `~/.aicc/<did>/`, with the
-  same checks, hash and self-test; a recreated one (`missing`) at most once per
-  target per app run, with a notice. The side channel is `<engine> exec -i
-  <id>` around the launcher, with `sudo -A` in front when the engine needs sudo.
-- **Shared homes, from the host side.** At placement and at every user-started
-  launch before any release, the host's fixed script runs `<engine> inspect
-  --type container <name>` and applies the shared list (threat model 3.4),
-  comparing each mount source by real path and by device and inode against
-  `$HOME` and each of its ancestors. The app keeps the container id and a hash
-  of the mount list; every exec names that id. Changes, gaps, parse failures
-  and confirms follow threat model 3.4. Detection never needs a saved sudo
-  password: it runs without sudo or under one typed at that launch; until
-  then, shared.
-- **sudo.** The app first starts a host-side `serve` owning the host session
-  folder and socket. The `askpass` wrapper (a 0700 `/bin/sh` file that execs
-  the helper's `askpass`) and a hash-checked helper copy sit in a fresh private
-  folder in the runtime folder, outside every mount source the inspect listed
-  (none: no saved sudo password is released). The fixed script sets
-  `SUDO_ASKPASS` to it, so every sudo question reaches the host-side `serve`.
-- **Removal** runs the removal script in every configured running container; a
-  stopped one is listed as maybe holding a copy. **Pending probe P5.**
+- **Facts from the machine.** Before anything runs in a container, one fixed
+  machine-side script (`container`, section 13) resolves the entry's name to
+  the container's id with `<engine> inspect --type container`, and prints the
+  id, the state, the system the engine reports and how the engine ran (its
+  user's own rights, `sudo -n`, or `sudo` with the saved sudo password
+  as the first line of its input: the first of the three the entry allows
+  that finds the container, so a config that never used sudo is never refused
+  for an entry that says sudo, and a podman entry that says sudo never reads
+  the user's own store). A stopped container is started only when its entry says it
+  starts one; the name goes no further. A container that is not a Linux one,
+  has no `/bin/sh`, or cannot be read starts nothing and says which: Stopped,
+  Not found, Not supported, No engine, or (sudo took no password) Needs sudo
+  password, with Edit config.
+- **The exec.** Every later exec is `[sudo -n ]<engine> exec -i <id> /bin/sh -c
+  '<fixed script>' aicc <values>`: the same fixed scripts, unchanged, with the
+  id (64 lower-case hex) the machine gave at that start, never a name, an
+  image or text of the config. The streams (the bridge to the holder) run
+  through that exec too. Where the machine's sudo needs the saved password, the
+  exec is wrapped by one fixed head (`SUDO_STDIN_HEAD`, `host-scripts.ts`): a
+  `/bin/sh -c` on the machine that reads the first line of its input itself
+  (`IFS= read -r`), gives it to `sudo -S -v` (an authentication that starts no
+  engine), unsets it, and runs the engine under `sudo -n`, which never reads
+  standard input for a password; the container reads only the stream after that
+  line. The script ends `; exit $?`, which keeps the shell as the parent of
+  both sudo calls (a ticket made with no terminal is keyed on the process that
+  asked, and dash and bash 5.1 and later run a last command in place of the
+  shell, under another parent) and carries the engine's own exit status.
+- **Placing.** The probe, the upload (the binary on standard input), its hash
+  and the self-test run in the container as they do on a machine, into
+  `~/.aicc/<did>/` of the container's user (folders 0700, files 0600). The
+  container's `did` is derived (the hash of the host's `did` and the entry's
+  name), so its device folder never crosses the machine's or another
+  container's. A helper already placed there is used by the next tab; one
+  that fails its hash or self-test is discarded and the start fails.
+- **One holder for each tab.** The tab's holder runs in the container as the
+  container's user and outlives the exec that started it and a dropped ssh;
+  a new exec attaches to it again. The app counts the tabs it holds in a
+  container, so a second tab places nothing.
+- **Removal.** When the last tab in a container ends, the app waits for its
+  holder to be gone (`list` shows none, up to 20 seconds), then runs the
+  removal script, so nothing of the app stays in a container between sessions.
+  A container stopped or silent at that moment is named as left, and swept
+  (the same `list`, then removal) at the next start in it, at a machine's
+  Check, and at its Remove.
+- **sudo.** The saved sudo password is the container engine's alone: read by
+  the machine's shell and handed to its sudo from the first line of the exec's
+  input, never in a command line, a saved record, a log line, or the container.
+  While a tab runs, the app holds it in memory for that tab only (the derived
+  record's `container.sudoLine`, never saved or sent over IPC), as every exec
+  of the tab writes it again. The sudo ticket the auth-only step makes is the
+  one `sudo -n` of the same shell finds (run on each real shell and on a real
+  sudo by the e2e job); a machine whose sudo keeps no ticket
+  (`timestamp_timeout=0`) says No engine, in words that name it. The saved
+  password the machine's sudo does not take, or none saved, says Needs sudo
+  password, with Edit config; no dialog asks for it yet (PR 3). A container tab
+  gets no sudo answer of its own (no askpass wrapper, no token): a sudo inside
+  the container asks in the terminal. A podman entry is keyed by its name alone,
+  so two configs that name one container in the user's store and in root's
+  share one entry.
+- **From a Windows machine (PR 4).** Two pieces. The machine-side `container`
+  script is on the closed script list and has a Windows row (the same
+  operations and refusals, `scripts-windows.ts`): it finds the engine by name
+  (`docker.exe` or `podman.exe`) in the absolute drive folders of the account's
+  `Path` and in Docker Desktop's own folder under the machine's Program Files,
+  never the current folder, runs it with no shell, and prints the id, state,
+  system and `sudo plain`; a state the engine cannot read is `no-container`, as
+  on the sh table. Its policy value is `plain` alone, because a Windows
+  machine has no sudo, so a saved sudo password is not used, not sent and not
+  logged (it still arrives with the start's options; this path puts it in no
+  command, no input and no log). The exec is a fixed exec wrapper around the
+  closed list's scripts, a fixed spec of its own beside the list (as the POSIX
+  exec's engine words are), in the same encoded form as every Windows exec,
+  always form 2 so the frame's double quotes survive Windows PowerShell 5.1,
+  that starts `<engine>.exe exec -i <id> /bin/sh -c
+  'IFS= read -r t; eval "$t"' aicc <values>`. The sh script's text does not
+  fit a Windows command (2900 characters) and is never in it: the app writes it
+  as the first line of the exec's input, in the place the sudo password's line
+  takes on a POSIX machine, and the container's shell reads that one line (a
+  byte at a time from a pipe) and runs it; the rest of the input (the upload,
+  the bridge frames) reaches the script untouched. The values the sh script
+  takes ride the wrapper's one input value, one to a line. The image, the
+  container's name and any text of the config are in no line of it. Shown by:
+  the commands run in the real Windows PowerShell against a stand-in engine
+  (CI, Windows legs), the frame on a real `sh` (CI), and the frame in a real
+  container through the real engine (Linux leg of the e2e job); a real Docker
+  Desktop on Windows is not shown by any job.
+- **On a Mac (PR 4).** A Mac's non-login `sh -c` has no engine folder on its
+  `PATH`, so the `container` script appends a fixed list (`ENGINE_FOLDERS`) to
+  it first: `/usr/local/bin`, `/opt/homebrew/bin`, `/opt/podman/bin`,
+  `$HOME/.docker/bin` and Docker Desktop's own resources folder, after the
+  machine's own `PATH`, and only where the machine's `uname -s` says Darwin (the
+  script is one text for every POSIX machine, and a Linux machine's execs carry
+  no folders, so a Linux machine's facts must not find an engine its execs
+  could not run). The container exec of a Mac says the same list before the
+  engine's, as a head (`ENGINE_PATH_HEAD`): `/bin/sh -c 'PATH="$PATH:...";
+  export PATH; exec "$@"' aicc `, placed before the sudo words and the engine.
+  The account's login shell reads the exec line (ssh runs `$SHELL -c <line>`),
+  and a single-quoted word is literal in the sh family, csh, tcsh and fish, so
+  the line leaves the login shell only plain words. Two forms were tried and are
+  not used: a leading `PATH=... docker` is sh's own form (csh, tcsh and fish
+  before 3.1 take no `NAME=value command`), and `env "PATH=$PATH:..."` is
+  expanded by the login shell before `env` runs, which the sh family and fish
+  3.0 or later take, while csh and tcsh read `$PATH:` followed by `/` as a
+  variable with a modifier and stop (Bad : modifier in $), and PowerShell and nu
+  read `$PATH` as their own variable. Shown by: a text pin that the line leaves a
+  login shell only plain words (for every engine and way, on any system), and
+  (CI, the Linux legs of the e2e job) the line run whole under each login shell
+  whose row ran there: in run 49650004955 the rows that ran on the Linux legs
+  were sh, dash, bash and the tcsh and csh login rows (37 tests each leg). ksh,
+  zsh and fish get a row only where the runner has them, so fish rests on the text pin alone until the Linux legs install it (they do, from lane CPC39, with zsh and ksh). Not shown: the
+  csh and tcsh of macOS itself, and a real Mac. No text of a config, an entry or the machine goes into either. A sudo
+  that resets `PATH` may hide the engine from `sudo -n`; that is named, not
+  shown. Both read Mac from the live `uname -s` (lane CPC39): the `container` script prints one more fixed fact, `r mac "$mac"` (1 only where its own `uname -s` says Darwin, otherwise 0; a Windows machine's script prints `mac 0`), the reader takes it strictly (anything but 0 or 1 is an unread fact and the machine "did not answer about its container"), and the exec's head follows it, never the machine record's saved system. A record kept from before a reinstall, or one no Check has read, no longer sends a Mac's exec without the engine's folders.
+- **Not built.** The shared-mount inspection (the mount list of the entry's
+  container, and threat model 3.4's shared list applied to it), the
+  container's own consent, and probe P5 (the removal run in every configured
+  container) are the pre-stable round's. Until then a container is treated
+  as it is: a place the helper runs in with the container user's rights, with
+  the machine's own consent and nothing more.
 
 ## 15 Local transport (protocol change 1)
 
@@ -2073,7 +2421,7 @@ stream messages carry no id: a refusal of one has no `re`.
   `bad-field`); one launched without it, and a holder not yet launched, takes
   the nine, as before. A holder from before 2.1.3-beta.18 refuses the field
   with `bad-field`; a holder whose hello offers `status` takes it.
-- **Launch and attach: `appPid`** (from 2.1.3-beta.24, aicc_planning#473). A
+- **Launch and attach: `appPid`** (from 2.1.3-beta.24). A
   launch may name the app's own process: a whole number from 1 to 2^32 - 1,
   on every system; anything else is `bad-field`. An attach may name it too,
   by the same rule: the process of the app that attaches. A holder from
@@ -2178,7 +2526,7 @@ stream messages carry no id: a refusal of one has no `re`.
   attach or a launch are settled under one lock, so an attach at the moment the
   clock runs out either stops it or gets `not-found`, never `term.attached` and
   then the end. A holder that ends this way removes its record and its
-  endpoint, as `term.end` does. From 2.1.3-beta.24 (aicc_planning#473), a
+  endpoint, as `term.end` does. From 2.1.3-beta.24, a
   holder whose launch or last attach that named one named the app's process
   (`appPid`, above) looks, once a second while nobody is attached, whether
   that same process (its id and its stamp) still runs, and counts its `away`
@@ -2865,7 +3213,7 @@ a host that is not Linux (the machine's recorded system; Claude Code on macOS
 reads the pasteboard, not `xclip`): its `files` exec is asked for `none`.
 
 A start that attaches to a session kept until it is ended runs no `files`
-exec. From 2.1.3-beta.25 (aicc_planning#484), when its own launch would ask
+exec. From 2.1.3-beta.25, when its own launch would ask
 for the stand-in, it runs the fixed `standin` script instead (its one value
 the session id), which writes nothing: it answers `clip ok` when
 `sessions/<sid>/` and its `bin/` are private real folders of the user's (as
@@ -3057,7 +3405,7 @@ The socket goes at the session's end, with its short name when it has one,
 and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
 `helper/tests/wayland.rs`.
 
-The app's side (2.1.3-beta.25 plan phase 5, aicc_planning#481): a Codex
+The app's side (2.1.3-beta.25 plan phase 5): a Codex
 session's launch on a Linux machine asks for the socket (`wayland: true`)
 only from a holder whose hello offers `wayland`, and only when its `env`
 names neither variable the holder sets; otherwise it goes without the
@@ -3075,7 +3423,7 @@ presses Ctrl+V, Codex's own key there, on the holder's screen, and types
 the sentence and Enter once Codex's composer shows `[Image #N]` there, by
 Codex's run screen's stricter check (the footer names the tab's model once
 Codex has reported it after a turn, and before that any model with one of
-Codex's levels; aicc_planning#506).
+Codex's levels).
 Code: `src/main/remote-helper/session.ts` (launchWayland, waylandLaunched,
 readKeptWayland), `src/main/paste/helper-route.ts`; tests:
 `tests/unit/remote-helper/remote-codex-paste.test.ts`, and a run with a
@@ -3132,7 +3480,7 @@ none and never asks. `usage.read` and `usage.report` are frozen with it,
 field for field and in order (the usage read's table, below); a new field
 needs a new capability.
 
-**Sudo asks (capability `sudo`, from 2.1.3-beta.26, planning #488).** A
+**Sudo asks (capability `sudo`, from 2.1.3-beta.26).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
 connection that acks it beside `local` is the
 app's and is passed the session's sudo asks; one that acks it without `local`
@@ -3155,8 +3503,8 @@ next attach. A wrong-role message (a `sudo.ask` from the app's connection, a
 `tests/unit/main/session-helper-connection-sudo.test.ts`, and a run on a real
 sudo in `tests/live/remote-sudo.live.ts` (CI's `remote-helper-e2e` job).
 
-**The session's inbox (capability `inbox`, from 2.1.3-beta.31, planning
-#536).** A session's canvas decisions can wait in its holder until the agent
+**The session's inbox (capability `inbox`, from 2.1.3-beta.31).**
+A session's canvas decisions can wait in its holder until the agent
 has them, so none is lost while the app cannot type at the prompt. A decision
 is in one place at a time: with the holder from the app's put until the app
 takes it back, and only the place that has it delivers it. The holder keeps
@@ -3253,7 +3601,7 @@ tests: the store's own in `helper/src/inbox.rs`, the launch member in
 shapes: `src/main/session-helper/protocol.ts`.
 
 **The holder's report (capability `health`, from helper 0.3.0, plan
-2.1.3-beta.32 lane L17 step L17.1, planning #552).** A holder says how it is
+2.1.3-beta.32 lane L17 step L17.1).** A holder says how it is
 doing itself, for the app's Services overlay. It offers `health` last in its
 hello, on every system. A connection that acks it, with `local` or without,
 may send `health.read` `{t, id}` at any time after its ack, before a launch

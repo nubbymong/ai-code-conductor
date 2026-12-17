@@ -76,7 +76,7 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     expect(chip()!.textContent).toBe('Personal')
     expect(chipDot()).toBe(css('pink'))
     // The first item of the strip, as Claude's. The strip is the last child:
-    // the tab toast's anchor of no height comes before it (planning #553).
+    // the tab toast's anchor of no height comes before it.
     expect(container.lastElementChild!.firstElementChild).toBe(chip())
     expect(chip()!.title).toBe('alex@home.example')
   })
@@ -88,7 +88,7 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     expect(chipDot()).toBe(css('indigo'))
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a Codex session on
+  // 2.1.3-beta.25 plan phase 2: a Codex session on
   // another machine whose record names no account runs on that machine's own
   // sign-in, so its strip never names this computer's default account.
   it('a Codex session on another machine never names this computer\'s default account', async () => {

@@ -17,14 +17,14 @@ through its own handle too, and skips one that has exited, so no exit seen
 late can explain it, and the program started nothing. The mode notes "still
 has a program" only when another running process names the host's pid as
 its console host, so one did. In the app the same false keep left a
-terminal's host running until the app quit (aicc_planning #363's symptom),
+terminal's host running until the app quit (the symptom),
 for that terminal. Which process answered, and how it came to name 708, is
 inferred, not read: the log named neither, and process 708 is a low pid,
 which fits a pid given up by a process from the runner's start-up.
 
 **Round 1: the maker's pid (fix commit e4c1bc76f).** A process with no
 console answers `ProcessConsoleHostProcess` with the pid of the process that
-made it, flag bit 0 clear (read on the dev PC in aicc_planning #363's review:
+made it, flag bit 0 clear (read on the dev PC in the review:
 228 of 347 processes). Once that maker has gone, Windows can give its pid to
 a new console host. `keeps_host` (`helper/src/consoles.rs`) became a pure
 rule over each running process's whole answer and creation time, and a

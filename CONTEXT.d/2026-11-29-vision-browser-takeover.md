@@ -1,6 +1,6 @@
 ## 2026-11-29 -- when the launched vision browser hands off and exits, the one in its place is tracked, so every quit ends it (2.1.3-beta.22)
 
-aicc_planning#454, from the 2.1.3-beta.21 post-publish smoke (row R4).
+From the 2.1.3-beta.21 post-publish smoke (row R4).
 
 - **The gap.** On Windows the session helper starts the vision browser and
   reports its pid and creation time. Two seconds later the app looks once

@@ -1,6 +1,6 @@
 // src/renderer/utils/hostProviderAccounts.ts
 //
-// 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a
+// 2.1.3-beta.25 plan phase 4: Codex accounts sign in on a
 // machine too, as Claude Code's account profiles have since 2.1.3-beta.20.
 // Which provider's accounts are which is the provider's own word (its
 // renderer descriptor's `remoteAccounts`), never its name: a provider whose

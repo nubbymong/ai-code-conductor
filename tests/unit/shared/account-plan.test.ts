@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#511: a Claude Code account's plan pill is the plan
+// A Claude Code account's plan pill is the plan
 // name the account itself reports (oauthAccount.planDisplayName, read at run
 // time), never a name the app maps from a tier code. The label follows the
 // data, whatever name it carries; nothing that is not a plan-shaped name shows;
@@ -60,14 +60,14 @@ describe('guard: no plan name decides the label', () => {
   it('the old name map and its helper are gone', () => {
     const auth = readFileSync(resolve(ROOT, 'src/shared/account-auth.ts'), 'utf8')
     expect(auth).not.toMatch(/SUBSCRIPTION_LABELS|MAX_TIER|subscriptionPlanLabel/)
-    // The Accounts page (nubbymong/aicc_planning#499) took the Account usage
+    // The Accounts page took the Account usage
     // page's place: its ledger picks a Claude Code line's plan.
     const ledger = readFileSync(resolve(ROOT, 'src/renderer/components/accounts/ledger.ts'), 'utf8')
     expect(ledger).not.toMatch(/subscriptionPlanLabel|rateLimitTier/)
     expect(ledger).toMatch(/accountPlanLabel\(auth\?\.planDisplayName\)/)
   })
 
-  // Review NIT (nubbymong/aicc_planning#507): the page picks the Claude Code
+  // Review NIT: the page picks the Claude Code
   // line's pill text too, so a fallback there (`?? 'Max'`) would decide the
   // label again for an account that reports no plan name. Since #499 the
   // ledger picks it and the line draws it.

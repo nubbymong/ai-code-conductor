@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Every menu and popover holds the menu flag over the native panes for exactly
- * as long as it is open (aicc_planning#501).
+ * as long as it is open.
  *
  * The browser pane and the claude.ai account pane (artifacts) are native views
  * that main paints above all HTML. The 2026-12-02 report: with the artifacts

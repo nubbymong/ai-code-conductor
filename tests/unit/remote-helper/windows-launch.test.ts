@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30, plan lane L6 (planning #492, ADR-030 D10): what a tab starts
+ * 2.1.3-beta.30, plan lane L6 (ADR-030 D10): what a tab starts
  * on a Windows machine through the session helper. Pure: the launch specs
  * session.ts builds from a Windows record, read as the holder takes them
  * (session-helper/protocol.ts checkLaunch, on the Windows rules).

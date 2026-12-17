@@ -15,7 +15,7 @@ import { calculateWaitMs } from './time-parser'
 import { resolveWatchdogConfig } from './config'
 import type { WatchdogConfig } from './config'
 import type { ScreenLine } from '../../shared/codex-screen'
-// P3.10 (row 43): each CLI's own detectors (aicc_planning#72); Claude Code's by default.
+// P3.10 (row 43): each CLI's own detectors; Claude Code's by default.
 import { CLAUDE_DETECTORS } from './detectors'
 import type { WatchdogDetectors } from './detectors'
 export { CLAUDE_DETECTORS, CODEX_DETECTORS } from './detectors'
@@ -96,7 +96,7 @@ export interface WatchdogAdapter {
   /** P3.10: the pane's live screen as rows (text, and with dim cells blanked),
    *  for a CLI whose send gate reads its screen's structure (Codex). */
   getScreen?(): ScreenLine[] | null
-  /** 2.1.3-beta.13 B2 (aicc_planning#370): the pane's window title, read with
+  /** 2.1.3-beta.13 B2: the pane's window title, read with
    *  its screen by a CLI whose send gate reads it too (Codex). */
   getTitle?(): string | null
   /** P3.10: the CLI's own detectors; Claude Code's when absent. */
@@ -227,7 +227,7 @@ export class SessionWatchdog {
   private readonly rand: () => number
   private readonly sessionId: string
   private readonly adapter: WatchdogAdapter
-  /** P3.10: the pane's CLI's own detectors (aicc_planning#72). */
+  /** P3.10: the pane's CLI's own detectors. */
   private readonly d: WatchdogDetectors
 
   constructor(sessionId: string, adapter: WatchdogAdapter, config?: Partial<WatchdogConfig>, rand: () => number = Math.random) {

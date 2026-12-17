@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.31, lane L14 (nubbymong/aicc_planning#534): the usage dots are
+ * 2.1.3-beta.31, lane L14: the usage dots are
  * one shared module. The bottom bar's minimal mode draws the module's dots,
  * so the Accounts page, which draws the same module, shows the same pixels.
  *
@@ -186,7 +186,7 @@ describe('each dot keeps the shape and size it had in the bottom bar', () => {
 
   it('the pending ring and the no-reading ring', () => {
     expect(renderToStaticMarkup(createElement(PendingDot))).toBe(tag(
-      // planning #533 (L5.5): RateLimitBarPending's words; no wait for the status line is claimed.
+      // L5.5: RateLimitBarPending's words; no wait for the status line is claimed.
       'role="img" aria-label="no reading yet" title="No reading yet; it shows once the session reports one" data-testid="account-usage-dot-pending" class="statusline-pending-track"',
       'border:1.5px dashed var(--text-muted);background:transparent;flex:none;display:inline-block'))
     expect(renderToStaticMarkup(createElement(NoReadingDot, { title: 'T' }))).toBe(tag(

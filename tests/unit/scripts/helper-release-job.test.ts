@@ -17,14 +17,14 @@ import { DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DAR
  * test installer does the same in two jobs of its own. Read as the workflow
  * carries it out, not matched as text where it can be avoided.
  *
- * From 2.1.3-beta.19 (section 1.3, aicc_planning#438) the installer also
+ * From 2.1.3-beta.19 (section 1.3) the installer also
  * carries the arm64 static Linux helper: release.yml's helper-linux-arm64 job
  * and the release/* test installer's arm64 job build it on GitHub's arm64
  * runner with the arm64 Helper job's four steps word for word (ci.yml
  * helper-linux-arm64), and the Windows jobs need both Linux jobs and download
  * both files before the manifest is written.
  *
- * From 2.1.3-beta.29 (plan section 5.6, aicc_planning#490) it also carries
+ * From 2.1.3-beta.29 (plan section 5.6) it also carries
  * the two macOS helpers. Each release twin (release.yml helper-darwin, and the
  * release/* test installer's release-helper-darwin) runs the macOS Helper
  * job's steps after the toolchain step word for word, controls included, but
@@ -32,7 +32,7 @@ import { DARWIN_ARM64_HELPER, DARWIN_ARM64_HELPER_SOURCE, DARWIN_X64_HELPER, DAR
  * four files before the manifest is written. The 32-bit ARM Linux row is on
  * HOLD (plan step L5.11), so neither workflow builds its helper.
  *
- * From 2.1.3-beta.30 (plan C5 and L3.4, aicc_planning#530) every package
+ * From 2.1.3-beta.30 (plan C5 and L3.4) every package
  * carries every host row, the two Windows rows included (three files each).
  * A Windows on Arm job builds and tests the arm64 Windows helper, with no
  * secret. build-windows lays out the two Windows rows, signs the two Windows

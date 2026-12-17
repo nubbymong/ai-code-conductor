@@ -1,6 +1,6 @@
 ## 2026-11-21 -- The earlier-output notice stays where the tab can keep it
 
-Plan 2.1.3-beta.12, section A1 (aicc_planning#352), a fix on the release PR. The release smoke on
+Plan 2.1.3-beta.12, section A1, a fix on the release PR. The release smoke on
 the VM found the notice pushed out of reach: it was written once, before the replay, and a replay
 of 2 MiB of plain text is some 28,700 lines, while a tab keeps 10,000 (paging to the top showed a
 line of the run, not the notice). Every release text says the tab first shows that line, so the

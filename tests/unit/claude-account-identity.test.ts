@@ -180,7 +180,7 @@ describe('pushAccountIdentity — runAccount backfill wiring (T11)', () => {
   })
 })
 
-// nubbymong/aicc_planning#509: a session on another machine counts as open on
+// A session on another machine counts as open on
 // the account its status line reports, until it reports one this computer
 // does not hold (a switch there) or it ends.
 describe('a session on another machine (#509)', () => {

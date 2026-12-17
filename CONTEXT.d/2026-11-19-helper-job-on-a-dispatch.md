@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The Helper job also runs on a dispatch that names it
 
-Plan 2.1.3-beta.12, section C1 (aicc_planning#351). CI only; nothing in the app changes.
+Plan 2.1.3-beta.12, section C1. CI only; nothing in the app changes.
 
 - **Why.** The Helper job (ci.yml) ran only on a push and on a pull request into beta, main or
   release/**. A helper/ section that waits on another one could not have its Rust built and tested

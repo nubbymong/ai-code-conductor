@@ -57,6 +57,8 @@ async function load() {
   // Tokenomics reads Codex's prices through the registered package (WP2 PR 4).
   const { registerProviderPackage } = await import('../../../src/main/providers/core')
   const { createCodexPackage } = await import('../../../src/main/providers/codex')
+  const { createClaudePackage } = await import('../../../src/main/providers/claude')
+  registerProviderPackage(createClaudePackage())
   registerProviderPackage(createCodexPackage())
   return { tk, cx }
 }

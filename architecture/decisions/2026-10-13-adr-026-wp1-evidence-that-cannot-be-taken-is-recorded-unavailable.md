@@ -2,7 +2,6 @@
 
 - Status: Accepted (the owner approved the 2.1.1 stable plan on 2026-10-13. Its rule 10.6 takes option (d) of checklist decision D-new2)
 - Date: 2026-10-13
-- Tracker: aicc_planning #286
 - Amends: the WP1 traceability gate (WP1.70, WP1.73), in `tests/wp1/binding.ts`
   and `tests/wp1/traceability.test.ts`; the text and evidence of WP1.73, the
   evidence WP1.38 cites, and WP1.30's reason and tests (settled points 3 to
@@ -330,7 +329,7 @@ in line with the decision above.
    both reviews read WP1.30 ("Windows ACL and Unix mode tests prove
    owner-only realm protection") through its `reason` in the manifest,
    which said the Windows half was deferred while the shared ACL primitive
-   was investigated (aicc_planning #103), and that its tests assert no
+   was investigated, and that its tests assert no
    permission change on Windows. That has not been true since
    2.1.1-beta.2. Before a managed Codex home is used, the app's owner-only
    folder rule (`src/main/owner-only-folders.ts`) makes the managed root

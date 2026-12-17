@@ -36,7 +36,7 @@ The usual crash and close paths flush synchronously first. Two consequences:
   moved after the load (source pins); atomicWriteSessionState no longer bumping, and
   durableSavesSettled settling at once (behaviour tests).
 
-### For the ADR-009 pass before stable (planning #320)
+### For the ADR-009 pass before stable
 
 Betas skip the adversarial pass; this touch is listed for the one round before stable:
 

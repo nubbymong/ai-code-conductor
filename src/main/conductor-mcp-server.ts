@@ -39,7 +39,8 @@ import type { VisionCommand, VisionResult } from './vision-manager'
 // mocks vision-manager still gets the real class to test against.
 import { VisionPortHeldError } from './vision-browser-owner'
 import { readConfig } from './config-manager'
-import { readConductorToolSettings } from './conductor-tools-switch'
+import { readConductorToolSettings, readConductorToolSwitches, visionBrowserOffReasonOf } from './conductor-tools-switch'
+import { AGENT_TOOL_ROW_KEYS, visionUnavailableWords } from '../shared/agent-tools'
 import { agentToolRowOf, type AgentToolRow } from './conductor-tools-groups'
 import { dispatchSSHStatuslineUpdate } from './statusline-watcher'
 import { getInstallSecret } from './install-secret'
@@ -234,7 +235,7 @@ export function issueMcpSessionToken(sessionId: string, provider: McpClientProvi
   return tokenOfForm(sessionId, form)
 }
 
-/** 2.1.3-beta.17 (S16 step 5, aicc_planning#412): the record of a session
+/** 2.1.3-beta.17 (S16 step 5): the record of a session
  *  whose CLI an app update kept running, made when its restored tab takes it
  *  over, with no credential made or handed out: its tool streams come
  *  through its holder (serveToolStream checks no credential), and its CLI
@@ -291,7 +292,9 @@ export function noteAgentToolCall(sessionId: string | null, toolName: string, la
  *  channel (ipc/agent-tools-handlers.ts): row keys and session ids, nothing
  *  else of the record. */
 export function agentToolSessionsInUse(): Record<AgentToolRow, string[]> {
-  const out: Record<AgentToolRow, string[]> = { vision: [], canvas: [], review: [] }
+  // One empty list for each row key (shared/agent-tools.ts), so the answer has
+  // exactly the rows the page draws, and a provider added later adds its own.
+  const out = Object.fromEntries(AGENT_TOOL_ROW_KEYS.map((key) => [key, [] as string[]])) as Record<AgentToolRow, string[]>
   for (const [sessionId, record] of sessionRecords) {
     for (const row of record.toolRows ?? []) out[row].push(sessionId)
   }
@@ -847,7 +850,7 @@ export function unregisterCodexReviewSession(sessionId: string): void {
   codexReviewOptedIn.delete(sessionId)
   claudeReviewOptedIn.delete(sessionId)
   sessionCwds.delete(sessionId)
-  // 2.1.3-beta.21 (aicc_planning#446): a remote tab's registration for a
+  // 2.1.3-beta.21: a remote tab's registration for a
   // review on its machine goes the same way (remote-helper/review-sessions.ts).
   forgetRemoteReviewSession(sessionId)
   // A review never outlives the session it serves (WP2 5a), whichever tool
@@ -862,15 +865,21 @@ function resultToMcpContent(result: VisionResult) {
   }
 }
 
-function visionUnavailable() {
+/** What a vision tool answers while the browser is not there (exported for
+ *  its test). 2.1.3-beta.39: when a switch is the cause (a session started
+ *  while Vision was on keeps its tools after Vision goes off) it says which and
+ *  where to turn it on, and Start browser, which is refused while it is off, is
+ *  named only when it is not. The settings are read now, on this failure path
+ *  alone. */
+export function visionUnavailable() {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: 'Vision not connected. Open Settings > Vision and launch a browser to enable browser automation tools.' }) }],
+    content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: visionUnavailableWords(visionBrowserOffReasonOf(readConductorToolSwitches())) }) }],
     isError: true
   }
 }
 
 /**
- * 2.1.3-beta.32 (planning #554, plan D19, D20): what vision_screenshot's
+ * 2.1.3-beta.32 (plan D19, D20): what vision_screenshot's
  * `saveTo` needs of main: the bound session as main knows it, the disk, and
  * a PNG encoder. The app's real ones by default; a test hands fakes.
  */
@@ -942,7 +951,7 @@ const realVisionSaveToDeps = (): VisionSaveToDeps => ({
 })
 
 /**
- * vision_screenshot's answer (2.1.3-beta.32, planning #554): the picture
+ * vision_screenshot's answer (2.1.3-beta.32): the picture
  * inline, from memory; nothing is kept. With `saveTo`, a copy is written
  * where the bound session asked, if src/main/picture-save.ts's rule allows
  * it, and a line after the picture names the file written, or says why it
@@ -976,7 +985,7 @@ export async function visionScreenshotResult(result: VisionResult, saveTo: unkno
  * inline MCP image content. Sandboxed: filename must not contain path separators
  * or '..' segments to prevent escaping the screenshots dir.
  *
- * 2.1.3-beta.32 (planning #554, plan D21): a read of a fetch file main wrote
+ * 2.1.3-beta.32 (plan D21): a read of a fetch file main wrote
  * for the old SSH path marks it fetched, and it goes 60 seconds later
  * (src/main/pictures-sweep.ts). A file main did not write is never deleted.
  */
@@ -1108,7 +1117,7 @@ export async function startMcpServer(
       { capabilities: {} }
     )
 
-    // Built-in tool gates (onboarding p6 / Settings): master + per-group flags.
+    // Built-in tool gates (onboarding / the Agent tools page): master + per-group flags.
     // Read fresh per client connection so a toggle applies to the next session
     // without an app restart. Absent keys mean ON (pre-upgrade configs). The
     // spawn paths also skip attaching the server entirely when the master is
@@ -1118,7 +1127,7 @@ export async function startMcpServer(
     // master off, so this connection is registered no tool at all.
     const { tools: toolSwitches, settings: savedSettings } = readConductorToolSettings()
     const toolsMaster = toolSwitches.master
-    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer' | 'canvas') =>
+    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer') =>
       toolsMaster && toolSwitches.switches !== null && toolSwitches.switches[k] !== false
 
     // Diagnostics (opt-in, verbose-gated): wrap server.tool ONCE so every tool
@@ -1210,10 +1219,11 @@ export async function startMcpServer(
     // SSH sessions reach the MCP server via the existing reverse tunnel.
     // Under Host screenshots (hostTransfer), under the master: a saved off is
     // read, so the tool is not registered for that user. This is the gate;
-    // the Agent tools page's Vision row only writes the key (2.1.3-beta.38).
+    // its row on the Agent tools page only writes the key (a row of its own
+    // since 2.1.3-beta.39).
     if (toolOn('hostTransfer')) server.tool(
       'fetch_host_screenshot',
-      'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. For a session on the usual SSH path the Conductor app saves an image paste or a Snap here for a short time, then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
+      'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. The Conductor app saves an image paste or a Snap here, for a short time, only for a session that has to fetch it (the old SSH path, which no tab takes in this release), then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
       {
         filename: z.string().describe('Bare filename (no path separators) of an image in the Conductor screenshots directory')
       },
@@ -1239,7 +1249,7 @@ export async function startMcpServer(
 
     // -- Screenshot --
     // Returns inline image content directly (no separate Read tool call
-    // needed). Since 2.1.3-beta.32 (planning #554) the picture comes from
+    // needed). Since 2.1.3-beta.32 the picture comes from
     // memory and nothing is kept, unless the session asks for a copy (saveTo).
     server.tool('vision_screenshot', 'Capture a screenshot of the current browser page and return it as inline image content. No need to call Read afterwards — the image is included in the response. Nothing is kept unless you pass saveTo.', {
       saveTo: z.string().optional().describe('Optional absolute path of a new .jpg or .png file to keep a copy in: inside this session\'s project folder, its worktree, or the temp folder. A session on this computer only.')
@@ -1392,7 +1402,7 @@ export async function startMcpServer(
     // codex CLI. The saved on counts only with its answer (owner decision
     // 2026-09-26, the rule main reads the Codex setting by); absent, or not
     // answered, is "not set up", never on.
-    // 2.1.3-beta.21 (aicc_planning#446): a remote tab registered for a review
+    // 2.1.3-beta.21: a remote tab registered for a review
     // on its machine (remote-helper/review-sessions.ts) is ready when that
     // machine's last Check found Codex there: the review runs on the
     // machine's own Codex sign-in, never on an account of this computer.
@@ -1404,7 +1414,7 @@ export async function startMcpServer(
       codexEnabled: savedSettings?.codexEnabled === true && savedSettings?.codexAnswered === true,
       // Never lets a readiness check take the other tools down with it.
       codexReviewReady: () => { try { return remoteReview ? remoteCodexReviewOffered(remoteReview) : getAccountsService()?.reviewReady('codex') === true } catch { return false } },
-      // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a remote Codex
+      // 2.1.3-beta.25 plan phase 4: and a remote Codex
       // session's, when its machine's last Check found Claude Code there and
       // Claude Code is on here (fix round 1: remoteClaudeReviewReady).
       claudeReviewReady: () => { try { return remoteReview ? remoteClaudeReviewReady(remoteReview) : getAccountsService()?.reviewReady('claude') === true } catch { return false } },
@@ -1449,7 +1459,13 @@ export async function startMcpServer(
     // authedSession` on the /mcp route), and the serving rule is keyed on that
     // session id and checks no provider (canvas-store, ADR-016, ADR-017), so a
     // Codex session's canvas is its own exactly as a Claude session's is.
-    if (toolOn('canvas')) {
+    // 2.1.3-beta.39: no switch of its own; registered under the master alone
+    // (toolsMaster is off while the saved settings cannot be read, so none is
+    // registered then either). A canvas switch saved by an earlier build is read
+    // by nobody: it guards nothing private, charges no account and starts no
+    // process, and a session handed the canvas skill with the master on must
+    // have the tools the skill names.
+    if (toolsMaster) {
       registerCanvasTools(server, z, () => boundSessionId, {
         getCanvasState: (sessionId: string) => getCanvasStateForSession(sessionId),
         // canvas_snapshot only: follows the agent's drafting canvas while a
@@ -1461,7 +1477,7 @@ export async function startMcpServer(
         // live binding. Read-only; mutating tools stay strict. canvas_snapshot
         // asks it only for its words with no canvas open (2.1.3-beta.37).
         getLastCompletedCanvasState: (sessionId: string) => getLastCompletedCanvasStateForSession(sessionId),
-        // 2.1.3-beta.31 (planning #536, RC3): a canvas by the id the chat
+        // 2.1.3-beta.31 (RC3): a canvas by the id the chat
         // marker names, only one this session owns (completed included).
         getOwnCanvasState: (sessionId: string, canvasId: string) => getOwnCanvasStateById(sessionId, canvasId),
         requestSnapshot: (args) => requestCanvasSnapshot(args),
@@ -1517,7 +1533,7 @@ export async function startMcpServer(
         // unreadable review store; the sessionId doubles as the ownership
         // check inside the canvas store. Pass-through, same reason as above.
         completeCanvas: (sessionId, canvasId) => completeCanvasGuarded(canvasId, 'agent', sessionId),
-        // canvas_inbox (2.1.3-beta.31, planning #536): the bound session's own
+        // canvas_inbox (2.1.3-beta.31): the bound session's own
         // decisions not yet with the agent, each claimed before it is listed.
         pullDecisions: (sessionId) => pullDecisions(sessionId),
         // So a refused render can NAME the folders it would have accepted.
@@ -2230,13 +2246,14 @@ export function resetConductorMcpPort(): void {
 }
 
 /**
- * P7.3: Launch the browser-vision sub-tool at CCC boot.
+ * P7.3: Start the browser-vision sub-tool: the one start the boot and a Vision
+ * switch turned on both call (vision-switch.ts).
  *
- * Previously gated on visionConfig.enabled; now unconditional. The
- * MCP server itself has always been unconditional. Eliminates the
- * spawn-vs-launch race where Claude Code cached "vision tools
- * advertised but unavailable" at session start because the user
- * hadn't clicked Launch Chrome yet.
+ * Not gated on visionConfig.enabled (the legacy value saved with the
+ * browser's own settings is ignored). The MCP server itself has always been
+ * unconditional. Starting it at boot eliminates the spawn-vs-launch race
+ * where Claude Code cached "vision tools advertised but unavailable" at
+ * session start because the user hadn't clicked Launch Chrome yet.
  *
  * P7.7.1: Actually spawn Chrome (headless). Previously this only
  * initialized the CDP heartbeat without launching the browser, so
@@ -2244,8 +2261,11 @@ export function resetConductorMcpPort(): void {
  * Chrome via launchBrowser BEFORE startGlobalVision so the
  * VisionManager's heartbeat attaches to a real debug server.
  *
- * Users who want vision off can click Stop in the Vision sub-tool
- * card; restart of CCC re-enables it.
+ * 2.1.3-beta.39: WHETHER to start is the Vision switch's rule, decided by the
+ * caller (vision-switch.ts visionBrowserWanted): the browser is started while
+ * the master and Vision are on, and stopped when either is turned off (Stop
+ * browser in Services ends it too, until the switch changes or the next
+ * launch).
  */
 export async function startBrowserAtBoot(
   getWindow: () => import('electron').BrowserWindow | null,
@@ -2281,7 +2301,7 @@ export async function startBrowserAtBoot(
   }, getWindow)
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-session stores the ledger reads holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function mcpSessionStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

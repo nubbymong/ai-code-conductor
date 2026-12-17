@@ -1,4 +1,4 @@
-// 2.1.3-beta.19 section 2 (aicc_planning#439): Claude Code's lifecycle
+// 2.1.3-beta.19 section 2: Claude Code's lifecycle
 // object (SessionProvider.lifecycle): what the app makes around a local
 // Claude Code session and drops when it ends. Claude Code's shell launch stays
 // in pty-manager.ts until the local cutover; its lifecycle half moved here.
@@ -21,6 +21,7 @@ import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '
 import { takeKey } from '../../sessions/session-directory'
 import { dropResumeTarget, keepResumeTarget, makeRunPart, namedTranscript, noteRunFolder, noteTranscript, openNotIndexedWindows, partFactsForTest, resumeTarget, takeResumeTarget, unbindRunPart } from './session-part'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
+import { CLAUDE_SWITCH_CARRY, claudeCarryPrompted } from './journal-carries'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
 
 /** A Claude Code launch's account capture and registrations, from the launch. */
@@ -73,7 +74,7 @@ function endAccountWatch(sessionId: string): void {
 
 /**
  * A Claude Code launch's registrations (bindClaudeLaunch; and
- * aicc_planning#423, B1d, a session kept for a restored tab not shown yet):
+ * B1d, a session kept for a restored tab not shown yet):
  * the codex_review registration, the Agent Canvas serving root, and the
  * designated worktree.
  */
@@ -83,7 +84,7 @@ function registerClaudeLaunchTools(binding: Pick<ClaudeLaunchBinding, 'sessionId
   // codex_review here; registering does not offer the tool. Whether it is
   // offered is decided per MCP connection (offeredReviewTool, called from
   // conductor-mcp-server createServer): the Conductor tools master and the
-  // codex_review switch (Settings, General, Built-in tools) must be on,
+  // codex_review switch (the Agent tools page) must be on,
   // Codex must be enabled, and a Codex review must be preparable now (the
   // accounts service's reviewReady: the provider on and a reviewer account
   // ready). SSH sessions never reach this call, so the tool only ever
@@ -240,6 +241,10 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
   noteTranscript: (sessionId, transcriptPath, core, reached) => noteTranscript(sessionId, transcriptPath, core, reached),
   openNotIndexedWindows: (sessionId, since, now, core) => openNotIndexedWindows(sessionId, since, now, core),
   unbindTelemetry: (sessionId, _keptForUpdate, core) => unbindRunPart(sessionId, core),
+  // A Switch Account that carried the conversation copies its workflow journals under the new id (journal-carries.ts).
+  switchCarry: CLAUDE_SWITCH_CARRY,
+  // A prompt on the carried id means Claude Code stayed on it: the carry takes no copy at a later id.
+  hookEvent: (e) => { if (e.event === 'UserPromptSubmit' && typeof e.sessionId === 'string') claudeCarryPrompted(e.sessionId) },
   // Its tab slot: the conversation a respawn captured, for the launch that follows.
   keepResumeTarget: (sessionId, target, core) => keepResumeTarget(sessionId, target, core),
   resumeTarget: (sessionId, core) => resumeTarget(sessionId, core),

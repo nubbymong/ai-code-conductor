@@ -1,6 +1,6 @@
 ## 2026-11-18 -- Status line steps guarded, hooks unsubscribe across the fall-back, ssh.exe looked for off the main thread
 
-Section C3 of the 2.1.3-beta.9 plan: planning #324, #323 and #310 item 5.
+Section C3 of the 2.1.3-beta.9 plan.
 
 **#324, the status line fan-out.** `session-signals/status.ts` `deliverStatus`
 guarded its three sinks (the transcript binder, the usage figure, Sentinel)

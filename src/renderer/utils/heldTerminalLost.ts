@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.24 (aicc_planning#473; the owner, 1 Dec 2026: "Yes they should
+ * 2.1.3-beta.24 (the owner, 1 Dec 2026: "Yes they should
  * have resumed not crashed."): a tab whose terminal the session helper held
  * starts again on its own when that terminal could not be attached again
  * (its holder was gone or ending, or its connection kept dropping). Main says
@@ -26,7 +26,7 @@
  * The start itself is the tab's own Restart (hooks/useRestartSession.ts:
  * restartSessionNow, restartPartnerNow), so no process starts a second way.
  *
- * A tab is one thing (the reviewer of aicc_planning#473):
+ * A tab is one thing:
  *  - a partner terminal lost on its own starts again by its own view alone
  *    (restartPartnerNow: its own place's key), so the session's view and its
  *    scrollback stay, shown or not;
@@ -45,10 +45,10 @@
  * (RESTART_GAP_MS); a second loss within it leaves it ended, saying so.
  * Never another tab's conversation: nothing is read but the tab's own target.
  * A terminal that started again says nothing (lane L15, second review round;
- * the owner's rule of planning #565, no explanatory sentences, and the
+ * the owner's rule, no explanatory sentences, and the
  * approved mockup: until it has re-attached nothing is said, and the tab's
  * Restart reads Restarting, stores/tabLinkStore.ts). A second loss within the
- * minute is what is said (aicc_planning#479: a start note went on saying it
+ * minute is what is said (a start note went on saying it
  * was started again while the terminal said it was not): the tab's toast
  * reads Disconnected, with Reconnect, and the sentence of the loss
  * (LOST_AGAIN_NOTES, the exit's `note`) is its hover; the line in the
@@ -66,10 +66,10 @@ export const RESTART_GAP_MS = 60_000
 
 /** What a terminal's view says when it was lost again within a minute: a
  *  provider's session, or a plain terminal (a Terminal only tab, a partner
- *  terminal). The same words go in both places (aicc_planning#479): in the
+ *  terminal). The same words go in both places: in the
  *  terminal, in brackets, as its last line (lostAgainLine), since nothing
  *  starts after it, and as the hover of the tab's Disconnected toast (a
- *  state and one word of action, planning #565). */
+ *  state and one word of action). */
 export const LOST_AGAIN_NOTES = {
   session: 'The session helper lost this session again within a minute, so it was not restarted. Use Restart to start it again.',
   terminal: 'The session helper lost this terminal again within a minute, so it was not restarted. Use Restart to start it again.',
@@ -119,8 +119,8 @@ export type LostExit =
    *  spawn tracker for the Restart's own kill. */
   | { restarting: true }
   /** It stays ended: the view ends with this line, and the tab's
-   *  Disconnected toast takes `note` as its hover, in the same words
-   *  (aicc_planning#479). */
+   *  Disconnected toast takes `note` as its hover, in the same words.
+   */
   | { restarting: false; line: string; note: string }
 
 /** When each terminal (by its pty id) last started again on its own. */

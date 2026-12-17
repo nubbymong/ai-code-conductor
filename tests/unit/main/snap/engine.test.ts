@@ -5,10 +5,10 @@ import { BMP_HEADER_BYTES, type Picture } from '../../../../src/main/snap/bmp'
 import type { HelperCaptureRun, HelperDisplay } from '../../../../src/main/snap/helper-capture'
 
 /**
- * One press of the new Snap on Windows (plan 2.1.3-beta.16 A1,
- * aicc_planning#401), with every port a fake: the helper's run, its pictures,
+ * One press of the new Snap on Windows (plan 2.1.3-beta.16 A1),
+ * with every port a fake: the helper's run, its pictures,
  * Electron's displays, the overlay and the keep (in memory: since
- * 2.1.3-beta.32, planning #554, a Snap writes no file). What is checked:
+ * 2.1.3-beta.32, a Snap writes no file). What is checked:
  *   - each picture reaches the overlay at its display's physical size, with
  *     the display's scale, and the answer is cut at physical pixels (100%,
  *     150%, a display left of the primary), or the display whole;

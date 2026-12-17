@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, RC2; plan section 3.4, lane L7): the visible
+// 2.1.3-beta.31 (RC2; plan section 3.4, lane L7): the visible
 // failure, main's half (canvas/decision-notices.ts) over the app's real record
 // (decision-inbox.ts). Listed (fix round 1, review MAJOR 1; plan section 3.4,
 // "Shown while held: yes" on every route): every decision the record has not

@@ -1,6 +1,6 @@
 ## 2026-12-01 -- On Linux, tips no longer show their Windows text
 
-aicc_planning#477, for 2.1.3-beta.25. Found by the release copy recheck of 2.1.3-beta.24:
+For 2.1.3-beta.25. Found by the release copy recheck of 2.1.3-beta.24:
 on Linux the Credential Storage tip said passwords are protected by Windows DPAPI, and the
 Resources Folder tip gave a `%LOCALAPPDATA%` path.
 

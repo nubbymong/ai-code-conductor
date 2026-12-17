@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Every lane 1.1 action of the Accounts page (nubbymong/aicc_planning#499)
+// Every lane 1.1 action of the Accounts page
 // reaches the bridge or store the Account usage page and the Settings,
 // Accounts rows called before, with the same words on a refusal. Nothing the
 // user could do before is lost: each old ability's home on the line is here.
@@ -11,7 +11,7 @@
 //  - a registry account: providerAccounts setLifecycle, setDefault,
 //    setReviewerDefault, refreshStatus (Check sign-in), logout; the codexWeb
 //    store's signIn and signOut; Add account and Sign in again as dialogs.
-// 2.1.3-beta.31 (nubbymong/aicc_planning#534): a name or colour goes through
+// 2.1.3-beta.31: a name or colour goes through
 // the account's identity when it has one (the identity editor's path, now the
 // details bar's in-place name and swatches), else the profile's own; the
 // page's context and saved views are settings; the rare actions are the

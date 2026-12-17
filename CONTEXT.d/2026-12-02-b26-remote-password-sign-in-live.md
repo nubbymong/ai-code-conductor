@@ -1,6 +1,6 @@
-## 2026-12-02 -- planning #487 live check fix round: a refused saved password holds its machine to key sign-in
+## 2026-12-02 -- the remote password sign-in live check fix round: a refused saved password holds its machine to key sign-in
 
-The first dispatch of the Remote helper e2e job at the planning #487 head went red in two of
+The first dispatch of the Remote helper e2e job at the head went red in two of
 the password check's nine steps; the unit suite was green at that head.
 
 - **The wrong-password step (a real fault).** After Check sent a wrong saved password and the
@@ -32,8 +32,8 @@ the password check's nine steps; the unit suite was green at that head.
   config's, no dialog, the next Check retried, the right one passes). Each red under its mutant
   (the hold dropped; the hold kept within the window only; a tab clearing it; Check not
   clearing it). The live step now checks both sides of the window and that nothing is asked.
-- ADR-009: this touches the askpass path; its pass stays deferred to the pre-stable round
-  (planning #320), which lists the files.
+- ADR-009: this touches the askpass path; its pass stays deferred to the pre-stable round,
+  which lists the files.
 
 ## 2026-12-02 -- the recheck of that fix round: an ssh nothing can answer never reaches a password prompt
 
@@ -46,7 +46,7 @@ An independent recheck of the fix round above found one fault and two loose ends
   returns an empty string, and ssh sends an empty password: sshd logs a failed password
   (fail2ban counts it, an account lock can follow), once per automatic step, and the
   machine was then marked as needing the user, so its later steps did the same. Before
-  planning #487 those steps ran with `BatchMode=yes` and made no password try. Fix: a lease
+  saved-password sign-in, those steps ran with `BatchMode=yes` and made no password try. Fix: a lease
   that gives no saved password and to which no password answer can come (the user is not at
   that machine with a dialog to show, and no typed password is held for it) carries
   `noPassword`, and its argv adds `PasswordAuthentication=no` (`BatchMode=no` stays, so a held
@@ -75,8 +75,8 @@ An independent recheck of the fix round above found one fault and two loose ends
   never set; a held password or the dialog dropped from the rule; the option never added, added
   without its conditions, or dropped at the exec's or the bridge's call site; the end words and
   the mark dropped, widened, or not read from the list; the F3 return dropped).
-- **ADR-009.** The askpass and ssh argv path again; its pass stays with the pre-stable round
-  (planning #320). Files touched by this round: `src/main/remote-helper/askpass.ts`,
+- **ADR-009.** The askpass and ssh argv path again; its pass stays with the pre-stable round.
+  Files touched by this round: `src/main/remote-helper/askpass.ts`,
   `src/main/remote-helper/ssh-exec.ts`, `docs/remote/helper-protocol.md`,
   `architecture/decisions/2026-11-15-adr-030-one-session-helper-on-every-machine.md`, and the
   tests above.
@@ -133,7 +133,7 @@ An independent recheck of the recheck's fix found one fault and two loose ends.
   exec and a bridge, the words and finality, a passphrase cancel unchanged), the pins of the
   user-facing sentence. Each red under its mutant.
 - **ADR-009.** The askpass and ssh argv path again (credentials, askpass, ssh child control);
-  its pass stays with the pre-stable round (planning #320). Files touched by this round:
+  its pass stays with the pre-stable round. Files touched by this round:
   `src/main/remote-helper/askpass.ts`, `src/main/remote-helper/ssh-exec.ts`,
   `src/renderer/components/RemoteSignInDialog.tsx` (a comment), `src/shared/remote-machines.ts`,
   `src/shared/app-knowledge.ts`, `docs/USER_GUIDE.md`, `docs/remote/helper-protocol.md`,

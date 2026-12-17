@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 /**
- * aicc_planning#480: the renderer asks for Sentinel's state at every start
+ * The renderer asks for Sentinel's state at every start
  * (sentinelStore.hydrate), whether Sentinel is on or off. While it was off, no
  * handler answered that channel, and every start logged "Error occurred in
  * handler for 'sentinel:getState': Error: No handler registered for

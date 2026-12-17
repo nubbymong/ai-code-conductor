@@ -1,6 +1,6 @@
 // HOST QUARANTINE: plants junctions and links in a temporary projects tree, to prove the copy never follows or writes through one. [CI] [VM] only -- never run on the owner's machine.
 /**
- * aicc_planning#570 (beta.33 lane V5): the link rules of the copy of a
+ * beta.33 lane V5: the link rules of the copy of a
  * carried conversation's `subagents/` folder (src/main/sessions/
  * carried-journals.ts), apart from carried-journals.test.ts because these
  * cases plant links (junctions on Windows): a destination folder that is a

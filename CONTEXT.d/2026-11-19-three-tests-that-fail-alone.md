@@ -1,6 +1,6 @@
 ## 2026-11-19 -- Three tests that failed with no code change
 
-Section C3 of the 2.1.3-beta.11 plan (aicc_planning #210, #187, #293). Tests
+Section C3 of the 2.1.3-beta.11 plan. Tests
 only: no product file changes, no test asserts anything new or less, and
 nothing retries.
 

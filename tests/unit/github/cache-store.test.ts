@@ -87,7 +87,7 @@ describe('CacheStore', () => {
     expect(reloaded.repos['a/b']?.lastSynced).toBe(2)
   })
 
-  // aicc_planning#452: the app hands the store CONFIG's getter, because first-run
+  // The app hands the store CONFIG's getter, because first-run
   // setup moves CONFIG after start. A store that kept the first folder wrote the
   // cache into the old CONFIG for the rest of that run.
   // Mutation to prove this can fail: keep the folder the constructor was given.

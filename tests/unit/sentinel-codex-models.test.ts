@@ -3,7 +3,7 @@
 // supported Codex CLI itself offers (resources/codex-model-catalogue.json),
 // shipped with the build: a Codex model the registry still offers that the
 // list dropped, a Codex id the registry lists twice, an unreadable list and a
-// stale one are each reported, and nothing else. aicc_planning#362: a listed
+// stale one are each reported, and nothing else. A listed
 // model the registry lacks is no longer reported (the picker offers the
 // installed Codex's own list), and with that list read, the picker is that
 // list, so no model notice is raised at all.
@@ -34,13 +34,13 @@ describe('Sentinel Codex model coverage (row 39)', () => {
     expect(CODEX_EXPECTED_MODEL_SET.models.map((m) => m.id)).toEqual(CODEX_IDS)
   })
 
-  // aicc_planning#362: the Codex picker takes its models from the installed
+  // The Codex picker takes its models from the installed
   // Codex, so a listed model with no registry row is nothing to report.
   it('never reports a model the Codex CLI lists that the registry has no row for', () => {
     expect(codexModelCoverageFindings(reg, listOf([...CODEX_IDS, 'gpt-6-nova']), NOW)).toEqual([])
   })
 
-  // aicc_planning#346: the versions the shipped list was read from are named
+  // The versions the shipped list was read from are named
   // as a list, commas and "and" before the last, not "and" between each pair.
   it('names the versions the shipped list was read from as a list', () => {
     const four = { ...listOf(CODEX_IDS.filter((id) => id !== 'gpt-5.2')), cliVersions: ['0.153.4', '0.155.1', '0.156.1', '0.157.1'] }
@@ -97,7 +97,7 @@ describe('Sentinel Codex model coverage (row 39)', () => {
 
 // P3.9 (row 39): the live read. The installed CLI's own list, read from it
 // (`codex debug models --bundled`), is the reference when there is one, so
-// the check follows the version actually installed. aicc_planning#362: the
+// the check follows the version actually installed. The
 // Codex picker then offers exactly that list (withInstalledCodexModels), so
 // no model can be missing from it and none it drops is still offered.
 describe('Sentinel Codex model coverage against the installed CLI (row 39, P3.9)', () => {
@@ -170,7 +170,7 @@ describe('closing Codex model findings the check no longer stands behind (O8)', 
   const open = (id: string, status: FindingStatus = 'open') => ({ id, status })
   const stale = staleCodexModelFindingIds
 
-  // aicc_planning#362: no build raises codex-missing any more, so one an
+  // No build raises codex-missing any more, so one an
   // earlier build raised closes at the first completed check, live or not.
   it('codex-missing, raised by an earlier build, closes at the first completed check', () => {
     const findings = [open('models:codex-missing:gpt-5.5'), open('models:codex-missing:gpt-6-nova')]
@@ -239,7 +239,7 @@ describe('closing Codex model findings the check no longer stands behind (O8)', 
 // S18 review (2026-10-12) asked that a Codex OLDER than every version that
 // lists a model not call that model "possibly retired" (GPT-6-Sol and
 // GPT-6-Luna, listed from 0.156.1, were so called on every supported Codex
-// from 0.153.4 to 0.156.0). aicc_planning#362 settles it for every version:
+// from 0.153.4 to 0.156.0). A live list settles it for every version:
 // with a live list the picker is that version's own list, so a model it does
 // not list is not offered, new or retired, and nothing is said about it,
 // whatever versions the shipped list names; a notice an earlier build raised

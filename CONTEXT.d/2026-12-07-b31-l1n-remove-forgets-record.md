@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L1n: the Remove door forgets a removed machine's sessions (planning #534)
+## 2026-12-07 -- beta.31 lane L1n: the Remove door forgets a removed machine's sessions
 
 Premise: the independent recheck of lane L1 (branch tip 4e7076f06) found that the header and the
 fragment promised too much. They said a removed machine's entry "is counted only through a live

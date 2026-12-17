@@ -1,6 +1,6 @@
 // @vitest-environment node
 //
-// nubbymong/aicc_planning#509: a 429 from the usage read pauses every call to
+// A 429 from the usage read pauses every call to
 // that host, until its Retry-After (seconds or an HTTP date), however far off
 // that is; with none, or one that is junk or names no wait (0, a past date),
 // a back-off from about fifteen minutes doubling to a four-hour cap, with a

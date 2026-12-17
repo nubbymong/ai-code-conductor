@@ -1,6 +1,6 @@
 /**
- * planning #489 (ADR-030 probe P3 on a clean-up host: FAIL, and its decided
- * fallback): a machine whose logind ends the user's processes when the login
+ * ADR-030 probe P3 on a clean-up host: FAIL, and its decided
+ * fallback: a machine whose logind ends the user's processes when the login
  * that started them ends (KillUserProcesses yes). Its review (MAJOR): a
  * machine whose logind gave the Check no answer is not one, and keeps what it
  * had before (the one-shot hold; SSH Persistent on the usual path).
@@ -34,7 +34,6 @@ import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
-import { ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { ANCHOR_HELD, REMOTE_AWAY_SECS } from '../../../src/main/remote-helper/scripts'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
@@ -42,6 +41,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import type { DetachedRemote } from '../../../src/shared/types'
 import { FakeHolder } from '../main/session-helper-fake-holder'
+import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 import { FakeSsh, result, type FakeChild } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
@@ -161,7 +161,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
       const call = ssh.calls.find((c) => c.script === 'anchor')!
       expect(call.values).toHaveLength(7)
       expect(tab.pty.untilEnded).toBe(false)
-      // planning #489's review (MINOR): its flow state says how the helper
+      // Its flow state says how the helper
       // holds it (pushed, and the catch-up the same), so its header pill and
       // its config's chip can say it is not kept.
       expect(flows.get(id)).toEqual([{ state: 'through-helper', anchored: true, noReattach: true }])
@@ -198,7 +198,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     forgetRemoteHelperTab(id)
   })
 
-  // planning #489's review (NIT, S6): an anchor that ends while a close the
+  // An anchor that ends while a close the
   // app asked for runs its ending chain (after kill(), before closeAnchor)
   // is no lost connection: nothing says it was.
   it('an anchor that ends after the tab was closed, before the close let go of it, is not called a lost connection', async () => {
@@ -268,30 +268,41 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     }
   })
 
-  it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry, goes through the helper there; one started on the usual path this run holds it to tmux', async () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux holds no new tab of
+  // its config to the usual path; it is attached to by its own tab (by its
+  // session id), through the helper, not kept.
+  it('a new tab of a config whose restored tab has not started, or with a left-running tmux entry of another session, goes through the helper there, as one started on the usual path this run does', async () => {
     forgetRemoteHelperTab('nr-unshown')
     noteRestoredRemoteTabs([{ id: 'nr-unshown', tmuxConfigId: 'cfg-rocky' }])
     registry = [{ sessionId: 'left-1', configId: 'cfg-rocky', host: 'rocky.lan', username: 'dev', remotePath: '~/work', port: 22, mux: 'tmux', label: 'Rocky', detachedAt: 1 }]
     const tab = await started('nr-fresh')
     tab.pty.kill()
     forgetRemoteHelperTab('nr-fresh')
-    // A tab of the config started on the usual path this run (in a container,
-    // on the NOT-YET list; the switch off until 2.1.3-beta.38).
-    expect(rhPty(win, 'nr-usual', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
+    // A tab of the config started on the usual path this run. Nothing the route gives takes that path now (the NOT-YET list is empty,
+    // LEG39 PR 4 and PR 5), so a saved password the app cannot sign in with takes it for this one start (old-path-seam.ts); the
+    // switch off took it until 2.1.3-beta.38, a command that opens a shell until LEG39 PR 4.
+    takeTheUsualPath('password')
+    try {
+      expect(rhPty(win, 'nr-usual', { ssh: { ...PERSISTENT, password: 'pw' }, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
+    } finally {
+      restoreUsualPaths()
+    }
     logs = []
-    expect(rhPty(win, 'nr-after', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
-    expect(logs).toContain(`[remote-helper] nr-after: the usual SSH path, because ${ROUTE_WHY.configUnderTmux}`)
+    const after = await started('nr-after')
+    expect(after.pty.untilEnded).toBe(false)
+    after.pty.kill()
+    expect(logs.some((l) => l.includes('the usual SSH path') && l.includes('nr-after'))).toBe(false)
     for (const id of ['nr-unshown', 'nr-usual', 'nr-after']) forgetRemoteHelperTab(id)
   })
 
-  // planning #489's review (MAJOR): no loginctl there, or no logind, where
-  // processes outlive a logout and nothing measured a holder: as before
-  // planning #489, the usual path, where tmux keeps it.
+  // No loginctl there, or no logind, where
+  // processes outlive a logout and nothing measured a holder: as before,
+  // the usual path, where tmux keeps it.
   // 2.1.3-beta.38 (the remote cutover): the usual path, saying why, until
   // then; now through the helper not kept, on the one-shot hold (no anchor:
   // nothing measured one there), as a helper-only tab went. A restored tab with no
-  // mark keeps the usual path (restoredUnmarked is on the NOT-YET list).
-  it('on a machine whose logind gave the Check no answer: through the helper not kept, on the one-shot hold; a restored tab with no mark keeps the usual path, saying why', async () => {
+  // mark is attached to through the helper (2.1.3-beta.39: the same hold).
+  it('on a machine whose logind gave the Check no answer: through the helper not kept, on the one-shot hold; a restored tab with no mark too, to attach to its session under tmux', async () => {
     machine = UNREAD
     const tab = await started('nr-unread')
     try {
@@ -305,14 +316,21 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
       forgetRemoteHelperTab('nr-unread')
     }
     noteRestoredRemoteTabs([{ id: 'nr-unread-restored' }])
-    expect(rhPty(win, 'nr-unread-restored', { ssh: PERSISTENT, configId: 'cfg-other' }, 100, 30)).toBeNull()
-    expect(logs).toContain(`[remote-helper] nr-unread-restored: the usual SSH path, because ${ROUTE_WHY.restoredUnmarked}`)
-    forgetRemoteHelperTab('nr-unread-restored')
+    const restored = await started('nr-unread-restored', PERSISTENT, { configId: 'cfg-other' })
+    try {
+      expect(argv(restored.holder)[3]).toContain('has-session')
+      expect(restored.pty.untilEnded).toBe(false)
+      expect(remoteHelperFlowState('nr-unread-restored')).toMatchObject({ state: 'through-helper', noReattach: true })
+      expect(logs.some((l) => l.includes('nr-unread-restored') && l.includes('the usual SSH path'))).toBe(false)
+    } finally {
+      restored.pty.kill()
+      forgetRemoteHelperTab('nr-unread-restored')
+    }
   })
 })
 
 describe('every tab on such a machine starts its holder from the anchor', () => {
-  // planning #489's review (NIT, S4): a session kept until it is ended
+  // A session kept until it is ended
   // outlives every connection, so an anchor (which ends it with its exec) is
   // never asked for one.
   it('a holder kept until it is ended is never anchored: such a terminal is refused at once', () => {
@@ -329,7 +347,7 @@ describe('every tab on such a machine starts its holder from the anchor', () => 
     expect(ssh.scripts()).toContain('anchor')
     expect(ssh.scripts()).not.toContain('hold')
     expect(logs.some((l) => l.startsWith('[remote-helper] nr-plain: through the session helper') && l.includes(', held by a connection kept open for it'))).toBe(true)
-    // planning #489's review (MINOR): anchored, and kept by nothing else (it is no SSH Persistent tab).
+    // Anchored, and kept by nothing else (it is no SSH Persistent tab).
     expect(flows.get('nr-plain')).toEqual([{ state: 'through-helper', anchored: true }])
     expect(remoteHelperFlowState('nr-plain')).toEqual({ state: 'through-helper', anchored: true })
     tab.pty.kill()
@@ -352,7 +370,7 @@ describe('every tab on such a machine starts its holder from the anchor', () => 
     forgetRemoteHelperTab('nr-shell')
   })
 
-  // planning #489's review (MAJOR): a dropped connection there comes back
+  // A dropped connection there comes back
   // within two minutes, as before; an anchored one would end the tab.
   it('on a machine whose logind gave the Check no answer: a plain SSH tab and a Terminal only tab take the one-shot hold, as before', async () => {
     machine = UNREAD

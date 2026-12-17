@@ -1,4 +1,4 @@
-## 2026-09-05 -- aicc_planning#43: SSO sign-in browser picker hidden by per-user browser installs
+## 2026-09-05 -- SSO sign-in browser picker hidden by per-user browser installs
 
 **Report.** On 2.1.0-rc.14 an SSO account's authentication panel no longer offered
 the Edge / Chrome "Sign-in browser" choice on a managed workstation that has both

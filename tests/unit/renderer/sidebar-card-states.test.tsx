@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The approved session card (planning #567; 2.1.3-beta.32 lane L16), state
+ * The approved session card (2.1.3-beta.32 lane L16), state
  * by state, as mockup v7 draws it: v6 approved with note a7 (canvas
  * 6c79d992240ffd63898464e0, R6), with the Services R1 harness pill. The
  * owner's note a7, point by point: one pill with no separators that shrinks

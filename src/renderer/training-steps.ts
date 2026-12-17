@@ -66,15 +66,15 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '2.1.0',
     section: 'getting-started',
     summary:
-      'Every workspace starts as a saved config. First choose what it runs -- Claude Code, Codex, or Terminal only -- then how it connects: **Local**, **SSH**, or **SSH Persistent** (a remote session that survives a dropped link). The rest of the form unfolds from those two answers. A config carries its label, colour, working directory, starting model and starting effort, plus a permission mode and any extra CLI arguments.',
+      'Every workspace starts as a saved config, made in the config editor. The tabs at the top choose what it runs -- Claude Code, Codex, or Terminal -- and the **Machine** row says where: **This computer**, or a machine you added (a remote session comes back when a dropped link returns within two minutes, and with **Persistent** on a machine that can keep sessions holds it until you end it). **More** holds the rest, in five groups. A config carries its label, colour, folder, model and effort, plus permissions and any extra CLI arguments.',
     highlights: [
-      'Pick a **starting model** per config; the dropdown lists what is currently available, newest first',
-      '**Starting effort** is a config field (low, medium, high, xhigh, max, ultracode; a Codex config offers the levels its model runs); change it live with **Effort** on the status line, which types `/effort`. The card shows the current level',
+      'Pick a **Model** per config; the menu lists what is currently available, newest first, with older versions under **More versions**',
+      '**Effort** is a config field (low, medium, high, xhigh, max, ultracode; a Codex config offers the levels its model runs); change it live with **Effort** on the status line, which types `/effort`. The card shows the current level',
       '**Model** and **Effort**, on every session\'s status line, are menus: Model folds the older versions under **More versions**, and Effort lists only the levels the running model runs, its tick that session\'s own',
-      'Connection is three cards, not a checkbox: **Local**, **SSH**, **SSH Persistent** -- one config form, full Claude support on all three',
-      'An SSH config also has a **Runtime** section: run on the host, or **in a Docker container** the app execs into for you (engine, name, optional directory, sudo)',
-      '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
-      '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
+      'Where a config runs is the **Machine** you pick, never a typed address, and **Persistent** is a switch in its **Session behaviour** group -- one editor, full Claude support everywhere',
+      'A config on a machine also has **Runs on**: **Host**, or **Container** the app execs into for you (engine, name, optional directory, sudo)',
+      '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
+      '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
       'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
@@ -95,13 +95,13 @@ export const trainingSteps: TrainingStep[] = [
     ],
     withoutClaude: {
       summary:
-        'Every workspace starts as a saved config. First choose what it runs -- Codex, or Terminal only -- then how it connects. The rest of the form unfolds from those two answers. A config carries its label, colour, working directory, starting model and starting effort, plus a permission mode and any extra CLI arguments.',
+        'Every workspace starts as a saved config, made in the config editor. The tabs at the top choose what it runs -- Codex, or Terminal -- and the **Machine** row says where. **More** holds the rest, in five groups. A config carries its label, colour, folder, model and effort, plus permissions and any extra CLI arguments.',
       highlights: [
-        'Pick a **starting model** per config; the dropdown lists what is currently available, newest first',
-        '**Starting effort** is a config field, with the levels the config\'s model runs; on a running Codex session **Model** and **Effort** on the status line apply a pick at once (Codex 0.164.0 or later) or open Codex\'s own picker. The card shows the current level',
+        'Pick a **Model** per config; the menu lists what is currently available, newest first, with older versions under **More versions**',
+        '**Effort** is a config field, with the levels the config\'s model runs; on a running Codex session **Model** and **Effort** on the status line apply a pick at once (Codex 0.164.0 or later) or open Codex\'s own picker. The card shows the current level',
         'Codex sessions run on this computer, or on another machine through the session helper (a preview); a Terminal only config can also connect over **SSH**',
-        '**Terminal only over SSH** is a terminal and nothing more: an **After connecting, run** command is typed by itself at the first shell prompt, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
-        '**Allow Multi Spawn** decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
+        '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
+        '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
         '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation; every press asks first, with **Tell session** for a busy one',
         'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting',
       ],
@@ -111,7 +111,8 @@ export const trainingSteps: TrainingStep[] = [
         'Codex sessions run on this computer, or on another machine through the session helper (a preview); a Terminal only config can connect over **SSH**',
       ],
     },
-    screenshotFilename: 'step-session-options.jpg',
+    // The picture of the old session dialog no longer matches this step's words, so the app's own hero stands in until the editor is recaptured.
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'multi-account',
@@ -323,8 +324,8 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
-      'Codex sessions run on this computer, and, as a preview, on another machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in -- the dialog says so under its connection cards',
-      'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign Codex accounts in on the machine\'s card on the **Machines** page. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names. On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet',
+      'Codex sessions run on this computer, and, as a preview, on another machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in',
+      'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign a Codex account in there from the **Accounts** page: the account\'s **Machines** row. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names. On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet',
       'Each Codex account has its **own sign-in folder**. New sessions use the default account. Code reviews use the reviewer default, or the default if none is set',
       'Sign in with ChatGPT or an API key -- the key goes to Codex, and this app never stores it',
       '**Restart**, at the right of the status line, carries on with the same conversation, after a short warning; **Pick a conversation** in that warning resumes a recent one instead; a session open when the app closed reopens in its conversation',
@@ -336,7 +337,7 @@ export const trainingSteps: TrainingStep[] = [
       'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can to claude.ai: the sign-in window keeps it in that account\'s own browser storage, apart from every other account, and a Codex session\'s browser pane offers chatgpt.com on its start page, as the account the session runs under',
     ],
     howToTrigger: [
-      { label: 'Spawn', value: '+ New -> Config -> provider card -> Codex -> account' },
+      { label: 'Spawn', value: '+ New -> Config -> Codex, at the top -> Account' },
       { label: 'Auth', value: 'The Accounts page: Add account' },
       { label: 'Reviewer', value: 'The Accounts page: an account\'s menu -> Make reviewer' },
       { label: 'chatgpt.com', value: 'The Accounts page: open the account\'s line -> chatgpt.com, Sign in (or a Codex session\'s right-click menu)' },
@@ -354,8 +355,8 @@ export const trainingSteps: TrainingStep[] = [
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
-    // WP2 (2.1.1): code review in both directions, and the Built-in Tools
-    // switch for each. Pinned at 2.1.1 for the reason given on the Providers
+    // WP2 (2.1.1): code review in both directions, and a switch for each
+    // (on the Agent tools page since 2.1.3-beta.39). Pinned at 2.1.1 for the reason given on the Providers
     // and Accounts card above.
     id: 'code-review',
     title: 'Code Review, Both Ways',
@@ -370,7 +371,7 @@ export const trainingSteps: TrainingStep[] = [
       'From a Claude session, ask for a **Codex review**; from a Codex session, ask for a **Claude review**',
       'The session that asks can choose the **model** and the **effort** from what that reviewer offers, and a choice it does not offer is refused with the list. Every review ends with a line naming the model and effort it ran on, and where each came from',
       'Reviews use the **reviewer default**, or the default account when none is set -- choose it with **Make reviewer** in the account\'s menu on the Accounts page',
-      'Each direction has **its own switch** in Settings, General, Built-in Tools, naming the account reviews will use and, when a review cannot run, why',
+      'Each direction has **its own switch** on the Agent tools page; when a review cannot run, its row says why in one word, and pointing at the switch says the whole reason',
       'Codex reviews run on a Codex account added in this app; a sign-in that must be confirmed at each launch cannot review',
       'Offered only while a review could run, and skipped when the working directory is missing or is your home folder',
       'A Claude Code tab through the session helper on a Linux machine (a preview) can ask for a Codex review too, and it runs **on that machine**, with Codex installed and signed in there and on that machine\'s own sign-in; so can a Codex session there ask for a Claude review, on that machine\'s own Claude Code sign-in. Linux x86-64 machines so far (a Mac or a Windows machine refuses it), and the last line names the machine',
@@ -378,7 +379,7 @@ export const trainingSteps: TrainingStep[] = [
     ],
     howToTrigger: [
       { label: 'Ask', value: 'In a session: "get a Codex review" or "get a Claude review"' },
-      { label: 'Switches', value: 'Settings, General -> Built-in Tools -> Code review' },
+      { label: 'Switches', value: 'Sidebar -> Agent tools (the spanner)' },
       { label: 'Reviewer', value: 'The Accounts page -> an account\'s menu -> Make reviewer' },
     ],
     proTip:
@@ -386,11 +387,11 @@ export const trainingSteps: TrainingStep[] = [
     bullets: [
       '**Codex review** from Claude sessions, **Claude review** from Codex sessions',
       'A separate **read-only** reviewer on your **reviewer account**',
-      'One **switch per direction** in Settings, General, Built-in Tools',
+      'One **switch per direction** on the Agent tools page',
     ],
     // No dedicated capture of the Code review switches exists yet; the shell
     // shot is the same neutral stand-in the Ask Conductor card uses. (Future
-    // capture: step-code-review.jpg / Settings, General, Built-in Tools.)
+    // capture: step-code-review.jpg / the Agent tools page.)
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -399,50 +400,46 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch. Vision works over SSH too via automatic reverse tunnels.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
     highlights: [
       '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
-      'Reverse tunnel auto-injected on SSH connect (-R <port>) -- remote sessions reach the local Conductor MCP server',
-      'Each row names the machines using that tool now, with the count of their sessions there; one switch in the header turns every tool on or off',
-      'The Vision row also has the **Host screenshots** switch, for the tool that pulls pictures from this computer into a session',
+      'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
+      'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
+      'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Click the spanner (Agent tools) in the sidebar nav' },
-      { label: 'Open', value: 'Sidebar → Agent tools' },
+      { label: 'Open', value: 'Click the spanner (Agent tools) on the left rail' },
       { label: 'Browser', value: 'Title bar → Services → MCP server menu → Start browser or Stop browser' },
     ],
     proTip:
       'Ask your agent "open the dev server in the browser and click around to verify the layout" -- it\'ll drive vision tools to do exactly that and report back.',
     bullets: [
       '**Browser automation** via a global MCP server -- all sessions share one browser',
-      'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
+      'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch (Agent Canvas is always on)',
       '18 vision tools for Claude and Codex sessions: **screenshot, navigate, click, type** and more',
-      'Works over **SSH** too -- reverse tunnels connect remote sessions automatically',
+      'Works in a session on **another machine** too, through the session helper there',
     ],
-    // A Codex session on another machine runs through the session helper
-    // only, never on the usual SSH path these lines describe, so the SSH
-    // lines go.
+    // Every session on another machine, Claude Code or Codex, has the tools
+    // through the session helper there, so this copy keeps that line too.
     withoutClaude: {
       summary:
-        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
       highlights: [
         '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
-        'Each row names the machines using that tool now, with the count of their sessions there; one switch in the header turns every tool on or off',
-        'The Vision row also has the **Host screenshots** switch, for the tool that pulls pictures from this computer into a session',
+        'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
+        'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
+        'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',
-        'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
+        'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch (Agent Canvas is always on)',
         '18 vision tools for Codex sessions: **screenshot, navigate, click, type** and more',
+        'Works in a session on **another machine** too, through the session helper there',
       ],
     },
-    // step-vision.jpg shows the Conductor MCP page this one replaced
-    // (2.1.3-beta.38); until it is captured again (scripts/capture-training-
-    // screenshots.ts), the shell shot is the neutral stand-in the Code review
-    // and Ask Conductor cards use.
-    screenshotFilename: 'v2-shell-hero.jpg',
+    screenshotFilename: 'step-vision.jpg',
   },
   {
     id: 'agent-canvas',
@@ -593,7 +590,7 @@ export const trainingSteps: TrainingStep[] = [
       'Run the assistant and a regular shell side-by-side in the same session. Useful when you want to watch logs, run quick git commands, or babysit a long-running build without spawning a second session.',
     highlights: [
       'Every session has a partner terminal — no setup, any config type',
-      'Opens in the working directory locally; on an SSH session it runs on the host, in the config\'s remote folder once it recognises the host\'s shell prompt, if you have not typed in it first',
+      'Opens in the working directory locally; on an SSH session it runs on the host, in the config\'s folder there',
       'A session on another machine has two: its machine\'s and **This computer**\'s. **Partner** opens a menu of the two, each stays open once opened, and the header above them (**PARTNER**, where it runs, its folder) switches between them; the assistant\'s name on the right goes back',
       'Command buttons run in a partner: on a session on another machine, the machine\'s or **This computer**\'s, as the button\'s **Where it runs** says',
       'Resize the split bar to favour whichever pane is active',
@@ -619,7 +616,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.4.0',
     section: 'productivity',
     summary:
-      'Capture a region of any screen and hand it straight to the agent. Snap puts the picture on your clipboard and presses the assistant\x27s own paste key, so a session on this computer gets it as the assistant\x27s own pasted image ([Image #1]) with a short sentence, and no file path is typed; a session through the session helper on a Linux or Windows machine (a preview) gets it the same way, and an SSH tab on the usual path fetches the image over the Conductor MCP tunnel.',
+      'Capture a region of any screen and hand it straight to the agent. Snap puts the picture on your clipboard and presses the assistant\x27s own paste key, so a session on this computer gets it as the assistant\x27s own pasted image ([Image #1]) with a short sentence, and no file path is typed; a session through the session helper on a Linux or Windows machine (a preview) gets it the same way.',
     highlights: [
       'On Windows, Snap\'s Rectangle shows the app\'s own overlay: drag an area and press Enter, or pick Whole screen (no drawing tools). **Settings → Custom Commands → Snap**, Snap on Windows: **Previous** brings back the earlier Snap, with its magnifier, mosaic, brush and redo / undo, which macOS and Linux use; it also opens by itself for any press the new one cannot take',
       'Window capture mode -- pick from a thumbnail list of any open window',
@@ -637,7 +634,7 @@ export const trainingSteps: TrainingStep[] = [
       'Snap a UI bug, then ask the agent to look at the screenshot you just snapped -- it ingests the image directly and you skip the upload-and-describe roundtrip.',
     bullets: [
       '**Region or window** capture, both routed straight to the agent',
-      'Sessions get the assistant\'s own **pasted image** through its clipboard paste, never a file path; an SSH tab on the usual path uses **vision MCP fetch**',
+      'Sessions get the assistant\'s own **pasted image** through its clipboard paste, never a file path',
       'Capped at **1920px** on its long edge to stay under the image budget',
       '**Esc** cancels mid-drag if you change your mind',
     ],
@@ -649,7 +646,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.10',
     section: 'admin',
     summary:
-      'Track every dollar Claude and Codex cost you on this computer, as its header says (**This computer**). A background indexer reads all of your transcripts (including subagent and sidechain files), dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
+      'Track every dollar Claude and Codex cost you on this computer, as its header says (**This computer**). An indexer reads all of your transcripts (including subagent and sidechain files) while this page is open, dedups globally, and computes cost at query time from live pricing, so the dashboard opens instantly with a KPI row, charts, and a sessions table you can filter.',
     highlights: [
       '**KPI row** -- Life-to-date, Last 7 days and Cache efficiency, each split between Claude Code and Codex when both have usage and no filter narrows the view',
       '**Charts** for daily spend, with a line per provider when both have spend in the range, and a per-model breakdown',
@@ -707,7 +704,7 @@ export const trainingSteps: TrainingStep[] = [
       'With **Claude Code and Codex sessions through the session helper** on, an Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only',
       'SSH tabs and the partner terminal on their machine, a terminal run as administrator, and the tabs the app opens for a sign-in or to install or update a program start as before',
       'The Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included), the Macs and the Windows machines (x86-64 or arm64) you added for remote sessions through the session helper (preview, in the app on every system), with **Add a machine**, **Check** in a machine\'s bar and **Remove** in its menu, and the sessions each one keeps for an SSH Persistent tab, with Re-attach and End. Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**. Its bar also shows, under **Software**, the Claude Code and Codex versions its last Check found. A config that keeps a password signs in with it, and a key passphrase, or a password no config of the machine keeps, is asked for in a dialog when you press Add, Check or Remove. A Claude Code or Codex session on such a machine through the helper has the same **Restart** as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first',
-      '**Add a machine**: its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from any saved SSH config, an inactive one included. With **Key file**, type a key\'s path or **Browse** for it (empty: your own SSH keys); a tab on the usual SSH path does not use it. With **Saved password**, type the password (empty: ssh asks the first time), kept in the app\'s credential store. Add looks at the machine first and writes nothing there: **Already added as** its name, with **Open**, or **Install helper on** the machine, then **Added**. So it knows a Windows machine before it asks. A Windows machine (Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on) gets the session helper and its two console files in an aicc folder in your local application data there, put there by one fixed Windows PowerShell script. Its card shows the Windows mark, its version and architecture, and its bar its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and, under **Connection**, whether SSH Persistent tabs are kept there. A post-connect command runs first in that shell; the few the helper cannot run there keep the usual SSH path, and the tab says so in a toast out of its status line',
+      '**Add a machine**: its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from any saved SSH config, an inactive one included. With **Key file**, type a key\'s path or **Browse** for it (empty: your own SSH keys). With **Saved password**, type the password (empty: ssh asks the first time), kept in the app\'s credential store. Add looks at the machine first and writes nothing there: **Already added as** its name, with **Open**, or **Install helper on** the machine, then **Added**. So it knows a Windows machine before it asks. A Windows machine (Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on) gets the session helper and its two console files in an aicc folder in your local application data there, put there by one fixed Windows PowerShell script. Its card shows the Windows mark, its version and architecture, and its bar its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and, under **Connection**, whether SSH Persistent tabs are kept there. A post-connect command runs first in that shell; the few the helper cannot run there start nothing, and the tab says its state in a toast out of its status line',
       'How accounts sign in on a machine: on that machine itself. On the **Accounts** page, an account\'s **Machines** row counts the machines it is signed in on, and its menu has **Sign in on** a machine, which runs that assistant\'s own sign-in there, in a tab that closes itself once the account is signed in; the sign-in stays on that machine. A machine\'s bar lists the accounts signed in there, with **Sign out**, and **Remove** signs them out first. A Claude Code tab or Codex session through the helper starts on its config\'s account, the Switch account dialog opens, with **Sign in** on that account, when that account is not signed in there, and **Switch Account** works on the tab; on a Claude Code tab with a conversation open it first asks whether to **Carry conversation** or start a **New conversation**',
       'In a Claude Code tab through the helper on a Linux machine (a preview), **Alt+V**, **Ctrl+V** with only a picture on the clipboard, and **Snap** send the picture to the machine and press Claude Code\'s own paste key there, so it shows as [Image #1]. A **Codex session** there takes pictures the same way: Codex reads the picture on the machine with its own paste, from a private socket the helper makes for that session alone. On a Windows machine you added, a picture goes onto that machine\'s clipboard instead, and Claude Code or Codex there pastes it from there. A **Codex review** asked for from a Claude Code tab runs on the machine, on its own Codex sign-in, and a **Claude review** asked for from a Codex session there runs on the machine too, on its own Claude Code sign-in (x86-64 so far). After an app update, the helper on each machine updates itself when a tab next starts there, the tab\'s screen held back while its status line says **Updating helper**, and a session the machine keeps runs on through it; **Check** does the same. Either one removes the earlier copies of the helper there that no session there still uses, and the files of ended sessions',
       'A remote tab whose machine is not added starts nothing and says **Needs helper**, with **Install**, which opens **Add a machine** filled from its config. Once, at the first start after an update, a Machines page follows the release notes when your saved SSH configs reach a machine not added yet: each such machine with **Install** and **Skip**, and **Install all**, and **End** for a session an older version left running under tmux',
@@ -818,6 +815,29 @@ export const trainingSteps: TrainingStep[] = [
     screenshotFilename: 'step-insights.jpg',
   },
   {
+    // 2.1.3-beta.39: the page that took the Cloud Agents page's place on the rail.
+    id: 'orchestration-preview',
+    title: 'Orchestration preview',
+    sinceVersion: '2.1.3',
+    section: 'admin',
+    summary:
+      'A guided walkthrough of an orchestrated project in eight chapters, drawn from sample data. Nothing in it is real, and nothing starts or is sent.',
+    highlights: [
+      'Eight chapters: Plan, Machines, Assignments, First gate, Parallel work, Handoffs, Verification and Status',
+      'Walk the chapters with their buttons or the **arrow keys**; press a card to inspect it',
+      '**Earlier agents**, in its header when you saved any in an earlier version, lists them read-only, each with its prompt and output',
+    ],
+    howToTrigger: [
+      { label: 'Open', value: 'The first page on the left rail' },
+      { label: 'Leave', value: 'Close, in its header' },
+    ],
+    bullets: [
+      'A guided walkthrough of an orchestrated project, drawn from **sample data**',
+      'Nothing in it is real, and nothing starts',
+    ],
+    screenshotFilename: 'v2-shell-hero.jpg',
+  },
+  {
     id: 'logs',
     title: 'Logs',
     sinceVersion: '1.5.30',
@@ -828,7 +848,7 @@ export const trainingSteps: TrainingStep[] = [
       'Browse conversations as a chat, grouped by config (filter by account)',
       'A timeline rail beside the transcript scrubs the whole conversation; click to jump',
       'Full-text search across all conversations; click a hit to open it at that turn',
-      'Per-session Conversation tab that live-follows the running session',
+      'Per-session Conversation tab that live-follows the running session while it is on screen',
       "Deleting an index never touches your conversations -- those stay in ~/.claude/projects, and in each Codex account's sessions folder",
       'Index conversation logs, in Settings or in a config, turns indexing off at once; what a session writes while it is off is never indexed, Claude or Codex',
     ],
@@ -901,7 +921,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'At startup it analyses a Claude Code or Codex version newer than the newest one it has checked; going back to an older version runs no analysis, and **Re-run** analyses the version installed. **Fail-open**, so it never blocks the app',
       'Checks the Claude Code changelog or the Codex release notes against the app\'s compatibility assumptions; a version newer than the app was tested with raises no finding by itself, and the analysis of its notes says whether it breaks anything',
-      'One **row for each assistant** you use: its version and one result. Open a row for its findings (Mute, Open for the evidence), its checks and the account it ran on',
+      'One **row for each assistant** you use: its version and one result. Open a row for its findings (Mute, Dismiss, the arrow for the evidence), its checks and the account it ran on',
       'A **red or amber count** on an assistant\'s group in the title bar says it has breaking findings or warnings; press it to open Sentinel at that row',
       'Each assistant is checked on **its own account**, Auto by default, and spends that assistant\'s usage; that is why it is off by default',
       'A hot-reloadable registry means unknown or brand-new models still get a colour, label, and pricing',
@@ -942,7 +962,7 @@ export const trainingSteps: TrainingStep[] = [
       'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
       'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',
       'Alt+Up / Alt+Down -- move the session card, saved config or group header with the focus up or down a place in its own list (or drag it there; a group drags by its header, with everything in it)',
-      'Alt+V -- paste a clipboard image into a Claude Code or Codex session: the app presses the assistant\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key; on an SSH tab on the usual path it asks Claude to fetch the image',
+      'Alt+V -- paste a clipboard image into a Claude Code or Codex session: the app presses the assistant\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key',
       'Esc -- close browser pane / dismiss tour / cancel context menu',
       'Any right-click or ... menu -- the arrow keys walk it, Enter picks, Escape or Tab closes it; Right opens a layer such as Switch account, and an item that cannot be used says why under it',
       'Status bar -- live tokens, cost, rate limits',
@@ -1007,7 +1027,10 @@ export const trainingSteps: TrainingStep[] = [
       '**/deep-research** is the bundled example; **/workflows** lists active runs',
       'Conductor: **Disable Claude Code dynamic workflows** in Settings -> Security if you want it off',
     ],
-    screenshotFilename: 'step-dynamic-workflows.jpg',
+    // step-dynamic-workflows.jpg shows Settings with the Built-in Tools section
+    // and a Codex page, both gone; the shell shot stands in until it is captured
+    // again (scripts/capture-training-screenshots.ts).
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'ai-usage-meter',

@@ -17,7 +17,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { AGENTS_ENV, PS_LEGACY_ARGUMENT_PASSING, agentsEnvValue, agentsRef, windowsCommandLineLimit } from '../../../src/main/terminal-launch-line'
 import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, claudeAgentsObject, claudeLaunchProgram, launchStartsPicker, quoteArgForShell, type ClaudeAgentTemplate } from '../../../src/main/spawn-claude-command'
-import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn as buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from '../../../src/main/providers/claude/spawn'
+import { flatLaunch } from '../../helpers/flat-launch'
+
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 
 // The Windows picker cases assume node.exe is found (pickerNodeFound,
 // 2.1.1-beta.3): answered here, never by this runner's PATH. Every other

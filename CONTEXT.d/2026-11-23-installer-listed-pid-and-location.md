@@ -1,6 +1,6 @@
 ## 2026-11-23 -- Installer: the helper clean-up ends a listed process only while it is still that process; the uninstall record names the install folder
 
-Section B2 of the 2.1.3-beta.16 plan (aicc_planning #400 and #403). Both in `build/installer.nsh`.
+Section B2 of the 2.1.3-beta.16 plan. Both in `build/installer.nsh`.
 
 - **#400, the helper clean-up (uninstaller pass).** `CccEndUserHelpers` lists each `aicc-helper.exe`
   of this user and what it started (`CccScanProcesses`, up to 8 passes), then ends the list

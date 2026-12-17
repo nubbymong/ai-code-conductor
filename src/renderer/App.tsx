@@ -27,14 +27,8 @@ import { setupClaudeMarkerHost } from './lib/claudePrompt'
 import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
-import SettingsPage, { openSettingsHandler, type SettingsTab } from './components/SettingsPage'
-import GlobalLogsView from './components/GlobalLogsView'
-import InsightsPage from './components/InsightsPage'
-import CloudAgentsPage from './components/CloudAgentsPage'
-import TokenomicsPage from './components/TokenomicsPage'
-import MachinesPage from './components/MachinesPage'
-import AgentToolsPage from './components/AgentToolsPage'
-import MemoryPage from './components/MemoryPage'
+import { openSettingsHandler, type SettingsTab, type SettingsTabRequest } from './components/SettingsPage'
+import { PageHost, PageBody, type PageActions } from './components/PageHost'
 import SetupDialog from './components/SetupDialog'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
 import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
@@ -48,11 +42,9 @@ import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
 import { useAddAccount } from './hooks/useAddAccount'
 import TrainingWalkthrough from './components/TrainingWalkthrough'
-import SessionDialog from './components/SessionDialog'
+import ConfigEditor from './components/ConfigEditor'
 import GuidedTour from './components/GuidedTour'
-import FeatureGuidePage from './components/FeatureGuidePage'
 import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
-import { AccountsRoute } from './components/accounts/AccountsRoute'
 import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
 import { useTipsStore, trackUsage, VIEW_FEATURE_IDS } from './stores/tipsStore'
@@ -126,7 +118,7 @@ import { reportCrashRestore } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
-import { saveConfigPassword } from './utils/passwordSaved'
+import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
 
@@ -146,7 +138,9 @@ export default function App() {
   // active tab: 'sessions' means a session tab is active, any other value means
   // that page tab is active. Opening a page adds it here if not already open.
   const [openPageTabs, setOpenPageTabs] = useState<ViewType[]>([])
-  const setView = (v: ViewType) => {
+  // One function for the life of the window: the page pane hands it to pages
+  // that must not be given a new callback on every render (PageBody).
+  const setView = useCallback((v: ViewType) => {
     setViewRaw(v)
     if (v !== 'sessions') setOpenPageTabs((prev) => (prev.includes(v) ? prev : [...prev, v]))
     // Track view usage for the tips system. The map lives in the tips store
@@ -154,7 +148,7 @@ export default function App() {
     // would drift, and a drifted id gets its usage row deleted on next launch.
     const featureId = VIEW_FEATURE_IDS[v]
     if (featureId) trackUsage(featureId)
-  }
+  }, [])
   // A machine the Accounts page's Machines row asked the Machines page to
   // show (null: This computer). Forgotten when that tab is closed, so a tab
   // opened later opens on its default.
@@ -244,7 +238,15 @@ export default function App() {
   // Deep-link the Settings page to a specific tab the next time it opens.
   // Set by the onboarding "Set up now" button and the auto-detect banner
   // Accept/Edit actions; consumed once by SettingsPage's initialTab prop.
-  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTab | null>(null)
+  // An ask is a REQUEST, not a value (SettingsTabRequest): every one is counted,
+  // so the same tab asked for again opens it again, and the clear below, which
+  // a hidden Settings page does not see, cannot make the next ask look like the
+  // last one.
+  const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTabRequest | null>(null)
+  const settingsAsks = useRef(0)
+  const askSettingsTab = useCallback((tab: SettingsTab) => {
+    setPendingSettingsTab({ tab, n: ++settingsAsks.current })
+  }, [])
 
   // Clear the pending tab once SettingsPage has consumed it (i.e. we've
   // navigated away from the settings view). A return visit then defaults to
@@ -275,7 +277,7 @@ export default function App() {
   // it, and a malformed CustomEvent detail opens none, since SettingsPage
   // would otherwise have no matching tab content).
   useEffect(() => {
-    const onOpenSettings = openSettingsHandler({ openTab: setPendingSettingsTab, showSettings: () => setView('settings') })
+    const onOpenSettings = openSettingsHandler({ openTab: askSettingsTab, showSettings: () => setView('settings') })
     window.addEventListener('app:openSettings', onOpenSettings)
     return () => window.removeEventListener('app:openSettings', onOpenSettings)
   }, [])
@@ -298,7 +300,7 @@ export default function App() {
     return () => window.removeEventListener('app:openAccountPane', onOpenAccountPane)
   }, [])
 
-  // app:openAccounts (nubbymong/aicc_planning#499): a link that means an
+  // app:openAccounts: a link that means an
   // account (sign it in again, add or remove one) opens the Accounts page,
   // as a page tab like the rail's button.
   useEffect(() => {
@@ -367,7 +369,7 @@ export default function App() {
   // this run. It is the whole saved set: a session whose provider cannot
   // launch is restored too and reopens as Not started (the prompt tags it).
   const [pendingRestore, setPendingRestore] = useState<SessionState | null>(null)
-  // aicc_planning#515: the saved set came from an app update the user chose
+  // The saved set came from an app update the user chose
   // Save sessions for, and this is a newer version (restoreOfferAtStart). Set
   // with pendingRestore at the startup load: at the prompt's turn it is
   // restored with nothing asked (RestoreAfterUpdate), each tab on its own
@@ -452,7 +454,7 @@ export default function App() {
   // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
   // (a Restart with another pane in front): terminal/coveredPane.ts.
   const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
-  // 2.1.3-beta.34 (lane UH; planning #532): the tabs the restore notice's
+  // 2.1.3-beta.34 (lane UH): the tabs the restore notice's
   // Start the rest starts now, without showing them (terminal/coveredPane.ts).
   const startNow = useStartNowStore((s) => s.ids)
   const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
@@ -788,7 +790,7 @@ export default function App() {
         // only show the "not installed" screen again on every new version.
         // Nor in the run that has just come through first-run setup: its CLI
         // step was offered there, and this start-up runs inside that setup's
-        // config load, before its stamp (setup-handoff.ts, aicc_planning#456).
+        // config load, before its stamp (setup-handoff.ts).
         const cliStep = await cliSetupAtStart({
           hasExistingConfig,
           settings: useSettingsStore.getState().settings,
@@ -811,7 +813,7 @@ export default function App() {
           reconcile: () => useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id)),
         })
         if (savedState) {
-          // aicc_planning#515: saved for an update by an older version, it is
+          // Saved for an update by an older version, it is
           // restored at the prompt's turn with nothing asked. The offer never
           // carries the mark, and it is written back at once, so a quit or a
           // crash before that turn leaves a set the next start asks about.
@@ -988,7 +990,7 @@ export default function App() {
         stateToSave = buildSessionState()
       }
       if (isUpdate) {
-        // aicc_planning#515: saved for this update, by this version, so the
+        // Saved for this update, by this version, so the
         // newer version's start reopens the set with nothing asked. A pending
         // autosave would write the set again without the mark.
         cancelSessionAutosave()
@@ -1010,7 +1012,7 @@ export default function App() {
     } catch (err) {
       console.error('[App] Error during graceful shutdown:', err)
       if (!isUpdate) window.electronAPI.window.allowClose()
-      // aicc_planning#515: the update failed and the app stays, so the saved
+      // The update failed and the app stays, so the saved
       // set is written again without the update's mark: a later start of this
       // or another version asks as before.
       else void persistSessionState()
@@ -1055,7 +1057,7 @@ export default function App() {
   // update.installAndRestart() directly from a component: with sessions open the
   // restart must go through the 'update' close dialog so session state is saved
   // (and pending config writes flushed) first.
-  const handleUpdateRequested = () => {
+  const handleUpdateRequested = useCallback(() => {
     const state = useSessionStore.getState()
     if (state.sessions.length === 0) {
       setIsClosing(true)
@@ -1064,7 +1066,7 @@ export default function App() {
     } else {
       setCloseDialog('update')
     }
-  }
+  }, [])
 
   // Main process sends 'closeRequested' when window close is attempted
   useEffect(() => {
@@ -1094,26 +1096,18 @@ export default function App() {
     return () => unsub()
   }, [isClosing, pendingRestore])
 
-  // Render one page for a given view. Each open page tab renders its own
-  // instance, kept mounted (display-toggled) so it persists while another tab is
-  // active — the same way sessions stay alive.
-  const renderPage = (v: ViewType) => {
-    if (v === 'logs') return <GlobalLogsView initialSessionId={pendingLogsSessionId} onInitialSessionConsumed={() => setPendingLogsSessionId(null)} />
-    if (v === 'settings') return <SettingsPage initialTab={pendingSettingsTab ?? undefined} onNavigateToSessions={() => setView('sessions')} onUpdateRequested={handleUpdateRequested} updateBusy={updateBusy} />
-    if (v === 'insights') return <InsightsPage onNavigateToSessions={() => setView('sessions')} />
-    if (v === 'cloud-agents') return <CloudAgentsPage />
-    if (v === 'tokenomics') return <TokenomicsPage />
-    // The page stays mounted while another tab shows; `active` tells it to read again on its return.
-    if (v === 'machines') return <MachinesPage active={view === 'machines'} focusMachine={machineFocus.focus} onClose={() => setView('sessions')} />
-    if (v === 'vision') return <AgentToolsPage active={view === 'vision'} onClose={() => setView('sessions')} />
-    if (v === 'memory') return <MemoryPage
-      onClose={() => setView('sessions')}
-      onJumpToSession={(sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') }}
-    />
-    if (v === 'accounts') return <AccountsRoute onClose={() => setView('sessions')} onNavigateToSessions={() => setView('sessions')} onOpenTokenomics={() => setView('tokenomics')} onOpenMachine={machineFocus.open} />
-    if (v === 'help') return <FeatureGuidePage openCard={guideCard} onCardShown={() => setGuideCard(null)} onNavigateToSessions={() => setView('sessions')} onStartTour={() => { setShowTrainingAll(true); setShowTraining(true) }} />
-    return null
-  }
+  // What every page is handed (PageBody): one object, every member stable,
+  // so a page that is not on screen is not rendered again when App is.
+  const pageActions = useMemo<PageActions>(() => ({
+    onNavigateToSessions: () => setView('sessions'),
+    onOpenTokenomics: () => setView('tokenomics'),
+    onOpenMachine: machineFocus.open,
+    onJumpToSession: (sessionId) => { useSessionStore.getState().setActiveSession(sessionId); setView('sessions') },
+    onLogsSessionConsumed: () => setPendingLogsSessionId(null),
+    onUpdateRequested: handleUpdateRequested,
+    onGuideCardShown: () => setGuideCard(null),
+    onStartTour: () => { setShowTrainingAll(true); setShowTraining(true) },
+  }), [setView, machineFocus.open, handleUpdateRequested])
 
   // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
   // active. The same condition tells TabOnScreen whether the session area is
@@ -1177,7 +1171,7 @@ export default function App() {
                       useConfigStore.getState().updateConfig(id, patch),
                     profiles: useGitHubStore.getState().profiles,
                     navigateToGitHubSettings: () => {
-                      setPendingSettingsTab('github')
+                      askSettingsTab('github')
                       setView('settings')
                     },
                     // #441: flush the session store to disk first so the
@@ -1196,7 +1190,7 @@ export default function App() {
                 )
               }}
               onEdit={() => {
-                setPendingSettingsTab('github')
+                askSettingsTab('github')
                 setView('settings')
               }}
               onDismiss={async () => {
@@ -1467,7 +1461,7 @@ export default function App() {
   }
 
   // The restore of the saved set: the resume prompt's Resume, and
-  // (aicc_planning#515, `afterUpdate`) the restore after an app update the
+  // (`afterUpdate`) the restore after an app update the
   // user chose Save sessions for, which asks nothing and carries each tab on
   // on its own account.
   const resumeSaved = (saved: SessionState, afterUpdate: boolean) => {
@@ -1559,7 +1553,7 @@ export default function App() {
   // or screen reader reaches the title bar, sidebar or sessions they hide
   // (VM audit, 2026-09-25: Tab walked out of the pages into hidden
   // controls), and the hidden title bar declares no drag regions over the
-  // page's own bar and window buttons (styles.css; aicc_planning #211). The
+  // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
   const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn)
 
@@ -1613,7 +1607,7 @@ export default function App() {
               // because SettingsPage's activeTab is local state that
               // otherwise defaults to 'general' on mount.
               void dismissGitHubOnboarding()
-              setPendingSettingsTab('github')
+              askSettingsTab('github')
               setView('settings')
             }}
           />
@@ -1751,13 +1745,13 @@ export default function App() {
 
         <SshCloseDialog />
         {closeDialog && (
-          // 2.1.3-beta.32 (lane L15; planning #566, #532's dialog uplift):
+          // 2.1.3-beta.32 (lane L15):
           // the approved mockup's Update and restart, and Close the app.
           // Keep running saves the sessions (Save sessions before), Close
           // all closes them (Close sessions before).
           <KeepRunningDialog
             mode={closeDialog}
-            // aicc_planning#514: the tabs as the store holds them now. The
+            // The tabs as the store holds them now. The
             // shell's own list skips changes that are not structural, such as
             // an SSH tab's run state; the dialog reads them once, when it opens.
             tabs={useSessionStore.getState().sessions}
@@ -1808,22 +1802,31 @@ export default function App() {
               />
               <div className="flex-1 flex flex-col overflow-hidden min-h-0 relative">
                 {/* The live app is always what's behind — the first-config flow is
-                    the REAL SessionDialog rendered as an overlay (below), so the
+                    the REAL config editor rendered as an overlay (below), so the
                     user sees the workbench while creating their first session.
                     (The old full-column GuidedConfigView is retired.) */}
                 <TabOnScreen shown={sessionsShown}>{renderSessions()}</TabOnScreen>
-                {/* Every open page tab is kept mounted and display-toggled, so
-                    switching to a session and back preserves its state — the same
-                    discipline the session list uses to keep PTYs alive. The one
-                    condition that shows a page also tells TabOnScreen it is on
-                    screen: a drawer or popover left open on a page the user
-                    switched away from holds no flag over a session's pane. */}
+                {/* Every open page tab is kept (PageHost): switching to a session
+                    and back preserves its state, but a page that is not on
+                    screen runs nothing. The one condition that shows a page also
+                    tells TabOnScreen it is on screen: a drawer or popover left
+                    open on a page the user switched away from holds no flag over
+                    a session's pane. */}
                 {openPageTabs.map((v) => {
                   const pageShown = view === v
                   return (
-                    <div key={`page-pane:${v}`} className="flex-1 flex flex-col min-h-0" style={{ display: pageShown ? 'flex' : 'none' }}>
-                      <TabOnScreen shown={pageShown}>{renderPage(v)}</TabOnScreen>
-                    </div>
+                    <PageHost key={`page-pane:${v}`} shown={pageShown}>
+                      <PageBody
+                        page={v}
+                        shown={pageShown}
+                        actions={pageActions}
+                        logsSession={v === 'logs' ? pendingLogsSessionId : null}
+                        settingsTab={v === 'settings' ? pendingSettingsTab : null}
+                        updateBusy={v === 'settings' && updateBusy}
+                        machineFocus={v === 'machines' ? machineFocus.focus : undefined}
+                        guideCard={v === 'help' ? guideCard : null}
+                      />
+                    </PageHost>
                   )
                 })}
               </div>
@@ -1845,28 +1848,27 @@ export default function App() {
           />
         )}
         {/* First-config creation (from the onboarding tour, the sidebar
-            FirstRunCard, or the empty-state button). The REAL SessionDialog over
+            FirstRunCard, or the empty-state button). The REAL config editor over
             the live app — same create + launch path as the sidebar's New Session,
             so there is no behaviour drift and no dead controls (retires the old
             GuidedConfigView). */}
         {bootGate === 'guidedConfig' && (
-          <SessionDialog
+          <ConfigEditor
             initialProvider={guidedConfigProvider}
             onCancel={() => { setShowGuidedConfig(false); setGuidedConfigProvider(undefined) }}
             onConfirm={async (data, password, sudoPassword, argSecret, launchAck) => {
               const { generateId } = await import('./utils/id')
               const config = { ...data, id: generateId() }
               useConfigStore.getState().addConfig(config)
-              if (password) await saveConfigPassword(config.id, password)
-              if (sudoPassword) await window.electronAPI.credentials.save(config.id + '_sudo', sudoPassword)
-              if (argSecret) await window.electronAPI.credentials.save(config.id + '_argsecret', argSecret)
+              const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
               useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
               trackUsage('sessions.create-config')
               setShowGuidedConfig(false)
               setGuidedConfigProvider(undefined)
-              const sessionId = launchConfig(config)
-              // The dialog's ticked "launch with the sign-in already on this
-              // computer" covers exactly this launch, never a later one.
+              const sessionId = launchConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
+              if (notSaved.length) tellSecretsNotSaved(sessionId)
+              // The editor's ticked "confirm sign-in" covers exactly this
+              // launch, never a later one.
               if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
               setView('sessions')
             }}

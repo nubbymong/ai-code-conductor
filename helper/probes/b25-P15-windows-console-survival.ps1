@@ -1,5 +1,5 @@
 <#
-Probe P15 (ADR-030, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+Probe P15 (ADR-030, probe table; plan 2.1.3-beta.25 phase 1).
 
 QUESTION
   On a Windows host reached over its own OpenSSH server: can a holder started

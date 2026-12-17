@@ -27,7 +27,7 @@ export type LogsEmptyReason = 'shell-only' | 'ssh'
 // (The image line, `enter` or `composer`: how an agent took a saved image's
 // typed "sentence path" line. 2.1.3-beta.21 moved it into main's provider
 // tables for the path route only; it went with that route in 2.1.3-beta.22,
-// ADR-032, aicc_planning#459.)
+// ADR-032.)
 
 export type CapabilitySource = Pick<Session, 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind'>
 

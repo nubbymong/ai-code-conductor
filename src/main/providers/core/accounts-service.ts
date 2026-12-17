@@ -37,7 +37,7 @@ import {
   earlierManagedRealms,
   resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey,
   MANAGED_PATH_REF_PREFIX, CLAUDE_PROFILE_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF, SIGN_IN_METHODS, SIGN_IN_CAPABILITY, providerOffMessage, providerStateUnknownMessage,
-  providerNotSetUpMessage,
+  providerNotSetUpMessage, unknownUsageKind,
 } from '../../../shared/providers'
 import type {
   ProviderId, ProviderRegistryDoc, RegistryResult, AuthMethod, KnownAuthState, AccountLifecycle, SessionBinding,
@@ -45,7 +45,7 @@ import type {
   AccountsFailureCode, AccountsResult, AccountView, ProviderInstallationView, CapabilityView, PendingSetupView, ExternalDefaultView,
   SetupIdentityChoice, IdentityPatch, RegistryModeView, InstallRecipeView, CredentialClass, PathHintView,
   ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
-  ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount,
+  ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
@@ -386,6 +386,32 @@ interface EnabledOverride {
  *  to switch the provider off, until nothing holds it (watchInUse). */
 export const IN_USE_WATCH_MS = 1000
 
+/** What a reading says of the kind of allowance it is, as an account's usage
+ *  view carries it (HDEF39 PR 2: the weeklyUsage item). No kind: none (every
+ *  reading today). `windows`: kept, with no budget. `budget`: with its budget
+ *  copied whole, when it is a plain used-of-allowed (a currency word and
+ *  finite amounts), else neither (a malformed budget is no budget, and no
+ *  kind that needs one). A kind a later build adds is carried by its name
+ *  alone, so the window that does not know it draws nothing for it; never
+ *  read as windows, and never as zero (ADR-042). */
+function allowanceOfReading(r: UsageReading): ProviderUsageAllowance {
+  const kind: unknown = r.kind
+  if (kind === undefined) return {}
+  if (kind === 'windows') return { kind: 'windows' }
+  if (kind === 'budget') {
+    const b: unknown = r.budget
+    if (typeof b !== 'object' || b === null) return {}
+    const { currency, used, limit, resetsAt } = b as Record<string, unknown>
+    if (typeof currency !== 'string' || currency.length === 0 || currency.length > 32) return {}
+    if (typeof used !== 'number' || !Number.isFinite(used)) return {}
+    if (limit !== null && (typeof limit !== 'number' || !Number.isFinite(limit))) return {}
+    if (resetsAt !== undefined && (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt))) return {}
+    return { kind: 'budget', budget: { currency, used, limit, ...(resetsAt !== undefined ? { resetsAt } : {}) } }
+  }
+  const unknown = unknownUsageKind(kind)
+  return unknown ? { kind: unknown } : {}
+}
+
 export class AccountsService {
   private revision = 0
   private readonly listeners = new Set<() => void>()
@@ -445,7 +471,7 @@ export class AccountsService {
    *  starts on them (counted: two may overlap). */
   private readonly usageBarred = new Map<string, number>()
   /** The last fresh reading of each account. Shown by the page, whatever its
-   *  age, until a newer one (nubbymong/aicc_planning#509: the background
+   *  age, until a newer one (the background
    *  check makes them, hours apart). */
   private readonly usageFresh = new Map<string, { at: number; reading: UsageReading }>()
   /** #509: the time of the newest reading of each account the page was
@@ -924,7 +950,7 @@ export class AccountsService {
   }
 
   /** The models the provider's installed CLI offers in its own picker, read
-   *  from the CLI (P3.9, row 39; aicc_planning#362: the Codex model picker's
+   *  from the CLI (P3.9, row 39; the Codex model picker's
    *  list, installed-codex-models.ts, and Sentinel's live check). Like every
    *  CLI a provider runs, the launch rule decides first, and again after the
    *  wait for its proof (a discovery in flight is joined); the package runs
@@ -2902,7 +2928,7 @@ export class AccountsService {
   /** One account's allowance view (plan section 3): an account the page saw
    *  change. With `read` a closed account is read afresh (usage track MP8),
    *  never from a kept reading; `read` is in-process only: the IPC carries no
-   *  such key (aicc_planning#509), and main's own read of an idle account is
+   *  such key, and main's own read of an idle account is
    *  backgroundUsageRead (the background check's, and a Refresh's, which the
    *  renderer asks for on one account that says No reading since reset and
    *  main decides on: account-usage.ts readUsageOnAsk). A provider that is off, not set
@@ -2984,7 +3010,7 @@ export class AccountsService {
     // own lease aside (the next ask queues behind it).
     const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0
     const shown = (r: UsageReading | null, source: ProviderAccountUsageView['source'] | undefined, status: ProviderAccountUsageView['status'] = 'ok'): ProviderAccountUsageView => {
-      const view: ProviderAccountUsageView = { ...base, status }
+      const view: ProviderAccountUsageView = { ...base, status, ...(r ? allowanceOfReading(r) : {}) }
       if (r) {
         view.source = source
         view.buckets = r.buckets
@@ -3057,7 +3083,7 @@ export class AccountsService {
   // -------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
-  // nubbymong/aicc_planning#509: the background check (account-usage.ts,
+  // the background check (account-usage.ts,
   // usage-checker.ts) reads idle accounts; the page starts one only through
   // Refresh (account-usage.ts readUsageOnAsk), the same read of one account
   // that says No reading since reset, outside the check's spacing, at most
@@ -3737,7 +3763,7 @@ export class AccountsService {
     if (input.remote === true) {
       const remote = this.remoteLaunchRefusal(p.id)
       if (remote) return remote
-      // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): a provider whose
+      // 2.1.3-beta.25 plan phase 2: a provider whose
       // sessions on another machine run through the session helper only
       // (Codex) runs them on that machine's own sign-in (its accounts there
       // are plan phase 4): nothing of them is prepared, leased or run here.

@@ -34,6 +34,7 @@ export interface TerminalConfig {
     postCommand?: string      // Command to run after SSH connects (e.g., docker exec)
     hasSudoPassword?: boolean // Whether sudo password is needed for postCommand
     dockerContainer?: string  // Docker container name (enables docker cp for screenshots)
+    containerRef?: string     // 2.1.3-beta.39: a container under the config's machine (SshConfig.containerRef)
     runtime?: SshRuntime      // item e: structured container runtime (supersedes free-text docker postCommand)
     detachable?: boolean      // item 1: "Detachable" persistent tmux session (default ON; only false disables)
     remoteOs?: 'auto' | 'unix' | 'windows'  // item 3: remote OS (windows = prototype Windows setup path)
@@ -133,8 +134,8 @@ interface ConfigState {
   moveConfigToSection: (configId: string, sectionId: string | undefined) => void
   togglePinned: (configId: string) => void
   duplicateConfig: (configId: string) => TerminalConfig | undefined
-  /** Put the configs in a new order (the sidebar's drag and Alt+Up/Down,
-   *  planning #542). Only a reorder: `reordered` must hold exactly the configs
+  /** Put the configs in a new order (the sidebar's drag and Alt+Up/Down).
+   *  Only a reorder: `reordered` must hold exactly the configs
    *  the store holds, each once, or nothing changes, so an order built from an
    *  older list can neither drop nor repeat a config. Each config keeps the
    *  store's own (newest) record; only the order is taken from `reordered`. */
@@ -338,6 +339,10 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       id,
       label: original.label + ' (copy)',
       pinned: undefined,
+      // Nothing is stored under the copy's id: the three flags that say a password,
+      // a sudo password or a secret argument is, start cleared.
+      sshConfig: original.sshConfig ? { ...original.sshConfig, hasPassword: undefined, hasSudoPassword: undefined } : undefined,
+      terminalOptions: original.terminalOptions ? { ...original.terminalOptions, hasSecretArg: undefined } : undefined,
     }
     const configs = [...state.configs, copy]
     saveConfigNow('configs', configs)

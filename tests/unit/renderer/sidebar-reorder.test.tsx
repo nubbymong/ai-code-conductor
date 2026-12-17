@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// planning #542: drag to reorder inside a group, in the sidebar.
+// drag to reorder inside a group, in the sidebar.
 //
 // The owner (2026-12-07): "I want to beable to drag to reorder items within a
 // group." Rows are dragged inside their own list only (a group, a section's
@@ -30,7 +30,7 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
   useAppMetaStore.getState = () => STATE
   return { useAppMetaStore }
 })
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => React.createElement('div', { 'data-testid': 'session-dialog' }) }))
+vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () => React.createElement('div', { 'data-testid': 'config-editor' }) }))
 ;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')

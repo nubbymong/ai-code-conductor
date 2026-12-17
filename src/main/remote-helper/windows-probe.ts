@@ -1,6 +1,6 @@
 /**
  * What a machine is, read from its probes (2.1.3-beta.30, plan lane L5, step
- * L5.2; plan sections 4.3 C4, C8 and C11; planning #492 and #530).
+ * L5.2; plan sections 4.3 C4, C8 and C11).
  *
  * C4, which probe. The add flow never asks the user which system a machine
  * runs. The sh probe goes first (firstProbe), unless the saved config says

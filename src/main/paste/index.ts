@@ -1,5 +1,5 @@
 // The paste module (ADR-032, ADR-030 component row 8; plan 2.1.3-beta.21
-// phase 2, 2.1.1; aicc_planning#447): whether a press is an image paste,
+// phase 2, 2.1.1): whether a press is an image paste,
 // what must be written to this computer's clipboard, and which key the CLI
 // gets. Every picture goes in through the CLI's own clipboard paste; no path
 // is typed or pasted into any session.
@@ -32,8 +32,8 @@
 //   (saveFetchPicture), and answers `fetch`, so the renderer types today's
 //   request naming that file for the host fetch tool, never its path. A
 //   press in the terminal is not reported there (xterm's, as today). That
-//   file is the only one this module has written since 2.1.3-beta.32
-//   (planning #554): main deletes it 60 seconds after the tool first fetches
+//   file is the only one this module has written since 2.1.3-beta.32:
+//   main deletes it 60 seconds after the tool first fetches
 //   it, or 10 minutes after writing it (../pictures-sweep.ts).
 // - A tab through the session helper on its machine: the remote route
 //   (file.put, then the key; ./helper-route.ts, plan phase 5), which the IPC
@@ -44,8 +44,8 @@
 // - A plain terminal or a partner shell: not reported (the renderer sends
 //   Alt+V to the program there as a key, plan Q3).
 //
-// THE PATH ROUTE is gone (deleted in 2.1.3-beta.22, ADR-032;
-// aicc_planning#459). 2.1.3-beta.21 kept the 2.1.3-beta.20 route behind a
+// THE PATH ROUTE is gone (deleted in 2.1.3-beta.22, ADR-032).
+// 2.1.3-beta.21 kept the 2.1.3-beta.20 route behind a
 // test switch for one beta so the C2 proof could run both routes in one job;
 // no session on any machine is handed a picture's path now.
 import { nativeImage, type NativeImage } from 'electron'
@@ -105,7 +105,7 @@ export interface PasteDeps {
   /** The old SSH path's saved picture (saveClipboardImage in
    *  ../ipc/clipboard-handlers.ts). */
   savePicture(): Promise<SavedPicture>
-  /** 2.1.3-beta.32 (planning #554): Snap's picture as the old SSH path's
+  /** 2.1.3-beta.32: Snap's picture as the old SSH path's
    *  fetch file, written only when the paste answers `fetch`
    *  (../pictures-sweep.ts writeTempPicture); its full path. Throws when it
    *  cannot be written. */
@@ -258,7 +258,7 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
     if (!provider || !rule) return logged(sessionId, what, notPasted('not-available'))
     const holds = await clipboardHolds()
     if (holds.kind === 'none') return logged(sessionId, what, notPasted(holds.reason))
-    // The line says what the clipboard held (aicc_planning#465): a copied
+    // The line says what the clipboard held: a copied
     // file is not a picture, and a CLI that reads copied files gets it as it
     // is. This module alone knows; the CLI's own line does not say.
     const held = `${what}, with ${holds.kind === 'picture' ? 'a picture' : 'a copied image file'} on the clipboard`
@@ -281,7 +281,7 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
  * the renderer a one-shot token for it (SnapPasteAnswer); the renderer
  * reports that token on paste:imageKey (chord 'snap'), and pasteImageKey
  * takes the picture by it (takeSnap), then calls this. Since 2.1.3-beta.32
- * (planning #554) a Snap writes no file, except where the paste answers
+ * a Snap writes no file, except where the paste answers
  * `fetch`. The picture goes onto this computer's clipboard (plan Q1,
  * whichever machine the session runs on), then: a session on this computer
  * gets its CLI's key, then the sentence and Enter; a tab on the old SSH

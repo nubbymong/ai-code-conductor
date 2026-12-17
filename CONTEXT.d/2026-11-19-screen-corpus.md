@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The screen corpus: real recordings of both CLIs on three systems, and the rows xterm.js gives for each
 
-Plan 2.1.3-beta.11, section A2 (aicc_planning #341). Tests and fixtures only; no product code.
+Plan 2.1.3-beta.11, section A2. Tests and fixtures only; no product code.
 
 - **What was built.** `helper/fixtures/screens/` holds 28 recordings taken from probe P19's runs
   (run 1 of each): Claude Code 2.1.328, Codex 0.157.1 and the system's default shell, at 120 by
@@ -38,7 +38,7 @@ Plan 2.1.3-beta.11, section A2 (aicc_planning #341). Tests and fixtures only; no
   reached reads ready or busy (those two states are not in the corpus: over the cap). It is not
   a regression from a code change: `src/shared/codex-screen.ts` has not changed since
   2.1.1-beta.3. At this branch's base the app's newest tested Codex is 0.156.1; C1
-  (aicc_planning #185) may raise it in this beta. Not known: whether a signed-in Codex with a
+  may raise it in this beta. Not known: whether a signed-in Codex with a
   real model draws the row too.
 - **Readers that read right.** Claude Code: no prompt at its first screen (the theme picker,
   drawn where the prompt box would be), ready at its prompt, busy in the middle of the reply,

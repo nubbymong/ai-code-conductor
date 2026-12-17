@@ -308,7 +308,7 @@ describe('reported events (click-to-lock, the two keys)', () => {
     expect(events[0]).toMatchObject({ type: 'contentClick' })
   })
 
-  // aicc_planning#107: a PLAN asks its frame to stop the pointer stream (no
+  // A PLAN asks its frame to stop the pointer stream (no
   // hover is resolved on a plan) but keeps clicks, because a click is how a
   // plan section is chosen for a note. In beta.2 the one switch silenced both,
   // so a plan click never reached the host and the section was never selected.

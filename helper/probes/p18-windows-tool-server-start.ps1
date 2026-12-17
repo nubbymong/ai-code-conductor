@@ -4,7 +4,7 @@ Probe P18 (ADR-030): how do Claude Code and Codex start a tool server over
 standard input and output on Windows, and is it gone when the CLI ends?
 
 .DESCRIPTION
-The helper's relay mode (aicc_planning #338) will be a program that a CLI
+The helper's relay mode will be a program that a CLI
 starts as a tool server: one JSON message per line on its standard input and
 output. This probe registers a stand-in for it (p18-stand-in.cjs, beside this
 script, run by a copy of this machine's own node.exe) with each CLI's own

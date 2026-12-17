@@ -98,9 +98,39 @@ npm run test:e2e     # Playwright
   `lib/shows-in-words.ts`'s words (All configs, This config only), never
   re-derived; a layer that picks one of several places ticks the current one
   and leaves it with nothing to run.
+- **One config editor, every config field in one closed table.** A saved config is
+  made and edited in `components/ConfigEditor.tsx` and nowhere else.
+  `components/config-editor/places.ts` is a `Record` over every leaf of
+  `TerminalConfig`: a field is set by one row of the editor or is *carried*
+  (stored, round-tripped, set by no row, with where it is written said beside
+  it). Add a field to the type and the typecheck fails until the table names its
+  row; `tests/unit/renderer/config-editor-fields.test.tsx` holds it again, and
+  a row a harness draws is that harness's own `configForm` member, so the editor
+  never compares a provider name (ADR-056). A machine is picked from the Machine
+  tray, never typed; secrets leave through `utils/configSecrets.ts` and their
+  results are checked.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.
+- **A page's effects run again each time its tab is shown.** A page (the ones
+  `components/PageHost.tsx` keeps) is hidden with React's Activity, which lets
+  every effect go at a hide and sets every one up again at a show, whatever its
+  deps. What resets, fills, focuses, selects or scrolls on a change uses
+  `useOnChange` / `useOnChangeLayout` (`stores/paneOcclusionStore.ts`: once at
+  first set-up and once per change of its keys, never because a page was shown),
+  and what must end only at a real close (a sign-in the user started, a flag
+  that says a screen is still there) uses `usePageCloseEffect`. Do not write a
+  `useEffect` that calls a setter, `focus()`, `select()` or `scrollIntoView()`
+  for this, or keep a ref to remember what it last did: the scan
+  `tests/unit/architecture/page-effects-run-once.test.ts` fails it, unless it is
+  named there with a one-line reason (its list only shrinks).
+  Key an effect on what it MIRRORS (an id, a name), never on an ask. The hook
+  compares with the keys of its last run, and a hidden page runs none, so a key
+  that leaves and comes back while the page is hidden is no change. A link or
+  request that a parent hands down and takes back (a Settings tab, a Feature
+  Guide card, a Logs jump) carries its own identity, a counter or a new object
+  per ask, and the effect is keyed on that: the same tab asked again is a new
+  ask.
 
 ## Tests and probes never act on a real home
 

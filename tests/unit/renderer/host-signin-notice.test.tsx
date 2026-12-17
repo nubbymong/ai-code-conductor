@@ -14,7 +14,7 @@
 //    is ended first and the tab starts on it with its conversation. Today's
 //    plain SSH tab never switches.
 //
-// 2.1.3-beta.33 (nubbymong/aicc_planning#550, the approved "Switch Account
+// 2.1.3-beta.33 (the approved "Switch Account
 // menu and dialog" mockup v3): the notice is the Switch Account dialog, open
 // for the tab with the notice's answers kept. The notice's account carries
 // Sign in on its row (it then reads "Signing in"), an account signed in there
@@ -124,7 +124,7 @@ beforeEach(() => {
   useSwitchDialogStore.getState().close()
   forgetSwitchListReads()
   useSwitchChoiceStore.getState().clear()
-  // planning #533 (L5.4): where a tab was switched from is noted per tab id; none carries over between cases.
+  // L5.4: where a tab was switched from is noted per tab id; none carries over between cases.
   for (const id of ['tab-1', 'tab-2', 'tab-3', 'tab-4']) forgetClaudeSwitchBack(id)
   notify = null
   endTab = vi.fn(async () => ({ ok: true, message: 'Ended.' }))
@@ -173,7 +173,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     // Lend from this computer is left out, not greyed (Q7); no Adopt; no sentence.
     expect(document.body.textContent).not.toMatch(/lend|adopt/i)
     expect(dialog()!.querySelector('p')).toBeNull()
-    // The no-sentence helper (planning #565), over the notice-driven dialog.
+    // The no-sentence helper, over the notice-driven dialog.
     expect(sentencesIn(dialog()!, ['Rocky', 'Work', 'Personal', 'Hobby'])).toEqual([])
   })
 
@@ -227,7 +227,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(useHostAccountsStore.getState().waiting).toEqual([])
   })
 
-  // 2.1.3-beta.32 (plan D41, planning #551): a machine is added by its
+  // 2.1.3-beta.32 (plan D41): a machine is added by its
   // address, so it may have no saved config. With none that serves, the tab
   // starts from the machine's own record (its user, address and port, the
   // user's keys). Step L5.5: so does one that signs in with its saved
@@ -241,7 +241,7 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)?.sshConfig).toMatchObject({ host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~' })
   })
 
-  // 2.1.3-beta.32 step L5.5 (planning #551): a machine that signs in with
+  // 2.1.3-beta.32 step L5.5: a machine that signs in with
   // its saved password has a sign-in config too: the tab starts from its
   // record, carrying no password and naming no saved config; main's askpass
   // gives its ssh the password kept under the machine's id.
@@ -279,7 +279,7 @@ function SwitchHarness({ session, onReady }: { session: Session; onReady: (fn: (
 }
 
 describe('Switch Account on a tab through the session helper (frame 3)', () => {
-  /** planning #533 (L5.1): a switch that goes straight to the restart of a
+  /** L5.1: a switch that goes straight to the restart of a
    *  tab that started asks first whether to carry its conversation. The
    *  answer given here (`carry`, as every switch did before; `none` leaves
    *  the question open). */
@@ -294,7 +294,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
   const kept = tab({ id: 'tab-2', profileId: 'p1', remoteVia: 'helper', remoteDid: DID })
 
   it('an account not signed in on that machine: the notice opens and nothing switches', async () => {
-    // Review MINOR (planning #533, L5.1): the question comes first here too;
+    // Review MINOR (L5.1): the question comes first here too;
     // Cancel opens nothing.
     await switchTo(kept, 'p2', 'none')
     expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'tab-2', fromName: 'Work', toName: 'Personal' })
@@ -318,7 +318,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     expect(useSessionStore.getState().sessions[0].profileId).toBe('p1')
   })
 
-  // Review MINOR (planning #533, L5.1, L5.2): "Start a new conversation" asked
+  // Review MINOR (L5.1, L5.2): "Start a new conversation" asked
   // before the notice is kept by it, for the switch either way on leads to.
   it('answered "Start a new conversation": the switch after the sign-in there starts a new one', async () => {
     await switchTo({ ...kept, sshReachedClaudeRunning: true }, 'p2', 'new')
@@ -353,7 +353,7 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     expect(useSessionStore.getState().sessions[0].profileId).toBe('p2')
   })
 
-  // planning #533 (L5.1, L5.2): the question comes before anything is ended.
+  // L5.1, L5.2: the question comes before anything is ended.
   it('a tab that started asks first: nothing is ended while it asks, and Cancel ends and moves nothing', async () => {
     useHostAccountsStore.getState().setAccounts({ machines: [read('signed-in-here', 'signed-in-here')] })
     await switchTo(kept, 'p2', 'none')
@@ -565,7 +565,7 @@ describe('the wait for a sign-in is the sign-in tab\'s own, and is dropped on ev
 
 // R2-1 (round 2): main's refusal says the account's folder there carries
 // another install's mark and may be this computer's own (`adoptable`).
-// 2.1.3-beta.33 (planning #550; owner, 2026-12-09: "We need to ensure the
+// 2.1.3-beta.33 (owner, 2026-12-09: "We need to ensure the
 // users go through this on the first install we cant have adoption or
 // migration features popping up randomly later"): the dialog offers no Adopt
 // and no Sign in for such a folder. The Adopt question, its words and its
@@ -702,7 +702,7 @@ describe('a folder that may be this computer\'s own from an earlier install', ()
     let fn: ((id: string, p: string | undefined) => void) | null = null
     await mount(<><HostSignInNotice /><SwitchHarness session={kept} onReady={(f) => { fn = f }} /></>)
     await act(async () => { fn!(kept.id, 'p2') })
-    // planning #533: a tab that started asks first; carried, as before.
+    // A tab that started asks first; carried, as before.
     await act(async () => { answerSwitchChoice('carry') })
     await settle()
     expect(dialog()?.textContent).toContain('Switch account')
@@ -832,7 +832,7 @@ describe('an account whose folder there is another computer\'s', () => {
   })
 })
 
-// planning #533 (L5.4), the review's MINOR: a Switch Account that goes through
+// L5.4: the review's MINOR: a Switch Account that goes through
 // the not-signed-in notice notes where the tab came from when it carries the
 // conversation, as the direct switch does, so Claude Code ending at its
 // account question offers Switch back on either route. Its two ways on are
@@ -957,7 +957,7 @@ describe('Switch back after a carried switch that went through the notice (L5.4)
   })
 })
 
-// planning #533 (L5.2), the review's open point 3: a start that asked for a new
+// L5.2: the review's open point 3: a start that asked for a new
 // conversation (TerminalView notes it) and that main then refuses for its
 // account (the account is not signed in there) opens a notice whose ways on
 // start a new conversation again: not the carry a kept tab's notice always had.
@@ -1020,7 +1020,7 @@ describe('a refused start that asked for a new conversation (L5.2)', () => {
   })
 })
 
-// 2.1.3-beta.33 (planning #550): the dialog the session menu's "Other
+// 2.1.3-beta.33: the dialog the session menu's "Other
 // accounts..." opened shares the host with the Adopt question and its
 // messages: it steps aside while one of those shows, and comes back after.
 describe('the Switch Account dialog the session menu asked for', () => {

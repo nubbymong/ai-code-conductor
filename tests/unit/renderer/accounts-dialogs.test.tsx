@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The two dialogs an account's actions open on the Accounts page
- * (nubbymong/aicc_planning#499): Add account and Sign in again, as Settings,
+ * The two dialogs an account's actions open on the Accounts page:
+ * Add account and Sign in again, as Settings,
  * Accounts opened them before lane 1.2 moved its rows to the page. Driven
  * through AccountsDialogs, the page's own host, with
  * window.electronAPI.providerAccounts mocked. Dialogs portal to
@@ -13,7 +13,7 @@
  *     linking to an existing identity; the methods offered; while Codex is
  *     not answered, the yes goes first;
  *   - Sign in again: the same-account question (a required choice of two,
- *     neither chosen: aicc_planning#289), the method family, the API key path
+ *     neither chosen), the method family, the API key path
  *     and its cancel race, refusals, and "A different account" handing over
  *     to Add account.
  * When each is offered is the line's (accounts-line-parity.test.tsx and

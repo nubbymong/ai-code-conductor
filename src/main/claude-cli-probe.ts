@@ -12,7 +12,7 @@ import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRe
  * different question -- "has Claude CLI setup been done for the setup
  * terminal's folder (the install folder, else the home folder)?" -- and
  * answers it from a folder under `~/.claude/projects/` and from Claude Code's
- * own `~/.claude.json` (aicc_planning#471). That check cannot tell a missing
+ * own `~/.claude.json`. That check cannot tell a missing
  * Claude Code from a setup not yet done: it answers not ready for both, and
  * ready where Claude Code's own files were left behind after it was removed.
  * So it says nothing about the binary. First-run setup used to push straight

@@ -1,4 +1,4 @@
-## 2026-11-27 -- Account usage page as the approved grid (nubbymong/aicc_planning#445)
+## 2026-11-27 -- Account usage page as the approved grid
 
 2.1.3-beta.20 plan phase 2 (track B). The Account usage page is the owner's
 approved canvas mockup v1 (`.ccc-canvas/accounts-2.1.3-v1.html`, approved 27 Nov).

@@ -1,6 +1,6 @@
 ## 2026-11-18 -- The Windows session helper carries its own C runtime
 
-Section C4 of the 2.1.3-beta.8 plan (aicc_planning #325), added on the owner's
+Section C4 of the 2.1.3-beta.8 plan, added on the owner's
 word. Told that the helper needs Microsoft's Visual C++ runtime, the owner
 wrote "We need to handle this in the installer then". It is handled in what the
 installer ships rather than by adding the Visual C++ redistributable to it: the

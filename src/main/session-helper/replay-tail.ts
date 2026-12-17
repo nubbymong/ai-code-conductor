@@ -23,7 +23,7 @@
  * adds no row, and the cut never lands in it.
  *
  * Given the tab's rows as well (2.1.3-beta.13, plan section A2,
- * aicc_planning#374; helper-pty.ts gives them only when the tab is at the size
+ * helper-pty.ts gives them only when the tab is at the size
  * its holder's output was made for), the cursor's row is followed too: how
  * many rows it is above the screen's last row, from 0 to the rows less one,
  * and never more than it really is (it starts at 0). A line feed or a wrap
@@ -79,7 +79,7 @@
  * shown only the notice while there is output to show.
  *
  * Given the rows and a `gap` as well (2.1.3-beta.13, plan section A4,
- * aicc_planning#382; helper-pty.ts then writes the notice on the row above the
+ * helper-pty.ts then writes the notice on the row above the
  * tab's last row, with `gap` empty rows above it), it also answers where the
  * tab's scrollback may be cleared (`clear`). What is shown is read again from
  * the cut, as a new tab reads it (the cursor on the last row, nothing saved,
@@ -126,7 +126,7 @@
  * can still be kept are remembered.
  *
  * The same parser reads a take-over's terminal queries (2.1.3-beta.13, plan
- * section A3, aicc_planning#360; replay-queries.ts): a reader of the sequences
+ * section A3; replay-queries.ts): a reader of the sequences
  * themselves is told where each starts, where a CSI ends and with what, where
  * a DCS string hooks and where a string ends. Here those hooks do nothing.
  */

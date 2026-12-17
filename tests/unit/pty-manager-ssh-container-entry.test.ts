@@ -1,4 +1,4 @@
-// rc.14 review F1 (aicc_planning#45) -> rc.15 review R1 (Codex, 2026-09-06):
+// rc.14 review F1 -> rc.15 review R1 (Codex, 2026-09-06):
 // a container entry that cannot be PROVEN must never become "the inner shell".
 //
 // rc.14 taught the flow the engines' failure shapes and the host prompt coming
@@ -362,7 +362,7 @@ describe('IN is the sole proof, judged before the sudo auto-answer (Codex 1.2 / 
     expect(writes()).toEqual([])
   })
 
-  // planning #488's live check: sudo-rs (Ubuntu's sudo from 25.10) prompts
+  // sudo-rs (Ubuntu's sudo from 25.10) prompts
   // `[sudo: authenticate] Password: `. The host's is answered as the original
   // sudo's is; the same prompt printed inside the container gets nothing.
   it('sudo-rs: the HOST prompt raised by the entry itself is answered once, then IN arrives, then the same prompt inside gets nothing', () => {

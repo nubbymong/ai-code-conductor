@@ -92,9 +92,9 @@ const rootDir = (): string => helperRootDir({ isPackaged: app.isPackaged })
 const bundledPath = (): string => bundledHelperPath({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() })
 
 /**
- * The start-up clean-up of old helper copies (2.1.3-beta.15, plan section B1,
- * aicc_planning#397), begun by a start with both settings off: null when
- * none began. From 2.1.3-beta.19 (plan section 6.5, aicc_planning#440) it
+ * The start-up clean-up of old helper copies (2.1.3-beta.15, plan section B1),
+ * begun by a start with both settings off: null when
+ * none began. From 2.1.3-beta.19 (plan section 6.5) it
  * also removes the empty kept folder and the store holding nothing, or only
  * its lock, that a run with a setting on left. A manager made later in the
  * same run (a setting turned on) makes its copy only once this has ended (its
@@ -139,7 +139,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
     kinds: () => tryGetProvider(provider)?.heldHookKinds,
     event: (appPtyId, e) => helperHookEvent(appPtyId, e),
     ended: (appPtyId) => endHelperHooks(appPtyId),
-    // 2.1.3-beta.31 (planning #536): a provider whose CLI reads a hook's
+    // 2.1.3-beta.31: a provider whose CLI reads a hook's
     // reply keeps its sessions' canvas decisions with their holder.
     ...(readsHookReply(tryGetProvider(provider)) ? { inbox: helperInboxDeps } : {}),
   }
@@ -150,7 +150,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   }
 }
 
-/** 2.1.3-beta.31 (planning #536): a held session's canvas decisions through
+/** 2.1.3-beta.31: a held session's canvas decisions through
  *  its holder go to the app's record (canvas/decision-inbox.ts). */
 const helperInboxDeps: HelperInboxDeps = {
   attach: (appPtyId, port) => attachInboxHolder(appPtyId, port),
@@ -192,7 +192,7 @@ function ensureManager(): SessionHelperManager {
     tools: helperToolDeps,
     // 2.1.3-beta.14 B2: Codex's composer rule reads a held session's screen
     // and title from its holder (providers/codex/session-screen.ts).
-    // 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code's too: a
+    // 2.1.3-beta.31 (plan section 3.4): Claude Code's too: a
     // held tab's paste placeholder and canvas markers read its holder's
     // screen (session-input typingFor), not the renderer's view.
     screens: { claude: true, codex: true },
@@ -268,7 +268,7 @@ export function noteSessionHelperWindow(sinceMs: number | null): void {
   getSessionHelper()?.noteWindowStall(sinceMs !== null)
 }
 
-/** The tabs the app saved (ids, names and, planning #518, the account each
+/** The tabs the app saved (ids, names and, the account each
  *  runs on), for the Machines page. */
 export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }> } | null | undefined): void {
   getSessionHelper()?.noteSavedTabs(Array.isArray(state?.sessions) ? state!.sessions : [])
@@ -308,7 +308,7 @@ export async function releaseHeldTerminalsForUpdate(choice: UpdateChoice = {}): 
 }
 
 /**
- * aicc_planning#514: the update dialog's count. How many of the tabs the
+ * The update dialog's count. How many of the tabs the
  * renderer names (its open local tabs, by kind) an app update now would keep
  * running and show again in the new version, by the update's own rule: what
  * it lets go of, and what it leaves running for the next start to keep again
@@ -324,7 +324,7 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
 }
 
 /**
- * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
+ * 2.1.3-beta.34 (lane UH): what came of these
  * restored local tabs' sessions through the app update this start follows
  * (the manager's handoverOutcomes): kept, stopped, notKept (this start ended
  * it by its own rule), or left out when nothing kept it. None when the
@@ -418,7 +418,7 @@ export function reclaimReleasedTerminals(): void {
 
 /**
  * The tabs whose per-session files the start-up sweeps leave (index.ts;
- * 2.1.3-beta.14, S16 step 4, aicc_planning#359): those of the agent sessions
+ * 2.1.3-beta.14, S16 step 4): those of the agent sessions
  * the helper keeps for the next run, by its records of sessions an update
  * kept running. Read from the helper's folder, so it answers with the helper
  * off too.

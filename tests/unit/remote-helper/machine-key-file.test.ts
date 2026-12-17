@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 step L5.5 (planning #551; the approved mockup v3's Add
+ * 2.1.3-beta.32 step L5.5 (the approved mockup v3's Add
  * panel, plan section L5.5): the machine's own sign-in, as the Add panel
  * gives it.
  *

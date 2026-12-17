@@ -8,7 +8,7 @@
  *   2. Right-clicking a link offers "Copy link address", which puts the URL on
  *      the OS clipboard (exercises link detection → hover tracking → the context
  *      menu → the copy handler).
- *   3. (aicc_planning#126) The right-click does NOT also open the link: xterm
+ *   3. The right-click does NOT also open the link: xterm
  *      activates a link on the mouseup of any button, and only a plain left
  *      click may open.
  *
@@ -17,6 +17,7 @@
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { createLocalTerminalConfig } from './helpers/config-editor'
 
 let ctx: IsolatedApp
 let page: IsolatedApp['page']
@@ -31,15 +32,6 @@ test.afterAll(async () => {
   test.setTimeout(120000)
   await closeIsolatedApp(ctx)
 })
-
-async function openDialog() {
-  const cancel = page.locator('button:has-text("Cancel")').first()
-  if (await cancel.isVisible().catch(() => false)) await cancel.click()
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 10000 })
-}
 
 let sid = ''
 async function ptyWrite(text: string) {
@@ -93,13 +85,7 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
   test.skip(process.platform !== 'win32', 'uses a powershell terminal config')
 
   test.beforeAll(async () => {
-    await openDialog()
-    await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="terminal"])').click()
-    await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-    await expect(page.locator('text=Terminal startup')).toBeVisible({ timeout: 10000 })
-    await page.locator('input[placeholder="npm run dev"]').fill('echo ready')
-    await page.locator('input[placeholder="e.g. App Dev"]').fill('E2E Links')
-    await page.locator('button:has-text("Create config")').click()
+    await createLocalTerminalConfig(page, { label: 'E2E Links', command: 'echo ready' })
     const term = page.locator('[data-terminal-active]').first()
     await expect(term).toBeVisible({ timeout: 30000 })
     sid = (await term.getAttribute('data-terminal-session')) || ''
@@ -130,7 +116,7 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
     await page.mouse.click(p.x, p.y, { button: 'right' })
     const copyLink = page.locator('button:has-text("Copy link address")').first()
     await expect(copyLink).toBeVisible({ timeout: 5000 })
-    // aicc_planning#126: the right-click opened the menu and nothing else. Same
+    // The right-click opened the menu and nothing else. Same
     // settle time the left-click test gives the IPC to reach main.
     await page.waitForTimeout(400)
     expect(await openedUrls(), 'a right-click must not open the link').toEqual([])

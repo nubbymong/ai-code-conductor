@@ -6,7 +6,7 @@
  *  - onboarding's version check (`cli:version` answered with the refusal):
  *    the reason, and no "Couldn't read the version" warning;
  *  - (the account panel's Code session line went with Settings' account
- *    rows in lane 1.2 of nubbymong/aicc_planning#499: the Accounts page
+ *    rows: the Accounts page
  *    asks only for the web session, and with Claude Code off it shows the
  *    one line saying so; accounts-page.test.tsx, account-web-status-split);
  *  - the SSH flow card: main's refusal of "Launch Claude" is shown, and

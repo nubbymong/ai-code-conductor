@@ -36,9 +36,9 @@ describe('provider-off start-up wiring', () => {
   // handlers are registered, so no request can be served on the default.
   it('the Claude usage gate is handed the launch rule, before the usage handlers register', () => {
     // P3.2: with the folder rule the recorder checks a figure against, and
-    // (aicc_planning#378) the rule that says whether a session reports a figure,
-    // and (nubbymong/aicc_planning#444) the sign-in check (#509: no renewal route),
-    // and (nubbymong/aicc_planning#509) the sign-in check for a whole pass and
+    // the rule that says whether a session reports a figure,
+    // and the sign-in check (#509: no renewal route),
+    // and the sign-in check for a whole pass and
     // the background checker's start and stop.
     expect(code).toMatch(/import \{ recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker \} from '\.\/usage\/account-usage'/)
     const wired = code.indexOf("setClaudeAccountDataAllowed(() => providerProbeRefusal('claude') === null)")

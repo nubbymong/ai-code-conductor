@@ -25,6 +25,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { createLocalTerminalConfig } from './helpers/config-editor'
 
 const SESSION_NAME = 'E2E Resume 480'
 
@@ -78,17 +79,7 @@ test.describe('#480 durable session-conversation tracking (packaged app)', () =>
       const page = a.page
 
       // Create a Terminal x Local session (no real `claude` binary needed).
-      // Two-mode panel: open the Saved tab first, then the central "+ New"
-      // button's Config option (#483 — the old new-config-button is gone).
-      await page.locator('[data-testid="panel-tab-saved"]').click()
-      await page.locator('[data-testid="new-button"]').click()
-      await page.locator('[data-testid="new-menu-config"]').click()
-      await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 10000 })
-      await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="terminal"])').click()
-      await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-      await page.locator('input[placeholder*="home folder"]').first().fill(workDir)
-      await page.locator('input[placeholder="e.g. App Dev"]').fill(SESSION_NAME)
-      await page.locator('button:has-text("Create config")').click()
+      await createLocalTerminalConfig(page, { label: SESSION_NAME, folder: workDir })
 
       // The launched session's row renders only inside the RUNNING tabpanel
       // (creation leaves the panel on Saved; the unselected tabpanel is

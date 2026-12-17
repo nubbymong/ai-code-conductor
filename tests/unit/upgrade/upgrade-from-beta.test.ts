@@ -48,7 +48,7 @@ describe('from the latest beta: the seed, the page, every config after it', () =
     engine = moveEngine({
       files: () => ({ configs: data.configs, sessionState: data.sessionState, settings: data.settings, read: true }),
       machines: () => m,
-      mark: { present: () => mark.text !== null, write: (t) => { mark.text = t; return true } },
+      mark: { present: () => mark.text !== null, read: () => mark.text, write: (t) => { mark.text = t; return true } },
       version: () => '2.1.3-beta.38', now: () => 1_765_000_000_000, log: (l) => { logs.push(l) },
     })
   })
@@ -78,8 +78,14 @@ describe('from the latest beta: the seed, the page, every config after it', () =
   })
 
   it('the counts line names the switch the beta saved, and no host or user', () => {
-    expect(logs).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch saved on; page due`])
-    expect(logs.join('\n')).not.toMatch(/example|dev@/)
+    // The machine the beta added gets its entries at this start (the containers pass), by counts only.
+    expect(logs.filter((l) => !l.startsWith('[upgrade] containers'))).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch saved on; page due`])
+    expect(logs.filter((l) => l.startsWith('[upgrade] containers'))).toEqual([
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+      '[upgrade] containers: entries written 2, machines 1',
+    ])
+    expect(logs.join('\n')).not.toMatch(/example|dev@|ccc-test|web/)
   })
 
   it('Install of the saved password\'s machine adds it; the page is passed; the mark keeps each answer', async () => {
@@ -98,16 +104,18 @@ describe('from the latest beta: the seed, the page, every config after it', () =
   it('every config after the page, through the real route, by hand (the older helper is updated at the tab\'s start)', () => {
     const want: Record<string, Outcome> = {
       'cfg-l1-key': 'helper',
-      'cfg-l1-persistent': 'configUnderTmux',
+      'cfg-l1-persistent': 'helper',
       'cfg-l1-persistent-chosen': 'helper',
       'cfg-l1-cd': 'helper',
       'cfg-l1-sudo-named': 'helper',
       'cfg-l1-sudo-script': 'helper',
       'cfg-l1-opens': 'postCommandOpens',
-      'cfg-l1-runtime': 'container',
+      'cfg-l1-runtime': 'helper',
+      // A Runtime container beside a command of its own: through the helper placed in the container, the command first, on the machine, as a step of its own (2.1.3-beta.39, lane CPC39).
+      'cfg-l1-runtime-cmd': 'containerStep',
       'cfg-l1-runtime-bad': 'containerUnread',
-      'cfg-l1-docker': 'container',
-      'cfg-l1-docker-sudo': 'container',
+      'cfg-l1-docker': 'helper',
+      'cfg-l1-docker-sudo': 'helper',
       'cfg-l1-term': 'helper',
       'cfg-l1-docker-term': 'helper',
       'cfg-l1-second': 'helper',
@@ -126,6 +134,9 @@ describe('from the latest beta: the seed, the page, every config after it', () =
     expect(Object.keys(want).sort()).toEqual(Object.keys(SEED_SSH).sort())
     const old = readOldData({ configs: data.configs, sessionState: data.sessionState, settings: data.settings })
     expect(Object.fromEntries(Object.keys(want).map((id) => [id, routeOf(id, data.configs, old, m)]))).toEqual(want)
+    // The same config's other two tabs, each by its own session: the tab the restore brought back (no mark) and the Re-attach of the session the old build left under tmux are attached to by the helper; a new tab of it is kept (above).
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'restored')).toBe('restoredUnmarked')
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'reattach')).toBe('configUnderTmux')
   })
 
   it('nothing lost: the kept tab keeps its mark and conversation; the three old files byte for byte', () => {

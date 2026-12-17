@@ -1,4 +1,4 @@
-// aicc_planning#93: the REMOTE half of an SSH session's attention signal.
+// The REMOTE half of an SSH session's attention signal.
 //
 // Both scripts are taken out of the real generateRemoteSetupScript output (the
 // exact bytes the remote host receives) and RUN in-process with `require` and

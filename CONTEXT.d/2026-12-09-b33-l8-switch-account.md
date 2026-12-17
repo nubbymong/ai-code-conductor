@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.33 lane L8: the Switch Account menu and dialog (planning #550)
+## 2026-12-09 -- beta.33 lane L8: the Switch Account menu and dialog
 
 Built from the owner-approved mockup "Switch Account menu and dialog" v3 (2026-12-09, "Approved
 v3 - canvas 3cf08e6dd503d4b516a60166", no notes; v1 and v2 were rejected). The owner's

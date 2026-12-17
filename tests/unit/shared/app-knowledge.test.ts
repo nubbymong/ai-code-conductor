@@ -27,6 +27,7 @@ import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extr
 import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
 import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 import { PASTE_MAY_BE_SENT_NOTE } from '../../../src/shared/clipboard-paste'
+import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
 import { DEV_CHANNELS_WARNING } from './claude-screens'
 
 describe('app knowledge is publishable', () => {
@@ -151,7 +152,7 @@ describe('app knowledge after P3.10 (round 1, S2)', () => {
     expect(k).toMatch(/for the attention dot, for its notification rules and to follow which conversation/)
     expect(k).not.toMatch(/only tells the app/)
     // 2.1.3-beta.25: the first session can show a second Codex screen, an offer of a newer model.
-    // 2.1.3-beta.26 (aicc_planning#506): either answer reaches the prompt there now, so the copy
+    // 2.1.3-beta.26: either answer reaches the prompt there now, so the copy
     // says what each does instead of steering to one.
     expect(k).toContain("Codex may also offer a newer model in an account's first session: Try new model moves the session to it, and Use existing model keeps the model the session was set up with.")
     expect(k).not.toContain('choose Use existing model')
@@ -191,7 +192,7 @@ describe('app knowledge after P3.12', () => {
   it('says the Logs page indexes Codex conversations, each from its own account folder, with the per-config switch', () => {
     expect(body('codex')).toMatch(/The Logs page indexes a local Codex session's conversation as it does a Claude session's/)
     expect(body('codex')).toMatch(/read from that session's own Codex account folder, never another account's/)
-    expect(body('codex')).toMatch(/the Index conversation logs switch in a Codex config turns it off for that config/)
+    expect(body('codex')).toMatch(/the Index logs switch in a Codex config's Session behaviour group turns it off for that config/)
     expect(body('codex')).toMatch(/A Codex session's GitHub Session Context reads its own conversation too/)
     expect(body('pages')).toMatch(/Logs is a full chat-transcript viewer over your Claude and Codex sessions/)
     expect(body('privacy')).toMatch(/reads Claude's and Codex's own transcript files locally/)
@@ -232,13 +233,13 @@ describe('app knowledge after P3.14', () => {
     expect(body('accounts')).not.toMatch(/carries the same age/)
   })
   it('says a conversation moved with Switch Account shows none of the earlier account\'s limits, plan or credits on the new account\'s card until it reports', () => {
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(body('accounts')).toMatch(/A conversation you move to another Codex account with Switch Account brings the earlier account's history with it, so the new account's card counts only what that account reports after the move/)
     expect(body('accounts')).toMatch(/until its session reports, the card shows none of the earlier account's limits, plan or credits/)
     // Round 3: while that note cannot be read or written, the move and Sign in again still go on.
     // The VM saw the earlier account's figures for the whole run with the note unreadable
     // from the start, so the sentence says how long, not that it is brief.
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(body('accounts')).toMatch(/If the app cannot read or write its note of which conversations were moved, the move and Sign in again still go on, with the note kept in memory until it can be written; a conversation moved in an earlier run may then show the earlier account's figures on the new account's card until that account's session reports or the note can be read, which may be the whole run\./)
     expect(body('accounts')).not.toMatch(/it will not carry a conversation then/)
     expect(body('accounts')).not.toMatch(/it shows no last-seen Codex figures until it can/)
@@ -262,12 +263,12 @@ describe('app knowledge and tips after P3.15', () => {
     // ADR-032 (2.1.3-beta.21): the assistant's own clipboard paste, in a session on this computer or a helper tab; no path typed anywhere.
     expect(t.body).toMatch(/Press \*\*Alt\+V\*\* in a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(\*\*Option\+V\*\* on a Mac\)\. The app never types the image's path: it presses the assistant's own paste key, and the assistant reads the clipboard itself, so the image shows as \[Image #1\] in its prompt/)
     expect(t.body).toMatch(/Click into the session first and only \[Image #1\] appears, so you can go on writing\. With focus elsewhere in the app, the app also sends a short sentence and presses Enter/)
-    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there too
+    // 2.1.3-beta.25 plan phase 5: a Codex session there too
     // (release review: a preview in the app on Windows only).
     // 2.1.3-beta.30 (plan section 7, L9): in the app on every system, and to a Windows machine too.
     expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine or a Windows machine you added \(a preview\) works the same way: the image goes to the machine first/)
-    // Over SSH on the usual path (ADR-032 decision 9) the fetch request stays, from outside the terminal.
-    expect(t.body).toMatch(/On an SSH tab that does not run through the session helper, press \*\*Alt\+V\*\* with focus outside the terminal and the app asks Claude to fetch the image over the connection/)
+    // 2.1.3-beta.39: every SSH tab runs through the session helper, so the fetch request over the connection is no way in any more.
+    expect(t.body).not.toMatch(/does not run through the session helper|fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
     const guide = trainingSteps.flatMap((s) => s.highlights ?? []).find((l) => l.startsWith('Alt+V'))!
     expect(guide).not.toMatch(/Claude.s prompt/)
@@ -427,7 +428,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
 
   it("accounts (P3.2, P3.3): Edit on an account's line opens the identity editor; Sign in again works while signed in, and what it leaves", () => {
     const a = body('accounts')
-    // Lane 1.2 of nubbymong/aicc_planning#499: the editor opens from the
+    // The editor opens from the
     // account's line on the Accounts page, no longer from a chip in Settings.
     // 2.1.3-beta.31 (#534): the editor opens from Group and links in the
     // account's details, in the dashboard's right bar.
@@ -438,7 +439,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // Any two accounts on different identities can be linked, two Codex ones too.
     expect(a).toMatch(/Link another account to tie it to another of your accounts, Claude or Codex/)
     expect(a).not.toMatch(/your account of the other assistant/)
-    // 2.1.3-beta.31 (planning #534): the account's details in the right bar.
+    // 2.1.3-beta.31: the account's details in the right bar.
     expect(a).toMatch(/its details name each of them with Go to/)
     const c = body('codex')
     expect(c).toMatch(/listed in Settings, Accounts under Archived, each with Restore/)
@@ -446,7 +447,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/moves there only once the new sign-in is verified/)
     // The kept old sign-in shows after a move that worked, and the account can
     // still be used; only one signed in a different way or as another account is held back.
-    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(c).toMatch(/Once the account has moved, its sign-in reads Needs attention, and its details say Old sign-in left/)
     expect(c).toMatch(/can still be picked for sessions/)
     expect(c).toMatch(/one signed in a different way or as another account cannot be picked until you confirm it/)
@@ -572,8 +573,8 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
 
   it('the tips a user would not find alone (P3.2, P3.6, P3.8), and the corrected ones', () => {
     const editor = tip('tip.account-identity-editor').variants.primary.body
-    // Lane 1.2 of nubbymong/aicc_planning#499: Edit on the account's line.
-    // 2.1.3-beta.31 (planning #534): the line opens the account's details,
+    // Edit on the account's line.
+    // 2.1.3-beta.31: the line opens the account's details,
     // where Name and Colour are edited; Group and links opens the editor.
     expect(editor).toMatch(/click an account\'s line, Claude or Codex, to open its details in the right bar/)
     expect(editor).toMatch(/\*\*Group and links\*\* opens its editor/)
@@ -611,41 +612,41 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(codex).toMatch(/the Logs page indexes Codex conversations as it does Claude/)
     expect(codex).toMatch(/Switch Account/)
     expect(codex).toMatch(/Plan mode/)
-    // aicc_planning#362: the model list is read from the Codex that is
+    // The model list is read from the Codex that is
     // installed; the list shipped with the app is offered only without it.
     expect(codex).toMatch(/the models your installed Codex offers, permission presets/)
     expect(codex).toMatch(/Your installed Codex's own \*\*model list\*\*/)
     expect(codex).not.toMatch(/the supported Codex versions offer|The supported Codex versions' \*\*model list\*\*/)
-    expect(readme).toMatch(/the models your installed Codex offers in the model dropdown/)
+    expect(readme).toMatch(/the models your installed Codex offers in the Model menu/)
     expect(readme).not.toMatch(/the supported Codex versions offer/)
     expect(stepText('logs')).toMatch(/a local Codex session's conversation \(from its Codex account's sessions folder\)/)
     expect(stepText('logs')).not.toMatch(/tool calls, and thinking/)
-    // 2.1.3-beta.20 (aicc_planning#445, #444): one grid of every account, not a section per assistant.
+    // 2.1.3-beta.20: one grid of every account, not a section per assistant.
     // 2.1.3-beta.26 (#509): the app renews no sign-in; Claude Code renews it when a session opens.
     // 2.1.3-beta.26 (#507, #510): the bars fill as the allowance is used, the cards sit in three
     // groups, and the sort is Room, Weekly or Name, as the page and USER_GUIDE.md say;
-    // planning #518 added Resets soonest.
-    // 2.1.3-beta.31 (planning #534): the dashboard; no sort, one figure a line.
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // Resets soonest came later.
+    // 2.1.3-beta.31: the dashboard; no sort, one figure a line.
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(stepText('multi-account')).toMatch(/shows every account as a card, grouped In use, Available and Not usable now and in the order of the week, each saying how much of its week is used/)
     expect(stepText('multi-account')).not.toMatch(/Resets soonest|each bar filling/)
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')).toContain('one card each, grouped In use, Available and Not usable now, each group in the order of the week. Each card shows its usage and the hours to its reset')
     expect(stepText('multi-account')).not.toMatch(/saying what is left|5h left|Weekly left/)
     expect(stepText('multi-account')).not.toMatch(/in a section per assistant when both are/)
     expect(stepText('multi-account')).toMatch(/The app never renews a sign-in itself: Claude Code \*\*renews it when you open a session\*\* on the account/)
     expect(stepText('multi-account')).not.toMatch(/renews itself|Refreshing meanwhile/)
     expect(stepText('multi-account')).not.toMatch(/shows every Claude and Codex account/)
-    // 2.1.3-beta.31 (planning #534): the line opens the account's details.
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.31: the line opens the account's details.
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(stepText('multi-account')).toMatch(/The Accounts page \(click an account's card for its details: its name and colour, and Group and links\)/)
     expect(stepText('multi-account')).not.toMatch(/->/)
     const accounts = stepText('provider-accounts')
-    // Lane 1.2 of nubbymong/aicc_planning#499: the accounts are on the Accounts page.
+    // The accounts are on the Accounts page.
     expect(accounts).toMatch(/are on the Accounts page; an assistant that is off shows one line there saying so/)
-    // 2.1.3-beta.31 (planning #534): Group and links, in the account's details.
+    // 2.1.3-beta.31: Group and links, in the account's details.
     expect(accounts).toMatch(/\*\*Group and links\*\* sets its group or links it to another of your accounts, Claude or Codex/)
-    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(accounts).toMatch(/whose sign-in reads \*\*Needs attention\*\* \(point at it for why\)/)
     expect(stepText('ai-usage-meter')).toMatch(/rate-limit windows of this run's sessions/)
     // The popover shows only the assistants that are on (row 14, OD27 M1 D5).
@@ -700,7 +701,7 @@ describe('app knowledge after PR 4 (ADR-009 round 2)', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
     expect(all).toMatch(/The app copies its three canvas skills into your own Codex folder for an account 2\.1\.1-beta\.2 registered for the Codex sign-in already on this computer\./)
     expect(all).toMatch(/That account gets them in your own Codex skills folder \(~\/\.codex\/skills, or the skills folder inside the folder CODEX_HOME names\), where Codex lists them for every session that uses that folder, however it is started\./)
-    expect(all).toMatch(/they are removed when you turn Codex or the built-in tools off, and kept up to date while both are on\./)
+    expect(all).toMatch(/they are removed when you turn Codex or Agent tools off, and kept up to date while both are on\./)
     expect(all).toMatch(/A skill of your own with the same name \(agent-canvas, canvas-plan or conductor-vision\) is never touched/)
     // Option A's words are gone: no developer instructions, no picker clause.
     expect(all).not.toMatch(/developer_instructions|Through the resume picker, the guidance/)
@@ -735,7 +736,7 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
       open_in_app_browser: /the push to the in-app browser/, fetch_host_screenshot: /the host screenshot fetch/,
       claude_review: /the Claude review/,
     }
-    // 2.1.3-beta.31 (planning #536): the pre-allowed list (canvas_inbox joined
+    // 2.1.3-beta.31: the pre-allowed list (canvas_inbox joined
     // it), so a tool Auto lets run is not asked a phrase here.
     const refused = CODEX_CONDUCTOR_TOOLS.map((t) => t.name).filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
     expect(refused.length).toBeGreaterThan(20)
@@ -794,7 +795,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
     expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, and Terminal only configs still run/)
     expect(readme).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
-    expect(readme).toMatch(/\*\*Cloud Agents\*\* \S+ being replaced in 2\.2 with new features\. In 2\.1\.3 its page says so, no agent starts, and the agents you saved are kept for 2\.2\./)
+    // 2.1.3-beta.39: its page is the Orchestration preview (orchestration-preview-surfaces.test.ts reads the rest).
+    expect(readme).toMatch(/Cloud agents is being replaced in 2\.2 with new features: in 2\.1\.3 no agent starts, and the agents you saved are kept for 2\.2/)
     expect(readme).not.toMatch(/Insights is unavailable/)
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
@@ -811,7 +813,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
     expect(guide).toMatch(/With Claude Code off, Insights runs for Codex accounts only and Ask Conductor runs\s+on Codex\. \*\*Terminal only\*\* configs still run\./)
     expect(guide).not.toMatch(/Cloud Agents runs Codex agents only|its cloud agents, a code review/)
-    expect(guide.replace(/\s+/g, ' ')).toMatch(/\*\*Cloud Agents\*\* is being replaced in 2\.2 with new features: in this version no agent starts, and the agents you saved are kept\./)
+    expect(guide.replace(/\s+/g, ' ')).toMatch(/Cloud agents is being replaced in 2\.2 with new features: in this version no agent starts, and the agents you saved are kept\./)
     expect(guide).not.toMatch(/for Claude Code also Insights|Insights is unavailable/)
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
@@ -1095,7 +1097,7 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
   it('says what a Claude Code config\'s extra CLI arguments refuse, and how to give a folder or a value', () => {
     const s = body('sessions')
-    // 2.1.3-beta.31 (planning #544 part 2, lane L11b): one table decides
+    // 2.1.3-beta.31 (lane L11b): one table decides
     // every option, each taken with a check or refused with its own reason,
     // in place of the families this release refused them by.
     expect(s).toMatch(/For Claude Code, the extra CLI arguments come after the app's own options, and they start with an option/)
@@ -1111,7 +1113,7 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
     expect(body('accounts')).toMatch(/starts nothing and says so: This session's Claude account is no longer set up here\. Choose an account for it and start it again\. It never runs on another account in its place\./)
   })
 
-  // aicc_planning#458: a new account's Claude Code asks for the sign-in on its
+  // A new account's Claude Code asks for the sign-in on its
   // own first start, and a sign-in that is still valid renews by itself, so
   // the sign-in tab is not "you only type /login" (signInBanner.ts says the same).
   it('says how a sign-in tab is used, as its banner does, and what one whose account is gone says', () => {
@@ -1251,7 +1253,7 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
 
   it('the known issue for Codex review on the sign-in already on this computer says where the app explains it, and keeps its workaround', () => {
     const k = body('known-issues')
-    expect(k).toMatch(/Until you add a Codex account, Claude sessions have no Codex review\. The Codex review row in Settings, General, Built-in Tools says why, and so does Settings, Accounts, under Code reviews, with the next step\./)
+    expect(k).toMatch(/Until you add a Codex account, Claude sessions have no Codex review\. The Codex review row on the Agent tools page says why, and so does Settings, Accounts, under Code reviews, with the next step\./)
     expect(k).not.toMatch(/so does the Codex section of Settings, Accounts, under Code reviews use, with the next step\./)
     expect(k).toMatch(/The workaround: add a Codex account on the Accounts page \(Add account\), then choose Make reviewer in its details' menu if the sign-in already on this computer is still your default\./)
   })
@@ -1301,8 +1303,8 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
   it('these known issues ship with their workarounds', () => {
     const k = body('known-issues')
     expect(k).toMatch(/With session-log indexing turned off, a restored tab can come back to the resume picker instead of its own conversation\. Pick the conversation there, or run \/resume in the tab\./)
-    expect(k).toMatch(/On a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners, partner command buttons type nothing/)
-    expect(k).toMatch(/where partner buttons type nothing, type the command in the partner view/)
+    // 2.1.3-beta.39: a partner through the session helper is waited for by its start, never by its prompt, so the banner with a box is no issue.
+    expect(k).not.toMatch(/partner command buttons type nothing/)
     expect(k).toMatch(/After a crash, the app's Something went wrong page has no minimize, maximize or close buttons on Windows and Linux/)
     expect(k).toMatch(/Press Try to recover to go back to the app, or close the window with Alt\+F4 or from the taskbar\./)
   })
@@ -1314,12 +1316,11 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
       /Constrained Language Mode/,
       /A restored tab of a Codex session that ran on the Codex sign-in already on this computer/,
       /choose Start in that confirmation instead, then use Switch account on the running session/,
-      // 2.1.3-beta.30 (plan section 7, L9): a Claude Code tab through the session helper on a
-      // Windows machine raises it through its hooks, so the issue is the usual SSH path's alone.
-      /A Windows host on the usual SSH path \(one that does not run through the session helper\) does not raise the attention indicator in this release; .*Workaround: .*keep the session visible/,
       /when node is only a shell alias \(for example alias node=nodejs\)/,
       /PowerShell profile that takes more than about 10 seconds to load/,
     ]) expect(k).toMatch(said)
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the attention issue that was the usual SSH path's alone is gone.
+    expect(k).not.toContain('A Windows host on the usual SSH path')
     expect(body('troubleshooting')).toMatch(/Without Node\.js a new session starts Claude Code or Codex directly, with no resume list\./)
   })
 
@@ -1357,15 +1358,16 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(top.highlights).toMatch(/What's New shows what is new since the release you came from, and every prerelease of 2\.1\.1 shows the whole 2\.1\.1 story\./)
     expect(top.highlights).not.toMatch(/only what is new since the version you came from/)
   })
-  it('the remote attention tip names the host classes it covers, as the changelog and the known issues do', () => {
+  it('the remote attention tip names the machines it covers and how the signal comes', () => {
     const b = tip('tip.remote-attention').body
-    expect(b).toMatch(/An SSH session to a Linux or macOS host lights the attention indicator when Claude is waiting on you, just like a local one\./)
-    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine through the session helper gets its hooks; the usual path to one still does not.
-    expect(b).toMatch(/On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added \(a preview\) does, through its hooks\./)
-    expect(b).not.toMatch(/Windows hosts are not covered yet\./)
+    // 2.1.3-beta.39: one way for every machine, the session helper; a tab still under tmux is the one that has no signal.
+    expect(b).toContain('A session on another machine lights the attention indicator when it is waiting on you, just like a local one: a Linux machine, a Mac or a Windows machine.')
+    expect(b).toContain('The signal comes through the session helper on the machine, so there is nothing to set up there. (A tab that says **Under tmux** has none until you end it and start it again.)')
+    expect(b).not.toContain('the usual SSH path')
+    expect(b).not.toMatch(/over the session's own terminal|Windows hosts are not covered yet/)
   })
   it('the partner, SSH and Node.js tips say what the code does', () => {
-    expect(tip('tip.partner-terminal').body).toMatch(/On an SSH session it is a plain shell on the host, in the config's remote folder there/)
+    expect(tip('tip.partner-terminal').body).toContain("On an SSH session it is a plain shell on the host, in the config's folder there (your home folder if that folder is not there), and a second one on **This computer** sits beside it")
     expect(tip('tip.partner-terminal').body).not.toMatch(/home for SSH sessions/)
     expect(tip('tip.ssh-persistence').body).not.toMatch(/for a plain one/)
     expect(tip('tip.resume-list-needs-node').body).toMatch(/Without Node\.js the session starts Claude Code or Codex directly instead/)
@@ -1374,7 +1376,7 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
   it('the partner card says an SSH session\'s partner runs on the host, and the What\'s New marks line names SSH by its kind', () => {
     const card = JSON.stringify(trainingSteps.find((s) => s.id === 'combined-mode')!)
     expect(card).not.toMatch(/at home over SSH/)
-    expect(card).toMatch(/on an SSH session it runs on the host, in the config's remote folder/)
+    expect(card).toContain("on an SSH session it runs on the host, in the config's folder there")
     const src = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'onboarding', 'WhatsNewV2Step.tsx'), 'utf8')
     expect(src).not.toMatch(/Plain SSH, persistent and container sessions/)
   })
@@ -1470,14 +1472,13 @@ describe('surfaces after the 2.1.1-beta.3 text pass', () => {
     expect(all).toContain("The app's status line is not set up when the path of the resources folder or of your home folder holds a $, a backtick, a double quote or a control character, or a % or ! on Windows, or a backslash on macOS and Linux; the log says so, and a status line of your own still shows. Workaround: choose a resources folder whose path has none of these. A home folder path that holds one has no workaround yet.")
   })
 
-  // aicc_planning#87: tmux's scrollback view keeps an offset from the bottom,
+  // tmux's scrollback view keeps an offset from the bottom,
   // not a place in the history, so it drifts while output arrives. A local
   // session holds still, so "exactly as local" was not true.
-  it('the SSH Persistent wheel entry no longer says exactly as local, and scrolling back during output is a known issue with its workaround', () => {
+  it('scrolling back while output arrives: an issue of a tab still under tmux only, with its workaround', () => {
     expect(all).not.toMatch(/exactly as it scrolls local history/)
-    expect(all).toContain('the wheel scrolls back through remote history, and no arrow key is sent. Unlike local history, that view does not hold your place while output is still arriving (see the entry on scrolling back during output, below).')
-    expect(all).toContain('Scrolling back in an SSH Persistent session while output is still arriving does not hold your place.')
-    expect(all).toContain('Nothing is lost: it is still in the history, further up. Workaround: let the output finish before you scroll back, or scroll further up to find your place again.')
+    expect(all).not.toContain('Mouse wheel scrolling inside an SSH Persistent session')
+    expect(all).toContain("Scrolling back in a tab that says Under tmux while output is still arriving does not hold your place. The wheel there scrolls tmux's own history, which stays the same number of lines from the bottom, so the text you were reading slides away as new output comes in. Nothing is lost: it is further up. Workaround: let the output finish before you scroll back, or press Restart, which starts a new session with the terminal's own scrollback.")
   })
 
   // The dialogs check the command and each argument field on their own, but
@@ -1585,65 +1586,51 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(at(/fall back to the GitHub command-line tool/)).toBe(rows().length - 1)
   })
 
-  it("the SSH partner: the Feature Guide says when it opens in the remote folder, and Known issues has the cases and their workarounds, with no Skip", () => {
-    expect(body('sessions')).toContain("opening in the config's remote folder there once it recognises the host's first shell prompt: one that ends in $, #, >, ~, or a % on its own or after a space, as long as you have not typed anything in the partner before then (a password typed by hand counts). Otherwise it opens in your home folder there, and you can type cd and the folder (see Known issues and workarounds, which also covers a Mac host whose shell is zsh).")
-    const k = body('known-issues')
-    for (const said of [
-      "It opens in the config's remote folder only when it recognises the host's first shell prompt as that prompt appears: a prompt that ends in $, #, >, ~, or a % on its own or after a space",
-      'a zsh prompt whose % follows other text directly (such as box% or [user@box]~%) included',
-      'when the first prompt, or the line just above it, names a sign-in word (password, passphrase, passcode, a one-time, verification or authenticator code, OTP, TOTP, token, PIN, 2FA or MFA)',
-      'when the app typed a saved password and the shell prompt that follows is only $, #, > or %, or a two-line prompt whose last line is only one of them',
-      'or a two-line prompt whose last line is only one of them. With a bare prompt like that after a saved password, the partner can take up to about 13 seconds to settle;',
-      'It types that folder line (cd and the folder) only before you type anything in the partner: the first key you type there (a letter, Enter, an arrow key or a paste), or a password you type there by hand, gives the line up for that connection, so it never lands in a command you are typing.',
-      'the partner can take that prompt for its shell and type its folder line into it; answer the prompt again, then type cd and the folder at the shell.',
-      'if the prompt then says the password was wrong, that line was taken as the password, which counts as one attempt.',
-      "where it did not type the saved password, type the password at the partner's prompt yourself, then type cd and the folder;",
-    ]) expect(k).toContain(said)
-    // The UI offers no Skip while a partner connects.
-    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/After Skip|press(es|ed)? Skip during connect/)
-    const partner = k.slice(k.indexOf("An SSH session's partner shell is a connection of its own"))
-    expect(partner.slice(0, partner.indexOf('\n'))).not.toMatch(/\bSkip\b/)
+  // 2.1.3-beta.39: the partner on another machine is the session helper's own terminal there (kind 'away'), so it opens in the folder with
+  // nothing typed into it, whatever the prompt, the shell or the sign-in. The issues of a line typed at a prompt are gone with that line.
+  it("the partner on another machine: the Feature Guide says it opens in the config's folder through the session helper, and no issue speaks of a prompt it must recognise", () => {
+    expect(body('sessions')).toContain("On an SSH session it is a plain shell on the session's host, through the session helper there: it opens in the config's folder (in your home folder when that folder is not on the machine), with nothing typed into it, and it ends when you close the tab or quit (see The Machines page).")
+    expect(all).not.toContain("An SSH session's partner shell is a connection of its own to the host")
+    expect(all).not.toContain("An SSH session's partner shell opens in your home folder there")
+    for (const s of APP_KNOWLEDGE_SECTIONS) {
+      expect(s.body, s.id).not.toMatch(/recognises the host's first shell prompt|types (its|that) folder line|a password typed by hand counts/)
+      // The UI offers no Skip while a partner connects.
+      expect(s.body, s.id).not.toMatch(/After Skip|press(es|ed)? Skip during connect/)
+    }
   })
 
-  // Live run at 3ecc8230: on a macOS host whose shell is zsh, reached from the
-  // app on Windows, the partner opened in the home folder at 80 and 200
-  // columns. The prompt arrives redrawn with cleared rows after it, so the
-  // read ends in an empty line, partnerPromptTail reads '' and the idle
-  // fallback opens it at home, typing nothing. The text said that prompt opens
-  // in the folder; it now lists it with the cases that open at home. The redraw
-  // is zsh's own (its PROMPT_SP), not something macOS adds, so the text also
-  // says it may happen on another host whose shell is zsh (only the Mac was
-  // seen; lane review NIT). Pinned whole, so a later change to the paragraph
-  // is made here on purpose too.
-  it('the SSH partner on a Mac host whose shell is zsh: no surface says its prompt opens in the folder, and Known issues lists it with the cases that open at home', () => {
-    const PARTNER_PARA = "An SSH session's partner shell is a connection of its own to the host. It does not survive a dropped connection the way an SSH Persistent session does. It opens in the config's remote folder only when it recognises the host's first shell prompt as that prompt appears: a prompt that ends in $, #, >, ~, or a % on its own or after a space. It types that folder line (cd and the folder) only before you type anything in the partner: the first key you type there (a letter, Enter, an arrow key or a paste), or a password you type there by hand, gives the line up for that connection, so it never lands in a command you are typing. The terminal's own automatic replies to the host do not count as typing. Otherwise it opens in your home folder. That happens on a Windows host; on a Mac host whose shell is zsh (the Mac's default), and possibly on another host whose shell is zsh, at least when the app runs on Windows: that prompt ends in a % after a space, but it arrives redrawn with empty lines after it, which the partner does not read as a prompt; on a host whose prompt ends in anything else (some prompt themes end in an arrow or another symbol, or draw on the right of the line), a zsh prompt whose % follows other text directly (such as box% or [user@box]~%) included; on a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners; when the host is slow to show its first prompt (a slow link, or an extra sign-in step such as a verification code); when the first prompt, or the line just above it, names a sign-in word (password, passphrase, passcode, a one-time, verification or authenticator code, OTP, TOTP, token, PIN, 2FA or MFA), which also covers a shell prompt that contains one, such as a host named pin, and a notice just above the prompt that your password expires soon; when the app typed a saved password and the shell prompt that follows is only $, #, > or %, or a two-line prompt whose last line is only one of them. With a bare prompt like that after a saved password, the partner can take up to about 13 seconds to settle; typing in it meanwhile is fine, and nothing is typed for you. On a host whose first prompt is not a shell but ends in one of those marks and names none of those words, such as a jump-host menu ending in > or a code prompt worded differently, the partner can take that prompt for its shell and type its folder line into it; answer the prompt again, then type cd and the folder at the shell. With a saved password, a sign-in banner whose last line ends in one of those marks (a row of # signs, or a percentage written after a space, such as 45 %), with no line break before the password prompt, is taken for the shell prompt too: the partner does not type the saved password, and its folder line (cd and the folder) can arrive ahead of the password prompt; if the prompt then says the password was wrong, that line was taken as the password, which counts as one attempt. On a host that asks for a verification code or a key passphrase, or when you type the password by hand and take more than about 13 seconds, a partner command button pressed while that sign-in prompt is waiting types its command into the prompt. On a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners, partner command buttons type nothing, and the note says the partner has not reported its shell prompt. Workaround: after a drop, show the partner on the machine (Partner, then the machine's name) and press Restart to open it again; where it opened in your home folder, type cd and the folder; where it did not type the saved password, type the password at the partner's prompt yourself, then type cd and the folder; sign in to the partner first, and press partner buttons only once its shell prompt shows; where partner buttons type nothing, type the command in the partner view."
-    const paras = body('known-issues').split('\n')
-    expect(paras.filter((p) => p.startsWith("An SSH session's partner shell is a connection of its own"))).toEqual([PARTNER_PARA])
-    expect(PARTNER_PARA).toMatch(/^[\x20-\x7E]+$/)
-    expect(rows()).toContainEqual(expect.stringContaining("It opens in the config's remote folder once it recognises the host's first shell prompt, such as bash's, as long as you have not typed anything in the partner before then (a password typed by hand counts), and in your home folder there otherwise (see Known issues in the Feature Guide, which also covers a Mac host whose shell is zsh)."))
-    const claim = /zsh prompt on a Mac|as in the default zsh prompt/i
-    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(claim)
-    for (const e of changelog) for (const c of e.changes) expect(c.description, e.version).not.toMatch(claim)
-    expect(JSON.stringify(TIPS_LIBRARY)).not.toMatch(claim)
-    expect(JSON.stringify(trainingSteps)).not.toMatch(claim)
+  it('a command button aimed at the partner on another machine: what the press says, as the command bar says it', () => {
+    expect(body('sessions')).toContain("A command button aimed at the partner on another machine types nothing while that partner has not started: the press opens it and the tab says Not typed: partner connecting. Press the button again and its line is typed; it does not wait for the shell's prompt, and the shell runs the line once it is up. If the session helper started no partner there, the tab says Not typed: partner not started, and the partner view says why.")
+    expect(PARTNER_NOT_TYPED.connecting.text).toBe('Not typed: partner connecting')
+    expect(PARTNER_NOT_TYPED.nothingStarted.text).toBe('Not typed: partner not started')
   })
 
+  // 2.1.3-beta.39: every remote tab runs through the session helper, so what the old route's setup wrote on a host (its attention key, the
+  // trust flag, the clean-up of the user's settings) is not what happens there any more. The hooks' lookup is the two reads scripts'
+  // (remote-helper/scripts.ts and scripts-windows.ts, the checkout by git with a nearer .git first) and the merge is
+  // providers/claude/remote-launch.ts claudeRemoteSettings, on every machine, Windows included, whatever the gateway switch says.
   it('remote project hooks: the lookup is described as it is, and a file the app does not add is never said not to run', () => {
     const r = body('remote-sessions')
-    expect(r).not.toMatch(/found walking up from the session's folder/)
-    expect(r).not.toMatch(/one-time value/)
-    expect(r).toContain('ccc-attn-<session>.key (a key for this connection only, readable by you alone)')
-    expect(r).toContain("an SSH session to a Linux or macOS host also gets the remote project's own Claude Code hooks added to its settings file")
-    expect(r).toContain('which the app finds by asking git on the host; a .git folder or file nearer the session\'s folder than the checkout git names marks the checkout instead, as it does for Claude Code.')
-    expect(r).toContain("What an SSH session's setup does to your user settings (~/.claude/settings.json) and to Claude Code's config file (~/.claude.json) on the host.")
-    expect(r).toContain('user-settings-left for settings.json, claude-json-left for .claude.json')
-    expect(body('settings-scope')).toContain('Which Claude Code hooks the app adds to a session. While the HTTP Hooks Gateway switch is on,')
-    expect(body('settings-scope')).toContain("In every case Claude Code still reads the project's own settings files itself")
+    expect(r).not.toMatch(/found walking up from the session's folder|one-time value|ccc-attn-|user-settings-left|claude-json-left|conductor-shim\.log/)
+    expect(r).toContain("The session helper on the machine runs the assistant's hooks and passes each event to the app; nothing is written to the session's terminal and nothing is put in your Claude Code folder there (~/.claude).")
+    expect(r).toContain("Your own hooks on that machine, and the project's, run as well (see Which Claude Code hooks the app adds to a session).")
+    const scope = body('settings-scope')
+    expect(scope).toContain("Which Claude Code hooks the app adds to a session. While the HTTP Hooks Gateway switch is on, the app gives a Claude Code session it starts on this computer a settings file whose hooks are your user hooks (~/.claude/settings.json), the project hooks Claude Code itself would read for its folder, and the app's own hooks, merged in that order with exact duplicates dropped. A Claude Code tab on a machine you added (Linux, macOS or Windows) gets the same merge from the files on that machine, whatever the switch says: there the switch only decides whether the app takes the events its own hooks send.")
+    expect(scope).toContain("on a machine you added a .git folder or file nearer the session's folder than the checkout git names marks the checkout, both as Claude Code does.")
+    expect(scope).toContain('On a Windows machine you added, it adds one only when your account or the Administrators group owns the folder and the file, neither is a link, and no one else may write them. When the app does not add a project folder or file, the reason (owner, mode, link or type) is in the app log.')
+    expect(scope).toContain("In every case Claude Code still reads the project's own settings files itself")
     const k = body('known-issues')
-    expect(k).toContain("the app does not add a project's hooks to the session's settings file when its .claude folder or settings file")
-    // 2.1.3-beta.30 (plan section 7, L9): on the usual SSH path; through the session helper a Windows machine carries them (see Known issues).
-    expect(k).toContain('An SSH session to a Windows host on the usual SSH path (one that does not run through the session helper) does not get the project\'s hooks added to its settings file by the app')
-    expect(k).toContain('on an SSH host where git is not installed, a session started in a subfolder of a git checkout')
+    expect(k).toContain("On Linux and macOS, on this computer and on a machine you added, the app does not add a project's hooks to the session's settings file when its .claude folder or settings file")
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the entry about a Windows host on it is gone.
+    expect(k).not.toContain('An SSH session to a Windows host on the usual SSH path')
+    // The same entry also said a session on THIS computer gets no merge while the switch is off or the gateway is not running, and that
+    // still holds (providers/claude/local-launch.ts calls injectHooks, the only step that merges the project's hooks, only while the
+    // gateway listens), so it stays as its own entry, and the settings-scope text's pointer to the known issues about project hooks lands on it.
+    expect(k).toContain("A session on this computer does not get the project's hooks added to its settings file by the app while the HTTP Hooks Gateway switch is off or the gateway is not running. When your user settings (~/.claude/settings.json) have hooks of their own, the session's settings file carries them.")
+    expect(k).toContain("Workaround, if the project's own hooks (its .claude/settings.json and settings.local.json) then do not run in that session: turn the HTTP Hooks Gateway switch on, or copy them into your user settings (~/.claude/settings.json), where they run for every session.")
+    // Pinned whole: a tail of it read as a sentence of its own once and said the opposite for a machine's tab.
+    expect(scope).toContain('so is your user settings file. A session on this computer while the switch is off or the gateway is not running does not get this merge. The HTTP Hooks Gateway,')
+    expect(k).toContain("On a machine you added where git is not installed, a Claude Code session started in a subfolder of a git checkout, or in a linked git worktree, does not get hooks from the checkout's own .claude/settings.local.json")
     for (const s of APP_KNOWLEDGE_SECTIONS) {
       expect(s.body, s.id).not.toMatch(/project's hooks are skipped when/i)
       expect(s.body, s.id).not.toMatch(/project's own hooks \([^)]*\) do not run there/i)
@@ -1662,14 +1649,15 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(rows().find((d) => d.startsWith('An SSH session now reads your ~/.claude/settings.json'))).toContain("noted in conductor-shim.log in the host's Claude folder (~/.claude; inside the container for a container session).")
   })
 
-  it("the partner tip and the Combined Mode card say an SSH partner opens in the remote folder once it recognises the host's prompt", () => {
+  it("the partner tip and the Combined Mode card say an SSH partner opens in the config's folder there, with no prompt to recognise", () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.partner-terminal')!.variants.primary.body
-    expect(tip).toContain("If it does not recognise the host's shell prompt, or you type in it before that prompt shows (a password typed by hand counts), it opens in your home folder there instead (see Known issues in the Feature Guide).")
+    expect(tip).toContain("in the config's folder there (your home folder if that folder is not there)")
+    expect(tip).not.toMatch(/recognise|password typed by hand/)
     const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
-    expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt")
+    expect(card).not.toMatch(/recognises the host's shell prompt/)
   })
 
-  // 2.1.3-beta.31 (aicc_planning#536, plan D9): a decision is never dropped.
+  // 2.1.3-beta.31 (plan D9): a decision is never dropped.
   // The 2.1.1-beta.3 sentences (two minutes then not sent, 32 kept and the
   // rest dropped without a notice, a Codex decision dropped at its session's
   // end) are false now and are pinned absent; the new ones are pinned here.
@@ -1817,10 +1805,11 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(body('settings-scope')).toContain('see the known issues about project hooks if one does not run in an app session.')
   })
 
-  it("conductor-shim.log is placed inside the container for a container session, wherever the host's Claude folder is named", () => {
-    const texts = [...APP_KNOWLEDGE_SECTIONS.map((s) => s.body), ...rows()]
+  it("conductor-shim.log is placed inside the container for a container session, wherever the changelog's history names the host's Claude folder; the Feature Guide names it nowhere", () => {
+    // 2.1.3-beta.39: the old route wrote that log; a tab through the session helper says what was not read in the app log.
+    expect(all).not.toContain('conductor-shim.log')
     let named = 0
-    for (const t of texts) {
+    for (const t of rows()) {
       let i = t.indexOf("conductor-shim.log in the host's Claude folder (~/.claude")
       while (i >= 0) {
         named++
@@ -1829,14 +1818,13 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
         i = t.indexOf("conductor-shim.log in the host's Claude folder (~/.claude", i + 1)
       }
     }
-    expect(named).toBeGreaterThanOrEqual(9)
+    expect(named).toBeGreaterThanOrEqual(3)
   })
 
-  it('the remote settings entry says which files the setup leaves as they are, and why', () => {
+  it('what a remote session changes on its machine: its own settings file in the helper folder, and neither of your files', () => {
     const r = body('remote-sessions')
-    expect(r).toContain('Both changes are made only when you could change the file in place: it must open for writing (not read-only, not append-only, and writing not denied to you, for example by a Windows ACL), must have no second name (a hard link), and on a Linux or macOS host must belong to the user the session runs as.')
-    expect(r).toContain('On a Linux or macOS host it also marks the session\'s folder as trusted in .claude.json, so Claude Code does not ask about it; only that flag is added, and a missing .claude.json is created 0600, as Claude Code creates it.')
-    expect(r).toContain('each with the reason (for example readonly, hardlink, owner or group). The session still starts.')
+    expect(r).toContain("What a remote session changes on its machine. It reads your Claude Code settings there (~/.claude/settings.json) to build the session's own settings file, which goes into the session helper's folder there (~/.aicc, or aicc in your local application data on a Windows machine) and is removed once the session ends. Your settings.json and .claude.json there are not changed. Claude Code asks once whether you trust a folder it has not run in: answer it in the tab.")
+    expect(r).not.toContain('marks the session\'s folder as trusted')
   })
 
   it('the folder step is described for every platform, with no example path that could be one machine\'s', () => {
@@ -1855,24 +1843,13 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(all).not.toMatch(/on a Claude account's row/)
   })
 
-  it('the SSH settings and config files the app leaves as they are, the npm launcher resume through a link to a share, and a slow share at start, each with its workaround', () => {
+  it('the npm launcher resume through a link to a share, and a slow share at start, each with its workaround; the settings files the app no longer touches on a host are no issue', () => {
     for (const exact of [
-      "If your user settings on an SSH host (~/.claude/settings.json) still hold entries an older version of the app put there (a statusLine that runs conductor-ssh-statusline.js, or conductor or conductor-vision MCP server entries), and the app could not change the file in place (for example it is read-only, has a second name (a hard link), or belongs to another user), the app leaves those entries in place and notes why in conductor-shim.log in the host's Claude folder (~/.claude; inside the container for a container session). Workaround: remove those entries from the file yourself.",
-      "On a Linux or macOS SSH host where the app could not change Claude Code's config file (~/.claude.json) in place (for example it is read-only, has a second name (a hard link), or belongs to another user), the app leaves that file as it is and does not mark the session's folder as trusted; a claude-json-left line in conductor-shim.log in the host's Claude folder (~/.claude; inside the container for a container session) says why. Claude Code then asks once whether you trust the folder: answer yes. If two sessions to that folder start at the same time, answer in one of them first, then reconnect the other.",
       'On Windows, when the app manages your Claude accounts (see Multiple Claude accounts) and Claude Code is installed through npm (claude.cmd) or as claude.bat, the resume picker cannot resume a conversation from a worktree reached through a folder link (a symbolic link or a junction) to a network share: it starts nothing and says it cannot start Claude Code in a network folder through its npm launcher. Workaround: start the session again and begin a new conversation, reach the worktree through a mapped drive letter rather than a folder link, or install the native Claude Code.',
     ]) expect(entries, exact.slice(0, 60)).toContain(exact)
+    expect(all).not.toContain('If your user settings on an SSH host (~/.claude/settings.json) still hold entries')
+    expect(all).not.toContain("could not change Claude Code's config file (~/.claude.json) in place")
     expect(body('known-issues')).toContain('A worktree folder on a network share that answers too slowly while the session starts can be treated the same way: resuming there is refused and the session says to start it again, which works once the share answers in time.')
-  })
-
-  it('the SSH partner: typing in it before its first prompt keeps it at home, a hand-typed password included, as its own known issue with the workaround', () => {
-    const partnerHomeIssue = "An SSH session's partner shell opens in your home folder there, not in the config's remote folder, whenever you type the password into it by hand: the partner types its folder line only before you type anything in it, and a password typed by hand counts as typing. Workaround: save the password in the SSH config, so the app types it for you, or type cd and the folder in the partner yourself."
-    expect(entries).toContain(partnerHomeIssue)
-    const k = body('known-issues')
-    expect(k.indexOf(partnerHomeIssue)).toBeGreaterThan(k.indexOf("An SSH session's partner shell is a connection of its own"))
-    expect(k).toContain('The terminal\'s own automatic replies to the host do not count as typing.')
-    expect(all).not.toMatch(/when you type the password by hand, either taking more than about 13 seconds or on a host that shows nothing/)
-    expect(all).not.toMatch(/and when you type anything in the partner before its first prompt is recognised/)
-    expect(all).not.toMatch(/With such a bare prompt after a saved password/)
   })
 
   // A share that keeps file permissions works as a resources folder, so the
@@ -1899,17 +1876,6 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(guide).not.toMatch(/this computer's own Codex sign-in never does/)
   })
 
-  // The rewritten file's group is the one a new file in that folder gets,
-  // which need not be your own; and the attention hook's log is in the
-  // container for a container session, as every other conductor-shim.log
-  // mention says.
-  it('the remote settings entry names the group a rewritten file gets, and the attention log place for a container session', () => {
-    const r = body('remote-sessions')
-    expect(r).toContain("a file in a group you are not in is written in the group a new file in that folder gets when the file's own group has the same access to it as everyone else, and is left as it is when it has more or less (0640, 0664 or 0604, for example).")
-    expect(r).toContain('writes one claude-json-mode line in conductor-shim.log with the mode the file had')
-    expect(r).not.toMatch(/takes your own group when that group has no more access/)
-    expect(r).toContain('The hook writes a trace line to conductor-shim.log in that same folder on the remote host (inside the container for a container session) when it cannot reach the terminal')
-  })
 })
 
 // The Codex reviewer is sent the change itself and runs no commands; the
@@ -1936,7 +1902,7 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
   })
 
   // 2.1.3-beta.8: a Codex review passes no model, so the card names none.
-  // nubbymong/aicc_planning#446: the asking session can choose the model and
+  // The asking session can choose the model and
   // the effort; unset, the defaults below; every review names what it ran on.
   it("the Feature Guide says what a review runs on: the asking session's choice from the reviewer's lists, else the defaults, and that every review names it; it names no model", () => {
     const cr = body('code-review')
@@ -1953,9 +1919,10 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
     expect(cr).not.toMatch(/gpt/i)
   })
 
-  it("the Combined Mode card says the partner opens in the remote folder only if you have not typed in it first", () => {
+  it("the Combined Mode card no longer says typing first keeps the partner at home: nothing is typed into it", () => {
     const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
-    expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt, if you have not typed in it first")
+    expect(card).toContain("Opens in the working directory locally; on an SSH session it runs on the host, in the config's folder there")
+    expect(card).not.toContain('if you have not typed in it first')
   })
 })
 
@@ -2142,7 +2109,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(notice[0]).toMatch(/Claude Code version .* is no longer used/)
   })
 
-  // 2.1.3-beta.11 (aicc_planning#185) raised the newest tested Codex past
+  // 2.1.3-beta.11 raised the newest tested Codex past
   // 0.156.1. The 2.1.1 What's New row is history and keeps the version 2.1.1
   // was tested with; the Feature Guide entry, which Ask Conductor reads today,
   // follows the version the app checks.
@@ -2215,8 +2182,8 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const step = 'turn Codex on and choose Add Codex account in Settings, Accounts'
     const row = rows().find((d) => d.startsWith('Known issue: if you used Codex in 2.1.0'))
     expect(row).toContain(`or later ${step}.`)
-    // The guide says where Add account is now (lane 1.2 of
-    // nubbymong/aicc_planning#499); the 2.1.1 release note keeps its words.
+    // The guide says where Add account is now;
+    // the 2.1.1 release note keeps its words.
     expect(paraStarting('If you used Codex in 2.1.0, add your Codex account once in the app.')).toContain('or later turn Codex on in Settings, Accounts and choose Add account on the Accounts page.')
   })
 
@@ -2272,10 +2239,10 @@ describe('2.1.1: the stable entry and its known issues', () => {
   it('the SSH lines carry the limits the Feature Guide gives: an SSH Persistent session from before the update, and the zsh partner on Windows', () => {
     const ssh = rows().find((d) => d.startsWith('SSH: '))
     expect(ssh).toContain('(Linux and macOS hosts; an SSH Persistent session started before the update gets it once you End it and start it again)')
-    expect(paraStarting('Remote attention needs the Claude that is running to have started from 2.1.1-beta.3 or later.')).toContain('End the session (not just close it) and start it again')
+    // 2.1.3-beta.39: the guide's own entries went with the route they were about; the rows here are history.
+    expect(paraStarting('Remote attention needs the Claude that is running to have started')).toBeUndefined()
     const zsh = rows().find((d) => d.startsWith('Known issue: on an SSH host whose shell is zsh'))
     expect(zsh).toContain('and possibly on another host whose shell is zsh, at least when the app runs on Windows, the SSH session')
-    expect(paraStarting("An SSH session's partner shell is a connection of its own to the host.")).toContain('possibly on another host whose shell is zsh, at least when the app runs on Windows')
   })
 
   it('the Codex lines say Codex is local only, and that a Claude session could already ask for a Codex review in 2.1.0', () => {
@@ -2288,18 +2255,43 @@ describe('2.1.1: the stable entry and its known issues', () => {
   })
 })
 
-// 2.1.3-beta.5: tmux persistence has no copy for 32-bit ARM or FreeBSD hosts, so
-// the entry says what happens and the workaround (planning #307, B16).
-describe('2.1.3-beta.5: hosts with no tmux copy to fetch', () => {
+// 2.1.3-beta.39: persistence is the session helper's, not tmux's, and a host it has no build for starts nothing and says No helper build.
+// So the 2.1.3-beta.5 entry about a host with no tmux copy to fetch is gone.
+it('no issue says a 32-bit ARM or FreeBSD host runs an SSH Persistent session without tmux', () => {
   const k = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body
-  it('says 32-bit ARM and FreeBSD hosts run an SSH Persistent session without tmux persistence, and how to get it', () => {
-    expect(k).toContain('A 32-bit ARM host (an older Raspberry Pi, for example) or a FreeBSD host runs an SSH Persistent session without tmux persistence.')
-    expect(k).toContain('starting it again picks the conversation up with --continue')
-    expect(k).toContain("Workaround: install tmux from the host's own packages")
-  })
-  it('says a host that already has tmux installed is unaffected', () => {
-    expect(k).toContain('A host that already has tmux installed works as any other.')
-  })
+  expect(k).not.toContain('without tmux persistence')
+  expect(APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')).toContain('No helper build')
+})
+
+// What a user of a host with no helper build finds in the guide: the two systems named, what the tab and Add say, and a way round.
+it('a known issue names a FreeBSD host and a 32-bit Arm Linux machine, what Add and the tab say, and a workaround', () => {
+  const issue = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split(/\r?\n\r?\n/).find((p) => p.includes('a FreeBSD or another BSD host or a 32-bit Arm Linux machine'))!
+  expect(issue).toBeDefined()
+  expect(issue).toContain('cannot be added on the Machines page')
+  expect(issue).toContain('Add says what system and architecture it is and lists the machines this build adds')
+  expect(issue).toContain('its tab says Needs helper, with Install')
+  expect(issue).toContain('says No helper build instead')
+  expect(issue).toContain('Workaround: ')
+  expect(issue).toContain('a Terminal only config on This computer and set its Command (More, Startup) to ssh user@host')
+})
+
+// The saved configs paragraph and the training card say what a dropped link does: the away clock's two minutes, then Persistent.
+it('a session on a machine is not said to end when the connection drops unless Persistent is on', () => {
+  const sessions = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'sessions')!.body
+  expect(sessions).not.toContain('ends when the connection drops, unless Persistent is on')
+  expect(sessions).toContain('A session on a machine comes back by itself when a dropped connection returns within two minutes, and ends after that, or when you close its tab or quit; with Persistent on in the Session behaviour group the machine keeps it until you end it. A machine that cannot keep sessions')
+  expect(sessions).toContain('ends one when the connection drops, Persistent or not.')
+  const card = trainingSteps.find((x) => x.id === 'session-options')!.summary
+  expect(card).not.toContain('survives a dropped link')
+  expect(card).toContain('a remote session comes back when a dropped link returns within two minutes, and with **Persistent** on a machine that can keep sessions holds it until you end it')
+})
+
+// A Restart under tmux whose End the machine did not answer leaves the old session on the machine; the known issue says so and how to end it.
+it('the Under tmux known issue says a Restart can leave the old session on the machine, and how to end it there', () => {
+  const issue = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split(/\r?\n\r?\n/).find((p) => p.includes('a tab attached to its session under tmux'))!
+  expect(issue).toContain('If the machine does not answer when a Restart asks tmux to end the old session, the new session starts all the same and the old one is left running on the machine, with nothing in the app that lists it')
+  expect(issue).toContain('tmux ls lists it with a name that starts ccc-')
+  expect(issue).toContain('tmux kill-session -t followed by that name ends it')
 })
 
 // 2.1.3-beta.6 user-facing sweep: the Machines page and the session helper
@@ -2318,7 +2310,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
     // 2.1.3-beta.33 (lane V3): Services is a part of the title bar's first group, not a pill of its own.
     expect(k).toContain('the Machines page can read Failed, with the reason, and Services in the title bar then reads Down, in red')
     expect(k).toContain('or that it failed its own self-test')
-    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
+    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
     expect(k).toContain("and This computer's card in the Services overlay reads failed, with the same reason")
     expect(k).toContain('press Run self-test on the Machines page to test it again')
     expect(k).toContain("leaves the session helper's own folder")
@@ -2328,7 +2320,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
   it('the Services section says This computer\'s card reads failed or not installed and turns the pill Down', () => {
     const s = body('services')
     expect(s).toContain('Session helper')
-    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
+    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
     expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and Services in the title bar then reads Down')
     expect(s).not.toContain('holder')
   })
@@ -2346,7 +2338,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
   })
 
   it('the tips name the Session helper card and what the setting does', () => {
-    // 2.1.3-beta.32 (lane L10 pass 2): the overlay v3 lists the helpers under Session helpers, a card for each machine (planning #552).
+    // 2.1.3-beta.32 (lane L10 pass 2): the overlay v3 lists the helpers under Session helpers, a card for each machine.
     expect(tip('tip.services-panel')).toContain('under **Session helpers** a card for the session helper on each machine')
     expect(tip('tip.services-panel')).not.toContain('holder')
     expect(tip('tip.machines-page')).toContain('Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows')
@@ -2404,7 +2396,7 @@ describe('the 2.1.3-beta.7 sweep', () => {
 
   it('the Services section counts the held sessions and names both switches', () => {
     const s = body('services')
-    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off (planning #552).
+    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
     expect(s).toContain('Claude Code and Codex sessions included, and reads off while both session helper switches are off and it holds nothing')
     expect(s).toContain(AGENT_SWITCH)
     expect(s).not.toContain('holder')
@@ -2424,7 +2416,7 @@ describe('the 2.1.3-beta.7 sweep', () => {
 
   it('the installer paragraph says the uninstaller removes the helper folder and the pages share one look', () => {
     const p = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).find((b) => b.includes('On Windows the installer opens with a Welcome page'))!
-    // 2.1.3-beta.18 section 7.1 (aicc_planning#407): the uninstall also removes the Codex pick folders.
+    // 2.1.3-beta.18 section 7.1: the uninstall also removes the Codex pick folders.
     expect(p).toContain("removes the session helper's own folder, with its copies and records, and the folders a Codex session's resume list left in your temp folder when that temp folder is inside your user folder; an update leaves all of them in place")
     expect(p).toContain('Every page of the installer and the uninstaller has the same light look')
   })
@@ -2511,20 +2503,20 @@ describe('the 2.1.3-beta.8 sweep', () => {
 
   it('the Machines section says an update with Save sessions keeps held terminals on Windows, and what still ends them', () => {
     const m = body('machines')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(m).toContain('On Windows an app update keeps them when you choose Keep running on the update dialog')
     expect(m).toContain('or lists it on this page if no tab shows it, as after a crash. Close all ends them.')
     expect(m).toContain('The new version has the same two minutes, counted from when the old one closed')
     expect(m).toContain('Re-attach is refused and says the app is being updated')
     expect(m).toContain('On a Mac or Linux an update still ends them')
-    // 2.1.3-beta.17 B1 (aicc_planning#412): kept through an update only on Windows, behind the agent sessions' setting.
+    // 2.1.3-beta.17 B1: kept through an update only on Windows, behind the agent sessions' setting.
     expect(m).toContain('Claude Code and Codex sessions are kept through an update only on Windows, with Claude Code and Codex sessions through the session helper on (below); any other one is not kept, and its tab resumes the conversation.')
     expect(m).toContain('why a held terminal can still end during an update')
   })
 
   it('the Machines section says a held Claude Code or Codex session sends its hooks through the helper, PreToolUse included, off by default', () => {
     const m = body('machines')
-    // 2.1.3-beta.18 section 5 (aicc_planning#433): a held Codex session's hooks go through its holder too.
+    // 2.1.3-beta.18 section 5: a held Codex session's hooks go through its holder too.
     expect(m).toContain('a Claude Code or Codex session the helper holds sends its hook events to the app through the session helper')
     expect(m).toContain('through the session helper, the check before each tool runs (PreToolUse) included')
     expect(m).not.toContain('still goes to the HTTP Hooks Gateway')
@@ -2541,7 +2533,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
   it('a known issue says the two minutes run through the installer, with its workaround', () => {
     const k = body('known-issues')
     expect(k).toContain("The installer's pages count toward those two minutes, so a held terminal ends if the installer is left open longer")
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(k).toContain("Workaround: after you choose Keep running, finish the installer's pages promptly, within two minutes")
     // An older version's update ended only the terminals the app was attached to (#717).
     expect(k).toContain("An update from 2.1.3-beta.7 or earlier runs that version's own update, which still ends the held terminals open in tabs, as before")
@@ -2569,36 +2561,36 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.actionTarget).toBe('settings')
     expect(t.variants.primary.body).toContain(`**${PLAIN_SWITCH}**`)
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(t.variants.primary.shortText).toContain('Keep running')
     expect(t.variants.primary.body).toContain('choose **Keep running** when the app asks before an update')
     expect(t.variants.primary.body).toContain('Finish the installer within **two minutes**')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(t.variants.primary.body).toContain('**Close all** ends them instead')
     expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/—/)
     const machines = step('machines').highlights.join('\n')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(machines).toContain('On Windows, choose **Keep running** when you update the app and each held Terminal or Partner terminal keeps running')
     // Agent sessions the helper holds end after a crash (#713); since
-    // 2.1.3-beta.17 B1 (aicc_planning#412) Save sessions keeps them on Windows.
+    // 2.1.3-beta.17 B1 Save sessions keeps them on Windows.
     // 2.1.3-beta.38 (RECP3): on Windows it outlives a crash; on macOS and Linux it is still ended.
     expect(machines).toContain('A Claude Code or Codex session has **End** only. After a crash on Windows it waits 30 minutes for the app')
-    // aicc_planning#515: after an update with Save sessions the new version
+    // After an update with Save sessions the new version
     // reopens the tabs by itself (no Resume to press); fix round 4: main hears
     // at the start which tabs come back, so there is no five-minute limit.
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(machines).toContain('On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and the tab shows the same session again, however long those pages stay open')
     // 2.1.3-beta.38 (RECP3): it waits 30 minutes for the new version, not a terminal's two.
     expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and each tab shows the same session, on the same account, with no resume, however long those pages stay open.')
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/five minutes/)
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/resume your sessions within/)
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(step('settings').highlights.join('\n')).toContain('or through an update when you choose **Keep running**')
     // Combined Mode reads the same for either assistant, so it names no provider.
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(step('combined-mode').highlights.join('\n')).toContain('On Windows it also keeps running through an app update when you choose **Keep running**')
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(line).toContain('On Windows they also keep running through an app update when you choose Keep running')
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
     expect(settingsPage).toContain('On Windows they also keep running through an app update when you choose Save sessions, if the new version opens within two minutes.')
@@ -2610,12 +2602,12 @@ describe('the 2.1.3-beta.8 sweep', () => {
   it('the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
     const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
     const sessions = body('sessions')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('Closing or updating with sessions open. The app asks first, under Close the app, or Update and restart for an update: a chip for each running session (its assistant\'s logo, its name and its machine\'s own name; counts by assistant and by machine when there are many), how many run and how many are kept, and Keep running, Close all and Cancel.')
     expect(sessions).toContain('At a quit, with Keep running, the Claude Code and Codex sessions stop and pick up their conversations at the next launch, except over SSH: an SSH Persistent session keeps running on its host and reconnects, and another SSH session stops and starts again then.')
     expect(sessions).toContain('keep running through the update and come back in the same tabs (on Windows, the sessions the session helper holds, with Plain terminals through the session helper or Claude Code and Codex sessions through the session helper on)')
     expect(sessions).toContain('the other Claude Code and Codex tabs on this computer restart and pick up their conversations')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
     // Fix round 4: only a transient tab is never saved (a local sign-in tab
     // from Add account or Sign in again is saved, as a Terminal only tab).
@@ -2630,7 +2622,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // in the Feature Guide names that start.
     expect(sessions).toContain('So does the start after an update from 2.1.3-beta.27 or earlier, once: the version you update from marks the tabs it saves, and those versions do not.')
     expect(body('accounts')).toContain('each session carries on as it was, on the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('Close all ends every session and closes its tab')
     expect(sessions).toContain('each session carries on as it was, on the account it was on.')
     expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
@@ -2803,14 +2795,14 @@ describe('the 2.1.3-beta.10 sweep', () => {
   it('the sessions section says how a prompt button sends, by one rule, and names the Type it only setting (#729)', () => {
     const s = body('sessions')
     expect(s).toContain("A prompt button sends its text to the session's Claude Code or Codex, by one rule on this computer and over SSH: the text goes in first, and Enter follows about a third of a second later as a key of its own.")
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('On Codex the prompt goes in only once Codex waits at its empty prompt, and the app waits up to five seconds for that; if Codex is still working, or shows a question of its own, a toast out of the tab\'s status line says so in a few words and nothing is typed')
-    // 2.1.3-beta.31 (aicc_planning#538, lane L11): a line break or an emoji
+    // 2.1.3-beta.31 (lane L11): a line break or an emoji
     // is no longer left in Codex's prompt; it goes in one paste and is sent,
     // and on Windows the bar counts what Codex dropped. The old sentence and
     // the bar's note behind it are gone.
     expect(s).toContain("A prompt that holds a line break goes into Codex's prompt in one paste, line breaks and all, and is sent.")
-    // 2.1.3-beta.32 (planning #553, lane L19, from lane L18's hand-over): the
+    // 2.1.3-beta.32 (lane L19, from lane L18's hand-over): the
     // note is a state in the tab's toast, in the words the bar raises.
     expect(s).toContain('the tab says how many characters were left out, for example Sent without 1 character.')
     expect(src('renderer', 'lib', 'tab-toast-words.ts')).toContain('`Sent without ${characters(n)}`')
@@ -2840,7 +2832,7 @@ describe('the 2.1.3-beta.10 sweep', () => {
     const p = body('providers')
     expect(p).toContain('On Windows it does the same for a Codex installed with npm, which npm, unless its prefix is set to another folder, puts in a folder of its own for each Windows account: the Node.js installer adds that folder to the PATH of the account that installed Node.js only')
     // In place of the not-found words and the commands, and on a row's first
-    // view with nothing pressed (aicc_planning#288, the beta.10 VM smoke).
+    // view with nothing pressed (the beta.10 VM smoke).
     expect(p).toContain('so on another account the Set up Codex page and the Codex row in Settings, Accounts say Codex is installed but its folder is not on PATH, in place of the not-found message and the install commands, and offer Add it to PATH for me. A row in Settings, Accounts that shows Claude Code or Codex as not found checks once by itself when you first see it, so a message like this one shows there without pressing Check again. The app advises')
   })
 
@@ -2852,7 +2844,7 @@ describe('the 2.1.3-beta.10 sweep', () => {
     expect(para).not.toContain('The same goes for a Watchdog retry message')
     expect(para).toContain('Workaround: press Enter in the session to send it.')
     // The command bar's own words for that case (a state and an action since
-    // 2.1.3-beta.32, planning #568 and #565).
+    // 2.1.3-beta.32).
     expect(src('renderer', 'components', 'CommandBar.tsx')).toContain("'not-drawn': 'Not sent: check the prompt',")
   })
 
@@ -2892,11 +2884,11 @@ describe('the 2.1.3-beta.10 sweep', () => {
 })
 
 // 2.1.3-beta.11 user-facing sweep: Sign in again on a Codex account asks which
-// account you mean, with nothing chosen (aicc_planning#289); the four newest
+// account you mean, with nothing chosen; the four newest
 // Codex models are listed and a new config starts on one every supported Codex
-// lists (aicc_planning#347); the Code review row names Codex's own sign-in
-// (aicc_planning#367); a held session's tools go through the session helper,
-// with a known issue and its workaround (aicc_planning#344); and the release
+// lists; the Code review row names Codex's own sign-in;
+// a held session's tools go through the session helper,
+// with a known issue and its workaround; and the release
 // notes, so a later edit cannot drop them silently.
 describe('the 2.1.3-beta.11 sweep', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
@@ -2921,14 +2913,14 @@ describe('the 2.1.3-beta.11 sweep', () => {
     expect(codexNewConfigModel(reg)).toBe('gpt-6-astra')
   })
 
-  it('the Code review section names Codex\'s own sign-in and the Accounts link', () => {
-    // nubbymong/aicc_planning#499 (F3): the link opens the Accounts page (App.tsx's app:openAccounts).
-    expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off: Codex's own sign-in on this computer cannot run reviews, so the row says to add a Codex account, and its Accounts link opens the Accounts page, where Add account adds one.")
+  it('the Code review section names Codex\'s own sign-in and where a Codex account is added', () => {
+    // 2.1.3-beta.39 (page v2): the row says No account; its fix is Add account on the Accounts page.
+    expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off and reads No account: Codex's own sign-in on this computer cannot run reviews, so add a Codex account with Add account on the Accounts page.")
   })
 
   // beta.11 shipped a known issue for a held session's tools after a dropped
-  // connection to the helper (aicc_planning#344). From 2.1.3-beta.12 a tool
-  // stream waits for the app (aicc_planning#354, aicc_planning#355), so the
+  // connection to the helper. From 2.1.3-beta.12 a tool
+  // stream waits for the app, so the
   // entry is gone, and the Machines section no longer points to it.
   it('known issues: the entry for a held session\'s tools after a dropped connection to the helper is gone once a tool stream waits for the app', () => {
     const k = body('known-issues')
@@ -2975,20 +2967,20 @@ describe('the 2.1.3-beta.11 sweep', () => {
 })
 
 // 2.1.3-beta.12 known issues: a held terminal shown again once its earlier
-// output is no longer held (aicc_planning#352), and the three Codex screens
-// the reader still refuses after it learned the hint rows (aicc_planning#357)
-// and the warning count (2.1.3-beta.17 C7, aicc_planning#371), each with its
+// output is no longer held, and the three Codex screens
+// the reader still refuses after it learned the hint rows
+// and the warning count (2.1.3-beta.17 C7), each with its
 // workaround, so a later edit cannot drop one silently.
 describe('the 2.1.3-beta.12 known issues', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   const para = (start: string) => body('known-issues').split('\n\n').find((x) => x.startsWith(start))
   const src = (...parts: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...parts), 'utf8')
   const held = 'With Plain terminals through the session helper on, a terminal the helper holds keeps only the last 2 MiB of what it printed.'
-  // 2.1.3-beta.18 section 7.4 (aicc_planning#427): Codex 0.172.0's footer wraps
+  // 2.1.3-beta.18 section 7.4: Codex 0.172.0's footer wraps
   // the same way after a long first prompt (its recording hold read it), so the entry names it.
-  // 2.1.3-beta.19 section 4 (aicc_planning#436): the reader takes the title run onto a
+  // 2.1.3-beta.19 section 4: the reader takes the title run onto a
   // second row, so the entry names that and keeps only the shapes it still refuses.
-  // 2.1.3-beta.35 (aicc_planning#582, lane CXSB review round 4): the reader also takes the folder
+  // 2.1.3-beta.35 (lane CXSB review round 4): the reader also takes the folder
   // cut after a slash or at a hyphen, or moved whole onto the second row, at an empty composer too.
   const twoRows = 'With Codex 0.170.0 or 0.172.0, the app can type nothing into a Codex session while the line under Codex\'s prompt wraps in a way the app does not read.'
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
@@ -3001,8 +2993,8 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(p).toContain(`its tab first shows the line ${notice}, then the last of the output the helper still holds that the tab can keep (a tab keeps ${TERMINAL_SCROLLBACK_LINES.toLocaleString('en-US')} lines), and the program in it, if it is still running, is asked to draw its screen again.`)
     // A program started inside what is held keeps its screen and modes across the trim (replay-tail.ts), so only an earlier one is drawn on the normal screen.
     expect(p).toContain('A full-screen program in it, such as an editor, that started before the output the helper still holds is then drawn on the terminal\'s normal screen instead of its own full screen until you start it again')
-    // Narrowed in 2.1.3-beta.13 (aicc_planning#374, #382): at the terminal's size the first kept line is whole.
-    // 2.1.3-beta.15 (aicc_planning#392, #394): a tab that does not get to that size has the kept output
+    // Narrowed in 2.1.3-beta.13: at the terminal's size the first kept line is whole.
+    // 2.1.3-beta.15: a tab that does not get to that size has the kept output
     // written at it, then is fitted to its own; the shapes the console repaint aligner leaves as before are named.
     expect(p).toContain('On Windows, the tab first takes the size the terminal had (it waits up to about 3 seconds for that); when it does not get there (the window\'s size changed between the two runs), the kept output is written at that size and the tab is then fitted to its own.')
     expect(p).toContain('Either way the first kept line starts at the start of a line, right under the notice, and a Windows console\'s long lines come back whole, unless the program in it has the cursor hidden or draws its own screen, or a command longer than one row is typed at its prompt (measured on Windows 11 build 22621).')
@@ -3024,10 +3016,10 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(para(twoRows)).toContain('It does not read the line when it takes three rows or more (a folder longer than one row, or a title that does not fit after the folder on the second row), when it wraps at a space inside the folder or just before the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
     expect(para(twoRows)).not.toContain('after its first prompt')
     expect(para(twoRows)).not.toContain('when the folder or the whole title runs onto the second row')
-    // Narrowed to macOS in 2.1.3-beta.13 (aicc_planning#370): the title spinner is the busy sign on Windows and Linux.
+    // Narrowed to macOS in 2.1.3-beta.13: the title spinner is the busy sign on Windows and Linux.
     expect(para('On macOS, text the app types into a Codex session while Codex writes a reply')).toContain('Workaround: send it again once the reply ends.')
     expect(para('Text the app types into a Codex session while Codex writes a reply')).toBeUndefined()
-    // 2.1.3-beta.17 C7 (aicc_planning#371): the reader takes the warning count, so
+    // 2.1.3-beta.17 C7: the reader takes the warning count, so
     // its entry is gone (Compact with the count measured sent on the VM).
     expect(para(warningCount)).toBeUndefined()
     expect(para(movedKey)).toContain('Workaround: move the shortcuts key back to ? or to F6, or type the note into the Codex session yourself.')
@@ -3035,7 +3027,7 @@ describe('the 2.1.3-beta.12 known issues', () => {
 
   it('a command bar prompt button that sends its prompt is named where the reader types nothing, as the release line names it', () => {
     for (const start of [twoRows, movedKey]) {
-      // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+      // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
       expect(para(start), start).toContain('A command bar prompt button that sends its prompt types nothing either, and a toast out of the tab\'s status line says the prompt was not sent.')
     }
   })
@@ -3046,10 +3038,10 @@ describe('the 2.1.3-beta.12 known issues', () => {
 })
 
 // 2.1.3-beta.12 user-facing sweep: the Machines section says what a held
-// terminal shows when its earlier output is no longer held (aicc_planning#352)
+// terminal shows when its earlier output is no longer held
 // and that a held session's tools keep working through a dropped connection
-// to the helper, in the relay's own words (aicc_planning#354,
-// aicc_planning#355); and the release notes, so a later edit cannot drop them
+// to the helper, in the relay's own words;
+// and the release notes, so a later edit cannot drop them
 // silently.
 describe('the 2.1.3-beta.12 sweep', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
@@ -3102,7 +3094,7 @@ describe('the 2.1.3-beta.12 sweep', () => {
   })
 })
 
-// 2.1.3-beta.15 sweep (aicc_planning#393, ADR-030 S14): a quit's exit keys
+// 2.1.3-beta.15 sweep (ADR-030 S14): a quit's exit keys
 // come from each provider package, so the Guide and the Terminal only SSH tip
 // say whose keys go where; and the release notes, so a later edit cannot drop
 // them silently.
@@ -3161,8 +3153,8 @@ describe('the 2.1.3-beta.20 final review', () => {
 
   // F-2: a sign-in was renewed by the Usage page, and by a helper tab's status
   // line (at most once a minute), for an account nothing on THIS computer uses.
-  // nubbymong/aicc_planning#509 first left one trigger, the background check;
-  // its follow-up removed that too: the app renews no sign-in at all, and
+  // One trigger was left first, the background check;
+  // then that went too: the app renews no sign-in at all, and
   // Claude Code renews one when a session opens on the account.
   it('says the app renews no sign-in: Claude Code renews it when a session opens (F-2, #509)', () => {
     const guide = flat('docs', 'USER_GUIDE.md')
@@ -3193,7 +3185,6 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   const issue = (start: string) => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
   const NEW_ISSUES = [
     'Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab',
-    'Code review (preview): a tab on the usual SSH path',
     'Code review (preview): a review on a machine uses that machine',
     'Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper',
     'Image paste (preview): an SSH Persistent tab that came back to a session its machine kept',
@@ -3215,7 +3206,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const snap = body('draw')
     expect(snap).toContain("Snap puts its picture on this computer's clipboard and presses the assistant's own paste key, so the picture arrives as that assistant's own pasted image ([Image #1]); the app then sends a short sentence about it and presses Enter. No file path is typed.")
     expect(snap).toContain('The picture stays on your clipboard afterwards, as a Snipping Tool picture does, so you can paste it elsewhere. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.')
-    expect(snap).toContain('A Snap into a tab on the usual SSH path asks Claude to fetch the picture over the connection, as before.')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about a Snap into one is gone.
+    expect(snap).not.toContain('a tab on the usual SSH path')
   })
 
   it('the new known issues are in Known issues and workarounds, and the ones with a fix give a workaround', () => {
@@ -3228,7 +3220,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')!
-    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): a Codex session there takes pictures now.
+    // 2.1.3-beta.25 plan phase 5: a Codex session there takes pictures now.
     // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac still takes none.
     expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the app on Windows, macOS or Linux to a Linux machine, and to a Windows machine, where the session helper puts the picture on that machine\'s clipboard.')
     expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
@@ -3258,10 +3250,12 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.33 (the surface sweep): a Mac's own entry, after this one, has its workaround.
     // 2.1.3-beta.38 (the remote cutover, ADR-046; its recheck, NIT 1): the usual SSH path is no path to choose, so the workaround is Check, and the usual path only for the shapes that still take it.
     expect(k).not.toContain('a tab on the usual SSH path (one that does not run through the session helper) still takes a picture')
-    expect(k).toContain('Workaround: press Check on the Machines page after an update, so the machine has the new session helper. On a Linux machine, a tab that still starts on the usual SSH path (one of the shapes under Remote sessions on the usual SSH path) takes a picture too: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection. For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
+    expect(k).toContain('Workaround: press Check on the Machines page after an update, so the machine has the new session helper. For a Mac, see the next entry for its workaround.')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so no entry says what it does with a picture.
+    expect(k).not.toContain('the usual SSH path')
   })
 
-  it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
+  it('the Agent tools card no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
     const tools = body('tools')
     expect(tools).not.toContain('Code review runs in local sessions only')
     expect(tools).toContain('Code review runs in sessions on this computer, and is skipped when the config working directory is missing or resolves to your home folder; a Claude Code tab through the session helper on a Linux x86-64 machine can also ask for a Codex review, and a Codex session through it for a Claude review, each run on that machine (see Code review between Claude and Codex).')
@@ -3271,9 +3265,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const k = issue('Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab')!
     expect(k).toContain("runs on that tab's machine, but only on a Linux x86-64 machine so far")
     expect(k).toContain('On a Linux arm64 machine, such as a Raspberry Pi, the review is refused, the reply says that reviews there have not been proven yet, and nothing runs there or on this computer.')
-    const ssh = issue('Code review (preview): a tab on the usual SSH path')!
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn on; the workaround is the config's shape.
-    expect(ssh).toContain('so it runs through the session helper on a Linux machine you added on the Machines page')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so there is no entry for a review refused on it.
+    expect(issue('Code review (preview): a tab on the usual SSH path')).toBeUndefined()
     const own = issue('Code review (preview): a review on a machine uses that machine')!
     expect(own).toContain("uses that machine's own Codex sign-in, not one of your Codex accounts")
     expect(own).toContain('press Check for it on the Machines page')
@@ -3281,7 +3274,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('known-issues')).not.toContain('reviews do not yet run on a remote session')
     const review = body('code-review')
     expect(review).toContain("that review runs on the tab's machine, not on this computer")
-    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a Claude review from a Codex session there.
+    // 2.1.3-beta.25 plan phase 4: and a Claude review from a Codex session there.
     expect(review).toContain("A Codex session through the session helper on a Linux machine can ask for a Claude review the same way, and that review runs on the session's machine too.")
     expect(review).toContain("The review uses that machine's own Claude Code sign-in, not one of your Claude accounts signed in there")
     expect(review).toContain('the last Check of that machine found Claude Code there')
@@ -3290,7 +3283,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(review).not.toContain('runs on this computer only')
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex runs on another
+  // 2.1.3-beta.25 plan phase 2: Codex runs on another
   // machine through the session helper only; the known issue says what such a
   // session has yet, and the rest stays named until phases 3 to 5 land.
   it('Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
@@ -3301,7 +3294,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('codex')).toContain('it never takes the usual SSH path')
     expect(body('codex')).toContain('A Codex review asked for from a Claude Code tab through the session helper on a Linux x86-64 machine runs on that machine instead')
     expect(body('sessions')).not.toContain('Codex is local-only')
-    expect(body('remote-sessions')).toContain('A Codex config whose Connection is SSH or SSH Persistent runs through the session helper the same way, and only that way')
+    expect(body('remote-sessions')).toContain('A Codex config on another machine runs through the session helper the same way, and only that way')
     // 2.1.3-beta.25 plan phase 3: a Codex session through the session helper is watched too.
     expect(body('session-watchdog')).toContain("for Codex sessions on this computer or through the session helper on a Linux machine (there it arms once the session first shows, and types a retry only while Codex's own input box and status bar are on the screen that machine drew)")
     expect(body('session-watchdog')).not.toContain('not yet for a Codex session through the session helper on another machine')
@@ -3319,11 +3312,11 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('remote-sessions')).toContain("The first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Codex records that trust per account, in the account's own folder there. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, its status line stays empty, and Restart and a restart of the app may not carry on with the conversation it was on.")
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
     // 2.1.3-beta.34 (Restart session v2): the header's caret keeps Pick a conversation only.
-    expect(body('remote-sessions')).toContain("In a Codex session whose Connection is SSH, Pick a conversation opens Codex's own list of conversations on that machine; one whose Connection is SSH Persistent has no such choice, because its machine keeps the session it is on.")
+    expect(body('remote-sessions')).toContain("In a Codex session whose config has Persistent off, Pick a conversation opens Codex's own list of conversations on that machine; one with Persistent on has no such choice, because its machine keeps the session it is on.")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, and a session whose config has **Persistent** on has no such choice: its machine keeps the session it is on.")
     const k = issue('Codex on another machine (preview): ')!
-    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
+    // 2.1.3-beta.25 plan phase 4: on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
     expect(k).not.toContain('Codex accounts signed in on the machine')
     // Fix round 1: what it has now (findings 3 and 6).
@@ -3341,7 +3334,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).not.toContain('Not there yet: its status line')
     expect(k).not.toContain("Plan mode's /plan included")
     expect(k).not.toContain('Compact and the model pill (they type from')
-    // 2.1.3-beta.25 plan phase 5 (aicc_planning#481): the account name and weekly bars, and
+    // 2.1.3-beta.25 plan phase 5: the account name and weekly bars, and
     // image paste and Snap, are there now, so nothing is left on the not-yet list.
     expect(k).not.toContain('Not there yet')
     expect(k).toContain("It also has its account name, the limits by model of one of your Codex accounts while this computer has a current reading of that account, and image paste and Snap (see The Machines page, Pictures and reviews).")
@@ -3350,10 +3343,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).not.toContain('it is not enabled for that session')
     // Fix round 1: the note above the terminal when Plan mode's /plan was not typed is there now.
     expect(k).not.toContain("a note above the terminal when Plan mode's /plan could not be typed")
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(k).toContain("Plan mode's /plan goes in at Codex's first ready prompt only, as on this computer: if you type, or a turn starts, first, or the prompt does not come within two minutes, its tab's toast says Plan mode not on, read-only (point at it for the whole sentence).")
     expect(k).toContain('Workaround: ')
-    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): reviews go both ways on the machine now.
+    // 2.1.3-beta.25 plan phase 4: reviews go both ways on the machine now.
     expect(k).not.toContain('reviews asked for from it')
     // Phase 4 merge review (finding 2): Codex accounts sign in on machines now
     // (each machine's card lists them), so the known issue that said they could not is gone.
@@ -3368,7 +3361,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).toContain("a Codex session's lists its Codex accounts, never this computer's own Codex sign-in, which no machine signs in")
     expect(all).toContain('Where the version of Claude Code there did not read at that Check, or is older than the app runs, the review is refused and the reply says why, with nothing run')
     // Fix round 2: a config on a Codex account that starts no session here starts none there either.
-    expect(all).toContain('A Codex config on a Codex account that starts no session on this computer now (made inactive or archived, or one that needs attention on the Accounts page) starts nothing on its machine either, even while it is signed in there: the tab says the account needs attention, and the session dialog marks it Needs attention. A session kept for such a tab on its machine until you end it (an SSH Persistent tab) is still re-attached when the tab opens again, because that starts nothing new.')
+    expect(all).toContain('A Codex config on a Codex account that starts no session on this computer now (made inactive or archived, or one that needs attention on the Accounts page) starts nothing on its machine either, even while it is signed in there: the tab says the account needs attention, and the config editor\'s Account row marks it Needs attention. A session kept for such a tab on its machine until you end it (an SSH Persistent tab) is still re-attached when the tab opens again, because that starts nothing new.')
     expect(k).toContain('A Codex session there can ask for a Claude review, and a Claude Code tab through the session helper for a Codex review, each run on its own machine (Linux x86-64 so far; see Code review between Claude and Codex).')
     for (const text of [body('codex'), body('sessions'), body('remote-sessions'), body('session-watchdog'), k]) {
       expect(text).not.toMatch(/—/)
@@ -3385,7 +3378,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // session's own model (tabModels), so Try new model left its prompt buttons, canvas notes,
   // Compact, model pill, Plan mode launch and picture paste unable to reach the prompt until the
   // first message; the copy steered to Use existing model and a known issue said what Try new
-  // model cost there. 2.1.3-beta.26 (aicc_planning#506): the footer is read for any model until
+  // model cost there. 2.1.3-beta.26: the footer is read for any model until
   // Codex has reported the session's own after a turn (a config on Default: follows Codex was
   // already read that way), so either answer reaches the prompt. The known issue and its
   // workaround are gone, and the copy says what each answer does.
@@ -3423,7 +3416,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
     expect(m).toContain('Nothing typed into the tab names a file or a path.')
-    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself (lane L15)
     expect(m).toContain('After an app update, the helper there updates itself when a tab next starts on the machine')
     expect(body('remote-sessions')).toContain('and a Codex review it asks for runs on that machine (Linux x86-64 so far)')
     expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), and so does a Claude review asked for from a Codex session there, as Code review between Claude and Codex says.')
@@ -3457,9 +3450,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // (codex-review-remote.ts REMOTE_REVIEW_PROVEN), so the bare word no longer
   // ends the list. A Codex session cannot ask for a review, so the text never
   // reads as one asking (C-12).
-  // 2.1.3-beta.23 (aicc_planning#464): the card note is the Machines page's
+  // 2.1.3-beta.23: the card note is the Machines page's
   // How remote tabs work now; its last point says what the preview lacks.
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex sessions are no
+  // 2.1.3-beta.25 plan phase 2: Codex sessions are no
   // longer on the not-yet list; a Codex config runs through the helper only.
   // 2.1.3-beta.38 (the remote cutover, ADR-046): the Settings switch text this
   // case also read went with the switch; its words on what a Codex config
@@ -3480,21 +3473,21 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
       expect(text).not.toMatch(/and Codex\.(\s|$)/)
     }
     for (const text of [REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
-      // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
+      // 2.1.3-beta.25 plan phase 4: on its Codex account signed in there.
       expect(text).toContain("A Codex config runs through the helper only, on its Codex account signed in on the machine (with no account, on the machine's own Codex sign-in)")
       expect(text).toContain('nothing starts and the tab says what to change')
     }
     for (const text of [...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
   })
 
-  // aicc_planning#475 (2.1.3-beta.25, with its review): only a Check removes
+  // 2.1.3-beta.25, with its review: only a Check removes
   // a session's files a quit left on a machine, at most 1024 at once, and
   // its message names them; the start-up list removes none of them.
   it('the Remote sessions reference says only a Check removes the files a quit left, and that listing a machine\'s sessions removes none of them', () => {
     const remote = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').find((p) => p.startsWith('Remote sessions through the session helper are a preview with no setting, in the app on Windows, macOS and Linux alike'))!
-    // 2.1.3-beta.32 (lane L10): Check's toast says Checked, with no counts (planning #565, lane L6)
+    // 2.1.3-beta.32 (lane L10): Check's toast says Checked, with no counts (lane L6)
     expect(remote).toContain('so the next Check on the Machines page removes any that a quit or a dropped connection left, up to 1024 at one Check with any more at the next)')
-    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself (planning #566, lane L15)
+    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself (lane L15)
     expect(remote).toContain('Listing a machine\'s sessions (at the app\'s start, or when the Machines page opens) removes none of them,')
     expect(remote).not.toMatch(/next start, or a Check|removes nothing/)
   })
@@ -3533,7 +3526,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   })
 })
 
-// aicc_planning #468: the uninstaller's Your data page, what every real
+// The uninstaller's Your data page, what every real
 // uninstall removes, and what stays on each system. The page wording itself
 // is held word for word by installer-branding-guard.test.ts.
 describe('the Feature Guide says what an uninstall removes and what stays on each system', () => {
@@ -3662,7 +3655,7 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
 })
 
 /**
- * 2.1.3-beta.24 (aicc_planning#473): a held terminal or session outlives an
+ * 2.1.3-beta.24: a held terminal or session outlives an
  * app that froze but kept running, and a tab whose held terminal was lost
  * all the same starts again on its own, once a minute at most, saying so.
  * The Feature Guide (and Ask Conductor) says both, for plain terminals and
@@ -3671,22 +3664,22 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
 describe('a held terminal and a frozen app', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   it('the Machines section says a held terminal outlives a frozen app, one taken over included, names the versions it does not cover, and says a lost one starts again in its folder, a partner by itself, and one lost again within the minute is not restarted, the note saying so', () => {
-    // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15, planning #565)
+    // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15)
     expect(body('machines')).toContain("A held terminal waits two minutes for the app to come back, and then ends. While the app is still running but stops answering for a while (it froze), a held terminal does not end, one the app took over after a crash or an update included: once the app answers again, its tab shows it again with what it printed meanwhile. A terminal that a version before 2.1.3-beta.24 started is not kept this way. If a tab's held terminal was lost all the same, the tab starts it again on its own in its folder, at most once a minute, and says nothing when that works. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect, which starts it again (point at Disconnected for why). A partner terminal starts again by itself: the session beside it is left as it is.")
   })
   it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, one lost again within the minute is not restarted, the note saying so, and its partner terminal left running with its output', () => {
-    // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15, planning #565)
+    // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15)
     expect(body('machines')).toContain("On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one). While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, and says nothing when that works: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect (point at Disconnected for why). A partner terminal that still runs is left running, its output still on screen.")
   })
   it('the sessions-through-the-helper tip says a lost session starts again once a minute at most, and one lost again within that minute is not restarted, the note pointing to Restart', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.agent-sessions-helper')!.variants.primary
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(tip.body).toContain("If a tab's session was lost all the same, the tab starts it again by itself, at most once a minute, with nothing said, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted: its status line says **Disconnected**, with **Reconnect**.")
   })
 })
 
 /**
- * 2.1.3-beta.25 (aicc_planning#497): a classic right-click with nothing
+ * 2.1.3-beta.25: a classic right-click with nothing
  * selected pastes only on the input line; anywhere else in the terminal it
  * opens the terminal menu. The Feature Guide (and Ask Conductor) says so, as
  * the Settings help line does.
@@ -3712,7 +3705,7 @@ describe('right-click paste only on the input line', () => {
   })
 })
 
-// nubbymong/aicc_planning#509 follow-up (2.1.3-beta.26): the app renews no
+// 2.1.3-beta.26: the app renews no
 // sign-in, opening the Usage page reads nothing (Claude Code's or Codex's),
 // and one slow background check reads the usage of idle accounts still signed
 // in: one request at a time, at least 10 minutes apart, each account at most
@@ -3789,16 +3782,16 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     for (const text of [body('accounts'), body('privacy'), lapsed!, helper!]) expect(text).not.toContain(EM_DASH)
   })
 
-  // nubbymong/aicc_planning#517: lines open on their own, one shape, and what
-  // is the same for the whole page said once. 2.1.3-beta.31 (planning #534,
-  // lane L11): the dashboard replaced the open lines with a details bar on
+  // Lines open on their own, one shape, and what
+  // is the same for the whole page said once. 2.1.3-beta.31
+  // (lane L11): the dashboard replaced the open lines with a details bar on
   // the right, the sort with tiles and contexts, and the per-limit bars with
   // one figure a line; the details hold every limit with its reset.
   it('the Accounts page as #517 built it, as the beta.31 dashboard says it: the rate limit once, the estimate marked', () => {
     const a = body('accounts')
     expect(a).not.toContain('Click a line to open it, and again to close it')
     expect(a).not.toContain('one line is open at a time')
-    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(a).toContain("the page says Rate limited, retries in, with a countdown, under its contexts (Background check rate limited, when you point at it), once for the whole page, while each idle card keeps its last reading; an account's details say Rate limited, with Next check in and the same countdown")
     expect(a).not.toContain('Usage heading says')
     expect(a).not.toContain('each idle line says Rate limited')
@@ -3818,7 +3811,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(tour).toContain('its details name the tabs running on it, under **Running**')
     expect(tour).not.toContain('says how many tabs run on it')
     expect(tour).not.toContain('open line')
-    // Planning #518: a reset on every limit, counting down from now, with the
+    // A reset on every limit, counting down from now, with the
     // exact day and time on hover; in the details since beta.31. 2.1.3-beta.33
     // (lane V2's mockup v2): each limit is a pie and its hours as one number.
     expect(a).not.toContain('in place of a reset time')
@@ -3841,7 +3834,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(usageTip).toContain('Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now."))).toBe(true)
     expect(usageTip).toContain('a limit whose reset has passed saying **No reading since reset** and the age of that reading, never 0%')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
     // 2.1.3-beta.31 (lane L2f): the page's foot is gone, and with it What
     // account isolation changed; a launch that needs action is one line in
@@ -3910,7 +3903,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   })
 })
 
-// nubbymong/aicc_planning#499 (review F3, F19): each account is on the
+// Review F3, F19: each account is on the
 // Accounts page now. Every sentence that sends the reader to one account
 // names the page; "Settings, Accounts" stays only for what is still there
 // (the Providers card, Code reviews, the two web-page choices, archived and
@@ -3923,18 +3916,18 @@ describe('the Accounts page sweep', () => {
     for (const said of [
       "shows one line in that account's details on the Accounts page (under Running)",
       'Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page',
-      // 2.1.3-beta.31 (planning #534): the account's details in the right bar
+      // 2.1.3-beta.31: the account's details in the right bar
       // hold its sign-ins and its menu.
       'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, in the Sign-in part of each Codex account\'s details there',
       "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its details' menu.",
-      'its Accounts link opens the Accounts page, where Add account adds one.',
+      'so add a Codex account with Add account on the Accounts page.',
       // 2.1.3-beta.36 (lane SVS): one Account for each assistant under Sentinel.
       'or to add a Codex account with Add account on the Accounts page and choose it there.',
       'the Accounts page lists your Codex accounts and whether each is signed in',
-      // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+      // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
       "On the Accounts page, such an account reads Can't check here (point at it for why), not Signed out.",
       'Check the Accounts page, then try again.',
-      // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+      // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
       "or use Make active in the account's card menu on the Accounts page (right-click its card).",
       'Workaround: add that account on this computer (Add account, on the Accounts page), then Restart the tab.',
       'rename yours, or add a Codex account with Add account on the Accounts page and run the session on it.',
@@ -3973,9 +3966,9 @@ describe('the Accounts page sweep', () => {
       expect(guide, gone).not.toContain(gone)
     }
     for (const gone of ['A card says', 'otherwise the card shows']) expect(tipBody, gone).not.toContain(gone)
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(all).toContain('its card on the Accounts page shows its last reading with its figures marked ~')
-    // 2.1.3-beta.31 (planning #534): the line keeps its sign-in state (the
+    // 2.1.3-beta.31: the line keeps its sign-in state (the
     // Sign-in column, ledger.ts signInCellOf); Check sign-in's answer and the
     // account's menu are in its details (AccountDetails.tsx).
     expect(all).toContain("choose Sign in again in its details' menu;")
@@ -3983,7 +3976,7 @@ describe('the Accounts page sweep', () => {
     expect(all).toContain("its line shows the last reading from that account's latest session")
     expect(all).toContain('so its details read Confirm each launch and Cannot run reviews')
     expect(all).toContain('then Check sign-in in its details.')
-    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(all).toContain('its sign-in reads Needs attention')
     expect(all).toContain("shows the answer in the account's details as a state")
     expect(all).toContain('Its sign-in then reads Needs attention (point at it for why)')
@@ -3995,7 +3988,7 @@ describe('the Accounts page sweep', () => {
     expect(guide).toContain('its details read **Confirm each launch**')
     expect(guide).toContain('**Check sign-in** in its details.')
     expect(guide).toContain("shows the answer in the account's details (for example")
-    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(guide).toContain('its sign-in reads **Needs attention** and its details say')
     expect(guide).not.toContain('a Codex account you added in Settings, Accounts')
     expect(readme).toContain("The old Settings Codex tab's switch is now on the Providers card in **Settings → Accounts**, and its accounts are on the **Accounts** page.")
@@ -4005,7 +3998,7 @@ describe('the Accounts page sweep', () => {
   it("the chatgpt.com row signs out, and says who it is signed in as (F19, F1)", () => {
     expect(all).toContain('Sign out on that row clears it, and archiving the account clears it first')
     expect(all).toContain("and Sign out on the account's chatgpt.com row still clears the sign-in.")
-    // 2.1.3-beta.31 (planning #534): the chatgpt.com row is in the account's
+    // 2.1.3-beta.31: the chatgpt.com row is in the account's
     // details (SignInLayers.tsx), not on its line.
     expect(all).toContain("the chatgpt.com row of the account's details then says it is signed in as that email, and since when.")
     expect(all).toContain("Choose Sign in on the chatgpt.com row of the account's details on the Accounts page,")
@@ -4017,19 +4010,19 @@ describe('the Accounts page sweep', () => {
     expect(stepText('multi-account')).toContain('run /login in a session, or Add account on the Accounts page')
     expect(stepText('multi-account')).not.toMatch(/Settings → Accounts → Add/)
     const providers = stepText('provider-accounts')
-    // 2.1.3-beta.31 (planning #534): a line opens the account's details in
+    // 2.1.3-beta.31: a line opens the account's details in
     // the right bar; their menu holds the rest.
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(providers).toContain("Click an account's card on the **Accounts** page for its details")
     expect(providers).not.toMatch(/round \*\*chip\*\*|Each Codex account has a menu|A row reading|choose \*\*Edit\*\*/)
     expect(providers).toContain('their menu (the three dots) has **Make default**, **Make reviewer**, **Sign out of Codex** and, once the account is inactive, **Archive**')
     const page = stepText('accounts')
     expect(page).toContain('**person icon** on the left rail')
     expect(page).toContain('Three groups: **In use**')
-    // 2.1.3-beta.32 (lane L10): accounts are in the order of their week (planning #564)
+    // 2.1.3-beta.32 (lane L10): accounts are in the order of their week
     expect(page).toContain('**Available** (free to start on)')
     expect(page).toContain('**Not usable now**')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(page).toContain('Click a card for its **details** in the right bar')
     expect(page).toContain("**Add account**, in the page's header")
     expect(page).not.toContain('**Not in use**')
@@ -4053,7 +4046,7 @@ describe('the Accounts page sweep', () => {
     }
     for (const gone of ['Its menu lists **Make inactive**', 'choose **Add Codex account**']) expect(guide, gone).not.toContain(gone)
     expect(bullets.join('\n')).not.toContain('**Add Codex account**')
-    // 2.1.3-beta.31 (planning #534): the details' menu (AccountDetails.tsx)
+    // 2.1.3-beta.31: the details' menu (AccountDetails.tsx)
     // holds Make default, Make reviewer, Sign out of Codex and Archive; the
     // details hold Sign in again, Check sign-in and the Active switch.
     expect(all).toContain("The menu in each account's details on the Accounts page (its three dots) sets them (Make default, Make reviewer) and also has Sign out of Codex, and Archive once the account is inactive; the details also hold Sign in again, Check sign-in, and the Active switch that makes the account inactive or active.")
@@ -4069,7 +4062,7 @@ describe('the Accounts page sweep', () => {
   // Round 3, F3: the chatgpt.com record-file known issue called the account's
   // place a row. On the page each account is a line.
   it("the chatgpt.com record-file known issue says the account's line, not its row (round 3, F3)", () => {
-    // 2.1.3-beta.31 (planning #534): the chatgpt.com row is in the details.
+    // 2.1.3-beta.31: the chatgpt.com row is in the details.
     expect(all).toContain("and the chatgpt.com row of each Codex account's details on the Accounts page then reads as not signed in.")
     expect(all).not.toContain("each Codex account's row then reads")
     // 2.1.3-beta.38 (MENU38 PR 2): the session's menu shows the item greyed, with its why.
@@ -4087,7 +4080,7 @@ describe('the Accounts page sweep', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!.variants.primary.body
     const highlights = trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights.join('\n')
     // Archive is in a Codex line's menu only once the account is inactive (canOfferArchive).
-    // 2.1.3-beta.31 (planning #534): the details' menu says Sign out of Codex.
+    // 2.1.3-beta.31: the details' menu says Sign out of Codex.
     expect(all).toContain('Make default, Make reviewer, Sign out of Codex and, once the account is inactive, Archive for a Codex account.')
     expect(all).not.toContain('Make default, Make reviewer, Sign out and Archive for a Codex account.')
     expect(guide).toContain('**Sign out of Codex** and, once the account is inactive, **Archive**. The details also hold **Sign in again**')
@@ -4129,7 +4122,7 @@ describe('the Accounts page sweep', () => {
   })
 })
 
-// aicc_planning #544 part 1: a Claude Code config's extra CLI arguments take a
+// A Claude Code config's extra CLI arguments take a
 // channel right after --channels or --dangerously-load-development-channels.
 // The Feature Guide (and Ask Conductor, which reads the same text) said a word
 // that starts with an address is refused, with no exception, so it would have
@@ -4147,7 +4140,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
     "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
     'Either channel option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
-    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Starting model, Starting effort, Permission mode, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
+    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Model, Effort, Permissions, the Working directory (Remote directory over SSH), or the resume list a session opens with and Restart.',
   ]
 
   it('the Sessions section says where a channel goes, what it does, the development option\'s warning, and that a refusal says why', () => {
@@ -4183,9 +4176,9 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
   it('each app control the Sessions section says a refusal names is one a refusal does name', () => {
     const s = sessions()
     for (const [control, refused] of [
-      ['Starting model', '--model=x'],
-      ['Starting effort', '--effort=high'],
-      ['Permission mode', '--permission-mode=plan'],
+      ['Model', '--model=x'],
+      ['Effort', '--effort=high'],
+      ['Permissions', '--permission-mode=plan'],
       ['Working directory (Remote directory over SSH)', '--worktree'],
       ['the resume list a session opens with', '--resume'],
       ['Restart', '--continue'],
@@ -4206,16 +4199,17 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     for (const said of [
       'A **channel** is an MCP server that can push messages into a Claude Code conversation',
       'Messages can then arrive in the session that nobody typed, so load only channels you trust.',
-      "Put it in the config's **Extra CLI arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
+      "Put it in the config's **Arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
       '**--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.',
       "An argument the app refuses says why under the field, and names the app's own control to use instead where it has one.",
     ]) expect(p.body).toContain(said)
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
     // Its focus hint names the dialog's own section and field.
-    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
-    const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SessionDialog.tsx'), 'utf8')
-    expect(dialog).toContain("sectionHead('Session startup', 'Claude Code only'")
-    expect(dialog).toContain('>Extra CLI arguments</label>')
+    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
+    const groups = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'groups.tsx'), 'utf8')
+    const places = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'places.ts'), 'utf8')
+    expect(places).toMatch(/startup: 'Startup'/)
+    expect(groups).toContain('name="Arguments"')
   })
 
   it('every channel the tip gives as an example is one the rule takes', () => {
@@ -4225,7 +4219,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
   })
 })
 
-// aicc_planning #544 part 2 (2.1.3-beta.31, plan step L16.5, lane L11b): lane
+// 2.1.3-beta.31, plan step L16.5, lane L11b: lane
 // L16 made one table of every option of Claude Code's, each taken with a
 // check or refused with its own reason, and the Feature Guide (which Ask
 // Conductor reads too) still listed --mcp-config, --agent and --plugin-dir as
@@ -4275,8 +4269,8 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
   it('each option it names as refused is refused, with the reason it gives', () => {
     const s = body('sessions')
     for (const [v, control] of [
-      ['--model=x', 'Starting model'], ['--effort=high', 'Starting effort'], ['--permission-mode=plan', 'Permission mode'],
-      ['--dangerously-skip-permissions', 'Permission mode'], ['--resume', 'the resume list a session opens with, and with Restart'],
+      ['--model=x', 'Model'], ['--effort=high', 'Effort'], ['--permission-mode=plan', 'Permissions'],
+      ['--dangerously-skip-permissions', 'Permissions'], ['--resume', 'the resume list a session opens with, and with Restart'],
       ['--continue', 'the resume list a session opens with, and with Restart'],
     ] as const) {
       expect(s, v).toContain(v.split('=')[0])
@@ -4349,29 +4343,30 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
       'Extra MCP config file: /srv/mcp.json',
       'Bypass is in the Shift+Tab cycle.',
     ])
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('For Claude Code, that start says so in its tab\'s toast, CLI arguments left out (point at it for the reason), and the tab and its row in the sidebar wear a slashed circle that says why.')
-    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Starting model$/)
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    expect(claudeExtraArgsMarks('--model=x').leftOut).toMatch(/^The saved extra CLI arguments were left out at start: "--model=x" sets the model; the app sets it from Model$/)
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(s).toContain('On Claude Code it goes in only while Claude Code\'s prompt box is on the screen, ready or working on a turn (Claude Code queues a prompt sent while it works); while Claude Code shows a question of its own in its place, such as folder trust, an approval, or the warning it shows before it loads a development channel, a toast out of the tab\'s status line says so in a few words and nothing is typed. The same goes for Type it only and for Announce.')
     expect(s).toContain('The app types nothing into that warning: open the tab and answer it yourself, at each start (see Known issues and workarounds).')
     expect(readClaudeScreenWhy(DEV_CHANNELS_WARNING).screen).toBe('blocked')
   })
 
   it('Known issues: what was not started for real, the warning the app does not answer, the path limits, and arguments left out', () => {
-    const tried = issue('Extra CLI arguments (Claude Code): the options taken from this release were started with the real Claude Code only through the session helper on a Linux machine')
+    const tried = issue('Arguments (Claude Code): the options taken from this release were started with the real Claude Code only through the session helper on a Linux machine')
     expect(tried).toContain('a channel loaded with --dangerously-load-development-channels on an x86-64 and an arm64 machine, and each of the seven other options on an x86-64 machine.')
     expect(tried).toContain('--channels itself, which loads only a channel on the approved list, was not started.')
     expect(tried).toContain('Not tried yet with the real Claude Code: a session on this computer, on any system')
-    expect(tried).toContain('a tab on the usual SSH path (the line it types is checked by the app\'s tests only), and a Mac or a Windows machine through the session helper.')
+    expect(tried).toContain('and a Mac or a Windows machine through the session helper.')
+    expect(tried).not.toContain('the usual SSH path')
     expect(tried).toContain('so that the app types nothing into that warning is shown by the app\'s unit tests only.')
     expect(CLAUDE_ALLOWED.size).toBe(7)
-    const warning = issue('Extra CLI arguments (Claude Code): a session started with --dangerously-load-development-channels can stop')
+    const warning = issue('Arguments (Claude Code): a session started with --dangerously-load-development-channels can stop')
     expect(warning).toContain('The app does not answer it for you, and the tab has no mark of its own for that warning yet')
     expect(warning).toContain('Workaround: after you start or restart such a session, open its tab and answer the warning.')
-    const paths = issue('Extra CLI arguments (Claude Code): the field cannot hold a space inside a value')
+    const paths = issue('Arguments (Claude Code): the field cannot hold a space inside a value')
     expect(paths).toContain('Workaround: copy the file or folder to a folder on the machine the session runs on whose full path has none of these, and give that full path.')
-    const sources = issue('Extra CLI arguments (Claude Code): --setting-sources and --restricted are refused for now.')
+    const sources = issue('Arguments (Claude Code): --setting-sources and --restricted are refused for now.')
     expect(sources).toContain('The settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, and Claude Code reads that file under both options, so neither would keep out what it names, and under --restricted a project\'s hooks would still run.')
     expect(sources).toContain('They are taken once the settings the app gives a session follow the options of its launch.')
     expect(sources).toContain('Workaround: run claude with either option in a Terminal only tab.')
@@ -4381,7 +4376,7 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
       expect(problem(v), v).toContain('in a Terminal only tab')
     }
     const saved = issue('Saved Claude Code extra CLI arguments that the rule now refuses are left off when the session starts')
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(saved).toContain('its tab\'s toast says CLI arguments left out at that start (point at it for the reason), the tab and its row in the sidebar wear a slashed circle that says why (a tab of an SSH config that does not name its system may show no circle for a Windows drive path left out for a Mac or Linux machine; the toast still says so), and the config\'s dialog says why under the field.')
     // That exception is the tab's own: it reads no added machines, so an SSH config that does not name Windows is not known, and the rule takes the drive path there.
     expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')).not.toBeNull()
@@ -4547,6 +4542,12 @@ describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
     expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
   })
+
+  it('the Sentinel count tip says amber is for warnings and names no one cause: the model checks raise amber too (SENT39)', () => {
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel-mark')!.variants.primary
+    expect(tip.body).toContain('**red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings.')
+    expect(tip.body).not.toContain('what the analysis of a new version finds')
+  })
 })
 
 // Command buttons v1 (2.1.3-beta.36, ADR-040): a session on another machine has a
@@ -4637,32 +4638,26 @@ describe('a Codex account held because its sign-in is already another account he
   })
 })
 
-// 2.1.3-beta.37 (the remote Terminal-only folder report): a Terminal only tab
-// on another machine opens in its config's remote folder, on the usual SSH
-// path by the partner's folder line, through the session helper as its
-// launch folder. The Feature Guide (and so Ask Conductor) says so where it
-// said the home folder, and Known issues has the cases that still open at
-// home or can get the line typed into a prompt that is not a shell's.
-// Mutation to prove this can fail: the guide's sentences as they were.
-describe('a Terminal only tab on another machine opens in its config\'s remote folder', () => {
+// 2.1.3-beta.39: a Terminal only tab on another machine, and the partner beside an SSH tab, are the session helper's own terminals there,
+// opened in the config's folder as their launch folder (remote-helper/index.ts plainTerminalPty). The Feature Guide (and so Ask Conductor)
+// says that and nothing about a line typed at the first prompt, which only the old route did.
+describe('a Terminal only tab on another machine opens in its config\'s folder there', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
-  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Remote directory empty, or set it to ~, on such a config. With an After connecting, run command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
 
-  it('the Feature Guide says so on the usual SSH path and through the session helper', () => {
+  it('the Feature Guide says so in the three places that speak of it, and nowhere that the app types cd', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain("the machine's login shell, in your home folder (a partner opens in the session's folder")
     expect(all).not.toContain("read with your rc files, in your home folder (a partner: in the session's folder")
-    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens in the config's remote folder: the app types cd and that folder at the first shell prompt, as in the partner terminal and on the same rules (see Known issues and workarounds), unless the config has an After connecting, run command, which opens it in your home folder, or runs in a container, which the tab enters at the container's working directory.")
-    expect(body('sessions')).toContain("opens through the session helper there instead, in the config's remote folder (in your home folder when that folder is not on the machine; a tab whose config runs in a container enters the container, at the container's working directory): nothing is typed into it, and its After connecting, run command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
-    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's remote folder with no cd line typed into it (in your home folder when that folder is not on the machine, and for a Terminal only tab whose config runs in a container), ended when you close the tab. A Claude Code tab's After connecting, run command goes with it: it runs first, in its login shell in your home folder,")
-    expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine, as on the usual SSH path, and for a Terminal only tab whose config runs in a container), and it ends when you close it or quit.")
+    expect(all).not.toContain('the app types cd and that folder at the first shell prompt')
+    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens through the session helper on its machine (see The Machines page), in the config's folder there (in your home folder when that folder is not on the machine; a tab whose config runs in a container is that container's login shell, at the container's working directory, through the session helper placed in the container): nothing is typed into it, and its After connecting command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
+    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's folder there with no cd line typed into it (in your home folder when that folder is not on the machine; a Terminal only tab whose config runs in a container is that container's login shell), ended when you close the tab. A Claude Code tab's After connecting command goes with it: it runs first, in its login shell in your home folder,")
+    expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine; a Terminal only tab whose config runs in a container is that container's login shell, in the config's folder there or the container's home), and it ends when you close it or quit.")
   })
 
-  it('Known issues: the partner\'s rules, a host whose first prompt is not a shell, and an After connecting, run command, each with its workaround', () => {
+  it('no known issue speaks of where such a tab or a partner opens', () => {
     const k = body('known-issues')
-    expect(k.split('\n')).toContain(ISSUE)
-    expect(k.indexOf(ISSUE)).toBeGreaterThan(k.indexOf("An SSH session's partner shell opens in your home folder there, not in the config's remote folder"))
-    expect(ISSUE).toMatch(/^[\x20-\x7E]+$/)
+    expect(k).not.toContain("A Terminal only SSH tab on the usual SSH path opens in the config's remote folder")
+    expect(k).not.toContain("An SSH session's partner shell opens in your home folder there")
   })
 })
 
@@ -4681,7 +4676,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const source = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n')
   const ENDS = "On Windows, with Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper holds outlives a crash, or the app being ended in Task Manager, and the next start takes it back in its tab. These still end one: the app staying closed for 30 minutes (the tray icon and its notice count them down); End all sessions on the tray icon's menu; a normal quit, and closing or restarting its tab; ending its keeper in Task Manager (AI Code Conductor session keeper, the program aicc-helper.exe); Claude Code and Codex sessions through the session helper switched off before the app went; and restarting the PC or signing out. On a Mac or Linux such a session does not outlive a crash yet: when you open the app again, the session the helper held is ended and its tab resumes the conversation, as it would without the setting; until it is gone, the Machines page lists it as No tab, ending. Rarely, the helper cannot end an earlier session in time. The tab then says why in one line and starts nothing, so that two copies of Claude Code or Codex never work on one conversation. Workaround: open the app within the 30 minutes, with Open app on the notice, Open AI Code Conductor on the tray icon's menu, or the Start menu; a session that was ended comes back with its conversation resumed instead. If a tab says it started nothing, restart it a few minutes later, or end that session on the Machines page first and then restart the tab."
   const TRAY = "The tray icon (Windows). While either setting is on, the session helper shows an AI Code Conductor icon in the notification area, by the clock (Windows may put it behind the arrow there at first). It stays when the app stops answering or closes, so you can still see what became of the Claude Code and Codex sessions the helper holds; point at it for one line that says so. The first time it starts with Claude Code and Codex sessions through the session helper on, one quiet Windows notification from it says Sessions are kept here: If AI Code Conductor crashes or updates, your sessions keep running for 30 minutes. Quitting ends them. Grey: it has just started. Green: the app is running (AI Code Conductor: 5 sessions running). Amber: sessions are held and the app is not there for them. Either it is still open but has sent nothing to the sessions it had open for over a minute (AI Code Conductor is not responding. 5 sessions still running), or it has closed, crashed or been ended in Task Manager (AI Code Conductor closed. 5 sessions held, 27 minutes left). It turns amber the same way, with no session held as with some, when the app's window or its page stops answering for a few seconds (AI Code Conductor is not responding); otherwise, with no session held, it stays green while the app runs. Red: the app is gone and the first held session ends within 5 minutes. Each held Claude Code or Codex session waits 30 minutes for the app, counted down in whole minutes (under a minute at the last); open the app before then and its tab takes the session back. Click or right-click the icon for its menu: Open AI Code Conductor starts the app as the Start menu does, and End all sessions ends every held Claude Code and Codex session once you confirm End 5 sessions (Cancel is the default, and Escape cancels). It counts the Claude Code and Codex sessions of your tabs only: a plain terminal, and an Insights report the app runs, are neither counted nor ended there. The icon goes by itself once the app has closed with no session held, and at a normal quit once the quit has ended its sessions."
-  const NOTICE = "The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: AI Code Conductor closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering (its window or its page, with or without sessions held, or the sessions it had open for over a minute), the same window says AI Code Conductor is not responding, then Your 5 sessions are safe. Give it a minute before ending it. (with none held, Give it a minute before ending it.), with Close only. If you end a frozen app in Task Manager, end AI Code Conductor alone, not the AI Code Conductor session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or answers (or, once it has closed, nothing is held), and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later."
+  const NOTICE = "The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: AI Code Conductor closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering (its window or its page, with or without sessions held, or the sessions it had open for over a minute), the tray icon turns amber, and once it has been silent for 20 seconds the same window says AI Code Conductor is not responding, then Your 5 sessions are safe. Give it a minute before ending it. (with none held, Give it a minute before ending it.), with Close only. If you end a frozen app in Task Manager, end AI Code Conductor alone, not the AI Code Conductor session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in. It is dark, with a dark title bar, while Windows' apps are in dark mode and light otherwise, changes with that setting while it is open, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or answers (or, once it has closed, nothing is held), and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later."
   const K1 = 'On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).'
   const REOPEN = 'On Windows, a tab whose Claude Code or Codex session the session helper still holds is not reopened at all: it comes back on that same running session.'
   const TRAY_TIP = "With either session helper setting on (**Settings, General, Terminal**; Claude Code and Codex sessions are on by default), an **AI Code Conductor** icon sits in the notification area by the clock, and it stays when the app stops answering or closes. Windows may put it behind the arrow there at first; the first time, a quiet Windows notification from it says **Sessions are kept here**.\n\n\u2022 **Green**: the app is running\n\u2022 **Amber**: the app is not answering, or sessions are held and the app is closed. A held Claude Code or Codex session waits 30 minutes for the app: open it before then and its tab takes the session back\n\u2022 **Red**: the first held session ends within 5 minutes\n\nWhen the app closes or stops answering, a notice at the lower right says so once, without taking the keyboard: **Open app** starts the app, **Close** hides it. When it stops answering, the notice asks you to give it a minute before ending it. Click or right-click the icon for **Open AI Code Conductor**, and **End all sessions**, which asks first. Plain terminals are neither counted nor ended there."
@@ -4843,9 +4838,19 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
   // What's New say where it is, and nothing says it has none.
   it('the tools card names the page, its rows and its switches, and where Host screenshots\' switch is', () => {
     const t = body('tools')
-    expect(t).toContain('The Agent tools page (the spanner on the rail) has one row each for Vision, the Agent Canvas and Code review')
-    expect(t).toContain('The switch in its header turns all of them on or off.')
-    expect(t).toContain('The Vision row also has the Host screenshots switch, for the host screenshot tool; it is on this page only.')
+    // 2.1.3-beta.39 (page v2): one tray, the master in its top row, five rows.
+    expect(t).toContain('The Agent tools page (the spanner on the rail) is one tray. Its top row has the master switch, which turns all of them on or off, with On or Off beside it.')
+    expect(t).toContain('Under it are five rows: Vision, the Agent Canvas, Codex review, Claude review and Host screenshots.')
+    // The Agent Canvas is always on while Agent tools are on, so its row has no switch.
+    expect(t).toContain('except the Agent Canvas, which is always on while Agent tools are on, reads Always on and has no switch.')
+    // A chip is the machine's mark and name; the count is in its hover.
+    expect(t).toContain("each a chip with the machine's mark and name, This computer for this one; point at one for how many sessions")
+    expect(t).toContain('A review switch that cannot be on reads why in one word (Checking, Codex off, Claude off, Not set up, No account or Unavailable), and pointing at it says the whole reason.')
+    expect(t).toContain('Host screenshots has its own row, for the host screenshot tool.')
+    // One home for every switch: none is left in Settings.
+    expect(t).toContain('These switches are on this page alone: Settings, General has none of them.')
+    expect(t).not.toContain('Settings, General, Built-in Tools')
+    expect(t).not.toContain('each with the count of its sessions there')
     expect(t).not.toContain('Host screenshots has no switch')
     expect(t).not.toContain('Toggle them in Settings')
     const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
@@ -4885,9 +4890,20 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(asPage, 'Conductor MCP used as a page name').toEqual([])
   })
 
+  // 2.1.3-beta.39: Vision's switch governs its browser (on runs it, off stops
+  // it), and the guide the app answers from says so, in the services card (the
+  // browser's own rules) and the tools card (the switch's).
+  it('Vision on runs its browser and off stops it; Start browser says which switch is off', () => {
+    const s = body('services')
+    expect(s).toContain('(while Vision and Agent tools are on, the app starts it when it starts, and again when it stops, up to four times in a row)')
+    expect(s).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off')
+    expect(s).not.toContain('(the app starts it when it starts')
+    expect(body('tools')).toContain('Vision on runs its browser, and Vision off stops it (so does turning Agent tools off)')
+  })
+
   it('the rail pages list names Agent tools and what it shows', () => {
     const p = body('pages')
-    expect(p).toContain('Agent tools has one row each for Vision, the Agent Canvas and Code review: the machines whose sessions are using it now, and its switch.')
+    expect(p).toContain('Agent tools has a master switch and one row each for Vision, the Agent Canvas, Codex review, Claude review and Host screenshots: the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).')
     expect(p).not.toContain('browser connection')
   })
 })
@@ -4928,8 +4944,26 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
   })
 
   it('the changelog has one line for all three', () => {
-    const lines = changelog[0].changes.filter((c) => /credits/.test(c.description) && /refresh/.test(c.description) && /Pick a conversation/.test(c.description))
+    // The 2.1.3-beta.38 entry by its version: a later entry above it does not move this.
+    const lines = changelog.find((e) => e.version === '2.1.3-beta.38')!.changes.filter((c) => /credits/.test(c.description) && /refresh/.test(c.description) && /Pick a conversation/.test(c.description))
     expect(lines).toHaveLength(1)
     expect(lines[0].description).toContain('Pick a conversation is now a choice in the Restart warning')
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 1, recheck finding): the known issue for a tab attached to
+// its session under tmux says only what that tab lacks. The helper's holder arms the
+// Watchdog at the first attach, and its screen detectors read the tab's output, so the
+// Watchdog is not lost; what is lost is what the hook events feed (attention, and the
+// Watchdog's StopFailure trigger).
+describe('the known issue for a tab attached to its session under tmux (LEG39 PR 1)', () => {
+  const flatten = (s: string) => s.replace(/\s+/g, ' ')
+  const issue = (start: string) => flatten(APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split('\n\n').find((p) => p.startsWith(start)) ?? '')
+
+  it('says the hook-fed signals are missing and that the Watchdog still sees the screen, not that the Watchdog is lost', () => {
+    const p = issue('Remote sessions through the session helper (preview): a tab attached to its session under tmux')
+    expect(p).not.toBe('')
+    expect(p).not.toContain('(attention and the Watchdog)')
+    expect(p).toContain('no needs-you signal on the tab (no attention signal, and the Watchdog sees only the screen)')
   })
 })

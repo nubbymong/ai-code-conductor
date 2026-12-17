@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#509 (scope after the usage-method research): the app
+// Scope after the usage-method research: the app
 // never renews a Claude Code sign-in. Only Claude Code writes the credentials
 // file, under its own lock, when a session opens on the account. The
 // background check is a usage read only, with the access token the file holds,
@@ -84,6 +84,8 @@ vi.mock('https', () => {
 })
 
 const usage = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 const { fetchAccountUsage, setClaudeSignInProblem, _resetSnapshotsForTest, _resetUsageCheckerForTest } = usage
 
 const P = 'profile-nren01-a1b2c3'

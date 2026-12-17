@@ -1,6 +1,6 @@
 ## 2026-11-25 -- remote: the helper tab's launch comes from the provider package
 
-2.1.3-beta.18 section 2 (aicc_planning#430). The launch of an SSH tab through
+2.1.3-beta.18 section 2. The launch of an SSH tab through
 the session helper was built in core: the arguments and the CLI's variables in
 `src/main/remote-helper/index.ts` (remoteCliArgs, remoteCliEnv) and the program
 with its fallback path in `session.ts` (remoteLaunchSpec). They are now the

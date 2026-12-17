@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, lane L14 (nubbymong/aicc_planning#534): the swatches are
+// 2.1.3-beta.31, lane L14: the swatches are
 // named by the hue they draw, not by their frozen stored key. The names and
 // their order are the approved v3 mockup's (Sky, Orange, Green, Purple, Gold,
 // Blue, Rose, Teal, Violet, Lime); the stored keys do not change.

@@ -295,7 +295,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
   let firstSweepDone = false
   /**
-   * aicc_planning#302: Claude transcripts the watcher reported as written
+   * Claude transcripts the watcher reported as written
    * since the last sweep. Every change event and a 5 s timer used to re-walk
    * all of ~/.claude/projects (thousands of files) and re-check each one;
    * with many working sessions that kept a core busy. An incremental sweep
@@ -383,6 +383,13 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   const watchWarned = new Set<string>()
   let watchTimer: ReturnType<typeof setTimeout> | null = null
   let tailTimer: ReturnType<typeof setInterval> | null = null
+  /** TK1: the worker reads and watches only while this is true. It is, from
+   *  the start, for an `open` that does not say otherwise; an `open` with
+   *  `watch: false` (a short wake) leaves it false until `watch` arrives. It
+   *  is never turned off: the process is stopped instead. */
+  let watching = false
+  /** The stored account of a session, asked when its account changes (TK1). */
+  let storedAccountStmt: { get(sessionId: string): unknown } | null = null
 
   const post = (m: FromTkWorker): void => host.post(m)
   const logw = (level: 'info' | 'warn' | 'error', message: string): void => post({ type: 'log', entry: { level, message } })
@@ -932,7 +939,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
   /**
    * 2.1.3-beta.5: drop the file-progress rows of transcripts that no longer
-   * exist (aicc_planning#306, item 2). The table is otherwise never pruned, so
+   * exist. The table is otherwise never pruned, so
    * a real history held tens of thousands of rows for deleted files and for
    * the same files under a second path (the profile folder's link), all of
    * which a health figure counted.
@@ -990,7 +997,9 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
 
   async function ingestAll(phase: 'initial' | 'incremental'): Promise<void> {
-    if (!db || sweeping) return
+    // Not watching (TK1): no pass. What was due stays due for the pass that
+    // `watch` starts.
+    if (!db || sweeping || !watching) return
     if (phase === 'incremental' && !fullSweepDue) { await ingestDirty(); return }
     sweeping = true
     sweepPending = false
@@ -1269,6 +1278,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
 
   function scheduleIncremental(): void {
+    // Not watching (TK1): nothing is scheduled; `watch` starts the pass.
+    if (!watching) return
     if (watchTimer) clearTimeout(watchTimer)
     watchTimer = setTimeout(() => { watchTimer = null; void ingestAll('incremental') }, watchDebounceMs)
     ;(watchTimer as unknown as { unref?: () => void }).unref?.()
@@ -1430,17 +1441,96 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       next.push({ dir, accountKey })
     }
     codexDirs = base === undefined ? next : [base, ...next]
-    syncWatchers()
+    // Not watching (TK1): the folders are only named; `watch` arms them.
+    if (watching) syncWatchers()
+  }
+
+  /** The longest transcript path a session's report is looked at for. */
+  const REPORTED_PATH_MAX = 4096
+
+  /** TK1 (read before switch): the real path of the transcript a session
+   *  reported for its account change, or null when it is not read. The
+   *  report is the session's own (its hooks and status line), so it is read
+   *  only when it names exactly `<session id>.jsonl`, is a plain file (not a
+   *  link, as the walks skip links), and its real path lies inside the
+   *  projects folder this worker was opened on. Anything else is not read. */
+  function reportedTranscript(sessionId: string, reported: unknown): string | null {
+    if (typeof reported !== 'string' || reported.length === 0 || reported.length > REPORTED_PATH_MAX) return null
+    const name = `${sessionId}.jsonl`
+    if (path.basename(reported) !== name) return null
+    try {
+      if (!fs.lstatSync(reported).isFile()) return null
+      const real = fs.realpathSync.native(reported)
+      if (path.basename(real) !== name || real === claudeDir || !atOrBelow(real, claudeDir)) return null
+      return real
+    } catch {
+      return null
+    }
+  }
+
+  /** How far a file has been read, as its cursor says (0 with none). */
+  const readUpTo = (file: string): number => {
+    const c = db!.getFileCursor(file)
+    return c ? (c.scannedTo ?? c.lastOffset) : 0
+  }
+
+  /** Read one transcript to its end, one bounded read at a time, stopping
+   *  when it is read as far as it is long or a read moves nothing. */
+  function readToEnd(file: string): void {
+    for (;;) {
+      let size: number
+      try { size = fs.statSync(file).size } catch { return }
+      const before = readUpTo(file)
+      ingestClaudeFile(file)
+      const after = readUpTo(file)
+      if (after >= size || after <= before) return
+    }
+  }
+
+  /** The transcripts a session wrote, read to their ends: its own and each
+   *  .jsonl in its subagents folder (one listing of that one folder, which
+   *  is not read through a link). */
+  function readSessionToEnd(sessionId: string, transcript: string): void {
+    readToEnd(transcript)
+    const sessionDir = path.join(path.dirname(transcript), sessionId)
+    const subagents = path.join(sessionDir, 'subagents')
+    let entries: nodeFs.Dirent[]
+    try {
+      if (!fs.lstatSync(sessionDir).isDirectory() || !fs.lstatSync(subagents).isDirectory()) return
+      entries = fs.readdirSync(subagents, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of entries) if (e.isFile() && e.name.endsWith('.jsonl')) readToEnd(path.join(subagents, e.name))
   }
 
   /** Usage track MP10: record the account a Claude session runs under now
    *  (from then on) and attribute what the index holds of it with none yet.
    *  Anything not well formed is ignored; a failure is logged, never
-   *  thrown. */
-  function setSessionAccount(msg: { sessionId?: unknown; accountKey?: unknown }): void {
+   *  thrown.
+   *
+   *  TK1 (read before switch): a session that already has another account
+   *  has what it wrote since read first, so it keeps the account it was
+   *  written under; without that, an account change made while nothing
+   *  watches would hand the old account's unread turns to the new one. The
+   *  first account of a session reads nothing: the rows read later take it. */
+  function setSessionAccount(msg: { sessionId?: unknown; accountKey?: unknown; transcriptPath?: unknown }): void {
     const { sessionId, accountKey } = msg
     if (!tkSessionUuidOk(sessionId) || !tkClaudeAccountKeyOk(accountKey)) { logw('warn', 'a session attribution that was not well formed was ignored'); return }
-    try { db!.setSessionAccount(sessionId, accountKey, Date.now()) } catch (err) { logw('error', `session attribution failed: ${String(err)}`) }
+    try {
+      // Asked only when the session reported a transcript: the other call
+      // (an account with no path) has nothing to read.
+      if (msg.transcriptPath !== undefined) {
+        storedAccountStmt ??= db!.raw.prepare('SELECT accountKey FROM tk_session_accounts WHERE sessionId = ?') as { get(sessionId: string): unknown }
+        const stored = storedAccountStmt.get(sessionId) as { accountKey?: unknown } | undefined
+        if (stored && stored.accountKey !== accountKey) {
+          const transcript = reportedTranscript(sessionId, msg.transcriptPath)
+          if (transcript) readSessionToEnd(sessionId, transcript)
+          else logw('warn', 'a session transcript was not read before its account changed: it is not that session\'s own transcript in the projects folder')
+        }
+      }
+      db!.setSessionAccount(sessionId, accountKey, Date.now())
+    } catch (err) { logw('error', `session attribution failed: ${String(err)}`) }
   }
 
   function startWatching(): void {
@@ -1485,9 +1575,20 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     // as complete now rather than after this run's sweep (or never, when the
     // sweep does not finish).
     post({ type: 'ready', firstIndexComplete: firstSweepDone, eventsTotal: db.eventCount() })
+    // Named before any watcher is armed, so one arming covers every folder.
+    setCodexRealmDirs(msg.codexRealmSessionsDirs ?? [])
+    // TK1: an open that says watch: false stops here (a short wake).
+    if (msg.watch !== false) watchOn()
+  }
+
+  /** TK1: start watching, once. One pass from each file's saved place (the
+   *  first in this process is the 'initial' phase), then the folder watchers
+   *  and the 5 s check. Asked again, it changes nothing. */
+  function watchOn(): void {
+    if (watching) return
+    watching = true
     setTimeout(() => { void ingestAll('initial') }, 0)
     startWatching()
-    setCodexRealmDirs(msg.codexRealmSessionsDirs ?? [])
   }
 
   function handle(msg: ToTkWorker): void {
@@ -1509,6 +1610,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         scheduleIncremental()
         return
       case 'set-session-account': setSessionAccount(msg); return
+      case 'watch': watchOn(); return
       case 'reindex': subagentFolders = new Map(); fullSweepDue = true; void ingestAll('incremental'); return
       case 'rescan':
         // The page's Rescan (2.1.3-beta.4): every file starts again from its
@@ -1547,6 +1649,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     watchers.clear()
     if (watchTimer) { clearTimeout(watchTimer); watchTimer = null }
     if (tailTimer) { clearInterval(tailTimer); tailTimer = null }
+    watching = false
+    storedAccountStmt = null
     try { db?.close() } catch { /* ignore */ }
     db = undefined
   }

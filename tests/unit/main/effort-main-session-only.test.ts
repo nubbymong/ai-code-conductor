@@ -1,5 +1,5 @@
 // A session card shows the MAIN session's effort only (plan 2.1.3-beta.32,
-// lane L12, planning #561). The owner, 2026-12-08: the side panel switched
+// lane L12). The owner, 2026-12-08: the side panel switched
 // effort with what happened in sub flows; it must follow the main session.
 //
 // This replays fact F13's capture (tests/fixtures/b32-capture/linux-x64,

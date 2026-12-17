@@ -1,4 +1,4 @@
-// 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a Codex session through the
+// 2.1.3-beta.25 plan phase 3: a Codex session through the
 // session helper on another machine is typed into by Codex's composer rule
 // reading the holder's screen there (src/main/providers/codex/session-screen.ts,
 // `remote`), with the stricter check for a screen a remote machine drew:

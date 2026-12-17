@@ -3,8 +3,8 @@ import type { ILink } from '@xterm/xterm'
 import { decorateTerminalLinks, createLinkHoverControl, LINK_HOVER_CLASS } from '../../../src/renderer/components/terminal/terminalLinks'
 
 // hover/leave ignore the event arg (they key off the URI), so a plain cast
-// avoids needing a DOM environment for MouseEvent. activate reads the button
-// (aicc_planning#126), so its events carry one.
+// avoids needing a DOM environment for MouseEvent. activate reads the button,
+// so its events carry one.
 const EV = {} as MouseEvent
 const click = (button: number, ctrlKey = false) => ({ button, ctrlKey }) as MouseEvent
 const LEFT = click(0)

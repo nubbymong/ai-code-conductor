@@ -48,7 +48,7 @@ changelog entry (the cut writes it).
   compiled on this PC (no Rust toolchain); CI's helper jobs build and run
   them, so the helper's mutants were not run here.
 
-### Security-sensitive paths, for planning #320 (betas skip ADR-009 until the pre-stable round)
+### Security-sensitive paths (betas skip ADR-009 until the pre-stable round)
 
 - The session helper's `memory` mode (`helper/src/memory.rs`) and the worker
   (`src/main/memory-map-worker.cjs`) now read one more small file: a project's

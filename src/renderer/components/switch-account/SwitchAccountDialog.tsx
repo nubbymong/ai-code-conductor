@@ -1,4 +1,4 @@
-// The Switch Account dialog (2.1.3-beta.33, nubbymong/aicc_planning#550; the
+// The Switch Account dialog (2.1.3-beta.33; the
 // approved "Switch Account menu and dialog" mockup v3, canvas
 // 3cf08e6dd503d4b516a60166): every account of the tab's provider, in two
 // groups (Not in use, then In use), each by its share used, the least used
@@ -27,7 +27,7 @@
 // that draws it (HostSignInNotice's default export) is unchanged otherwise:
 // its listeners, its runners, the Adopt question and its message.
 //
-// No sentence and no state word (the approved v3; planning #565); no Adopt
+// No sentence and no state word (the approved v3); no Adopt
 // (owner, 2026-12-09: adoption is part of the first install, never offered
 // later). The words are the Accounts page's file (accounts/words.ts).
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'

@@ -5,7 +5,7 @@ import { useSessionStore, type Session } from '../stores/sessionStore'
 import { hasSpawned, onSpawned } from '../ptyTracker'
 
 /**
- * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
+ * 2.1.3-beta.34 (lane UH; the approved update hand-over
  * mockup v1, frames b and c): the restore notice after an app update the
  * user chose Keep running for. Once the restore has brought the tabs back,
  * main says what came of each (update:restoreOutcomes; shared/update-handover.ts),

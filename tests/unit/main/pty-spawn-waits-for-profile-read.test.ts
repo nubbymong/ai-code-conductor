@@ -1,5 +1,5 @@
 /**
- * planning #556 (beta.32 lane L3b): on Windows, the first start of a tab
+ * beta.32 lane L3b: on Windows, the first start of a tab
  * Resume restored at the app's start, asked while the FIRST reading of the
  * PowerShell profile runs (login-env.ts), is held by pty:spawn as a prepared
  * spawn until that reading ends, bounded (PROFILE_FIRST_READ_WAIT_MS), and

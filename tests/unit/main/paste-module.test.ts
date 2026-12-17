@@ -20,7 +20,7 @@
 //    then the key and the sentence on this computer, the request by file
 //    name elsewhere; a picture the clipboard did not take, nothing pasted.
 //    No path in any answer or door call, on Rectangle's and Window's
-//    sentences alike. Since 2.1.3-beta.32 (planning #554, plan L2.1, L2.2)
+//    sentences alike. Since 2.1.3-beta.32 (plan L2.1, L2.2)
 //    the picture comes from memory: a Snap to a tab on this computer, or to
 //    a helper tab through its route, writes no file; one to a tab on the old
 //    SSH path writes the one fetch file it asks for (saveFetchPicture), and
@@ -34,10 +34,10 @@
 //    pointed at it before every test), never the real one: red with that
 //    line removed (the default ESC v, not the scratch folder's Ctrl+G).
 //  - The log line says what the clipboard held, a picture or a copied image
-//    file (aicc_planning#465: the Codex line said a picture for a copied
+//    file (the Codex line said a picture for a copied
 //    file; red on 82c146fd, whose line named neither).
 //  (The path route behind the test switch, and its cases here, went in
-//  2.1.3-beta.22: ADR-032, aicc_planning#459; path-route-deleted.test.ts
+//  2.1.3-beta.22: ADR-032; path-route-deleted.test.ts
 //  holds that it stays gone.)
 // Red on 0c54a1c6: no such module. Mutants this must catch: a write when the
 // clipboard already holds a picture; the copied-file rule ignored; the path

@@ -1,6 +1,6 @@
 ## 2026-11-18 -- Installer: reasons, what an uninstall left, the elevated check; console hosts a killed app left
 
-Plan 2.1.3-beta.9 section C4 (aicc_planning #328, #327, #330).
+Plan 2.1.3-beta.9 section C4.
 
 - #328, the reason. When the app check's end of a copy fails, the details line
   says why (CccWhyNotEnded): it had already exited (its exit code leaves

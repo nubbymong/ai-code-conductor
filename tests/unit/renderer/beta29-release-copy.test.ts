@@ -4,10 +4,9 @@
 // say, and must not say:
 //   - the entry is the top one: a Mac on the Machines page (Apple silicon or
 //     Intel), its card, SSH Persistent kept there, its LANG; the Machines
-//     page's cards (planning #518 step 1); the Accounts page's Resets column,
+//     page's cards; the Accounts page's Resets column,
 //     its sort and the hot model; the context meter against the auto-compact
-//     level (planning #524, #525); the status line's last figures giving way
-//     (planning #526);
+//     level; the status line's last figures giving way;
 //   - its first warning says an update from beta.27 or earlier still asks
 //     once; it carries beta.28's standing warnings forward as they were, adds
 //     the Mac sign-in warning, and ends with the go-back line for beta.28;
@@ -16,7 +15,7 @@
 //     and the sign-in one offers none and names no keychain step;
 //   - the arm64 review sentences keep their refused form (L6.7);
 //   - from the release cut: the private-folder fix line names the tab start,
-//     the kept list, a review run and the account read (planning #527); the
+//     the kept list, a review run and the account read; the
 //     version package.json and its lockfile carry; the known issue for a
 //     missed Ctrl-C on a zsh host, with its workaround.
 // beta28-release-copy.test.ts keeps what beta.28's own entry said.
@@ -152,7 +151,7 @@ describe('the surfaces beside it', () => {
 
   it('a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
     const t = tip('tip.remote-add-mac')
-    // 2.1.3-beta.30 (plan section 7, L9), planning #491: the preview's switch shows on every system, so its tips do too.
+    // 2.1.3-beta.30 (plan section 7, L9): the preview's switch shows on every system, so its tips do too.
     expect(t.platforms).toBeUndefined()
     expect(t.variants.primary.actionTarget).toBe('machines')
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
@@ -204,8 +203,8 @@ describe('the review round on lane L6', () => {
   })
 
   it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
-    expect(section('accounts')).toContain('on a Linux machine or a Mac you added, where each account signs in once on that machine')
-    expect(section('accounts')).toContain('for what has not been tried on a Mac, see Known issues, Remote sessions through the session helper')
+    expect(section('accounts')).toContain('a Claude Code tab on a machine you added (Linux, macOS or Windows), where each account signs in once on that machine')
+    expect(section('accounts')).toContain('for what has not been tried on a Mac or a Windows machine, see Known issues, Remote sessions through the session helper')
     const readme = read('README.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine's card lists accounts too, and README names it.
     expect(readme).toContain('can sign in once on a Linux machine, a Mac or a Windows machine you added (on a Mac or a Windows machine, signing in has not been tried with a real account yet;')
@@ -241,9 +240,10 @@ describe('the review round on lane L6', () => {
     const paste = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
     // 2.1.3-beta.38 (the remote cutover, ADR-046; its recheck, NIT 1): the workaround is Check, and the usual SSH path only for the shapes that still take it, on a Linux machine.
     expect(paste).toContain('Workaround: press Check on the Machines page after an update')
-    expect(paste).toContain('On a Linux machine, a tab that still starts on the usual SSH path (one of the shapes under Remote sessions on the usual SSH path) takes a picture too')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the Linux sentence about it is gone.
+    expect(paste).not.toContain('the usual SSH path')
     // 2.1.3-beta.33 (the surface sweep): a Mac has its own entry now, with a workaround that does not go through the app (a picture by its path).
-    expect(paste).toContain('For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
+    expect(paste).toContain('For a Mac, see the next entry for its workaround.')
     expect(paste).not.toContain('Workaround: a tab on the usual SSH path')
     expect(paste).toMatch(/Workaround: /)
   })
@@ -263,9 +263,9 @@ describe('the review round on lane L6', () => {
   })
 
   // The switch's label and a Windows host's Add refusal named the Mac (the lead's call at plan step L7.2, after
-  // round 2 took round 1's change back out as outside lane L6's files). From 2.1.3-beta.30 (planning #491,
-  // screen S1) the switch shows on every system and its label names no host system at all, and a Windows host
-  // is now added (beta.30, lane L5, planning #492), so the beta.29 refusal for a Windows host no longer exists.
+  // round 2 took round 1's change back out as outside lane L6's files). From 2.1.3-beta.30
+  // (screen S1) the switch shows on every system and its label names no host system at all, and a Windows host
+  // is now added (beta.30, lane L5), so the beta.29 refusal for a Windows host no longer exists.
   it('keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
     // 2.1.3-beta.38 (the remote cutover, ADR-046): the switch and its label are gone from Settings.
     expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('Remote sessions through the session helper (preview)')
@@ -296,7 +296,7 @@ describe('the 2.1.3-beta.29 release cut', () => {
     expect(lock.packages[''].version).toBe(pkg.version)
   })
 
-  // Planning #527, after step L4.10: the launcher's refusal is named at a tab's start, the kept list, a
+  // After step L4.10: the launcher's refusal is named at a tab's start, the kept list, a
   // review run and the account read too, where each said the machine did not answer.
   it('says the tab start, the kept list, a review run and the account read name a refusal too', () => {
     const fix = line('A Check on a machine whose .aicc folder')
@@ -313,7 +313,7 @@ describe('the 2.1.3-beta.29 release cut', () => {
   // an inference, and the device check read bash machines the same way.
   it('names the missed Ctrl-C seen on a zsh host as a known issue, with pressing it again as the workaround', () => {
     const ctrlC = issue('Remote sessions through the session helper (preview): a Ctrl-C you press just as')
-    expect(ctrlC).toContain('a Ctrl-C you press just as a config\'s After connecting, run command starts a program can be missed (seen on a Mac, whose login shell is zsh), so the program runs on as if no Ctrl-C was pressed.')
+    expect(ctrlC).toContain('a Ctrl-C you press just as a config\'s After connecting command starts a program can be missed (seen on a Mac, whose login shell is zsh), so the program runs on as if no Ctrl-C was pressed.')
     expect(ctrlC).not.toContain('zsh holds it back')
     expect(ctrlC).toContain('A Ctrl-C pressed once the program is running stops it as usual.')
     expect(ctrlC.endsWith('Workaround: press Ctrl-C again.')).toBe(true)

@@ -24,7 +24,7 @@ export { shortBucketLabel }
  * No colour and no number: the live bar's colour ramp and percentage both carry
  * meaning, and a placeholder that borrowed either would read as a real value.
  *
- * planning #533 (L5.5): its words do not say it waits for the status line.
+ * L5.5: its words do not say it waits for the status line.
  * The reading comes from the session's own report, which can be held up by
  * something other than the status line: Claude Code asking which account a
  * conversation belongs to sends nothing until the user answers. So it says
@@ -101,7 +101,7 @@ export function RateLimitNotReported({ label, title }: { label: string; title: s
   )
 }
 
-// aicc_planning#304: the bar below is memoized, so it renders only when its
+// The bar below is memoized, so it renders only when its
 // props change. Its reset text also depends on today's date (formatResetTime
 // drops the date for a reset later today), so every bar also checks the local
 // date: one timer for all mounted bars, and again whenever the window is shown.
@@ -170,7 +170,7 @@ function RateLimitBar({ label, pct, resets, showReset, compact }: { label: strin
   // Compact drops the colon and the trailing "NN%" and shortens the label; the
   // exact figure moves into the tooltip, which is where it was always going to
   // be read from anyway once there are four accounts of these on one strip.
-  // nubbymong/aicc_planning#507: the bar has always filled with use; its
+  // The bar has always filled with use; its
   // tooltip and its name for a screen reader say "used" in every form. The
   // visible figure stays a bare "NN%": the strip keeps the label, the bar and
   // the figure at their width and lets only the reset text give way
@@ -216,7 +216,7 @@ function RateLimitBar({ label, pct, resets, showReset, compact }: { label: strin
   )
 }
 
-// aicc_planning#304: every footer and strip bar re-rendered on any session's
+// Every footer and strip bar re-rendered on any session's
 // statusline tick. Its props are primitives, so a bar whose figures did not
 // change skips the render (it still renders when the local date changes,
 // above). Exported under the inner function's name, which stays RateLimitBar

@@ -1,4 +1,4 @@
-// The start-up sweep of ~/.claude/settings-<sid>.json (aicc_planning#385): a
+// The start-up sweep of ~/.claude/settings-<sid>.json: a
 // file a local launch of this install wrote for a session that is over is
 // removed; any other file keeps today's handling (the app's /hook/ entries
 // taken out, the file kept).

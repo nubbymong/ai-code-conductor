@@ -1,4 +1,4 @@
-// 2.1.3-beta.17 C8 (aicc_planning#416): the footer of Codex 0.157.1 names a
+// 2.1.3-beta.17 C8: the footer of Codex 0.157.1 names a
 // model its own catalogue knows by the catalogue's display name, so a session
 // on gpt-5.5 shows "GPT-5.5 medium . <folder>" while the app holds the model
 // as "gpt-5.5". The renderer's Codex typing rule (Compact, the model pill,
@@ -7,7 +7,7 @@
 // only, so it typed nothing ("Codex is not at its prompt, so nothing was
 // sent."). Main's readers pass no model list (any model id), so they read
 // that footer already. (The image line's case went with the path route in
-// 2.1.3-beta.22: ADR-032, aicc_planning#459.)
+// 2.1.3-beta.22: ADR-032.)
 //
 // SCREEN is the test machine's, as beta.17's vm:C6 line recorded it on the
 // published 2.1.3-beta.16 (the rows the app's own xterm showed, trailing
@@ -207,7 +207,7 @@ describe("the renderer's callers of the session's models type into it", () => {
 // id, and an id held no space). TERRA is vm:C6's screen with that footer row,
 // drawn with the two leading spaces Codex 0.157.1 draws (the smoke's note
 // gives the row trimmed). The smoke did not record the other rows of the
-// 0.172.0 screen. 2.1.3-beta.18 section 7.4 (aicc_planning#427) recorded it
+// 0.172.0 screen. 2.1.3-beta.18 section 7.4 recorded it
 // with probe P19's recorder into the screen corpus (the codex172 recordings,
 // read by screen-corpus.test.ts case 6): Codex 0.172.0 draws the footer with
 // the same two leading spaces, "GPT-6.1 Terra low", then the folder.

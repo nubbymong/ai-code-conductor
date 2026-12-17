@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): the Services
+ * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2): the Services
  * overlay's look, from the approved mockup Services v3 (canvas
  * 3a630ec365a28249cda4d8c6, R3; with its R1 and R2 notes: less grey, colour
  * on the states, the charts and the times). Every rule is under .svc-panel,

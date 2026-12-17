@@ -213,7 +213,7 @@ describe('Providers card: install and update commands (the retired Codex tab ins
     expect(shown).toEqual([tabs[0].id])
     // While it runs, a second Run is off for that provider.
     expect((byTest(`provider-recipe-run-${CLAUDE_RECIPES[1].id}`) as HTMLButtonElement).disabled).toBe(true)
-    // Only the row's own look on first view (aicc_planning#288) so far.
+    // Only the row's own look on first view so far.
     expect(pa.discover).toHaveBeenCalledTimes(1)
     // The line ends its shell when the command ends: the app checks again.
     act(() => { useSessionStore.getState().updateSession(tabs[0].id, { ptyExited: true }) })
@@ -325,7 +325,7 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
     await click('provider-check-again-claude')
     expect(byTest('provider-claude-path-hint-text')!.textContent).toContain('Claude Code is installed in %USERPROFILE%' + BSL + '.local' + BSL + 'bin, but that folder is not on your PATH yet')
     expect(byTest('provider-after-install-claude')).toBeNull()
-    // In place of the not-found line and the install commands (aicc_planning#288).
+    // In place of the not-found line and the install commands.
     expect(byTest('provider-status-claude')).toBeNull()
     expect(byTest('provider-install-commands-claude')).toBeNull()
     expect(byTest('provider-checked-again-claude')!.textContent).toBe('Checked again just now: Claude Code was still not found.')
@@ -396,7 +396,7 @@ describe('Providers card: a CLI in its publisher\'s folder, off PATH', () => {
   })
 })
 
-// The 2.1.3-beta.10 pre-publish VM smoke (aicc_planning#288): Settings,
+// The 2.1.3-beta.10 pre-publish VM smoke: Settings,
 // Accounts read "Codex was not found on this computer", with the install
 // commands, and showed the off-PATH notice only after the row's own Check
 // again. Main says what helps only in a check's answer, so a row first shown
@@ -700,7 +700,7 @@ describe('Providers card: the off-PATH notice on first view', () => {
     expect(byTest('provider-status-codex')!.textContent).toBe('Codex 0.155.1 - ready')
   })
 
-  // The final-head review of the release PR (aicc_planning#288): switching a
+  // The final-head review of the release PR: switching a
   // provider off drops the notice it brought (a hint kept across it could be
   // stale), while the once-only look still said the row had looked, so
   // switched back on it showed the not-found line and live install commands
@@ -768,7 +768,7 @@ describe('Providers card: the off-PATH notice on first view', () => {
     expect(pa.discover).toHaveBeenCalledTimes(2)
   })
 
-  // The re-review of that fix (aicc_planning#288): the row forgets its look
+  // The re-review of that fix: the row forgets its look
   // only when it offers no check. A Check now that main has not looked yet
   // (unchecked) shows is a check of the row's own, still out, and must keep
   // its look; and once main has looked and found, the look is forgotten even

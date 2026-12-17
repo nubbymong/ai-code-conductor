@@ -1,4 +1,4 @@
-// The Accounts page's ledger (nubbymong/aicc_planning#499): one line per
+// The Accounts page's ledger: one line per
 // account, read across the same columns (Account, Usage, Sign-in, Web
 // session). Pure: no React, no IPC, no store state. Each line's
 // place comes from the Account usage page's own entries and bands
@@ -43,8 +43,8 @@ export interface CellText {
   text: string
   tone: CellTone
   sub?: string
-  /** The sentence the text stands for, where the text cuts it to a state
-   *  (planning #565): its hover. */
+  /** The sentence the text stands for, where the text cuts it to a state:
+   *  its hover. */
   title?: string
 }
 
@@ -371,7 +371,7 @@ export function codexSignInCell(account: AccountView, blocked = false): CellText
   return { text, tone: s.tone === 'ok' ? 'plain' : s.tone === 'warn' ? 'warning' : 'muted', ...title }
 }
 
-/** The store's state (accountState) in a word or two (planning #565, review
+/** The store's state (accountState) in a word or two (review
  *  F3): a blocked account, or one whose old sign-in is still there, "Needs
  *  attention"; one this computer cannot check, "Can't check here". Any other
  *  state is already a word or two. The store's sentence is the hover. */

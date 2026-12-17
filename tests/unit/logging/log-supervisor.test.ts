@@ -119,7 +119,7 @@ describe('LogSupervisor', () => {
     expect(h.sup.getDiagnosticsSnapshot().services[0].pid).toBe(4242)
   })
 
-  // 2.1.3-beta.5 (aicc_planning#312): a utility process has no pid when fork()
+  // 2.1.3-beta.5: a utility process has no pid when fork()
   // returns, so the card read "-" for the life of the worker. The pid is asked
   // when the row is built, as the Tokenomics worker's is.
   describe('the worker pid is read when the row is built, not once at fork (#312)', () => {
@@ -680,5 +680,97 @@ describe('LogSupervisor: the not-indexed windows (P3.12, Y1)', () => {
     const posts = h.current().posts as Array<{ type: string }>
     const openAt = posts.findIndex((m) => m.type === 'open')
     expect(posts[openAt + 1]).toEqual({ type: 'not-indexed-windows', ...snapshot, replace: true })
+  })
+})
+
+// LG1 (2.1.3-beta.39): whether a Logs view is on screen is a STATE the supervisor
+// keeps and gives the worker: posted when it is listening, kept while it is not,
+// and posted again at every ready, so a worker that was restarted follows if a
+// view is on screen. It is not a lifecycle message: never in the while-down buffer.
+describe('LogSupervisor: follow (LG1)', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const follows = (h: Harness) => h.current().posts.filter((m) => m.type === 'follow')
+
+  it('while listening, each word reaches the worker at once', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setFollow(true)
+    expect(follows(h)).toEqual([{ type: 'follow', on: true }])
+    h.sup.setFollow(false)
+    expect(follows(h)).toEqual([{ type: 'follow', on: true }, { type: 'follow', on: false }])
+  })
+
+  it('while the worker is not listening it is kept, and sent once at ready, after what was buffered', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.runStart(meta('s1'))
+    h.sup.setFollow(true)
+    h.sup.bindTranscript('s1', 'C:/t/a.jsonl', 'exact')
+    h.sup.setFollow(false)
+    h.sup.setFollow(true)
+    expect(follows(h)).toEqual([])
+    h.current().emit({ type: 'ready' })
+    expect(h.current().posts.filter((m) => m.type !== 'open').map((m) => m.type)).toEqual(['run-start', 'transcript-bind', 'follow'])
+    expect(follows(h)).toEqual([{ type: 'follow', on: true }])
+  })
+
+  it('off at ready sends nothing: a worker starts not following', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.setFollow(true)
+    h.sup.setFollow(false)
+    h.current().emit({ type: 'ready' })
+    expect(follows(h)).toEqual([])
+  })
+
+  it('a worker that was restarted is told at its ready if a view is still on screen', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setFollow(true)
+    h.current().triggerExit()
+    vi.advanceTimersByTime(300)
+    const fresh = h.current()
+    expect(fresh.posts.some((m) => m.type === 'follow')).toBe(false)
+    fresh.emit({ type: 'ready' })
+    expect(fresh.posts.filter((m) => m.type === 'follow')).toEqual([{ type: 'follow', on: true }])
+  })
+
+  it('a view that went away while the worker was down is not followed by the next one', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setFollow(true)
+    h.current().triggerExit()
+    h.sup.setFollow(false)
+    vi.advanceTimersByTime(300)
+    h.current().emit({ type: 'ready' })
+    expect(follows(h)).toEqual([])
+  })
+
+  it('it is never put in the while-down buffer: a flood of words drops nothing and degrades nothing', () => {
+    const h = makeHarness({ bufferCapBytes: 600 })
+    h.sup.start()
+    h.sup.runStart(meta('a'))
+    h.sup.runStart(meta('b'))
+    for (let i = 0; i < 50; i++) h.sup.setFollow(i % 2 === 0)
+    const svc = h.sup.getDiagnosticsSnapshot().services[0]
+    expect(svc.state).not.toBe('degraded')
+    expect(svc.dropsTotal).toBe(0)
+    h.current().emit({ type: 'ready' })
+    const starts = h.current().posts.filter((m) => m.type === 'run-start') as Array<Extract<ToTranscriptsWorker, { type: 'run-start' }>>
+    expect(starts.map((s) => s.meta.sessionId)).toEqual(['a', 'b'])
+  })
+
+  it('after shutdown it is nothing', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.shutdown()
+    const before = h.current().posts.length
+    expect(() => h.sup.setFollow(true)).not.toThrow()
+    expect(h.current().posts.length).toBe(before)
   })
 })

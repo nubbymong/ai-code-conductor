@@ -666,7 +666,7 @@ describe('session helper protocol: the hook kinds a launch declares (hookKinds, 
   })
 })
 
-// 2.1.3-beta.31 (planning #536; plan section 3.4), the beta's contract (lane
+// 2.1.3-beta.31 (plan section 3.4), the beta's contract (lane
 // L0): the inbox's word and bounds, which the app (lane L6) and the helper
 // (lane L13) both build to. The shared vectors (helper/fixtures/local.json
 // `inbox`, lane L12a) are read at the end of this block, as the blocks above

@@ -62,7 +62,7 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
     engine = moveEngine({
       files: () => ({ configs: data.configs, sessionState: data.sessionState, settings: data.settings, read: true }),
       machines: () => m,
-      mark: { present: () => mark.text !== null, write: (t) => { mark.text = t; return true } },
+      mark: { present: () => mark.text !== null, read: () => mark.text, write: (t) => { mark.text = t; return true } },
       version: () => '2.1.3-beta.38', now: () => 1_765_000_000_000, log: (l) => { logs.push(l) },
     })
   })
@@ -76,7 +76,7 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
     const plan = engine.plan()
     expect(plan.due).toBe(true)
     expect(plan.rows).toEqual([
-      { target: 'dev@linux1.example:22', name: 'dev@linux1.example', configs: configsOn('l1'), state: 'needsHelper', installConfig: 'cfg-l1-key' },
+      { target: 'dev@linux1.example:22', name: 'dev@linux1.example', configs: configsOn('l1'), state: 'needsHelper', installConfig: 'cfg-l1-key', containers: ['ccc-test', 'web'] },
       { target: 'dev@mac1.example:22', name: 'dev@mac1.example', configs: configsOn('mac'), state: 'needsHelper', installConfig: 'cfg-mac-persistent' },
       { target: 'dev@win1.example:22', name: 'dev@win1.example', configs: configsOn('win'), state: 'needsHelper', installConfig: 'cfg-win-cd' },
       { target: 'dev@win2.example:22', name: 'dev@win2.example', configs: configsOn('wos'), state: 'needsHelper', installConfig: 'cfg-wos-key' },
@@ -95,8 +95,13 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
   })
 
   it('the one counts line: counts only, never a host or a user', () => {
-    expect(logs).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch never saved; page due`])
-    expect(logs.join('\n')).not.toMatch(/example|dev@/)
+    // The containers pass logs a line of its own for each config whose container settings differ from the entry it reads (none names it).
+    expect(logs.filter((l) => !l.startsWith('[upgrade] containers'))).toEqual([`[upgrade] old configs: machines 9, configs ${Object.keys(SEED_SSH).length}, left-running 2, left elsewhere 0, skipped entries 0, switch never saved; page due`])
+    expect(logs.filter((l) => l.startsWith('[upgrade] containers'))).toEqual([
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+      "[upgrade] containers: a config's settings for a container differ from the entry its machine keeps for it (sudo, start and sh are kept where any config has them); it reads that entry",
+    ])
+    expect(logs.join('\n')).not.toMatch(/example|dev@|ccc-test|web/)
   })
 
   it('each Install reaches only its own machine, after its press; Skip and an unanswered row reach none', async () => {
@@ -144,7 +149,7 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
     expect(engine.pass(['dev@linux3.example:22'])).toBe(true)
     const rec = JSON.parse(mark.text!) as MoveRecord
     expect(rec).toEqual({
-      v: 1, version: '2.1.3-beta.38', at: 1_765_000_000_000, asked: true,
+      v: 1, version: '2.1.3-beta.38', at: 1_765_000_000_000, asked: true, containers: true,
       targets: {
         'dev@linux1.example:22': 'added', 'dev@mac1.example:22': 'added', 'dev@win1.example:22': 'skipped', 'dev@win2.example:22': 'added',
         'dev@linux2.example:22': 'skipped', 'dev@linux3.example:22': 'notReached', 'dev@linux4.example:22': 'added',
@@ -161,16 +166,19 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
   it('every config after the page, through the real route, by hand', () => {
     const want: Record<string, Outcome> = {
       'cfg-l1-key': 'helper',
-      'cfg-l1-persistent': 'configUnderTmux',
+      'cfg-l1-persistent': 'helper',
       'cfg-l1-persistent-chosen': 'helper',
       'cfg-l1-cd': 'helper',
       'cfg-l1-sudo-named': 'helper',
       'cfg-l1-sudo-script': 'helper',
       'cfg-l1-opens': 'postCommandOpens',
-      'cfg-l1-runtime': 'container',
+      // 2.1.3-beta.39 (containers under machines): a container config goes through the helper placed in it.
+      'cfg-l1-runtime': 'helper',
+      // A Runtime container beside a command of its own: through the helper placed in the container, the command first, on the machine, as a step of its own (2.1.3-beta.39, lane CPC39).
+      'cfg-l1-runtime-cmd': 'containerStep',
       'cfg-l1-runtime-bad': 'containerUnread',
-      'cfg-l1-docker': 'container',
-      'cfg-l1-docker-sudo': 'container',
+      'cfg-l1-docker': 'helper',
+      'cfg-l1-docker-sudo': 'helper',
       'cfg-l1-term': 'helper',
       'cfg-l1-docker-term': 'helper',
       'cfg-l1-second': 'helper',
@@ -190,6 +198,9 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
     const old = readOldData({ configs: data.configs, sessionState: data.sessionState, settings: data.settings })
     const got = Object.fromEntries(Object.keys(want).map((id) => [id, routeOf(id, data.configs, old, m)]))
     expect(got).toEqual(want)
+    // The same config's other two tabs, each by its own session: the tab the restore brought back (no mark) and the Re-attach of the session 2.1.2 left under tmux are attached to by the helper; a new tab of it is kept (above).
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'restored')).toBe('restoredUnmarked')
+    expect(routeOf('cfg-l1-persistent', data.configs, old, m, 'reattach')).toBe('configUnderTmux')
   })
 
   it('nothing lost: every config, tab, account and conversation reads again; the three old files byte for byte', () => {

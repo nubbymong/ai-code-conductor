@@ -33,7 +33,7 @@
  * checked here before it lands in a shape, and none is put on a command line.
  * This file imports nothing of Electron.
  *
- * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on
+ * 2.1.3-beta.25 plan phase 4: Codex accounts sign in on
  * a machine too, each in a folder of its own under the same
  * `~/.aicc/accounts/` (its registry id, which no Claude Code profile id can
  * be). Everything here is per provider: a read, its record for the run, a

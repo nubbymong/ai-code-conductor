@@ -22,12 +22,13 @@
  *
  * The observable is the OS CLIPBOARD (CCC copies selection via
  * navigator.clipboard) — canvas-independent, unlike xterm's WebGL glyphs, which
- * have no DOM text to read (see session-dialog-permutations.spec.ts).
+ * have no DOM text to read (see config-editor.spec.ts).
  *
  * Windows-only (uses a powershell terminal config).
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { createLocalTerminalConfig } from './helpers/config-editor'
 
 let ctx: IsolatedApp
 let page: IsolatedApp['page']
@@ -44,15 +45,6 @@ test.afterAll(async () => {
   await closeIsolatedApp(ctx)
 })
 
-async function openDialog() {
-  const cancel = page.locator('button:has-text("Cancel")').first()
-  if (await cancel.isVisible().catch(() => false)) await cancel.click()
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 10000 })
-}
-
 test.describe('#546 SSH mouse-selection: fixed state in the real app', () => {
   test.skip(process.platform !== 'win32', 'uses a powershell terminal config')
 
@@ -60,13 +52,7 @@ test.describe('#546 SSH mouse-selection: fixed state in the real app', () => {
     test.setTimeout(180000)
 
     // A Terminal-only local config → a real shell-only PTY with a mounted xterm.
-    await openDialog()
-    await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="terminal"])').click()
-    await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-    await expect(page.locator('text=Terminal startup')).toBeVisible({ timeout: 10000 })
-    await page.locator('input[placeholder="npm run dev"]').fill('echo ready')
-    await page.locator('input[placeholder="e.g. App Dev"]').fill('E2E Mouse Sel')
-    await page.locator('button:has-text("Create config")').click()
+    await createLocalTerminalConfig(page, { label: 'E2E Mouse Sel', command: 'echo ready' })
 
     // The active terminal exposes its session id + a real .xterm-screen.
     const term = page.locator('[data-terminal-active]').first()

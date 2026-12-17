@@ -81,7 +81,7 @@ describe('the launch line places the user\'s words after the app\'s options, quo
   })
 })
 
-// aicc_planning #544: a channel option and its channels reach the local launch
+// A channel option and its channels reach the local launch
 // line as the user's own words: last, one word each, byte for byte. On Windows
 // each is single-quoted, and none holds a quote, so PowerShell reads nothing in
 // it; on macOS and Linux each is a bare word whose characters (letters, digits
@@ -120,7 +120,7 @@ describe('a channel on the local launch line', () => {
   }
 })
 
-// aicc_planning #544 part 2 (2.1.3-beta.31, lane L16.2): each option the
+// 2.1.3-beta.31, lane L16.2: each option the
 // extra CLI arguments table allows (src/shared/extra-args.ts) reaches the
 // local launch line as the user's own words: taken by the rule, last, one
 // word each, byte for byte; single-quoted on Windows, as typed elsewhere.

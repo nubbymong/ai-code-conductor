@@ -14,6 +14,11 @@
  * and with none read yet nothing starts. A session attribution made while
  * no supervisor runs is kept for the next one.
  *
+ * 2.1.3-beta.39: on is not a worker. The service starts nothing at start-up
+ * and wakes when the page holds it (tokenomics-asleep.test.ts has the sleep
+ * and the wake); the cases here that need a running worker take the page's
+ * hold first, as the page does.
+ *
  * Host-safe: the service itself with every edge faked. No process is forked,
  * no file is read and no setting is saved.
  */
@@ -68,7 +73,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 
 import {
   initTokenomics, applyTokenomicsSettings, shutdownTokenomics, getTokenomicsSupervisor, refreshTokenomicsConfigs,
-  isTokenomicsOff, tokenomicsExcludedAccounts, onTokenomicsStart, tokenomicsEnabledIn, noteTokenomicsSessionAccount,
+  isTokenomicsOff, tokenomicsExcludedAccounts, onTokenomicsStart, tokenomicsEnabledIn, noteTokenomicsSessionAccount, holdTokenomics,
 } from '../../../src/main/tokenomics/tokenomics-service'
 
 const SESSION = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
@@ -124,12 +129,14 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
     expect(forks).toHaveLength(0)
   })
 
-  it('on at start-up, the default: one worker, opened on the usage database, with what runs beside it', () => {
+  it('on at start-up, the default: asleep; held by the page, one worker, opened on the usage database, with what runs beside it', () => {
     for (const settings of [null, {}, { tokenomicsEnabled: true }]) {
       shutdownTokenomics()
       forks.length = 0
       world.settings = settings
       initTokenomics({ emit: () => {} })
+      expect(forks, JSON.stringify(settings)).toHaveLength(0)
+      holdTokenomics()
       expect(forks, JSON.stringify(settings)).toHaveLength(1)
       expect(String((sent(forks[0], 'open')[0] as { dbPath: string }).dbPath)).toContain('tokenomics.db')
       expect(getTokenomicsSupervisor()).not.toBeNull()
@@ -142,6 +149,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
 
   it('switched off while it runs: the worker is told to stop and killed, its listeners are dropped, and no supervisor is left', () => {
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     expect(forks).toHaveLength(1)
     world.settings = { tokenomicsEnabled: false }
     applyTokenomicsSettings()
@@ -159,6 +167,8 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
   it('switched on while the app runs: a new worker is opened on the same database, and whoever asked is told of it', () => {
     world.settings = { tokenomicsEnabled: false }
     initTokenomics({ emit: () => {} })
+    // The page is open meanwhile: it holds the service, which is off.
+    holdTokenomics()
     const started: unknown[] = []
     onTokenomicsStart((sup) => { started.push(sup) })
     expect(started).toHaveLength(0)
@@ -188,6 +198,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
   it('a start listener is attached before the worker says anything, so the first status is not missed', () => {
     world.settings = { tokenomicsEnabled: false }
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     const statuses: Array<{ firstIndexComplete: boolean }> = []
     onTokenomicsStart((sup) => { sup.onIndexReady((s) => statuses.push(s)) })
     world.settings = { tokenomicsEnabled: true }
@@ -199,6 +210,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
 
   it('a listener told of the running supervisor at once is told of the next one too', () => {
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     const started: unknown[] = []
     const off = onTokenomicsStart((sup) => { started.push(sup) })
     expect(started).toEqual([getTokenomicsSupervisor()])
@@ -215,9 +227,13 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
     applyTokenomicsSettings()
     expect(forks).toHaveLength(0)
     initTokenomics({ emit: () => {} })
+    expect(forks).toHaveLength(0)
+    holdTokenomics()
     expect(forks).toHaveLength(1)
     shutdownTokenomics()
     applyTokenomicsSettings()
+    // Held no more, and nothing starts it: not the settings, and not a hold taken after quit.
+    holdTokenomics()
     expect(forks).toHaveLength(1)
     expect(getTokenomicsSupervisor()).toBeNull()
   })
@@ -243,6 +259,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
   // handed, so a wider folder handed here would be a wider walk.
   it('the worker is handed the two transcript folders, each exactly, and nothing above them', () => {
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     const open = sent(forks[0], 'open')[0] as { claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: unknown[] }
     expect(open.claudeProjectsDir).toBe(join(homedir(), '.claude', 'projects'))
     expect(open.codexSessionsDir).toBe(join(homedir(), '.codex', 'sessions'))
@@ -266,6 +283,8 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
       world.throws = how === 'throws'
       world.settings = how === 'not an object' ? 'on' : { tokenomicsEnabled: true, tokenomicsExcludedAccounts: ['claude:acct-a'] }
       initTokenomics({ emit: () => {} })
+      // The page holds it: no answer is never a yes, whatever holds it.
+      holdTokenomics()
       expect(forks, how).toHaveLength(0)
       expect(getTokenomicsSupervisor(), how).toBeNull()
       expect(isTokenomicsOff(), how).toBe(true)
@@ -284,9 +303,11 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
     }
   })
 
-  it('no settings file yet (a fresh install) is not an unreadable one: it starts, with nothing left out', () => {
+  it('no settings file yet (a fresh install) is not an unreadable one: it is on and asleep, and starts when held, with nothing left out', () => {
     world.settings = null
     initTokenomics({ emit: () => {} })
+    expect(forks).toHaveLength(0)
+    holdTokenomics()
     expect(forks).toHaveLength(1)
     expect(isTokenomicsOff()).toBe(false)
     expect(tokenomicsExcludedAccounts()).toEqual([])
@@ -295,6 +316,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
   it('settings that cannot be read while it runs change nothing: the worker is not stopped and the accounts left out stay', () => {
     world.settings = { tokenomicsExcludedAccounts: ['claude:acct-a'] }
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     expect(forks).toHaveLength(1)
     for (const how of ['failed', 'unparseable', 'throws'] as const) {
       world.broken = how === 'throws' ? null : how
@@ -311,6 +333,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
   it('settings that cannot be read after it was switched off do not start it, and do not drop the accounts left out', () => {
     world.settings = { tokenomicsEnabled: false, tokenomicsExcludedAccounts: ['claude:acct-b'] }
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     expect(forks).toHaveLength(0)
     world.broken = 'failed'
     applyTokenomicsSettings()
@@ -340,6 +363,8 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
     expect(noteTokenomicsSessionAccount(sessionNo(2), 'codex:acct-a')).toBe(false)
     expect(forks).toHaveLength(0)
 
+    // Switched on, and the page holds it: the worker takes what was kept.
+    holdTokenomics()
     world.settings = {}
     applyTokenomicsSettings()
     expect(forks).toHaveLength(1)
@@ -361,6 +386,8 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
   it('an attribution made before the app has started the service is kept for the first worker', () => {
     expect(noteTokenomicsSessionAccount(SESSION, 'claude:acct-a')).toBe(true)
     initTokenomics({ emit: () => {} })
+    expect(forks).toHaveLength(0)
+    holdTokenomics()
     expect(sent(forks[0], 'set-session-account')).toEqual([{ type: 'set-session-account', sessionId: SESSION, accountKey: 'claude:acct-a' }])
   })
 
@@ -368,6 +395,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
     world.settings = { tokenomicsEnabled: false }
     initTokenomics({ emit: () => {} })
     for (let i = 0; i <= 4096; i++) expect(noteTokenomicsSessionAccount(sessionNo(i), 'claude:acct-a')).toBe(true)
+    holdTokenomics()
     world.settings = {}
     applyTokenomicsSettings()
     const got = sent(forks[0], 'set-session-account').map((m) => (m as { sessionId: string }).sessionId)
@@ -380,6 +408,7 @@ describe('Tokenomics as an optional service (2.1.3-beta.4)', () => {
     // A worker that never says it is ready: the attribution is only kept.
     world.ready = false
     initTokenomics({ emit: () => {} })
+    holdTokenomics()
     getTokenomicsSupervisor()!.setSessionAccount(SESSION, 'claude:acct-a')
     expect(sent(forks[0], 'set-session-account')).toHaveLength(0)
 

@@ -17,7 +17,7 @@ import type { StatuslineData } from '../../shared/types'
 import type { UsageBucket } from '../../shared/usage-types'
 
 /**
- * The usage one status line carries for its account (nubbymong/aicc_planning#509):
+ * The usage one status line carries for its account:
  * the windows the status line script read (`usageBuckets`), with the 5-hour
  * and weekly figures the status line holds (`rateLimitCurrent`,
  * `rateLimitWeekly`: Claude Code's own rate limits from its input, else the
@@ -42,7 +42,7 @@ export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
 }
 
 /** The two steps before the sinks, whose throw is logged once per run, not
- *  on every tick (planning #324). */
+ *  on every tick. */
 type GuardedStep = 'window send' | 'provider step'
 const throwLogged = new Set<GuardedStep>()
 
@@ -85,7 +85,7 @@ export function setStatuslineUsageSink(sink: StatuslineUsageSink): void {
   statuslineUsageSink = sink
 }
 
-/** How the fan-out reads a payload's usage (nubbymong/aicc_planning#516). */
+/** How the fan-out reads a payload's usage. */
 export interface DeliverStatusOptions {
   /** The bars are this computer's own reading of the account, not the
    *  session's: a frame of a tab through the session helper, whose bars
@@ -125,7 +125,7 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
     delete forDisplay.effortLevel
   }
   // The window send and the provider's step are guarded as the three sinks
-  // below are, each on its own (planning #324): a window torn down between
+  // below are, each on its own: a window torn down between
   // the check and the send, or a provider that throws, must not stop the
   // transcript binder, the usage figure or Sentinel. Each one's first throw
   // in a run is logged; later ones are not, so a step that throws on every
@@ -150,10 +150,10 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   // (account-level, so unaffected by the subagent model/effort strip on
   // forDisplay). Best-effort and guarded: the sink resolves the session's
   // profile, and must never break the fan-out.
-  // nubbymong/aicc_planning#509: with Claude Code's own 5-hour and weekly
+  // With Claude Code's own 5-hour and weekly
   // windows (statuslineUsageOf), so a reading reaches the account even when
   // the status line script read no usage of its own.
-  // nubbymong/aicc_planning#516: a payload whose bars are this computer's own
+  // A payload whose bars are this computer's own
   // reading (a helper tab's frame) is never offered to the sink.
   const usage = data.sessionId && statuslineUsageSink && !opts.usageIsThisComputers ? statuslineUsageOf(data) : []
   if (data.sessionId && usage.length > 0 && statuslineUsageSink) {

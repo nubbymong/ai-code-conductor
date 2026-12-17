@@ -9,6 +9,8 @@ import { resolveCapability } from '../../../shared/providers'
 import type { HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
+import type { HarnessIcon } from '../../../shared/providers/harness'
+import type { RendererConfigForm } from './config-form'
 
 /** A harness's model and effort control as the core holds it
  *  (shared/providers/model-control.ts): read from the registry main hands
@@ -93,23 +95,30 @@ export interface RendererProviderDescriptor {
   readonly maturity: 'stable' | 'beta'
   /** CSS custom property that carries the provider's accent colour. */
   readonly accentToken: string
+  /** The harness's mark as data: a viewBox and a list of SVG paths
+   *  (HarnessIcon). Every mark the window draws for the harness (the pill, the
+   *  account's mark, the glyph beside a name) is drawn from it, and a harness
+   *  with none draws the neutral mark. Absent today: the two shipped harnesses'
+   *  marks are still the sidebar's own glyphs (a built-in row of the harness
+   *  checklist, until they move here). */
+  readonly icon?: HarnessIcon
   readonly copy: ProviderCopy
   readonly setupSteps: readonly SetupStepDescriptor[]
   readonly authMethods: readonly AuthMethodDescriptor[]
-  /** nubbymong/aicc_planning#458: an account signs in on this computer in a
+  /** An account signs in on this computer in a
    *  tab main starts the CLI in, so the add-account and re-auth tabs ask main
    *  to (pty:spawn's localAccountSignIn) and the user then only signs in,
    *  when the CLI asks or with its own sign-in command (signInBanner.ts
    *  signInTabStartsClaude). Main asks its own registry the same
    *  (SessionProvider.localSignInTab). Absent: such a tab is a plain shell. */
   readonly localSignInTab?: true
-  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a session of this provider
+  /** 2.1.3-beta.25 phase 2: a session of this provider
    *  on another machine runs through the session helper there only, never on
    *  the usual SSH path, so never under tmux (session-persistence.ts asks
    *  this at restore). Main asks its own registry the same
    *  (ProviderRemoteLaunch.helperOnly). Absent: the usual path is open to it. */
   readonly remoteHelperOnly?: true
-  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): its accounts sign in on
+  /** 2.1.3-beta.25 plan phase 4: its accounts sign in on
    *  other machines as registry accounts, and a tab names its account by
    *  `providerAccountId` (main's package says the same:
    *  RemoteAccounts.accountOption). Absent: the accounts machines sign in
@@ -119,7 +128,7 @@ export interface RendererProviderDescriptor {
    *  of its accounts on another machine (shared/host-accounts.ts). Absent:
    *  Claude Code's words (utils/hostAccounts.ts DEFAULT_HOST_SIGN_IN_WORDS). */
   readonly remoteSignInWords?: HostSignInWords
-  /** planning #498: the harness's rule for its own notice that it installed
+  /** The harness's rule for its own notice that it installed
    *  an update which applies once it is started again, read from the tab's
    *  live screen (Claude Code's footer "Update installed ... restart to
    *  apply": shared/claude-screen.ts claudeUpdateInstalled). While it reads
@@ -137,6 +146,11 @@ export interface RendererProviderDescriptor {
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.
    *  Absent: the strip shows neither control. */
   readonly modelControl?: RendererModelControl
+  /** 2.1.3-beta.39 (the config editor): the harness's own part of the config
+   *  editor (components/ConfigEditor.tsx): its options' values, its permission
+   *  list, the rule its extra arguments are held to, the rows it adds and where
+   *  each of its option fields is set. Absent: the editor draws it no tab. */
+  readonly configForm?: RendererConfigForm
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
 }

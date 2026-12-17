@@ -13,7 +13,7 @@
  * (identity, plan, expiry, read time), why a helper tab started nothing for
  * its account (the not-signed-in notice), and what a sign-out did.
  *
- * 2.1.3-beta.25 plan phase 4 (aicc_planning#482): Codex accounts sign in on a
+ * 2.1.3-beta.25 plan phase 4: Codex accounts sign in on a
  * machine the same way, each in a folder of its own there under the same
  * root (its registry account id, `acct-...`, as CODEX_HOME), by Codex's own
  * device sign-in. A machine's accounts are read and kept per provider: each

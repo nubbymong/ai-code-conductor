@@ -3,6 +3,7 @@ import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
+import type { HarnessStatus } from '../../shared/providers/harness'
 import type { AccountLease } from './core'
 
 /** The model names a run's footer may carry, as the screen readers take
@@ -14,7 +15,11 @@ export interface RunFooterModels {
   readonly unlisted: boolean
 }
 
-export interface SpawnOptions {
+/** What a launch carries whatever the program (the part every harness shares).
+ *  Exactly these keys (SPAWN_SHARED_KEYS, src/main/providers/spawn-part.ts,
+ *  held by tests/unit/main/spawn-parts.test.ts): a field only one program reads
+ *  is that harness's part (SpawnOptions.harnessPart), never one of these. */
+export interface SpawnShared {
   sessionId: string
   /** Provider discriminator. Defaults to 'claude' if unspecified. */
   provider?: ProviderId
@@ -34,7 +39,7 @@ export interface SpawnOptions {
    *  pty-manager): a shell-only tab the app types Claude Code's own launch line
    *  into (buildClaudeSignInLine), so its shell is the one a Claude session
    *  runs under, with the same program lookup, never the user's own terminal
-   *  shell and never an elevated one (nubbymong/aicc_planning#458). */
+   *  shell and never an elevated one. */
   signIn?: boolean
   /** Terminal-only secret argument, resolved from the OS keychain in main. Placed
    *  in the spawn ENV (never interpolated into the command text) so it cannot land
@@ -47,30 +52,9 @@ export interface SpawnOptions {
   commandSecrets?: Record<string, string>
   configLabel?: string
   useResumePicker?: boolean
-  legacyVersion?: LegacyVersion
-  agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
   // Widened to string — the IPC schema's charset guard is the real contract.
   effortLevel?: string
-  disableAutoMemory?: boolean
   model?: string
-  /** v1.5.32: when true (or undefined = default), sets CLAUDE_CODE_DISABLE_MOUSE=1
-   *  in the spawn env so xterm owns the mouse (classic selection, right-click
-   *  copy/paste). When false, CC's mouse mode is preserved. Applies to shell-only
-   *  sessions too: the var is inert for the shell itself but governs any `claude`
-   *  the user starts by hand (the re-auth flow does exactly that), so exempting
-   *  them left that claude in mouse mode where right-click pasted — and at a
-   *  shell prompt executed — the clipboard. */
-  classicTerminalCopyPaste?: boolean
-  /** v2.0: CC >= 2.1.195 renders question options as CLICKABLE targets, which
-   *  misfire inside xterm.js. False (or undefined = CCC default) stamps
-   *  CLAUDE_CODE_DISABLE_MOUSE_CLICKS=1 so answers stay keyboard-driven (wheel
-   *  scroll unaffected). True preserves CC's clickable prompts. */
-  clickableQuestions?: boolean
-  /** v2.0.0-beta.3: a stray Ctrl+B (or /bg) detaches the session into a Claude
-   *  Code background agent and strands the conversation (a beta tester hit this
-   *  twice in two days). Absent or true stamps CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1
-   *  so no keystroke can background a session; false restores CC's background feature. */
-  disableBackgroundTasks?: boolean
   /** Host (CCC) effective light/dark scheme, stamped into COLORFGBG so Claude
    *  Code's startup theme auto-detection matches the terminal. Resolved by the
    *  caller from AppSettings.theme + the OS preference. Absent = no COLORFGBG. */
@@ -82,48 +66,44 @@ export interface SpawnOptions {
    *  would otherwise need quoting to be safe — and never reaches PSReadLine's
    *  on-disk history. Absent = no opening prompt (an ordinary session). */
   askPrompt?: string
-  // Codex-specific (only present when provider === 'codex')
-  codexOptions?: CodexOptions
-  /** Codex (WP2, plan A10): the session's prepared launch in its account's
-   *  realm -- the executable setup proved, the realm's environment (ambient
-   *  credentials removed, CODEX_HOME set) and its transcript folder. A Codex
-   *  spawn runs only from this. Set by main; never from the renderer. */
-  realmLaunch?: { executable: string; env: Record<string, string>; sessionsDir: string }
-  /** Codex (P3.5): the conversation to resume exactly -- the persisted
-   *  target of a restored tab, or the tab's kept conversation on a Restart.
-   *  The builder resumes it only when its rollout is in `realmLaunch`'s own
-   *  sessions folder, and checks the id again before it reaches argv. Set by
-   *  main only. */
-  resume?: { uuid: string; cwd: string }
-  /** Codex (P3.10): the session's hook file (its gateway port and token),
-   *  when the Hooks gateway is on and listening. The builder gives the launch
-   *  the app's hooks only with it, and only when their command can be given
-   *  safely (`hooksInstalled`). Set by main only. */
-  codexHooks?: { hookFile: string }
-  /** Codex (P3.10 round 1, V2): the conversations other open tabs of this
-   *  app are on (ids), for the resume picker to say one is open in another
-   *  tab. Set by main only. */
-  codexOpenElsewhere?: string[]
-  /** Codex (WP2 PR 4, P4.3): this launch is an Ask Conductor session in the
-   *  app's help folder; the byte bound of the AGENTS.md written there
-   *  (help-workspace.ts askConductorProjectDocMaxBytes). The builder passes
-   *  `-c project_doc_max_bytes=<n>` and `-c project_root_markers=[]`, so
-   *  Codex reads that file whole and no parent folder's joins it. Set by main
-   *  only. */
-  askProjectDocMaxBytes?: number
-  /** Codex (CXSB, 2.1.3-beta.35): what the launch's Windows sandbox is
-   *  chosen from (the Codex package's CodexWindowsSandboxFacts, by shape:
-   *  core names no provider module). Set by main only, on every local
-   *  launch; `windows` false off Windows. Absent: the builder gives no
-   *  choice (a test's launch; main always sets it). */
-  codexSandbox?: {
-    readonly windows: boolean
-    readonly version?: string | null
-    readonly mxc?: { readonly available: boolean; readonly denyRead: boolean } | null
-    readonly elevated?: 'complete' | 'incomplete' | 'unreadable'
-    readonly savedChoice?: string | null
-    readonly elevatedFailed?: boolean
-  }
+}
+
+/** What a provider's builder is asked for: the shared part, and the one field
+ *  the harness's own part rides in. The core never reads `harnessPart`: only the
+ *  session's own package does, through its `spawnPart` (SpawnPartContract), which
+ *  refuses a field that is not its own, by name. Codex's part is present only when
+ *  `provider === 'codex'`; it carries the session's realm launch (credentials
+ *  removed, CODEX_HOME set), which main sets and the renderer never sends. */
+export interface SpawnOptions extends SpawnShared {
+  readonly harnessPart?: unknown
+}
+
+/** Who a part is parsed for: `main` is what the app's own launch code builds
+ *  (every key of the part); anything else is the window's, what the renderer's
+ *  request may carry (only the part's window keys). The strict check is the
+ *  default of a wrong or missing word: only the word `main` is taken as the app's. */
+export type SpawnPartOrigin = 'window' | 'main'
+
+/** A part, parsed: the part as the package takes it, or the fields it refused. */
+export type SpawnPartParsed<P> =
+  | { readonly ok: true; readonly part: P }
+  | { readonly ok: false; readonly refused: readonly string[]; readonly message: string }
+
+/** What a harness's own launch part is: its keys (every one it carries), the
+ *  ones the window may send (`windowKeys`; the others are the app's own, built by
+ *  main), the ones a launch of this harness cannot start without (`requires`,
+ *  asked of the window's request only), and the check. The part's parse refuses a
+ *  field that is not the harness's own, and, for a part that is not the app's own,
+ *  a main-only field, by name; it checks each value it keeps with the harness's
+ *  own schema. The origin is required. A main-only key may share its name with a
+ *  field of the window's request (a restored tab's `resume`): the request's value
+ *  is held by the shared schema, and main works the part's value out again. */
+export interface SpawnPartContract<P extends object = object> {
+  readonly owner: string
+  readonly keys: readonly string[]
+  readonly windowKeys: readonly string[]
+  readonly requires: readonly string[]
+  parse(raw: unknown, origin: SpawnPartOrigin): SpawnPartParsed<P>
 }
 
 /** What a provider's builder hands the PTY. `commandLine` (Windows only): the
@@ -139,7 +119,7 @@ export interface ProviderSpawnCommand {
   env: Record<string, string>
   commandLine?: string
   /** Codex (CXSB, 2.1.3-beta.35): the Windows sandbox the launch was given
-   *  (from SpawnOptions.codexSandbox), or null for none: what main records of
+   *  (from the launch part's codexSandbox), or null for none: what main records of
    *  the launch for its run's sandbox states. Absent: the builder says none. */
   codexWindowsSandbox?: 'mxc' | 'elevated' | 'unelevated' | null
   cwd?: string
@@ -153,7 +133,7 @@ export interface ProviderSpawnCommand {
   /** The folder made for the pick file, as it was when made (fix round 3). */
   pickFolder?: PickFolderIdentity
   /** Codex (P3.10): the launch carries the app's hooks (see
-   *  SpawnOptions.codexHooks). */
+   *  the launch part's codexHooks). */
   hooksInstalled?: boolean
   /** Codex (WP2 PR 4, P4.1): the launch line as the app's log may hold it,
    *  built by the builder, which knows which values are long or private and
@@ -174,7 +154,7 @@ export interface PickFolderIdentity {
   real: string
 }
 
-/** 2.1.3-beta.17 (aicc_planning#419): a launch's pick file with its folder
+/** 2.1.3-beta.17: a launch's pick file with its folder
  *  as made, and the resume picker's last decision its watcher read (the
  *  conversation it opened, or when it chose a new one): what an app update
  *  that keeps the session running records, for the next run's watcher. */
@@ -218,7 +198,7 @@ export type HeldToolLaunchAnswer =
   | { args: string[] | string }
   | { refused: 'no-tools' | 'unsafe-path' | 'cmd-line' }
 
-/** 2.1.3-beta.18 section 2 (aicc_planning#430): what a remote launch is
+/** 2.1.3-beta.18 section 2: what a remote launch is
  *  given of the tab: its saved launch options, the folder it starts in on
  *  the host and the app's settings as this start read them. Not the tab's
  *  SSH options: they hold its sign-in. */
@@ -229,7 +209,7 @@ export interface RemoteLaunchOptions {
   /** The config's extra arguments, as one string. */
   readonly extraArgs?: string
   readonly disableAutoMemory?: boolean
-  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): a Codex config's own
+  /** 2.1.3-beta.25 phase 2: a Codex config's own
    *  options (its model, reasoning effort, permissions preset and extra
    *  arguments), as pty:spawn checked them. Absent: not a Codex session. */
   readonly codexOptions?: Readonly<CodexOptions>
@@ -323,7 +303,7 @@ export interface RemoteHostRead {
   readonly path: string
 }
 
-/** 2.1.3-beta.19 section 3 (aicc_planning#434): one string field of a file
+/** 2.1.3-beta.19 section 3: one string field of a file
  *  on the host, read through the session helper's field mode (`aicc-helper
  *  field --file <path under home> --key <dotted key>`), never the file:
  *  `file`, a path under the host user's home folder, plain names joined by
@@ -334,7 +314,7 @@ export interface RemoteHostField {
   readonly key: string
 }
 
-/** 2.1.3-beta.19 section 3 (aicc_planning#434): where a helper tab's weekly
+/** 2.1.3-beta.19 section 3: where a helper tab's weekly
  *  bars and extra usage come from, this computer's own reading of the account
  *  the tab's start named, never the host: the provider's account profiles on
  *  this computer, and one usage read of one of them. The provider package's,
@@ -352,19 +332,19 @@ export interface RemoteAccountUsage {
   profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string }>>
   /** One usage read of one of those profiles. */
   usage(profileId: string): Promise<AccountUsage>
-  /** nubbymong/aicc_planning#509: a reading this source marks `stale` is
+  /** A reading this source marks `stale` is
    *  still the account's own reading, account-wide, and the strip shows it
    *  with each window past its reset as no figure, never 0% (Claude Code's: the last one
    *  main holds of an idle account, from Anthropic's figure for the account
    *  on every machine). Absent: a stale reading is no reading (Codex's: one
    *  from this computer's own history never sees the machine's sessions). */
   readonly staleReadingShown?: boolean
-  /** nubbymong/aicc_planning#509: the tab's session is open on `profileId`
+  /** The tab's session is open on `profileId`
    *  here, or, with null, ended or moved to another account. A provider that
    *  counts a session's account in use (Claude Code's Account usage page)
    *  counts the tab's. Absent: the tab is not counted. */
   tabSession?(tabId: string, profileId: string | null): void | Promise<void>
-  /** nubbymong/aicc_planning#509: the windows the tab's own status frame
+  /** The windows the tab's own status frame
    *  reported for that account (usage/remote-tab-usage.ts
    *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
   tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
@@ -388,7 +368,7 @@ export interface RemoteSignInFiles {
  * and the helper's field mode reads only the keys on its own list.
  */
 export interface RemoteAccounts {
-  /** 2.1.3-beta.25 plan phase 4 (aicc_planning#482): the provider these
+  /** 2.1.3-beta.25 plan phase 4: the provider these
    *  accounts are. Core keeps each machine's reads, and what each tab and
    *  sign-out names, per provider. Absent: the default provider (Claude
    *  Code's, whose shapes name no provider, as before). */
@@ -478,7 +458,7 @@ export interface RemoteLaunch {
   readonly files: ReadonlyArray<{ readonly name: string; readonly content: string }>
   readonly statusKeep: readonly string[]
   readonly hookKeep: readonly string[]
-  /** 2.1.3-beta.25 phase 2 (aicc_planning#481): the hook kinds the CLI's
+  /** 2.1.3-beta.25 phase 2: the hook kinds the CLI's
    *  events are named by, as a held session on this computer declares them
    *  (SessionProvider.heldHookKinds; Codex: its six). The holder takes them
    *  in the launch (`hookKinds`, to a holder that takes them) and the tab's
@@ -494,7 +474,7 @@ export interface RemoteLaunch {
    *  field, not a variable: a provider's `env` may not set PATH. Absent or
    *  false: neither. */
   readonly clipStandIn?: boolean
-  /** 2.1.3-beta.25 plan phase 3, fix round 1 (aicc_planning#481): the
+  /** 2.1.3-beta.25 plan phase 3, fix round 1: the
    *  provider's run screen types into the session by reading its holder's
    *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas
    *  notes, the Watchdog's retry, Compact, the model pill, a Plan mode
@@ -512,7 +492,7 @@ export interface RemoteLaunch {
    *  picks at most a chord from that table, never raw bytes). Absent: the
    *  session takes no image paste (a sign-in). */
   readonly imagePasteKey?: PasteKey
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4; aicc_planning#481): the CLI
+  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): the CLI
    *  reads a picture from a Wayland compositor's data-control protocol
    *  (Codex, through arboard), so the launch asks its holder, on a Linux host
    *  whose holder offers `wayland`, for the session's private data-control
@@ -520,7 +500,7 @@ export interface RemoteLaunch {
    *  holder then sets WAYLAND_DISPLAY and DBUS_SESSION_BUS_ADDRESS for the
    *  program, so the launch's own `env` names neither. Absent: none asked. */
   readonly wayland?: true
-  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one of the CLI's own
+  /** 2.1.3-beta.25 plan phase 3: one of the CLI's own
    *  commands the app types at the CLI's first ready prompt after this
    *  launch, through the run screen of the tab's provider (a Codex Plan mode
    *  launch's `/plan`: the session starts read-only, then Codex's own Plan
@@ -566,7 +546,7 @@ export interface ProviderRemoteLaunch {
   readonly updateNotOn?: readonly ('posix' | 'windows')[]
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
-  /** 2.1.3-beta.25 phase 2 (aicc_planning#481; plan question Q1, decided):
+  /** 2.1.3-beta.25 phase 2 (plan question Q1, decided):
    *  true when the provider's tabs on another machine run through the session
    *  helper only, with no usual SSH path at all (Codex): where the helper
    *  cannot take such a tab, nothing starts and the tab says the step that
@@ -578,12 +558,12 @@ export interface ProviderRemoteLaunch {
    *  own resume takes, or null. Untrusted input from the host: only an id of
    *  the provider's own shape. Core keeps the newest for the tab and hands it
    *  to its next launch (RemoteLaunchOptions.conversation): a Restart, or a
-   *  kept session gone on the host. Absent: none is kept. planning #489's
-   *  recheck (F4): null for an event that does not show the conversation can
+   *  kept session gone on the host. Absent: none is kept.
+   *  Null for an event that does not show the conversation can
    *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
    *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
-  /** planning #489's review (MINOR): the provider's resume by id finds a
+  /** The provider's resume by id finds a
    *  conversation only from the folder it ran in (Claude Code keeps its
    *  conversations by project folder), so core hands its next launch the
    *  kept id only when the launch starts in the folder that conversation ran
@@ -591,7 +571,7 @@ export interface ProviderRemoteLaunch {
    *  the launch's folder. Absent or false: the id goes whatever the folder
    *  (Codex finds a conversation by its id alone). */
   resumesInItsFolder?: boolean
-  /** 2.1.3-beta.33 (aicc_planning#570): the CLI's own folder in the
+  /** 2.1.3-beta.33: the CLI's own folder in the
    *  machine's home folder whose `projects/<project folder>/<conversation>/
    *  subagents/` holds a conversation's background work (Claude Code:
    *  `.claude`). A start on another account than the tab's start before,
@@ -599,20 +579,20 @@ export interface ProviderRemoteLaunch {
    *  id the CLI goes on under, once a hook event names it with its
    *  transcript (remote-helper/journals.ts). Absent: nothing is carried. */
   companionHome?: string
-  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): one hook event's
+  /** 2.1.3-beta.25 plan phase 3: one hook event's
    *  payload, already cut to the launch's `hookKeep`, as the provider keeps
    *  it: each field only in its own shape, a field too long, of another type
    *  or holding a path dropped. Untrusted input from the host. Absent: the
    *  cut payload as it is. */
   hookFields?(payload: Readonly<Record<string, unknown>>): Record<string, unknown>
-  /** 2.1.3-beta.19 section 3 (aicc_planning#434): the host file field that
+  /** 2.1.3-beta.19 section 3: the host file field that
    *  names the account the tab's CLI is signed in as, which the tab's status
    *  line and header show (an email address, or nothing). Core reads it with
    *  the host reads at every start of the tab, launch or attach
    *  (remote-helper/host-reads.ts readHostForStart). Absent or null: no
    *  account is read for the tab. */
   accountField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
-  /** 2.1.3-beta.19 section 3 (aicc_planning#434): the source of the tab's
+  /** 2.1.3-beta.19 section 3: the source of the tab's
    *  weekly bars and extra usage for the account its account field named:
    *  this computer's own reading of that account, when it holds it. Handed
    *  with each start's account read; the same source each time, so one
@@ -628,7 +608,7 @@ export interface ProviderRemoteLaunch {
    *  (RemoteAccounts). Absent: its accounts are not signed in on hosts, and
    *  its tabs run on the host's own sign-in. */
   accounts?(): RemoteAccounts
-  /** 2.1.3-beta.21 (aicc_planning#446): true when a tab of this provider
+  /** 2.1.3-beta.21: true when a tab of this provider
    *  may ask for a review on its machine, in its folder there, by its
    *  reviewing provider (the tool host's rule, offeredReviewTool: a Claude
    *  Code tab's reviewer is Codex; 2.1.3-beta.25 plan phase 4, a Codex
@@ -643,7 +623,7 @@ export interface ProviderRemoteLaunch {
   statusLine?(payload: Readonly<Record<string, unknown>>): RemoteStatusLine | null
 }
 
-/** 2.1.3-beta.19 section 2 (aicc_planning#439): the launch pty:spawn prepared
+/** 2.1.3-beta.19 section 2: the launch pty:spawn prepared
  *  for a session's account (src/main/pty-manager.ts CodexLaunch, by shape):
  *  the lease on the account, the executable setup proved, the realm's
  *  environment and where the realm writes its transcripts; main only. */
@@ -673,6 +653,9 @@ export interface LocalLaunchOptions {
  *  provider, the one the launch builds through), the saved options, the
  *  configured folder resolved, and the terminal's size. */
 export interface LocalLaunchRequest {
+  /** What the manager prepared, for a start in the shell it built (Claude Code's); Codex's start does not read it.
+   *  The options it reads there (LocalLaunchShellOptions) are this request's own `options`, passed once. */
+  readonly prepared?: LocalLaunchPrepared
   readonly win: BrowserWindow
   readonly sessionId: string
   readonly id: ProviderId
@@ -702,7 +685,7 @@ export const CLAUDE_TRANSCRIPTS_MAX = 512
 /** S2.7: a run's provider part as the doors hand it (sessions/session-directory.ts RunPart). */
 export interface LifecycleRunPart { readonly id: ProviderId; readonly part: unknown }
 
-/** 2.1.3-beta.19 section 2 (aicc_planning#439): the PTY manager's
+/** 2.1.3-beta.19 section 2: the PTY manager's
  *  per-session records and the launch bindings' doors a provider's lifecycle
  *  object uses (sessions/launch-bindings.ts LaunchBindingPorts and its
  *  helpers, by shape). Several are Codex's records, kept in core until they
@@ -751,7 +734,7 @@ export interface LifecycleCore {
   codexRunWriters(codexRun: IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void }
   bindCodexLease(sessionId: string, lease: AccountLease): void
   bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void }): { filter(data: string): string }
-  /** B1e (aicc_planning#423): a gateway token the kill before a take-over
+  /** B1e: a gateway token the kill before a take-over
    *  kept for a session served while its tab was not shown is settled:
    *  `replaced` when the take-over wrote its own over it. */
   settleServedToken(sessionId: string, replaced?: boolean): void
@@ -769,20 +752,91 @@ export interface LocalLaunchCore extends LifecycleCore {
   closeRunScreens(sessionId: string): void
   typeAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<unknown>
   askLaunchFolderHolds(folder: string | undefined, launchFolder: string): boolean
-  spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions): IPty
+  spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions & { useConpty?: boolean }): IPty
   noteAgentRunFolder(proc: IPty, sessionId: string, folder: string): void
   watchBundledConptyEarlyExit(sessionId: string, proc: IPty): void
+  /** The per-run files (settings, tool config) and the gateway token a start took, given back: for a start that
+   *  failed after taking them, and for the session's end. */
+  releaseRunFiles(sessionId: string): void
+  releaseRunToken(sessionId: string): void
+  removeFailedLaunchFiles(sessionId: string): void
+  /** The conversation a Restart or an account switch captured for the tab, taken once and never for a later
+   *  start (sessions/launch-bindings.ts). */
+  resumeTargetTaken(sessionId: string): { uuid: string; cwd: string } | undefined
+  /** The folder the app keeps its own files in. */
+  resourcesDirectory(): string
+}
+
+/** One side process a launch owns beside the tab's terminal (a private server
+ *  the program is a client of, not the shared one a user may run): started with
+ *  the tab's run and ended with it, by the tab's restart, its close and its
+ *  end. The tab's checklist items (tab, restartClose) are the harness's to do
+ *  with it; the app only ends what the launch started. A harness whose program
+ *  needs none has none.
+ *
+ *  NOT WIRED YET. This is the definition: the app's release table has no row
+ *  that calls `stop`, and only a local launch can declare one (a held launch
+ *  and a machine's launch have no member for it). A harness that sets it today
+ *  would leak what it started. Both come with the first harness that owns a
+ *  side process. */
+export interface LaunchSideProcess {
+  /** Ends the process and what it holds (its credential, its port). Idempotent
+   *  and never throws; ends only what this launch started. */
+  stop(): void
 }
 
 /** What a local launch started: the session's terminal, and when (taken
  *  right before the spawn: the moment the session became not indexed, when
- *  it launched so). */
+ *  it launched so). `sideProcess`: the one side process the launch owns, if
+ *  any (LaunchSideProcess; not wired yet: nothing stops it). */
 export interface LocalLaunchStarted {
   readonly ptyProcess: IPty
   readonly launchedAt: number
+  readonly sideProcess?: LaunchSideProcess
+  /** A start in the shell the PTY manager prepared (Claude Code's) always answers the first two: the folder it
+   *  launched in, and the conversation it resumes (or null). A start that does not move the folder answers
+   *  neither, and the manager reads the folder it gave. */
+  readonly launchCwd?: string
+  readonly conversation?: string | null
+  /** The launch line the manager types into that shell after its short wait, while the run is still the registered
+   *  one (absent: the program was started directly, and nothing is typed). */
+  readonly typedLine?: string
 }
 
-/** 2.1.3-beta.19 section 2 (aicc_planning#439): how a provider whose CLI is
+/** What the PTY manager prepares for a local session whose CLI is started in the shell it built (Claude Code's):
+ *  the shell and the variables of its launch, the account it runs under, the worktree its session says, and
+ *  the doors of what it keeps. A start that is handed none (Codex's) does not read them. */
+export interface LocalLaunchShellOptions extends LocalLaunchOptions {
+  readonly legacyVersion?: { enabled: boolean; version: string }
+  readonly provider?: ProviderId
+  readonly agentsConfig?: ReadonlyArray<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
+  readonly effortLevel?: string
+  readonly model?: string
+  readonly permissionMode?: string
+  readonly extraArgs?: string
+}
+
+export interface LocalLaunchPrepared {
+  readonly spawnCmd: string
+  readonly spawnArgs: string[]
+  readonly finalSpawnEnv: Record<string, string>
+  readonly resolvedProfileId: string | undefined
+  readonly designatedWorktree: string | null
+  readonly askCeiling: string | undefined
+  /** Notes a folder the launch could not check (the managed launch's preflight record). */
+  recordUnverifiedDirectory(directory: string): void
+  /** Called once the process is started, so a failure after it ends it. */
+  started(proc: IPty): void
+  /** The manager's own steps the start asks for: which program it runs (and the version it is pinned to),
+   *  where the resume list's script is, the check that a folder it launches in is one the project settings
+   *  check covered, and the environment of an Ask Conductor launch inside its git ceiling. */
+  resolveProgram(legacyVersion?: { enabled: boolean; version: string }): { cmd: string; args: string[] }
+  getResumePickerPath(forResumeList: boolean): string | null
+  assertGatedDirectory(options: unknown, actual: string, what: string, record: (directory: string) => void): void
+  askGitEnvironment(env: NodeJS.ProcessEnv, ceiling: string, platform: NodeJS.Platform): NodeJS.ProcessEnv
+}
+
+/** 2.1.3-beta.19 section 2: how a provider whose CLI is
  *  the terminal's own program starts a local session (a `direct` launch,
  *  src/main/pty-manager.ts launchStyleOf). The PTY manager asks the session's
  *  provider for it through the registry and names no provider: it runs any
@@ -849,7 +903,7 @@ export interface LifecycleFacts {
   readonly pick?: ResumePick
 }
 
-/** 2.1.3-beta.19 section 2 (aicc_planning#439): what the app makes around a
+/** 2.1.3-beta.19 section 2: what the app makes around a
  *  provider's local session and drops when it ends, the provider's own part
  *  (S2 of the seam audit). The launch bindings (sessions/launch-bindings.ts)
  *  ask the session's provider for it through the registry, never by its
@@ -903,6 +957,17 @@ export interface ProviderLifecycle<Bind = unknown> {
   hookTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore): boolean
   /** A hook's event, after its transcript path. */
   hookEvent?(e: { sessionId?: unknown; event?: unknown; payload?: unknown }, core: LifecycleCore): void
+  /** The carry of a switched conversation's workflow journals (HDEF39 PR 2): a Switch Account that carried the
+   *  conversation goes on under a new id, and the old companion folder's journals are copied under it once the
+   *  new id is reported. The app tells every registered lifecycle that holds one: a launch of the tab (null: one
+   *  that runs no such session here), a transcript path its hooks or status line reported, and a close that is not a
+   *  Restart. A door never throws. The prompts a session that stayed on the conversation sends come through
+   *  `hookEvent`. */
+  switchCarry?: {
+    launched(sessionId: string, launch: { account: string; resumes: string | null | undefined } | null): void
+    reported(sessionId: string, transcriptPath: string): void
+    forget(sessionId: string): void
+  }
   /** The teardown's second part, the provider's half: its run's records go now; the answer, when it has a telemetry,
    *  stops it at that telemetry's place in the teardown. */
   unbindTelemetry?(sessionId: string, keptForUpdate: boolean, core: LifecycleCore): (() => void) | null
@@ -963,7 +1028,7 @@ export interface TelemetryOptions {
   /** The pick file's folder as it was made: no pick is read, and nothing
    *  there removed, unless it is still that folder. */
   pickFolder?: PickFolderIdentity
-  /** A take-over of a launch through the picker (aicc_planning#419): the
+  /** A take-over of a launch through the picker: the
    *  decision the last run's watcher read, read here as the first. */
   picked?: ResumePick['decided']
   /** `certain` (P3.6): false when the rollout could have been another
@@ -989,10 +1054,10 @@ export interface TelemetryOptions {
 
 export interface TelemetrySource {
   /** Stop the underlying watcher / tail when the session ends.
-   *  `keepPickFolder` (aicc_planning#419): an app update keeps the session
+   *  `keepPickFolder`: an app update keeps the session
    *  running, so its pick folder stays for its resume picker. */
   stop(opts?: { keepPickFolder?: boolean }): void
-  /** Codex (aicc_planning#419): the launch's pick, while its folder is still
+  /** Codex: the launch's pick, while its folder is still
    *  the one made; null otherwise. */
   pick?(): ResumePick | null
   /** Codex (P3.10): the session's own hook reported `rolloutPath` as the
@@ -1010,7 +1075,7 @@ export interface TelemetrySource {
   recheckShared?(): boolean
 }
 
-/** 2.1.3-beta.15 B3 (aicc_planning#393): one key a quit types into a
+/** 2.1.3-beta.15 B3: one key a quit types into a
  *  session's CLI: `data`, written `atMs` after the quit began. */
 export interface ExitKey {
   readonly data: string
@@ -1026,22 +1091,74 @@ export interface HistorySession {
   lastModified: number
 }
 
+/** Where a harness's own event stream sends what it reports for one session
+ *  (ProviderStatusStream). */
+export interface StatusStreamSink {
+  /** One status the stream reported, as it happened. */
+  status(status: HarnessStatus): void
+  /** The stream is connected, the first time and after every reconnect: the
+   *  status as it stands now, read again, or null when the program says none.
+   *  A stream may drop what it misses while it is down, so no status a gap
+   *  hid is ever assumed: this is how the app learns it. Called before any
+   *  later `status` of that connection. */
+  connected(current: HarnessStatus | null): void
+}
+
+/** A program's own event stream as the source of a session's status and events
+ *  (the status and events items of the harness checklist), for a program that
+ *  reports them itself instead of through hooks (a client of a server that
+ *  streams its sessions' events). The package subscribes per session and says
+ *  what it reads in the three states the app shows; a harness with hooks, or
+ *  none, has no stream, and the screen stays the fallback of the status item.
+ *  Never a way to read the program's content: states only.
+ *
+ *  NOT WIRED YET. This is the definition: nothing in the app subscribes to a
+ *  stream or turns what it reports into a session's attention, so a harness
+ *  that sets one today is read by nobody. Hooks and the screen are the only
+ *  sources the app reads. The subscription, and its read again at every
+ *  reconnect, come with the first harness that has a stream. */
+export interface ProviderStatusStream {
+  /** Subscribe to the program's event stream for `sessionId`. Returns the way to
+   *  stop: after `stop`, the sink is called no more. Never throws; a stream that
+   *  cannot be opened says nothing (the screen's status stands). */
+  subscribe(sessionId: string, sink: StatusStreamSink): { stop(): void }
+}
+
 export interface SessionProvider {
   readonly id: ProviderId
   readonly displayName: string
 
   resolveBinary(legacyVersion?: LegacyVersion): { cmd: string; args: string[] } | null
-  /** See ProviderSpawnCommand. */
-  buildSpawnCommand(opts: SpawnOptions): ProviderSpawnCommand
+  /** See ProviderSpawnCommand. `tabEnv`: the variables a terminal tab carries
+   *  (terminalTabEnv of every registered provider, merged by the caller that
+   *  starts the tab); only a shell tab's launch reads it. */
+  buildSpawnCommand(opts: SpawnOptions, tabEnv?: Readonly<Record<string, string>>): ProviderSpawnCommand
+  /** What this harness's own launch fields are (SpawnPartContract): the one
+   *  field of a launch the core never reads. A launch's `harnessPart` is
+   *  parsed here, and a field that is not this harness's is refused by name. */
+  readonly spawnPart: SpawnPartContract
+  /** Optional: the variables a terminal tab (a shell, which starts no harness)
+   *  carries for this harness, read from the app's settings (null when they
+   *  cannot be read, which is the default). A program the user starts by hand
+   *  in any terminal tab still finds its protective settings there. Every
+   *  registered provider that offers it is asked (terminalTabEnvOf), so the
+   *  shared part of a launch names none. */
+  terminalTabEnv?(settings: Readonly<Record<string, unknown>> | null): Record<string, string>
   /** Whether `data` shows the provider's UI running. `commandSent`: whether
    *  the launch command has been written yet (Claude reads more of the screen
    *  as its UI once it has; absent = it has). */
   detectUiRunning(data: string, commandSent?: boolean): boolean
-  /** 2.1.3-beta.15 B3 (aicc_planning#393): the keys a quit types into this
+  /** 2.1.3-beta.15 B3: the keys a quit types into this
    *  provider's CLI when the app started it, in order, each at its time from
    *  the quit's start. Only the session input module types them
    *  (sendExitKeys, for the PTY manager's gracefulExitPty). */
   readonly exitKeys: readonly ExitKey[]
+
+  /** Optional: the program's own event stream as the source of a session's
+   *  status and events, for a harness that reports them itself and not through
+   *  hooks (ProviderStatusStream; not wired yet: nothing subscribes). Neither
+   *  shipped harness has one: their hooks do. */
+  readonly statusStream?: ProviderStatusStream
 
   /** Optional -- Claude only; Codex has no statusline shim. */
   deployStatuslineScript?(resourcesDir: string): Promise<void>
@@ -1112,7 +1229,7 @@ export interface SessionProvider {
    *  order, it makes each this user's alone and reads it back; on Windows in
    *  one PowerShell call). A no-op while they are still ready. Resolves
    *  whether the launch's hook folder is ready. Never throws. `kept`
-   *  (2.1.3-beta.14, S16 step 4, aicc_planning#359): the per-launch hook
+   *  (2.1.3-beta.14, S16 step 4): the per-launch hook
    *  folders the session helper's records of the sessions an app update kept
    *  running name, asked when left-behind folders are swept; the sweep passes
    *  those by, whatever their age. */
@@ -1124,7 +1241,7 @@ export interface SessionProvider {
    *  left-behind folders removes one; any other path is left as it is. Never
    *  throws. */
   removeSessionHookFolder?(dir: string): void
-  /** Optional -- Codex (2.1.3-beta.17, aicc_planning#407): at start, remove
+  /** Optional -- Codex (2.1.3-beta.17): at start, remove
    *  the per-launch resume-list folders a run left in the system's temp
    *  folder when it ended without its sessions' own end (a kill, a crash, a
    *  quiet uninstall), a day old or more and holding nothing but what the
@@ -1138,7 +1255,7 @@ export interface SessionProvider {
    *  removeSessionHookFolder takes; the answer removes it the same way. Null
    *  when it cannot be written: nothing is started here. */
   rewriteSessionHooks?(dir: string, sessionId: string, port: number, secret: string): { hookFile: string; dispose(): void } | null
-  /** Optional -- Codex (aicc_planning#419): the pick folder of a session an
+  /** Optional -- Codex: the pick folder of a session an
    *  update kept running, once it is kept no longer: removed as its watcher's
    *  stop removes it, only while it is still the folder made. Never throws. */
   removeSessionPickFolder?(pick: ResumePick): void
@@ -1185,7 +1302,7 @@ export interface SessionProvider {
    *  takes, and whether it reads a copied file itself. Absent: the paste
    *  module pastes no picture into this provider's sessions. */
   readonly clipboardPaste?: ClipboardPasteRule
-  /** Optional (nubbymong/aicc_planning#458): this provider's accounts sign
+  /** Optional: this provider's accounts sign
    *  in on this computer in a tab the app starts the CLI in, so the user only
    *  signs in, when the CLI asks or with its own sign-in command. The
    *  add-account and re-auth tabs ask for it (pty:spawn's
@@ -1194,7 +1311,7 @@ export interface SessionProvider {
    *  starts nothing. Claude Code's alone: the line the tab types is its
    *  shell launch's (buildClaudeSignInLine). */
   readonly localSignInTab?: true
-  /** Optional (aicc_planning#466): the app's transcript binder
+  /** Optional: the app's transcript binder
    *  (src/main/logging/transcript-binder.ts) binds this provider's
    *  transcripts and keeps, for each of its sessions, the durable record of
    *  the conversation it is on (the transcripts database's
@@ -1216,7 +1333,7 @@ export interface SessionProvider {
   configureMcpServer(serverConfig: { name: string; url: string }): Promise<void>
 }
 
-/** 2.1.3-beta.14 B2 (aicc_planning#388): one read of the screen a session
+/** 2.1.3-beta.14 B2: one read of the screen a session
  *  helper's holder keeps for a session (its `screen.read`): the size, the rows
  *  from the top (every row, unless `cut`: then only the bottom ones), and the
  *  window title the session's output last set ('' when it set none; null when
@@ -1238,9 +1355,9 @@ export interface HeldScreenRows {
  *  holder's screen instead, and has no pane (`held`). 2.1.3-beta.21 (ADR-032):
  *  and the CLI's own clipboard image paste (`submitClipboard`). (The door
  *  for a saved image's path, `submitImage` and the `image` member, went with
- *  the path route in 2.1.3-beta.22: aicc_planning#459.)
+ *  the path route in 2.1.3-beta.22.)
  *
- *  2.1.3-beta.18 section 4 (aicc_planning#432; ADR-030 component rows 3 and
+ *  2.1.3-beta.18 section 4 (ADR-030 component rows 3 and
  *  14): each door of the session input module types through the run screen
  *  of the provider that runs the session, by that package's rule for the
  *  door (`retry`, `prompt`, `marker`, `ask`, `clipboard`); a provider with no
@@ -1258,7 +1375,7 @@ export interface SessionRunScreen {
    *  then: a read of the holder's screen, and no pane is opened; none (the
    *  terminal started the usual way, or its holder reads no screen), the pane
    *  is opened then, before that byte is fed. `remote` (2.1.3-beta.25 plan
-   *  phase 3, aicc_planning#481): the run is a tab through the session helper
+   *  phase 3): the run is a tab through the session helper
    *  on another machine, read from its holder there from its open and never
    *  a pane, by the stricter check for a screen a remote machine drew (the
    *  footer naming one of `models`, where known); `sandbox` (2.1.3-beta.35,
@@ -1334,7 +1451,7 @@ export interface SessionRunScreen {
    *  Enter; without one it types nothing more (the user is writing). No path
    *  is typed, and nothing is taken back. Never rejects. */
   clipboard?(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<RunScreenClipboardResult>
-  /** 2.1.3-beta.19 section 6.2 (aicc_planning#440): how long, in ms, a lone
+  /** 2.1.3-beta.19 section 6.2: how long, in ms, a lone
    *  Enter typed while one of this provider's held terminals was detached
    *  waits behind the frame before it once the terminal is attached again
    *  (session-helper/helper-pty.ts, flushQueued), so the CLI reads them
@@ -1344,7 +1461,7 @@ export interface SessionRunScreen {
   readonly heldEnterWaitMs?: number
 }
 
-/** 2.1.3-beta.18 section 4 (aicc_planning#432): what a door of the session
+/** 2.1.3-beta.18 section 4: what a door of the session
  *  input module hands a run screen's member for one run, the session's
  *  terminal process when the door was asked. Every byte a member types goes
  *  through `write`, the module's write port (writePty: its duplicate guard,
@@ -1377,7 +1494,7 @@ export interface RunScreenTyping {
    *  paste, its placeholder). Absent for every other session, and for a tab
    *  whose connection reads no screen now. */
   readonly heldScreen?: () => Promise<HeldScreenRows>
-  /** 2.1.3-beta.25 (aicc_planning#484): for a tab through the session helper
+  /** 2.1.3-beta.25: for a tab through the session helper
    *  on its machine, `data` written into the run the door was asked for once
    *  `after` settles: through the write port while that run is still the
    *  session's; and when the tab is closed, restarted or the app quits
@@ -1405,7 +1522,7 @@ export interface RunScreenTyping {
  *  R3-1); main reads no screen for the session (`no-screen`). */
 export type RunScreenClipboardResult =
   | { outcome: 'placeholder' | 'sent' }
-  /** 2.1.3-beta.31 (planning #536, plan S28): `why`, when the last reading
+  /** 2.1.3-beta.31 (plan S28): `why`, when the last reading
    *  found no prompt, says why in the provider's own word (Claude Code's
    *  run screen: shared/claude-screen.ts ClaudeNotReadyWhy), for the paste
    *  hint's words. A plain word here: provider core names no provider's
@@ -1425,7 +1542,7 @@ export type PasteKey =
 /** ADR-032 (row 14; plan 2.1.3-beta.21 phase 2, 2.1.2): one CLI's own
  *  clipboard image paste, per OS. It replaced the renderer's per-provider
  *  image line (session-capabilities.ts IMAGE_LINES); the line itself went
- *  with the path route in 2.1.3-beta.22 (aicc_planning#459). */
+ *  with the path route in 2.1.3-beta.22. */
 export interface ClipboardPasteRule {
   /** The key the app sends for the CLI's image paste in a session on this
    *  computer: `accountDir` is the config folder the session's launch gave

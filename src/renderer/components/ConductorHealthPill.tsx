@@ -58,9 +58,16 @@ function worst(services: ServiceHealth[], needing: readonly HelperCardModel[] = 
 function worstService(services: ServiceHealth[]): Reading {
   if (!services.length) return { tone: 'grey', word: null, tip: SERVICES_TIP.unknown }
 
+  // A row that wakes on demand is not news while it sleeps or is coming up
+  // for a read (2.1.3-beta.39): it never makes the pill amber for starting,
+  // and a sleeping one is not a stopped service. One that is degraded or has
+  // crashed counts as any row. With nothing else to read, every row counts.
+  const counted = services.filter((r) => !(r.onDemand === true && (r.state === 'stopped' || r.state === 'starting')))
+  const rows = counted.length > 0 ? counted : services
+
   // Pick the row with the highest severity across ALL rows. Falls back to the
   // first of them when severities are tied (e.g. all listening = green).
-  const s = services.reduce((a, b) =>
+  const s = rows.reduce((a, b) =>
     (STATE_SEVERITY[b.state] ?? 0) > (STATE_SEVERITY[a.state] ?? 0) ? b : a
   )
 
@@ -98,7 +105,7 @@ const DOT: Record<Tone, string> = {
   red: 'bg-red',
   grey: 'bg-overlay0',
 }
-/** planning #567 (mockup v7): a cap that is not well is tinted in its tone
+/** Mockup v7: a cap that is not well is tinted in its tone
  *  and says its word in it (styles.css .cap-part[data-tone]). */
 const TONE: Record<Tone, string | undefined> = {
   green: undefined,

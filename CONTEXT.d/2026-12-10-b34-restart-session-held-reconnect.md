@@ -29,8 +29,8 @@ as "let go of a live program and take it over again"; it is not. Built so:
   and Reconnect takes another press. No loop: every round needs a press.
 - A holder known gone by the press (its endpoint is not there: ENOENT or
   ECONNREFUSED, or it refuses the attach) is lost as at any attach again:
-  the tab is told and starts again on its own, at most once a minute
-  (aicc_planning#473), as before. A holder that does not answer (a hello
+  the tab is told and starts again on its own, at most once a minute,
+  as before. A holder that does not answer (a hello
   that never came, a stream that failed for another reason) is not known
   gone: the link is off again, its holder kept, and Reconnect takes another
   press (the recheck round of 2026-12-11, fragment
@@ -80,7 +80,7 @@ the plain end on macOS and Linux and with no taskkill. The file's claim, the
 inventory's taskkill reason and the recheck fragment say so.
 
 ### Security-sensitive touches (ADR-009; betas skip the pass, for the
-### pre-stable round, planning #320)
+### pre-stable round)
 
 1. Two new IPC channels, in shared/ipc-channels.ts, the preload and the
    renderer's types: pty:heldLink (main to renderer, { sessionId, link,

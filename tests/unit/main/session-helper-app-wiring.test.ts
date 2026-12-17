@@ -79,7 +79,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
     releaseForUpdate = vi.fn((tabs: ReadonlySet<string> | null) => tabs?.size ?? 0)
     endsForUpdate = vi.fn(() => h.updateEnds)
     reclaim = vi.fn(() => 0)
-    /** aicc_planning#514: the stand-in keeps each tab whose id ends in 1. */
+    /** The stand-in keeps each tab whose id ends in 1. */
     tabsKeptThroughUpdate = vi.fn((tabs: ReadonlySet<string>) => new Set([...tabs].filter((t) => t.endsWith('1'))))
     serviceState = () => ({ state: this.enabled ? 'ready' : 'off', held: 0, lastError: null })
     constructor(readonly deps: Record<string, unknown>) { h.made.push(this as never) }
@@ -253,7 +253,7 @@ describe('session helper wiring', () => {
   })
 })
 
-// 2.1.3-beta.15 (plan section B1, aicc_planning#397): a start with both
+// 2.1.3-beta.15 (plan section B1): a start with both
 // switches off and nothing to end removes the old helper copies an earlier
 // run left. The clean-up itself (manager.ts removeOldCopiesWithHelperOff) is
 // a fake here; it is checked in session-helper-old-copies.test.ts.
@@ -621,7 +621,7 @@ describe('the Conductor tools through the holder (2.1.3-beta.11, plan section B2
 })
 
 describe("a held Codex session's screen reads (2.1.3-beta.14, plan section B2)", () => {
-  // 2.1.3-beta.31 (planning #536, plan section 3.4): Claude Code's sessions
+  // 2.1.3-beta.31 (plan section 3.4): Claude Code's sessions
   // too, so a held tab's paste and canvas markers read its holder's screen.
   it("the manager gets the screen reads, with the title, for Claude Code's and Codex's sessions only", () => {
     h.settings = { agentSessionsThroughHelper: true }

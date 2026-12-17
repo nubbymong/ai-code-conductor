@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// The sessions a machine's helper keeps (plan 2.1.3-beta.19 section 1.2;
-// aicc_planning#437; planning #518), on the Machines page as 2.1.3-beta.32
+// The sessions a machine's helper keeps (plan 2.1.3-beta.19 section 1.2),
+// on the Machines page as 2.1.3-beta.32
 // lane L6 draws them (the approved mockup "Accounts and Machines" v3): a
 // count and a chip each on the machine's card, and a row each in its bar's
 // Running section, with the session's word as its chip's label ("In a tab",

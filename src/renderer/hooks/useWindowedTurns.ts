@@ -18,6 +18,7 @@
 // `messages` is the mounted pages flattened in (run.startedAt, idx) order with
 // (runId, idx) dedup so a boundary message is never double-rendered.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 /** One stitched transcript message (shape mirrors `logs2:readMessages`). */
 export interface Logs2Message {
@@ -145,8 +146,51 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     [sk],
   )
 
+  // The tail of the live window, read again: new turns extend it (a push) and a
+  // page shown again catches up (below).
+  const refreshTail = useCallback(() => {
+    const myGen = genRef.current
+    // Refresh the tail page (page index 0). New turns extend it; we re-read
+    // 'tail' so /clear & relaunch dividers from the worker land correctly.
+    read('tail')
+      .then((tail) => {
+        if (genRef.current !== myGen) return
+        if (!followRef.current) return
+        // A read that succeeded is what the view reports, with rows or none: an
+        // earlier read's failure (the first one, while the log worker started) is over.
+        setError(null)
+        setPages((prev) => {
+          const next = new Map(prev)
+          next.set(0, tail)
+          // Following means the tail page is the newest mounted; enforce cap
+          // by dropping the OLDEST (lowest index) page if we somehow exceed.
+          enforceCapNewest(next)
+          return next
+        })
+      })
+      .catch(() => {
+        /* transient; the next push retries */
+      })
+  }, [read])
+
   // ---- Initial load (tail) + re-init on scope change -----------------------
+  // The scope key whose first read has landed. A page that is hidden has this
+  // effect set up again when it is shown (PageHost): that is not a new scope, so
+  // the window the reader had is kept (older pages loaded, a jump's window,
+  // where they are) and a reader still following has the tail read again.
+  const loadedKey = useRef<string | null>(null)
+  // Did the surface this hook draws in leave the screen since it last followed? A
+  // session's Logs pane stays mounted in its tab while another tab shows (a page is
+  // let go by its host instead); it hears nothing while off screen, so it is behind
+  // when it returns.
+  const missed = useRef(false)
   useEffect(() => {
+    if (loadedKey.current === sk) {
+      missed.current = false
+      if (followRef.current) refreshTail()
+      return
+    }
+    loadedKey.current = null
     const myGen = ++genRef.current
     setLoading(true)
     setError(null)
@@ -161,6 +205,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     read('tail')
       .then((tail) => {
         if (cancelled || genRef.current !== myGen) return
+        loadedKey.current = sk
         const next = new Map<number, Logs2Message[]>()
         next.set(0, tail)
         setPages(next)
@@ -179,36 +224,29 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     }
     // `read` is identity-stable per scope key (`sk`), so this re-runs exactly
     // when the scope changes — the intended re-init trigger.
-  }, [read])
+  }, [read]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Live follow: subscribe to LOGS2_NEW_MESSAGES ------------------------
+  // Only while on screen (LG1): a Logs pane in a tab that is not shown hears
+  // nothing and reads nothing, and the log worker follows live only for a view that
+  // is on screen. Back on screen, a reader who follows reads the tail page once
+  // (the init effect above did already when a page host set this up again).
+  const onScreen = useSurfaceOnScreen()
   useEffect(() => {
+    if (!onScreen) { missed.current = true; return }
+    if (missed.current) {
+      missed.current = false
+      if (followRef.current) refreshTail()
+    }
     const unsub = window.electronAPI.logs2.onNewMessages((e) => {
       if (!pushMatchesScope(scopeRef.current, e)) return
       if (!followRef.current) return // scrolled up — don't yank the user down
-      const myGen = genRef.current
-      // Refresh the tail page (page index 0). New turns extend it; we re-read
-      // 'tail' so /clear & relaunch dividers from the worker land correctly.
-      read('tail')
-        .then((tail) => {
-          if (genRef.current !== myGen) return
-          if (!followRef.current) return
-          setPages((prev) => {
-            const next = new Map(prev)
-            next.set(0, tail)
-            // Following means the tail page is the newest mounted; enforce cap
-            // by dropping the OLDEST (lowest index) page if we somehow exceed.
-            enforceCapNewest(next)
-            return next
-          })
-        })
-        .catch(() => {
-          /* transient; the next push retries */
-        })
+      refreshTail()
     })
     return unsub
-    // Re-subscribe only when the scope key changes (via the stable `read`).
-  }, [read])
+    // Re-subscribe when the scope key changes (via the stable `read`) and when the
+    // surface comes on or goes off screen.
+  }, [read, refreshTail, onScreen])
 
   // ---- Scroll-top: load the next OLDER page --------------------------------
   const loadOlder = useCallback(async () => {
@@ -274,6 +312,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
         next.set(0, forward)
         if (older.length > 0) next.set(-1, older)
         setPages(next)
+        // The window is the reader's now, as the first read's was.
+        loadedKey.current = scopeKey(scopeRef.current)
       } catch (e) {
         if (genRef.current !== myGen) return
         setError(e instanceof Error ? e : new Error(String(e)))

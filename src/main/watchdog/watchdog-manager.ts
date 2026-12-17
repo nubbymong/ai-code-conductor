@@ -201,7 +201,7 @@ export interface WatchdogSessionInfo {
   /** Ask Conductor sessions are ephemeral one-shot surfaces: a watchdog badge
    *  on one confuses more than it helps, so they never arm one (#266 MAJOR-5). */
   ask?: boolean
-  /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): a tab through the
+  /** 2.1.3-beta.25 plan phase 3: a tab through the
    *  session helper on another machine (with `ssh`), armed at its first
    *  attach (remote-helper/index.ts, watchdog/remote-helper-tab.ts). A Codex
    *  session is watched on another machine only so. */
@@ -311,10 +311,10 @@ interface Entry {
    *  if the same status comes back for a new incident. */
   status: WatchdogStatus
   incident: number
-  /** 2.1.3-beta.13 B2 (aicc_planning#370): the last window title the pane's
+  /** 2.1.3-beta.13 B2: the last window title the pane's
    *  output set (null: none yet), for Codex's send gate (codex-patterns.ts). */
   title: string | null
-  /** 2.1.3-beta.32 D52 (aicc_planning #562): the background task rows under
+  /** 2.1.3-beta.32 D52: the background task rows under
    *  the prompt as the last scan read them, the moment one last changed, and
    *  the flag (patterns.ts nextSubflowTrack). Read at every scan. */
   subflows: SubflowTrack
@@ -491,7 +491,7 @@ export class WatchdogManager {
     return true
   }
 
-  // 2.1.3-beta.32 D52 (aicc_planning #562): read the session's background task
+  // 2.1.3-beta.32 D52: read the session's background task
   // rows at this scan, silent or not, and step the flag. Returns true when the
   // flag flipped, so the pass fires one onHealthChange, as a flip of silent
   // does. A session whose rows cannot be read (not a Claude Code pane, a read

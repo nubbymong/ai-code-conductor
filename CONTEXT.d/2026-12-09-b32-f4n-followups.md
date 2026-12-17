@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.32 round F4n, the independent recheck of F4 and the L15 open point: six findings (planning #551, #540, #567, #553, #565)
+## 2026-12-09 -- beta.32 round F4n, the independent recheck of F4 and the L15 open point: six findings
 
 Branch fix/b32-f4-followups, base 40d6975f0. The owner approved the beta.32 scope on 2026-12-08
 ("Yes") and said "Dont worry just get on with it i trust your judgement" to the build. The

@@ -1,5 +1,5 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening). [CI] [VM] only -- never run on the owner's machine.
-// rc.15 review R4 (Codex, 2026-09-06; aicc_planning#50): the reviewer's own
+// rc.15 review R4 (Codex, 2026-09-06): the reviewer's own
 // characterization (evidence/accounts-rotation.review.test.ts, first case)
 // flipped into the desired behaviour, credit Codex rc.15 stability review; RED
 // against 7ef62a2e before this change. The positive controls are labelled.
@@ -35,8 +35,12 @@ vi.mock('../../../src/main/account-web/account-pane', () => ({ closeAccountPanes
 import * as profiles from '../../../src/main/account-profiles'
 import * as identity from '../../../src/main/claude-account-identity'
 import { registerAccountProfilesHandlers } from '../../../src/main/ipc/account-profiles-handlers'
-import { fetchAccountUsage, _resetLiveUsageForTest, _resetSnapshotsForTest } from '../../../src/main/usage/account-usage'
+import { fetchAccountUsage, _resetLiveUsageForTest, _resetSnapshotsForTest, setClaudeUsageRead } from '../../../src/main/usage/account-usage'
+import { claudeUsageRead } from '../../../src/main/providers/claude/usage-read'
 import { IPC } from '../../../src/shared/ipc-channels'
+
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+setClaudeUsageRead(claudeUsageRead)
 
 const {
   _setRootsForTest, createProfile, upsertProfile, getProfileConfigDir, getAccountIdentityDir,

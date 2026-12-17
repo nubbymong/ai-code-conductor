@@ -60,7 +60,7 @@ describe('tips for one operating system', () => {
 })
 
 // The resources folder is the user's choice at first-run setup (and since
-// 2.1.3-beta.22 the settings follow it, aicc_planning#452), and a new install
+// 2.1.3-beta.22 the settings follow it), and a new install
 // on macOS defaults to AI Code Conductor, not the old Claude Conductor: a Mac
 // tip that names one fixed folder is wrong for both. The Windows variants
 // already say this.
@@ -80,8 +80,8 @@ describe('the macOS tips that name the resources folder', () => {
 // The tip about removing the app is two tips, not one with a Windows variant:
 // its short text and title differ by system too, and a platform variant
 // replaces only the body and the focus hint. One tip with a Windows variant
-// once showed the Windows uninstaller to a Linux user (until
-// aicc_planning#477 the Windows text went to every system but a Mac), and its
+// once showed the Windows uninstaller to a Linux user (the
+// Windows text went to every system but a Mac), and its
 // one summary line said "uninstalling" on a Mac and Linux, which have no
 // uninstaller.
 describe('the tip about removing the app, on each system', () => {
@@ -131,7 +131,7 @@ describe('the tip about removing the app, on each system', () => {
   })
 })
 
-// aicc_planning#477: resolveBody and resolveFocusHint gave every system that
+// resolveBody and resolveFocusHint gave every system that
 // was not a Mac the Windows text, and TipCard passed them only whether it ran
 // on a Mac. On Linux the Credential Storage tip said passwords were protected
 // by Windows DPAPI, and the Resources Folder tip gave a %LOCALAPPDATA% path.

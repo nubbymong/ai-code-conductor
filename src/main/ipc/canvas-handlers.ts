@@ -336,7 +336,7 @@ const renderSourceSchema = z.discriminatedUnion('mode', [
 ])
 
 const getStateSchema = z.object({ sessionId: sessionIdSchema }).strict()
-/** 2.1.3-beta.31 (planning #536, RC2): one of the session's decisions, by the
+/** 2.1.3-beta.31 (RC2): one of the session's decisions, by the
  *  record's key (session-helper/protocol.ts INBOX_KEY_RE). */
 const decisionNoticeSchema = z
   .object({ sessionId: sessionIdSchema, key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/) })
@@ -709,7 +709,7 @@ const agentMarkerSchema = z
       .max(CANVAS_MARKER_MAX_LINE)
       .transform((s) => s.replace(MARKER_CONTROL_CHARS_RE, ' ').trim())
       .refine((s) => s.length > 0, { message: 'marker line is empty' }),
-    // 2.1.3-beta.31 (planning #536, lane L7): the decision the line tells,
+    // 2.1.3-beta.31 (lane L7): the decision the line tells,
     // from the canvas's own fields, so the app's decision record keys it by
     // its canvas and review (or version) and not by the line's words.
     ref: z
@@ -898,7 +898,7 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     // Resolved HERE from main's own spawn record, never accepted from the
     // renderer, so a caller cannot ask to see another project by naming it.
     const projectCwd = canvasCwdForSession(sessionId)
-    // 2.1.3-beta.31 (planning #536, RC2): a round whose decision has not
+    // 2.1.3-beta.31 (RC2): a round whose decision has not
     // reached the agent is worded so ("not yet with the agent").
     const undelivered = undeliveredReviewsByCanvas()
     return buildLibraryRows({
@@ -1137,7 +1137,7 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     const { sessionId, canvasId, line, ref } = agentMarkerSchema.parse(args)
     const allowed = canvasArtifactMutationAllowed(sessionId, canvasId)
     if (!allowed.ok) return { delivery: 'refused' as const, reason: allowed.reason }
-    // 2.1.3-beta.31 (planning #536): a line that names a canvas names the one
+    // 2.1.3-beta.31: a line that names a canvas names the one
     // this marker is filed on, which its session owns (checked above): never
     // a claim about another canvas. Its review or version is the record's key
     // when the renderer named none.
@@ -1546,7 +1546,7 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     resolveClaudeMarkerAnswer(answer)
   })
 
-  // 2.1.3-beta.31 (planning #536, RC2; plan section 3.4): the visible failure.
+  // 2.1.3-beta.31 (RC2; plan section 3.4): the visible failure.
   // The session's decisions that have not reached its agent, read from the
   // app's record; Send again (it types a line into a live session, after a
   // claim, so the app window's main frame only, as every channel here); and

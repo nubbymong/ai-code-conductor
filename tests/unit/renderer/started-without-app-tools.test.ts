@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.35 (planning #579, review round 2): a local Claude Code start
+ * 2.1.3-beta.35: a local Claude Code start
  * whose token files could not be made started without the app's hooks and
  * tools, and main says so in the start's answer (`withoutAppTools`). The tab
  * says it in its toast as one state and one action (#565: no sentence):

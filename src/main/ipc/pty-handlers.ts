@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, endSshRemoteForRestart, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
@@ -21,13 +21,12 @@ import { localSignInProvider } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
 import { isPartnerPtyId, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
-import { providerCapability, tryGetProvider, tryGetProviderPackage } from '../providers/core'
+import { providerCapability, requestPartProblems, tryGetProvider, tryGetProviderPackage } from '../providers/core'
 import type { ConversationCarryNotice } from '../../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logUserInput, isDebugModeEnabled } from '../debug-capture'
 import { logInfo } from '../debug-logger'
-import { isValidLegacyVersion } from '../../shared/legacy-version'
 import { loadCredential } from '../credential-store'
 import { readConfig } from '../config-manager'
 import { collectCommandSecrets } from '../command-secrets'
@@ -56,11 +55,6 @@ import {
   EXTRA_ARGS_CHARSET_RE,
   extraArgsBaseProblem,
   claudeExtraArgsProblem,
-  codexExtraArgsProblem,
-  CODEX_MODEL_MAX,
-  CODEX_MODEL_RE,
-  CODEX_EFFORTS,
-  CODEX_PRESETS,
 } from '../sanitize-restored-spawn-options'
 import { claudeLaunchHostOf, LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
@@ -78,7 +72,7 @@ import {
 } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
-import { forgetLocalClaudeCarry } from '../sessions/local-journal-carries'
+import { carryForgotten } from '../sessions/carry-doors'
 import { noteConfigLaunch } from '../config-accounts'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
@@ -179,7 +173,7 @@ const sshSchema = z.object({
     shell: z.enum(['bash', 'sh']).optional(),
   }).optional(),
 }).superRefine((s, ctx) => {
-  // 2.1.3-beta.31 (plan step L10.2, planning #543): `remoteOs` here is the
+  // 2.1.3-beta.31 (plan step L10.2): `remoteOs` here is the
   // resolved one: the spawn handler lays Windows over a copy of the request
   // for this check where the tab's machine was added as a Windows machine
   // (shared/remote-os.ts withResolvedRemoteOs), so a config made in the New
@@ -214,7 +208,7 @@ export const CODEX_CARRY_EXIT_WAIT_MS = 5_000
  *  in the help folder to end before it is rebuilt. Past it, with one still
  *  running, the spawn starts nothing (fails closed). */
 export const ASK_HELP_RUNS_END_WAIT_MS = 5_000
-/** 2.1.3-beta.35 (planning #579): how long an Ask Conductor start waits for
+/** 2.1.3-beta.35: how long an Ask Conductor start waits for
  *  its help folder made ready ahead, off the main thread
  *  (prepareHelpWorkspaceAhead), once the runs in it have ended: as long as a
  *  session start waits for its token files (SPAWN_FOLDERS_WAIT_MS). Past it
@@ -355,7 +349,7 @@ export function countSshClaudeLaunches(): number {
   return sshClaudeLaunches.size
 }
 
-/** planning #556 (beta.32 lane L3b): the tabs Resume restored (pty:tabsRestored)
+/** beta.32 lane L3b: the tabs Resume restored (pty:tabsRestored)
  *  whose first start has not been asked for yet. Only such a start is held for
  *  the first reading of the PowerShell profile (holdForProfileRead in
  *  pty:spawn): that reading begins at the app's start, and a tab restored then
@@ -378,7 +372,7 @@ function noteRestoredTabsNotStarted(ids: readonly string[]): void {
 }
 
 /**
- * planning #556 (beta.32 lane L3b): whether a local Claude Code session start
+ * beta.32 lane L3b: whether a local Claude Code session start
  * would start directly once the PowerShell profile's reading is in hand, by
  * the launch's own rule (claude-direct-launch.ts claudeStartWay, asked with
  * the reading taken as in hand): the switch "Start in PowerShell" off (the
@@ -478,7 +472,7 @@ export const spawnOptionsSchema = z.object({
   // on the tab's machine, through the session helper only (remote-helper/index.ts
   // signInPty: never the usual SSH path). Only `true`; it does nothing without `ssh`.
   remoteAccountSignIn: z.literal(true).optional(),
-  // nubbymong/aicc_planning#458: a sign-in tab on this computer (useAddAccount,
+  // A sign-in tab on this computer (useAddAccount,
   // useReauthAccount). With shellOnly and no SSH, main starts the installed
   // Claude Code in the tab (pty-manager, with local-sign-in-tab.ts
   // localSignInLine), so the user only signs in there (when it asks, or with
@@ -490,7 +484,7 @@ export const spawnOptionsSchema = z.object({
   // not set up here), so Claude Code never runs in it on this computer's own
   // Claude sign-in. Nor on an account that is inactive: pty-manager refuses
   // that tab before anything starts (local-sign-in-tab's
-  // assertSignInTabAccountActive, nubbymong/aicc_planning#463).
+  // assertSignInTabAccountActive).
   localAccountSignIn: z.literal(true).optional(),
   // Session kind flag: an Ask Conductor one-shot. Used only to keep a watchdog
   // off that ephemeral surface (#266 MAJOR-5); no spawn coordinate.
@@ -498,40 +492,10 @@ export const spawnOptionsSchema = z.object({
   // Task 9: per-config logging opt-out (DEFAULT-TRUE; only false disables).
   loggingEnabled: z.boolean().optional(),
   useResumePicker: z.boolean().optional(),
-  // planning #533 (plan D32): start a new conversation, resuming none. main
+  // Plan D32: start a new conversation, resuming none. main
   // reads it only through resumeUnlessFresh (fresh-conversation.ts), so it
   // can only remove a resume, never add one.
   freshConversation: z.boolean().optional(),
-  legacyVersion: z.object({
-    enabled: z.boolean(),
-    version: z.string(),
-  }).refine((lv) => !lv.enabled || isValidLegacyVersion(lv.version), {
-    // P0.3. Since 2.1.1-beta.3 no launch uses the version: a Claude Code
-    // version pinned in an older release is not used, and the launch starts
-    // the installed Claude Code. An enabled pin must still be strict semver,
-    // so a malformed one is refused here rather than carried on. Disabled
-    // configs may carry a stale or empty version; leave those alone.
-    path: ['version'],
-    message: 'legacyVersion.version must be valid semver when enabled',
-  }).optional(),
-  // Bounded, not charset-guarded. `prompt` and `description` are free-form
-  // natural language -- a metacharacter charset here would break the feature
-  // for anyone writing an ordinary English sentence, so it is the wrong control.
-  //
-  // The real control is that this value never reaches a shell as command TEXT:
-  // it is JSON-stringified and single-quote-escaped for the launch shell, and
-  // scripts/resume-picker.js re-spawns with shell:false so there is no second,
-  // unescaped parse (see buildSpawnTarget there -- shell:true on Windows
-  // concatenated argv into a cmd.exe command line, which made this field a
-  // command-execution path). These bounds are defence in depth against an
-  // oversized payload, not the injection boundary.
-  agentsConfig: z.array(z.object({
-    name: z.string().max(200),
-    description: z.string().max(2000),
-    prompt: z.string().max(100_000),
-    model: z.string().max(64).optional(),
-    tools: z.array(z.string().max(200)).max(200).optional(),
-  })).max(200).optional(),
   // PERMISSIVE by design (spec 2026-06-11 §4): a registry-validated enum here
   // re-creates the restore crash — capping at low/medium/high made a restored
   // xhigh/max/ultracode session throw. Unknown levels flow through to the
@@ -587,7 +551,7 @@ export const spawnOptionsSchema = z.object({
   // permissionMode note above) — the collapse/trailing-backslash analysis
   // stays here, the values live in src/shared/extra-args.ts (re-exported by
   // sanitize-restored-spawn-options.ts), which the session dialog reads too.
-  // aicc_planning #544 part 2, review fix round (NIT): the words' rule (the
+  // Review fix round (NIT): the words' rule (the
   // backslash-collapsed match above, and everything else the table refuses)
   // is the object's check below, which also sees the launch's permission
   // mode and machine, so each refusal is ONE issue with its own reason; the
@@ -599,7 +563,6 @@ export const spawnOptionsSchema = z.object({
     (v) => !v.endsWith('\\'),
     { message: 'extraArgs must not end in a backslash' },
   ).optional(),
-  disableAutoMemory: z.boolean().optional(),
   enableCodexReview: z.boolean().optional(),
   // T8b (bug #5): app-relaunch exact-conversation resume target.
   // FIX 4: the uuid is interpolated UNQUOTED into the spawn shell command, so
@@ -619,29 +582,6 @@ export const spawnOptionsSchema = z.object({
   profileId: z.string().optional(),
   // One of the app's provider ids (provider-id-schema.ts).
   provider: providerIdSchema.optional(),
-  codexOptions: z.object({
-    // Bounded and charset-limited like the Claude model above: it becomes a
-    // launch argument. The value list lives in sanitize-restored-spawn-options.ts
-    // so the fail-open sanitizer drops exactly what this parse would reject.
-    model: z.string().max(CODEX_MODEL_MAX).regex(CODEX_MODEL_RE).optional().or(z.literal('')),
-    // An allowlist, never a free string: it becomes `-c model_reasoning_effort=<value>`.
-    // The list lives with the sanitizer, which drops exactly what this rejects (P3.8).
-    reasoningEffort: z.enum(CODEX_EFFORTS).optional(),
-    // P3.8 (L2; round 2, PM1): 'plan' launches read-only, as 'read-only' does,
-    // then Codex's own /plan is typed into its first ready prompt (renderer,
-    // lib/codexComposer.ts).
-    permissionsPreset: z.enum(CODEX_PRESETS),
-    // P3.11 (row 62): the extraArgs field for Codex -- the same cap and
-    // charset, plus Codex's own refusals (the flags the app sets, the account,
-    // provider and endpoint settings, and a word Codex reads as a command);
-    // one rule (src/shared/extra-args.ts) for the dialog, this parse, the
-    // sanitizer (which drops exactly what this rejects, on every spawn) and the
-    // launch builder. Each word becomes one argument.
-    extraArgs: z.string().max(EXTRA_ARGS_MAX).regex(EXTRA_ARGS_CHARSET_RE).superRefine((v, ctx) => {
-      const problem = codexExtraArgsProblem(v)
-      if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `the Codex extra CLI arguments are refused: ${problem}` })
-    }).optional(),
-  }).optional(),
   // WP2 (plan A10): the Codex account the session runs under -- an opaque
   // registry id, validated by the accounts service. Absent = the provider
   // default. Codex only.
@@ -659,14 +599,7 @@ export const spawnOptionsSchema = z.object({
   // launch.
   accountFromDefault: z.boolean().optional(),
 }).superRefine((opts, ctx) => {
-  if (opts?.provider === 'codex' && !opts.codexOptions) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: 'codexOptions required when provider is "codex"',
-      path: ['codexOptions'],
-    })
-  }
-  // aicc_planning #544 part 2: the words' rule, against the kind of machine
+  // The words' rule, against the kind of machine
   // the launch runs on (a drive path is a folder of the session's own on a Mac or Linux
   // machine: the request's remote OS here is the resolved one, as the spawn
   // handler lays it over a copy for this check; this computer's own for a
@@ -889,7 +822,7 @@ function endTargetFromSavedConfig(configId: string, sessionId: string): SshEndTa
     runtime: s.runtime,
     sudoPassword: loadCredential(configId + '_sudo') ?? undefined,
     // A Windows host is cleaned up with the Windows command (no tmux there).
-    // 2.1.3-beta.31 (plan step L10.2, planning #543): Windows too where the
+    // 2.1.3-beta.31 (plan step L10.2): Windows too where the
     // config names none and its machine was added as a Windows machine
     // (shared/remote-os.ts), so a session left running there is not sent
     // the POSIX clean-up.
@@ -923,7 +856,7 @@ function isProviderDefaultAccount(service: AccountsService | null, providerId: s
   }
 }
 
-/** aicc_planning#513: a hold on the way to a spawn that takes this long or
+/** A hold on the way to a spawn that takes this long or
  *  longer is said in one line, so a slow first tab can be read from the
  *  app's log. Longer than a warm start's usual holds (the scripts folders'
  *  check takes 1.0 to 1.6 s from its start, and a tab restored at start asks
@@ -956,7 +889,7 @@ async function heldFor(sessionId: string, hold: string, wait: Promise<unknown>, 
 /** WP2 PR 4, P4.1: `canvas:sessionGuidance`'s payload: one session id. */
 const sessionGuidanceSchema = z.object({ sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict()
 
-/** aicc_planning#423: `pty:tabsRestored`'s payload: the tabs Resume restored,
+/** `pty:tabsRestored`'s payload: the tabs Resume restored,
  *  each its id and (B1d) a local agent tab's configured folder, a bounded
  *  string as pty:spawn's resume folder is (main resolves it as a launch's
  *  folder: resolveCwd, then the canvas store's own floors). 2.1.3-beta.19
@@ -965,7 +898,7 @@ const sessionGuidanceSchema = z.object({ sessionId: z.string().regex(/^[A-Za-z0-
  *  spawns (remote-helper/index.ts noteRestoredRemoteTabs). */
 const tabsRestoredSchema = z.array(z.object({ id: sessionIdSchema, cwd: z.string().min(1).max(4096).optional(), tmuxConfigId: configIdSchema.optional() }).strict()).max(1000)
 
-/** aicc_planning#515: `pty:tabsComingBack`'s payload: the ids of the tabs an
+/** `pty:tabsComingBack`'s payload: the ids of the tabs an
  *  after-update restore brings back, named at the startup load, bounded as
  *  pty:tabsRestored's list is. Ids alone: it only takes a kept session's time
  *  limit off; the restore's own pty:tabsRestored brings the rest. */
@@ -986,13 +919,13 @@ export const PROMPT_BUTTON_MAX_CHARS = 100_000
 /** #333: `pty:submitPrompt`'s payload: the session and a prompt button's
  *  text, checked as askConductor:handOff checks its question. Strict: the
  *  `image` path 2.1.3-beta.16 X1.2 added is refused since its deletion in
- *  2.1.3-beta.22 (ADR-032, aicc_planning#459). */
+ *  2.1.3-beta.22 (ADR-032). */
 const promptSubmitSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   text: z.string().min(1).max(PROMPT_BUTTON_MAX_CHARS),
 }).strict()
 
-/** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): `pty:submitCommand`'s
+/** 2.1.3-beta.25 plan phase 3: `pty:submitCommand`'s
  *  payload: the session and one of the two CLI commands the status strip and
  *  the command bar type (CliBarCommand), exactly; strict. */
 const cliCommandSchema = z.object({
@@ -1019,11 +952,11 @@ function promptButtonMode(): PromptButtonMode {
 /** One pty:spawn call's own record: the one-at-a-time gate's ticket and
  *  whether the call reached pty-manager's spawn (P3.13), and the note for a
  *  Claude Code session's saved extra CLI arguments a start left out
- *  (aicc_planning #544 part 2, S34). */
+ *  (S34). */
 interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean }
 
 /**
- * Review round 2 (planning #579): a local Claude Code start whose token files
+ * Review round 2: a local Claude Code start whose token files
  * could not be made (the batch of owner-only files made for it failed:
  * session-token-files.ts reserveSessionTokenFiles, which logs why) started
  * without the app's hooks and tools, and says so in its answer, for its tab
@@ -1038,7 +971,7 @@ export function withWithoutAppTools<R>(result: R, without: boolean): R | { start
 }
 
 /**
- * aicc_planning #544 part 2 (S34; review fix round, MAJOR): a start that left
+ * S34; review fix round, MAJOR: a start that left
  * a session's saved extra CLI arguments out (the restore step drops what the
  * rule refuses, on every spawn; `extraArgs` is the Claude Code field) says so
  * in its answer, with the rule's own reason after LEFT_OUT_LEAD, for a Claude
@@ -1073,14 +1006,14 @@ export function withKeptAtStart<R>(result: R, kept: boolean): R | { started: tru
 }
 
 export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void {
-  // 2.1.3-beta.9 (planning #310, item 5): on Windows, ssh.exe is looked for
+  // 2.1.3-beta.9: on Windows, ssh.exe is looked for
   // off the event loop from here on: now, every SSH_PROGRAM_RECHECK_MS, after
   // each PATH refresh, and when a start finds no answer kept. An SSH start
   // runs that answer while it is under SSH_PROGRAM_KEEP_MS old, and walks
   // PATH in place as before otherwise (ssh-program.ts).
   startSshProgramLookup()
 
-  // 2.1.3-beta.15, plan section C8 (planned for beta.14) (aicc_planning#392): a restored terminal
+  // 2.1.3-beta.15, plan section C8 (planned for beta.14): a restored terminal
   // whose tab did not reach its holder's size is told that size and its
   // replay's length just before the replay, on the window its output goes to
   // (the one its spawn was given), so the tab writes the replay at that size
@@ -1092,7 +1025,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return true
   })
 
-  // 2.1.3-beta.24 (aicc_planning#473): a tab whose held terminal could not be
+  // 2.1.3-beta.24: a tab whose held terminal could not be
   // attached again is told so just before its exit, on the same window, so it
   // starts again on its own and resumes its conversation
   // (renderer/utils/heldTerminalLost.ts) instead of staying ended. One channel
@@ -1167,8 +1100,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // submitPrompt). Main reads the Send or Type it only setting itself; the
   // renderer passes only the session and the text. A partner terminal's id is
   // refused: its buttons are shell lines, which keep pty:write. The app's
-  // window only; the text is never logged. Since 2.1.3-beta.22 (ADR-032,
-  // aicc_planning#459) it carries no image path: the image branch was the
+  // window only; the text is never logged. Since 2.1.3-beta.22 (ADR-032)
+  // it carries no image path: the image branch was the
   // path route's, deleted with it, and a payload naming one is refused.
   ipcMain.handle(IPC.PTY_SUBMIT_PROMPT, async (e, args: unknown): Promise<PromptButtonResult> => {
     if (!fromApp(e)) return { outcome: 'not-sent', reason: 'session-gone' }
@@ -1178,7 +1111,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode())
   })
 
-  // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): Compact (the status
+  // 2.1.3-beta.25 plan phase 3: Compact (the status
   // strip) or the model pill (the command bar) on a Codex session on another
   // machine through the session helper: main types the command by the run
   // screen's rule, reading the holder's screen there (session-input
@@ -1205,7 +1138,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     remoteVia?: 'helper'
     /** 2.1.3-beta.20 section 3.1.4: a sign-in tab (spawnOptionsSchema.remoteAccountSignIn). */
     remoteAccountSignIn?: true
-    /** nubbymong/aicc_planning#458: a sign-in tab on this computer (spawnOptionsSchema.localAccountSignIn). */
+    /** A sign-in tab on this computer (spawnOptionsSchema.localAccountSignIn). */
     localAccountSignIn?: true
     ssh?: RendererSSHOptions
     shellOnly?: boolean
@@ -1227,7 +1160,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     isAsk?: boolean
     loggingEnabled?: boolean
     useResumePicker?: boolean
-    /** planning #533 (plan D32): start a new conversation; resume none. */
+    /** Plan D32: start a new conversation; resume none. */
     freshConversation?: boolean
     legacyVersion?: { enabled: boolean; version: string }
     agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
@@ -1266,7 +1199,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       logWarn("[pty] a spawn of this computer's partner carried an ssh block; refused")
       return { started: false as const, refused: { code: 'partner-needs-session' as const, providerId: options?.provider ?? DEFAULT_PROVIDER_ID, message: PARTNER_HERE_ONLY_MESSAGE } }
     }
-    // 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): the
+    // 2.1.3-beta.31 (plan step L10.2; decision D11): the
     // remote OS of an SSH spawn is its config's own Windows, else Windows
     // where its machine was added as a Windows machine, else the config's
     // own value (shared/remote-os.ts). Nothing in the app sets a config's
@@ -1285,7 +1218,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // #397 Group 5: repair persisted fields fail-open BEFORE the strict parse, so a
     // corrupt session-state.json cannot abort the whole spawn (the session never
     // launched). Dropped/floored values never reach the shell; the rest still parses.
-    // aicc_planning #544 part 2, review fix round: the extra CLI arguments are
+    // Review fix round: the extra CLI arguments are
     // read against the kind of machine the launch runs on (the resolved remote
     // OS, or this computer's), and a start that leaves them out says why (S34;
     // the handler below adds it to the answer). `extraArgs` is the Claude Code
@@ -1299,10 +1232,16 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     try {
       sessionIdSchema.parse(sessionId)
       spawnOptionsSchema.parse(doorSsh !== options?.ssh ? { ...options, ssh: doorSsh } : options)
+      // The harness's own fields of the request (the second half of the door):
+      // each registered harness takes the fields it owns from the request and
+      // checks them with its own schema, and the session's own harness is asked
+      // for the fields it cannot start without (SessionProvider.spawnPart).
+      const partProblems = requestPartProblems(options, options?.provider ?? DEFAULT_PROVIDER_ID)
+      if (partProblems.length) throw new Error(partProblems.join('; '))
     } catch (err) {
       throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
     }
-    // planning #533 (L5.2; plan D32): a start that asks for a new conversation
+    // L5.2; plan D32: a start that asks for a new conversation
     // lets go of the conversation the tab was on HERE, before the provider rule,
     // the one-at-a-time rule or anything else can refuse it, so a refused start
     // leaves nothing for a later plain Restart to carry on with. It only ever
@@ -1337,7 +1276,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // The boundary: a terminal-only session runs no provider and is never
     // refused. It runs whatever the user types, `claude` included; that is the
     // user's own command in their own shell, not a launch the app starts.
-    // Except a sign-in tab on this computer (nubbymong/aicc_planning#458): the
+    // Except a sign-in tab on this computer: the
     // app starts Claude Code in it, so it is a launch of the provider the
     // rule gives (local-sign-in-tab.ts, which asks the provider registry:
     // Claude Code's alone) for this rule and for the holds below (the Claude
@@ -1380,7 +1319,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // ask, the registry's own declaration answers, so a provider that declares
     // sessions on another machine is not refused for want of the service, and
     // one that declares none (or is not registered) still is.
-    // 2.1.3-beta.25 phase 2 (aicc_planning#481): Codex declares them, through
+    // 2.1.3-beta.25 phase 2: Codex declares them, through
     // the session helper only (pty-manager's SSH branch never starts it the
     // usual way). Nothing of this computer's Codex is prepared for such a
     // spawn: no account lease, realm or executable here. It runs on its Codex
@@ -1455,10 +1394,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const elevatedWindowsShell = options?.shellOnly === true && !options.ssh && process.platform === 'win32'
       && ((options as { elevated?: boolean }).elevated ?? options.terminalOptions?.elevated) === true
     const holdForGsudo = elevatedWindowsShell && launchLookupsArmed() && !gsudoAnswerKept()
-    // aicc_planning#451: on Windows, a local Claude Code session start waits,
+    // On Windows, a local Claude Code session start waits,
     // as a prepared spawn, while what its spawn needs owner-only is made
     // ready off the main thread (spawn-folders-ahead.ts): since 2.1.3-beta.35
-    // (planning #579) the owner-only files its token files are written into
+    // the owner-only files its token files are written into
     // (hooks/session-token-files.ts; ~/.claude itself is not made owner-only
     // by anyone), and the canvas plugin's tree. The spawn's own writers start
     // no icacls: a token with no such file ready is not written, and a plugin
@@ -1466,7 +1405,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // them: a sign-in tab counts as a Claude Code launch above, but it is
     // terminal-only and writes none of them, so it never waits for them.
     const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
-    // Review round 2 (planning #579): the start sets aside every owner-only
+    // Review round 2: the start sets aside every owner-only
     // file its spawn and its holder's launch will write a token into, now
     // when they are to hand; otherwise it is held for them below, and starts
     // only once it has them or the batch made for them failed
@@ -1477,7 +1416,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // launch that writes them all.
     const tokenStart: StartTokenFiles | undefined = startWritesSpawnFolders ? startTokenFiles(sessionId) : undefined
     const holdForSpawnFolders = startWritesSpawnFolders && (spawnFoldersWantHardeningAhead() || !reserveStartTokenFilesNow(tokenStart!))
-    // planning #556 (beta.32 lane L3b): on Windows, the first start of a tab
+    // beta.32 lane L3b: on Windows, the first start of a tab
     // Resume restored, asked while the FIRST reading of the PowerShell profile
     // runs (login-env.ts), would go through PowerShell for the tab's whole
     // life (PROFILE_NOT_READ_YET). It waits for that reading instead, bounded
@@ -1616,7 +1555,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         if (Object.keys(secrets).length > 0) resolvedOptions = { ...resolvedOptions, commandSecrets: secrets }
       }
 
-      // The holds decided above, side by side (aicc_planning#513), so a launch
+      // The holds decided above, side by side, so a launch
       // waits for the longest of them, not for their sum: each waits for work
       // of its own that none of the others reads or writes (the scripts
       // folders, the start's profile steps, the start's look for Claude Code,
@@ -1654,7 +1593,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // after every other hold, so a launch held for a longer one still had
       // folders wanted by then done off the main thread, and it still does.
       //
-      // A start's token files (`start`, review round 2, planning #579) are
+      // A start's token files (`start`) are
       // not cut short by that bound: the wait for them ends once they are set
       // aside or the batch made for them failed, with a bound of its own
       // (session-token-files.ts TOKEN_FILES_WAIT_MS).
@@ -1736,7 +1675,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // its previous process has ended (carryForRespawn). Only when the
         // launch resumes the kept conversation (pty-manager's rule): one
         // that names its own (a restored tab) or opens the picker has none
-        // to carry. planning #533 (plan D32): nor does one that starts a new
+        // to carry. Plan D32: nor does one that starts a new
         // conversation (freshConversation): nothing is copied into the
         // other account.
         if (!options?.resume && !options?.useResumePicker && options?.freshConversation !== true) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
@@ -1794,12 +1733,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // above: SPAWN_FOLDERS_WAIT_MS, one icacls run's time limit and as long
       // again, less what its hold above waited), and not at all when that
       // hold ran out the bound; past it the launch goes on, and the spawn's
-      // writers start no icacls (planning #579: a token with no owner-only
+      // writers start no icacls (a token with no owner-only
       // file ready is not written, the session starts without it). Before the walk
       // below, not after it, so the walk is asked once this wait is over too.
       //
-      // Its token files are asked again here too (review round 2, planning
-      // #579): topped up from what is to hand, else waited for, whatever is
+      // Its token files are asked again here too:
+      // topped up from what is to hand, else waited for, whatever is
       // left of the folders' bound; not again once this start's batch has
       // failed.
       if (preparation && startWritesSpawnFolders) {
@@ -1831,7 +1770,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       if (preparation && (!preparation.current || switchedOff)) {
         if (!switchedOff) logInfo(`[pty] Session ${sessionId}: closed or superseded while its spawn was prepared -- not spawning`)
         // A start refused while it is still the tab's newest gives its set
-        // back (review round 3, planning #579); one closed or superseded does
+        // back; one closed or superseded does
         // not: a newer start of the tab shares the set by its session id.
         if (switchedOff && startWritesSpawnFolders) giveBackStartTokenFiles(sessionId)
         codexLease?.release()
@@ -1908,7 +1847,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // the same fixed sentence.
         let ended = false
         try { ended = await endAgentRunsInFolder(helpWorkspaceDir(resourcesDir), ASK_HELP_RUNS_END_WAIT_MS) } catch { ended = false }
-        // 2.1.3-beta.35 (planning #579): then, once nothing runs there, the
+        // 2.1.3-beta.35: then, once nothing runs there, the
         // folder is made ready ahead with its hardening off the main thread
         // (help-workspace.ts prepareHelpWorkspaceAhead; armed on Windows
         // only, else nothing), bounded, so the rebuild below starts no icacls.
@@ -1956,7 +1895,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           markAskLaunch(sessionId, askModForLaunch({ claudeVersion: askClaudeVersion, resourcesDir, appVersion: app.getVersion() }))
         } else forgetAskLaunch(sessionId)
       } else forgetAskLaunch(sessionId)
-      // Review round 2 (planning #579): a start whose token files could not be
+      // Review round 2: a start whose token files could not be
       // made (the batch failed, logged by session-token-files.ts) goes on
       // without them, and its tab says so (`withoutAppTools`).
       if (startWritesSpawnFolders && startWithoutTokenFiles(sessionId)) claim.withoutAppTools = true
@@ -2023,7 +1962,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   ipcMain.handle('pty:spawn', async (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => {
     const claim: SpawnClaim = {}
     try {
-      // aicc_planning #544 part 2 (S34): only a spawn pty-manager took says
+      // S34: only a spawn pty-manager took says
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)
       return withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
@@ -2073,18 +2012,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // 2.1.3-beta.34: the Ask Conductor mark goes with the tab (a Restart's
     // spawn marks its launch again).
     if (typeof sessionId === 'string') forgetAskLaunch(sessionId)
-    // aicc_planning#423: a closed tab never takes over the session an update
+    // A closed tab never takes over the session an update
     // kept for it (a restored tab not shown yet): it is ended now. A
     // Restart's tab starts again and takes it over then.
     if (reason !== 'restart' && typeof sessionId === 'string') keptTabClosed(sessionId)
-    // planning #556 (lane L3b): a restored tab killed before its first start
+    // Lane L3b: a restored tab killed before its first start
     // is no longer one the profile's first reading holds.
     if (typeof sessionId === 'string') restoredTabsNotStarted.delete(sessionId)
-    // aicc_planning#570: a closed tab's switch carries nothing any more.
-    if (reason !== 'restart' && typeof sessionId === 'string') forgetLocalClaudeCarry(sessionId)
+    // A closed tab's switch carries nothing any more.
+    if (reason !== 'restart' && typeof sessionId === 'string') carryForgotten(sessionId)
   })
 
-  // aicc_planning#423: Resume restored these tabs, and a tab is shown and
+  // Resume restored these tabs, and a tab is shown and
   // starts now (the renderer's session-persistence.ts and TerminalView). A
   // session an update kept for a restored tab not on screen waits for that
   // tab with no time limit until it is shown (session-helper/manager.ts
@@ -2098,13 +2037,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // 2.1.3-beta.19: an SSH Persistent tab restored with no mark reads as
     // tmux, and so does its config, from now on (not only once it spawns).
     if (parsed.success) noteRestoredRemoteTabs(parsed.data)
-    // planning #556 (lane L3b): each tab's first start may wait for the
+    // Lane L3b: each tab's first start may wait for the
     // profile's first reading (restoredTabsNotStarted). The renderer sends
     // this in the same turn its store takes the tabs, before any of their
     // views is mounted and asks for its start (session-persistence.ts).
     if (parsed.success) noteRestoredTabsNotStarted(parsed.data.map(({ id }) => id))
   })
-  // aicc_planning#515: the start after an update the user chose Save sessions
+  // The start after an update the user chose Save sessions
   // for names at its startup load the tabs its restore brings back once the
   // release notes close. A session the update kept for one of them is taken
   // off its time limit now, and nothing more: its serving starts at the
@@ -2203,11 +2142,23 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // it, or the renderer's pty kill, sent right after the End call, is handled
   // first, drops the live target, and End finds nothing to end
   // (end-remote-detached-fallback.test.ts pins this).
+  //
+  // 2.1.3-beta.39 (containers under machines): a tab the session helper runs
+  // has no target here. Its container's helper folder goes with its last
+  // session (container.ts tabEnded), and there is no tmux session on the
+  // machine; the saved config's runtime and sudo password would run a second
+  // way into the container by name, outside the helper
+  // (end-remote-helper-tab.test.ts pins this). The question is answered
+  // synchronously too, so the order above holds.
   ipcMain.handle(IPC.SSH_END_REMOTE, async (_event, payload: unknown): Promise<SshEndRemoteResult> => {
     const parsed = endRemoteSchema.parse(payload)
     const sessionId = typeof parsed === 'string' ? parsed : parsed.sessionId
+    // 2.1.3-beta.39 (lane LEG39, PR 1): a tab the session helper attached to its session under tmux has that session
+    // ended through the ender, over the machine's own sign-in; nothing before it may yield.
+    const underTmux = endRemoteTmuxTab(sessionId)
+    if (underTmux) return underTmux
     const configId = typeof parsed === 'string' ? undefined : parsed.configId
-    const fallback = configId ? endTargetFromSavedConfig(configId, sessionId) : undefined
+    const fallback = configId && !isRemoteHelperTab(sessionId) ? endTargetFromSavedConfig(configId, sessionId) : undefined
     return typeof parsed !== 'string' && parsed.restart === true
       ? endSshRemoteForRestart(sessionId, fallback)
       : endSshRemoteDetailed(sessionId, fallback)
@@ -2313,7 +2264,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   })
 }
 
-/** beta.34 S2.1.2 (planning #307 phase 3): whether each of this module's
+/** beta.34 S2.1.2: whether each of this module's
  *  per-tab stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function ptyHandlerTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {

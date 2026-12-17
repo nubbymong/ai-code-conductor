@@ -1,6 +1,6 @@
 /**
  * A take-over's replay does not make the tab or main answer the terminal
- * queries in it again (2.1.3-beta.13, plan section A3, aicc_planning#360;
+ * queries in it again (2.1.3-beta.13, plan section A3;
  * src/main/session-helper/replay-queries.ts and helper-pty.ts).
  *
  * The screen corpus (helper/fixtures/screens/) holds the agent CLIs' and the

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The services and Sentinel caps in the title bar (planning #567; lane L16
+ * The services and Sentinel caps in the title bar (lane L16
  * of 2.1.3-beta.32), as the approved sidebar mockup v7 draws them: one
  * capsule each, a part of a dot and a word; a cap that is not well is tinted
  * in its tone and says how, and its word is the state (no sentence).

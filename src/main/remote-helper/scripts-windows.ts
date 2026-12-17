@@ -1,7 +1,7 @@
 /**
  * The Windows table: the fixed scripts the app runs on a Windows machine
  * (2.1.3-beta.30, plan lane L5, step L5.1; plan sections 4.3 C1, C2 and C3;
- * planning #492 and #530, ADR-030 D10). The sh table (scripts.ts) stays as it
+ * ADR-030 D10). The sh table (scripts.ts) stays as it
  * is: a machine's flavour picks the table (host-scripts.ts).
  *
  * C1, the command. An exec on a Windows machine runs in its OpenSSH server's
@@ -113,7 +113,7 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
@@ -904,6 +904,68 @@ const W_REHASH: readonly string[] = [
 ]
 
 
+// ── a container on a Windows machine (2.1.3-beta.39, containers under machines, PR 4) ──────────────────────────────
+//
+// Docker Desktop (Linux containers) or podman on a Windows machine. Two pieces, both on the closed script list:
+//
+// 1. The machine-side facts, the sh table's `container` script: find the engine program, ask it for the container's id (by the name
+//    the entry holds, checked against CONTAINER_SCRIPT_NAME_RE), start it when the entry says so, read its state and system, and say
+//    them. A Windows machine has no sudo: its policy value is `plain` alone, and its answer says `sudo plain`.
+// 2. The exec of one fixed sh script INSIDE the container (windowsContainerExecText): the engine's `exec -i <id> /bin/sh -c` with a
+//    frame as its script, and the script's own text as the FIRST LINE of the exec's standard input, where the sh table puts the sudo
+//    password's line. The frame (WINDOWS_CONTAINER_FRAME) reads that one line and runs it. The text cannot be in the command: the
+//    sh scripts are 1.3 to 4 thousand characters and a Windows command may hold WINDOWS_SCRIPT_MAX. It holds no single quote, no
+//    backslash and no line end (scripts.ts scriptTextProblem), so `eval "$t"` runs exactly it; `read` takes one line from a pipe a
+//    byte at a time, so everything after the line (an upload's bytes, a bridge's frames) reaches the script untouched.
+//
+// The engine is found by name as an absolute path: the drive folders of the logon's Path (never the current folder, which a bare
+// name would also search) and Docker Desktop's own folder under Program Files (a logon started before its installer changed Path
+// has not got it). The first `<engine>.exe` there is `$P`, '' for none.
+
+/** The engine's usual folder under Program Files (Docker Desktop's installer puts docker.exe there; the SpecialFolder ProgramFiles is 38). */
+const W_ENGINE_FOLDER = String.raw`[Environment]::GetFolderPath(38)+'\Docker\Docker\resources\bin'`
+
+/** `$P`: the engine `$E`'s program, by the first drive folder of the logon's Path (or Docker Desktop's own) that holds `<$E>.exe`. */
+const W_ENGINE_FIND = String.raw`$P='';foreach($z in ([string]$env:Path+';'+${W_ENGINE_FOLDER}).Split(';')){$f=$z.TrimEnd('\')+'\'+$E+'.exe';if(!$P -and $z -like '?:\*' -and [IO.File]::Exists($f)){$P=$f}}`
+
+/**
+ * `AiccRun`: the engine `$P` with the words `$a` (fixed words and a name or an id the script checked: none holds a space, a quote or any
+ * character a command line splits on), no shell, no window, its standard input closed and its output read to the end alongside its
+ * error (so neither fills). The answer is its exit code and its trimmed output; a program that does not start answers 127.
+ */
+const W_ENGINE_RUN = "function AiccRun($a){try{$s=[Diagnostics.ProcessStartInfo]::new($P,$a);$s.UseShellExecute=0;$s.RedirectStandardInput=1;$s.RedirectStandardOutput=1;$s.RedirectStandardError=1;$s.CreateNoWindow=1;$x=[Diagnostics.Process]::Start($s);$x.StandardInput.Close();$r=$x.StandardError.ReadToEndAsync();$t=$x.StandardOutput.ReadToEnd();$x.WaitForExit();@($x.ExitCode,$t.Trim())}catch{@(127,'')}}"
+
+/** The engine's words to read one field of a container, `{{.Id}}`, `{{.State.Status}}` or `{{.Platform}}`, of `$C` (the name) or `$f` (the id). */
+const wInspect = (field: string, of: string): string => `AiccRun ('inspect --type container --format {{.${field}}} '+${of})`
+
+/** A container on a Windows machine takes the engine pair and the sh table's name rule; no sudo (the policy is `plain` alone). */
+const W_CONTAINER_VALUES: readonly WindowsValue[] = [
+  { name: 'operation', variable: 'M', re: CONTAINER_OPERATION_RE },
+  { name: 'engine', variable: 'E', re: CONTAINER_ENGINE_RE },
+  { name: 'sudo policy', variable: 'Y', re: /^plain$/ },
+  { name: 'container name', variable: 'C', re: CONTAINER_SCRIPT_NAME_RE },
+]
+
+/** The sh script's words, in PowerShell, with the sh script's own refusals (`no-engine`, `no-container`, `cannot-start`) and answers. */
+const W_CONTAINER_BODY: readonly string[] = [
+  W_OUT,
+  W_NO,
+  W_ENGINE_FIND,
+  W_ENGINE_RUN,
+  "if($P -eq ''){AiccNo 'no-engine'}",
+  `$u=${wInspect('Id', '$C')}`,
+  // A name the engine does not find: no-container where the engine answers at all (its `ps -q` ran), no-engine where it does not (its daemon is down).
+  "if($u[0]){if((AiccRun 'ps -q')[0]){AiccNo 'no-engine'};AiccNo 'no-container'}",
+  "$f=$u[1];if($f -cnotmatch '^[0-9a-f]{64}$'){AiccNo 'no-container'}",
+  "if($M -ceq 'start' -and (AiccRun ('start '+$f))[0]){AiccNo 'cannot-start'}",
+  // The state's read is checked by its exit, as the sh script does (`st=$(...) || no no-container`): a container removed between the id's read and
+  // this one is gone, not stopped. An answer that is no state word (empty, or longer than any) is still read as unknown, as there.
+  `$q=${wInspect('State.Status', '$f')};if($q[0]){AiccNo 'no-container'};$s=$q[1];if($s -cnotmatch '^[a-z]{1,32}$'){$s='unknown'}`,
+  `$w=(${wInspect('Platform', '$f')})[1];if($w -cne 'windows'){$w='linux'}`,
+  // The `mac` fact (2.1.3-beta.39, lane CPC39): a Windows machine is never a Mac, so it says 0 (the sh script says it from its machine's uname).
+  'AiccOut id $f;AiccOut state $s;AiccOut platform $w;AiccOut sudo plain;AiccOut mac 0;AiccOut end ok',
+]
+
 const WINDOWS_SPECS = {
   /**
    * What the machine is (2.1.3-beta.30, step L5.2): the Windows probe, the
@@ -929,7 +991,7 @@ const WINDOWS_SPECS = {
    *     drive folder of the logon's Path, then in `%USERPROFILE%\.local\bin`
    *     and `%APPDATA%\npm` (`cli-<name>`, '' for none), by File.Exists,
    *     which answers false for a name it cannot read;
-   *   - 2.1.3-beta.32 (plan D39; planning #551): the machine's own name,
+   *   - 2.1.3-beta.32 (plan D39): the machine's own name,
    *     its ComputerName (`host-name`), which machines.ts readHostName keeps
    *     as text from another machine. (It reads no host key, plan D40:
    *     the probe is at its command's length bound, WINDOWS_SCRIPT_MAX.)
@@ -1030,7 +1092,7 @@ const WINDOWS_SPECS = {
     values: [W_FOLDER, W_HASHES],
     body: [...W_BASE, ...W_LAUNCH, "$g='version'", WINDOWS_LAUNCH_MARK, 'AiccEnd $c'],
   },
-  /** 2.1.3-beta.32 (plan D34; planning #535): `aicc-helper tools`, through
+  /** 2.1.3-beta.32 (plan D34): `aicc-helper tools`, through
    *  the launcher, as `version` runs. It only reads. */
   tools: {
     values: [W_FOLDER, W_HASHES],
@@ -1094,8 +1156,8 @@ const WINDOWS_SPECS = {
     ],
   },
   /**
-   * Step L5.5: the hold with the away clock in an exec that stays open
-   * (planning #489): once the record is out it prints ANCHOR_HELD and waits
+   * Step L5.5: the hold with the away clock in an exec that stays open:
+   * once the record is out it prints ANCHOR_HELD and waits
    * until the app ends the exec's standard input with the tab. A machine
    * whose holders stay in the ssh logon's job (L4.4's `inside`) starts every
    * tab's holder so: the holder lives as long as this exec.
@@ -1518,7 +1580,7 @@ const WINDOWS_SPECS = {
     ],
   },
   /**
-   * 2.1.3-beta.33 (aicc_planning#570): the sh table's `journals`, by .NET
+   * 2.1.3-beta.33: the sh table's `journals`, by .NET
    * alone. The projects folder is `<profile folder>\<RF>\projects`; the
    * project folder `PF` in it must be a real folder reached through no link
    * or junction (AiccLk: a Windows path has no `pwd -P` here, so where the
@@ -1567,7 +1629,70 @@ const WINDOWS_SPECS = {
       'AiccOut end ok',
     ],
   },
+  /**
+   * 2.1.3-beta.39 (containers under machines, PR 4): the sh table's `container` script, for a container of Docker Desktop (or podman)
+   * on a Windows machine: the engine's id for the container's name (starting it first for an entry that starts it), its state and its
+   * system, as `id`, `state`, `platform`, `sudo plain` and `mac 0` result lines and `end ok`, or `end refused no-engine|no-container|cannot-start`.
+   * A Windows machine has no sudo, so its policy value is `plain` alone. It runs the engine and nothing else.
+   */
+  container: {
+    values: W_CONTAINER_VALUES,
+    body: W_CONTAINER_BODY,
+  },
 } satisfies Partial<Record<ScriptName, WindowsScriptSpec>>
+
+// ── the exec of a fixed sh script inside a container, from a Windows machine (2.1.3-beta.39, PR 4) ─────────────────
+
+/** The container shell's own script (see the section above): it reads the one line the app writes first and runs it. No quote of
+ *  the single kind and no backslash, so it is one PowerShell string and one word of the engine's command line (form 2 quotes the
+ *  double quotes). */
+export const WINDOWS_CONTAINER_FRAME = 'IFS= read -r t; eval "$t"'
+
+/** The exec's own values after N, D and I: the engine, the container's id, the sh script's name (the log and the tests read it; the
+ *  text that runs is the first line of the input) and the sh script's whole values (its N, D and I first), one to a line, as a
+ *  loaded script's input value (windowsInputValue). */
+const W_CONTAINER_EXEC_VALUES: readonly WindowsValue[] = [
+  { name: 'engine', variable: 'E', re: CONTAINER_ENGINE_RE },
+  { name: 'container id', variable: 'K', re: CONTAINER_ID_RE },
+  { name: 'script', variable: 'S', re: /^[a-z]{3,12}$/ },
+  { name: 'script values', variable: 'Q', re: WINDOWS_INPUT_RE },
+]
+
+/**
+ * The exec: `<engine> exec -i <id> /bin/sh -c <frame> aicc <the sh script's values>`, started by .NET's process start (form 2: its
+ * double quotes are escaped as the engine's runtime splits them, and nothing is redirected, so the exec's standard input, output and
+ * error are the engine's: the script's text is the first line of that input, and its answer and status come back as they do from an
+ * sh machine, the status by the closing step's line). An engine that is not there, or a container that is gone, ends the exec by the
+ * trap (status 1, no result line), which the app reads as a failed exec.
+ */
+const WINDOWS_CONTAINER_EXEC: WindowsScriptSpec = {
+  values: W_CONTAINER_EXEC_VALUES,
+  body: [
+    W_ENGINE_FIND,
+    W_INPUT,
+    `$g=@('exec','-i',$K,'/bin/sh','-c','${WINDOWS_CONTAINER_FRAME}','aicc')+$l`,
+    WINDOWS_LAUNCH_MARK,
+    'AiccEnd $c',
+  ],
+}
+
+/** The Windows exec's values (N, D, I, then its own) for the sh script `script` with its values `values` (N, D, I and its own), run in
+ *  container `id` of `engine`. */
+export function windowsContainerExecValues(engine: string, id: string, script: string, values: readonly string[]): string[] {
+  if (values.length < WINDOWS_FIRST_VALUES.length) throw new Error('remote-helper container exec: the script takes the nonce, the device id and the install id first')
+  return [values[0], values[1], values[2], engine, id, script, windowsInputValue(values.join('\n'))]
+}
+
+/** The exec's PowerShell text (form 2 always: form 1 does not escape a double quote in an argument under Windows PowerShell 5.1).
+ *  Throws, naming the value, when one breaks its pattern, and when the text is over WINDOWS_SCRIPT_MAX. */
+export function windowsContainerExecText(values: readonly string[]): string {
+  return buildWindowsScript('exec', WINDOWS_CONTAINER_EXEC, values, 2)
+}
+
+/** The command ssh runs for it (C1). */
+export function windowsContainerExecCommand(values: readonly string[]): string {
+  return windowsCommandOf(windowsContainerExecText(values))
+}
 
 /** A script name the Windows table has. */
 export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName

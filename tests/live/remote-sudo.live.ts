@@ -1,7 +1,8 @@
 /**
- * Sudo in a post-connect command, and a Terminal only tab's container,
- * through the session helper (2.1.3-beta.26, planning #488; ADR-030 parity
- * row Containers and sudo): the app's own remote-helper code, under Node,
+ * Sudo in a post-connect command, and a Terminal only tab in a container,
+ * through the session helper (2.1.3-beta.26; ADR-030 parity
+ * row Containers and sudo; 2.1.3-beta.39: the container tab runs through the
+ * helper placed in the container): the app's own remote-helper code, under Node,
  * against the CI runner's key sshd over real ssh, with the real sudo and the
  * real helper (its asker mode, helper/src/sudo.rs, as sudo's askpass) and a
  * real container.
@@ -37,16 +38,22 @@
  * post-connect command runs sudo: answered once through the helper with the
  * saved password, nothing typed or shown, and the shell after it holds no
  * sudo function and none of the variables; a Terminal only tab in that
- * container, entered with sudo (its Runtime's own), at its marker file, and
- * back on the machine once it leaves the container; a wrong saved password:
+ * container, through the session helper placed in it, at its marker file,
+ * ended with its shell, the helper's folder gone from the container after
+ * it (the runner's account is in the docker group, so the engine is run by
+ * the account itself); the same tab with the account kept from the engine
+ * (the socket's mode taken away, restored in a finally), so the engine runs
+ * under sudo with the saved sudo password read through: its ticket made by
+ * `sudo -S -v` is the one every later `sudo -n` of the same shell finds, the
+ * tab reads its marker, and the helper's folder goes; a wrong saved password:
  * sudo's first try is answered with it, its next is declined and asked in
- * the terminal (sudo's prompt, written there by the asker: planning #488's
- * review), where the right one is typed, never shown, and the command runs;
+ * the terminal (sudo's prompt, written there by the asker),
+ * where the right one is typed, never shown, and the command runs;
  * a second sudo that asks again (after sudo -k): declined and asked in the
  * terminal the same way; a CLI tab's wrapper (a stand-in CLI): sudo
  * answered before it starts, and the CLI given none of it; Remove.
  *
- * planning #488's live check (the dispatch at 540a87d45, on a runner of
+ * The live check (the dispatch at 540a87d45, on a runner of
  * ubuntu-26.04, whose sudo is sudo-rs): the prompt the asker writes in the
  * terminal is the one sudo gave it, which differs by sudo (PROMPT reads
  * either: `[sudo] password for <user>: `, `[sudo: authenticate] Password: `),
@@ -78,7 +85,9 @@ import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../
 import { execArgv, nodeSshRunner, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, sudoAnswerOf, sudoLaunchOf } from '../../src/main/remote-helper'
-import { CONTAINER_LEFT } from '../../src/main/remote-helper/route'
+import { openContainer } from '../../src/main/remote-helper/container'
+import { SUDO_STDIN_HEAD } from '../../src/main/remote-helper/host-scripts'
+import type { ContainerEntry } from '../../src/shared/container-entries'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { legOf } from './host-tools'
 import type { SSHOptions } from '../../src/main/ssh-options'
@@ -99,6 +108,9 @@ const note = (k: string, v: unknown) => { readings[k] = v }
 let target: SshTarget
 let helper: BundledHostHelper
 let box = ''
+/** The mode of the engine's socket while a step has taken the account's own reach away (restored by that step's finally, and by afterAll if a step died first). */
+let socketMode: string | null = null
+const SOCKET = '/var/run/docker.sock'
 /** The account's password, read from its file; never written anywhere. */
 let password = ''
 let inUse = 0
@@ -128,7 +140,7 @@ async function until(what: string, ok: () => boolean, ms = 60_000): Promise<void
  *  original sudo's; `[sudo: authenticate] Password: ` is sudo-rs's (Ubuntu's
  *  sudo from 25.10: the dispatch at 540a87d45 ran on ubuntu-26.04, where the
  *  wrong-password step timed out waiting for the first while the tab showed
- *  the second, planning #488's live check). */
+ *  the second). */
 const PROMPT = /\[sudo\b[^\]\r\n]*\] password/i
 /** How many of sudo's prompts `text` holds. */
 const prompts = (text: string): number => (text.match(new RegExp(PROMPT.source, 'gi')) ?? []).length
@@ -142,13 +154,21 @@ function sshRun(command: string): { code: number | null; out: string } {
   return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
 }
 
+/** `command` on the machine under sudo with the account's password read through its standard input (the first line: sudo -S), never an argument or a variable. */
+function sudoRun(command: string): { code: number | null; out: string } {
+  const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; sudo -S -k -p '' ${command}`), { input: Buffer.from(`${password}\n`, 'utf8'), env: sshEnv(process.env), timeout: 60_000 })
+  const raw = String(r.stdout ?? '').replace(/\r\n/g, '\n')
+  const at = raw.indexOf(`${OWN}\n`)
+  return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '' }
+}
+
 /** Every tab a step opened and has not closed yet (afterEach closes them). */
 const open = new Set<RemoteHelperPty>()
 
 /** A Terminal only tab through the helper, made by the app's own function
  *  (../../src/main/remote-helper plainTerminalLaunchOf, which plainTerminalPty
  *  starts every such tab with): its command and its container's entry, its
- *  sudo answer, its launch. planning #488's review: a copy of that
+ *  sudo answer, its launch. A copy of that
  *  composition here would pass whatever the app's own did. */
 function plainTab(id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword'>) {
   const { sudo, spec } = plainTerminalLaunchOf(id, { ...ssh, remotePath: '~' }, machine, {}, 120, 30)
@@ -220,6 +240,8 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  // A step that died between taking the account's reach to the engine away and its finally leaves the socket as it was found.
+  if (socketMode !== null && target) { sshRun(`sudo -n chmod ${socketMode} ${SOCKET}`); socketMode = null }
   // Nothing of the run carries the password: no log line, no reading, nothing a tab showed.
   const everything = JSON.stringify({ logs, readings, shown })
   const leaked = password !== '' && everything.includes(password)
@@ -230,7 +252,7 @@ afterAll(() => {
   if (leaked) throw new Error('the password was found in a log line, a reading or what a tab showed')
 })
 
-// planning #488's live check: whatever a step did, passed or not, the next
+// Whatever a step did, passed or not, the next
 // starts from the same place: no tab of its left open, no machine counted in
 // use, and no sudo time stamp of the account's (`sudo -K`, which asks for
 // nothing), so the next step's sudo asks afresh.
@@ -286,33 +308,146 @@ describe('sudo and containers through the session helper', () => {
     ])
   })
 
-  it('a Terminal only tab in the container, entered with its Runtime\'s sudo: at its marker file, and back on the machine once it leaves', async () => {
+  // 2.1.3-beta.39 (containers under machines): the tab runs in the container, through the session helper
+  // placed in it. The container's own shell is the tab, and when it ends the helper's folder is removed from
+  // the container. The runner's account is in the docker group, so here the engine is run by the account
+  // itself (the next row takes that away, and runs it under sudo). The app's own open (container.ts
+  // openContainer) and its own launch composition (plainTerminalLaunchOf) are what runs here, as the tab's
+  // start runs them.
+  it('a Terminal only tab in the container, through the session helper placed in it: at its marker file; its shell ending ends the tab, with no line about the machine, and the helper\'s folder is gone from the container', async () => {
     const id = 'e2e-sudo-box'
     inUse = 1
-    // The container is alpine, which has no bash: its Runtime names sh, as a legacy `... exec -it <name> sh` line does.
-    const tab = plainTab(id, { runtime: { type: 'container', container: box, sudo: true, shell: 'sh' }, sudoPassword: password })
+    // The container is alpine, which has no bash: its entry names sh.
+    const entry: ContainerEntry = { name: box, engine: 'docker', sudo: true, mode: 'join', shell: 'sh', addedAt: 1 }
+    const opened = await openContainer({ ...machines.containerDeps(), log }, machine, entry, password)
+    note('box-open', opened.ok ? { ok: true } : opened)
+    if (!opened.ok) throw new Error(`the container did not open: ${opened.reason} ${opened.why}`)
+    const { spec, sudo } = plainTerminalLaunchOf(id, { remotePath: '~' }, opened.machine, {}, 120, 30)
+    // The engine's sudo is the machine's: the container's tab gets no answer of its own, and no launch holds it.
+    expect(sudo).toBeUndefined()
+    expect(JSON.stringify(spec)).not.toContain(password)
+    expect(JSON.stringify(spec)).not.toContain(box)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: opened.machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', log })
+    open.add(pty)
+    shown[id] = ''
+    pty.onData((x) => { shown[id] += x })
     try {
-      expect(tab.spec.env.AICC_POST_CONNECT).toBe(`sudo docker exec -it ${box} sh; ${CONTAINER_LEFT}`)
-      expect(tab.spec.argv.join(' ')).not.toContain(box)
-      await typeUntil(tab.pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => tab.out().includes('inside-the-box'))
-      const inside = tab.out().length
-      tab.pty.write('exit\r')
-      await until('the shell after the container to start', () => shellAfterUp(tab.out().slice(inside), '[Back on the machine, outside the container.]'))
-      tab.pty.write('echo "WHERE:$([ -e /aicc-e2e-mark ] && echo box || echo machine):$(command -v sudo)"\r')
-      await until('the machine\'s shell after the container', () => /WHERE:machine:\/\S*\/sudo/.test(tab.out().slice(inside)))
+      await typeUntil(pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => shown[id].includes('inside-the-box'))
+      // The helper is in the container, in the container's own home, and not on the machine.
+      const there = sudoRun(`docker exec ${box} sh -c 'ls -d "$HOME"/.aicc/*/helper | wc -l'`)
+      note('box-helper-folder', there)
+      expect(there.out.trim().split('\n').pop()).toBe('1')
+      pty.write('exit\r')
+      await Promise.race([pty.ended, new Promise((_, no) => setTimeout(() => no(new Error('the tab did not end when its shell did')), 60_000))])
     } finally {
-      await closeTab(tab.pty)
+      open.delete(pty)
+      pty.kill()
+      await pty.ended
+      opened.release()
       inUse = 0
     }
-    note('box-shown', tab.out())
-    // planning #488's review (NIT): leaving the container says so, once, before the machine's shell.
-    expect(tab.out().split('[Back on the machine, outside the container.]').length - 1).toBe(1)
-    expect(tab.out().indexOf('[Back on the machine, outside the container.]')).toBeGreaterThan(tab.out().indexOf('inside-the-box'))
-    expect(prompts(tab.out())).toBe(0)
-    expect(logs.some((l) => l === `[remote-helper] ${id}: sudo in its post-connect command asked for a password on ${target.host}; the saved sudo password was given, once`)).toBe(true)
+    note('box-shown', shown[id])
+    // Its shell ending is the tab's end: no line says the tab is back on the machine.
+    expect(shown[id]).not.toContain('Back on the machine')
+    expect(prompts(shown[id])).toBe(0)
+    // The last session of the container ended: its helper's folder goes, and nothing of the app stays there.
+    await until('the helper\'s folder to be removed from the container', () => /NO-AICC-FOLDER/.test(sudoRun(`docker exec ${box} sh -c 'test ! -e "$HOME/.aicc" && echo NO-AICC-FOLDER'`).out), 60_000)
+    // The folder is gone a moment before the app's own line about it is written: wait for the line.
+    await until('the app to say it removed the helper\'s folder', () => logs.some((l) => l.includes(`removed the session helper's folder from container ${box}`)), 60_000)
+    // The other tabs of this file asked in their own post-connect commands; this tab's own line is the one that must be absent.
+    expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: `) && l.includes('sudo in its post-connect command'))).toBe(false)
   })
 
-  // planning #488's review (MINOR): an ask the app declines is asked in the
+  // The engine run under sudo with the saved sudo password read through: the account cannot reach the engine
+  // itself (its own rule lets it change the socket's mode, which is what the group gave it), so the open's
+  // first two ways fail and the third, the password as the first line of each exec's input, is the one that
+  // runs. This row shows the way end to end on the real sudo. Whether a ticket made for one process is found
+  // by a later `sudo -n` of a process with another parent is a different question, which the row after it
+  // reads (the stand-ins of container-exec-head-sh.test.ts key their tickets on the parent).
+  it('a Terminal only tab in the container with the account kept from the engine: the engine runs under sudo with the saved sudo password read through, the tab reads its marker, and the helper\'s folder goes', async () => {
+    const id = 'e2e-sudo-box-stdin'
+    inUse = 1
+    const entry: ContainerEntry = { name: box, engine: 'docker', sudo: true, mode: 'join', shell: 'sh', addedAt: 1 }
+    const mode = sshRun(`stat -c %a ${SOCKET}`)
+    note('box-stdin-socket-mode', mode)
+    const was = mode.out.trim()
+    if (!/^[0-7]{3,4}$/.test(was)) throw new Error('the engine\'s socket mode did not read')
+    socketMode = was
+    let pty: RemoteHelperPty | null = null
+    let release: (() => void) | null = null
+    let restored = ''
+    try {
+      const taken = sshRun(`sudo -n chmod 0600 ${SOCKET}; echo "CHMOD:$?"; docker ps >/dev/null 2>&1; echo "OWN-REACH:$?"`)
+      note('box-stdin-reach', taken)
+      expect(taken.out).toContain('CHMOD:0')
+      // The account itself no longer reaches the engine; sudo with its password does.
+      expect(taken.out).not.toContain('OWN-REACH:0')
+      const opened = await openContainer({ ...machines.containerDeps(), log }, machine, entry, password)
+      note('box-stdin-open', opened.ok ? { ok: true, sudo: opened.machine.container?.sudo } : opened)
+      if (!opened.ok) throw new Error(`the container did not open: ${opened.reason} ${opened.why}`)
+      release = opened.release
+      expect(opened.machine.container?.sudo).toBe('stdin')
+      expect(logs.some((l) => l.includes(`a tab opens container ${box}`) && l.endsWith('with sudo and the config\'s saved password'))).toBe(true)
+      const { spec, sudo } = plainTerminalLaunchOf(id, { remotePath: '~' }, opened.machine, {}, 120, 30)
+      expect(sudo).toBeUndefined()
+      expect(JSON.stringify(spec)).not.toContain(password)
+      pty = new RemoteHelperPty({ appPtyId: id, machine: opened.machine, installId: machines.installId(), runner, spec, kind: 'away', programName: 'its login shell', log })
+      open.add(pty)
+      shown[id] = ''
+      pty.onData((x) => { shown[id] += x })
+      await typeUntil(pty, 'cat /aicc-e2e-mark\r', 'the container\'s shell to read its marker', () => shown[id].includes('inside-the-box'))
+      pty.write('exit\r')
+      await Promise.race([pty.ended, new Promise((_, no) => setTimeout(() => no(new Error('the tab did not end when its shell did')), 60_000))])
+    } finally {
+      if (pty) { open.delete(pty); pty.kill(); await pty.ended }
+      release?.()
+      inUse = 0
+      // The account's reach is put back as it was found, whatever the step did.
+      const back = sshRun(`sudo -n chmod ${was} ${SOCKET}; echo "RESTORED:$?"; stat -c %a ${SOCKET}`)
+      note('box-stdin-restored', back)
+      if (back.out.includes('RESTORED:0')) socketMode = null
+      restored = back.out
+    }
+    note('box-stdin-shown', shown[id])
+    expect(prompts(shown[id])).toBe(0)
+    await until('the helper\'s folder to be removed from the container', () => /NO-AICC-FOLDER/.test(sudoRun(`docker exec ${box} sh -c 'test ! -e "$HOME/.aicc" && echo NO-AICC-FOLDER'`).out), 60_000)
+    await until('the app to say it removed the helper\'s folder', () => logs.filter((l) => l.includes(`removed the session helper's folder from container ${box}`)).length >= 2, 60_000)
+    expect(restored).toContain('RESTORED:0')
+    expect(restored.trim().split('\n').pop()).toBe(was)
+    expect(socketMode).toBeNull()
+  })
+
+  // The head's ticket, read on this runner's real sudo and the real login shell ssh runs it under. The head as the app sends
+  // it ends `; exit $?`, so the shell stays the parent of both sudo calls whichever shell /bin/sh is: it must run the engine
+  // under /bin/sh and under bash (a bash from 5.1 runs a last command in place of its shell). The same script with its
+  // `sudo -n` as the last command is run under both as well and read into the readings, not asserted: whether a ticket made
+  // for one parent is found from another is for the real sudo to say (the stand-ins of container-exec-head-sh.test.ts decide
+  // it by construction), and /bin/sh here may not be a shell that runs a last command in place.
+  it('the exec head on the real sudo: the head as sent runs the engine with the saved password read through, under /bin/sh and under bash, and the same script with its sudo -n last is read into the readings', () => {
+    const run = (head: string): { code: number | null; out: string; err: string } => {
+      const r = spawnSync('ssh', execArgv(target, { version: null }, `echo ${OWN}; ${head} docker ps -q; echo "HEAD-STATUS:$?"`), { input: Buffer.from(`${password}\n`, 'utf8'), env: sshEnv(process.env), timeout: 60_000 })
+      const raw = String(r.stdout ?? '').replace(/\r\n/g, '\n')
+      const at = raw.indexOf(`${OWN}\n`)
+      return { code: r.status, out: at >= 0 ? raw.slice(at + OWN.length + 1) : '', err: String(r.stderr ?? '').replace(/\r\n/g, '\n').slice(-400) }
+    }
+    const withBash = (head: string): string => head.replace('/bin/sh -c', 'bash -c')
+    const lastSudoN = (head: string): string => head.replace('; exit $?', '')
+    const variants: Array<[string, string, boolean]> = [
+      ['head-as-sent', SUDO_STDIN_HEAD, true],
+      ['head-as-sent-under-bash', withBash(SUDO_STDIN_HEAD), true],
+      ['head-with-last-sudo-n', lastSudoN(SUDO_STDIN_HEAD), false],
+      ['head-with-last-sudo-n-under-bash', withBash(lastSudoN(SUDO_STDIN_HEAD)), false],
+    ]
+    for (const [name, head, asserted] of variants) {
+      sshRun('sudo -K')
+      const got = run(head)
+      note(name, got)
+      if (asserted) expect(got.out, name).toContain('HEAD-STATUS:0')
+      if (password !== '') expect(JSON.stringify(got), name).not.toContain(password)
+    }
+  })
+
+  // An ask the app declines is asked in the
   // terminal (helper/src/sudo.rs tty::ask), as on the usual SSH path, where
   // sudo asks again there: the right password typed in the tab, never shown
   // (afterAll finds it in nothing a tab showed).
@@ -344,10 +479,10 @@ describe('sudo and containers through the session helper', () => {
     ])
   })
 
-  // planning #488's review: a second sudo that asks again (here after sudo -k,
+  // A second sudo that asks again (here after sudo -k,
   // as on a machine whose timestamp_timeout is 0) is declined and asked in the
-  // terminal; the saved password is given once only. planning #488's live
-  // check: the command's `sudo -k` runs as typed (sudo-rs refused it as
+  // terminal; the saved password is given once only. The
+  // command's `sudo -k` runs as typed (sudo-rs refused it as
   // `sudo -A -k`, and the command failed before its second sudo).
   it('a second sudo that asks again: the first answered with the saved password, the second asked in the terminal, where the password typed (never shown) lets it run', async () => {
     const id = 'e2e-sudo-again'

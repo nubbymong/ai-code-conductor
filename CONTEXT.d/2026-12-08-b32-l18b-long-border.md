@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.32 lane L18b: a session name near or past the row's width in the prompt box border (planning #568)
+## 2026-12-08 -- beta.32 lane L18b: a session name near or past the row's width in the prompt box border
 
 Premise: on 2026-12-08 (about 16:55) the owner sent a beta.31 screenshot of a Claude Code tab
 whose prompt was refused and asked "Did you find the bug for this?". Its top border showed

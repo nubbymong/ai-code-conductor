@@ -1,4 +1,4 @@
-## 2026-12-08 -- beta.31 lane L5r: the account-prompt check no longer stops hidden tabs batching (planning #533, #303)
+## 2026-12-08 -- beta.31 lane L5r: the account-prompt check no longer stops hidden tabs batching
 
 Premise: a read-only performance check found a beta.31 regression. Lane L5's account-prompt check
 (`SwitchAccountTabHost`, L5.3) reads every Claude Code tab's screen, the tab in front every 1 s

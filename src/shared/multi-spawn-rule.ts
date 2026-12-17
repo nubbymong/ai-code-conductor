@@ -34,7 +34,7 @@ export function alreadyRunningCopy(label: string): { headline: string; body: str
  *  last full stop>, then Restart this tab." (refusedTabText). */
 export function alreadyRunningRefusalMessage(label: string): string {
   const copy = alreadyRunningCopy(label)
-  return `${copy.headline} ${copy.body} Close the other copy, or turn on Allow Multi Spawn for it.`
+  return `${copy.headline} ${copy.body} Close the other copy, or turn on Multi spawn for it.`
 }
 
 /** What main says when it refuses the partner shell of an SSH session it
@@ -114,7 +114,7 @@ export const PARTNER_HERE_ONLY_MESSAGE = "This computer's partner terminal runs 
  *  (#86): no post-connect command and no container runtime (the partner is a
  *  plain shell on the host itself), no reconnect flag (a partner never
  *  reattaches), and its own persistence setting, which is always off. */
-const NOT_THE_PARTNERS = new Set(['postCommand', 'runtime', 'dockerContainer', 'reconnect', 'detachable'])
+const NOT_THE_PARTNERS = new Set(['postCommand', 'runtime', 'dockerContainer', 'containerRef', 'reconnect', 'detachable'])
 
 /** What every ssh block has; the rest is carried as it is. */
 interface SshBlockLike {
@@ -125,7 +125,7 @@ interface SshBlockLike {
 }
 
 export type PartnerSsh<T extends SshBlockLike> =
-  Omit<T, 'postCommand' | 'runtime' | 'dockerContainer' | 'reconnect' | 'detachable'> & { detachable: false }
+  Omit<T, 'postCommand' | 'runtime' | 'dockerContainer' | 'containerRef' | 'reconnect' | 'detachable'> & { detachable: false }
 
 /**
  * The ssh block the partner shell of an SSH session connects with (#86): the

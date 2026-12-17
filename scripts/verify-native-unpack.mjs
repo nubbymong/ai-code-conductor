@@ -16,7 +16,7 @@
 // (verify-bundled-conpty.mjs): without them a PTY that asks for the bundled
 // ConPTY falls back to the system one.
 //
-// From 2.1.3-beta.30 (plan step L10.3, choice C13, planning #530) every check
+// From 2.1.3-beta.30 (plan step L10.3, choice C13) every check
 // is by the PACKAGE's architecture, not the build machine's: the one Windows
 // installer carries an x64 app (dist/win-unpacked) and an arm64 app
 // (dist/win-arm64-unpacked), both packaged on an x64 machine. The package's

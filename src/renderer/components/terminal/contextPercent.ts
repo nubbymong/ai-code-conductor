@@ -4,9 +4,9 @@
  * percentage, and the sidebar card's percentage and meter, all read the one
  * session record).
  *
- * planning #508: the status line is the ONLY writer of that reading, applied
+ * The status line is the ONLY writer of that reading, applied
  * as one (statusContextReading). The share is the tokens over the level the
- * conversation fills up to (planning #525): Claude Code's auto-compact level
+ * conversation fills up to: Claude Code's auto-compact level
  * where the session has one below its window, so 100% is where Claude Code
  * compacts, else the full window. The strip's figure names both,
  * "258k / 400k (1.0m)" (tokens / level (window)), or "258k / 1.0m" when there
@@ -14,7 +14,7 @@
  * share of its auto-compact window (Fable 5.2: 400k of its 1.0m, under an
  * experiment) and names that window nowhere, so the level is worked out from
  * the shares and tokens it sends (autoCompactLevel.ts). The share itself is
- * measured here from the tokens, not taken as sent (planning #524): the sent
+ * measured here from the tokens, not taken as sent: the sent
  * share is a whole percent, and before 2.1.336 it was of the full window.
  *
  * A session's terminal text is never a reading:
@@ -45,7 +45,7 @@ import type { StatuslineData } from '../../../shared/types'
 
 /**
  * Whether a session's terminal text may set its cost and its 5h and 7d
- * figures (planning #508): only a terminal-only session's. An agent session
+ * figures: only a terminal-only session's. An agent session
  * takes them from its status line alone, as it takes its context share, and
  * every agent session the app sets up has one that carries them:
  *
@@ -119,16 +119,16 @@ export interface StatusContextReading {
 }
 
 /**
- * The context reading a status line update carries, as one (planning #508):
+ * The context reading a status line update carries, as one:
  * the share used, the tokens, the window and the level, all from that one
  * update, so the strip's figure, its bar and percentage, and the card's
  * percentage and meter never mix two readings.
  *
  * When the update carries tokens above 0 and a window, the share is the
- * tokens over the session's auto-compact level (planning #525), the level the
+ * tokens over the session's auto-compact level, the level the
  * session's updates so far name (autoCompactLevel, passed in), or over the
  * window when they name none, capped at 100. The share the update sent is not
- * the reading (planning #524): it is a whole percent, and it only helps work
+ * the reading: it is a whole percent, and it only helps work
  * out the level. Claude Code 2.1.336 sends it as the share of the auto-compact
  * level, which can be smaller than context_window_size: an experiment sets
  * Fable 5.2's to 400k of its 1.0m, so 257,958 tokens come as 64, and the meter

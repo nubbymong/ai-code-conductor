@@ -12,6 +12,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { redactFailure, redactHead } from '../providers/review-support'
 import { ANALYSIS_UNREACHABLE_WORDS } from '../../shared/sentinel-analysis-contract'
 import { evidenceIsQuoted, normaliseQuoteText, quoteKey, dropTokenRuns } from './sentinel-quote'
+import { handledBy } from './sentinel-handled'
 
 export { evidenceIsQuoted } from './sentinel-quote'
 
@@ -29,7 +30,7 @@ const CCC_BREAKING_SURFACE = [
 // the launch flags (1) and the session files the status line, usage and
 // resume read (3).
 const CODEX_BREAKING_SURFACE = [
-  '1. Session launch: how `codex` is started (the flags the Conductor passes: -m <model>, -c key=value overrides (from 0.175.0 only keys on its legacy-field list), --sandbox, --ask-for-approval and the resume subcommand; on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens; the CODEX_HOME environment variable; PATH and the npm or standalone install layout). Break = Conductor Codex sessions will not start, ignore their settings, or stop at a sandbox setup.',
+  '1. Session launch: how `codex` is started (the flags the Conductor passes: -m <model>, -c key=value overrides (from 0.175.0 Codex takes -c only for keys on its frozen legacy-field list; every key the Conductor passes is on that list: model_reasoning_effort, web_search, agents.enabled, project_doc_max_bytes, project_root_markers, windows.sandbox, default_permissions, permissions.*, hooks.*, mcp_servers.conductor.*, features.daemon_auto_start; its CI proves each one loads, so the deprecation of -c and --config is NOT a break, but a release that drops one of these keys from the list, or stops taking -c, is), --sandbox, --ask-for-approval and the resume subcommand; on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens; the CODEX_HOME environment variable; PATH and the npm or standalone install layout). Break = Conductor Codex sessions will not start, ignore their settings, or stop at a sandbox setup.',
   '2. Terminal embedding: the Codex TUI inside xterm.js (its composer and footer lines, the /model, /compact, /plan and /permissions commands the Conductor types, alternate screen, escape sequences). Break = the session renders garbled or the commands the Conductor types stop working.',
   '3. Session files: the rollout JSONL files under CODEX_HOME/sessions (session_meta, turn_context and token_count events with usage and rate limits) that the Conductor reads for its status line, usage, cost and resume. Break = status line, usage or resume readouts die.',
   '4. Config & account files: the CODEX_HOME layout (config.toml, the sign-in file, the sessions folder), the output of `codex login status`, `codex --version` and `codex debug models`, which the Conductor\'s per-account folders, sign-in checks and model list depend on. Break = accounts, sign-in or the model list break.',
@@ -336,8 +337,26 @@ export function parseAnalysisOutput(stdout: string, from: string, to: string, su
 
 /** As parseAnalysisOutput, and (round 3) how many of the reply's findings
  *  could not be matched to the notes and were dropped: the analysis did not
- *  finish its work when that is not 0. */
-export function parseAnalysisReply(stdout: string, from: string, to: string, subject: SentinelProvider = 'claude', notes?: string): { findings: SentinelFinding[]; unverified: number } | null {
+ *  finish its work when that is not 0. 2.1.3-beta.39 (SENT39): a finding of a
+ *  change the app is proven to handle (sentinel-handled.ts) is not raised;
+ *  `handled` is the entry id of each one dropped. It was matched to the
+ *  notes, so it is not unverified. */
+export function parseAnalysisReply(stdout: string, from: string, to: string, subject: SentinelProvider = 'claude', notes?: string): { findings: SentinelFinding[]; unverified: number; handled: string[] } | null {
+  const reply = quotedFindings(stdout, from, to, subject, notes)
+  if (!reply) return null
+  const handled: string[] = []
+  const findings: SentinelFinding[] = []
+  for (const f of reply.findings) {
+    const entry = handledBy(f)
+    if (entry) handled.push(entry.id)
+    else findings.push(f)
+  }
+  return { findings, unverified: reply.unverified, handled }
+}
+
+/** Every finding of a reply that quotes the notes, handled or not, and how
+ *  many did not quote them. */
+function quotedFindings(stdout: string, from: string, to: string, subject: SentinelProvider, notes?: string): { findings: SentinelFinding[]; unverified: number } | null {
   try {
     const all = OutputSchema.parse(JSON.parse(unwrapPayload(stdout))).breakingChanges
     const quoted = typeof notes === 'string' ? all.filter((b) => evidenceIsQuoted(b.evidence, notes)) : all
@@ -351,15 +370,22 @@ export function parseAnalysisReply(stdout: string, from: string, to: string, sub
         surface: b.surface,
       })),
     }
-    // Every breaking change is a high-severity compat finding (the panel has one
-    // list now). whatBreaks rides in badgeText; surface tags which contract broke.
+    // 2.1.3-beta.39 (SENT39): every finding of the analysis is a warning. It
+    // reads the notes alone and cannot see what the app depends on
+    // (shared/sentinel-reachability.ts), and the model is asked for severe
+    // breaks only, so every item it returns already claims "breaking": that
+    // claim is not a grade to carry. Breaking (severity high) is kept for what
+    // the app checks itself and so proves: a Codex older than it supports
+    // (sentinel-codex.ts) and a Claude Code below a manifest minimum
+    // (sentinel-version.ts). whatBreaks rides in badgeText; surface tags which
+    // contract the notes say changed.
     // P3.9: a Codex update's findings are Codex's (their own ids, marked so),
     // and carry no Claude Code version.
     if (subject === 'codex') {
       return { unverified, findings: parsed.breakingChanges.map((b) => ({
         id: `codex-update:${to}:${b.key}`,
         kind: 'compat' as const,
-        severity: 'high' as const,
+        severity: 'warn' as const,
         title: b.title,
         evidence: b.evidence,
         badgeText: b.whatBreaks,
@@ -372,7 +398,7 @@ export function parseAnalysisReply(stdout: string, from: string, to: string, sub
     return { unverified, findings: parsed.breakingChanges.map((b) => ({
       id: `cc:${to}:${b.key}`,
       kind: 'compat' as const,
-      severity: 'high' as const,
+      severity: 'warn' as const,
       title: b.title,
       evidence: b.evidence,
       badgeText: b.whatBreaks,
@@ -626,7 +652,7 @@ export async function runAnalysis(opts: {
   subject?: SentinelProvider
   /** Where fence markers come from (the test; default analysisNonce). */
   nonce?: () => string
-}): Promise<{ ok: true; findings: SentinelFinding[]; unverified: number } | { ok: false; error: string; code: SentinelFailCode }> {
+}): Promise<{ ok: true; findings: SentinelFinding[]; unverified: number; handled: string[] } | { ok: false; error: string; code: SentinelFailCode }> {
   const subject = opts.subject ?? 'claude'
   const prompt = buildAnalysisPrompt(opts.changelog, subject, opts.nonce ?? analysisNonce)
   if (prompt === null) return { ok: false, error: ANALYSIS_UNFENCED, code: 'notes' }
@@ -638,7 +664,7 @@ export async function runAnalysis(opts: {
     lastStderr = res.stderr
     if (res.code === 0) {
       const reply = parseAnalysisReply(res.stdout, opts.from, opts.to, subject, opts.changelog)
-      if (reply) return { ok: true, findings: reply.findings, unverified: reply.unverified }
+      if (reply) return { ok: true, findings: reply.findings, unverified: reply.unverified, handled: reply.handled }
       lastEnvErr = null                              // ran, but output unparseable: not an API error
     } else {
       lastEnvErr = envelopeError(res.stdout)

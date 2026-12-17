@@ -26,6 +26,7 @@
 
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { editorSave, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 
 let ctx: IsolatedApp
 let page: IsolatedApp['page']
@@ -55,16 +56,12 @@ test.describe('GitHub Panel states', () => {
 
     // Create + launch a Terminal × Local session (terminal-links recipe): the
     // panel only mounts beside an active session.
-    await page.locator('[data-testid="panel-tab-saved"]').click()
-    await page.locator('[data-testid="new-button"]').click()
-    await page.locator('[data-testid="new-menu-config"]').click()
-    await expect(page.locator('text=New saved config')).toBeVisible({ timeout: 10000 })
-    await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="terminal"])').click()
-    await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-    await expect(page.locator('text=Terminal startup')).toBeVisible({ timeout: 10000 })
-    await page.locator('input[placeholder="npm run dev"]').fill('echo ready')
-    await page.locator('input[placeholder="e.g. App Dev"]').fill('E2E GH Panel')
-    await page.locator('[data-testid="session-dialog-submit"]').click()
+    await openNewConfigEditor(page)
+    await pickEditorHarness(page, 'terminal')
+    await openEditorGroup(page, 'startup')
+    await page.locator('[data-testid="terminal-command"]').fill('echo ready')
+    await fillEditorName(page, 'E2E GH Panel')
+    await editorSave(page).click()
     await expect(page.locator('[data-terminal-active]').first()).toBeVisible({ timeout: 30000 })
 
     // When integration is disabled (the default for a fresh session), the

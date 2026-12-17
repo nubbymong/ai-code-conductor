@@ -1,4 +1,4 @@
-// The worker's temp root (tests/helpers/test-tmp.ts), aicc_planning #332.
+// The worker's temp root (tests/helpers/test-tmp.ts).
 //
 // A worker that inherits the marker (CCC_TEST_TMP_ROOT) reuses the root it names. When
 // that folder is gone, the worker makes a new root, and must then also point TEMP, TMP

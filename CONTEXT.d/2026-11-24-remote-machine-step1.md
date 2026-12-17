@@ -1,7 +1,7 @@
 ## 2026-11-24 -- remote step 1: a Linux machine added once, and a Claude Code SSH tab through the session helper there (A2.1)
 
-Plan 2.1.3-beta.17 section A2, aicc_planning#411; its first build step (A2.1),
-then A2.2 (below). The bridge mode itself is A1's (aicc_planning#410), merged
+Plan 2.1.3-beta.17 section A2; its first build step (A2.1),
+then A2.2 (below). The bridge mode itself is A1's, merged
 into this branch in A2.2.
 
 What was built:

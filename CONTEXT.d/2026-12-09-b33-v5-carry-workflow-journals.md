@@ -1,4 +1,4 @@
-## 2026-12-09 -- beta.33 lane V5: a switched conversation keeps its workflows resumable (planning #570)
+## 2026-12-09 -- beta.33 lane V5: a switched conversation keeps its workflows resumable
 
 After Switch Account with Carry this conversation, the tab restarts with `--resume <old id>`, and
 Claude Code goes on under a new session id. `Workflow resumeFromRunId` looks only in

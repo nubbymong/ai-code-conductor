@@ -2,7 +2,7 @@
 
 One branch, three small things.
 
-### Model names (planning #310)
+### Model names
 
 The cases the same day's matching change left open (`2026-11-14-model-match-longest-pattern.md`, "Not done here"). All three are one mistake: a name went to another version's entry.
 

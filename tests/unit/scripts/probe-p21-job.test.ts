@@ -9,7 +9,7 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 /**
  * The Probe P21 (os) job of ci.yml (ADR-030, probe P21; plan 2.1.3-beta.15,
- * section B5, aicc_planning#391). It builds the helper and runs its capture
+ * section B5). It builds the helper and runs its capture
  * mode three times on the GitHub Windows runner, the console reading the test
  * machine could not take, so it must start ONLY on a dispatch that names it,
  * never on a pull request or a push, and must not be one of the checks a PR

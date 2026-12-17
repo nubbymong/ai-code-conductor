@@ -1,5 +1,5 @@
 // What a terminal the session helper holds on this computer says on the
-// Machines page, and which buttons its row offers (planning #518, the
+// Machines page, and which buttons its row offers (the
 // approved mockup "machines-uniform" v4, sections 4 and 5). Pure: no store,
 // no bridge.
 import type { HeldSession } from '../../shared/machines'

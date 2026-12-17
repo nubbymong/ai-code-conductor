@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Probe P13 (ADR-030, probe table; plan 2.1.3-beta.25 phase 1, aicc_planning#483).
+# Probe P13 (ADR-030, probe table; plan 2.1.3-beta.25 phase 1).
 # Runs on the test PC; the only program it starts here is ssh.
 #
 # QUESTION

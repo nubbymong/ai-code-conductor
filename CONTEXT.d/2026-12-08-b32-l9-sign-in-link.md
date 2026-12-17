@@ -1,6 +1,6 @@
 ## 2026-12-08 -- beta.32 lane L9: the sign-in link, and the sign-in tab that closes itself
 
-Planning #550, plan v3.3 lane L9 (D49, D50; facts F11 and D54). Base 7eb4c2b4c. The owner
+Plan v3.3 lane L9 (D49, D50; facts F11 and D54). Base 7eb4c2b4c. The owner
 approved the beta.32 scope on 2026-12-08 and said "Dont worry just get on with it i trust your
 judgement" to the build; plan section 3.8 does not gate L9 on a mockup. The owner's reports on
 beta.31, quoted exactly: "the accoutn signi in windows fo remote it comes from stil doesnt close

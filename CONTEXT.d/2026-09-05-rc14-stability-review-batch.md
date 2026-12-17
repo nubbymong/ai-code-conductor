@@ -9,7 +9,7 @@ author was not an expert, so every finding must be verified first.
 against the current beta (unchanged since the review), and each cited site was read.
 Every finding held; where the review hedged (F12: the in-container process is not
 measured to survive; INCIDENT: the login-refresh warning's cause is unproven) the hedge
-was right. Tickets aicc_planning#45-#58 (one per finding, premise sections, `bug` +
+was right. Tickets (one per finding, premise sections, `bug` +
 workstream labels) carry the detail; PR #598 carries the fixes.
 
 **Placement.** Tier A (no live host needed) on PR #598: F2, F3, F6, F7, F8, F9, F11, F14.
@@ -172,5 +172,4 @@ rather than fixed (app-knowledge known issue).
 
 **Deferred / not changed.** The review's INCIDENT assessment needs no code; the
 `existsSync` vs `isFile` hardening from the earlier adversarial pass is still deferred.
-Tier C (F4 + F5 consumer coordinator, F10 destination identity) is 2.2 work, tickets
-aicc_planning#48, #49, #54.
+Tier C (F4 + F5 consumer coordinator, F10 destination identity) is 2.2 work.

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { buildAnalysisPrompt, parseAnalysisOutput, runAnalysis, analysisFailureMessage, envelopeError, CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV, CLAUDE_ANALYSIS_DENIED_TOOLS, ANALYSIS_MARK_TRIES, ANALYSIS_UNFENCED, FINDING_TITLE_MAX, FINDING_WHAT_BREAKS_MAX, analysisNonce, evidenceIsQuoted, createClaudeRetryWatch, claudeResultLine, claudeAnalysisOutcome, CLAUDE_UNANSWERED_RETRIES_STOP, CLAUDE_UNREACHABLE_TEXT } from '../../src/main/sentinel/sentinel-analysis'
+import * as fs from 'fs'
+import * as path from 'path'
+import { buildAnalysisPrompt, parseAnalysisOutput, parseAnalysisReply, runAnalysis, analysisFailureMessage, envelopeError, CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV, CLAUDE_ANALYSIS_DENIED_TOOLS, ANALYSIS_MARK_TRIES, ANALYSIS_UNFENCED, FINDING_TITLE_MAX, FINDING_WHAT_BREAKS_MAX, analysisNonce, evidenceIsQuoted, createClaudeRetryWatch, claudeResultLine, claudeAnalysisOutcome, CLAUDE_UNANSWERED_RETRIES_STOP, CLAUDE_UNREACHABLE_TEXT } from '../../src/main/sentinel/sentinel-analysis'
 import { QUOTE_MIN_CHARS, normaliseQuoteText, dropTokenRuns, analysisFindingKey } from '../../src/main/sentinel/sentinel-quote'
 import { plainErrorReason } from '../../src/main/sentinel/sentinel-analysis'
 import { assertSafeArgv, assertHeadlessOptions } from '../../src/main/claude-headless'
@@ -35,13 +37,13 @@ describe('buildAnalysisPrompt', () => {
 })
 
 describe('parseAnalysisOutput', () => {
-  it('valid JSON -> high-severity compat findings with generated ids/status', () => {
+  it('valid JSON -> warning compat findings with generated ids/status (SENT39: the analysis reads the notes alone, so it never claims breaking)', () => {
     const f = parseAnalysisOutput(goodJson, '2.0.13', '2.1.0')!
     expect(f[0].id).toMatch(/^cc:2\.1\.0:[0-9a-f]{12}$/)
     expect(f[0].status).toBe('open')
     expect(f[0].ccVersionFrom).toBe('2.0.13')
     expect(f[0].kind).toBe('compat')
-    expect(f[0].severity).toBe('high')
+    expect(f[0].severity).toBe('warn')
     expect(f[0].surface).toBe(3)
     expect(f[0].badgeText).toBe('CCC statusline hook may not register under CC 2.1.0') // whatBreaks
   })
@@ -278,8 +280,10 @@ describe('the analysis of a Codex update (P3.9)', () => {
     expect(p).toContain('1. Session launch')
     // 2.1.3-beta.38: -c is deprecated from Codex 0.175.0, which takes a key only
     // from its frozen list of legacy fields, so a release that shrinks that list
-    // breaks the launch.
-    expect(p).toMatch(/-m <model>, -c key=value overrides \(from 0\.175\.0 only keys on its legacy-field list\), --sandbox, --ask-for-approval and the resume subcommand/)
+    // breaks the launch. 2.1.3-beta.39 (SENT39): and every key the app passes is
+    // on that list, which its CI proves, so the deprecation itself is not a break.
+    expect(p).toContain('-m <model>, -c key=value overrides (from 0.175.0 Codex takes -c only for keys on its frozen legacy-field list; every key the Conductor passes is on that list:')
+    expect(p).toMatch(/its CI proves each one loads, so the deprecation of -c and --config is NOT a break, but a release that drops one of these keys from the list, or stops taking -c, is\), --sandbox, --ask-for-approval and the resume subcommand/)
     // 2.1.3-beta.35 (CXSB): the Windows sandbox key, the MXC check, the setup marker and the setup screens.
     expect(p).toContain('on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens')
     expect(p).toContain('3. Session files: the rollout JSONL files under CODEX_HOME/sessions')
@@ -293,9 +297,51 @@ describe('the analysis of a Codex update (P3.9)', () => {
     expect(buildAnalysisPrompt('x', 'claude', 'ab12cd34ef56ab78')).toContain('--- BEGIN CHANGELOG ab12cd34ef56ab78 ---\nx\n--- END CHANGELOG ab12cd34ef56ab78 ---')
   })
 
+  // SENT39: each key the app passes with -c is named in the Codex prompt's own
+  // sentence about -c (not elsewhere in it: windows.sandbox is named again
+  // further on, for the Windows sandbox), so a key added to the route record
+  // and not to that sentence fails here. A key is named exactly, or under a
+  // prefix that ends in .* and covers it.
+  const cSentence = (p: string): string => {
+    const from = p.indexOf('-c key=value overrides (')
+    const to = p.indexOf('), --sandbox', from)
+    expect(from, 'the prompt has its sentence about -c').toBeGreaterThan(-1)
+    expect(to, 'and the sentence ends before --sandbox').toBeGreaterThan(from)
+    return p.slice(from, to)
+  }
+  const promptNames = (p: string, key: string): boolean => {
+    if (p.includes(key)) return true
+    const parts = key.split('.')
+    for (let i = 1; i < parts.length; i++) if (p.includes(`${parts.slice(0, i).join('.')}.*`)) return true
+    return false
+  }
+  const dashCKeys = (): string[] => {
+    const record = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string }> }
+    return record.keys.filter((k) => k.route === '-c').map((k) => k.key)
+  }
+
+  it('the Codex prompt names every key the app keeps on -c, as the route record lists them', () => {
+    const p = buildAnalysisPrompt('## 0.177.4\n- a change', 'codex')!
+    const sentence = cSentence(p)
+    const keys = dashCKeys()
+    expect(keys.length).toBeGreaterThan(10)
+    for (const key of keys) expect(promptNames(sentence, key), key).toBe(true)
+    // The check can fail: a sentence without one of them, and a key the record has and the prompt does not.
+    expect(promptNames(sentence.replace('web_search', 'a_search'), 'web_search')).toBe(false)
+    // A key the prompt names elsewhere is not named in the sentence: the Windows sandbox key is named again further on.
+    expect(p.split('windows.sandbox').length).toBeGreaterThan(2)
+    expect(promptNames(sentence.replace('windows.sandbox, ', ''), 'windows.sandbox')).toBe(false)
+    expect(promptNames(p.replace('windows.sandbox, ', ''), 'windows.sandbox')).toBe(true)
+    expect(promptNames(sentence, 'some_new_key')).toBe(false)
+    expect(promptNames(sentence, 'another_group.some_key')).toBe(false)
+    // A prefix covers only what is under it.
+    expect(promptNames(sentence, 'permissions.deep.key')).toBe(true)
+    expect(promptNames(sentence, 'mcp_servers.other.url')).toBe(false)
+  })
+
   it("a Codex update's findings have their own ids, are marked as Codex's and carry no Claude Code version", () => {
     const f = parseAnalysisOutput(goodJson, '0.155.1', '0.156.1', 'codex')!
-    expect(f[0]).toMatchObject({ provider: 'codex', kind: 'compat', severity: 'high', surface: 3, status: 'open' })
+    expect(f[0]).toMatchObject({ provider: 'codex', kind: 'compat', severity: 'warn', surface: 3, status: 'open' })
     expect(f[0].id).toMatch(/^codex-update:0\.156\.1:[0-9a-f]{12}$/)
     expect(f[0].ccVersionFrom).toBeUndefined()
     expect(f[0].ccVersionTo).toBeUndefined()
@@ -836,5 +882,62 @@ describe('the stream of a Claude Code analysis: unanswered retries end it early 
     const done = claudeAnalysisOutcome({ code: 0, stdout: INIT + ASSISTANT + RESULT, stderr: '' }, false)
     expect(done).toEqual({ code: 0, stdout: RESULT.trim(), stderr: '' })
     expect(parseAnalysisOutput(done.stdout, '1', '2')).toEqual([])
+  })
+})
+
+// 2.1.3-beta.39 (SENT39): a change the app is proven to handle raises no
+// finding. The reply is read as before (the quote check against the notes
+// sent comes first); a finding whose evidence is a passage of a line of the
+// list in sentinel-handled.ts is not raised, and the entries it matched are
+// returned as `handled`. A finding of another change, or of another
+// assistant, is raised as before.
+describe('a change the app is proven to handle raises no finding (SENT39)', () => {
+  const HIGHLIGHT = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
+  const REAL = '- Renamed the `/plan` command to `/plan-mode`.'
+  const NOTES = ['## 0.177.4', '- Fixed a crash when a rollout file is empty.', `- ${HIGHLIGHT}`, REAL].join('\n')
+  const item = (evidence: string, title = 'CLI configuration overrides restrict the keys', surface = 1) => ({ title, evidence, surface, whatBreaks: 'Launches stop applying the Conductor settings.' })
+  const reply = (...items: Array<ReturnType<typeof item>>) => JSON.stringify({ breakingChanges: items })
+
+  it('a Codex reply whose one finding quotes the highlight line gives no finding, none unverified, and names the entry', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`)), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings).toHaveLength(0)
+    expect(r.unverified).toBe(0)
+    expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+  })
+
+  it('that finding beside an unrelated real one gives the real one alone', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`), item(REAL, 'The plan command was renamed', 2)), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings.map((f) => f.title)).toEqual(['The plan command was renamed'])
+    expect(r.unverified).toBe(0)
+    expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+  })
+
+  it('a handled finding was matched to the notes: it is not unverified, and a finding the notes never said still is', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`), item('Something the notes never said at all.')), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings).toHaveLength(0)
+    expect(r.unverified).toBe(1)
+    expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+  })
+
+  it('a reply with nothing handled returns an empty handled list', () => {
+    const r = parseAnalysisReply(reply(item(REAL, 'The plan command was renamed', 2)), '0.177.1', '0.177.4', 'codex', NOTES)!
+    expect(r.findings).toHaveLength(1)
+    expect(r.handled).toEqual([])
+  })
+
+  it('runAnalysis passes handled on: an update whose only finding is handled comes back ok with none', async () => {
+    const r = await runAnalysis({ runner: async () => ({ code: 0, stdout: reply(item(`- ${HIGHLIGHT}`)), stderr: '' }), changelog: NOTES, from: '0.177.1', to: '0.177.4', subject: 'codex' })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.findings).toHaveLength(0)
+      expect(r.unverified).toBe(0)
+      expect(r.handled).toEqual(['config-overrides-legacy-keys'])
+    }
+  })
+
+  it('a Claude Code reply quoting the same text keeps its finding (control: the list is the other assistant\'s)', () => {
+    const r = parseAnalysisReply(reply(item(`- ${HIGHLIGHT}`)), '2.1.250', '2.1.251', 'claude', NOTES)!
+    expect(r.findings).toHaveLength(1)
+    expect(r.findings[0].id).toMatch(/^cc:2\.1\.251:[0-9a-f]{12}$/)
   })
 })

@@ -1,5 +1,5 @@
 // HOST QUARANTINE: starts real processes (node.exe, and Windows PowerShell 5.1 whose Add-Type runs csc.exe). [CI] only -- never run on the owner's machine.
-// planning #556 (beta.32 lane L3, plan A1): the command line a direct start
+// beta.32 lane L3, plan A1: the command line a direct start
 // builds, read back by the real readers. node.exe (the C runtime's rule, the
 // resume list's program) and CommandLineToArgvW (called from Windows
 // PowerShell through Add-Type) are each handed the whole command line as

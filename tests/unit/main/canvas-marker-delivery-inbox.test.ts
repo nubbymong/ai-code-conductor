@@ -1,6 +1,6 @@
 // The canvas marker wiring and the app's record of each tab's decisions
 // (src/main/canvas/canvas-marker-delivery.ts with canvas/decision-inbox.ts;
-// 2.1.3-beta.31, planning #536, plan section 3.4, D6 and D9):
+// 2.1.3-beta.31, plan section 3.4, D6 and D9):
 //  - every decision filed goes into the record first, then to the queue;
 //  - a marker whose write answered not delivered (the composer door of a
 //    provider that reads no hook reply) is kept and written again at the

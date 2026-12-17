@@ -1,6 +1,6 @@
 ## 2026-11-26 -- a held terminal waits before a queued lone Enter only when its provider declares it (2.1.3-beta.19 section 6.2)
 
-aicc_planning#440 (item 2); ADR-030 component rows 3 and 14.
+ADR-030 component rows 3 and 14.
 
 What changed. beta.18's fix round made a held terminal's attach again send
 a lone Enter typed while it was detached 300 ms after the frame before it

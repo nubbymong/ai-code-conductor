@@ -1,6 +1,6 @@
 // src/main/usage/usage-rate-limit.ts
 //
-// nubbymong/aicc_planning#509: what the app's own usage reads do when
+// What the app's own usage reads do when
 // Anthropic rate-limits them (USAGE_HOST; the app sends nothing else there:
 // it renews no sign-in). An HTTP 429 pauses EVERY call to that host, from
 // every caller, until the time it gives (its Retry-After header, in seconds or
@@ -16,7 +16,7 @@
 // the tests run on fake time.
 import { logInfo, logWarn } from '../debug-logger'
 
-/** Where the usage read goes (account-usage.ts fetchUsageRaw). */
+/** Where the usage read goes (providers/claude/usage-read.ts). */
 export const USAGE_HOST = 'api.anthropic.com'
 
 /** The first back-off with no usable Retry-After: about fifteen minutes. */
@@ -172,8 +172,8 @@ export class HostPauses {
   }
 
   /**
-   * A pause carried over an app restart (account-usage.ts adoptPauseFiles,
-   * nubbymong/aicc_planning#509): the host pauses until `until` (epoch ms),
+   * A pause carried over an app restart (account-usage.ts adoptPauseFiles):
+   * the host pauses until `until` (epoch ms),
    * as the earlier run did. It is not a new rate limit, so the back-off step
    * is left where it is (the first step, in a new run): the next 429 with no
    * Retry-After waits about fifteen minutes. Its one log line says it was
@@ -199,7 +199,7 @@ export class HostPauses {
   }
 
   /** A failed read from `host` that names no rate limit (another provider's
-   *  read, nubbymong/aicc_planning#509): the host pauses on the same back-off
+   *  read): the host pauses on the same back-off
    *  ladder, with its own one line. Returns the pause's end. */
   failed(host: string, why: string): number {
     return this.rateLimited(host, null, why, 'failure')

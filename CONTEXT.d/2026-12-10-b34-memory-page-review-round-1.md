@@ -36,7 +36,7 @@ fix taken out. No changelog entry (the cut writes it).
   constants, preload entries, types, the store's parts), the unused
   `onOpenSessionLogs` prop, and the second sessions-by-project pass.
 
-### Security-sensitive paths, for planning #320 (betas skip ADR-009 until the pre-stable round)
+### Security-sensitive paths (betas skip ADR-009 until the pre-stable round)
 
 - IPC/preload, removed: `memory:writeFrontmatter` (it wrote files) and
   `memory:recentSessions`; nothing in the app called either.

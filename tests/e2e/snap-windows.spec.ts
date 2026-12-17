@@ -1,6 +1,6 @@
 /**
  * Snap on Windows, end to end on the GitHub runner's own desktop (plan
- * 2.1.3-beta.16, section A1; aicc_planning#401). Run ONLY by the snap-e2e job
+ * 2.1.3-beta.16, section A1). Run ONLY by the snap-e2e job
  * in ci.yml (a dispatch), with `--retries=0 --workers=1`: never on the test
  * machine, never on a developer's PC (it presses Snap on the real screen).
  * Without SNAP_E2E_HELPER every test here is skipped, so a full Playwright run
@@ -78,7 +78,7 @@
  *      768 display as 455 by 341 DIP and 683 by 512 physical, the helper read
  *      1024 by 768, the engine refused the mismatch and the previous Snap took
  *      the press).
- *   D12 MENU OUT OF THE PICTURE (plan 2.1.3-beta.17 C3, aicc_planning#406):
+ *   D12 MENU OUT OF THE PICTURE (plan 2.1.3-beta.17 C3):
  *      the Snap menu is never in a press's picture. Before each press the
  *      menu's box is read on the app's page, with two pictures of that box
  *      from the page itself (webContents.capturePage): the menu open, and the
@@ -166,7 +166,8 @@
  *      stand-in tab's own credential (the tool server's URL and token in the
  *      file its --mcp-config names) calls one canvas tool, canvas_inbox; the
  *      Agent tools page then shows the Agent Canvas row with one chip, This
- *      computer, 1, and no chip on the Vision and Code review rows. Run last
+ *      computer (its title says 1 session; 2.1.3-beta.39 page v2 draws no
+ *      number), and no chip on the Vision and the two review rows. Run last
  *      in this part, so no press before it shares the page.
  * READINGS (recorded): R1, what main has loaded once the app has started and
  *   its tab runs (before any press): the native add-ons (.node files, from
@@ -295,8 +296,8 @@
  * launch evidence keeps the profile read's '[login-env]' lines
  * (helpers/launch-evidence.ts), so a red D1 shows what that read did.
  * The readings go to the log and to $SNAP_E2E_OUT/readings.json. Whatever D1
- * answers, part one also keeps main's lines about the first tab's start
- * (aicc_planning#513): $SNAP_E2E_OUT/part1-main-lines.json, its console lines
+ * answers, part one also keeps main's lines about the first tab's start:
+ * $SNAP_E2E_OUT/part1-main-lines.json, its console lines
  * at the test's Date.now() (the clock of readings.submitAt, readings.snapButtonAt
  * and the stand-in's `at`), and part1-app.log, the app's log at main's own
  * times; the launch path's lines only, scrubbed (helpers/launch-evidence.ts).
@@ -309,7 +310,7 @@
  * readings.launchesAtClose (afterAll, whatever D1 did).
  *
  * PART TWO, A CODEX TAB WHILE CODEX SHOWS ITS WARNING COUNT (plan
- * 2.1.3-beta.18, section 7.5; aicc_planning#428). An app of its own, in a
+ * 2.1.3-beta.18, section 7.5). An app of its own, in a
  * serial group of its own, so a red test in part one skips nothing here.
  * Codex 0.157.1, the version the test machine's readings used (probe P19,
  * beta.17 C9), from npm (the job's install, SNAP_E2E_CODEX), first on the
@@ -410,6 +411,7 @@ import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSes
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
+import { createLocalClaudeConfig, editorOf, editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
@@ -602,7 +604,7 @@ const mark = (): Mark => ({ console: mainLines.length, fileLines: appLogLines().
  *  `at`). */
 const part1Main: Array<{ at: number; text: string }> = []
 
-/** aicc_planning#513, step 1: main's lines about the first tab's start, kept
+/** main's lines about the first tab's start, kept
  *  whatever D1 answers. Written in part one's afterAll, before
  *  closeIsolatedApp deletes the data dir and debug/app.log with it: a red D1
  *  restarts the worker, so nothing after part one could write them. The
@@ -998,7 +1000,7 @@ function wholeScreenSize(display: Disp): { width: number; height: number } {
   return pw >= ph ? { width: MAX_DIM, height: Math.round(ph * MAX_DIM / pw) } : { width: Math.round(pw * MAX_DIM / ph), height: MAX_DIM }
 }
 
-// D12: the Snap menu is never in a press's picture (aicc_planning#406).
+// D12: the Snap menu is never in a press's picture.
 
 /** A pixel tells D12's two page pictures of the menu's box (open, closed)
  *  apart when its colours differ by at least this much, summed over red, green
@@ -1426,7 +1428,7 @@ test.describe('Snap on Windows', () => {
       env: (dataDir) => ({
         PATH: pathWith(installStandInClaude(standInDir(dataDir))),
         CCC_E2E_SNAP_HELPER: HELPER,
-        // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+        // 2.1.3-beta.32: a Snap writes no file; this CI test switch has it also write the one these checks read.
         CCC_E2E_SNAP_FILE: '1',
         ...coldPowerShellEnv(dataDir),
       }),
@@ -1444,7 +1446,7 @@ test.describe('Snap on Windows', () => {
     test.setTimeout(120_000)
     try {
       // The end anchor of the launch evidence that survives every way D1 can
-      // end (aicc_planning#513): the stand-in's records and the tab's text as
+      // end: the stand-in's records and the tab's text as
       // they are when the app closes. D1's own readings.launches is set only
       // once the Snap button has shown, and D1's budget (TAB_MS + 10 s) can run
       // out before that, or the stand-in can start after D1 stopped polling;
@@ -1480,23 +1482,19 @@ test.describe('Snap on Windows', () => {
     test.setTimeout(TAB_MS + 10_000)
     const page = ctx!.page
     const started = performance.now()
-    await page.locator('[data-testid="panel-tab-saved"]').click()
-    await page.locator('[data-testid="new-button"]').click()
-    await page.locator('[data-testid="new-menu-config"]').click()
-    await expect(page.locator('text=New saved config')).toBeVisible({ timeout: TAB_MS })
-    await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="claude"])').click()
-    await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-    await page.locator('input[placeholder*="path"]').first().fill(ctx!.dataDir)
-    await page.locator('input[placeholder="e.g. App Dev"]').fill(LABEL)
-    await page.locator('[data-testid="session-dialog-submit"]').click()
-    // On the clock of the stand-in's `at` and part1-main-lines.json (aicc_planning#513):
+    await openNewConfigEditor(page, TAB_MS)
+    await pickEditorHarness(page, 'claude')
+    await fillEditorFolder(page, ctx!.dataDir)
+    await fillEditorName(page, LABEL)
+    await editorSave(page).click()
+    // On the clock of the stand-in's `at` and part1-main-lines.json:
     // where the tab's start begins, whether or not the Snap button ever shows.
     readings.submitAt = Date.now()
-    await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: TAB_MS })
+    await expect(editorOf(page)).toHaveCount(0, { timeout: TAB_MS })
     await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
     readings.tabMs = Math.round(performance.now() - started)
     readings.snapButtonAt = Date.now()
-    // aicc_planning#513, step 2 review: when the tab's own Windows PowerShell
+    // When the tab's own Windows PowerShell
     // first showed its prompt (readings.promptSeenAt, on the clock of
     // submitAt), so a slow or red D1 splits into main's part (to the spawn),
     // the shell's start (to its prompt) and the stand-in's (to its `at`).
@@ -1780,7 +1778,7 @@ test.describe('Snap on Windows', () => {
     expect(reads.filter((r) => !r.copy && r.seen).map((r) => r.label), 'the menu is in no picture of the slowed page').toEqual([])
   })
 
-  test('D13 AGENT TOOLS IN USE: the tab calls one canvas tool with its own credential, and the Agent tools page shows This computer, 1, on Agent Canvas alone', async () => {
+  test('D13 AGENT TOOLS IN USE: the tab calls one canvas tool with its own credential, and the Agent tools page shows This computer on Agent Canvas alone', async () => {
     test.setTimeout(TAB_MS + 30_000)
     const page = ctx!.page
     // The stand-in's start on a terminal, and the file its --mcp-config names.
@@ -1811,16 +1809,31 @@ test.describe('Snap on Windows', () => {
     // The page, opened from the rail: it reads the sessions using each tool when it opens.
     await page.locator('aside [data-tour="nav-vision"]').click()
     await expect(page.locator('[data-testid="page-tab"][data-page="vision"][aria-current="page"]')).toBeVisible({ timeout: TAB_MS })
-    const chips = (row: string) => page.locator(`[data-testid="agent-tool-${row}"] [data-testid="agent-tool-machine"]`)
+    // Page v2 (2.1.3-beta.39): a chip is the machine's mark and its name, no
+    // number; the count is in its title. A row nobody used shows none.
+    const chips = (row: string) => page.locator(`[data-testid="tool-${row}-in-use"] [data-testid^="tool-${row}-machine-"]`)
     await expect(chips('canvas')).toHaveCount(1, { timeout: 15_000 })
-    await expect(chips('canvas').first()).toHaveText('This computer1')
+    await expect(chips('canvas').first()).toHaveText('This computer')
     await expect(chips('canvas').first()).toHaveAttribute('title', 'This computer, 1 session')
     await expect(chips('vision')).toHaveCount(0)
-    await expect(chips('review')).toHaveCount(0)
+    await expect(chips('codex-review')).toHaveCount(0)
+    await expect(chips('claude-review')).toHaveCount(0)
+    // A picture of the built page with a chip on it (the other pictures of the
+    // page are of a fresh app, with nothing in use), the pointer off the rail so
+    // its tooltip is not in it.
+    const trayBox = await page.locator('[data-testid="mcp-tools"]').boundingBox()
+    if (trayBox) {
+      const innerHeight = await page.evaluate(() => window.innerHeight)
+      await page.mouse.move(trayBox.x + trayBox.width / 2, Math.min(trayBox.y + trayBox.height + 60, innerHeight - 40))
+      await page.waitForTimeout(250)
+    }
+    fs.mkdirSync(OUT, { recursive: true })
+    await page.screenshot({ path: path.join(OUT, 'agent-tools-in-use.png') })
     readings.agentToolsChips = {
       canvas: await chips('canvas').allTextContents(),
       vision: await chips('vision').count(),
-      review: await chips('review').count(),
+      codexReview: await chips('codex-review').count(),
+      claudeReview: await chips('claude-review').count(),
     }
   })
 })
@@ -2121,7 +2134,7 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
         // "Sign-in already on this computer": an empty folder of the spec's.
         CODEX_HOME: (() => { const d = path.join(dataDir, 'codex-home'); fs.mkdirSync(d, { recursive: true }); return d })(),
         CCC_E2E_SNAP_HELPER: HELPER,
-        // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+        // 2.1.3-beta.32: a Snap writes no file; this CI test switch has it also write the one these checks read.
         CCC_E2E_SNAP_FILE: '1',
         ...DEAD_PROXY,
         ...coldPowerShellEnv(dataDir),
@@ -2243,8 +2256,8 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
 // dispatch names it (the snap_e2e_paste input, SNAP_E2E_PASTE): `probe` runs
 // PW2 and PW1; `gate` runs C2 on the clipboard route, and C4, under the load
 // grader (until 2.1.3-beta.22 also C2 on the path route behind the test
-// switch, its control, which went with the route: ADR-032,
-// aicc_planning#459). Real Claude Code 2.1.332 (SNAP_E2E_CLAUDE,
+// switch, its control, which went with the route: ADR-032).
+// Real Claude Code 2.1.332 (SNAP_E2E_CLAUDE,
 // installed by the job from its platform package with scripts off) and Codex
 // 0.157.1 (SNAP_E2E_CODEX) run against probe P11's model stand-in, which
 // names each PNG a turn carries by its decoded pixels (png-rgba.cjs).
@@ -2296,7 +2309,7 @@ test.describe('Snap into a Codex tab on Windows while Codex shows its warning co
 //     switch, in its own app and serial group, as its control: each press a
 //     reading, then one assertion that at 3 busy processes at least one press
 //     reached Codex as text (run 46199316931 read it so). It went with the
-//     route (aicc_planning#459). C2 on
+//     route. C2 on
 //     the clipboard route (its own app and group): every press asserted, as
 //     part two's C2 is. C4, Claude Code Snap on the clipboard route (its own
 //     app and group): every press asserted, its turn carrying the picture by
@@ -2461,7 +2474,7 @@ function seedClaudeConfig(dir: string, projectDir: string): void {
 
 /** Launch an app with a Codex tab on the job's Codex 0.157.1, as part two's.
  *  (Its test switch for the path route went with the route in
- *  2.1.3-beta.22: aicc_planning#459.) */
+ *  2.1.3-beta.22.) */
 async function launchCodexPasteApp(name: string): Promise<{ port: number; standIn: StandIn; projectDir: string }> {
   ctx = undefined
   codexSent.length = 0
@@ -2488,7 +2501,7 @@ async function launchCodexPasteApp(name: string): Promise<{ port: number; standI
       PATH: [CODEX_PREFIX, ...pathWithoutCodex(process.env.PATH ?? '')].join(path.delimiter),
       CODEX_HOME: (() => { const d = path.join(dataDir, 'codex-home'); fs.mkdirSync(d, { recursive: true }); return d })(),
       CCC_E2E_SNAP_HELPER: HELPER,
-      // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+      // 2.1.3-beta.32: a Snap writes no file; this CI test switch has it also write the one these checks read.
       CCC_E2E_SNAP_FILE: '1',
       ...DEAD_PROXY,
       ...coldPowerShellEnv(dataDir),
@@ -2575,7 +2588,7 @@ async function launchClaudePasteApp(name: string, held = false): Promise<{ stand
       DISABLE_ERROR_REPORTING: '1',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       CCC_E2E_SNAP_HELPER: HELPER,
-      // 2.1.3-beta.32 (planning #554): a Snap writes no file; this CI test switch has it also write the one these checks read.
+      // 2.1.3-beta.32: a Snap writes no file; this CI test switch has it also write the one these checks read.
       CCC_E2E_SNAP_FILE: '1',
       ...DEAD_PROXY,
       // No coldPowerShellEnv: the runner's own, warmed cache (see the header).
@@ -2618,16 +2631,7 @@ async function claudeAtRest(): Promise<boolean> {
 /** Open a Claude Code tab (as D1 does) and wait for its prompt, answering its first screens. */
 async function openClaudePasteTab(projectDir: string, label: string): Promise<void> {
   const page = ctx!.page
-  await page.locator('[data-testid="panel-tab-saved"]').click()
-  await page.locator('[data-testid="new-button"]').click()
-  await page.locator('[data-testid="new-menu-config"]').click()
-  await expect(page.locator('text=New saved config')).toBeVisible({ timeout: TAB_MS })
-  await page.locator('[role="radiogroup"][aria-label="Provider"] label:has(input[value="claude"])').click()
-  await page.locator('[role="radiogroup"][aria-label="Connection"] label:has(input[value="local"])').click()
-  await page.locator('input[placeholder*="path"]').first().fill(projectDir)
-  await page.locator('input[placeholder="e.g. App Dev"]').fill(label)
-  await page.locator('[data-testid="session-dialog-submit"]').click()
-  await expect(page.locator('text=New saved config')).toHaveCount(0, { timeout: TAB_MS })
+  await createLocalClaudeConfig(page, projectDir, label, TAB_MS)
   await expect(snapButton()).toBeVisible({ timeout: TAB_MS })
   claudeSid = await activeSessionId(page)
   const answered: string[] = []

@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L13: the helper's decision inbox (planning #536)
+## 2026-12-07 -- beta.31 lane L13: the helper's decision inbox
 
 Premise: canvas decisions were lost between the canvas and the agent's input (#536: four lost
 on 6 Dec, the screen gate dropping a marker it could not type after 120 s). The owner's

@@ -1,8 +1,8 @@
-## 2026-12-04 -- planning #518 step 1: the Machines page in the approved row language, and a Resets column on the Accounts page
+## 2026-12-04 -- the Machines page in the approved row language, and a Resets column on the Accounts page
 
 Premise: the owner approved the Machines mockup "machines-uniform" v4 on 4 Dec 2026 (the canvas
 verdict is recorded). Step 1 of its design note is this change; step 2 (the accounts fold on other
-machines, Adopt, the sign-in controls) waits for planning #443 and #500 and is not in it.
+machines, Adopt, the sign-in controls) waits and is not in it.
 
 What changed:
 

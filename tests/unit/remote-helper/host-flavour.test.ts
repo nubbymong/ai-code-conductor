@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.30 (plan lane L1; planning #492, ADR-030 D10): the kind of host
+ * 2.1.3-beta.30 (plan lane L1; ADR-030 D10): the kind of host
  * a machine is, and its paths (src/main/remote-helper/host-flavour.ts).
  *
  * - A record with no flavour is a POSIX machine's, as every record before,

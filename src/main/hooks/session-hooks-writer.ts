@@ -136,9 +136,10 @@ function gatewayHooksIn(hooks: Record<string, unknown[]>, sessionId: string): { 
  * Point a session's per-session settings file at the helper's hook mode, in
  * place (2.1.3-beta.8, plan section A4). The file was written as usual for
  * the hooks gateway (injectHooks) in the same synchronous run as the spawn
- * call (pty-manager.ts: spawnAgentPty, then writeLocalSessionSettings and
- * injectHooks), so always before the holder answers term.launched. Once the
- * session's holder has launched it and before the launch line reaches it,
+ * call (providers/claude/local-launch.ts: the spawn, then
+ * writeLocalSessionSettings and injectHooks), so always before the holder
+ * answers term.launched. Once the session's holder has launched it and before
+ * the launch line reaches it,
  * this swaps the app's own entries of the nine events, PreToolUse included
  * (2.1.3-beta.14), for the hook mode and keeps every hook the session
  * inherited as it was. No gateway URL or token is left in the file. A file
@@ -469,13 +470,13 @@ function writeJson(file: string, data: unknown, holdsSecret: boolean, sessionId:
     // ~/.claude junction, and on Windows the token goes only into a file the
     // app proved owner-only ahead, with a protected list of its own, moved
     // into place (refused when none is to hand), with ~/.claude's own access
-    // list left alone and no program started (planning #579: this runs at a
+    // list left alone and no program started (this runs at a
     // session start, on the main thread). The old plain writeFileSync (no
     // mode) left it 0644 and its symlink-following fallback undid the
     // per-session-settings hardening on the same file. `holdsSecret` is false
     // only for a write that takes the hooks out (removeHooks).
     // A token goes into a file set aside for the start of `sessionId` first
-    // (session-token-files.ts; planning #579 review round 2).
+    // (session-token-files.ts).
     writeSessionTokenFile(file, JSON.stringify(data, null, 2), { holdsSecret, sessionId })
     return true
   } catch (err) {

@@ -17,7 +17,7 @@ import { writeLocalSessionSettings } from '../../../src/main/hooks/per-session-s
 // human gate on that read (adversarial review 2026-08-14 drove it to a private
 // key). Adding it back here without confining the read is the regression this
 // list exists to prevent.
-// 2.1.3-beta.31 (planning #536): and canvas_inbox, which takes no argument
+// 2.1.3-beta.31: and canvas_inbox, which takes no argument
 // but the bound session and lists only that session's own decisions.
 const CANVAS_TOOLS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review', 'mcp__conductor__canvas_inbox']
 

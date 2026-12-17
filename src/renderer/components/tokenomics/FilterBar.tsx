@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef, useId } from 'react'
+import React, { useState, useEffect, useId } from 'react'
 import { useTokenomicsStore } from '../../stores/tokenomicsStore'
+import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { TkRange } from '../../stores/tokenomicsStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { tkAccountGroups, tkAccountValue, tkParseAccountValue, tkProvidersWithData, TK_PROVIDER_LABEL } from './tk-labels'
@@ -34,25 +35,20 @@ export function FilterBar() {
 
   // Local search state + debounce
   const [localSearch, setLocalSearch] = useState(filter.search ?? '')
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Keep local in sync if filter.search changes externally (e.g. range reset).
+  // Only a change: not at a show of a hidden page (PageHost), where a search
+  // typed and not yet applied would be lost.
+  useOnChange(() => { setLocalSearch(filter.search ?? '') }, [filter.search])
 
-  // Keep local in sync if filter.search changes externally (e.g. range reset)
+  const handleSearchChange = (value: string) => setLocalSearch(value)
+
+  // Applied 300 ms after the last keystroke. A timer the page lets go at a hide
+  // starts again at the show, so what was typed is applied however it is left.
   useEffect(() => {
-    setLocalSearch(filter.search ?? '')
-  }, [filter.search])
-
-  const handleSearchChange = (value: string) => {
-    setLocalSearch(value)
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => {
-      setSearch(value)
-    }, 300)
-  }
-
-  // Cleanup debounce on unmount
-  useEffect(() => () => {
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-  }, [])
+    if (localSearch === (filter.search ?? '')) return
+    const t = setTimeout(() => setSearch(localSearch), 300)
+    return () => clearTimeout(t)
+  }, [localSearch]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The config dropdown value: undefined = "All configs", null = "External / no config", string = a configId
   const configValue = filter.configId === undefined

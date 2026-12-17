@@ -1,4 +1,4 @@
-// rc.15 review R5 (Codex, 2026-09-06; aicc_planning#49): the reviewer's
+// rc.15 review R5 (Codex, 2026-09-06): the reviewer's
 // characterization (evidence/accounts-cloud-cancel.review.test.ts) flipped into
 // the desired behaviour, credit Codex rc.15 stability review; RED against
 // 7ef62a2e before this change.

@@ -1,27 +1,27 @@
 // @vitest-environment jsdom
 //
-// The Accounts page's Usage cell (nubbymong/aicc_planning#499), carrying the
+// The Accounts page's Usage cell, carrying the
 // Account usage card's behaviour over (#507 what is used, #509 readings, #510
 // states, #511 per-model windows), with the neatness pass:
 //  - label 44, bar at least 161, "N% used" in 68 (room for an estimate's
-//    "~"), then the Resets column, 99 (item 4; #517; planning #518: the
+//    "~"), then the Resets column, 99 (item 4; #517; the
 //    reset is a column of its own, in the line's 12 px: the time from now,
 //    "in 2h 14m", with the exact day and time as its tooltip);
-//  - closed, every line has one shape (nubbymong/aicc_planning#517): the
+//  - closed, every line has one shape: the
 //    account-wide windows and nothing under them; a per-model window at 90%
 //    or more is named on the last of them, above its bar ("Opus 92% used"),
-//    never in the Resets track (planning #518: every line keeps its reset),
+//    never in the Resets track (every line keeps its reset),
 //    an estimate's figures are marked "~"; open, every window, and every
 //    note on the Usage read row;
 //  - only a used-up window's "back" is coloured; a rate limit is quiet
 //    (item 7); sizes 12 and 11, weights 400 and 500 (item 2).
-// 2.1.3-beta.31 (nubbymong/aicc_planning#534): the cell is the right bar's
+// 2.1.3-beta.31: the cell is the right bar's
 // Usage section, and the bars went: every window the reading reports is a
 // row of its label, its dot, "N% used" and the hours to its reset, one big
 // number rounded up (the exact day and time its tooltip). The line keeps one
 // figure: the dot and "N% used" of its worst account-wide window, or a word
 // or two in place of one. 2.1.3-beta.32 (the approved "Accounts page"
-// mockup v1, planning #565): the Usage read row is the Usage heading's aside
+// mockup v1): the Usage read row is the Usage heading's aside
 // ("Live · 2 min ago", "Last reading 4 min ago"), where the figure is from
 // and its notes its tooltip; a rate limit is a row of its own; and in place
 // of the windows, a word or two, the reason as the tooltip. 2.1.3-beta.33
@@ -99,7 +99,7 @@ describe('the windows a line shows', () => {
 
 })
 
-// Planning #518 (the owner, on beta.27: "one of the most important
+// (The owner, on beta.27: "one of the most important
 // information points doesnt even have its own column - the reset date, and
 // time"): the reset is a column of its own, under "Resets" (its heading is
 // accounts-page.test.tsx's), on every usage line. The owner, 4 Dec 2026:

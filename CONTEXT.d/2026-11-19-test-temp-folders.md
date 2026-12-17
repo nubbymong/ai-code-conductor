@@ -1,6 +1,6 @@
 ## 2026-11-19 -- A test run leaves nothing in the system temp folder, and a test that moves it fails
 
-Plan 2.1.3-beta.10, section C1 (aicc_planning #332; #232 as a rider).
+Plan 2.1.3-beta.10, section C1.
 
 - **Measured first, in CI.** The global teardown (tests/global-setup.ts) now prints one line in
   CI, or with CCC_TEMP_REPORT set: the names at the top of the machine temp folder that were not

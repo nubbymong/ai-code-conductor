@@ -10,7 +10,7 @@
 // account `<profile home>/.claude` on Windows and Linux, since a managed
 // launch removes CLAUDE_CONFIG_DIR and makes the profile its home, and the
 // real ~/.claude on macOS; the IPC layer works it out from the launch,
-// account-profiles.ts profileClaudeConfigDir, aicc_planning#465):
+// account-profiles.ts profileClaudeConfigDir):
 // `{ "bindings": [{ "context": "Chat", "bindings": { "<chord>":
 // "chat:imagePaste" | null } }] }`. User bindings are added after the
 // defaults; a chord set to null, or to another action, takes the default
@@ -23,7 +23,7 @@
 // (the test VM, a test account, 2.1.3-beta.22) found the parse and the
 // chord-to-bytes table right and the folder wrong: the app read
 // `keybindings.json` in the profile home, where Claude Code reads none, so a
-// rebound key was missed (aicc_planning#465). It re-runs after the fix.
+// rebound key was missed. It re-runs after the fix.
 //
 // WHAT IT READS. On Windows `powershell -NoProfile -NonInteractive -Sta` and
 // WinForms Clipboard.GetImage(), saved as PNG: a bitmap (CF_DIB) only, never

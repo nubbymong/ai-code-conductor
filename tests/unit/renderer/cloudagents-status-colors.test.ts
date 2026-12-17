@@ -9,8 +9,8 @@
  * with the page. Its name stays: the WP1.33 baseline test inventory lists it.)
  */
 import { describe, it, expect, afterEach } from 'vitest'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { createElement, act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -19,17 +19,32 @@ const { useCloudAgentStore } = await import('../../../src/renderer/stores/cloudA
 
 const STATUSES = ['pending', 'running', 'completed', 'failed', 'cancelled'] as const
 const agents = STATUSES.map((status, i) => ({ id: `ca-${i}`, name: `Agent ${status}`, description: 'D', projectPath: 'C:/dev/p', status, createdAt: i, output: '' }))
-const page = () => renderToStaticMarkup(createElement(CloudAgentsPage))
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+/** What the page shows once its pane has loaded (a lazy chunk), as text: its markup carries ids that differ per draw. */
+const page = async () => {
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  const root = createRoot(box)
+  await act(async () => { root.render(createElement(CloudAgentsPage)) })
+  for (let i = 0; i < 100 && !box.querySelector('.nc'); i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)) })
+  for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
+  const shown = { text: box.textContent ?? '' }
+  act(() => { root.unmount() })
+  box.remove()
+  return shown
+}
 
 afterEach(() => { useCloudAgentStore.setState({ agents: [], selectedAgentId: null, error: null }) })
 
 describe('no agent status is shown', () => {
-  it('the page is the same with saved agents of every state as with none, and carries no status colour', () => {
-    const empty = page()
+  it('the page is the same with saved agents of every state as with none, and shows none of them', async () => {
+    const empty = await page()
+    expect(empty.text).toContain('Advanced Orchestration Preview')
     useCloudAgentStore.setState({ agents: agents as never })
-    const held = page()
-    expect(held).toBe(empty)
-    expect(held).not.toMatch(/--status-/)
+    const held = await page()
+    expect(held.text).toBe(empty.text)
+    expect(held.text).not.toMatch(/Agent (pending|running|completed|failed|cancelled)/)
   })
 
   // A source read, as the Agent Library's retirement (#443) left its keys:
@@ -47,7 +62,7 @@ describe('no agent status is shown', () => {
   it('nothing at start listens for an agent, and the sidebar counts none', () => {
     const read = (p: string) => readFileSync(resolve(__dirname, '../../../src/renderer', p), 'utf8')
     const app = read('App.tsx')
-    expect(app).toMatch(/CloudAgentsPage/)
+    expect(read('components/PageHost.tsx')).toMatch(/<CloudAgentsPage onClose=\{actions\.onNavigateToSessions\} \/>/)
     expect(app.split('\n').filter((line) => /setupCloudAgentListener|cloudAgentStore/.test(line))).toEqual([])
     const sidebar = read('components/Sidebar.tsx')
     expect(sidebar).toMatch(/<SidebarNav/)

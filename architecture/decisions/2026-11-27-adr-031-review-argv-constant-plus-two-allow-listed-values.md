@@ -1,7 +1,7 @@
 # ADR-031: A review's argv is a constant plus two allow-listed values
 
 - Status: Accepted (owner approval of the 2.1.3-beta.20 plan, 2026-11-27,
-  phase 1, nubbymong/aicc_planning#446; questions Q1 and Q2 decided there)
+  phase 1; questions Q1 and Q2 decided there)
 - Date: 2026-11-27
 - Amends: owner decision D3 as `src/main/providers/codex/cli-runner.ts` states
   it ("the argv is a constant per operation"), for the review operation only;
@@ -102,5 +102,5 @@ effort, and every result names what ran.
 - `ReviewRunInput` carries `model` and `effort` and `ReviewRunResult` carries
   `reportedModels`, so a review on the session's own machine (helper path,
   2.1.3-beta.21) can carry them unchanged.
-- The ADR-009 pass for this change is owed before stable (the pre-stable list,
-  aicc_planning#320), as for the other 2.1.3 betas.
+- The ADR-009 pass for this change is owed before stable (the pre-stable list),
+  as for the other 2.1.3 betas.

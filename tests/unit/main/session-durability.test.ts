@@ -126,7 +126,7 @@ describe('createSessionDurability load', () => {
   })
 })
 
-// aicc_planning#104, through the core as session:save runs it: the renderer's
+// Through the core as session:save runs it: the renderer's
 // record carries a restored target only until the spawn takes it, then none.
 // A save whose lookup gives no target keeps the conversation the session was
 // last saved with, the session's CURRENT one only: the case
@@ -241,7 +241,7 @@ describe('createSessionDurability keeps a session on its conversation', () => {
   })
 })
 
-// aicc_planning#104, through the core with the REAL transcript
+// Through the core with the REAL transcript
 // binder: a move to T2 that reached main as an exact bind but no save, then the
 // bind dropped (endRun when the CLI exits or crashes with the tab open;
 // registerRun at a Restart). Every later save, and the exit flush, must save T2
@@ -392,7 +392,7 @@ describe('createSessionDurability with the transcript binder: a move no save saw
   })
 })
 
-// aicc_planning#235, way 1: tab A's Claude Code exits on conversation X (the
+// Way 1: tab A's Claude Code exits on conversation X (the
 // tab stays open), then tab B opens X with /resume. Before the fix the
 // exited tab was saved from its kept last bind (X) and tab B from its live one
 // (X), so after a relaunch both tabs resumed X and wrote one transcript.

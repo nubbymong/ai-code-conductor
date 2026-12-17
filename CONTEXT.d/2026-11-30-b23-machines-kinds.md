@@ -1,6 +1,6 @@
 ## 2026-11-30 -- Machines page: each machine's kind and mark, last seen, and a list that filters and sorts
 
-aicc_planning#464, for 2.1.3-beta.23. Built from the approved mockup "machines-464" (v2 approved
+For 2.1.3-beta.23. Built from the approved mockup "machines-464" (v2 approved
 on the canvas; v3 added the toolbar, organising by last seen and filtering for many machines, and
 was built without another review, as asked). The first build was cut off by a PC crash; this
 work resumed from its uncommitted tree.

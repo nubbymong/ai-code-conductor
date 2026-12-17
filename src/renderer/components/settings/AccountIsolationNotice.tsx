@@ -19,13 +19,14 @@
 // and on the same per-account channel, and no surface draws them.
 //
 // Until 2.1.3-beta.31 they were said once for the page, behind "What account
-// isolation changed" at the Accounts page's foot (AccountIsolationChanges,
-// nubbymong/aicc_planning#517; before that, WP1 round 2's "show what account
+// isolation changed" at the Accounts page's foot (AccountIsolationChanges;
+// before that, WP1 round 2's "show what account
 // isolation changed" toggle, mutant M21). The owner's 2026-12-08 direction
 // took that text off the page with the rest of the foot, and the component,
 // drawn by no page, went with it rather than staying exported and tested
 // behind no screen (lane L2f review).
 import React, { useEffect, useId, useState } from 'react'
+import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { PreflightFinding, ManagedLaunchReport } from '../../../shared/providers'
 
 // The SHARED wire type, not a local restatement of it. The local copy made
@@ -97,7 +98,7 @@ export function AccountIsolationNotice({ profileId }: { profileId: string }) {
   // Open for one account only, for the same reason: the next account's line
   // starts closed, and so does this one's when the details come back to it.
   const [openFor, setOpenFor] = useState<string | null>(null)
-  useEffect(() => { setOpenFor(null) }, [profileId])
+  useOnChange(() => { setOpenFor(null) }, [profileId])
   const listId = useId()
 
   useEffect(() => {

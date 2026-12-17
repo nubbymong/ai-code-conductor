@@ -184,7 +184,7 @@ describe("the What's New dialog", () => {
   })
 })
 
-// aicc_planning#366: a changelog date names a calendar day. Read as an
+// A changelog date names a calendar day. Read as an
 // instant (new Date('2026-11-20') is midnight UTC), it showed the day before
 // on a computer west of UTC: the 2.1.3-beta.10 pre-publish VM, on Pacific
 // time, showed beta.10 (2026-11-20) as 19 Nov 2026.

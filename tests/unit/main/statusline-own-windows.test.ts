@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#509: an account in use takes Claude Code's own
+// An account in use takes Claude Code's own
 // 5-hour and weekly figures from its status line. The status line holds them
 // (statusline.ts: Claude Code's rate limits from its input, else the status
 // line script's read) as rateLimitCurrent / rateLimitWeekly; the fan-out used

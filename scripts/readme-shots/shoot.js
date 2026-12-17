@@ -144,10 +144,10 @@ function scrollLabelIntoView(text) {
 
 /** Close the open dialog as a user does: its Discard, else its Cancel or Close. */
 async function closeOpenDialog() {
-  const isOpen = () => Array.from(document.querySelectorAll('[role="dialog"], [data-testid="session-dialog"]')).some((d) => d.offsetParent !== null)
+  const isOpen = () => Array.from(document.querySelectorAll('[role="dialog"]')).some((d) => d.offsetParent !== null)
   for (let i = 0; i < 4; i++) {
     if (!isOpen()) return 'dialog closed'
-    const b = Array.from(document.querySelectorAll('[role="dialog"] button, [data-testid="session-dialog"] button')).filter((x) => x.offsetParent !== null)
+    const b = Array.from(document.querySelectorAll('[role="dialog"] button')).filter((x) => x.offsetParent !== null)
     const pick = b.find((x) => /^(Discard|Discard changes|Don't save)$/i.test((x.textContent || '').trim())) || b.find((x) => /^(Cancel|Close)$/i.test((x.textContent || '').trim()))
     if (pick) pick.click()
     await new Promise((r) => setTimeout(r, 600))

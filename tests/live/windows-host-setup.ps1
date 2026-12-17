@@ -1,5 +1,5 @@
 # The Windows host legs' sshd and throwaway accounts (plan 2.1.3-beta.30,
-# steps L7.1 and L7.2; aicc_planning#492, #519, #530).
+# steps L7.1 and L7.2).
 #
 # Run by the dispatch-only remote host jobs of ci.yml on a GitHub-hosted
 # Windows runner, under Windows PowerShell 5.1, never on a person's computer:

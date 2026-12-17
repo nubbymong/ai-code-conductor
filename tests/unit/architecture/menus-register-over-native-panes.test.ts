@@ -6,7 +6,7 @@
 // told, through src/renderer/stores/paneOcclusionStore.ts: a dialog holds
 // `useOccludesNativePanes()`, a menu or popover holds
 // `useMenuOccludesNativePanes()`. A menu that forgets is cut off at the pane's
-// edge: the 2026-12-02 report (aicc_planning#501), the sidebar's session menu
+// edge: the 2026-12-02 report, the sidebar's session menu
 // with Switch Account and Close Session hidden behind the artifacts pane.
 //
 // WHAT IS READ: every .tsx file under src/renderer, parsed (a file the parser
@@ -83,7 +83,7 @@
 // The Agent Canvas listeners that heard keys from a canvas in a hidden session
 // (the canvas pane's Escape and ArrowUp, and its zoom chord, the evidence
 // recall's arrow keys, the history menu's Escape) ask useSurfaceOnScreen()
-// since aicc_planning#505 and are listed no more; the library's keys keep
+// and are listed no more; the library's keys keep
 // their own check.
 //
 // What is checked about a KEYS_OUTSIDE_TABS entry, and what is not:
@@ -149,7 +149,7 @@ const PINNED: Record<string, number> = {
  * check; or it is outside the app window (the Snap overlay) or not mounted
  * anywhere (DebugPanel). The canvas library is the one Agent Canvas entry
  * left: its keys act only on its own search box (the other canvas listeners
- * ask useSurfaceOnScreen() since aicc_planning#505).
+ * ask useSurfaceOnScreen()).
  * Keyed `<path from the repo root>#<the component, hook or function that adds
  * it>`, and pinned to how many such listeners it adds, so one added later is
  * looked at too.
@@ -837,11 +837,17 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
     for (const [k, why] of Object.entries(MOUNT_INDEPENDENT)) expect(why.trim().length, k).toBeGreaterThan(40)
   })
 
-  it('in App.tsx, nothing that draws a pinned component sits inside a kept-mounted tab (TabOnScreen, renderPage, renderSessions)', () => {
+  it('in App.tsx, nothing that draws a pinned component sits inside a kept-mounted tab (TabOnScreen, PageHost and its PageBody, renderSessions)', () => {
     const inTabs = new Set<string>()
     walk(programOf(join(RENDERER, 'App.tsx')).program, (n, ancestors) => {
-      if (n.type === 'JSXElement' && pascalNameOf(n) === 'TabOnScreen') for (const r of rendered(n)) inTabs.add(r)
-      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && (n.id.name === 'renderPage' || n.id.name === 'renderSessions') && n.init) {
+      if (n.type === 'JSXElement' && (pascalNameOf(n) === 'TabOnScreen' || pascalNameOf(n) === 'PageHost')) for (const r of rendered(n)) inTabs.add(r)
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.id.name === 'renderSessions' && n.init) {
+        for (const r of rendered(n.init)) inTabs.add(r)
+      }
+    })
+    // The pages themselves are drawn by PageBody (components/PageHost.tsx), which App mounts inside PageHost.
+    walk(programOf(join(RENDERER, 'components/PageHost.tsx')).program, (n) => {
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.id.name === 'PageBody' && n.init) {
         for (const r of rendered(n.init)) inTabs.add(r)
       }
     })
@@ -851,7 +857,7 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
       .map((k) => [k, [...drawnBy(k.split('#')[1]).names].filter((n) => inTabs.has(n))] as const)
       .filter(([, hit]) => hit.length > 0)
       .map(([k, hit]) => `${k}: App draws ${hit.join(', ')} inside a tab`)
-    expect(inside, 'a component listed as outside every tab, or one that draws it, is mounted inside a TabOnScreen block or renderPage/renderSessions in App.tsx: move it out, or give it the on-screen check').toEqual([])
+    expect(inside, 'a component listed as outside every tab, or one that draws it, is mounted inside a TabOnScreen or PageHost block, PageBody or renderSessions in App.tsx: move it out, or give it the on-screen check').toEqual([])
   })
 
   it('every DRAWN_FROM pin names a KEYS_OUTSIDE_TABS entry, and the scan finds a drawn-from path for the ones that are mounted (a broken scan cannot pass empty)', () => {

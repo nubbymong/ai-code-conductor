@@ -192,7 +192,7 @@ describe('the row: Add · Core · Global · Session, in that order (D1)', () => 
     expect(session.getAttribute('aria-label')).toBe('Session commands')
     const globalChips = allByTestId('command-chip', global)
     expect(globalChips.length).toBe(3)
-    // aicc_planning#538 (fix round 1): Announce, the Global band's first
+    // Fix round 1: Announce, the Global band's first
     // child, is its one stop; the band's arrow keys reach the chips.
     expect(byTestId('command-announce', global)!.tabIndex).toBe(0)
     expect(globalChips.map((c) => c.tabIndex)).toEqual([-1, -1, -1])
@@ -391,7 +391,7 @@ describe('Core tools follow the capabilities matrix and the hide list (D3, D9, D
 })
 
 describe('the words come from the session, not from a hard-coded "Claude" (D2, D4)', () => {
-  // 2.1.3-beta.31 (aicc_planning#538 changes 5, 7 and 8): a Codex session's
+  // 2.1.3-beta.31 (7 and 8): a Codex session's
   // row is a Claude Code session's: its pills are on the status strip, the
   // agent cluster has no mark, and a prompt's title names no harness.
   it('a Codex session draws no pills on the row and no agent mark, its chip names no harness, and Logs is live, as a Claude session\'s', async () => {
@@ -416,7 +416,7 @@ describe('the words come from the session, not from a hard-coded "Claude" (D2, D
   // #86 (2.1.1): an SSH session's partner shell runs on the host, so nothing
   // says "this PC" for it any more. Command buttons v1: its one shell mark is
   // Partner terminal, and a command chip's hover is its place, the machine.
-  it('an SSH session: one Partner terminal mark, a chip hovers its machine, nothing says "this PC", and Logs dims because the transcript lives on the host', async () => {
+  it('an SSH session: one Partner terminal mark, a chip hovers its machine, nothing says "this PC", and Logs dims, naming its machine and saying it is not read', async () => {
     SESSIONS = [{ ...BASE_SESSION, sessionType: 'ssh', sshConfig: { host: 'box' } }]
     await render({ sessionType: 'ssh', ...PARTNER() })
     const session = byTestId('command-band-config')!
@@ -432,8 +432,9 @@ describe('the words come from the session, not from a hard-coded "Claude" (D2, D
     expect(byTestId('command-row')!.innerHTML.toLowerCase()).not.toContain('this pc')
     const logs = dimmedLogs()
     expect(logs).not.toBeNull()
-    // The reason names the host (ADR-018 D3 / canvas: "lives on build-box").
-    expect(logs!.getAttribute('title')).toContain('the transcript lives on box')
+    // LG1 (2.1.3-beta.39): the machine, then Not read. This machine was never added,
+    // so its name is its host, as the chip's hover above says it.
+    expect(logs!.getAttribute('title')).toBe('box: not read')
   })
 })
 

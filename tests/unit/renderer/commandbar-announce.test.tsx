@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#538 (2.1.3-beta.31, changes 1 to 4): Announce, the command
+ * 2.1.3-beta.31, changes 1 to 4: Announce, the command
  * row's fixed first button, and its send.
  *
  *  - It is the first child of the Global band, a megaphone and nothing else,
@@ -222,7 +222,7 @@ describe('the compose box (change 2): one draft for the app', () => {
   })
 
   // 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32,
-  // finding 13; the owner's no-sentence rule, planning #565): the hint is two
+  // finding 13; the owner's no-sentence rule): the hint is two
   // key caps, each with what it does; the sentence is their hover.
   it('Shift+Enter is a new line, not a send; the hint says so in two key caps', async () => {
     render()
@@ -325,7 +325,7 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
     expect(usePasteHintStore.getState().notices['s-1']).toMatchObject({ tone: 'needs', ms: null, hint: ['1 busy'] })
   })
 
-  // planning #553 (lane L18's hand-over): a Claude Code session's refusal by
+  // Lane L18's hand-over: a Claude Code session's refusal by
   // its why word is its own cause, apart from busy and ended, in the hint
   // after a count ("Not delivered to 1 session"; fix round 1: never
   // "Announcement 1", read as a number): it stays, with Send again to the
@@ -418,14 +418,14 @@ describe('Send (changes 3 and 4): the chooser, then the broadcast path', () => {
   })
 })
 
-// planning #553 (2.1.3-beta.32, lane L19): the owner, 8 Dec 2026: "I dont
+// 2.1.3-beta.32, lane L19: the owner, 8 Dec 2026: "I dont
 // like the way you have done these notifications moving the statusline up".
 // A notice is the tab's toast, out of the status line's top-left corner, and
 // the command bar draws nothing for it: nothing comes into the page between
 // the status line and the command row. Red with the old in-flow bar put back
 // into the command bar.
 // 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
-// 13; the owner's no-sentence rule, planning #565): neither the box nor the
+// 13; the owner's no-sentence rule): neither the box nor the
 // chooser says a sentence; the tabs' names are the user's own data.
 describe('the box and the chooser say no sentence', () => {
   const DATA = 'textarea, [data-testid="broadcast-choice-name"], [data-testid="broadcast-choice-machine"]'

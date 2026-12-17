@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): electron-builder
+// 2.1.3-beta.30 (plan step L10.5, choice C13): electron-builder
 // for a local Windows package, packed with the 7z filter every Windows
 // installer of this app needs.
 //

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#421 (beta.17 C10): the Live (scroll to bottom) button shows
+ * beta.17 C10: the Live (scroll to bottom) button shows
  * after any scroll that leaves the view above the bottom, not only after a
  * wheel event TerminalView hears. xterm 6 stops each wheel event it moves the
  * view with (terminal-live-button-xterm.test.ts measures it on the app's
@@ -10,7 +10,7 @@
  * wheel's check), so a move that passes through during a write or a resize
  * shows nothing, and at the bottom nothing is armed.
  *
- * aicc_planning#422: TerminalView wires keepLineSelection
+ * TerminalView wires keepLineSelection
  * (terminal/lineSelectionKeep.ts, under test in terminal-line-selection.test.ts)
  * to the terminal it opens.
  *

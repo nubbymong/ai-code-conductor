@@ -35,6 +35,24 @@ describe('bindSshToSavedConfig', () => {
     expect((r.ssh as { dockerContainer?: string }).dockerContainer).toBeUndefined()
   })
 
+  it('injects the SAVED containerRef and ignores a renderer-supplied one, like the runtime (2.1.3-beta.39)', () => {
+    const cfg = { id: 'cfgR', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', containerRef: 'maps-dev' } }
+    const req = { host: 'h', port: 22, username: 'u', remotePath: '~', containerRef: 'evil' }
+    const r = bindSshToSavedConfig(req as never, 'cfgR', [cfg])
+    if (!r.ok) throw new Error(r.reason)
+    expect((r.ssh as { containerRef?: string }).containerRef).toBe('maps-dev')
+    const none = bindSshToSavedConfig(req as never, 'cfgN', [{ id: 'cfgN', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } }])
+    if (!none.ok) throw new Error(none.reason)
+    expect(none.ssh).not.toHaveProperty('containerRef')
+  })
+
+  it('a plain shell (the partner) never takes the saved containerRef (2.1.3-beta.39)', () => {
+    const cfg = { id: 'cfgR', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', containerRef: 'maps-dev' } }
+    const r = bindSshToSavedConfig({ host: 'h', port: 22, username: 'u', remotePath: '~' }, 'cfgR', [cfg], { plainShell: true })
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.ssh).not.toHaveProperty('containerRef')
+  })
+
   it('injects the SAVED runtime block and ignores a renderer-supplied one (item e — runtime is config-trusted like postCommand)', () => {
     const saved = {
       id: 'cfgR', sessionType: 'ssh',

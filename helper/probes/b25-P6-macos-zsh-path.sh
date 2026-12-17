@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Probe P6 on a macOS host (ADR-030, probe table; plan 2.1.3-beta.25 phase 1,
-# aicc_planning#483). Runs on the test PC; the only program it starts here is ssh.
+# Probe P6 on a macOS host (ADR-030, probe table; plan 2.1.3-beta.25 phase 1).
+# Runs on the test PC; the only program it starts here is ssh.
 #
 # QUESTION
 #   On macOS with zsh as the login shell: is the PATH of an ssh exec the same as

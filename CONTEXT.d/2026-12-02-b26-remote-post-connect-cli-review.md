@@ -1,7 +1,7 @@
-## 2026-12-02 -- beta.26: review fix round for a CLI tab's post-connect command through the session helper (planning #486)
+## 2026-12-02 -- beta.26: review fix round for a CLI tab's post-connect command through the session helper
 
 The independent review of 3a9e3d66 (fix/b26-remote-shapes) found one MAJOR, two MINOR and three
-NIT findings. All are fixed on this branch, each in its own commit naming planning #486.
+NIT findings. All are fixed on this branch, each in its own commit.
 
 - **MAJOR: the command saw the wrapper's arguments.** `POST_CONNECT_CLI_WRAPPER` ran the user's
   command (`eval`) while `$1` to `$3` (the session's folder, the stand-in's folder, the CLI's
@@ -43,4 +43,4 @@ NIT findings. All are fixed on this branch, each in its own commit naming planni
 - **Not reachable here.** `post-connect-sh.test.ts` and the live step run only on CI (this PC
   has no zsh, and the quarantine keeps real-shell tests off it); the probes above stand in for
   bash and dash. The ADR-009 pass on the wrapper (remote exec) stays deferred to pre-stable by
-  the owner's beta rule (planning #320).
+  the owner's beta rule.

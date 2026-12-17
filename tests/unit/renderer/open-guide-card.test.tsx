@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import appSource from '../../../src/renderer/App.tsx?raw'
+import hostSource from '../../../src/renderer/components/PageHost.tsx?raw'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -123,6 +124,9 @@ describe('the ask: a window event App.tsx hears', () => {
     expect(flat).toContain('window.addEventListener(OPEN_GUIDE_EVENT, onOpenGuide)')
     expect(flat).toContain('return () => window.removeEventListener(OPEN_GUIDE_EVENT, onOpenGuide)')
     expect(flat).toContain("const onOpenGuide = (e: Event) => { const card = guideCardOf(e) if (card) setGuideCard({ id: card }) setView('help') }")
-    expect(flat).toContain("<FeatureGuidePage openCard={guideCard} onCardShown={() => setGuideCard(null)}")
+    // The page body hands the guide its card and its clear action; App makes the action once.
+    expect(hostSource.replace(/\s+/g, ' ')).toContain('<FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown}')
+    expect(flat).toContain('onGuideCardShown: () => setGuideCard(null)')
+    expect(flat).toContain("guideCard={v === 'help' ? guideCard : null}")
   })
 })

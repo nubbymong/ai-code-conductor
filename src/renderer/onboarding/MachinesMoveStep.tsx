@@ -32,7 +32,7 @@ import { useUpgradeMoveStore } from '../stores/upgradeMoveStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { persistSessionState } from '../session-persistence'
 import {
-  configsText, initialLeft, initialRows, installAllTargets, leftWords, notReachedTargets, rowWords, withLeft, withRow,
+  configsText, containerLines, initialLeft, initialRows, installAllTargets, leftWords, notReachedTargets, rowWords, withLeft, withRow,
   type MoveLeftView, type MoveRowView,
 } from './machines-move'
 
@@ -147,6 +147,9 @@ export function MachinesMoveStep({ onNext, isLast }: { onNext: () => void; isLas
                     <div className="min-w-0">
                       <div className="text-[12.5px] font-medium truncate" style={{ color: 'var(--text-primary)' }} data-copy="data">{v.row.name}</div>
                       <div className="text-[11px] leading-4 truncate" style={{ color: 'var(--text-muted)' }} data-copy="data" data-testid="machines-move-configs">{configsText(v.row)}</div>
+                      {containerLines(v.row).map((line) => (
+                        <div key={line} className="text-[11px] leading-4 truncate" style={{ color: 'var(--text-muted)' }} data-copy="data" data-testid="machines-move-container">{line}</div>
+                      ))}
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }} data-testid="machines-move-state">{words.state}</span>

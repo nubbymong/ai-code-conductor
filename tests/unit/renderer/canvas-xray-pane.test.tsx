@@ -36,7 +36,7 @@ vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.f
 // never answers anything else — an inspect left in flight is what the
 // one-inspect-at-a-time rule is about, and is not this file's subject.
 // It echoes both switches the way the bridge does: `clicks` follows `enabled`
-// when a request names no click setting (aicc_planning#107).
+// when a request names no click setting.
 const answerAsARealFrameWould = (_target: unknown, _canvasId: unknown, payload: { type?: string; enabled?: boolean; clicks?: boolean }) =>
   payload?.type === 'hoverReporting'
     ? Promise.resolve({ enabled: payload.enabled, clicks: payload.clicks === undefined ? payload.enabled : payload.clicks })
@@ -159,7 +159,7 @@ function hoverReportingCalls(): boolean[] {
     .map((p) => p.enabled as boolean)
 }
 
-/** The same requests with BOTH switches the pane asked for (aicc_planning#107). */
+/** The same requests with BOTH switches the pane asked for. */
 function reportingRequests(): Array<{ enabled: unknown; clicks: unknown }> {
   return askFrame.mock.calls
     .map((c) => (c as unknown as unknown[])[2] as { type?: string; enabled?: unknown; clicks?: unknown })
@@ -784,7 +784,7 @@ describe('the redesigned chrome (item C)', () => {
     expect(hoverReportingCalls().every((v) => v === false)).toBe(true)
   })
 
-  // aicc_planning#107: in beta.2 the request above was the frame's ONLY
+  // In beta.2 the request above was the frame's ONLY
   // switch, and the bridge silenced contentClick with it, so a click on a plan
   // section never reached onContentClick and nothing was selected, although the
   // toolbar says "click a section to point a note at it". The host half (the

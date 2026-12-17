@@ -30,7 +30,7 @@ import { HELPER_ONLY_WHY, ROUTE_WHY, routeSshTab, type PersistentStanding, type 
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { savedSshOf } from '../../../src/main/update-handover'
-import { parseDockerPostCommand } from '../../../src/shared/container-command'
+import { partnerSshOf } from '../../../src/shared/multi-spawn-rule'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, type RemoteRouteReason } from '../../../src/shared/remote-machines'
 import { SAVED, type Saved, type SavedName } from '../../fixtures/upgrade/shapes'
@@ -77,6 +77,8 @@ interface MachineCase {
   bundled?: false
   /** Its helper update failed for this start (index.ts gives it only to a tab not kept and not helper-only). */
   updateFailed?: true
+  /** This run read its ssh shell already (index.ts: helper-update.ts shellReadThisRun). */
+  shellRead?: true
 }
 
 const MACHINES = {
@@ -90,8 +92,16 @@ const MACHINES = {
   linuxUnread: { record: { ...LINUX, logind: { kill: '', exclude: '', linger: '' } } },
   /** Linux, a record no Check of this build wrote (no logind read). */
   linuxUnknown: { record: { ...LINUX, logind: undefined } },
-  /** A login shell outside the sh family. */
+  /** Linux, zsh as the login shell (2.1.3-beta.39, lane CPC39: a container config's command runs in it as a step). */
+  zsh: { record: { ...LINUX, shell: '/usr/bin/zsh' } },
+  /** Linux, ksh as the login shell. */
+  ksh: { record: { ...LINUX, shell: '/usr/bin/ksh' } },
+  /** Linux, fish as the login shell (2.1.3-beta.39, lane LEG39 PR 2: a post-connect command runs in it through the helper). */
   fish: { record: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false } },
+  /** Linux, tcsh as the login shell (the csh family: its own wrapper). */
+  tcsh: { record: { ...LINUX, shell: '/bin/tcsh', shellIsSh: false } },
+  /** Linux, a login shell outside sh, fish and the csh family (the machine's sh runs the command). */
+  nu: { record: { ...LINUX, shell: '/usr/bin/nu', shellIsSh: false } },
   /** macOS. */
   mac: { record: { ...LINUX, os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', logind: undefined } },
   /** Windows, cmd.exe, a holder outlives its connection. */
@@ -104,6 +114,8 @@ const MACHINES = {
   winPwsh: { record: { ...WINDOWS, outerShell: 'pwsh', outerShellPath: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' } },
   /** PowerShell 7 on a record of an earlier build (its program not kept). */
   winPwshOld: { record: { ...WINDOWS, outerShell: 'pwsh' } },
+  /** The same, read once this run and still not named (2.1.3-beta.39, LEG39 PR 3). */
+  winPwshOldRead: { record: { ...WINDOWS, outerShell: 'pwsh' }, shellRead: true },
   /** Git Bash. */
   winGitBash: { record: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' } },
   /** A Check that failed. */
@@ -139,20 +151,24 @@ const STANDINGS = {
 type StandingName = keyof typeof STANDINGS
 
 /** How the app can sign in with a saved password now: `ok` (it can),
- *  `app` (its own problem: an ssh older than 8.4), `config` (the saved
+ *  `app` (its own problem: no helper program), `oldSsh` (its ssh is older than
+ *  8.4 where the older askpass rule is not used: a Windows ssh, not probed), `config` (the saved
  *  password's own: none saved on this computer), `absent` (no password
  *  sign-in plugged in at all). */
-type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
+type PasswordCase = 'ok' | 'app' | 'oldSsh' | 'config' | 'absent'
 
 // ── The outcomes ────────────────────────────────────────────────────────────
 
 type Want =
-  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true }
+  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string; step?: string }
   | { via: 'today'; reason: Key }
   | { via: 'nothing'; reason: Key }
 
-const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true } = {}): Want => ({ via: 'helper', kind, ...more })
-const OLD = (reason: Key): Want => ({ via: 'today', reason })
+const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string; step?: string } = {}): Want => ({ via: 'helper', kind, ...more })
+/** 2.1.3-beta.39 (lane CPC39): a tab in container `name` whose config's own command runs first on the machine, as a step in `shell` (`+anchored`: where logind ends processes at logout). */
+const STEP = (name: string, shell: string, more: { otherHelper?: true } = {}): Want => H('away', { container: name, step: shell, ...more })
+/** 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux, attached to through the helper, not kept. */
+const TMUX = (tmux: Key, more: { anchored?: true; otherHelper?: true } = {}): Want => H('away', { noReattach: true, tmux, ...more })
 const NONE = (reason: Key): Want => ({ via: 'nothing', reason })
 
 interface Row {
@@ -210,10 +226,19 @@ const ROWS: Row[] = [
   r('persistent', 'cli', 'winCmdOn', H('away', { anchored: true, noReattach: true })),
   r('persistent', 'cli', 'none', NONE('notAdded')),
   r('persistent', 'cli', 'failed', NONE('notChecked')),
-  r('persistent', 'cli', 'linuxOff', OLD('sessionUnderTmux'), { standing: 'tmux' }),
-  r('persistent', 'cli', 'linuxOff', OLD('restoredUnmarked'), { standing: 'restored' }),
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux is attached to through the helper, not kept.
+  r('persistent', 'cli', 'linuxOff', TMUX('sessionUnderTmux'), { standing: 'tmux' }),
+  r('persistent', 'cli', 'linuxOff', TMUX('restoredUnmarked'), { standing: 'restored' }),
   r('persistent', 'cli', 'linuxOn', H('away', { anchored: true, noReattach: true }), { standing: 'restored' }),
-  r('persistent', 'cli', 'linuxOff', OLD('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'linuxOff', TMUX('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'linuxOn', TMUX('sessionUnderTmux', { anchored: true }), { standing: 'tmux' }),
+  r('persistent', 'cli', 'linuxOn', TMUX('configUnderTmux', { anchored: true }), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'linuxUnread', TMUX('restoredUnmarked'), { standing: 'restored' }),
+  r('persistent', 'cli', 'linuxUnknown', TMUX('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'mac', TMUX('sessionUnderTmux'), { standing: 'tmux' }),
+  r('persistent', 'cli', 'otherHelper', TMUX('configUnderTmux', { otherHelper: true }), { standing: 'cfgTmux' }),
+  // A Windows machine has no tmux: no standing holds a tab there.
+  r('persistent', 'cli', 'winCmd', H('until-ended'), { standing: 'tmux' }),
   r('persistent', 'cli', 'none', NONE('notAdded'), { standing: 'cfgTmux' }),
   r('persistent', 'cli', 'linuxOff', H('until-ended'), { standing: 'kept' }),
   r('persistent', 'cli', 'linuxUnread', H('until-ended'), { standing: 'kept' }),
@@ -226,7 +251,7 @@ const ROWS: Row[] = [
   r('persistent', 'second', 'linuxUnknown', NONE('cleanUpUnknown')),
   r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'tmux' }),
   r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'restored' }),
-  r('persistent', 'second', 'linuxOff', NONE('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'cfgTmux' }),
   r('persistent', 'terminal', 'linuxUnread', H('away')),
   r('persistent', 'terminal', 'linuxUnknown', H('away')),
   r('persistent', 'partner', 'linuxOn', H('away', { anchored: true })),
@@ -235,42 +260,82 @@ const ROWS: Row[] = [
 
   // Password sign-in.
   r('password', 'cli', 'linuxOff', H('away'), { password: 'ok' }),
-  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'app' }),
+  // 2.1.3-beta.39 (lane LEG39, PR 5): lifted. The app's own problem starts nothing (No password sign-in), and the ssh's version has its own state (Update ssh).
+  r('password', 'cli', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'cli', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'cli', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
-  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'absent' }),
+  r('password', 'cli', 'linuxOff', NONE('password'), { password: 'absent' }),
   r('password', 'cli', 'none', NONE('notAdded'), { password: 'ok' }),
   r('password', 'second', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'second', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'second', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
-  r('password', 'terminal', 'linuxOff', OLD('password'), { password: 'app' }),
+  r('password', 'terminal', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'terminal', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'terminal', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
   r('password', 'signIn', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'signIn', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
 
   // A post-connect command.
   r('cd', 'cli', 'linuxOff', H('away')),
   r('cd', 'cli', 'mac', H('away')),
-  r('cd', 'cli', 'fish', OLD('postCommandShell')),
-  r('cd', 'terminal', 'fish', OLD('postCommandShell')),
-  r('cd', 'second', 'fish', NONE('postCommandShell')),
+  // 2.1.3-beta.39 (lane LEG39, PR 2): a login shell outside the sh family runs the command through the helper, each kind of tab on each kind of shell.
+  r('cd', 'cli', 'fish', H('away')),
+  r('cd', 'terminal', 'fish', H('away')),
+  r('cd', 'second', 'fish', H('away')),
   r('cd', 'signIn', 'fish', H('away')),
+  r('cd', 'cli', 'tcsh', H('away')),
+  r('cd', 'terminal', 'tcsh', H('away')),
+  r('cd', 'second', 'tcsh', H('away')),
+  r('cd', 'cli', 'nu', H('away')),
+  r('cd', 'terminal', 'nu', H('away')),
+  r('cd', 'second', 'nu', H('away')),
   r('winCd', 'cli', 'winCmd', H('away')),
   r('winCd', 'cli', 'winPs', H('away')),
   r('winCd', 'cli', 'winPwsh', H('away')),
-  r('winCd', 'cli', 'winPwshOld', OLD('windowsPostCommandShell')),
-  r('winCd', 'second', 'winPwshOld', NONE('windowsPostCommandShell')),
-  r('winCd', 'cli', 'winGitBash', OLD('windowsGitBashCli')),
-  r('winCd', 'second', 'winGitBash', NONE('windowsGitBashCli')),
+  // 2.1.3-beta.39 (lane LEG39, PR 3): the four Windows post-connect shapes are on the helper. A record whose ssh shell this build
+  // does not name is read first (readShell), and Shell not supported once it was read this run and still names none.
+  r('winCd', 'cli', 'winPwshOld', H('away', { readShell: true })),
+  r('winCd', 'second', 'winPwshOld', H('away', { readShell: true })),
+  r('winCd', 'terminal', 'winPwshOld', H('away', { readShell: true })),
+  r('winCd', 'cli', 'winPwshOldRead', NONE('windowsShell')),
+  r('winCd', 'second', 'winPwshOldRead', NONE('windowsShell')),
+  r('winCd', 'terminal', 'winPwshOldRead', NONE('windowsShell')),
+  r('winCd', 'cli', 'winGitBash', H('away')),
+  r('winCd', 'second', 'winGitBash', H('away')),
   r('winCd', 'terminal', 'winGitBash', H('away')),
-  r('cmdRem', 'cli', 'winCmd', OLD('windowsCmdLine')),
-  r('cmdRem', 'second', 'winCmd', NONE('windowsCmdLine')),
+  r('cmdRem', 'cli', 'winCmd', H('away')),
+  r('cmdRem', 'second', 'winCmd', H('away')),
   r('cmdRem', 'terminal', 'winCmd', H('away')),
-  r('percent', 'cli', 'winCmd', OLD('windowsCmdPercent')),
-  r('percent', 'terminal', 'winCmd', OLD('windowsCmdPercent')),
-  r('percent', 'second', 'winCmd', NONE('windowsCmdPercent')),
+  r('percent', 'cli', 'winCmd', H('away')),
+  r('percent', 'terminal', 'winCmd', H('away')),
+  r('percent', 'second', 'winCmd', H('away')),
   r('percent', 'cli', 'winPs', H('away')),
-  r('opens', 'cli', 'linuxOff', OLD('postCommandOpens')),
+  r('opens', 'cli', 'linuxOff', NONE('postCommandOpens')),
   r('opens', 'second', 'linuxOff', NONE('postCommandOpens')),
   r('opens', 'terminal', 'linuxOff', H('away')),
   r('opens', 'signIn', 'linuxOff', H('away')),
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that ends in a shell of the same user has the CLI start inside it, for each assistant.
+  r('nixDevelop', 'cli', 'linuxOff', H('away')),
+  r('nixDevelop', 'second', 'linuxOff', H('away')),
+  r('nixDevelop', 'terminal', 'linuxOff', H('away')),
+  r('nixDevelop', 'signIn', 'linuxOff', H('away')),
+  r('nixDevelop', 'cli', 'linuxOn', H('away', { anchored: true })),
+  r('nixDevelop', 'cli', 'mac', H('away')),
+  // A login shell outside the sh family (PR 2) with a command that opens a shell: where an sh runs the command (any login shell but fish and the csh
+  // family: nu here, the machine's own sh) a shell of the table is carried as on the sh family; fish and the csh family read the command as their own
+  // text and have no wrapper that gives the CLI to a shell it opens, so a shell of the table is refused there as any other. A Terminal only tab's command is not read.
+  r('nixDevelop', 'cli', 'fish', NONE('postCommandOpens')),
+  r('nixDevelop', 'second', 'fish', NONE('postCommandOpens')),
+  r('nixDevelop', 'terminal', 'fish', H('away')),
+  r('nixDevelop', 'cli', 'tcsh', NONE('postCommandOpens')),
+  r('nixDevelop', 'second', 'tcsh', NONE('postCommandOpens')),
+  r('nixDevelop', 'terminal', 'tcsh', H('away')),
+  r('nixDevelop', 'cli', 'nu', H('away')),
+  r('nixDevelop', 'second', 'nu', H('away')),
+  r('nixDevelop', 'terminal', 'nu', H('away')),
+  r('opens', 'cli', 'fish', NONE('postCommandOpens')),
+  r('opens', 'cli', 'tcsh', NONE('postCommandOpens')),
+  r('opens', 'cli', 'nu', NONE('postCommandOpens')),
 
   // A saved sudo password.
   r('sudoNamed', 'cli', 'linuxOff', H('away')),
@@ -282,25 +347,71 @@ const ROWS: Row[] = [
   r('winSudo', 'second', 'winCmd', H('away')),
 
   // A container.
-  r('runtime', 'cli', 'linuxOff', OLD('container')),
+  // 2.1.3-beta.39 (containers under machines): a tab in a container, a CLI tab, the other assistant's and a Terminal only tab alike, goes
+  // through the session helper placed in the container (`container` is the entry's name); a partner terminal beside it stays on the machine (its
+  // ssh block has no Runtime and no command); a machine's own state still comes first; a Windows machine's container goes the same way (PR 4: Docker Desktop, Linux containers).
+  r('runtime', 'cli', 'linuxOff', H('away', { container: 'web' })),
+  r('runtime', 'cli', 'mac', H('away', { container: 'web' })),
   r('runtime', 'cli', 'none', NONE('notAdded')),
-  r('runtime', 'second', 'linuxOff', NONE('container')),
-  r('runtime', 'terminal', 'linuxOff', H('away')),
+  r('runtime', 'cli', 'failed', NONE('notChecked')),
+  r('runtime', 'cli', 'noBuild', NONE('noHelper')),
+  r('runtime', 'cli', 'otherHelper', H('away', { container: 'web' })),
+  r('runtime', 'cli', 'winCmd', H('away', { container: 'web' })),
+  r('runtime', 'second', 'linuxOff', H('away', { container: 'web' })),
+  r('runtime', 'terminal', 'linuxOff', H('away', { container: 'web' })),
   r('runtime', 'partner', 'linuxOff', H('away')),
-  r('runtime', 'terminal', 'fish', OLD('postCommandShell')),
-  r('runtime', 'terminal', 'winCmd', OLD('windowsContainer')),
-  r('runtime', 'second', 'winCmd', NONE('container')),
-  r('runtime', 'signIn', 'linuxOff', NONE('container')),
+  r('runtime', 'terminal', 'fish', H('away', { container: 'web' })),
+  r('runtime', 'terminal', 'winCmd', H('away', { container: 'web' })),
+  r('runtime', 'second', 'winCmd', H('away', { container: 'web' })),
+  r('runtime', 'signIn', 'linuxOff', H('away')),
+  // A container Runtime beside a command of its own (2.1.2's prep, which ran on the machine before the container step): 2.1.3-beta.39 (lane CPC39) runs it on the machine as a
+  // step of its own, in the machine's login shell, and the tab enters the container when it succeeds; the other assistant's tab takes the same route; a partner terminal and
+  // a sign-in tab are the machine's. Where logind ends processes at logout the step is anchored; the container's own holder never is. A machine with another helper file
+  // is updated first (the step runs through the machine's helper); a login shell outside the sh family runs the step in itself (fish; csh and tcsh) or in the machine's own sh (any other, as nu).
+  r('runtimeCmd', 'cli', 'linuxOff', STEP('web', 'sh')),
+  r('runtimeCmd', 'cli', 'linuxOn', STEP('web', 'sh+anchored')),
+  r('runtimeCmd', 'cli', 'zsh', STEP('web', 'sh')),
+  r('runtimeCmd', 'cli', 'ksh', STEP('web', 'sh')),
+  r('runtimeCmd', 'cli', 'mac', STEP('web', 'sh')),
+  r('runtimeCmd', 'terminal', 'linuxOff', STEP('web', 'sh')),
+  r('runtimeCmd', 'terminal', 'zsh', STEP('web', 'sh')),
+  r('runtimeCmd', 'terminal', 'ksh', STEP('web', 'sh')),
+  r('runtimeCmd', 'second', 'linuxOff', STEP('web', 'sh')),
+  r('runtimeCmd', 'partner', 'linuxOff', H('away')),
+  r('runtimeCmd', 'signIn', 'linuxOff', H('away')),
+  r('runtimeCmd', 'cli', 'none', NONE('notAdded')),
+  r('runtimeCmd', 'cli', 'failed', NONE('notChecked')),
+  r('runtimeCmd', 'cli', 'noBuild', NONE('noHelper')),
+  r('runtimeCmd', 'cli', 'otherHelper', STEP('web', 'sh', { otherHelper: true })),
+  r('runtimeCmd', 'cli', 'winCmd', STEP('web', 'cmd')),
+  r('runtimeCmd', 'cli', 'winPs', STEP('web', 'powershell')),
+  r('runtimeCmd', 'cli', 'winPwsh', STEP('web', 'pwsh')),
+  r('runtimeCmd', 'cli', 'winGitBash', STEP('web', 'git-bash')),
+  r('runtimeCmd', 'cli', 'winCmdOn', STEP('web', 'cmd+anchored')),
+  r('runtimeCmd', 'cli', 'winPwshOld', H('away', { readShell: true })),
+  r('runtimeCmd', 'cli', 'winPwshOldRead', NONE('windowsShell')),
+  r('runtimeCmd', 'cli', 'fish', STEP('web', 'fish')),
+  r('runtimeCmd', 'second', 'fish', STEP('web', 'fish')),
+  r('runtimeCmd', 'terminal', 'fish', STEP('web', 'fish')),
+  r('runtimeCmd', 'cli', 'tcsh', STEP('web', 'csh')),
+  r('runtimeCmd', 'terminal', 'tcsh', STEP('web', 'csh')),
+  r('runtimeCmd', 'cli', 'nu', STEP('web', 'other')),
+  r('runtimeCmd', 'terminal', 'nu', STEP('web', 'other')),
   r('runtimeBad', 'cli', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'terminal', 'linuxOff', NONE('containerUnread')),
   r('runtimeBad', 'second', 'linuxOff', NONE('containerUnread')),
-  r('docker', 'cli', 'linuxOff', OLD('container')),
-  r('docker', 'terminal', 'linuxOff', H('away')),
-  r('docker', 'second', 'linuxOff', NONE('container')),
-  r('docker', 'signIn', 'linuxOff', NONE('container')),
-  r('dockerSudo', 'cli', 'linuxOff', OLD('container')),
-  r('dockerSudo', 'cli', 'linuxOff', NONE('container'), { standing: 'kept' }),
-  r('dockerSudo', 'terminal', 'linuxOff', H('away')),
+  r('docker', 'cli', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('docker', 'cli', 'mac', H('away', { container: 'ccc-test' })),
+  r('docker', 'cli', 'winCmd', H('away', { container: 'ccc-test' })),
+  r('docker', 'terminal', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('docker', 'second', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('docker', 'signIn', 'linuxOff', H('away')),
+  r('docker', 'partner', 'linuxOff', H('away')),
+  // The Tmux docker with sudo: a container tab is not kept by a logout, so it is never re-attached.
+  r('dockerSudo', 'cli', 'linuxOff', H('away', { noReattach: true, container: 'ccc-test' })),
+  r('dockerSudo', 'cli', 'linuxOff', H('away', { noReattach: true, container: 'ccc-test' }), { standing: 'kept' }),
+  r('dockerSudo', 'terminal', 'linuxOff', H('away', { container: 'ccc-test' })),
+  r('dockerSudo', 'cli', 'linuxOn', H('away', { noReattach: true, container: 'ccc-test' })),
 ]
 
 // ── Asking the route as the app asks it ─────────────────────────────────────
@@ -309,10 +420,10 @@ const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)
 if (!SECOND) throw new Error('no second provider id')
 
 /** What the app's askpass answers for a target (askpass.ts SshSignIn.problem). */
-function signInOf(p: PasswordCase): { problem: (target?: unknown) => string | null } | undefined {
+function signInOf(p: PasswordCase): { problem: (target?: unknown) => string | null; sshTooOld: () => boolean } | undefined {
   if (p === 'absent') return undefined
-  const app = p === 'app' ? ASKPASS_TEXT.oldSsh([8, 1]) : null
-  return { problem: (target) => app ?? (target !== undefined && p === 'config' ? ASKPASS_TEXT.notSaved : null) }
+  const app = p === 'oldSsh' ? ASKPASS_TEXT.oldSsh([8, 1]) : p === 'app' ? ASKPASS_TEXT.noProgram : null
+  return { problem: (target) => app ?? (target !== undefined && p === 'config' ? ASKPASS_TEXT.notSaved : null), sshTooOld: () => p === 'oldSsh' }
 }
 
 /** The route input for a row, as remoteHelperPty (and, for a sign-in tab, signInPty) builds it. */
@@ -326,20 +437,21 @@ function inputOf(row: Row): RouteInput {
   // As index.ts passwordSignInOf asks it: the app's own problem (no target), then the saved password's (its target).
   const app = signIn?.problem() ?? null
   const saved = signIn && app === null ? signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) : null
-  const password = signIn ? { passwordSignIn: app, ...(saved !== null ? { savedPassword: saved } : {}) } : {}
+  const password = signIn ? { passwordSignIn: app, ...(app !== null && signIn.sshTooOld() ? { oldSsh: true as const } : {}), ...(saved !== null ? { savedPassword: saved } : {}) } : {}
   const common = { platform: 'win32' as const, machine: m.record, bundledSha256: () => (m.bundled === false ? null : SHA), ...password }
   if (row.kind === 'signIn') {
-    // signInPty: as a plain SSH tab, never its post-connect command; a legacy docker command is read as its container.
-    const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
-    return { ...common, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false }
+    // signInPty: as a plain SSH tab, never its post-connect command, and on the machine itself: a sign-in is the machine's account, never a container's.
+    return { ...common, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime: undefined, containerRef: undefined }, shellOnly: false }
   }
   return {
     ...common,
-    ssh,
+    // A partner terminal's block is the session's with no command, no Runtime, no container name and persistence off (multi-spawn-rule.ts).
+    ssh: row.kind === 'partner' ? (partnerSshOf(ssh) as SSHOptions) : ssh,
     shellOnly: row.kind === 'terminal' || row.kind === 'partner',
     ...(standing ? { standing } : {}),
     ...(helperOnly ? { helperOnly: true } : {}),
     ...(m.updateFailed && !marked && !helperOnly ? { otherHelperFailed: true as const } : {}),
+    ...(m.shellRead ? { shellRead: true as const } : {}),
   }
 }
 
@@ -352,6 +464,10 @@ function outcomeOf(route: Route, helperOnly: boolean): Want {
       ...(route.anchored ? { anchored: true as const } : {}),
       ...(route.noReattach ? { noReattach: true as const } : {}),
       ...(route.otherHelper ? { otherHelper: true as const } : {}),
+      ...(route.readShell ? { readShell: true as const } : {}),
+      ...(route.tmux ? { tmux: route.tmux.reason } : {}),
+      ...(route.container ? { container: route.container.entry.name } : {}),
+      ...(route.step ? { step: `${route.step.shell}${route.step.anchored ? '+anchored' : ''}` } : {}),
     }
   }
   // 2.1.3-beta.38 (the remote cutover): the route carries its key; its words
@@ -372,26 +488,18 @@ const label = (row: Row): string => `${row.saved} ${row.kind} on ${row.machine}$
 // ── The closed lists ────────────────────────────────────────────────────────
 
 /** Reasons no route rule gives, each with why: the start gives `launch`
- *  (index.ts, a launch through the helper it could not make); `windowsShell`
- *  is named for a later lane; and from the cutover the three the old path
- *  once took go through the helper all the same. */
-const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread']
+ *  (index.ts, a launch through the helper it could not make); and from the cutover the three the old path
+ *  once took go through the helper all the same. (`windowsShell` is given from 2.1.3-beta.39, LEG39 PR 3.) */
+// 2.1.3-beta.39: a container that is stopped, one the helper cannot run in and an engine that cannot be run are read at the START (container.ts),
+// not by a route rule; the one Not found row waits for a saved shape that writes a container name (the Add container page, PR 3), and
+// route-container-ref.test.ts has its rows.
+// 2.1.3-beta.39 (lane CPC39): `containerCommandFailed` is read at the START too: the step on the machine ended with a status other than 0, so the container is not entered.
+const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo', 'containerCommandFailed']
 
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
-  container: 'a CLI tab whose config runs in a container (the Runtime, or 2.1.2\'s docker post-connect command)',
-  windowsContainer: 'a Terminal only tab in a container on a Windows machine',
-  postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
-  windowsPostCommandShell: 'a post-connect command on a Windows machine whose ssh shell this build does not wrap (PowerShell 7 on an older record)',
-  windowsGitBashCli: 'a CLI tab with a post-connect command on a Windows machine whose ssh shell is Git Bash',
-  windowsCmdLine: 'a cmd.exe post-connect command that takes the rest of its line (rem)',
-  windowsCmdPercent: 'a cmd.exe post-connect command that holds %',
-  postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
-  password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
-  sessionUnderTmux: 'a Restart of a tab that started on the old path this run',
-  restoredUnmarked: 'a tab restored with no mark of the session helper',
-  configUnderTmux: 'a config with a left-running tmux session',
+  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): the last two keys left, so nothing is on the list: no saved shape starts on the old path from the route.
 }
 
 describe('the closed lists', () => {
@@ -403,23 +511,44 @@ describe('the closed lists', () => {
   })
 
   it('every reason is the outcome of a row, or on the list of reasons no rule gives', () => {
-    const outcomes = new Set(ROWS.flatMap((row) => (row.want.via === 'helper' ? [] : [row.want.reason])))
+    const outcomes = new Set(ROWS.flatMap((row) => (row.want.via === 'helper' ? (row.want.tmux ? [row.want.tmux] : []) : [row.want.reason])))
     for (const k of keys) expect(outcomes.has(k) !== GIVEN_BY_NO_RULE.includes(k), k).toBe(true)
   })
 
-  it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
+  it('the NOT-YET list is the one by hand, which is empty: no row starts on the old path, and no key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(12)
+    // Neither of the last two is on the list: a command that opens a shell and a password sign-in the app cannot run start through the helper or start nothing.
+    expect(REMOTE_NOT_YET).not.toContain('postCommandOpens')
+    expect(REMOTE_NOT_YET).not.toContain('password')
+    // 0 (2.1.3-beta.39, lane LEG39, PR 4 and PR 5: the last two keys left the list: `postCommandOpens` (a shell of the closed table has the CLI start inside it, any other starts nothing) and `password` (a password sign-in the app cannot run starts nothing, and says No password sign-in or Update ssh)). Before it: 1 (2.1.3-beta.39, lane LEG39, PR 4: `postCommandOpens` left the list: a shell of the closed table has the CLI start inside it, any other starts nothing). Before it: 2 (2.1.3-beta.39, lane LEG39 PR 2: `postCommandShell` left the list: a post-connect command on a login shell outside the sh family runs through the helper, in fish and the csh family by wrappers of their own, in any other through the machine's sh). Earlier: 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
+    expect(REMOTE_NOT_YET).toHaveLength(0)
+    // No row starts on the old path: nothing in the route gives that answer now (the `today` class stays in route.ts until the deletion lane).
+    for (const row of ROWS) expect(row.want.via, label(row)).not.toBe('today')
+  })
+
+  // The old path's deletion waits for the NOT-YET list to be empty, so each key names the PR that lifts it ("a later step" gives it no owner).
+  it('each container key on the NOT-YET list names the PR that lifts it; containerPostCommand is lifted (CPC39), and its replacement is a machine reason with a Retry', () => {
     for (const k of REMOTE_NOT_YET) {
-      expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
-      expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)
+      const lift = REMOTE_ROUTE_REASONS[k].lift ?? ''
+      if (lift.startsWith('CON39:')) expect(lift, k).toMatch(/\bPR [0-9]+\b/)
     }
-    for (const row of ROWS) if (row.want.via === 'today') expect(REMOTE_NOT_YET, label(row)).toContain(row.want.reason)
+    expect(Object.keys(REMOTE_ROUTE_REASONS)).not.toContain('containerPostCommand')
+    expect(REMOTE_ROUTE_REASONS.containerCommandFailed).toMatchObject({ class: 'machine' })
   })
 
   it('a reason no rule gives is never a NOT-YET one; the three the old path once took are of the helper class', () => {
     for (const k of GIVEN_BY_NO_RULE) expect(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class, k).not.toBe('notYet')
     for (const k of ['sudoNotByName', 'windowsSudo', 'cleanUpUnread'] as const) expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux is attached to by the helper; the route gives these three, in its `tmux`, so each is a row's outcome.
+  it('the three keys of a session under tmux are of the helper class, given by a rule (a row names each), and no row sends one to the old path', () => {
+    for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
+      expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
+      expect(GIVEN_BY_NO_RULE, k).not.toContain(k)
+      expect(ROWS.some((row) => row.want.via === 'helper' && row.want.tmux === k), k).toBe(true)
+      expect(ROWS.some((row) => row.want.via !== 'helper' && row.want.reason === k), k).toBe(false)
+    }
   })
 
   it('prints the counts by class', () => {

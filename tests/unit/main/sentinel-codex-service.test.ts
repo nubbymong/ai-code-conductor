@@ -30,6 +30,7 @@ import * as os from 'os'
 import * as path from 'path'
 import type { SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 import { harnessLabel, harnessResult, sentinelDot } from '../../../src/shared/sentinel-result'
+import { logInfo } from '../../../src/main/debug-logger'
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -274,7 +275,7 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     // uses (or, when there is none, makes) the app's own look.
     expect(svc.discovers).toBe(0)
     expect(svc.catalogueReads).toBe(1)
-    // aicc_planning#362: the read is the Codex picker's list too. 0.155.1 no
+    // The read is the Codex picker's list too. 0.155.1 no
     // longer lists gpt-5.2, so the picker no longer offers it, and nothing is
     // said about it.
     const { getRegistry } = await import('../../../src/main/model-registry-service')
@@ -551,7 +552,7 @@ describe("the analysis of a Codex update, on Codex (row 42; 2.1.3-beta.36)", () 
     expect(fs.existsSync(run.cwd)).toBe(false)
     expect(svc.released).toBe(1)
     const f = s.getSentinelState()!.snapshot().findings.find((x) => x.id.startsWith('codex-update:0.155.1:'))
-    expect(f).toMatchObject({ provider: 'codex', surface: 3, severity: 'high' })
+    expect(f).toMatchObject({ provider: 'codex', surface: 3, severity: 'warn' })
   })
 
   it('a finding that does not quote the notes sent is dropped; round 3: the version is then not checked, and the panel says why', async () => {
@@ -563,6 +564,53 @@ describe("the analysis of a Codex update, on Codex (row 42; 2.1.3-beta.36)", () 
     const snap = s.getSentinelState()!.snapshot()
     expect(snap.lastSeenCodexVersion).toBe('0.153.4')
     expect(snap.lastAnalysisError).toBe('One finding from the analysis of Codex 0.155.1 could not be matched to its release notes, so it is not shown and the update will be analysed again at the next check.')
+  })
+
+  // 2.1.3-beta.39 (SENT39): a finding of a change the app is proven to handle
+  // (sentinel-handled.ts) is not raised. It is not an unmatched finding either
+  // (it was matched to the notes), so an update whose only findings are handled
+  // is recorded as checked, as one with none; the log says once what was left out.
+  const HANDLED_LINE = 'Deprecated `-c` and `--config` and restricted them to legacy configuration keys. Use dedicated flags or `config.toml` for other settings. (#65357)'
+  const notRaisedLines = () => vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((m) => m.includes('not raised'))
+
+  it('SENT39: a reply whose only finding is of a change the app handles raises nothing, is no unmatched finding (the update is recorded as checked) and is logged once', async () => {
+    svc.pref.claude = 'off'
+    fetchCodexReleaseNotes.mockImplementationOnce(async () => ({ text: `## 0.155.1\n- ${HANDLED_LINE}`, versions: ['0.155.1'], cut: null }))
+    review.answer = () => reply(`- ${HANDLED_LINE}`)
+    vi.mocked(logInfo).mockClear()
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(review.runs).toHaveLength(1)
+    expect(ids(s).some((i) => i.startsWith('codex-update:'))).toBe(false)
+    const snap = s.getSentinelState()!.snapshot()
+    expect(snap.lastSeenCodexVersion).toBe('0.155.1')
+    expect(snap.lastAnalysisError).toBeNull()
+    expect(snap.unverifiedTries ?? {}).toEqual({})
+    expect(notRaisedLines()).toEqual(['[sentinel] not raised: 1 finding of a change the app handles (config-overrides-legacy-keys)'])
+    // Recorded as checked: the next start runs no analysis of it and logs nothing more.
+    await s.sentinelStartupCheck()
+    expect(review.runs).toHaveLength(1)
+    expect(notRaisedLines()).toHaveLength(1)
+  })
+
+  it('SENT39: beside a handled finding, another finding of the same reply is raised as before', async () => {
+    svc.pref.claude = 'off'
+    fetchCodexReleaseNotes.mockImplementationOnce(async () => ({ text: `## 0.155.1\n- ${HANDLED_LINE}\n- The rollout file format changed.`, versions: ['0.155.1'], cut: null }))
+    review.answer = () => ({
+      ok: true,
+      text: JSON.stringify({ breakingChanges: [
+        { title: 'CLI configuration overrides restrict the keys', evidence: `- ${HANDLED_LINE}`, surface: 1, whatBreaks: 'launches stop applying the settings' },
+        { title: 'Rollout format changed', evidence: '- The rollout file format changed.', surface: 3, whatBreaks: 'status line readouts die' },
+      ] }),
+    })
+    vi.mocked(logInfo).mockClear()
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    const raised = s.getSentinelState()!.snapshot().findings.filter((f) => f.id.startsWith('codex-update:'))
+    expect(raised.map((f) => f.title)).toEqual(['Rollout format changed'])
+    expect(raised[0].severity).toBe('warn')
+    expect(s.getSentinelState()!.snapshot().lastSeenCodexVersion).toBe('0.155.1')
+    expect(notRaisedLines()).toEqual(['[sentinel] not raised: 1 finding of a change the app handles (config-overrides-legacy-keys)'])
   })
 
   it("round 3: the analysis account's network settings (proxy, certificates) reach the Claude run; nothing else of its settings file", async () => {
@@ -1723,7 +1771,7 @@ describe('stale Codex model findings close (O8)', () => {
     expect(openModelIds(s)).toEqual([])
   })
 
-  // aicc_planning#362: with the installed Codex's list read, the picker is
+  // With the installed Codex's list read, the picker is
   // that list, so the gpt-5.2 notice a 0.155.1 read raised before is closed;
   // offline the registry alone answers, against the shipped list, which keeps
   // gpt-5.2, so it is not raised again either.
@@ -1744,7 +1792,7 @@ describe('stale Codex model findings close (O8)', () => {
   // which Codex lists from 0.156.1. A supported Codex before that has not
   // listed them yet, so they are new there, not retired: no "possibly retired"
   // notice is raised for either, and one an earlier check raised closes at the
-  // next start. A Re-run on 0.156.1 lists both. Since aicc_planning#362 the
+  // next start. A Re-run on 0.156.1 lists both. The
   // picker offers each version's own list, so no live read raises such a
   // notice at all.
   it('on a supported Codex before 0.156.1, GPT-6-Sol and GPT-6-Luna are not called retired, and a notice that called them so closes', async () => {

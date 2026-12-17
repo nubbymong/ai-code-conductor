@@ -9,7 +9,7 @@
  *     to the first, Shift+Tab round from the first to the last, and a Tab
  *     with focus outside (the page body) comes back in. On Windows (this
  *     file's platform) the first three stops are the window's own minimize,
- *     maximize and close in the shell's top bar (aicc_planning #211);
+ *     maximize and close in the shell's top bar;
  *     tabindex -1 and disabled controls are not stops; nothing is trapped
  *     while the shell is stepped aside (hidden) for a terminal;
  *   - it gives way to a dialog open above it (its keys are that dialog's);
@@ -94,7 +94,7 @@ afterEach(() => {
 
 const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const active = () => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? null
-/** The shell's first stop on Windows: the window's minimize (aicc_planning #211). */
+/** The shell's first stop on Windows: the window's minimize. */
 const FIRST = 'Minimize window'
 
 /** Press Tab (or Shift+Tab) where focus is, as the browser delivers it: a

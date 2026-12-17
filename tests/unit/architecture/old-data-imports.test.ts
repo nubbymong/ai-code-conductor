@@ -24,10 +24,14 @@ const DELETED = [/ssh-tmux/, /ssh-args/, /ssh-liveness/, /pty-manager/, /ssh-shi
 const LISTS: Record<string, readonly string[]> = {
   // THE READER: pure (no Node module), src/shared modules the helper path keeps.
   'src/shared/upgrade/old-data.ts': ['../container-command', '../remote-machines'],
+  // THE ENTRY and THE FIELD MAP (containers under machines, 2.1.3-beta.39): they read the old
+  // container fields after the old code is gone, as old-data.ts does, so they import as little.
+  'src/shared/container-entries.ts': ['./container-command'],
+  'src/shared/upgrade/container-map.ts': ['../container-entries', './old-data'],
   // THE ENGINE and THE ENDER: the session helper path's ssh runner, shared modules, each other.
-  'src/main/upgrade/move-plan.ts': ['../../shared/machine-reason-words', '../../shared/remote-machines', '../../shared/detached-destination', '../../shared/types', '../../shared/upgrade/old-data'],
+  'src/main/upgrade/move-plan.ts': ['../../shared/machine-reason-words', '../../shared/remote-machines', '../../shared/detached-destination', '../../shared/types', '../../shared/upgrade/container-map', '../../shared/upgrade/old-data'],
   'src/main/upgrade/move-record.ts': ['./move-plan'],
-  'src/main/upgrade/move-engine.ts': ['../../shared/upgrade/old-data', './move-plan', './move-record'],
+  'src/main/upgrade/move-engine.ts': ['../../shared/container-entries', '../../shared/upgrade/container-map', '../../shared/upgrade/old-data', './move-plan', './move-record'],
   'src/main/upgrade/end-left-tmux.ts': ['../../shared/container-command', '../../shared/shell-quote', '../../shared/types', '../../shared/upgrade/old-data', '../remote-helper/ssh-exec', './move-plan'],
 }
 

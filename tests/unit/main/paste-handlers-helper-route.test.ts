@@ -4,7 +4,7 @@
 // (remoteTabPaste) and the session input module's one door, with the
 // picture this computer's clipboard holds, or a copied image file's; a tab
 // on the old SSH path still gets today's request by file name (Q9). From
-// 2.1.3-beta.30 (planning #491, plan step L2.3) the same on an app on macOS
+// 2.1.3-beta.30 (plan step L2.3) the same on an app on macOS
 // or Linux (until then the route was told the app's platform, and there it
 // said image paste was not available yet).
 // Mutants this must catch: the route not registered (the helper tab then got

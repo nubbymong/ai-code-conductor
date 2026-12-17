@@ -26,9 +26,9 @@ function assistantsInUse(only: OnlyAssistant): string {
  *  helper only, a preview (2.1.3-beta.25 phase 2), in the app on every
  *  system from 2.1.3-beta.30, with no switch from 2.1.3-beta.38 (ADR-046:
  *  every remote tab through the helper). It names
- *  the two kinds by what a dropped link does, as the session dialog's cards
- *  do: "plain" read as "no AI", the word Terminal only uses (aicc_planning#88). */
-const SSH_KINDS = 'over SSH, where a session ends if the link drops unless you choose SSH Persistent'
+ *  the two kinds by what a dropped link does, as the config editor's Persistent
+ *  switch does: "plain" read as "no AI", the word Terminal only uses. */
+const SSH_KINDS = 'over SSH, where a session comes back if a dropped link returns within two minutes, and Persistent keeps it until you end it'
 function whereSessionsRun(only: OnlyAssistant): string {
   if (only === 'codex') return 'Codex, here or, as a preview, on another machine through the session helper'
   if (only === 'claude') return `Claude, here or on another machine ${SSH_KINDS}`
@@ -57,7 +57,7 @@ const STEPS: TourStep[] = [
   {
     selector: '[data-tour="nav-rail"]',
     title: 'Everything has a home',
-    body: 'Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins. Each opens a full page.',
+    body: 'The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins. Each opens a full page.',
   },
   {
     // Anchored on the always-mounted Saved TAB, not the "+ New" button
@@ -84,7 +84,7 @@ const STEPS: TourStep[] = [
     // silently missed and the tour skipped this step with no visible error.
     selector: '[data-tour="nav-settings"]',
     title: 'Change anything, anytime',
-    body: 'Everything you just set up lives in Settings: your assistants under Accounts, GitHub, the status line and the built-in tools. Your accounts themselves are on the Accounts page.',
+    body: 'Most of what you just set up lives in Settings: your assistants under Accounts, GitHub and the status line. Your accounts themselves are on the Accounts page.',
   },
   {
     selector: '[data-tour="help-button"]',

@@ -1,6 +1,6 @@
 /**
- * The questions the askpass server asks the user (2.1.3-beta.26, planning
- * #487; askpass.ts AskpassDeps.ask): each is sent to the app window
+ * The questions the askpass server asks the user (2.1.3-beta.26;
+ * askpass.ts AskpassDeps.ask): each is sent to the app window
  * (IPC.REMOTE_SIGN_IN_ASK) with an id and how long it waits, and is answered
  * once, by the renderer's RemoteSignInDialog (IPC.REMOTE_SIGN_IN_ANSWER, from
  * the app window only: remote-machines-handlers.ts), or by its wait running

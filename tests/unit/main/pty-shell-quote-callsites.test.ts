@@ -107,7 +107,9 @@ describe('neither call site hand-rolls its escaping any more', () => {
   })
 
   it('the agents flag goes through quoteArgForShell', () => {
-    expect(src).toMatch(/--agents \$\{quoteArgForShell\(agentsJson,/)
+    // Claude Code's start is its package's (providers/claude/local-launch.ts).
+    const claudeStart = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'src', 'main', 'providers', 'claude', 'local-launch.ts'), 'utf8')
+    expect(claudeStart).toMatch(/--agents \$\{quoteArgForShell\(agentsJson,/)
   })
 
   it('no win32 ASCII-only doubling survives anywhere in the launch path', () => {

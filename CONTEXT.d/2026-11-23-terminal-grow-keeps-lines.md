@@ -1,6 +1,6 @@
 ## 2026-11-23 -- A Windows terminal that grows keeps its last lines
 
-Plan 2.1.3-beta.15, section A1.1 (aicc_planning#394). beta.15 M1 measured the loss on the
+Plan 2.1.3-beta.15, section A1.1. beta.15 M1 measured the loss on the
 published beta.14 (WINDOWS_1, Windows 11 build 22621, 10,000 lines of `long N ` and 250 `y` in a
 plain terminal): every grow lost lines, 4 of 4 with both helper switches off and 3 of 3 held (by
 way of 140x27, one run of each: line 9993 follows line 9987; by way of 140x24, the other five: line
@@ -31,7 +31,7 @@ line and lost three lines (M1 hold 2).
   line (three grows lose lines, the narrowing keeps them), the aligner keeps every line on all four.
   `terminalview-console-repaint.test.tsx` checks the wiring: Windows only, not a local Codex
   session.
-- **A1.2: C8 on top** (aicc_planning#392, beta.14's branch at 441823db, merged with beta.14 by M1 as
+- **A1.2: C8 on top** (beta.14's branch at 441823db, merged with beta.14 by M1 as
   exp/b15-c8-merge). C8 writes a restored terminal's replay at its holder's size and then fits the
   tab; beta.14's VM line failed only on the console's paint after that fit into a larger window,
   the same loss as a live grow. Its fit now tells the aligner a size went, and its replay (old

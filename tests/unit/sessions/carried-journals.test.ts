@@ -1,11 +1,11 @@
 /**
- * aicc_planning#570 (beta.33 lane V5): a Switch Account that carries the
+ * beta.33 lane V5: a Switch Account that carries the
  * conversation keeps the conversation's workflow journals resumable on this
  * computer. Claude Code goes on under a new id after the switch, and a
  * workflow resume looks only under `<new id>/subagents/workflows/`, so the
  * old companion folder's `subagents/` is copied there once the new id is
  * reported (src/main/sessions/carried-journals.ts; this computer's doors and
- * their log: src/main/sessions/local-journal-carries.ts).
+ * their log: src/main/providers/claude/journal-carries.ts).
  *
  * Every case runs on a temporary projects tree (os.tmpdir() is the test
  * worker's own root, tests/helpers/test-tmp.ts), never a real profile. None
@@ -32,8 +32,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { carrySubagents, JournalCarries, transcriptNamed, nodeCarryFs, CARRY_CHECKS, CONVERSATION_ID_RE, PROJECT_FOLDER_RE, type CarryFs, type CarryOutcome } from '../../../src/main/sessions/carried-journals'
-import { makeLocalJournalCarries, noteLocalClaudeLaunch, noteLocalClaudeTranscript, noteLocalClaudePrompt, forgetLocalClaudeCarry, startLocalJournalCarries, _setLocalJournalCarriesForTest } from '../../../src/main/sessions/local-journal-carries'
-import { hookEvent } from '../../../src/main/session-signals/hooks'
+import { makeLocalJournalCarries, CLAUDE_SWITCH_CARRY, claudeCarryPrompted, _setLocalJournalCarriesForTest } from '../../../src/main/providers/claude/journal-carries'
 
 /** What this computer's carries wrote to the main log (debug-logger's logInfo; vi.mock is hoisted above the imports). */
 const logged = vi.hoisted(() => [] as string[])
@@ -434,47 +433,44 @@ describe('this computer\'s carries, through its doors, write to the main log', (
     switched()
     fs.rmSync(path.join(project, `${NEW}.jsonl`))
     _setLocalJournalCarriesForTest(makeLocalJournalCarries(() => projects))
-    noteLocalClaudeLaunch('tab', { account: 'profile-a', resumes: null })
-    noteLocalClaudeTranscript('tab', report(OLD))
-    noteLocalClaudeLaunch('tab', { account: 'profile-b', resumes: OLD })
+    CLAUDE_SWITCH_CARRY.launched('tab', { account: 'profile-a', resumes: null })
+    CLAUDE_SWITCH_CARRY.reported('tab', report(OLD))
+    CLAUDE_SWITCH_CARRY.launched('tab', { account: 'profile-b', resumes: OLD })
     expect(logged).toContain(`[journals] tab: switched account on conversation ${OLD}; its workflow journals go under the new id it reports`)
-    noteLocalClaudeTranscript('tab', report(NEW))
+    CLAUDE_SWITCH_CARRY.reported('tab', report(NEW))
     await line(`[journals] tab: ${OLD} -> ${NEW}: waiting (no-transcript)`)
     put(`${NEW}.jsonl`, '{}\n')
-    noteLocalClaudeTranscript('tab', report(NEW))
+    CLAUDE_SWITCH_CARRY.reported('tab', report(NEW))
     await line(`[journals] tab: ${OLD} -> ${NEW}: copied 2 file(s), kept 0 already there`)
     expect(read(`${NEW}/subagents/workflows/${RUN}/journal.jsonl`)).toBe(JOURNAL)
     // A close forgets the tab: launched again on another account it arms nothing.
-    forgetLocalClaudeCarry('tab')
+    CLAUDE_SWITCH_CARRY.forget('tab')
     logged.length = 0
-    noteLocalClaudeLaunch('tab', { account: 'profile-c', resumes: NEW })
+    CLAUDE_SWITCH_CARRY.launched('tab', { account: 'profile-c', resumes: NEW })
     expect(logged).toEqual([])
   })
 
   it('a prompt on the carried id, by its door', () => {
     _setLocalJournalCarriesForTest(makeLocalJournalCarries(() => projects))
-    noteLocalClaudeLaunch('tab', { account: 'profile-a', resumes: null })
-    noteLocalClaudeTranscript('tab', report(OLD))
-    noteLocalClaudeLaunch('tab', { account: 'profile-b', resumes: OLD })
-    noteLocalClaudeTranscript('tab', report(OLD))
-    noteLocalClaudePrompt('tab')
+    CLAUDE_SWITCH_CARRY.launched('tab', { account: 'profile-a', resumes: null })
+    CLAUDE_SWITCH_CARRY.reported('tab', report(OLD))
+    CLAUDE_SWITCH_CARRY.launched('tab', { account: 'profile-b', resumes: OLD })
+    CLAUDE_SWITCH_CARRY.reported('tab', report(OLD))
+    claudeCarryPrompted('tab')
     expect(logged).toContain(`[journals] tab: stayed on conversation ${OLD} after the switch; nothing to carry`)
   })
 
-  it('its start hears the hooks\' prompts from the session signals module, once however often it is called; another event is not a prompt', () => {
+  it('a prompt reaches the carries\' prompt once, and until it does a switched session is still armed (the lifecycle\'s hook door that hears it is pinned in switch-carry.test.ts)', () => {
     const c = makeLocalJournalCarries(() => projects)
     const heard = vi.spyOn(c, 'prompted')
     _setLocalJournalCarriesForTest(c)
-    startLocalJournalCarries()
-    startLocalJournalCarries()
-    noteLocalClaudeLaunch('tab', { account: 'profile-a', resumes: null })
-    noteLocalClaudeTranscript('tab', report(OLD))
-    noteLocalClaudeLaunch('tab', { account: 'profile-b', resumes: OLD })
-    noteLocalClaudeTranscript('tab', report(OLD))
-    hookEvent({ sessionId: 'tab', event: 'Stop', payload: {}, ts: 1 }, 'gateway')
+    CLAUDE_SWITCH_CARRY.launched('tab', { account: 'profile-a', resumes: null })
+    CLAUDE_SWITCH_CARRY.reported('tab', report(OLD))
+    CLAUDE_SWITCH_CARRY.launched('tab', { account: 'profile-b', resumes: OLD })
+    CLAUDE_SWITCH_CARRY.reported('tab', report(OLD))
     expect(logged.filter((l) => l.includes('stayed on conversation'))).toEqual([])
     expect(heard).not.toHaveBeenCalled()
-    hookEvent({ sessionId: 'tab', event: 'UserPromptSubmit', payload: {}, ts: 2 }, 'gateway')
+    claudeCarryPrompted('tab')
     expect(heard).toHaveBeenCalledTimes(1)
     expect(logged.filter((l) => l.includes('stayed on conversation'))).toEqual([`[journals] tab: stayed on conversation ${OLD} after the switch; nothing to carry`])
   })
@@ -483,25 +479,27 @@ describe('this computer\'s carries, through its doors, write to the main log', (
 describe('the wiring on this computer', () => {
   const src = (p: string): string => fs.readFileSync(path.join(__dirname, '..', '..', '..', p), 'utf8')
   it('every local launch tells the carry its account and resumed conversation (none for a launch that runs no Claude Code here)', () => {
-    expect(src('src/main/sessions/launch-bindings.ts')).toContain("noteLocalClaudeLaunch(sessionId, claudeRunProvider ? { account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)")
+    expect(src('src/main/sessions/launch-bindings.ts')).toContain("carryLaunched(sessionId, claudeRunProvider ? { provider: runProvider, account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)")
   })
   it('the hooks\' transcript reports for a Claude Code session reach it, beside the binder', () => {
     const index = src('src/main/index.ts')
     const at = index.indexOf('routeHookTranscriptPath(sessionId, path, {')
     expect(at).toBeGreaterThan(0)
-    expect(index.slice(at, at + 400)).toContain('noteLocalClaudeTranscript(sid, p)')
+    expect(index.slice(at, at + 400)).toContain('carryTranscriptReported(sid, p)')
   })
   it('a close (not a Restart) forgets the tab\'s carry', () => {
-    expect(src('src/main/ipc/pty-handlers.ts')).toContain("if (reason !== 'restart' && typeof sessionId === 'string') forgetLocalClaudeCarry(sessionId)")
+    expect(src('src/main/ipc/pty-handlers.ts')).toContain("if (reason !== 'restart' && typeof sessionId === 'string') carryForgotten(sessionId)")
   })
-  it('the hooks\' prompts reach it (a session that stayed on the carried id): main starts it at boot', () => {
-    expect(src('src/main/index.ts')).toMatch(/\n\s*startLocalJournalCarries\(\)\r?\n/)
+  it('the hooks\' prompts reach it (a session that stayed on the carried id): the package\'s lifecycle hears them, and main subscribes to the hooks no more for it', () => {
+    expect(src('src/main/providers/claude/lifecycle.ts')).toMatch(/switchCarry: CLAUDE_SWITCH_CARRY,\s*(?:\/\/[^\n]*\n\s*)*hookEvent: \(e\) => \{ if \(e\.event === 'UserPromptSubmit' && typeof e\.sessionId === 'string'\) claudeCarryPrompted\(e\.sessionId\) \},/)
+    expect(src('src/main/index.ts')).not.toMatch(/JournalCarries/)
   })
   it('the doors\' carries are built with the main log (makeLocalJournalCarries, tested above), on the shared projects folder; the rules\' module imports no logger', () => {
     expect(src('src/main/sessions/carried-journals.ts')).not.toMatch(/from '\.\.\/debug-logger'|logInfo/)
-    const code = src('src/main/sessions/local-journal-carries.ts')
+    const code = src('src/main/providers/claude/journal-carries.ts')
     expect(code).toContain('local ??= makeLocalJournalCarries()')
     expect(code).toMatch(/export function makeLocalJournalCarries\(projectsRoot: \(\) => string = \(\) => path\.join\(os\.homedir\(\), '\.claude', 'projects'\)\): JournalCarries \{\s*return new JournalCarries\(\{ projectsRoot, log: \(m\) => logInfo\(m\) \}\)/)
-    expect(code).toContain("import { logInfo } from '../debug-logger'")
+    expect(code).toContain("import { logInfo } from '../../debug-logger'")
+    expect(code).not.toMatch(/session-signals/)
   })
 })

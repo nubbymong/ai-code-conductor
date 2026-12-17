@@ -70,7 +70,7 @@ const I_GREY = [0xe0, 0xe0, 0xe0]
 const WORD = [0xd9, 0xdb, 0xe0]
 const LINE = [140, 170, 230]
 
-// Every page keeps Windows' stock light dialog (aicc_planning #295), so the
+// Every page keeps Windows' stock light dialog, so the
 // header bitmap and the folder-page emblem sit on light grounds. Modern UI's
 // header band is white (MUI_BGCOLOR's default, FFFFFF). A page is the dialog
 // face colour (COLOR_BTNFACE, F0F0F0 in Windows' default theme), and the

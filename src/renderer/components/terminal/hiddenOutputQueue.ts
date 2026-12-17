@@ -1,5 +1,5 @@
 /**
- * aicc_planning#303: output for a terminal that is not on screen, written in
+ * Output for a terminal that is not on screen, written in
  * batches.
  *
  * Why, per the ticket's 2.1.2 profile and a read of xterm 6.0.0's source (not
@@ -30,7 +30,7 @@
  * (visible, or live after a read) is not waited for: that is how every
  * terminal was read before batching. A batch xterm has not reported parsed
  * PARSE_WAIT_MAX_MS after it was handed over no longer holds reads back
- * (2.1.3-beta.31, planning #536: a report that never came left a tab with
+ * (2.1.3-beta.31: a report that never came left a tab with
  * no screen to read for good).
  *
  * A check that reads every tab on a timer, hidden ones too, reads QUIETLY
@@ -44,7 +44,7 @@ export const HIDDEN_OUTPUT_FLUSH_MS = 1000
 export const SCREEN_READ_LIVE_MS = 3000
 
 /**
- * 2.1.3-beta.31 (planning #536, RC1 candidate c): how long a batch handed to
+ * 2.1.3-beta.31 (RC1 candidate c): how long a batch handed to
  * xterm holds screen reads back while xterm has not reported it parsed. A
  * report that never comes (a write callback xterm dropped, a terminal reset
  * or re-created under a batch) used to answer "no screen" to every read of

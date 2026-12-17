@@ -4,8 +4,8 @@ import { resolve } from 'path'
 import { createRequire } from 'module'
 
 /**
- * Probes P3 and P6 (helper/probes/p3-p6-linux.cjs; plan 2.1.3-beta.13 C2,
- * aicc_planning#377) run from the test PC against remote Linux hosts, so CI
+ * Probes P3 and P6 (helper/probes/p3-p6-linux.cjs; plan 2.1.3-beta.13 C2)
+ * run from the test PC against remote Linux hosts, so CI
  * cannot run them. What is checked here: the verdicts follow the decision
  * lines written before measuring; only the two key slots' host and user are
  * read from the hosts file; only ssh and scp are started; the host is left as

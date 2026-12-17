@@ -1,6 +1,6 @@
 ## 2026-11-20 -- Probe P19, second run: the modes a mid-stream re-attach loses, Codex 0.170.0, the console host, and Codex's hint rows
 
-Plan 2.1.3-beta.12, section A2, steps 1 and 2 (aicc_planning #353). No product code. Step 1 is
+Plan 2.1.3-beta.12, section A2, steps 1 and 2. No product code. Step 1 is
 the probe and its runs; step 2 (the recordings into helper/fixtures/screens, screen-corpus.test.ts
 and the ADR-030 "P19, second run" paragraph) was built on beta once beta.11's A2 and #740 were
 on it, with step 1's commits picked onto it in order.
@@ -71,7 +71,7 @@ on it, with step 1's commits picked onto it in order.
   runs); it had none at 1 s. The probe stopped each host after the 60 s reading, its name and
   start time checked. On the bundled ConPTY it ENDS BY ITSELF: no OpenConsole.exe left at any
   time; one Codex 0.170.0 run had a conhost.exe under another process at 1 s (2 s on the
-  runner), gone by 5 s. The counts are on aicc_planning#363, for beta.13's bug track (the app's
+  runner), gone by 5 s. The counts are for beta.13's bug track (the app's
   kill is in pty-manager.ts, a radius file at its line cap).
 - **Result, Codex with its background server** (the test machine, elevated, in session 0 as an
   SSH session is, started detached from it). Codex 0.157.1 FAILS on both ConPTYs: it printed
@@ -80,7 +80,7 @@ on it, with step 1's commits picked onto it in order.
   with --no-daemon", and ended with code 1 before its composer. Codex 0.170.0 RUNS A TURN on
   both, leaves no server process behind, and shows a warning count on its hint row (1 at ready,
   2 after the reply; the `--no-daemon` rows show none at ready and 1 from the first prompt on,
-  as step 2's recordings show). The 0.157.1 failure is aicc_planning#364, for beta.13: what a
+  as step 2's recordings show). The 0.157.1 failure is left for beta.13: what a
   Codex tab does when the app itself runs elevated.
 - **Result, the hint rows** (every system). Codex 0.157.1: the queue hint (`tab to queue
   message`), the rebound key (`f6 for shortcuts`) and a warning count at the right of the hint
@@ -134,7 +134,7 @@ on it, with step 1's commits picked onto it in order.
   Codex drew `Working (0s . esc to interrupt)` once, right after Enter, and it was gone while
   the reply streamed, in both versions' turns, long and short. So taking the last row alone would
   read those screens ready. Each of the 33 is a known misread in the test, with
-  aicc_planning#357 and the answer `unrecognised`; C3 fixes the reader.
+  the answer `unrecognised`; C3 fixes the reader.
 - **Shown able to fail** (local runs on this branch, one planted change at a time, each
   restored): the test as changed, run on beta's corpus before the recordings, failed its
   inventory (the 33 names missing) and the version case (no 0.170.0 recording); one cell

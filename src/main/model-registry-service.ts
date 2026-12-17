@@ -6,8 +6,8 @@
 //     repository's model-data branch, read once at start-up in the
 //     background, checked (model-registry-data.ts) and kept as the last good
 //     copy in CONFIG/model-data.json, in the CONFIG folder in use when it is
-//     written (it follows a Resources folder chosen at first-run setup,
-//     aicc_planning#452), and only when that folder is already there: it is
+//     written (it follows a Resources folder chosen at first-run setup),
+//     and only when that folder is already there: it is
 //     config-manager's to make. So a new model needs no release. On any
 //     failure the last good copy is used, else layer 1. Each
 //     file carries a revision, and model data older than layer 1's is never
@@ -15,7 +15,7 @@
 //     newer build has since corrected;
 //  3. the overlay, <resourcesDir>/sentinel/registry-overlay.json (the user's
 //     and Sentinel's own additions; it wins per id);
-//  4. the installed Codex's own model list (aicc_planning#362), read from it
+//  4. the installed Codex's own model list, read from it
 //     in memory (installed-codex-models.ts) and never kept: once it is read,
 //     the Codex models are that list's, each with its own levels, and a row
 //     of layers 1 to 3 only adds a price or corrects a label
@@ -71,8 +71,8 @@ function overlayPath(): string | null {
 
 /** Where the last good model data is kept: the app's own config folder, the
  *  one in use when this is asked, not the one this start began with. A
- *  Resources folder chosen at first-run setup moves CONFIG while the app runs
- *  (aicc_planning#452), so a read that ends after the choice keeps its copy in
+ *  Resources folder chosen at first-run setup moves CONFIG while the app runs,
+ *  so a read that ends after the choice keeps its copy in
  *  the chosen folder's CONFIG, where the next start looks for it. */
 export function modelDataFile(): string | null {
   return overlayDir && configDirOf ? path.join(configDirOf(), 'model-data.json') : null
@@ -115,7 +115,7 @@ const listText = (list: InstalledCodexModels | null): string =>
   list ? JSON.stringify({ version: list.version, models: list.models.map((m) => [m.id, m.label, m.efforts ?? null]) }) : ''
 
 /**
- * Layer 4 (aicc_planning#362): the installed Codex's own model list, or null
+ * Layer 4: the installed Codex's own model list, or null
  * when there is none (Codex off or not found, a version the app cannot use,
  * a read that failed). A change is a reload, pushed to the renderer and every
  * subscriber; the same list again changes nothing. True when it changed.

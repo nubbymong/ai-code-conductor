@@ -10,6 +10,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { orphanSessionId, slotKeyForSession } from './logs/slot-key'
+import { acquireLogsFollow } from '../lib/logs-follow'
 
 const logsIcon = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -31,7 +32,8 @@ interface SearchHitRow {
  * shares it across the transcript view + the timeline rail (so they drive one
  * window — never a double subscription). The rail's onJump is win.jumpTo; the
  * viewportRange is derived from the first/last mounted message; searchHits feed
- * the rail's markers.
+ * the rail's markers. The rail reads its summary only once the first page is in
+ * (or has failed: loading is over), so the page's read is posted first.
  */
 function SlotTranscriptPanel({
   scope,
@@ -47,8 +49,12 @@ function SlotTranscriptPanel({
 
   // Forward a search-hit jump to the shared hook. The `seq` makes repeated jumps
   // to the same (runId,idx) re-fire.
+  // Taken once: a page that was hidden has this effect set up again when it is
+  // shown (PageHost), and the reader is not taken back to a hit they have left.
+  const takenSeq = useRef<number | null>(null)
   useEffect(() => {
-    if (!jumpRequest) return
+    if (!jumpRequest || takenSeq.current === jumpRequest.seq) return
+    takenSeq.current = jumpRequest.seq
     void win.jumpTo({ runId: jumpRequest.runId, idx: jumpRequest.idx })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpRequest?.seq])
@@ -82,6 +88,7 @@ function SlotTranscriptPanel({
       />
       <TimelineRail
         scope={scope}
+        enabled={!win.loading || win.messages.length > 0}
         onJump={win.jumpTo}
         searchHits={searchHits}
         viewportRange={viewportRange}
@@ -122,6 +129,13 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
       console.error('[GlobalLogsView] listSlots failed', err)
     }
   }, [])
+
+  // The page follows live while it is on screen, and only then: the page host lets
+  // this effect go at a hide and sets it up again at a show (LG1). Declared BEFORE the
+  // read below: effects run in order and main hands both to the log worker in the
+  // order sent, so the catch-up pass that follow ON starts has stored what the tails
+  // left before the slots' counts are read.
+  useEffect(() => acquireLogsFollow(), [])
 
   useEffect(() => { if (loggingEnabled !== false) void refresh() }, [loggingEnabled, refresh])
 

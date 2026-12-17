@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * aicc_planning#515: Save sessions on the update dialog marks the saved set as
+ * Save sessions on the update dialog marks the saved set as
  * saved for an update by this version (markSavedForUpdate), and the next start
  * of a NEWER version reopens it with nothing asked (restoreOfferAtStart's
  * atOnce; App renders RestoreAfterUpdate at the resume prompt's turn). Every

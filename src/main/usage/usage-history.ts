@@ -1,5 +1,5 @@
 // Each account's usage over time, for the Accounts dashboard (2.1.3-beta.31,
-// nubbymong/aicc_planning#534; plan section 3.1, lane L1).
+// plan section 3.1, lane L1).
 //
 // usage-snapshots.ts keeps one reading per account, the newest: enough for a
 // figure, not for a picture of a week. This keeps two series per account,

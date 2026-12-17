@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, RC3 and the fetching lead; plan section 3.4,
+// 2.1.3-beta.31 (RC3 and the fetching lead; plan section 3.4,
 // lane L7): a marker line names its canvas and its review (or its version),
 // because review ids repeat across canvases and `canvas_review R1` alone fell
 // back to the session's newest completed canvas after a completion. The lines

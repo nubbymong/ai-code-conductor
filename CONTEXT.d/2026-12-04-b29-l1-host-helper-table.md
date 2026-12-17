@@ -1,6 +1,6 @@
 ## 2026-12-04 -- beta.29 lane L1: the five-row host helper table and its packaging contract
 
-Premise (aicc_planning#490, plan section 5.1): the app's helper table had two rows, Linux only
+Premise (plan section 5.1): the app's helper table had two rows, Linux only
 (`src/main/remote-helper/manifest.ts`), and the packaging check expected exactly those two files.
 macOS hosts and 32-bit ARM Linux hosts each need a row, a file check and a place in the Windows
 package before any later lane can build, push or route one. L1 lands that contract first; nothing

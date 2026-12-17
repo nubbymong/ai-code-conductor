@@ -81,7 +81,7 @@ describe('the persistence chip', () => {
     expect(titles[1]).toContain('tmux')
   })
 
-  // planning #489's review (MINOR): a config whose tab goes through the helper not kept.
+  // A config whose tab goes through the helper not kept.
   it('says not kept, and never kept, tmux or reattaches, for a config whose sessions its machine does not keep', () => {
     act(() => { root.render(<TransportBadge kind="persistent" keeper="notKept" />) })
     const title = container.querySelector('[data-testid="ssh-persistent-badge"]')?.getAttribute('title') ?? ''
@@ -125,7 +125,7 @@ describe("the header's connection pill", () => {
     expect(container.querySelector('[data-testid="ssh-persistent-pill"]')).not.toBeNull()
   })
 
-  // planning #489's review (MINOR): a tab through the helper that is held by
+  // A tab through the helper that is held by
   // a connection kept open for it, or not kept, says so; the pill of one
   // that is neither keeps its words.
   describe('through the helper', () => {

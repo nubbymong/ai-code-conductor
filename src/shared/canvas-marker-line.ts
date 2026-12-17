@@ -34,7 +34,7 @@ export function canvasMarkerLineOk(line: unknown): line is string {
 }
 
 /*
- * 2.1.3-beta.31 (planning #536, RC3 and the fetching lead; plan section 3.4):
+ * 2.1.3-beta.31 (RC3 and the fetching lead; plan section 3.4):
  * a marker line names its canvas and its review (or its version), so the
  * agent asks the canvas-id tools for THAT decision. Review ids repeat across
  * canvases (every canvas numbers its own R1, R2), and after a completion

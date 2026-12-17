@@ -1,4 +1,4 @@
-// A sign-in tab on this computer starts Claude Code itself (nubbymong/aicc_planning#458).
+// A sign-in tab on this computer starts Claude Code itself.
 //
 // Adding a Claude account (or signing one in again) opens a shell-only tab
 // under that account. It used to open a bare shell and tell the user to "Run
@@ -33,6 +33,8 @@ type Refusal = { code: string; providerId: string; message: string }
 const h = vi.hoisted(() => ({
   root: '',
   built: [] as Array<Record<string, unknown>>,
+  /** What each build was handed as the variables a terminal tab carries (its second argument). */
+  tabEnv: [] as unknown[],
   writes: [] as string[],
   spawned: 0,
   asked: 0,
@@ -148,6 +150,7 @@ beforeEach(() => {
   fs.writeFileSync(path.join(h.bin, 'claude.ps1'), '#!/usr/bin/env pwsh\r\n')
   consumers._resetProfileConsumersForTest()
   h.built = []
+  h.tabEnv = []
   h.writes = []
   h.spawned = 0
   h.asked = 0
@@ -166,7 +169,7 @@ beforeEach(() => {
       if (h.notFound) throw new Error(NOT_FOUND)
       return WIN ? resolveClaudeBinary(undefined, { PATH: h.bin }) : { cmd: 'claude', args: [] }
     },
-    buildSpawnCommand: (opts: Record<string, unknown>) => { h.built.push(opts); return { cmd: WIN ? 'powershell.exe' : '/bin/bash', args: WIN ? [] : ['-l'], env: {} } },
+    buildSpawnCommand: (opts: Record<string, unknown>, tabEnv?: unknown) => { h.built.push(opts); h.tabEnv.push(tabEnv); return { cmd: WIN ? 'powershell.exe' : '/bin/bash', args: WIN ? [] : ['-l'], env: {} } },
     detectUiRunning: () => false,
     ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
     resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
@@ -261,6 +264,52 @@ describe('a sign-in tab starts the Claude Code a Claude tab would start, so the 
   })
 })
 
+// A shell tab, and a sign-in tab above all, carries the protective variables a
+// hand-run Claude Code needs (the mouse and the alternate screen stay xterm's,
+// so a right-click copies and does not paste, at a PowerShell prompt EXECUTING
+// the clipboard; no background-task keystroke strands the conversation). The
+// builder does not stamp them on a shell itself: pty-manager asks every
+// registered package what a terminal tab carries (terminalTabEnvOf) and hands
+// the builder the answer, and these cases read what it was handed. The settings
+// file here is empty, so each variable is at its default, whatever this
+// computer's own environment says.
+describe('a shell tab is handed the variables a terminal tab carries', () => {
+  const FOUR = {
+    CLAUDE_CODE_DISABLE_MOUSE: '1',
+    CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1',
+    CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1',
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+  }
+
+  // Mutation to prove this can fail: drop the second argument of the shell
+  // build in pty-manager (the call that hands terminalTabEnvOf's answer on).
+  it('a sign-in tab: every build of it is handed all four', async () => {
+    spawn(signIn(account()))
+    await until(() => h.writes.length > 0, 'the sign-in tab to start')
+    expect(h.tabEnv.length).toBeGreaterThan(0)
+    for (const env of h.tabEnv) expect(env).toEqual(FOUR)
+  })
+
+  it('a terminal tab the user opens: handed all four', async () => {
+    spawn({ shellOnly: true, provider: 'claude' })
+    await launchWrite()
+    expect(h.tabEnv).toEqual([FOUR])
+  })
+
+  it('a terminal tab that is elevated: handed all four too (sudo keeps them from the builder\'s side)', async () => {
+    spawn({ shellOnly: true, provider: 'claude', elevated: true })
+    await launchWrite()
+    expect(h.tabEnv).toEqual([FOUR])
+  })
+
+  it('a session that starts Claude Code is handed none (it stamps them from its own part)', async () => {
+    spawn({ provider: 'claude' })
+    await launchWrite()
+    expect(h.built.length).toBeGreaterThan(0)
+    for (const env of h.tabEnv) expect(env).toBeUndefined()
+  })
+})
+
 // A Claude tab never runs on this computer's own Claude sign-in: it runs on
 // the account it names, or the primary when it names none, or not at all. A
 // sign-in tab is held to that rule, and is never given the primary in its
@@ -297,7 +346,7 @@ describe('a sign-in tab with no account set up here starts nothing', () => {
   })
 })
 
-// nubbymong/aicc_planning#463: inactive means the account is not used. A
+// Inactive means the account is not used. A
 // sign-in tab starts Claude Code under its account, and after /login that is
 // a full Claude Code session on it, so a sign-in tab on an inactive account
 // starts nothing, as a Claude tab on it starts nothing. It says to make the

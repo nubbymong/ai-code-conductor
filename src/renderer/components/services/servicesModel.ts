@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552): what the
+ * 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2): what the
  * Services overlay draws, worked out from what it reads. Pure: no DOM, no
  * clock (each caller passes the times it has).
  *
@@ -7,8 +7,8 @@
  * R3; R1 and R2 notes): a Simple view with one line per service and one card
  * per machine's session helper, and an Advanced switch that opens every item
  * and adds a column with PTY integrity, the Watchdog's list and the event
- * log. Every state is one word, every action one to three words (planning
- * #565); a reason line is data (the words main or the system gave) or one of
+ * log. Every state is one word, every action one to three words;
+ * a reason line is data (the words main or the system gave) or one of
  * D57's lines (src/shared/machine-reason-words.ts).
  */
 import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
@@ -16,6 +16,7 @@ import type {
   AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
 import type { HelperState, MachineStatus } from '../../../shared/machines'
+import { machineShownName } from '../../../shared/container-rows'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
@@ -89,8 +90,14 @@ export function dateText(ms: number): string {
 
 // ── A service ──────────────────────────────────────────────────────────────
 
-/** A service's pill. A stopped hooks gateway is off in Settings; any other
- *  stopped row is stopped. */
+/** The services that can be switched off in Settings: stopped, they are off. */
+function isSwitchable(s: ServiceHealth): boolean {
+  return s.id === SERVICE_ID.hooks || s.id === SERVICE_ID.tokenomics
+}
+
+/** A service's pill. A stopped hooks gateway or Tokenomics is off in Settings
+ *  (Tokenomics read stopped before 2.1.3-beta.39); a stopped row that wakes
+ *  on demand is asleep; any other stopped row is stopped. */
 export function serviceState(s: ServiceHealth): ItemState {
   switch (s.state) {
     case 'listening': return { tone: 'ok', word: 'running' }
@@ -98,7 +105,9 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'restarting': return { tone: 'busy', word: 'restarting' }
     case 'degraded': return { tone: 'needs', word: 'degraded' }
     case 'crashed': return { tone: 'needs', word: 'down' }
-    case 'stopped': return { tone: 'off', word: s.id === SERVICE_ID.hooks ? 'off' : 'stopped' }
+    case 'stopped':
+      if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
+      return { tone: 'off', word: isSwitchable(s) ? 'off' : 'stopped' }
     default: return { tone: 'busy', word: String(s.state) }
   }
 }
@@ -108,7 +117,10 @@ export function serviceState(s: ServiceHealth): ItemState {
  *  into it is retried by a relaunch: both restart with the app. (A MCP
  *  server that is down is started again by its Relaunch: relaunchOf.) */
 export function restartOf(s: ServiceHealth): { enabled: boolean; why: string | null } {
-  if (s.state === 'stopped') return { enabled: false, why: s.id === SERVICE_ID.hooks ? 'Off in Settings' : 'Stopped' }
+  if (s.state === 'stopped') {
+    if (s.onDemand === true) return { enabled: false, why: 'Wakes on open' }
+    return { enabled: false, why: isSwitchable(s) ? 'Off in Settings' : 'Stopped' }
+  }
   if (isHooksFallback(s)) return { enabled: false, why: 'Restarts with the app' }
   if (s.id === SERVICE_ID.mcp) return { enabled: false, why: 'Restarts with the app' }
   return { enabled: true, why: null }
@@ -287,9 +299,8 @@ function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): Help
  *  host name, else the name it was added by (the Machines page's rule). One
  *  line, at most 64 characters; the card cuts it to its width. */
 export function machineName(v: Pick<RemoteMachineView, 'label' | 'hostName' | 'customName'>): string {
-  const raw = v.customName ? v.label : (v.hostName ?? v.label)
-  const one = String(raw ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim()
-  return [...one].slice(0, 64).join('')
+  // One rule, shared with the container picker's rows (shared/container-rows.ts).
+  return machineShownName(v)
 }
 
 function joinReason(parts: Array<string | null | undefined>): string | null {

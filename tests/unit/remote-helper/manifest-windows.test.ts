@@ -1,6 +1,6 @@
 /**
  * 2.1.3-beta.30 (plan lane L1, sections 4.3 C6 and C8, and 4.6; lane L3,
- * step L3.1; planning #492 and #530): the host table's Windows rows.
+ * step L3.1): the host table's Windows rows.
  *
  * - The table holds the four rows of beta.29, each at its own path
  *   `<id>/aicc-helper` with no extra files, then the two Windows rows,

@@ -2,7 +2,7 @@
 //! tell a live session record from one a crashed holder left behind
 //! (protocol section 15, `store::holder_gone`), and the tests use `alive` to
 //! show that ending a session ends its whole process tree. From
-//! 2.1.3-beta.24 (aicc_planning#473) a holder asks whether the app process
+//! 2.1.3-beta.24 a holder asks whether the app process
 //! that launched it still runs, by its id and its start stamp together
 //! (`running_stamp`, `serve::AppProcess`), so an id given to another process
 //! since never counts.

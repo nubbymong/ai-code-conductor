@@ -1,4 +1,4 @@
-## 2026-11-14 -- Model matching: the most specific pattern wins (planning #309, item 4)
+## 2026-11-14 -- Model matching: the most specific pattern wins
 
 **Problem.** A model name that is no entry's id, alias or id-prefix is placed by pattern, and the first pattern to match in list order won. Each family's plain pattern (`opus`, `sonnet`, `haiku`) sits on the family's newest entry, which comes first. A partner platform puts its own text around a model's id (`us.anthropic.claude-opus-4-7-v1:0`, `vertex_ai/claude-opus-4-7@20260101`), so nothing but a pattern can place it, and every older Opus, Sonnet and Haiku was placed on the newest entry and took its label and price. The same day's model-data change fixed this for Fable only, by moving its plain pattern in the bundled file.
 

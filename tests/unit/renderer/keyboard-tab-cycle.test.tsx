@@ -20,6 +20,7 @@ vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFo
 
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { DEFAULT_SHORTCUTS } = await import('../../../src/renderer/utils/shortcuts')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
@@ -85,5 +86,33 @@ describe('unified tab keyboard cycling', () => {
   it('Ctrl+3 jumps to the third tab (the page tab)', () => {
     press('3')
     expect(activeTab()).toBe('page:tokenomics')
+  })
+})
+
+// The chords are never held back by an overlay. A page that is hidden takes what
+// it drew on the body with it (PortalOnScreen's PageLayer, stores/
+// paneOcclusionStore.ts; page-host-layers.test.tsx), so no dialog is left on
+// screen hearing nothing, and Ctrl+Tab and Ctrl+1-9 work under every other
+// overlay as they always did: an in-page drawer, the expanded walkthrough, a
+// session's dialog.
+describe('the tab chords while an overlay holds the count', () => {
+  it('Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+2 change the tab', () => {
+    const release = usePaneOcclusionStore.getState().acquireOverlay()
+    const chord = (key: string, shiftKey = false) => {
+      const ev = new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey, bubbles: true, cancelable: true })
+      act(() => { window.dispatchEvent(ev) })
+      return ev.defaultPrevented
+    }
+    try {
+      expect(activeTab()).toBe('session:s1')
+      expect(chord('Tab')).toBe(true)
+      expect(activeTab()).toBe('session:s2')
+      expect(chord('Tab', true)).toBe(true)
+      expect(activeTab()).toBe('session:s1')
+      expect(chord('2')).toBe(true)
+      expect(activeTab()).toBe('session:s2')
+    } finally {
+      release()
+    }
   })
 })

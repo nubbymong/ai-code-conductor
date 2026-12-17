@@ -30,7 +30,7 @@ const BELL = String.fromCodePoint(0x1f514)
 // Two recap rows are load-bearing rather than informational: the update channel
 // (the row says which build this is and which channel it checks, and its two
 // buttons record a real choice; the channel itself already follows the build
-// before this page, see effectiveUpdateChannel, aicc_planning#469) and the
+// before this page, see effectiveUpdateChannel) and the
 // session-events listener (on by default and never mentioned anywhere else in
 // the flow).
 export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
@@ -59,8 +59,8 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     void window.electronAPI.accountProfiles.globalEmail().then(setGlobalEmail).catch(() => {})
   }, [claudeOn])
 
-  // Write this build's channel when nothing was chosen. Since aicc_planning#469
-  // this does nothing in the app: the settings store applies the build's
+  // Write this build's channel when nothing was chosen.
+  // This does nothing in the app: the settings store applies the build's
   // channel when settings load (effectiveUpdateChannel, the same rule main's
   // updater uses), so the store already holds it and the check below returns.
   // It is kept only for a store that was not loaded through hydrate. It never
@@ -89,10 +89,11 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     ['Vision', settings.conductorTools?.vision !== false],
     ['Codex review', settings.conductorTools?.codexReview !== false && codex === 'on'],
     ['Claude review', settings.conductorTools?.claudeReview !== false && claudeOn],
-    ['Agent Canvas', settings.conductorTools?.canvas !== false],
+    // 2.1.3-beta.39: the Agent Canvas has no switch of its own; its tools reach
+    // every session while the master is on, so the recap always names it.
+    ['Agent Canvas', true],
   ]
   const toolsOn = toolGates.filter(([, on]) => on).map(([name]) => name)
-  const toolCount = toolsOn.length
   const themeLabel = settings.theme === 'system' ? 'System' : settings.theme === 'light' ? 'Light' : 'Dark'
 
   const channel = settings.updateChannel === 'beta' ? 'beta' : 'stable'
@@ -126,13 +127,11 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
     },
     {
       icon: GEAR,
-      label: 'Built-in Tools',
-      // Counted from the gate list above so adding a tool can never leave this
-      // reading "3 of 3" while four are advertised.
-      value:
-        settings.conductorToolsEnabled !== false
-          ? `On: ${toolCount} of ${toolGates.length} tools${toolCount ? ` (${toolsOn.join(', ')})` : ''}`
-          : 'Off (Settings → General)',
+      label: 'Agent tools',
+      // The names that are on, from the gate list above, and no count: the
+      // Agent tools page lists one row more than setup chooses (Host
+      // screenshots has no card here), so an "N of M" would not match it.
+      value: settings.conductorToolsEnabled !== false ? `On: ${toolsOn.join(', ')}` : 'Off (Agent tools page)',
     },
     {
       icon: REFRESH,

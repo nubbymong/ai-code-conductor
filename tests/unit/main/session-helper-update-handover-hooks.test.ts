@@ -1,5 +1,5 @@
 /**
- * aicc_planning#423, B1f (vm:B1e's note 2): at an app update with the agent
+ * B1f (vm:B1e's note 2): at an app update with the agent
  * sessions' switch on, the hook events a kept Claude Code session makes after
  * the old app lets go of it reach the next start, once.
  *

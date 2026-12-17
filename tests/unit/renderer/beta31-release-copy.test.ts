@@ -3,7 +3,7 @@
 // sync, so this pins what the beta's entry and the surfaces beside it must
 // say, and must not say:
 //   - the entry is the top one: the Accounts dashboard, saved views and
-//     throwaway accounts (planning #534); Announce and the neutral command row
+//     throwaway accounts; Announce and the neutral command row
 //     (#538, #539); canvas decisions never dropped (#536); Switch Account's
 //     question (#533); reordering the sidebar (#542); drive paths on a
 //     Windows machine (#543); channels in extra arguments (#544 part 1);
@@ -212,8 +212,8 @@ describe('the 2.1.3-beta.31 entry on extra CLI arguments (#544 part 2)', () => {
   it('every refusal says its own reason, and the two options the fold-in holds back stay refused with theirs', () => {
     const refused = line('now says its own reason under the field')
     expect(refused).toContain('such as Starting model, Permission mode or the resume list')
-    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
-    expect(claudeExtraArgsProblem('--permission-mode=plan')).toContain('Permission mode')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
+    expect(claudeExtraArgsProblem('--permission-mode=plan')).toContain('from Permissions')
     expect(claudeExtraArgsProblem('--resume')).toContain('the resume list')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     // No two refusing rows share a reason: there is no catch-all left.
@@ -274,7 +274,7 @@ describe('the 2.1.3-beta.31 entry on extra CLI arguments (#544 part 2)', () => {
 describe('the Feature Guide says what beta.31 changed', () => {
   it('the Accounts page is a dashboard, with no open line, sort or most-room line left', () => {
     const a = section('accounts')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(a).toContain('The Accounts page (Accounts on the left rail, after Machines) shows every Claude Code and ')
     expect(a).toContain(' account as a card, two to a row, or one to a row when the list is narrow')
     expect(a).toContain('Right-click a card, or press the menu key or Shift+F10 on it, for its menu: Open details, Rename, Make active or Make inactive, and Mark as throwaway or Unmark throwaway.')
@@ -299,7 +299,7 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).not.toContain('in this release that does not change it')
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn on.
-    expect(k).toContain('run it through the session helper: add the machine on the Machines page (from 2.1.3-beta.38 every SSH tab whose machine is added goes through it, but the shapes listed under Remote sessions on the usual SSH path).')
+    expect(k).toContain('run it through the session helper: add the machine on the Machines page (from 2.1.3-beta.38 every SSH tab whose machine is added goes through it).')
     expect(k).not.toContain('turn on Remote sessions through the session helper')
     expect(k).toContain('Claude Code keeps each conversation with the account that started it, and stops a conversation resumed on another account at its own question')
     const adr = read('architecture/decisions/2026-12-07-adr-033-canvas-decisions-have-one-owner-and-the-helper-pumps-hook-events.md')
@@ -351,9 +351,9 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(tipBody('tip.sidebar-reorder')).toContain('**Alt+Up** or **Alt+Down**')
     expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('**Option+Up** or **Option+Down**')
     expect(tipBody('tip.remote-windows-drive-path')).toContain('a working folder that is a **drive path**')
-    // 2.1.3-beta.33 (the surface sweep): the carry question's answers are Carry conversation and New conversation (planning #550, D48).
+    // 2.1.3-beta.33 (the surface sweep): the carry question's answers are Carry conversation and New conversation (D48).
     expect(tipBody('tip.switch-account-carry')).toContain('**Carry conversation**')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(tipBody('tip.accounts-page-line')).toContain('**Right-click a card**')
     for (const id of ['tip.announce', 'tip.accounts-saved-views', 'tip.accounts-throwaway', 'tip.sidebar-reorder', 'tip.remote-windows-drive-path', 'tip.switch-account-carry']) {
       expect(TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.shortText.length, id).toBeLessThan(60)
@@ -379,10 +379,10 @@ describe('the tips, the cards, the user guide and README', () => {
     const p = t.variants.primary
     expect(p.shortText.length).toBeLessThan(60)
     // A tip is read long after the release: no "more" or "now" that needs one.
-    expect(p.shortText).toBe('Extra CLI arguments take seven checked options')
+    expect(p.shortText).toBe('Arguments take seven checked options')
     expect(`${p.shortText} ${p.title}`).not.toMatch(/\bmore\b|\bnow\b/i)
     expect(flat(p.body)).not.toMatch(/\bnow take\b|\bnewly\b/)
-    expect(p.focusHint).toBe('Session config -- Session startup, Extra CLI arguments')
+    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
     const body = flat(p.body)
     const [taken] = p.body.split('\n\n')[0].split(' Give a file or folder')
     const named = new Set([...taken.matchAll(/`--([a-z-]+)/g)].map((m) => m[1]))
@@ -394,8 +394,8 @@ describe('the tips, the cards, the user guide and README', () => {
     }
     expect(body).toContain('Give a file or folder as its full path on the machine the session runs on, after the = sign.')
     expect(claudeExtraArgsProblem('--verbose')).toBeNull()
-    expect(body).toContain('such as **Starting model** for `--model`, or a **Terminal only** tab for one like `--print`.')
-    expect(claudeExtraArgsProblem('--model=x')).toContain('Starting model')
+    expect(body).toContain('such as **Model** for `--model`, or a **Terminal only** tab for one like `--print`.')
+    expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
     expect(body).toContain('`--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')
@@ -403,10 +403,10 @@ describe('the tips, the cards, the user guide and README', () => {
   })
 
   it('the Accounts, Multiple Accounts, Tips and Machines cards', () => {
-    // 2.1.3-beta.32 (lane L10): accounts are in the order of their week (planning #564)
+    // 2.1.3-beta.32 (lane L10): accounts are in the order of their week
     expect(card('accounts')).toContain('**Available** (free to start on)')
     expect(card('accounts')).not.toContain('Most room now')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(card('multi-account')).toContain('shows every account as a card')
     expect(card('tips')).toContain('**Announce**')
     expect(card('tips')).toContain('Alt+Up / Alt+Down')
@@ -433,7 +433,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(g).toContain('session\'s **Permissions** pill is on its status strip, beside the **Model** and **Effort** every session has there.')
     expect(g).toMatch(/and a \S+ session's \*\*Permissions\*\* pill is on its status strip/)
     expect(g).not.toContain('and a session\'s **Permissions** pill')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(g).toContain('**The Accounts page** (Accounts on the left rail) shows every account as a')
     // Fix round 1: Alt+Up / Alt+Down (Sidebar.tsx) and Jump to session
     // (SettingsPage.tsx, a fixed row) cannot be rebound, so they are not in
@@ -448,15 +448,15 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(g).not.toContain('## Keyboard shortcuts (defaults, rebindable in Settings)')
     expect(g).not.toMatch(/open line|Not in use and Not usable now|Resets soonest/)
     const r = read('README.md')
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(r).toContain('account as a card, with its usage, the hours to its reset and its sign-in, grouped In use, Available and Not usable now')
     expect(r).toContain('Remove, or Archive once the account is inactive.')
     // Fix round 1: the usage strip's paragraph described the ledger L2
     // removed, and the Command buttons bullet the retired band labels.
-    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
+    // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one pie of the week per card.
     expect(r).toContain('account\'s usage at once, one card each: one pie of the week used with its share, a red 5h mark when the 5-hour window is used up and the week is not, and the hours to its reset as one number.')
-    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
+    // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
     expect(r).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
     expect(r).toContain('**Announce**, the megaphone at the start of the Global buttons')
     expect(r).toContain('**make inactive** the ones you are not using')
@@ -465,7 +465,7 @@ describe('the tips, the cards, the user guide and README', () => {
 
   it('the user guide: the session dialog\'s extra arguments field, and the Accounts page without its foot (#544 part 2, L2f)', () => {
     const g = read('docs/USER_GUIDE.md')
-    const at = g.indexOf('### Extra CLI arguments, and channels')
+    const at = g.indexOf('### Arguments, and channels')
     expect(at).toBeGreaterThan(g.indexOf('### Canvas decisions'))
     const part = g.slice(at, g.indexOf('### Naming the work in each window'))
     const named = new Set([...part.slice(0, part.indexOf('- **Channels.**')).matchAll(/`--([a-z-]+)=?<?[a-z-]*>?`/gi)].map((m) => m[1]))
@@ -473,7 +473,7 @@ describe('the tips, the cards, the user guide and README', () => {
     for (const v of ['--verbose', '--add-dir=docs', '--allowedTools=Bash,Edit']) expect(claudeExtraArgsProblem(v), v).toBeNull()
     expect(part).toContain('the app types nothing into it, so open the tab and answer it, at each start.')
     expect(part).toContain('wear a small inbound-arrow mark: point at it for the channels it loads.')
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
+    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(part).toContain('the tab\'s toast says **CLI arguments left out** (point at it for the reason), and the tab and its row wear a slashed circle that says why.')
     expect(part).toContain('`--setting-sources` and `--restricted` are refused for now')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).not.toBeNull()

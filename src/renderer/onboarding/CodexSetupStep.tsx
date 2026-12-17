@@ -149,8 +149,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
   const [pathHint, setPathHint] = useState<PathHintView | undefined>(undefined)
   // Whether a check this page made has answered yet. Until the entry check
   // does, a snapshot that says not found shows "Checking" instead: that
-  // check may bring the path hint, which takes the not-found row's place
-  // (aicc_planning#288).
+  // check may bring the path hint, which takes the not-found row's place.
   const [looked, setLooked] = useState(false)
   const checkAgain = async () => {
     setChecking(true)
@@ -245,7 +244,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
     // screen's and the footer's take the place of their not-found words
     // (SetupDialog, BottomBar), and of the install commands too, which those
     // two keep: Codex is installed, and installing it again
-    // would not help (aicc_planning#288). It stays while a check runs, so
+    // would not help. It stays while a check runs, so
     // Check again does not bring the not-found row back for a moment, and a
     // Check again that still finds nothing says so under it. A restart that
     // only may help (pathHintIsNote) is a note: the row, the commands and

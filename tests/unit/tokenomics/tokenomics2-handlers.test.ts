@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 
 const handlers = new Map<string, (e: any, a: any) => any>()
 vi.mock('electron', () => ({ ipcMain: { handle: (ch: string, fn: any) => handlers.set(ch, fn) } }))
@@ -6,9 +7,17 @@ vi.mock('electron', () => ({ ipcMain: { handle: (ch: string, fn: any) => handler
 let stubSup: any
 // 2.1.3-beta.4: the service's switch, the accounts it leaves out, and who
 // asked to be told of a supervisor starting.
-const svc = vi.hoisted(() => ({ off: false, excluded: [] as string[], starts: [] as Array<(sup: any) => void> }))
+// 2.1.3-beta.39: how many times a read woke the service, and the page's hold.
+const svc = vi.hoisted(() => ({ off: false, excluded: [] as string[], starts: [] as Array<(sup: any) => void>, wakes: 0, holds: 0, releases: 0 }))
 vi.mock('../../../src/main/tokenomics/tokenomics-service', () => ({
   getTokenomicsSupervisor: () => stubSup,
+  // A short wake: the supervisor handed to the read, or "not running" with none.
+  withTokenomics: async (fn: (sup: any) => any) => {
+    svc.wakes++
+    if (!stubSup) throw new Error('tokenomics service not running')
+    return fn(stubSup)
+  },
+  holdTokenomics: () => { svc.holds++; let released = false; return () => { if (!released) { released = true; svc.releases++ } } },
   isTokenomicsOff: () => svc.off,
   tokenomicsExcludedAccounts: () => [...svc.excluded],
   onTokenomicsStart: (cb: (sup: any) => void) => { svc.starts.push(cb); if (stubSup) cb(stubSup); return () => {} },
@@ -17,12 +26,13 @@ vi.mock('../../../src/main/tokenomics/tokenomics-service', () => ({
 import { registerTokenomics2Handlers } from '../../../src/main/ipc/tokenomics2-handlers'
 import { IPC } from '../../../src/shared/ipc-channels'
 
-const win = { isDestroyed: () => false, webContents: { send: vi.fn() } }
+const wc = Object.assign(new EventEmitter(), { id: 1, send: vi.fn(), mainFrame: { parent: null } })
+const win = { isDestroyed: () => false, webContents: wc }
 
 describe('tokenomics2 handlers', () => {
   beforeEach(() => {
     handlers.clear()
-    svc.off = false; svc.excluded = []; svc.starts.length = 0
+    svc.off = false; svc.excluded = []; svc.starts.length = 0; svc.wakes = 0
     const progressSubs: any[] = []; const completeSubs: any[] = []; const errorSubs: any[] = []; const readySubs: any[] = []
     win.webContents.send.mockClear()
     stubSup = {
@@ -281,5 +291,91 @@ describe('tokenomics2 handlers: the optional service (2.1.3-beta.4)', () => {
     expect(win.webContents.send).toHaveBeenCalledWith(IPC.TOKENOMICS2_INDEX_COMPLETE, expect.objectContaining({ drained: true }))
     expect(win.webContents.send).toHaveBeenCalledWith(IPC.TOKENOMICS2_INDEX_STATUS, expect.objectContaining({ error: 'open failed' }))
     expect(win.webContents.send).toHaveBeenCalledWith(IPC.TOKENOMICS2_INDEX_STATUS, expect.objectContaining({ firstIndexComplete: true }))
+  })
+})
+
+// 2.1.3-beta.39 (TK1): reads wake a sleeping service, and the page holds it
+// while it is on screen. The service itself is faked here; its sleep, wake and
+// grace are in tokenomics-asleep.test.ts, and the real two together in
+// tests/unit/main/tokenomics-on-screen-ipc.test.ts.
+describe('tokenomics2 handlers: asleep until asked (TK1)', () => {
+  const fromApp = { sender: wc, senderFrame: wc.mainFrame }
+  beforeEach(() => {
+    handlers.clear()
+    wc.removeAllListeners()
+    svc.off = false; svc.excluded = []; svc.starts.length = 0; svc.wakes = 0; svc.holds = 0; svc.releases = 0
+    stubSup = {
+      query: vi.fn(async (kind: string) => (kind === 'index-status' ? [{ firstIndexComplete: true, indexing: false, filesDone: 2, filesTotal: 2, eventsTotal: 9, lastIndexAt: 5 }] : [{}])),
+      getIndexStatus: vi.fn(() => ({ firstIndexComplete: false, indexing: false, eventsTotal: 0, error: 'open failed' })),
+      rescan: vi.fn(() => true),
+      onIndexProgress: () => () => {}, onIndexComplete: () => () => {}, onIndexError: () => () => {}, onIndexReady: () => () => {},
+    }
+    registerTokenomics2Handlers(() => win as any)
+  })
+
+  it('every read wakes the service once, and answers from what it woke', async () => {
+    await handlers.get(IPC.TOKENOMICS2_SUMMARY)!({}, {})
+    expect(svc.wakes).toBe(1)
+    await handlers.get(IPC.TOKENOMICS2_SESSIONS)!({}, {})
+    expect(svc.wakes).toBe(2)
+    await handlers.get(IPC.TOKENOMICS2_SESSION_DETAIL)!({}, { sessionId: 's1' })
+    expect(svc.wakes).toBe(3)
+    await handlers.get(IPC.TOKENOMICS2_ACCOUNTS)!({}, {})
+    expect(svc.wakes).toBe(4)
+    expect(await handlers.get(IPC.TOKENOMICS2_INDEX_STATUS)!({}, undefined)).toMatchObject({ firstIndexComplete: true, eventsTotal: 9 })
+    expect(svc.wakes).toBe(5)
+  })
+
+  it('a read whose arguments are refused wakes nothing, and nor does one while off', async () => {
+    await expect(handlers.get(IPC.TOKENOMICS2_SUMMARY)!({}, { bogus: 1 })).rejects.toBeTruthy()
+    await expect(handlers.get(IPC.TOKENOMICS2_SESSION_DETAIL)!({}, {})).rejects.toBeTruthy()
+    svc.off = true
+    await handlers.get(IPC.TOKENOMICS2_SUMMARY)!({}, {})
+    await handlers.get(IPC.TOKENOMICS2_INDEX_STATUS)!({}, undefined)
+    await handlers.get(IPC.TOKENOMICS2_ACCOUNTS)!({}, {})
+    expect(svc.wakes).toBe(0)
+  })
+
+  it('the index status with no service to wake is the plain default, not an error', async () => {
+    stubSup = undefined
+    const status = await handlers.get(IPC.TOKENOMICS2_INDEX_STATUS)!({}, undefined) as Record<string, unknown>
+    expect(status).toMatchObject({ firstIndexComplete: false, indexing: false, eventsTotal: 0 })
+    expect(status.error).toBeUndefined()
+  })
+
+  it('the page on screen holds the service once, however often it says so; off screen lets go once', async () => {
+    const onScreen = (v: unknown, e: unknown = fromApp) => handlers.get(IPC.TOKENOMICS2_ON_SCREEN)!(e, v)
+    await onScreen({ onScreen: true })
+    await onScreen({ onScreen: true })
+    expect(svc.holds).toBe(1)
+    await onScreen({ onScreen: false })
+    await onScreen({ onScreen: false })
+    expect(svc.releases).toBe(1)
+    await onScreen({ onScreen: true })
+    expect(svc.holds).toBe(2)
+  })
+
+  it('refuses anything but a boolean, and anyone but the app window\'s main frame, before holding', async () => {
+    const onScreen = (v: unknown, e: unknown = fromApp) => handlers.get(IPC.TOKENOMICS2_ON_SCREEN)!(e, v)
+    for (const bad of [undefined, {}, { onScreen: 'true' }, { onScreen: 1 }, { onScreen: true, x: 1 }]) await expect(onScreen(bad)).rejects.toBeTruthy()
+    const other = Object.assign(new EventEmitter(), { mainFrame: { parent: null } })
+    for (const e of [{ sender: other, senderFrame: other.mainFrame }, { sender: wc, senderFrame: { parent: wc.mainFrame } }, { sender: wc, senderFrame: null }, {}]) {
+      await expect(onScreen({ onScreen: true }, e)).rejects.toBeTruthy()
+    }
+    expect(svc.holds).toBe(0)
+  })
+
+  it('the renderer leaving lets go of the hold, and a page that asks again holds again', async () => {
+    const onScreen = (v: boolean) => handlers.get(IPC.TOKENOMICS2_ON_SCREEN)!(fromApp, { onScreen: v })
+    await onScreen(true)
+    wc.emit('render-process-gone')
+    expect(svc.releases).toBe(1)
+    expect(wc.listenerCount('render-process-gone')).toBe(0)
+    await onScreen(true)
+    expect(svc.holds).toBe(2)
+    await onScreen(false)
+    expect(svc.releases).toBe(2)
+    // The hold given up, the leave listeners are off the renderer too.
+    expect(wc.listenerCount('destroyed') + wc.listenerCount('did-start-navigation')).toBe(0)
   })
 })

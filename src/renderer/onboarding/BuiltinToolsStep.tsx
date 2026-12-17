@@ -5,7 +5,6 @@ const GEAR = String.fromCodePoint(0x2699)
 const CHECK = String.fromCodePoint(0x2713)
 const GLOBE = String.fromCodePoint(0x1f310)
 const MAG = String.fromCodePoint(0x1f50d)
-const FRAME = String.fromCodePoint(0x1f5bc)
 
 type ToolKey = keyof ConductorToolsSettings
 
@@ -15,7 +14,7 @@ type ToolKey = keyof ConductorToolsSettings
 // Claude and Codex sessions alike (WP2 PR 4, P4.2). Codex review runs
 // the codex CLI, so it is blocked while Codex is off. Claude review answers
 // Codex sessions: with Codex off nothing asks for it, so it stays a live
-// switch with a note rather than a blocked card (the same rule as Settings).
+// switch with a note rather than a blocked card (the same rule as the Agent tools page).
 const TOOLS: { k: ToolKey; icon: string; title: string; desc: string; tag?: string }[] = [
   {
     k: 'vision',
@@ -36,12 +35,6 @@ const TOOLS: { k: ToolKey; icon: string; title: string; desc: string; tag?: stri
     title: 'Claude review',
     tag: 'for Codex sessions',
     desc: 'Codex sessions can ask Claude to review: an independent look at your working changes before you commit.',
-  },
-  {
-    k: 'canvas',
-    icon: FRAME,
-    title: 'Agent Canvas: read the rendered page',
-    desc: 'When a page is open in the Canvas pane, your agent can read what it actually looks like once laid out: element names, sizes, form state, and measured problems such as clipped text, targets too small to hit, and unreadable contrast. It can also render files from the project folders you open sessions in — nothing outside those folders. To check its own work it may lay a page out off-screen even when the Canvas pane is closed, but only ever from those same folders.',
   },
 ]
 
@@ -150,9 +143,9 @@ export function BuiltinToolsStep({ onNext, onBack }: { onNext: () => void; onBac
             <div className="sl-offnote">
               <div className="off-ic">{GEAR}</div>
               <div>
-                <b>Built-in Tools are off.</b>
+                <b>Agent tools are off.</b>
                 <span>
-                  Switch them on anytime in <b>Settings → General</b>.
+                  Switch them on anytime on the <b>Agent tools</b> page.
                 </span>
               </div>
             </div>
@@ -164,7 +157,7 @@ export function BuiltinToolsStep({ onNext, onBack }: { onNext: () => void; onBac
           ← Back
         </button>
         <div className="feat-onoff">
-          <span className="oo-lbl">Built-in Tools</span>
+          <span className="oo-lbl">Agent tools</span>
           <button className={master ? 'oo-btn on' : 'oo-btn'} onClick={() => setMaster(true)} type="button">
             On
           </button>

@@ -1,6 +1,6 @@
 ## 2026-11-19 -- Probe P18: Claude Code and Codex start a tool server as a direct child, and nothing is left when they end
 
-Plan 2.1.3-beta.10, section B1 (aicc_planning #337). No product code.
+Plan 2.1.3-beta.10, section B1. No product code.
 
 - **What was built.** `helper/probes/p18-windows-tool-server-start.ps1` and the stand-in tool
   server beside it (`p18-stand-in.cjs`, about 60 lines, run by a copy of the machine's own

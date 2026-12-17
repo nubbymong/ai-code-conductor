@@ -1,6 +1,6 @@
 /**
  * The pictures folder in main (2.1.3-beta.32, plan v3.3 D17, D18, D21, D22,
- * section 3.2 L2.2, L2.4 and L2.5; planning #554).
+ * section 3.2 L2.2, L2.4 and L2.5).
  *
  * `<resources folder>/screenshots` held every Snap, every paste on the old
  * SSH path and every vision screenshot an earlier build took, kept for good.

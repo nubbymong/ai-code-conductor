@@ -126,7 +126,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(noDiscard(saveApi.update.installAndRestart)).toBe(true)
     const noTabApi = { update: { installAndRestart: vi.fn(async () => true) } }
     const setCloseDialog = vi.fn()
-    const update = run<() => void>(namedArrow(APP, 'handleUpdateRequested'), {
+    // A useCallback with no dependencies: the arrow, and the call closed again.
+    const update = run<() => void>(`${namedArrow(APP, 'handleUpdateRequested')}, [])`, {
+      useCallback: (fn: unknown) => fn,
       useSessionStore: { getState: () => ({ sessions: [] }) },
       setCloseDialog, setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
       window: { electronAPI: noTabApi },
@@ -227,7 +229,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const setRestoreTally = vi.fn()
       const pingAllDetachedHosts = vi.fn()
       const reconcile = vi.fn()
-      // aicc_planning#515: what this start offers, and whether at once, is
+      // What this start offers, and whether at once, is
       // the plan's answer for the saved set and this version (restoreOfferAtStart's;
       // its own cases are in restore-after-update.test.tsx). 2.1.3-beta.38:
       // with the tabs main kept live after a crash (`live`), and main told at
@@ -270,7 +272,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // Fix round 1: the tabs the load found stopped are kept for the notice after Resume.
     expect([...afterCrash.crashStoppedRef.current!]).toEqual(['stopped-1'])
     expect(withCards.crashStoppedRef.current).toBeNull()
-    // aicc_planning#515: saved for an update by an older version: offered at
+    // Saved for an update by an older version: offered at
     // once, and the offer (no mark) is what the start writes back at once.
     const atOnce = await go(saved, false, true)
     expect(atOnce.setRestoreAtOnce).toHaveBeenCalledWith(true)
@@ -400,7 +402,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const probeGoneSessions = async () => []
     const pingAllDetachedHosts = () => {}
     let tally: unknown
-    // aicc_planning#515: the prompt's Resume and the restore after an update
+    // The prompt's Resume and the restore after an update
     // are one named restore, resumeSaved(saved, afterUpdate).
     expect(APP.split('onResume={').length, 'one onResume').toBe(2)
     expect(APP).toContain('onResume={() => resumeSaved(pendingRestore, false)}')
@@ -551,7 +553,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
   })
 })
 
-// aicc_planning#461: Install now in Settings stayed on Installing... after the
+// Install now in Settings stayed on Installing... after the
 // update dialog was cancelled or an install failed. App now tells Settings
 // whether an update is under way, and lets go of the Updating state when an
 // update fails, so a later plain close no longer reads Updating...
@@ -568,7 +570,8 @@ describe('App tells Settings when an update is under way, and lets go of it when
     expect(busy(null, false, false), 'nothing under way').toBe(false)
     expect(busy('close', false, false), 'the plain close dialog').toBe(false)
     expect(busy(null, true, false), 'a plain close running').toBe(false)
-    expect(/<SettingsPage [^\n]*updateBusy=\{updateBusy\}/.test(APP), 'App hands updateBusy to SettingsPage').toBe(true)
+    expect(/<PageBody\b[^>]*updateBusy=\{v === 'settings' && updateBusy\}/.test(APP), 'App hands updateBusy to the Settings page body').toBe(true)
+    expect(/<SettingsPage [^\n]*updateBusy=\{updateBusy\}/.test(readSrc('src/renderer/components/PageHost.tsx')), 'the page body hands updateBusy to SettingsPage').toBe(true)
     const SETTINGS = readSrc('src/renderer/components/SettingsPage.tsx')
     expect(
       SETTINGS.includes('<CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />'),
@@ -595,7 +598,7 @@ describe('App tells Settings when an update is under way, and lets go of it when
     })
     await save()
     expect(api.update.installAndRestart).toHaveBeenCalledTimes(1)
-    // aicc_planning#515: the app stays, so the set is written again without
+    // The app stays, so the set is written again without
     // the update's mark (a later start asks as before).
     expect(persistSessionState).toHaveBeenCalledTimes(1)
     expect(api.window.allowClose, 'the app stays after a failed update').not.toHaveBeenCalled()

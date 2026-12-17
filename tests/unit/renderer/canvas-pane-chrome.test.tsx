@@ -684,7 +684,7 @@ describe('the canvas ⇄ terminal swap fades (W23)', () => {
   })
 })
 
-// aicc_planning#505: a canvas in a hidden session stays mounted (its tab is
+// A canvas in a hidden session stays mounted (its tab is
 // display:none), and its window-level keys used to act on it from the session
 // in front: Escape disarmed its Region and cleared its focus, ArrowUp widened
 // its focus, and a zoom chord could zoom it. Each listener is added only while

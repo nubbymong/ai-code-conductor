@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The app's data folder takes the dev and E2E root by the one rule; Codex 0.170.0's plan names
 
-aicc_planning#345 and #348, 2.1.3-beta.11 section C4 (items 2 and 3).
+2.1.3-beta.11 section C4 (items 2 and 3).
 
 **The data folder (#345).** `getDataDirectory` and `getResourcesDirectory`
 (`src/main/data-paths.ts`) read `CCC_E2E_DATA_DIR` and `CCC_DEV_DATA_DIR` by a

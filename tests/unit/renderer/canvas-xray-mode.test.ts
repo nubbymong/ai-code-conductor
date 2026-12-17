@@ -134,7 +134,7 @@ describe('the mode is remembered per USER', () => {
     useSettingsStore.getState().hydrate({ canvasXrayMode: 'off' } as never)
     expect(resolveCanvasXrayMode(useSettingsStore.getState().settings.canvasXrayMode)).toBe('off')
     // A genuine merge, not a wholesale replacement.
-    expect(useSettingsStore.getState().settings.defaultModel).toBe(DEFAULT_SETTINGS.defaultModel)
+    expect(useSettingsStore.getState().settings.terminalFontSize).toBe(DEFAULT_SETTINGS.terminalFontSize)
   })
 
   it('hydrating a config that predates the setting leaves it ON', () => {
@@ -172,7 +172,7 @@ describe('a PLAN surface', () => {
     }
   })
 })
-// -- What the content frame is asked to report (aicc_planning#107) ----------
+// -- What the content frame is asked to report ----------
 // Two switches, not one. A plan resolves no hover, so its frame drops the
 // pointer stream, but a click is how a plan section is chosen for a note, so
 // its frame keeps reporting clicks. beta.2 sent the hover answer alone and the

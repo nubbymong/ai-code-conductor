@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Settings, Custom Commands, Snap: "Snap on Windows: New / Previous" (plan
- * 2.1.3-beta.16 A1, aicc_planning#401). Shown on Windows only; it shows the
+ * 2.1.3-beta.16 A1). Shown on Windows only; it shows the
  * saved choice, or the default when none is saved, and a pick saves only that
  * choice to the magicButton store (magic-buttons.json, which main reads at each
  * press). The page's other cards are custom-commands-tab.test.tsx's.
@@ -26,7 +26,6 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 vi.mock('../../../src/renderer/stores/settingsStore', () => ({
   useSettingsStore: (sel: any) => sel({ settings: { loggingEnabled: true }, updateSettings: vi.fn() }),
 }))
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ COLOR_SWATCHES: ['#00FFFF'], default: () => null }))
 vi.mock('../../../src/renderer/components/SettingsPage', () => ({
   Toggle: ({ on, onClick, label }: { on: boolean; onClick: () => void; label?: string }) =>
     React.createElement('button', { type: 'button', 'aria-pressed': on, 'aria-label': label, onClick }),

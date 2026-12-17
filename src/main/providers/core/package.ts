@@ -12,10 +12,11 @@
 import type { ProviderId } from '../../../shared/providers'
 import type {
   ProviderCapabilities, CapabilityPlatform, RealmEnvPatch, AuthMethod, KnownAuthState, DiscoveryState, Compatibility,
-  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm,
+  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
 import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
-import type { HarnessClaim } from '../../../shared/providers/harness'
+import type { SentinelFinding } from '../../../shared/sentinel-types'
+import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
 import type { LegacyAccountsPort } from './account-registry-store'
 import type { LaunchLeaseKind } from './consumer-leases'
@@ -128,7 +129,7 @@ export interface InstalledCli {
 }
 
 /** One model the installed CLI offers in its own model picker (P3.9, row 39),
- *  with the reasoning levels the CLI lists for it (aicc_planning#362: the
+ *  with the reasoning levels the CLI lists for it (the
  *  Codex picker's effort list). `efforts` is absent when the CLI gives none. */
 export interface ModelCatalogueEntry {
   id: string
@@ -157,10 +158,18 @@ export interface ProviderSetupOperations {
    *  that same install (the one sessions run). */
   installRecipes(platform: CapabilityPlatform, installed?: InstalledCli): readonly InstallRecipe[]
   /** The versions the app's managed flows support (P3.9: Sentinel names the
-   *  range in a version finding). Absent: the package states no range. */
-  readonly supportedVersions?: { minimum: string; maximumTested: string }
+   *  range in a version finding). Absent: the package states no range.
+   *  `maximumTested` absent: the package states no newest tested version, and
+   *  Sentinel's Version check goes by the highest version it has checked. */
+  readonly supportedVersions?: { minimum: string; maximumTested?: string }
+  /** Sentinel's deterministic backstop for the installed version (the sentinel
+   *  item of the harness checklist; HDEF39 PR 2): what the version alone says,
+   *  with no AI. Sentinel asks the registry for it and calls no function of its
+   *  own. Absent: the package states no floor of its own, and nothing is raised
+   *  from the version alone. */
+  readonly versionCheck?: ProviderVersionCheck
   /** Present when the CLI can list the models its own picker offers without
-   *  a sign-in or the network (P3.9; aicc_planning#362: the Codex model
+   *  a sign-in or the network (P3.9; the Codex model
    *  picker's list, and Sentinel's). It runs only the executable discovery
    *  last proved, in no account's folder. */
   modelCatalogue?(opts?: { signal?: AbortSignal }): Promise<ModelCatalogueResult>
@@ -169,6 +178,16 @@ export interface ProviderSetupOperations {
    *  waiting. Absent: the CLI installs its own update, and a restart applies
    *  it with no install step (Claude Code). */
   readonly update?: ProviderLocalUpdate
+}
+
+/** What a package's backstop says of an installed version. Pure: it reads
+ *  nothing and sends nothing. */
+export interface ProviderVersionCheck {
+  /** The findings `installed` raises. */
+  raised(installed: string): SentinelFinding[]
+  /** The ids among `stored` (findings it raised before) whose cause `installed`
+   *  has put right: the caller closes the open ones. */
+  retired(stored: readonly SentinelFinding[], installed: string): string[]
 }
 
 /** 2.1.3-beta.34 (Restart session v2, D4 and D7): a CLI's update on this
@@ -417,14 +436,14 @@ export interface ReviewRunInput {
    *  project or user instructions, nothing the working folder holds. A
    *  package that cannot run one that way refuses it. Absent: a review. */
   purpose?: 'review' | 'analysis'
-  /** nubbymong/aicc_planning#446: the model the review runs on, one main
+  /** The model the review runs on, one main
    *  took from its allow-list for the reviewing provider when the review was
    *  asked for (codex-review-mcp-tool.ts). The package checks it again before
    *  it is one argv element (Codex `-m <id>`, Claude Code `--model <id>`).
    *  Absent: the CLI's own default. A review on the session's machine
    *  carries it to the helper unchanged. */
   model?: string
-  /** nubbymong/aicc_planning#446: the reasoning effort, from main's
+  /** The reasoning effort, from main's
    *  allow-list as `model` is (Codex `-c model_reasoning_effort=<level>`,
    *  Claude Code `--effort <level>`). Absent: Codex's medium, Claude Code's
    *  own default. */
@@ -441,7 +460,7 @@ export interface ReviewUsage {
  *  settled (a stop whose kill was still under way, or a run that had exited
  *  while what it left was still being ended) says when that has finished,
  *  whatever its outcome; it never rejects. The caller holding the account's
- *  lease lets go only then. `reportedModels` (nubbymong/aicc_planning#446):
+ *  lease lets go only then. `reportedModels`:
  *  the models the CLI's own result names as having answered (Claude Code:
  *  its result's model usage), each a plain model name; absent when it names
  *  none, and then the review's footer says the model is not confirmed. */
@@ -451,14 +470,14 @@ export type ReviewRunResult =
 
 export interface ProviderReviewOperations {
   run(input: ReviewRunInput): Promise<ReviewRunResult>
-  /** 2.1.3-beta.21 (aicc_planning#446): a review on another machine, the one
+  /** 2.1.3-beta.21: a review on another machine, the one
    *  a remote session runs on. Absent: this provider's CLI does not review
    *  on another machine. */
   remote?: ProviderRemoteReview
 }
 
 /**
- * 2.1.3-beta.21 (aicc_planning#446): what a review on another machine takes
+ * 2.1.3-beta.21: what a review on another machine takes
  * from the reviewing provider's package. Pure: nothing here starts a process
  * or reads a file. Core runs the CLI on the machine through the session
  * helper's one-shot run mode (src/main/remote-helper/review.ts), with the
@@ -575,15 +594,21 @@ export interface ProviderInsightsOperations {
 /** An account's allowance as a package reports it: provider-neutral buckets
  *  (the package keys and labels them), when they were reported, the plan's
  *  display name, and, when the provider reports them, the account's credits
- *  (a count, not money; ADR-023). No path or file name. */
-export interface UsageReading {
+ *  (a count, not money; ADR-023). No path or file name. A reading is windows
+ *  (no kind: every reading today) or, for a harness whose allowance is a money
+ *  budget or a monthly allowance, a budget with its `budget` (the weeklyUsage
+ *  item of the harness checklist; ProviderUsageAllowance). A harness with no
+ *  allowance gives a reading with no window, and a key paid per use is the
+ *  accounts view's per-token status, not a reading. The accounts service
+ *  carries the kind to the view; a view draws only the kinds it knows. */
+export type UsageReading = {
   buckets: UsageBucket[]
   /** Epoch ms of the report; null when unknown. */
   readingAt: number | null
   planLabel: string | null
   /** Omitted (no key) when the reading carries none. */
   credits?: AllowanceCredits
-}
+} & ProviderUsageAllowance
 
 /** A usage port's answer: `ok: false` when the realm is refused before
  *  anything is read (it cannot be located, or it fails the launch's own
@@ -663,6 +688,9 @@ export interface ModelPrice {
   inputPer1M: number
   cachedInputPer1M: number | null
   outputPer1M: number
+  /** What a cache write costs, when the harness bills one (Claude Code's);
+   *  absent: none, and Tokenomics counts none. */
+  cacheWritePer1M?: number
 }
 
 /** A package's model prices, for Tokenomics (WP2 PR 4: reached through the
@@ -670,6 +698,9 @@ export interface ModelPrice {
  *  LiteLLM price list the package prices, held by the package; the static
  *  table ships with it. Pure apart from `setLive`. */
 export interface ProviderPricingOperations {
+  /** The file the package's live prices are saved in, in the app's config
+   *  folder (a plain name): where Tokenomics keeps the day's copy. */
+  savedAs: string
   /** Every priced model once: the live list's and the table's. */
   keys(): string[]
   /** A model's price: the live list's, else the table's, else null. */
@@ -684,6 +715,18 @@ export interface ProviderPricingOperations {
   serialize(map: ReadonlyMap<string, ModelPrice>): unknown
   /** Replace the live list (null clears it). */
   setLive(map: ReadonlyMap<string, ModelPrice> | null): void
+  /** A fetched list that holds none of the package's models is still taken
+   *  and saved, so the day's window holds and the list is not fetched again
+   *  on every call. Absent: such a list changes nothing (the live prices and
+   *  the saved copy stay as they were). */
+  takesEmptyList?: boolean
+  /** What a model's price is, when it is not per token: a plan's allowance, or
+   *  none at all (a local model), which are declared, so Tokenomics shows the
+   *  token counts with no price and never a price of zero (the tokenomics item
+   *  of the harness checklist; HarnessPriceBasis). Absent, or `perToken`: a
+   *  price per million tokens, and a model with none known is unknown. The app
+   *  does not read it yet: both shipped harnesses price every model per token. */
+  basis?(model: string): HarnessPriceBasis
 }
 
 /** Managed-launch hardening a provider supplies for launches the APP owns.
@@ -760,11 +803,14 @@ export interface ProviderPackage {
   readonly realms?: ProviderRealmOperations
   /** Present when the package reports its accounts' allowances (the
    *  `account.usage` capability's backing): Codex, once the registry's realms
-   *  are wired. Absent for a provider whose usage lives elsewhere (Claude). */
+   *  are wired, and Claude Code, once the composition root hands it the
+   *  usage figures (HDEF39 PR 2: `live` and `lastSeen` only, no fresh read of
+   *  its own). Absent where the ports are not handed over. */
   readonly usage?: ProviderUsageOperations
-  /** Present when the package prices its models for Tokenomics (Codex: the
-   *  OpenAI part of the shared price list and its static table). Absent for
-   *  a provider whose prices live elsewhere (Claude's, in tk-pricing). */
+  /** Present when the package prices its models for Tokenomics: its part of
+   *  the shared price list and its table (Claude Code's registry table, the
+   *  second harness's static one). Tokenomics reads every package's prices
+   *  through it and holds none. */
   readonly pricing?: ProviderPricingOperations
   /** Present when the provider's managed accounts each get an app-managed
    *  folder (Codex); absent for providers that keep their own (Claude). */

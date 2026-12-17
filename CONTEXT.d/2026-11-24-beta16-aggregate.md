@@ -8,14 +8,14 @@ commit, 5a2f0f41; the commits after it answer the final step's findings.
 Nothing in the plan was dropped; B1F joined from outside the plan (B1's hold
 found its cause).
 
-**Sections and their fragments (15.8).** A1, aicc_planning#401:
-`2026-11-23-snap-own-capture-windows.md`. A2, aicc_planning#402:
-`2026-11-23-snap-overlay.md`. B2, aicc_planning#400 and aicc_planning#403:
-`2026-11-23-installer-listed-pid-and-location.md`. B3, aicc_planning#404:
-`2026-11-23-cc-grow-keeps-rows.md`. B4, aicc_planning#399:
-`2026-11-23-command-broadcast.md`. B1F, aicc_planning#371:
-`2026-11-23-codex-no-app-warning.md`. X1, aicc_planning#405:
-`2026-11-23-p11-image-paste.md`. B1, aicc_planning#370, changed no code and
+**Sections and their fragments (15.8).** A1:
+`2026-11-23-snap-own-capture-windows.md`. A2:
+`2026-11-23-snap-overlay.md`. B2:
+`2026-11-23-installer-listed-pid-and-location.md`. B3:
+`2026-11-23-cc-grow-keeps-rows.md`. B4:
+`2026-11-23-command-broadcast.md`. B1F:
+`2026-11-23-codex-no-app-warning.md`. X1:
+`2026-11-23-p11-image-paste.md`. B1, changed no code and
 has no fragment of its own; its reading is the next paragraph.
 
 **B1, read in the running app, no code.** On the published signed beta.15 with
@@ -23,7 +23,7 @@ Codex 0.157.1 and replies from the P19 stand-in, 3 runs with the tab started by
 the app and 3 with it held by the session helper: while a 21 s reply streamed,
 no prompt-button press was typed into it. A press more than 5 s before the
 reply ended answered "not sent" after the button's 5 s wait; a press in the
-last 5 s was sent once, 0.5 to 0.7 s after the reply ended. aicc_planning#370
+last 5 s was sent once, 0.5 to 0.7 s after the reply ended. The issue
 stays open for macOS, and its known-issues entry stays as it is.
 
 **S8 on Windows.** Steps 2 and 3 ship in 2.1.3-beta.16. Snap takes its picture
@@ -76,5 +76,4 @@ narrowing back, a Claude Code tab can show the top row of its banner twice
 above the screen (B3's VM note; no workaround, so no known-issues entry; a
 beta.17 candidate). Codex's image paste waits for beta.17.
 
-ADR-009 passes are owed before stable for A1, A2, B2, B4, B1F and X1, on the
-aicc_planning #320 list.
+ADR-009 passes are owed before stable for A1, A2, B2, B4, B1F and X1.

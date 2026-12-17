@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.32 lane L5 (plan D34, D55; planning #535): the tools reading.
+ * 2.1.3-beta.32 lane L5 (plan D34, D55): the tools reading.
  * The mode's line read strictly; This computer's read within its bounds, from
  * memory for 60 s, one at a time, with no helper manager; a remote Check's
  * one more step, which never fails the Check. Against a fake ssh and a fake

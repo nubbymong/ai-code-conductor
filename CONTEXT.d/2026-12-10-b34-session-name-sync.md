@@ -96,7 +96,7 @@ and archive take a session name. No verified record says where that name is
 written. So a Codex tab's name stays the app's own: nothing is passed and
 nothing is read back. Nothing was run to find this.
 
-### ADR-009 notes for planning #320 (betas skip the pass)
+### ADR-009 notes (betas skip the pass)
 
 - PTY argv construction: pty-manager.ts (the local variable, the SSH POSIX
   and Windows-host flags), spawn-claude-command.ts (`--name` and the

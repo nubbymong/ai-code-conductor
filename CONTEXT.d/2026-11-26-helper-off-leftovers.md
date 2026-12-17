@@ -1,6 +1,6 @@
 ## 2026-11-26 -- with both helper switches off, a start also removes the empty kept folder and the lock-only store (2.1.3-beta.19 section 6.5)
 
-aicc_planning#440 (item 5), from beta.18's post-publish check.
+Item 5: from beta.18's post-publish check.
 
 - **The gap.** After a start with both local helper switches off, the helper's
   folder still held `kept` (empty) and `store` (only its 0-byte `.lock`). The

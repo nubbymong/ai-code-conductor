@@ -1,6 +1,6 @@
 /**
- * The Machines page's doors for kept sessions (plan 2.1.3-beta.19 section 1.2;
- * aicc_planning#437): the list (one list exec per machine listed: every added
+ * The Machines page's doors for kept sessions (plan 2.1.3-beta.19 section 1.2):
+ * the list (one list exec per machine listed: every added
  * machine while the switch is on; with it off, only those a left-running
  * 'helper' entry or a saved tab's mark names, so kept sessions are still
  * listed and can be ended), End of one on its card, End of a tab's own; each
@@ -130,7 +130,7 @@ describe('End', () => {
   })
 })
 
-// planning #498: Restart Claude Code (or Codex) on its machine, by the tab's app session id.
+// Restart Claude Code (or Codex) on its machine, by the tab's app session id.
 describe("a restart of a tab's CLI on its machine", () => {
   it("is its own channel, answers what main answers for a tab's app session id, and passes on nothing else", async () => {
     expect(IPC.MACHINES_REMOTE_RESTART_PROGRAM).toBe('machines:remote:restartProgram')

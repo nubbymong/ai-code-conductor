@@ -6,7 +6,7 @@
  * counting `(` and `)` (past quotes and nested substitutions) and knows
  * nothing else, so a case pattern's bare `)` ends the substitution there and
  * the rest of the line is a syntax error. The Check's `sweep` held one (the
- * size of a session folder's files, FOLDER_BYTES, aicc_planning#475):
+ * size of a session folder's files, FOLDER_BYTES):
  * `/bin/sh -c` on a Mac answered "syntax error near unexpected token `;;'"
  * and the Check failed outright, while every later bash (Linux CI, RHEL 8's
  * 4.4) read it as meant. A pattern written with its leading `(`, which POSIX
@@ -30,7 +30,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { SCRIPT_NAMES, scriptText } from '../../../src/main/remote-helper/scripts'
 import { buildTmuxStageScript } from '../../../src/main/ssh-tmux-stage'
-import { POST_CONNECT_CLI_WRAPPER } from '../../../src/main/remote-helper/session'
+import { LOGIN_CLI_TAIL, OTHER_POST_CONNECT_CLI_WRAPPER, POST_CONNECT_CLI_WRAPPER } from '../../../src/main/remote-helper/session'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 
@@ -156,8 +156,9 @@ function bareInSubstitutions(text: string): string[] {
 const TEXTS: Record<string, Array<[string, string]>> = {
   'src/main/remote-helper/scripts.ts': SCRIPT_NAMES.map((n) => [n, scriptText(n)]),
   'src/main/ssh-tmux-stage.ts': [['tmux stage', buildTmuxStageScript('abc123')]],
-  // 2.1.3-beta.26 (planning #486): a CLI tab's post-connect wrapper, run by the machine's login shell.
-  'src/main/remote-helper/session.ts': [['post-connect CLI wrapper', POST_CONNECT_CLI_WRAPPER]],
+  // 2.1.3-beta.26: a CLI tab's post-connect wrapper, run by the machine's login shell.
+  // 2.1.3-beta.39 (lane LEG39, PR 2): the tail a fish or csh login shell hands to the machine's sh, and the wrapper a login shell of any other kind runs there.
+  'src/main/remote-helper/session.ts': [['post-connect CLI wrapper', POST_CONNECT_CLI_WRAPPER], ['post-connect login-shell CLI tail', LOGIN_CLI_TAIL], ['post-connect CLI wrapper, other login shell', OTHER_POST_CONNECT_CLI_WRAPPER]],
 }
 
 /** A source file's text without its comment lines (`//`, `/*` and ` * `). A

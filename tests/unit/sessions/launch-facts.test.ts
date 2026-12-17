@@ -24,6 +24,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -200,6 +201,8 @@ const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { DEFAULT_PROVIDER_ID, PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
 const { setSessionHelper } = await import('../../../src/main/session-helper/manager')
+const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
+afterEach(() => restoreUsualPaths())
 const { HelperPty } = await import('../../../src/main/session-helper/helper-pty')
 const { setKeptTakeOver, setKeptLaunchCheck } = await import('../../../src/main/sessions/kept-launches')
 const { setRemoteHelperDeps, forgetRemoteHelperTab } = await import('../../../src/main/remote-helper')
@@ -249,10 +252,10 @@ function registerProviders(): void {
   }) })
   const screen = second.session.runScreen
   registerProviderPackage({ ...second, session: standIn(second.session, {
-    buildSpawnCommand: (opts: Record<string, unknown>) => {
+    buildSpawnCommand: standInBuilder((opts) => {
       const launch = opts.realmLaunch as { executable: string; env: Record<string, string> }
       return { cmd: launch.executable, args: ['--stand-in'], env: { ...launch.env }, logLine: 'stand-in' }
-    },
+    }),
     prepareSessionHooks: () => null,
     ingestSessionTelemetry: () => ({ stop: () => {}, pick: () => null, recheckShared: () => false }),
     ...(screen ? { runScreen: standIn(screen, { open: () => {}, feed: () => {}, resize: () => {}, close: () => {}, has: () => false }) } : {}),
@@ -466,9 +469,21 @@ describe('launch facts: one per run, for every kind of tab', () => {
     close(id)
   })
 
-  it('a NOT-YET shape on the old SSH path, on a registered machine (a container)', () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): the NOT-YET list is empty, so the next two tests take the old SSH path for one start with a saved
+  // password (old-path-seam.ts) until the deletion lane removes the path; the route's own answer for that password is a start that begins nothing.
+  it('a saved password the app cannot sign in with starts nothing: the helper module\'s start door answered, on the machine it resolved', () => {
+    const id = tab('password_nothing')
+    const spawned = h.spawns.length
+    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, password: 'pw' }) } as never)
+    expect(h.spawns.length, 'node-pty and the old SSH path were not reached').toBe(spawned)
+    expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'remote-helper', designatedWorktree: null })
+    close(id)
+  })
+
+  it('a NOT-YET shape on the old SSH path, on a registered machine (a saved password the app cannot sign in with, taken for one start)', () => {
     const id = tab('notyet')
-    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, runtime: { type: 'container', container: 'dev' } }) } as never)
+    takeTheUsualPath('password')
+    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, password: 'pw' }) } as never)
     expect(h.spawns.at(-1)?.file, 'the old SSH path\'s ssh').toBe('ssh')
     expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'ssh', designatedWorktree: null })
     close(id)
@@ -476,8 +491,9 @@ describe('launch facts: one per run, for every kind of tab', () => {
 
   it('a NOT-YET shape whose folder the old path refuses starts nothing: the helper module\'s start door answered, on the machine it resolved', () => {
     const id = tab('notyet_refused')
+    takeTheUsualPath('password')
     const spawned = h.spawns.length
-    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, remotePath: '~/a&b', runtime: { type: 'container', container: 'dev' } }) } as never)
+    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, remotePath: '~/a&b', password: 'pw' }) } as never)
     expect(h.spawns.length, 'node-pty and the old SSH path were not reached').toBe(spawned)
     // Its route is that door's ('remote-helper', as for any start that started nothing), never 'ssh': the one place that
     // says 'ssh' is the old path's own branch (pty-manager.ts), which this tab never entered.

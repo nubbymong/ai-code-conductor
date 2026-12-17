@@ -41,7 +41,7 @@ vi.mock('../../../src/renderer/stores/appMetaStore', () => {
   useAppMetaStore.getState = () => STATE
   return { useAppMetaStore }
 })
-vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () => null }))
+vi.mock('../../../src/renderer/components/ConfigEditor', () => ({ default: () => null }))
 
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { TabToast } = await import('../../../src/renderer/components/TabToast')

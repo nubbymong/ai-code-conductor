@@ -1,6 +1,6 @@
 /**
  * Sign-in through the app's askpass for the session helper's ssh
- * (2.1.3-beta.26, planning #487; ADR-030 probe P2;
+ * (2.1.3-beta.26; ADR-030 probe P2;
  * docs/remote/helper-protocol.md section 3, as built in this preview).
  *
  * The ssh the remote module starts (an exec, a session's bridge) may be given
@@ -31,8 +31,8 @@
  *     refusal is known. While it is held back, every ssh to that machine
  *     signs in by key exactly as before (no askpass, BatchMode on), within
  *     an asking window or past it: nothing is asked for it, and no step
- *     reaches its password prompt (the live check of planning #487).
- *   - What the user types (planning #487's prompts): a key's passphrase, at
+ *     reaches its password prompt.
+ *   - What the user types: a key's passphrase, at
  *     ssh's own `Enter passphrase for key '<file>': `, and a password for a
  *     machine none of whose configs keeps one the app can use (none saved, or
  *     ones it cannot use, below), at the password prompt above.
@@ -43,8 +43,8 @@
  *     same thing at once share one dialog. The answer is held in memory for
  *     what the user started on that machine: the rest of its asking window as
  *     it stood when they answered, so the next steps of an Add, a Check or a
- *     tab's start (each its own ssh) do not ask again (the recheck of
- *     planning #487, F2); and for the rest of the run when they tick Keep. A
+ *     tab's start (each its own ssh) do not ask again; and for the rest of
+ *     the run when they tick Keep. A
  *     held answer the machine refused is dropped at once. An automatic step
  *     (a reconnect, the start-up list, a restored tab) shows no dialog: it
  *     answers from what is held, or refuses, and its failure says that
@@ -54,8 +54,8 @@
  *     it also turns password sign-in off (SignInLease.noPassword,
  *     PasswordAuthentication=no), so it never reaches a password prompt it
  *     cannot answer: an askpass that fails there leaves ssh to send an empty
- *     password, a failed try the machine counts against the account (the
- *     recheck of planning #487, F1). A password question the user cancels, or
+ *     password, a failed try the machine counts against the account. A
+ *     password question the user cancels, or
  *     lets time out, ends that ssh before the askpass answers (SignInLease.
  *     setAbort), for the same reason: the askpass's own refusal would be sent
  *     as one empty password, a failed try the user's cancel must not make
@@ -86,8 +86,8 @@
  * from a config that keeps no password (an Add from a key config) never takes
  * a saved password, whatever another config of that machine keeps. Where a
  * saved password cannot be used now (no askpass program, on Windows one in a
- * folder whose name has a letter outside ASCII and no short name, an ssh older
- * than 8.4: the app's own problem, which asks nothing of the user either; configs that
+ * folder whose name has a letter outside ASCII and no short name nor owner-only
+ * copy, a Windows ssh older than 8.4: the app's own problem, which asks nothing of the user either; configs that
  * keep different passwords, one that does not read or is too long: that
  * machine's problem), no saved password goes to that ssh and the reason is the
  * note a Permission denied shows (SignInAnswer `keyOnly`); with the app's own
@@ -98,18 +98,37 @@
  * still gets the user's own dialogs, a key's passphrase and a password typed
  * for it, exactly as for a machine that keeps none (the second recheck, F1: a
  * passphrase asked for in an Add is not refused at its next step); one the
- * user did not start signs in by key exactly as before. The route keeps a tab
- * whose own config keeps such a password on the usual SSH path, and says why
+ * user did not start signs in by key exactly as before. The route starts
+ * nothing for a tab whose own config keeps such a password, and says why
  * (problem with a target).
  *
  * The askpass program is this computer's session helper. Probe P2: the
  * Windows ssh client never starts an askpass in a folder whose name has a
  * letter outside ASCII, so such a path is given by its short (8.3) name,
  * looked up once (deps.shortPath, windowsShortPath); a folder with no ASCII
- * short name keeps password sign-in off, and says why. That is the Windows
- * ssh client's limit alone: on macOS and Linux the program is given to ssh
- * as it is, whatever letters its folder's name has (2.1.3-beta.30, planning
- * #491; deps.needsAsciiProgram).
+ * short name is given by an owner-only copy of the program in a folder of
+ * plain ASCII (2.1.3-beta.39, deps.copyProgram, askpass-copy.ts), checked
+ * against its SHA-256 before each lease; where there is none either, password
+ * sign-in is off, and says why. That is the Windows ssh client's limit alone:
+ * on macOS and Linux the program is given to ssh as it is, whatever letters
+ * its folder's name has (2.1.3-beta.30; deps.needsAsciiProgram).
+ *
+ * An ssh older than 8.4 ignores SSH_ASKPASS_REQUIRE. It runs its askpass
+ * program only when no terminal is attached to it and DISPLAY is set (its
+ * older rule: scripts/ci/askpass-older-ssh-probe.sh holds it on OpenSSH 8.2).
+ * So off Windows the lease of such an ssh adds DISPLAY and says it needs no
+ * terminal (SignInLease.noTerminal): the app then starts that ssh detached,
+ * with a session of its own (ssh-exec.ts signInSpawnOptions). On Windows the
+ * rule is not used (2.1.3-beta.39, deps.olderRule): a Windows ssh older than
+ * 8.4 was not probed, neither with DISPLAY set nor with no console at all,
+ * which is what a detached start gives it there (DETACHED_PROCESS, and with
+ * piped output the hazard main-spawn-console-audit.test.ts names). Probe P2
+ * does not say it either: P2 ran a 9.5 ssh, with a hidden console, no DISPLAY
+ * and no SSH_ASKPASS_REQUIRE, and that ssh waited on the console. So there the
+ * ssh's version stays the app's problem: the tab says Update ssh, and Check
+ * reads the ssh again (the app runs the first ssh.exe PATH names). A probe of
+ * a Windows ssh older than 8.4 turns the rule on there in one place
+ * (deps.olderRule); until one holds it, it stays off.
  *
  * This file imports nothing of Electron.
  */
@@ -126,8 +145,14 @@ export const ASKPASS_TOKEN_ENV = 'AICC_ASKPASS_TOKEN'
 /** The variable that names this run's askpass server (askpass.rs ENDPOINT_ENV). */
 export const ASKPASS_ENDPOINT_ENV = 'AICC_ASKPASS_ENDPOINT'
 /** The first OpenSSH whose SSH_ASKPASS_REQUIRE makes it ask the askpass with
- *  no terminal (8.4); an older one waits on its hidden console (probe P2). */
+ *  no terminal (8.4); an older one runs its askpass only by its older rule
+ *  (ASKPASS_DISPLAY), which is used off Windows alone. */
 export const ASKPASS_MIN_SSH: readonly [number, number] = [8, 4]
+/** 2.1.3-beta.39 (lane LEG39, PR 5): the DISPLAY an ssh older than 8.4 is given
+ *  for its askpass (it runs one only when DISPLAY is set and no terminal is
+ *  attached). Not a display: no X11 is ever asked for (ssh is started with -x),
+ *  and it is no secret. */
+export const ASKPASS_DISPLAY = 'aicc-askpass:0'
 /** The most prompts one ssh's askpass is read for. */
 export const ASKPASS_PROMPTS_MAX = 4
 /** The longest saved password released, in bytes (askpass.rs ANSWER_MAX). */
@@ -161,6 +186,9 @@ const LINE_WAIT_MS = 10_000
 const NAMES_WAIT_MS = 5_000
 /** How long the short-name lookup of the askpass program has. */
 const SHORT_PATH_WAIT_MS = 5_000
+/** 2.1.3-beta.39 (lane LEG39, PR 5, fix round): how long after an owner-only copy of the program failed to be made the next ask tries it again
+ *  (a press of Check or Add tries it at once). One try runs at a time. */
+export const ASKPASS_COPY_RETRY_MS = 30_000
 
 /** What the configs of one target keep: a password, none (key sign-in), or a
  *  reason none is released. */
@@ -180,8 +208,13 @@ export interface SignInLease {
   /** With userOnly: no password answer can come to that ssh (the user is not at
    *  that machine with a dialog to show, and no typed password is held for it),
    *  so it turns password sign-in off (ssh-exec.ts execArgv) and never reaches
-   *  a prompt it cannot answer (the recheck of planning #487, F1). */
+   *  a prompt it cannot answer. */
   noPassword?: boolean
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 that runs its
+   *  askpass by its older rule (DISPLAY is in `env`): it must be started with
+   *  no controlling terminal, so ssh-exec.ts signInSpawnOptions starts it
+   *  detached. */
+  noTerminal?: true
   /** The askpass is waiting on the user now (a dialog): the exec's own timer
    *  waits too (ssh-exec.ts). */
   waiting?(): boolean
@@ -189,7 +222,7 @@ export interface SignInLease {
    *  ssh. A password question the user cancels (or lets time out) calls it
    *  before the askpass answers: ssh is blocked on that answer, and given none
    *  it sends an empty password, a failed try the machine counts against the
-   *  account (the second recheck of planning #487, F3). Its end then says the
+   *  account. Its end then says the
    *  sign-in was cancelled (ASKPASS_TEXT.cancelled). */
   setAbort?(abort: () => void): void
   /** That ssh ended: what it ended with. Answers the words its failure
@@ -218,6 +251,15 @@ export interface SshSignIn {
    *  configs' saved password cannot be used (different passwords, one that
    *  does not read or is too long). An ssh version not read yet is not counted. */
   problem(target?: SshTarget): string | null
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): the app's own problem (problem() with no
+   *  target) is this computer's ssh being too old for the askpass here, not the
+   *  program or its folder: the route says Update ssh, with Check. */
+  sshTooOld?(): boolean
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 signs in here by the older askpass rule (macOS and Linux), so such a version is
+   *  no problem and the runner keeps it like any other (ssh-exec.ts keptSshVersion). */
+  olderRule?(): boolean
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): the local ssh's version as last read, for problem() before the next lease; null (not read) changes nothing. */
+  noteVersion?(version: [number, number] | null): void
   /** For one ssh to `target`, with the local ssh's version. */
   lease(target: SshTarget, version: [number, number] | null, o?: LeaseOptions): Promise<SignInAnswer>
   /** The user pressed Check or Add for `target`: a password it refused may be
@@ -234,12 +276,12 @@ export interface SshSignIn {
    *  long) holds nothing back: the user's own dialogs still open (the second
    *  recheck, F1). */
   asking?(target: SshTarget): void
-  /** 2.1.3-beta.32 (plan D41; planning #551): the password the user typed for
+  /** 2.1.3-beta.32 (plan D41): the password the user typed for
    *  `target` and the machine did not refuse, while it is held (for the run,
    *  or to the end of what they started there); else null. Connect reads it
    *  once its look signed in, so Add can keep it under the machine's id. */
   typed?(target: SshTarget): string | null
-  /** 2.1.3-beta.32 (step L5.5; planning #551): a password the user typed for
+  /** 2.1.3-beta.32 (step L5.5): a password the user typed for
    *  `target` in the Add panel, before ssh asked (Connect). It opens an
    *  asking window there (the user is at that machine) and is held for what
    *  they started there to the end of that window, exactly as an answer to
@@ -282,6 +324,18 @@ export interface AskpassDeps {
    *  is false the program is given to ssh as it is. Tests set it to try the
    *  rule on a host that is not Windows, with that host's own endpoint kind. */
   needsAsciiProgram?: boolean
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): whether an ssh older than 8.4 runs the
+   *  askpass by its older rule (the lease adds DISPLAY and says it needs no
+   *  terminal). Default: `platform !== 'win32'`: held on OpenSSH 8.2 on Linux,
+   *  and not probed on a Windows ssh (see the file's header). Tests set it to
+   *  try either rule on any host. */
+  olderRule?: boolean
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): an owner-only copy of the program in a
+   *  folder of plain ASCII (askpass-copy.ts), asked for only where
+   *  needsAsciiProgram holds and the short name was none; null: none could be
+   *  made. Its `check` runs before each lease: false is a copy that does not
+   *  match, which is not run. */
+  copyProgram?: (program: string) => Promise<{ path: string; check: () => Promise<boolean> } | null>
   log: (message: string) => void
   /** Each ssh's end, for the tests and the log: whether its password was released and refused. */
   observe?: (e: { target: SshTarget; released: boolean; refusedPrompts: number; failed: boolean }) => void
@@ -295,9 +349,9 @@ export interface AskpassDeps {
   lineWaitMs?: number
 }
 
-/** Why a password config keeps the usual path, and cannot be added, where
- *  no password sign-in is plugged in (a run with no askpass server, or a
- *  test's runner; route.ts RouteInput.passwordSignIn absent). */
+/** Why a password config starts nothing (No password sign-in), and cannot be
+ *  added, where no password sign-in is plugged in (a run with no askpass
+ *  server, or a test's runner; route.ts RouteInput.passwordSignIn absent). */
 export const PASSWORD_SIGN_IN_ABSENT = 'this run of the app has no password sign-in for ssh'
 
 /** Plain sentences, each after "it ..." or as a failure's reason. */
@@ -305,7 +359,10 @@ export const ASKPASS_TEXT = {
   noProgram: 'this build of the app has no session helper program on this computer to answer ssh\'s password prompt',
   /** Only ever given on Windows (probe P2): macOS and Linux have no such rule, so no one there reads these Windows words. */
   nonAscii: 'the app\'s folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, and the Windows ssh client cannot start a program from such a folder to ask it for a password',
+  /** Only ever given on Windows (2.1.3-beta.39): elsewhere an ssh older than 8.4 runs the askpass by its older rule. */
   oldSsh: (v: [number, number]) => `the ssh on this computer (OpenSSH ${v[0]}.${v[1]}) is older than 8.4, which a password sign-in through the session helper needs`,
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): the owner-only copy of the program no longer matches its SHA-256 and could not be made again. */
+  copyChanged: 'the copy of the session helper program that answers ssh\'s password prompt no longer matches the one installed with the app, so it is not run',
   differ: 'two or more of its saved configs for that machine keep different passwords, so none is used; make them the same, or remove the wrong one',
   unreadable: 'its saved password could not be read on this computer (the credential store did not open it); save it again in the config',
   /** 2.1.3-beta.30 (lane L8 part 2, item E): its config says it keeps a
@@ -319,8 +376,7 @@ export const ASKPASS_TEXT = {
   notSent: (why: string) => `it did not take a key sign-in, and its config's saved password was not sent: ${why}`,
   /** A Permission denied on an ssh to a machine whose configs keep no
    *  password, where the app has a problem of its own (`why`: noProgram,
-   *  nonAscii, oldSsh), so it asks for nothing, a press of Check included
-   *  (planning #487's recheck at the lane merge, F2). */
+   *  nonAscii, oldSsh), so it asks for nothing, a press of Check included. */
   cannotAsk: (why: string) => `it did not take a key sign-in, and the app cannot ask for a key's passphrase or a password here: ${why} (sign in with a key that has no passphrase, or one ssh-agent holds)`,
   passwordRefused: 'it did not take the saved password of its config (correct it in the config, then press Check on the Machines page)',
   otherPrompt: 'it did not take a key sign-in, and asked for something the app does not answer (a one-time code, or a question other than ssh\'s own password or key passphrase prompt)',
@@ -431,8 +487,10 @@ export class AskpassBroker implements SshSignIn {
   /** 2.1.3-beta.32 (step L5.5): how the last ssh to a target that its machine
    *  let in signed in, by target (signedInBy). Holds no secret. */
   private readonly lastSignIn = new Map<string, 'key' | 'password'>()
-  /** The askpass program's short name, once looked up: for which program, and the name (null: none). */
-  private short: { from: string; use: string | null } | null = null
+  /** What the askpass program is as ssh is given it (askpassProgram), once looked up, for which program: its short name, or (2.1.3-beta.39)
+   *  an owner-only copy, whose `check` runs before each lease (use null: none). `retryAt`: a copy was tried and failed, and may be tried
+   *  again from then (a short name found, or a run with no way to make a copy, is final). */
+  private short: { from: string; use: string | null; check?: () => Promise<boolean>; retryAt?: number } | null = null
   private shortLookup: Promise<void> | null = null
 
   constructor(private readonly d: AskpassDeps) {}
@@ -442,20 +500,8 @@ export class AskpassBroker implements SshSignIn {
   }
 
   problem(target?: SshTarget): string | null {
-    const program = this.d.program()
-    const exists = this.exists()
-    if (!program || !exists(program)) return ASKPASS_TEXT.noProgram
-    // Probe P2: the Windows ssh client never starts an askpass in a folder
-    // whose name has a letter outside ASCII (a space, a UNC path and an 8.3
-    // short path all start): such a path goes by its short name, and until
-    // that is looked up (warm) it counts as none. Only on Windows: elsewhere
-    // the program goes to ssh as it is (askpassProgram).
-    if (this.askpassProgram(program) === null) {
-      this.lookUpShort(program)
-      return ASKPASS_TEXT.nonAscii
-    }
-    const v = this.version
-    if (v && (v[0] < ASKPASS_MIN_SSH[0] || (v[0] === ASKPASS_MIN_SSH[0] && v[1] < ASKPASS_MIN_SSH[1]))) return ASKPASS_TEXT.oldSsh(v)
+    const app = this.appProblem()
+    if (app !== null) return app.text
     if (target) {
       const saved = this.saved(target)
       if ('problem' in saved) return saved.problem
@@ -463,12 +509,60 @@ export class AskpassBroker implements SshSignIn {
     return null
   }
 
-  /** Look up the askpass program's short name now, where it needs one (start-up): never off Windows. */
-  async warm(): Promise<void> {
+  /** The app's own problem, apart from a saved password's: its words, and
+   *  `oldSsh` where it is the ssh's version (the route says Update ssh).
+   *  `start`: the ask may start the look at the program that a copy which failed
+   *  is due (a tab's own ask does; a lease never does, it only waits for one
+   *  that runs, lease()). */
+  private appProblem(start = true): { text: string; oldSsh?: true } | null {
     const program = this.d.program()
-    if (!program || !this.asciiProgramOnly() || plainAscii(program)) return
-    this.lookUpShort(program)
-    await this.shortLookup
+    const exists = this.exists()
+    if (!program || !exists(program)) return { text: ASKPASS_TEXT.noProgram }
+    // Probe P2: the Windows ssh client never starts an askpass in a folder
+    // whose name has a letter outside ASCII (a space, a UNC path and an 8.3
+    // short path all start): such a path goes by a short name or an owner-only
+    // copy, which is looked up once (warm). Only on Windows: elsewhere the
+    // program goes to ssh as it is (askpassProgram).
+    if (this.askpassProgram(program) === null) {
+      // The first look, or the next try of a copy that failed once its time is
+      // come (lookUpShort), starts here. While one runs the folder's name is not
+      // said (it is not known yet): a tab that starts in that window goes through
+      // the helper, and lease() waits for the look and judges again. What is
+      // known all the same, an ssh already read as too old, is judged below.
+      if (start) this.lookUpShort(program)
+      if (!this.shortLookup) return { text: ASKPASS_TEXT.nonAscii }
+    }
+    const v = this.version
+    if (v && this.belowMinSsh(v) && !this.olderRule()) return { text: ASKPASS_TEXT.oldSsh(v), oldSsh: true }
+    return null
+  }
+
+  private belowMinSsh(v: readonly [number, number]): boolean {
+    return v[0] < ASKPASS_MIN_SSH[0] || (v[0] === ASKPASS_MIN_SSH[0] && v[1] < ASKPASS_MIN_SSH[1])
+  }
+
+  /** Whether an ssh older than 8.4 runs the askpass by its older rule here (deps.olderRule). */
+  olderRule(): boolean {
+    return this.d.olderRule ?? this.d.platform !== 'win32'
+  }
+
+  sshTooOld(): boolean {
+    return this.appProblem()?.oldSsh === true
+  }
+
+  /** Look up the askpass program's short name now, where it needs one (start-up, and each lease that finds none looked up): never off Windows.
+   *  The look runs one at a time, and this waits for the one that runs. */
+  async warm(): Promise<void> {
+    await this.look()
+  }
+
+  /** Give the look at the program that runs, or null (no await when there is none to wait for), and start one only where none has run for this
+   *  program or a press (retry()) brought the retry of a copy that failed forward. The timed retry is a tab's own ask (problem()): a lease to a
+   *  machine that keeps no password must not wait for the copy of a program it will not use. */
+  private look(): Promise<void> | null {
+    const program = this.d.program()
+    if (program && this.asciiProgramOnly() && !plainAscii(program) && (this.short?.from !== program || this.short.retryAt === 0)) this.lookUpShort(program)
+    return this.shortLookup
   }
 
   private exists(): (f: string) => boolean {
@@ -489,12 +583,28 @@ export class AskpassBroker implements SshSignIn {
     return this.short && this.short.from === program ? this.short.use : null
   }
 
+  /** The program's short name; where there is none, 2.1.3-beta.39 (lane LEG39, PR 5), an owner-only copy of it (deps.copyProgram); else none.
+   *  Once per program, but a copy that failed is tried again at the first tab ask (problem()) after ASKPASS_COPY_RETRY_MS, or at once at a press (retry()); a lease never starts the timed one. */
   private lookUpShort(program: string): void {
-    if (this.short?.from === program || this.shortLookup) return
+    if (this.shortLookup) return
+    if (this.short?.from === program && (this.short.retryAt === undefined || this.now() < this.short.retryAt)) return
     const exists = this.exists()
-    const found = (use: string | null) => { this.short = { from: program, use: use !== null && plainAscii(use) && exists(use) ? use : null } }
-    if (!this.d.shortPath) { found(null); return }
-    this.shortLookup = this.d.shortPath(program).then(found, () => found(null)).finally(() => { this.shortLookup = null })
+    const found = (use: string | null, check?: () => Promise<boolean>, retryAt?: number) => { this.short = { from: program, use, ...(check ? { check } : {}), ...(retryAt !== undefined ? { retryAt } : {}) } }
+    const shortName: Promise<string | null> = this.d.shortPath ? this.d.shortPath(program).catch(() => null) : Promise.resolve(null)
+    this.shortLookup = shortName.then(async (use) => {
+      if (use !== null && plainAscii(use) && exists(use)) return found(use)
+      let copy: Awaited<ReturnType<NonNullable<AskpassDeps['copyProgram']>>> = null
+      try { copy = this.d.copyProgram ? await this.d.copyProgram(program) : null } catch { copy = null }
+      if (copy !== null && plainAscii(copy.path)) return found(copy.path, copy.check)
+      // No way to make a copy: none, for good. One that failed: none for now, and tried again later.
+      found(null, undefined, this.d.copyProgram ? this.now() + ASKPASS_COPY_RETRY_MS : undefined)
+    }).finally(() => { this.shortLookup = null })
+  }
+
+  /** The check of the owner-only copy ssh is given, when it is given one (a short name is the installer's own file). */
+  private copyCheck(): (() => Promise<boolean>) | null {
+    const program = this.d.program()
+    return program && this.short && this.short.from === program ? (this.short.check ?? null) : null
   }
 
   /** The saved password for a target as ssh can take it: a password, none, or why not. */
@@ -518,8 +628,8 @@ export class AskpassBroker implements SshSignIn {
    *  saved password: one the user typed is held for the run, or they are at
    *  that machine (`ask`) and a dialog can be shown (what they typed for what
    *  they started there is held only to the end of that window, so it needs
-   *  no term of its own). Otherwise its password prompt would go unanswered
-   *  (the recheck of planning #487, F1). */
+   *  no term of its own). Otherwise its password prompt would go unanswered.
+   */
   private passwordMay(key: string, ask: boolean): boolean {
     // 2.1.3-beta.32 (step L5.5): or one is held for what they started there
     // (give: typed in the Add panel), which needs no dialog to answer.
@@ -529,17 +639,21 @@ export class AskpassBroker implements SshSignIn {
   async lease(target: SshTarget, version: [number, number] | null, o: LeaseOptions = {}): Promise<SignInAnswer> {
     // close() may run at any await below (the lookup, the jump check, the
     // server): a lease that began before one is not handed out after it, and
-    // starts no server of its own then (the second recheck of planning #487).
+    // starts no server of its own then.
     const generation = this.generation
     if (version) this.version = version
-    if (this.shortLookup) await this.shortLookup
+    // The look at the program (its short name or owner-only copy) ends before this judges anything: a lease may be the first to ask, and a
+    // tab that started while a look ran was told no problem (problem()). A look that another ask started meanwhile is waited for too.
+    for (let looking = this.look(); looking; looking = this.shortLookup) await looking
     const key = targetKey(target)
     const first = o.firstConnection === true
     // A machine's first connection from a config that keeps no password (an
     // Add from a key config) takes no saved password, whatever another
     // config of that machine keeps.
     const saved: SavedPassword = first && o.ownPassword !== true ? { none: true } : this.saved(target)
-    const appProblem = this.problem()
+    // Judged without starting a look: one that began now would end after this, and leave no program to hand out (a tab's own ask starts the
+    // timed retry).
+    const appProblem = this.appProblem(false)?.text ?? null
     let password = ''
     let print = ''
     let keyNote: string | null = null
@@ -563,7 +677,7 @@ export class AskpassBroker implements SshSignIn {
     // step reaches the machine's password prompt (one the askpass leaves
     // unanswered still ends in a password try ssh sends empty, which the
     // machine can count against the account), and nothing is asked for that
-    // machine (the live check of planning #487). A saved password the app
+    // machine. A saved password the app
     // cannot use (configs that keep different passwords, one that does not
     // read or is too long) is not held back: an ssh to such a machine at the
     // user's press (Add, Check, Remove, a tab) still gets the user's own
@@ -588,6 +702,14 @@ export class AskpassBroker implements SshSignIn {
       try { jump = await this.d.jump(target) } catch { jump = null }
       if (jump !== false) return { keyOnly: jump === true ? ASKPASS_TEXT.viaJump : ASKPASS_TEXT.configUnread }
     }
+    // 2.1.3-beta.39 (lane LEG39, PR 5): an owner-only copy of the program is checked against its SHA-256 before each use, and made again once
+    // when it changed; one that does not match is not run (ssh signs in by key, with a note).
+    const copyCheck = this.copyCheck()
+    if (copyCheck) {
+      let matches = false
+      try { matches = await copyCheck() } catch { matches = false }
+      if (!matches) return 'password' in saved ? keyOnly(ASKPASS_TEXT.copyChanged) : { keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.copyChanged) }
+    }
     // No endpoint to give: the note a Permission denied shows, with why.
     const noEndpoint = (why: string): SignInAnswer => keyOnly(keyNote ?? ('password' in saved ? ASKPASS_TEXT.noEndpoint(why) : null))
     if (generation !== this.generation) return noEndpoint(CLOSED_WHILE_STARTING)
@@ -601,7 +723,10 @@ export class AskpassBroker implements SshSignIn {
     // that server, removed its folder and blanked the leases it knew, which
     // this one was not among.
     if (generation !== this.generation) return noEndpoint(CLOSED_WHILE_STARTING)
-    const program = this.askpassProgram(this.d.program() as string) as string
+    const program = this.askpassProgram(this.d.program() as string)
+    // The program that was judged is the one ssh is given: where it is none now (the app's folder moved under this lease), no endpoint is handed out,
+    // and ssh signs in by key with its note, never with a program path that is the text null.
+    if (program === null) return 'password' in saved ? keyOnly(ASKPASS_TEXT.nonAscii) : { keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii) }
     const token = randomBytes(32).toString('hex')
     // No saved password to give, and no password answer can come (the user is
     // not at that machine with a dialog to show, nothing typed is held for
@@ -610,10 +735,13 @@ export class AskpassBroker implements SshSignIn {
     // against the account (the recheck, F1). BatchMode stays off for a held
     // passphrase.
     const noPassword = password === '' && !this.passwordMay(key, user.ask)
+    // 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 runs its askpass only with DISPLAY set and no terminal (the older rule).
+    const older = this.version !== null && this.belowMinSsh(this.version) && this.olderRule()
     const l: Lease = { target, password, ask: user.ask, firstConnection: first, released: false, typed: null, passphrases: new Set(), prompts: 0, refusedPrompts: 0, ended: false, print, names: null, waiting: 0, needed: false, cancelled: false, abort: null, aborted: false, keyNote }
     this.leases.set(token, l)
     return {
-      env: { SSH_ASKPASS: program, SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENDPOINT_ENV]: endpoint, [ASKPASS_TOKEN_ENV]: token },
+      env: { SSH_ASKPASS: program, SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENDPOINT_ENV]: endpoint, [ASKPASS_TOKEN_ENV]: token, ...(older ? { DISPLAY: ASKPASS_DISPLAY } : {}) },
+      ...(older ? { noTerminal: true as const } : {}),
       ...(first && password === '' ? { acceptNew: true } : {}),
       ...(password === '' ? { userOnly: true } : {}),
       ...(noPassword ? { noPassword: true } : {}),
@@ -661,6 +789,8 @@ export class AskpassBroker implements SshSignIn {
   }
 
   retry(target: SshTarget): void {
+    // The user's press (Check, Add): a copy that failed is tried again at once, not after its wait.
+    if (this.short?.retryAt !== undefined) this.short.retryAt = 0
     this.failed.delete(targetKey(target))
     // 2.1.3-beta.32 (step L5.5): signedInBy then reads what this press's ssh did.
     this.lastSignIn.delete(targetKey(target))
@@ -1068,7 +1198,7 @@ export function savedPasswordFor(configs: unknown, target: SshTarget, load: (con
 }
 
 /**
- * 2.1.3-beta.32 (plan D41, D56; planning #551): the password for a target,
+ * 2.1.3-beta.32 (plan D41, D56): the password for a target,
  * the machine's own first (machines.ts machinePasswordFor: the credential
  * store's entry under the id of the machine added at it), then the configs'
  * (savedPasswordFor). A machine entry the store could not read says so; one

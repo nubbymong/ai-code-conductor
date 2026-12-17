@@ -31,7 +31,7 @@ export function isControlReportOnly(data: string): boolean {
 //   - Shift held (menuKey: Shift+right-click, and on macOS Shift+Ctrl+click)
 //     → MENU, whatever else holds. A selection is kept, not copied, so the
 //     menu's Copy, Copy one line and Copy as shown all act on it (plan
-//     2.1.3-beta.32, planning #563). Before, a selection always copied here
+//     2.1.3-beta.32). Before, a selection always copied here
 //     and the menu only ever opened with nothing selected, so none of its copy
 //     items could be used. With nothing selected it is the menu too: Shift
 //     never blind-pastes.
@@ -44,7 +44,7 @@ export function isControlReportOnly(data: string): boolean {
 //   - no selection + no tracking + classicMode → PASTE, the PuTTY behaviour the
 //     setting promises (classicTerminalCopyPaste, default on). Only on the
 //     input area, though: resolveContextMenuIntent turns a PASTE whose click
-//     landed anywhere else into MENU (aicc_planning#497, isClickOnInputArea).
+//     landed anywhere else into MENU (isClickOnInputArea).
 //   - no selection + no tracking + non-classic → MENU. The old "always paste"
 //     rested entirely on the false copy-on-select premise; an explicit menu
 //     pastes one click later and can never execute something unasked.
@@ -149,7 +149,7 @@ export function isMouseTracking(term: { modes?: { mouseTrackingMode?: string } }
   return (term.modes?.mouseTrackingMode ?? 'none') !== 'none'
 }
 
-// WHERE a blind right-click paste may land (aicc_planning#497).
+// WHERE a blind right-click paste may land.
 //
 // A blind paste goes to the program at its cursor, whatever row was clicked.
 // Before #497 the click's position was not an input to the decision at all, so a
@@ -169,7 +169,7 @@ export function isMouseTracking(term: { modes?: { mouseTrackingMode?: string } }
 // printed above a shell prompt) is not a box, so a plain shell's input area is
 // its cursor's row alone.
 //
-// 2.1.3-beta.31 lane L16g (aicc_planning #544 part 2): started with --agent,
+// 2.1.3-beta.31 lane L16g: started with --agent,
 // Claude Code 2.1.332 draws the agent's name at the right end of the box's TOP
 // border. The border above the cursor is therefore also read by the screen
 // reading's own top-border rule (isInputTopBorderRow); the border below it is
@@ -276,7 +276,7 @@ export function contextMenuClickRow(
 //
 // `clickRow` is contextMenuClickRow's answer: the buffer row clicked, or null
 // for a click outside the screen. A PASTE whose click is not on the input area
-// becomes MENU (aicc_planning#497); COPY (a selection) and MENU are unchanged.
+// becomes MENU; COPY (a selection) and MENU are unchanged.
 // No buffer to read means no input area: MENU (fails closed). `menuKey` is the
 // event's shiftKey (decideContextMenuAction's first rule).
 export function resolveContextMenuIntent(

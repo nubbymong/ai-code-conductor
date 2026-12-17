@@ -1,5 +1,5 @@
-// The Machines page's own words (2.1.3-beta.32, lane L6; planning #540,
-// #535, #551, #565), the ones step L0.1 left to this lane: every word the
+// The Machines page's own words (2.1.3-beta.32, lane L6),
+// the ones step L0.1 left to this lane: every word the
 // approved "Accounts and Machines" mockup v3 draws on the page that the two
 // shared words files (shared/machine-reason-words.ts, shared/account-state-
 // words.ts) do not hold. Those two are read here, never changed.

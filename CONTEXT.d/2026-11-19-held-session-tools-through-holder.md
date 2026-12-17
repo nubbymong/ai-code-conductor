@@ -1,6 +1,6 @@
 ## 2026-11-19 -- A held Claude Code or Codex session reaches the Conductor tools through its holder, behind the switch
 
-Plan 2.1.3-beta.11, section B2 (aicc_planning#344). The second half of ADR-030 slice S15's second
+Plan 2.1.3-beta.11, section B2. The second half of ADR-030 slice S15's second
 step, on B1's tool host (`serveToolStream`). A behaviour change only with "Claude Code and Codex
 sessions through the session helper" on, which is off by default; with it off nothing changes.
 
@@ -50,4 +50,4 @@ sessions through the session helper" on, which is off by default; with it off no
   /mcp) or the session is restarted. It ships behind the off switch, with a known-issues entry in
   the release PR.
 - **Owed:** the VM check at the release smoke (the plan's section B2 VM line), and an ADR-009 pass
-  before stable (aicc_planning #320 list).
+  before stable.

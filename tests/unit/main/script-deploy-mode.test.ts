@@ -168,7 +168,7 @@ function restoreStubs(): void {
  * The second half: the case's folder removed. A read-only copy a case made is made
  * writable first, but only when it is not a folder: mode 0666 takes a folder's search
  * bit, and on macOS and Linux nothing in the case's folder, the folder, or the worker's
- * temp root above it could then be removed (aicc_planning #332, measured in CI).
+ * temp root above it could then be removed (measured in CI).
  */
 function removeCaseFolder(): void {
   try { if (!nodeFs.statSync(dest).isDirectory()) nodeFs.chmodSync(dest, 0o666) } catch { /* not there */ }
@@ -807,7 +807,7 @@ describe.each(['linux', 'darwin'] as const)('on %s: the owner and who may write'
 // The cleanup after each case. It used to give the destination mode 0666 whatever it
 // was, so after a case that left a folder there the case's folder stayed in the
 // worker's temp root, and the root stayed in the machine temp folder, on macOS and
-// Linux (aicc_planning #332). Mutation to prove this can fail: chmod the destination
+// Linux. Mutation to prove this can fail: chmod the destination
 // whatever it is.
 describe('the cleanup after each case', () => {
   it('removes the case\'s folder when a folder holding a file is at the destination, and leaves that folder\'s mode alone', () => {

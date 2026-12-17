@@ -104,7 +104,7 @@ vi.mock('../../../src/main/canvas/ccc-ux-protocol', () => ({
 vi.mock('../../../src/main/canvas/canvas-marker-delivery', () => ({
   deliverCanvasMarker: h.rec('deliverCanvasMarker', () => 'sent'),
 }))
-// 2.1.3-beta.31 (planning #536, RC2): the notice's list, Send again and
+// 2.1.3-beta.31 (RC2): the notice's list, Send again and
 // Dismiss after Copy.
 vi.mock('../../../src/main/canvas/decision-notices', () => ({
   decisionNoticesFor: h.rec('decisionNoticesFor', () => []),

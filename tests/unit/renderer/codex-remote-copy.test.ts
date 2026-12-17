@@ -1,4 +1,4 @@
-// 2.1.3-beta.25 plan phase 2, review fix round 1 (aicc_planning#481): a Codex
+// 2.1.3-beta.25 plan phase 2, review fix round 1: a Codex
 // config runs on a Linux machine through the session helper (a preview, off
 // by default), so no text a user reads may still say Codex runs on this
 // computer only, that SSH configs stay on Claude, or that the session dialog

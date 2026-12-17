@@ -37,7 +37,7 @@ export class HooksGatewayProxy implements HooksGatewayLike {
   private subscribers = new Set<(e: HookEvent) => void>()
   // The unsubscribe the in-process gateway returned for each callback
   // failOpen() copied into it, so an unsubscribe taken before the fall-back
-  // reaches that copy too (planning #323).
+  // reaches that copy too.
   private copiedUnsubscribes = new Map<(e: HookEvent) => void, () => void>()
   private _status: HooksGatewayStatus = { enabled: true, listening: false, port: null }
   // Fail-open: when set, the gateway runs IN-PROCESS (today's exact HooksGateway)

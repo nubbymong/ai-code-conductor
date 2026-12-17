@@ -215,7 +215,7 @@ describe('a Claude Code Restart carries on with its conversation', () => {
   })
 })
 
-// 2.1.3-beta.31, planning #533 (plan D32): a Switch Account's "Start a new
+// 2.1.3-beta.31 (plan D32): a Switch Account's "Start a new
 // conversation" is a Restart whose spawn carries `freshConversation: true`.
 // It resumes nothing, whatever the Restart's kill kept or a restored tab
 // persisted; only `true` does that, and the kept target is still spent.
@@ -253,7 +253,7 @@ describe('a Restart that starts a new conversation resumes none', () => {
     expect(lastResume(id)).toBe('none')
   })
 
-  // planning #533 (L5.2, the review's open point 3): main's spawn door lets go of
+  // L5.2, the review's open point 3: main's spawn door lets go of
   // what it keeps for a tab that asks for a new conversation BEFORE it can
   // refuse the start (its provider is off, another copy of its config runs).
   // A refused start never reaches spawnPty, so without that step the target the

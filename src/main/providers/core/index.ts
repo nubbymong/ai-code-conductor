@@ -1,7 +1,7 @@
 // WP1 provider core (main): public entry point. Provider-neutral only; the
 // dependency-boundary test fails this package on any concrete-provider import.
 export type {
-  ProviderPackage, ProviderPackageFactory, ProviderSetupOperations, ProviderAuthOperations, ProviderRealmOperations,
+  ProviderPackage, ProviderPackageFactory, ProviderSetupOperations, ProviderVersionCheck, ProviderAuthOperations, ProviderRealmOperations,
   ProviderManagedLaunchOperations, ProviderRealmFolderOperations, ProviderLaunchOperations, LaunchPreparation, ProviderReviewOperations, ProviderRemoteReview, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmFolderResult, RealmFolderFailureCode, ExternalDefaultRealmSpec, ProviderEnablementSpec,
   ProviderBackgroundOperations, BackgroundRunInput, BackgroundRunResult,
   ProviderInsightsOperations, InsightsRunInput, InsightsRunResult,
@@ -17,6 +17,9 @@ export {
   ambientAuthVariablesForProvider,
   sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
 } from './registry'
+
+// The launch part of a harness: what a launch shares, the one field a harness's own part rides in, and the door's check of it.
+export { requestPartProblems, terminalTabEnvOf, windowPartOf } from './spawn-part'
 
 // S2.7.3, the harness contract: the one judge of a package's harness claim (only the tests call it in 2.1.3).
 export { harnessProblems, claimCells, memberProblem } from './harness'

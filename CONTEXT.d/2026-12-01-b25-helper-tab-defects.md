@@ -1,4 +1,4 @@
-## 2026-12-01 -- beta.25 phase 6: three small helper-tab defects (aicc_planning#484)
+## 2026-12-01 -- beta.25 phase 6: three small helper-tab defects
 
 Plan 2.1.3-beta.25 phase 6. All three are on the session helper path only;
 nothing was added to the old SSH path. #442 (named helper copies) shipped in

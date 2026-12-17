@@ -1,6 +1,6 @@
 ## 2026-11-24 -- The next start takes over the agent session an update kept running (S16 steps 5 and 6)
 
-Plan 2.1.3-beta.17, section B1 (aicc_planning#412): B1.1 Claude Code, B1.2 Codex. Windows,
+Plan 2.1.3-beta.17, section B1: B1.1 Claude Code, B1.2 Codex. Windows,
 behind the agent sessions' switch (off by default). Step 4 (beta.14) already let an update
 keep a held agent session's CLI running and record it; until now the next start ended it and
 the tab resumed the conversation in a new CLI.

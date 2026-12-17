@@ -103,7 +103,7 @@ const SECTIONS_20: WhatsNewSection[] = [
   {
     heading: 'Tools',
     items: [
-      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision, code review, host screenshots and the Agent Canvas each get a real switch.' },
+      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision, code review and host screenshots each get a real switch, and the Agent Canvas is always on.' },
       { since: '2.0.0', title: 'Codex support.', desc: "Run OpenAI's Codex CLI beside Claude, with a switch of its own." },
     ],
   },
@@ -252,8 +252,11 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A tray icon on Windows.', desc: 'With the session helper on, an icon by the clock says what became of your sessions if the app closes.' },
       // 2.1.3-beta.38 (the release sweep before the cut): Agent tools and the
       // one menu, worded from the changelog highlights.
-      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner on the rail, with one switch for each tool.' },
+      { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Agent tools.', desc: 'The Conductor MCP page is now Agent tools, behind a spanner, with a switch for each tool but the Agent Canvas.' },
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'One menu.', desc: 'Every right-click and ... menu is one menu, with the same keys and words.' },
+      // 2.1.3-beta.39 (the release sweep before the cut), worded from the changelog highlights.
+      { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Orchestration preview.', desc: 'The first page on the rail walks an orchestrated project in eight chapters, drawn from sample data.' },
+      { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Logs open at once.', desc: 'A long conversation opens on its newest page, and unsupported entry rows are gone.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -297,6 +300,9 @@ const SECTIONS_213: WhatsNewSection[] = [
       // Effort menus on every session's status bar. Neither needs Claude Code.
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Sessions through the helper.', desc: 'Claude Code and Codex sessions start through the session helper; on Windows they outlive a crash.' },
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'Model and Effort menus.', desc: 'Every session\'s status bar has a Model menu and an Effort menu, with only the levels the model runs.' },
+      // 2.1.3-beta.39 (the release sweep before the cut), worded from the changelog highlights.
+      { since: '2.1.3-beta.39', upgradeOnly: true, title: 'One config editor.', desc: 'New config and Edit config open one editor; pick the machine and type none of its address.' },
+      { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Containers on the helper.', desc: 'A tab in a container runs through the session helper, and each machine keeps its containers.' },
     ],
   },
 ]

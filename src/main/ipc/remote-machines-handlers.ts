@@ -2,6 +2,7 @@ import { app, dialog, ipcMain, nativeTheme } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { execFile } from 'child_process'
 import { readFileSync } from 'fs'
+import * as os from 'os'
 import { IPC } from '../../shared/ipc-channels'
 import { MACHINES_NO_ANSWER } from '../../shared/machines'
 import {
@@ -35,11 +36,14 @@ import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
+import { CONTAINER_SWEEP_WAIT_MS, sweepContainers, sweepContainersWithin } from '../remote-helper/container'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
+import { askpassCopyFolder, askpassCopyMaker } from '../remote-helper/askpass-copy'
+import { secureScriptFoldersRule } from '../owner-only-folders'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
 import { deleteMachineCredential, machineCredentialStoreAvailable, readCredential, readMachineCredential, saveMachineCredential } from '../credential-store'
@@ -48,6 +52,7 @@ import { readHostReviewMaterial, runOnHost } from '../remote-helper/review'
 import { hostRunEnv } from '../remote-helper/session'
 import { codexRemoteReview, registeredClaudeRemoteReview, setRemoteReviewDeps } from '../codex-review-mcp-tool'
 import { registerUpgradeMoveHandlers } from './upgrade-move-handlers'
+import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/container-save'
 import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
 
@@ -67,7 +72,7 @@ import { appWindowSender } from './trusted-sender'
  * tab's status line, hook events and tool streams go: the status strip's
  * ingest, the session signals module, and the tool host, which serves a
  * tab's tool streams as its session with no credential. On Windows, macOS
- * and Linux alike from 2.1.3-beta.30 (planning #491; until then on Windows
+ * and Linux alike from 2.1.3-beta.30 (until then on Windows
  * only). A run with no folder for the machine records (a dev or end-to-end
  * data root that is not a full path: session-helper/install.ts
  * instanceRecordPath) plugs in none of it: there the state says so, every
@@ -85,7 +90,7 @@ const remoteSignals: RemoteSignalDeps = {
     recordHeldToolSession(appPtyId, provider)
     return serveToolStream(appPtyId, link)
   },
-  // 2.1.3-beta.19 section 3 (aicc_planning#434): the account each start read
+  // 2.1.3-beta.19 section 3: the account each start read
   // on the host: the tab's label, and its weekly bars and extra usage from
   // this computer's own reading of that account, through the provider
   // package's usage source (none: nothing is looked up).
@@ -104,14 +109,35 @@ const remoteSignals: RemoteSignalDeps = {
  *  runs five more execs; a Check may upload too. */
 export const REMOTE_STATE_TIMEOUT_MS = 10_000
 export const REMOTE_ACTION_TIMEOUT_MS = 300_000
+/**
+ * 2.1.3-beta.39 (containers under machines): the leftover sweep of one machine's containers (container.ts
+ * sweepContainers); never throws, never fails the Check or the Remove it rides on. Each container is read through the
+ * machine's own engine, which can take minutes where an engine does not answer, so neither door waits for it inside its
+ * answer window: a Check does not wait at all (it answers, and the sweep goes on after it), and a Remove waits no
+ * longer than `within` (CONTAINER_SWEEP_WAIT_MS), after which the sweep is let go of (it keeps running and logs for itself).
+ */
+async function sweepContainersOf(m: RemoteMachines, did: string, within?: number): Promise<void> {
+  const record = m.get(did)
+  if (!record?.containers?.length) return
+  try {
+    const s = within === undefined ? await sweepContainers(m.containerDeps(), record) : await sweepContainersWithin(m.containerDeps(), record, within)
+    if (s === 'late') { logWarn(`[remote-helper] the containers of ${record.host} were still being read after ${within! / 1000} s; they are let go of, and swept at a later Check`); return }
+    if (s.removed > 0 || s.unread > 0) logInfo(`[remote-helper] containers of ${record.host}: ${s.checked} read, ${s.removed} swept, ${s.kept} in use, ${s.unread} not read`)
+  } catch (err) {
+    logWarn(`[remote-helper] the containers of ${record.host} were not swept (${(err as Error).message})`)
+  }
+}
+
 /** 2.1.3-beta.20 fix round (NIT-10): Remove waits for its list exec, one
  *  sign-out exec (REMOVE_SIGN_OUT_EXEC_MS) and its removal. Since 2.1.3-beta.25
  *  (phase 4) its sign-outs are one such exec per provider (signOutForRemove),
  *  so a Remove that is slow at more than one provider's can outlive this wait:
  *  the answer says "no answer" while Remove still runs, and the machine list
  *  forgets the machine as that Remove ends (its `forgotten` hook, wired below,
- *  which takes what the app keeps of the machine with it; lane L12a). */
-export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000
+ *  which takes what the app keeps of the machine with it; lane L12a). Since
+ *  2.1.3-beta.39 it also waits for the sweep of the machine's containers, for
+ *  CONTAINER_SWEEP_WAIT_MS at most. */
+export const REMOTE_REMOVE_TIMEOUT_MS = EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000 + CONTAINER_SWEEP_WAIT_MS
 /** A sign-out waits for its list of kept sessions, its read before, its one
  *  or two sign-outs (the machine's own sign-in and a folder left there) and
  *  its read after. */
@@ -155,6 +181,8 @@ export const REMOTE_SENTENCE_CODES: Readonly<Record<string, MachineReasonCode>> 
   [NOT_ACCOUNTS]: 'refused',
   [NOT_AN_ACCOUNT]: 'refused',
   [NOT_ASKED_SIGN_OUT]: 'refused',
+  // 2.1.3-beta.39 (containers under machines): a request to save a container's entry outside its schema.
+  [CONTAINER_SAVE_REFUSED]: 'refused',
 })
 
 /** The code beside one of main's sentences, and the part of it that is data
@@ -218,7 +246,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   const where = { isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }
   const recordsFile = instanceRecordPath('remote-machines.json', { isPackaged: app.isPackaged, userData: () => app.getPath('userData') })
   let machines: RemoteMachines | null = null
-  // 2.1.3-beta.26 (planning #487): a key passphrase or a password the
+  // 2.1.3-beta.26: a key passphrase or a password the
   // session helper's ssh asks the user for, shown in the app window and
   // answered from it only (IPC.REMOTE_SIGN_IN_ANSWER below).
   const signInDialogs = new SignInDialogs({
@@ -236,10 +264,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // index.ts machinesUnavailable).
     setRemoteMachinesUnavailable(REMOTE_UNAVAILABLE_TAB_WHY)
   }
-  // 2.1.3-beta.30 (planning #491, plan step L2.2): on every system; until
+  // 2.1.3-beta.30 (plan step L2.2): on every system; until
   // then on Windows only.
   if (recordsFile) {
-    // 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
+    // 2.1.3-beta.26: a machine whose saved config keeps a
     // password signs in with it through the app's askpass: this computer's
     // own session helper program, asked by ssh, answered by this run's
     // askpass server (remote-helper/askpass.ts: a named pipe on Windows, a
@@ -266,13 +294,28 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
               const root = process.env.SystemRoot
               return root && /^[A-Za-z]:\\/.test(root) ? path.win32.join(root, 'System32', 'cmd.exe') : null
             }),
+            // 2.1.3-beta.39 (lane LEG39, PR 5): where Windows keeps no plain short name for that folder, an owner-only copy of the program
+            // in this account's folder under ProgramData (askpass-copy.ts), made owner-only by the app's own rule for folders of programs, which
+            // reads its rights back and also what is directly inside it (an entry another account made there first is taken over, or refuses the folder).
+            copyProgram: askpassCopyMaker({
+              folder: () => askpassCopyFolder({ env: process.env, user: os.userInfo().username, home: os.homedir() }),
+              secure: async (dir) => {
+                try {
+                  const r = await secureScriptFoldersRule([dir])
+                  return r.length === 1 && r[0].ok
+                } catch {
+                  return false
+                }
+              },
+              log: logInfo,
+            }),
           }
         : {}),
       ask: (q) => signInDialogs.ask(q),
       log: logInfo,
     })
     void signIn.warm().catch(() => { /* problem() says why */ })
-    // 2.1.3-beta.32 (step L5.5; planning #551): every ssh to a machine added
+    // 2.1.3-beta.32 (step L5.5): every ssh to a machine added
     // with a key file of its own is given it (-i and IdentitiesOnly), read
     // from its record by user, address and port at each ssh: only the path,
     // never the file.
@@ -286,13 +329,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
       // A machine off the list goes with what the app keeps of it: its
-      // accounts' last read, and (2.1.3-beta.31, planning #534) the app's
+      // accounts' last read, and (2.1.3-beta.31) the app's
       // record of the sessions it ran there, so a session left running there
       // stops counting its account as In use. The list calls this as it
       // forgets the machine, on Remove and on Remove anyway, so a Remove that
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
       forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did) },
-      // 2.1.3-beta.21 (aicc_planning#446): a Check reads the machine's Codex
+      // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
       reviewer: codexRemoteReview,
       // 2.1.3-beta.25 plan phase 4, fix round 1: and Claude Code's version, for a Claude review there.
@@ -343,7 +386,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         return { ...(email ? { email } : {}), method: getAuthMethod(id) }
       },
     })
-    // 2.1.3-beta.21 (aicc_planning#446): a remote tab's codex_review runs on
+    // 2.1.3-beta.21: a remote tab's codex_review runs on
     // its machine: its record, the read of the change there and the run there.
     const reviewMachines = machines
     const reviewCtx = () => ({ runner, installId: reviewMachines.installId(), log: logInfo })
@@ -367,7 +410,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   }
   const refuse = (message: string): RemoteActionResult => codedRemote({ ok: false, message })
 
-  // 2.1.3-beta.26 (planning #487): the user's answer to one sign-in question, from the app window only.
+  // 2.1.3-beta.26: the user's answer to one sign-in question, from the app window only.
   ipcMain.handle(IPC.REMOTE_SIGN_IN_ANSWER, (event, a: unknown): boolean => {
     if (!trusted(event)) { logWarn('[machines] a sign-in answer refused: not the app window'); return false }
     return signInDialogs.answer(a)
@@ -387,6 +430,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       }
       const configs = readConfig('configs')
       const bundledCode = b.ok ? undefined : bundledCodeOf(b.why)
+      // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): an ssh updated since the Add list last said Update ssh is seen when the page opens it.
+      await m.refreshSshVersion()
       return {
         available: true,
         bundled: b.ok
@@ -395,7 +440,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         ...(bundledCode ? { bundledCode } : {}),
         machines: m.views(shaFor),
         candidates: m.candidates(configs),
-        // 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine.
+        // 2.1.3-beta.32 (plan D40): the Add list by machine.
         addMachines: m.addMachines(configs),
       }
     }, (): RemoteMachinesState => ({ available: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] }))
@@ -410,7 +455,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     return codedConsent(await answer('remote prepare', REMOTE_STATE_TIMEOUT_MS, () => m.prepare(readConfig('configs'), configId), (): RemoteConsent => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
-  // 2.1.3-beta.32 (plan D38, D40, D41; planning #551): Connect, Add by the
+  // 2.1.3-beta.32 (plan D38, D40, D41): Connect, Add by the
   // machine itself, from the app window only. Step L5.5 (plan A8, A9): the
   // Add panel's key file path and the password typed there cross too, each
   // checked by its own rule in RemoteMachines.connect; the password goes to
@@ -425,7 +470,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     return codedConnect(await answer('remote connect', REMOTE_ACTION_TIMEOUT_MS, () => m.connect(req, readConfig('configs')), (): RemoteConnectAnswer => ({ ok: false, message: MACHINES_NO_ANSWER })))
   })
 
-  // 2.1.3-beta.32 (step L5.5; planning #551): Browse for the Add panel's key
+  // 2.1.3-beta.32 (step L5.5): Browse for the Add panel's key
   // file, from the app window only. The system's own file picker, over the
   // app window, opening in ~/.ssh with hidden files shown; the answer is the
   // path picked, or null. The app never opens or reads the file: Connect
@@ -462,13 +507,15 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     if (typeof did !== 'string' || !REMOTE_DID_RE.test(did)) return refuse(NOT_LISTED)
     return codedRemote(await answer('remote check', REMOTE_ACTION_TIMEOUT_MS, async () => {
       const r = await m.check(did)
+      // 2.1.3-beta.39 (containers under machines): a Check that passed also sweeps what a session left in a running container of the machine's entries, after its answer (it logs for itself).
+      if (r.ok) void sweepContainersOf(m, did)
       // 2.1.3-beta.20 section 3.1.6: a Check that passed reads the machine's accounts (the push carries them).
       if (r.ok) void readRemoteAccounts([did]).catch((err: Error) => logWarn(`[remote-helper] the accounts after a Check were not read (${err.message})`))
       return r
     }, () => refuse(MACHINES_NO_ANSWER)))
   })
 
-  // 2.1.3-beta.32 (plan D39, A8; planning #551): Rename in place, from the app
+  // 2.1.3-beta.32 (plan D39, A8): Rename in place, from the app
   // window only: a device id and a name the list bounds (machineNameProblem);
   // '' returns the machine to its own name. Nothing reaches the machine.
   ipcMain.handle(IPC.MACHINES_REMOTE_RENAME, async (event, did: unknown, name: unknown): Promise<RemoteActionResult> => {
@@ -479,6 +526,19 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // A string far past the bound is refused before it is read further.
     if (typeof name !== 'string' || name.length > 4 * REMOTE_MACHINE_NAME_MAX) return refuse(MACHINE_TEXT.nameRefused(`it is over ${REMOTE_MACHINE_NAME_MAX} characters`))
     return codedRemote(await answer('remote rename', REMOTE_STATE_TIMEOUT_MS, async () => m.rename(did, name), () => refuse(MACHINES_NO_ANSWER)))
+  })
+
+  // 2.1.3-beta.39 (containers under machines): save one container's entry on its machine, from the app
+  // window only. The request is exactly the machine's id, the container's name and its engine, mode,
+  // sudo and shell; any other field, or a value outside its set, is refused whole before the machine
+  // list is asked. Writes the machine's record; nothing reaches the machine.
+  ipcMain.handle(IPC.MACHINES_REMOTE_SAVE_CONTAINER, async (event, req: unknown): Promise<RemoteActionResult> => {
+    if (!trusted(event)) { logWarn('[machines] remote container save refused: not the app window'); return refuse(MACHINES_NOT_APP) }
+    const m = machines
+    if (!m) return refuse(REMOTE_NOT_AVAILABLE)
+    const save = readContainerSave(req)
+    if (!save) return refuse(CONTAINER_SAVE_REFUSED)
+    return codedRemote(await answer('remote container save', REMOTE_STATE_TIMEOUT_MS, () => m.saveContainer(save), () => refuse(MACHINES_NO_ANSWER)))
   })
 
   // 2.1.3-beta.20 section 3: each machine's accounts as its last read found them (no exec).
@@ -555,7 +615,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     return codedRemote(await answer('remote end', REMOTE_STATE_TIMEOUT_MS * 6, () => endRemoteTab(sessionId, did as string | undefined), () => refuse(MACHINES_NO_ANSWER)))
   })
 
-  // planning #498 (Restart Claude Code, or Codex, on its machine): the tab's
+  // Restart Claude Code, or Codex, on its machine: the tab's
   // next Restart ends its CLI there and launches it again on its conversation.
   // Nothing is ended here; the renderer's Restart follows an ok.
   ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown): Promise<RemoteActionResult> => {
@@ -576,6 +636,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // hook (where the list is made), as the machine leaves the list; not
     // here, where an answer past the wait says "no answer" while the Remove
     // still runs (2.1.3-beta.31, lane L12a).
-    return codedRemote(await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, () => m.remove(did, forget ? { forget: true } : {}), () => refuse(MACHINES_NO_ANSWER)))
+    return codedRemote(await answer('remote remove', REMOTE_REMOVE_TIMEOUT_MS, async () => {
+      // 2.1.3-beta.39: what a session left in a running container of the machine is removed before the machine goes, for as long as the sweep takes up to its bound.
+      await sweepContainersOf(m, did, CONTAINER_SWEEP_WAIT_MS)
+      return m.remove(did, forget ? { forget: true } : {})
+    }, () => refuse(MACHINES_NO_ANSWER)))
   })
 }

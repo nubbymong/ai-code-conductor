@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (planning #536, RC1; plan section 3.4, lane L7): the reading
+ * 2.1.3-beta.31 (RC1; plan section 3.4, lane L7): the reading
  * of Claude Code's screen says WHY it is not the ready prompt, in one word,
  * with its row counts and no screen text, and two of RC1's candidates are
  * fixed, each with its fixture, in the plan's test order:

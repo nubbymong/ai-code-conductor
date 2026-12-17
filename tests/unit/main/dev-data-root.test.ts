@@ -1,5 +1,5 @@
 /**
- * The data root of a dev or end-to-end run (aicc_planning#335): one function
+ * The data root of a dev or end-to-end run: one function
  * holds the rule that devSessionDataDir, helperRootDir and instanceRecordPath
  * follow. `CCC_E2E_DATA_DIR` first, packaged or not; else `CCC_DEV_DATA_DIR`
  * when the app is not packaged; a full (absolute) path only, by the rules of
@@ -7,7 +7,7 @@
  *
  * The same leaf reads "packaged" for code that cannot ask Electron
  * (runsFromAppArchive), and holds the one check on LOCALAPPDATA
- * (fullLocalAppData; aicc_planning#345).
+ * (fullLocalAppData).
  *
  * PURE: fixed inputs, no Electron. Only the last block reads files: three
  * source files, as text.

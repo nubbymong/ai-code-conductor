@@ -1,6 +1,6 @@
 /**
- * The Windows legs' host tools (plan 2.1.3-beta.30, step L7.3;
- * aicc_planning#492, #519, #530): tests/live/host-tools.ts reads a Windows
+ * The Windows legs' host tools (plan 2.1.3-beta.30, step L7.3):
+ * tests/live/host-tools.ts reads a Windows
  * leg from the environment, wraps each tool's PowerShell text in the plan's
  * C1 wrapper and reads its answers back. The live file that sends them over
  * ssh (tests/live/remote-windows-host.live.ts) runs only on the Windows

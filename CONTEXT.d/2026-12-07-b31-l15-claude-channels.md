@@ -1,4 +1,4 @@
-## 2026-12-07 -- beta.31 lane L15: channels in a Claude Code session (planning #544, part 1)
+## 2026-12-07 -- beta.31 lane L15: channels in a Claude Code session
 
 Premise: the owner, starting a Claude Code session with the extra CLI arguments
 `--dangerously-load-development-channels server:agent-orchestration`, was refused with the

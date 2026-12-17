@@ -20,7 +20,7 @@ import { createHomeChecker } from '../../helpers/home-guard-core.mjs'
 
 /**
  * The Remote helper e2e job of ci.yml (plan 2.1.3-beta.17, section A2, rule
- * 35; aicc_planning#411). It drives the app's remote-helper code against a
+ * 35). It drives the app's remote-helper code against a
  * localhost sshd on the Linux runner, so it must start ONLY on a dispatch
  * that names it, never on a pull request or a push, and must not be one of
  * the checks a PR or the release gate waits for: it is section evidence, like
@@ -44,7 +44,7 @@ const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: 
 const job = ci.jobs['remote-helper-e2e']
 const LIVE = 'tests/live/remote-helper-device.live.ts'
 /** The live files the Linux legs run, each on its leg's row (plan section 5.8): the seven checks and, from step L5.5, the no-CLI check. */
-const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
+const LIVE_FILES = ['remote-helper-device', 'remote-review', 'remote-paste', 'remote-restart', 'remote-password', 'remote-sudo', 'remote-container', 'remote-logind', 'remote-no-cli'].map((n) => `tests/live/${n}.live.ts`)
 
 // The helper's `run` request refuses an environment that names one variable
 // twice with the case ignored (helper/src/run.rs parse_request: "an environment
@@ -105,7 +105,7 @@ const BIN = 'helper/target/${{ matrix.helper_dir }}/aicc-helper'
 const forLeg = (run: string, e: Entry) => run.replace(/"/g, '').replace(/\$TARGET\b/g, e.target).replace(/\$HELPER_DIR\b/g, e.helper_dir)
 
 describe('ci.yml: the Remote helper e2e job runs only on a dispatch that names it', () => {
-  // 2.1.3-beta.29 (plan section 5.7, aicc_planning#519): one leg per Linux host system, side by side.
+  // 2.1.3-beta.29 (plan section 5.7): one leg per Linux host system, side by side.
   it('exists once, as a matrix of Linux legs that run side by side, each named by its leg and on its own runner', () => {
     expect(job).toBeDefined()
     expect(String(job.name)).toBe('Remote helper e2e (${{ matrix.leg }})')
@@ -493,7 +493,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).not.toMatch(/codex/i)
   })
 
-  // 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and a
+  // 2.1.3-beta.21 (plan phase 6): probes PV1 and PV2 and a
   // review on the machine, after the device check, never beside it. Its
   // caller is real Claude Code 2.1.332 (plan 6.3's CI line), the one install
   // the paste check runs, made before the machine is added and Checked.
@@ -667,7 +667,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_PASTE_CLAUDE', 'REMOTE_PASTE_CODEX']) expect(read('tests/live/remote-paste.live.ts')).toContain(v)
   })
 
-  // 2.1.3-beta.25 plan phase 5 (aicc_planning#481; ADR-032 R4): the paste
+  // 2.1.3-beta.25 plan phase 5 (ADR-032 R4): the paste
   // check's Codex case runs a real Codex 0.157.1, installed into a prefix of
   // its own with scripts off and named by path, never on the login PATH
   // except between the swap and restore steps on a `real-ci` entry (the
@@ -688,7 +688,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain("codex = need('REMOTE_PASTE_CODEX')")
   })
 
-  // planning #498: Restart Claude Code on its machine, keeping the
+  // Restart Claude Code on its machine, keeping the
   // conversation, with the real Claude Code the job installed, after the
   // paste check and its verdict, before the logind check changes logind.
   it('then runs the restart check: the real Claude Code the job installed, its own live file, retries off, its own report that must show a pass, before the logind check', () => {
@@ -728,7 +728,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toContain('checkTarget(target.host, ')
   })
 
-  // planning #544 part 2 (2.1.3-beta.31, lane L16.6, review recheck): the
+  // 2.1.3-beta.31, lane L16.6, review recheck: the
   // extra arguments check, by its own file, on the Linux legs after the
   // restart check and its verdict, with its own verdict. The sweeps below (a
   // verdict after every vitest step, a summary row per report) do not see
@@ -756,7 +756,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_EXTRA_ARGS_CLAUDE']) expect(live).toContain(v)
   })
 
-  // 2.1.3-beta.26 (planning #487): password sign-in through the session
+  // 2.1.3-beta.26: password sign-in through the session
   // helper, against a second sshd that takes a password and no key, after
   // the paste check and its verdict, before the upload.
   it('then runs the password sign-in check: a second sshd with password sign-in on and key sign-in off, a random password of the run given by a file\'s path only, its own live file, retries off, its own report that must show a pass', () => {
@@ -786,7 +786,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.if).toBe('${{ !cancelled() }}')
     expect(run.env?.REMOTE_PASSWORD_PORT).toBe('2223')
     expect(run.env?.REMOTE_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
-    // Review of planning #487: a key with a passphrase, its passphrase random, masked, in a 0600 file,
+    // A key with a passphrase, its passphrase random, masked, in a 0600 file,
     // given to ssh-keygen by an askpass that reads that file, never in an argument or a variable.
     expect(run.env?.REMOTE_PASSPHRASE_HOST).toBe('aicc-passphrase')
     expect(run.env?.REMOTE_PASSPHRASE_FILE).toBe('${{ runner.temp }}/sshd-password/passphrase')
@@ -819,7 +819,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(live).toMatch(/new AskpassBroker\(/)
   })
 
-  // 2.1.3-beta.26 (planning #488): sudo in a post-connect command and a
+  // 2.1.3-beta.26: sudo in a post-connect command and a
   // Terminal only tab's container through the session helper, after the
   // password check and its verdict, before the upload.
   it('then runs the sudo and container check: a random password of the run given by a file\'s path only, a sudoers rule that asks it for docker only, a container, its own live file, retries off, its own report that must show a pass', () => {
@@ -868,14 +868,157 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
     const live = read('tests/live/remote-sudo.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_SUDO_FILE', 'REMOTE_SUDO_CONTAINER']) expect(live).toContain(v)
-    // The app's own way of making a Terminal only tab: its container's entry, its sudo answer, its launch.
-    // planning #488's review: by the app's own function (the one plainTerminalPty starts it with), never a copy of it.
+    // The app's own way of making a Terminal only tab: its sudo answer, its launch; and (2.1.3-beta.39) of opening a container for a tab.
+    // By the app's own functions (the ones plainTerminalPty and its container start use), never a copy of them.
     expect(live).toContain('plainTerminalLaunchOf(id, ')
+    expect(live).toContain('openContainer(')
     expect(live).not.toMatch(/\bplainTerminalOf\(|\bremotePlainLaunchSpec\(/)
-    expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, ssh, m, /)
+    expect(read('src/main/remote-helper/index.ts')).toMatch(/function plainTerminalPty\([\s\S]*?plainTerminalLaunchOf\(sessionId, sshHere, m, /)
+    expect(read('src/main/remote-helper/index.ts')).toMatch(/function containerStartOf\([\s\S]*?openContainer\(cd, host, run\.entry, password\)/)
   })
 
-  // planning #489 (ADR-030 P3 on a clean-up host, its fallback): a machine
+  // 2.1.3-beta.39, PR 2's second round: the runner's account is in the docker group, so the first container row
+  // ran the engine by the account itself and the saved-password way never ran on a real sudo (sudo-readings.json
+  // said "the engine run by its user"). The second row takes the account's reach to the engine's socket away
+  // (its own rule lets it change the mode), runs the way, and puts the mode back in a finally, with a fallback
+  // in afterAll for a step that died between.
+  it('has a container row with the account kept from the engine, the engine run under sudo with the saved password read through, the socket\'s mode put back in a finally', () => {
+    const live = read('tests/live/remote-sudo.live.ts')
+    const row = live.slice(live.indexOf("it('a Terminal only tab in the container with the account kept from the engine"), live.indexOf("it('a wrong saved password"))
+    expect(row.length).toBeGreaterThan(500)
+    // The reach is taken away by the account's own NOPASSWD rule, and read back as gone.
+    expect(row).toContain('sudo -n chmod 0600 ${SOCKET}')
+    expect(row).toContain('not.toContain(\'OWN-REACH:0\')')
+    // The way that ran is the saved password's: the record says stdin, and the app's own line says so.
+    expect(row).toContain("expect(opened.machine.container?.sudo).toBe('stdin')")
+    expect(row).toContain("l.endsWith('with sudo and the config\\'s saved password')")
+    // The tab reads its marker and the helper's folder goes.
+    expect(row).toContain("'cat /aicc-e2e-mark\\r'")
+    expect(row).toContain('NO-AICC-FOLDER')
+    // The mode is put back in the row's finally and, for a row that died, in afterAll.
+    const fin = row.slice(row.indexOf('} finally {'))
+    expect(fin).toContain('sudo -n chmod ${was} ${SOCKET}')
+    expect(live.slice(live.indexOf('afterAll(() => {'), live.indexOf('afterEach(async'))).toContain('sudo -n chmod ${socketMode} ${SOCKET}')
+  })
+
+  // 2.1.3-beta.39, PR 2's second round: the head the app sends (host-scripts.ts SUDO_STDIN_HEAD, imported, never copied) is
+  // run on this runner's real sudo and the login shell ssh runs it under, and so is the same script with its sudo -n last;
+  // both are read into sudo-readings.json (the second is read, not asserted: a real sudo decides for itself whether a ticket
+  // made for one parent is found from another).
+  it('has a row that runs the exec head the app sends on the real sudo, and reads the same script with its sudo -n last into the readings', () => {
+    const live = read('tests/live/remote-sudo.live.ts')
+    expect(live).toContain("import { SUDO_STDIN_HEAD } from '../../src/main/remote-helper/host-scripts'")
+    const row = live.slice(live.indexOf("it('the exec head on the real sudo"), live.indexOf("it('a wrong saved password"))
+    expect(row.length).toBeGreaterThan(400)
+    // The head as sent is asserted under /bin/sh and under bash; the last-sudo-n variants are readings only.
+    expect(row).toContain("['head-as-sent', SUDO_STDIN_HEAD, true]")
+    expect(row).toContain("['head-as-sent-under-bash', withBash(SUDO_STDIN_HEAD), true]")
+    expect(row).toContain("['head-with-last-sudo-n', lastSudoN(SUDO_STDIN_HEAD), false]")
+    expect(row).toContain("['head-with-last-sudo-n-under-bash', withBash(lastSudoN(SUDO_STDIN_HEAD)), false]")
+    expect(row).toContain("expect(got.out, name).toContain('HEAD-STATUS:0')")
+    expect(row).toContain("lastSudoN = (head: string): string => head.replace('; exit $?', '')")
+    expect(read('src/main/remote-helper/host-scripts.ts')).toContain('; exit $?')
+  })
+
+  // 2.1.3-beta.39, PR 2's second round (the independent review: the machine-side script's own file had never run, because
+  // the `test` job does not start on a dispatch, and the head's `sudo -n` ran in place of its shell on dash and on bash 5.1
+  // and later): the container script's real-shell file and the sudo head's, on every Linux entry, right after the container
+  // check's verdict and before the logind check, then their verdict, and their row in the leg's summary. Each registers
+  // a row for each shell that is there, so a run counts no skipped row as not passed (scripts/ci/vitest-ran.mjs).
+  it('then runs the container scripts\' real-shell rows on every Linux entry, right after the container check\'s verdict, retries off, with a report of its own, then its verdict, and its row is in the summary', () => {
+    const steps = job.steps
+    const ids = steps.map(stepId)
+    const at = ids.indexOf('Fail the container check when no test ran, or one did not pass') + 1
+    expect(at).toBeGreaterThan(0)
+    expect(ids[at]).toBe("Run the container scripts' real-shell rows on this runner's sh family (container script and sudo head)")
+    expect(ids[at + 1]).toBe('Fail the container real-shell rows when no test ran, or one did not pass')
+    expect(String(steps[at + 2].name)).toMatch(/^Provision a logind that ends/)
+    const [runStep, verdict] = [steps[at], steps[at + 1]]
+    for (const s of [runStep, verdict]) {
+      expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+      for (const m of [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+    }
+    const cmd = String(runStep.run).trim()
+    // 2.1.3-beta.39 (CON39 PR 4): and the frame a Windows machine's container exec runs in the container's shell, which no other dispatched job reaches.
+    expect(cmd).toBe('npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts tests/unit/remote-helper/windows-container-frame-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"')
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-container-real-shell.json' })
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'container script and sudo head real-shell rows (sh family)' vitest-container-real-shell.json")
+    // Each file is a CI-only one (its first line is the quarantine header), and none skips a row on a POSIX system.
+    for (const file of ['tests/unit/remote-helper/container-script-sh.test.ts', 'tests/unit/remote-helper/container-exec-head-sh.test.ts', 'tests/unit/remote-helper/windows-container-frame-sh.test.ts']) {
+      const text = read(file)
+      expect(text.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `), file).toBe(true)
+      expect(text, file).not.toMatch(/\bit\.skipIf|\.skip\(|\.todo\(/)
+    }
+  })
+
+  // 2.1.3-beta.39 (CON39 PR 4, the fix round): the head before a Mac's container exec is run by each login shell the runner has
+  // (container-exec-head-sh.test.ts), and a runner has no tcsh by default, which is the shell that reads `$PATH:/` as a modifier:
+  // the sshd step installs it (tcsh brings csh with it where its package gives one), before the rows run.
+  it('installs tcsh in the provisioning step of every Linux entry, before the container scripts\' real-shell rows, so the login-shell rows for tcsh and csh have a shell to find', () => {
+    const ids = job.steps.map(stepId)
+    const prov = ids.indexOf('Provision an ephemeral key-auth sshd')
+    expect(prov).toBeGreaterThan(-1)
+    expect(String(job.steps[prov].run)).toMatch(/apt-get install -y -qq [^\n]*\btcsh\b/)
+    expect(prov).toBeLessThan(ids.indexOf("Run the container scripts' real-shell rows on this runner's sh family (container script and sudo head)"))
+  })
+
+  // 2.1.3-beta.39 (lane CPC39): the machine step's wrapper and the head of a container exec are each run by every login shell the
+  // runner has (machine-step-real-shell.test.ts: sh, dash, bash, ksh, zsh; container-exec-head-sh.test.ts: those and fish, tcsh,
+  // csh), and a runner has no zsh, fish or ksh by default: the sshd step installs them with tmux and tcsh, before any of those rows run.
+  it('installs zsh, fish and ksh in the provisioning step of every Linux entry, before the real-shell rows that look for them', () => {
+    const ids = job.steps.map(stepId)
+    const prov = ids.indexOf('Provision an ephemeral key-auth sshd')
+    expect(prov).toBeGreaterThan(-1)
+    const line = String(job.steps[prov].run).split('\n').find((l) => /apt-get install -y -qq/.test(l)) ?? ''
+    for (const shell of ['zsh', 'fish', 'ksh']) expect(line, shell).toMatch(new RegExp(`apt-get install -y -qq [^\\n]*\\b${shell}\\b`))
+    for (const after of ["Run the container scripts' real-shell rows on this runner's sh family (container script and sudo head)", "Run the machine step's real-shell rows on this runner's sh family (lane CPC39)"]) {
+      expect(ids.indexOf(after), after).toBeGreaterThan(prov)
+    }
+  })
+
+  // 2.1.3-beta.39 (containers under machines, PR 2): the probes of the session
+  // helper inside a container, after the sudo check and its verdict, before the
+  // logind check and the upload.
+  it('then runs the container check: a running container and a stopped one of its own, its own live file, retries off, its own report that must show a pass', () => {
+    const at = (start: string) => names().findIndex((n) => n.startsWith(start))
+    const prov = step('Provision a running container and a stopped one for the container check')
+    const lines = String(prov.run).trim().split('\n').map((l) => l.trim())
+    expect(prov.if).toBe('${{ !cancelled() }}')
+    expect(lines[0]).toBe('set -euo pipefail')
+    expect(lines).toContain("docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 7200'")
+    // The second one is made and never started: the check starts it itself.
+    expect(lines).toContain("docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 7200'")
+    const run = step('Run the container check on the machine')
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx vitest run --config vitest.live.config.ts tests/live/remote-container.live.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retry=0')
+    expect(cmd.match(/--retry\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--passWithNoTests|\|\||continue-on-error/)
+    expect(cmd).toContain('--outputFile.json="$REMOTE_HELPER_OUT/vitest-container.json"')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
+    expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
+    expect(run.env?.REMOTE_CONTAINER_RUNNING).toBe('aicc-e2e-probe')
+    expect(run.env?.REMOTE_CONTAINER_STOPPED).toBe('aicc-e2e-cold')
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_CONTAINER_RUNNING', 'REMOTE_CONTAINER_STOPPED', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT'])
+    const check = step('Fail the container check when no test ran')
+    expect(String(check.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe('${{ runner.temp }}/remote-helper-e2e/vitest-container.json')
+    expect(at('Provision a running container and a stopped one')).toBeGreaterThan(at('Fail the sudo check when no test ran'))
+    expect(at('Run the container check on the machine')).toBeGreaterThan(at('Provision a running container and a stopped one'))
+    expect(at('Fail the container check when no test ran')).toBeGreaterThan(at('Run the container check on the machine'))
+    expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the container check when no test ran'))
+    const live = read('tests/live/remote-container.live.ts')
+    for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_CONTAINER_RUNNING', 'REMOTE_CONTAINER_STOPPED']) expect(live).toContain(v)
+    // The summary lists it beside the others.
+    expect(String(step('List the checks the leg ran in its summary').run)).toContain("row 'container check' vitest-container.json")
+  })
+
+  // ADR-030 P3 on a clean-up host, its fallback: a machine
   // whose logind ends a login's processes at its end, after the sudo check
   // and its verdict, before the upload.
   it('then runs the logind check: KillUserProcesses=yes read back from logind, linger off, a third sshd whose logins are logind sessions, its own live file, retries off, its own report that must show a pass', () => {
@@ -909,7 +1052,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(run.env?.REMOTE_LOGIND_PORT).toBe('2224')
     expect(run.env?.REMOTE_HELPER_BIN).toBe(BIN)
     expect(run.env?.REMOTE_HELPER_MANIFEST).toBe(DEV_MANIFEST)
-    // planning #489's review: the real Claude Code the job installed, for the Claude Code tab there.
+    // The real Claude Code the job installed, for the Claude Code tab there.
     expect(run.env?.REMOTE_LOGIND_CLAUDE).toBe('${{ steps.claudebin.outputs.bin }}')
     expect(Object.keys(run.env ?? {}).sort()).toEqual(['REMOTE_HELPER_BIN', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_MANIFEST', 'REMOTE_HELPER_OUT', 'REMOTE_LOGIND_CLAUDE', 'REMOTE_LOGIND_PORT'])
     const check = step('Fail the logind check when no test ran')
@@ -922,7 +1065,7 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(at('Upload the two programs')).toBeGreaterThan(at('Fail the logind check when no test ran'))
     const live = read('tests/live/remote-logind.live.ts')
     for (const v of ['REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_BIN', 'REMOTE_HELPER_MANIFEST', 'REMOTE_LOGIND_PORT', 'REMOTE_LOGIND_CLAUDE']) expect(live).toContain(v)
-    // planning #489's review: the Claude Code tab by the app's own launch, held by the anchor, its next start by the conversation's id.
+    // The Claude Code tab by the app's own launch, held by the anchor, its next start by the conversation's id.
     expect(live).toContain('remoteLaunchOf(claudeRemoteLaunch, m, ')
     expect(live).toContain('kind: \'away\', anchored: true, signals: claudeSignals')
     expect(live).toContain('claudeRemoteConversation(e.payload)')
@@ -993,13 +1136,13 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
   })
 
   it('has a job timeout, which no step raises', () => {
-    // planning #498: 40 (was 30), for the restart check's real Claude Code starts.
+    // 40 (was 30), for the restart check's real Claude Code starts.
     expect(job['timeout-minutes']).toBe(40)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
 
-// 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519): the
+// 2.1.3-beta.29 (plan section 5.7, step L5.6): the
 // Mac host legs, a job of their own, and its first part: zsh, the sshd
 // cascade (fact F5), and on the macos-arm64 entry the two CLIs (fact F7) and
 // the keychain readings of plan section 5.9 (fact F9).
@@ -1253,7 +1396,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
   })
 })
 
-// 2.1.3-beta.29 (plan section 5.7, step L5.8; aicc_planning#490, #519): the
+// 2.1.3-beta.29 (plan section 5.7, step L5.8): the
 // macOS job's second part, on every entry: the helper and the fake CLI built
 // for the entry's target and signed ad hoc, the manifest, tmux, the fake CLI
 // as `claude` on the login PATH, the device check and the folder check.
@@ -1458,13 +1601,22 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
     expect(verdict.env).toEqual(step('Fail the restart check when no test ran').env)
     expect(macAt('Run the restart check on the machine')).toBe(macAt('Fail the folder check when no test ran') + 1)
-    // Then the session folder's real-shell rows (lane L7 part 2f's fix round) and the journals script's (aicc_planning#570), both pinned below, the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
+    // Then the session folder's real-shell rows (lane L7 part 2f's fix round) and the journals script's, both pinned below, the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].name)).toBe('Fail the real-shell rows when no test ran, or one did not pass')
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe("Run the journals script's real-shell rows on this runner's sh")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 4].name)).toBe('Fail the journals real-shell rows when no test ran, or one did not pass')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 5].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 6].uses)).toMatch(/^actions\/setup-python@/)
+    // 2.1.3-beta.39 (lane LEG39, PR 1): the tmux re-attach step's real-shell rows and their verdict follow the journals script's.
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 5].name)).toBe("Run the tmux re-attach step's real-shell rows on this runner's sh family and tmux (lane LEG39)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 6].name)).toBe('Fail the tmux re-attach real-shell rows when no test ran, or one did not pass')
+    // 2.1.3-beta.39 (lane CPC39): the machine step's real-shell rows and their verdict follow the tmux re-attach step's.
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 7].name)).toBe("Run the machine step's real-shell rows on this runner's sh family (lane CPC39)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 8].name)).toBe('Fail the machine step real-shell rows when no test ran, or one did not pass')
+    // 2.1.3-beta.39 (lane LEG39, PR 4): the opens-a-shell real-shell rows and their verdict follow the machine step's.
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 9].name)).toBe("Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 10].name)).toBe('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 11].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 12].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -1640,7 +1792,7 @@ describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries of
   })
 })
 
-// Plan 2.1.3-beta.30, step L7.1 (section 6; aicc_planning#492, #519, #530): the
+// Plan 2.1.3-beta.30, step L7.1 (section 6): the
 // first-hour facts about a Windows host, read on GitHub's own Windows runners,
 // and F21 on ubuntu-latest. Dispatch-only evidence like the jobs above, never a
 // gate: none of the required checks, needed by no job, and named by an input of
@@ -1948,7 +2100,7 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
   })
 })
 
-// Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
+// Plan 2.1.3-beta.30, step L7.2 (C9): the
 // Windows host legs, a job of their own on the same dispatch as the Linux and
 // macOS jobs. Its first part sets each runner up as a Windows host and proves
 // the sign-ins with a trivial script per account; no helper is connected yet.
@@ -2229,6 +2381,30 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(String(winStep('List the set-up readings').run)).toContain("'windows-host-readings-x64-node.json'")
   })
 
+  // 2.1.3-beta.39 (lane CPC39): a container config's own post-connect command runs on a Windows machine first, as a one-shot step of its
+  // own through the real helper; each form the step takes (cmd.exe's one line and its file, Windows PowerShell's and PowerShell 7's encoded
+  // script, Git Bash's wrapper) is run there by the live file's E14 round, under every shell the leg runs, after E13's.
+  it('the Windows live file runs the machine step through the real helper under every shell it runs (E14): its status 0 and 3, the command on no process\'s command line, the cmd.exe file holding the command while it runs', () => {
+    const file = read('tests/live/remote-windows-host.live.ts')
+    expect(file).toContain("{ id: 'E14', what: ")
+    expect(file).toContain('async function machineStepOn(r: Round, shell: ShellId): Promise<void> {')
+    expect(file).toContain("it(`E14 a container config's post-connect command under ${SHELLS[shell].name} runs on the machine as a step of its own, and its exit status is what the tab is told`, async () => {")
+    expect(file).toContain("ran('E14', r.name)")
+    // Under every shell the leg runs: not gated to cmd.exe and Git Bash as E13 is.
+    const at = file.indexOf("it(`E14 ")
+    expect(file.slice(Math.max(0, at - 120), at)).not.toMatch(/if \(shell === /)
+    // Both statuses are read, and the cmd.exe file form with its file.
+    const round = file.slice(file.indexOf("const MARK = 'AICC-E14-MARK'"), file.indexOf('/** E6: a partner terminal opens'))
+    expect(round).toContain('async function machineStepOn(r: Round, shell: ShellId): Promise<void> {')
+    expect(round).toContain('expect(t.exit()).toBe(0)')
+    expect(round).toContain('expect(t.exit()).toBe(3)')
+    expect(round).toContain("expect(processesWith(MARK), 'the command is on no process command line').toEqual([])")
+    expect(round).toContain("expect(fileText, 'the command file holds the command while the step runs').toContain(MARK)")
+    // The step is the app's own (session.ts), never a form made here.
+    expect(round).toContain('machineStepLaunchSpec(')
+    expect(round).toContain('asStep: true')
+  })
+
   it('runs the restart check (E9, fact F11) on both legs after the live file, then on windows-x64 the passphrase key and the password check (E10), each check followed by its own verdict (plan steps L7.5 and L7.9)', () => {
     const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
     const order = ['Fail the Windows host live file', 'Run the restart check on the Windows host', 'Fail the restart check', 'Make a key with a passphrase', 'Run the password sign-in check on the Windows host', 'Fail the password check']
@@ -2468,7 +2644,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
 })
 
 // Plan 2.1.3-beta.30, step L7.7 (section 5: the test "fails when a host row
-// has no leg"; aicc_planning#519: each new system lands with its own CI leg).
+// has no leg"; each new system lands with its own CI leg).
 // Every row of the helper table is the row of exactly one entry of the three
 // Remote helper e2e jobs, and every entry's row is one of the table's. Both
 // Windows entries are pinned one by one above (step L7.2).
@@ -2520,7 +2696,7 @@ describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta
   })
 })
 
-// Plan 2.1.3-beta.30, step L7.6 (aicc_planning#491, #519): the real app
+// Plan 2.1.3-beta.30, step L7.6: the real app
 // (tests/e2e/remote-app-machine.spec.ts) through #519's E1 to E9, on the
 // Linux job's linux-x64 entry and the macOS job's macos-arm64 entry, each
 // after every module check of its entry; and step L7.9: on the linux-x64
@@ -2610,9 +2786,9 @@ function playwrightProblems(steps: Step[]): string[] {
 describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.1.3-beta.30, step L7.6), and the saved passwords (step L7.9)', () => {
   it('runs on the Linux job\'s linux-x64 entry only, after every module check and before the summary, in its order, whenever the job was not cancelled', () => {
     const ids = job.steps.map(stepId)
-    // Lane L7 part 2f's fix round and aicc_planning#570: after the session folder's real-shell rows and the journals script's, which follow the logind check (pinned below).
-    const start = ids.indexOf('Fail the journals real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 5).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's, (lane CPC39) the machine step's and (LEG39, PR 4) the opens-a-shell rows', which follow the logind check (pinned below).
+    const start = ids.indexOf('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 11).toBe(ids.indexOf('Fail the logind check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + LINUX_APP_STEPS.length)).toEqual(LINUX_APP_STEPS)
     expect(ids[start + LINUX_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of job.steps.slice(start, start + LINUX_APP_STEPS.length)) {
@@ -2624,9 +2800,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
 
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
-    // Lane L7 part 2f's fix round and aicc_planning#570: after the session folder's real-shell rows and the journals script's, which follow the restart check (pinned below).
-    const start = ids.indexOf('Fail the journals real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 5).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
+    // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's, (lane CPC39) the machine step's and (LEG39, PR 4) the opens-a-shell rows', which follow the restart check (pinned below).
+    const start = ids.indexOf('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass') + 1
+    expect(start - 11).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
@@ -2716,7 +2892,12 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(macRun.env?.REMOTE_APP_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
     expect(macRun.env?.REMOTE_APP_PASSWORD_USER).toBe('aiccpw')
     expect(macRun.env?.REMOTE_APP_KEYCHAIN).toBe(`${String(macStep('Make a keychain of the run\'s').env?.K)}/app.keychain-db`)
-    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'XDG_RUNTIME_DIR'])
+    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'])
+    // 2.1.3-beta.39: the upgrade spec's container config starts in the container check's own container (still running).
+    expect(linuxRun.env?.REMOTE_UPGRADE_CONTAINER).toBe('aicc-e2e-probe')
+    const order = names()
+    expect(order.findIndex((n) => n.startsWith('Run the app machine check, the real app on this runner (linux-x64'))).toBeGreaterThan(order.findIndex((n) => n.startsWith('Run the container check on the machine')))
+    expect(read('tests/e2e/upgrade-migration.spec.ts')).toContain('REMOTE_UPGRADE_CONTAINER')
     // The keyring and the D-Bus session in a runtime folder of the run's, made by the password step (0700 under its umask):
     // the logind check took /run/user/<uid> away, and a keyring there made no control socket (second dispatch: basic_text).
     expect(linuxRun.env?.XDG_RUNTIME_DIR).toBe('${{ runner.temp }}/app-e2e/xdg')
@@ -2897,7 +3078,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     for (const e of ['E1', 'E2', 'E3', 'E4', 'E5', 'E6', 'E7']) expect(spec, e).toMatch(new RegExp(`\\btest\\('${e}: `))
     // Every value the run steps give it, read by it (the keyring file and the report name are the job's and Playwright's).
     for (const s of [step('Run the app machine check'), macStep('Run the app machine check')]) {
-      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
+      for (const k of Object.keys(s.env ?? {}).filter((x) => !['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'].includes(x))) expect(spec, k).toContain(k)
     }
     expect(spec).toContain('safeStorage.getSelectedStorageBackend()')
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")
@@ -3155,7 +3336,7 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     // This runner's ssh config, as found, put back after the run.
     expect(spec).toContain('sshConfigAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null')
     expect(spec).toContain('if (sshConfigAsFound) fs.writeFileSync(SSH_CONFIG, sshConfigAsFound)')
-    // A post-connect command before a CLI does not run under Git Bash (route.ts windowsGitBashCli): the run needs cmd.exe or a PowerShell.
+    // This run's post-connect command is written for cmd.exe and the PowerShells; Git Bash's is the live file's E13 round (2.1.3-beta.39, LEG39 PR 3).
     // In cmd.exe the name and value in quotes, as the live file's own (no space ends up in the value).
     expect(spec).toContain('postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === \'cmd\' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = \'${PC_MARK}\'`,')
     expect(read('tests/live/remote-windows-host.live.ts')).toContain('sets: (t) => `set "AICC_E2E_MARK=from-command" & echo T5:${t}`,')
@@ -3625,7 +3806,7 @@ describe('ci.yml: the session folder\'s real-shell rows on every Linux and Mac e
   })
 })
 
-// aicc_planning#570 (beta.33 lane V5's review round, an independent recheck): the `journals`
+// beta.33 lane V5's review round, an independent recheck: the `journals`
 // script's sh block had never run on a real sh (the `test` job does not start on a dispatch, and
 // the session folder's step runs another file), so its write path had only text pins behind it.
 // Its file on every Linux and Mac entry, right after the session folder's verdict, then its own
@@ -3701,6 +3882,172 @@ describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac 
     expect(judge({ numTotalTests: 8, numPassedTests: 8, numFailedTests: 0, testResults: [] }).ok).toBe(true)
     expect(judge({ numTotalTests: 8, numPassedTests: 7, numFailedTests: 0, testResults: [] }).ok).toBe(false)
     expect(judge({ numTotalTests: 0, numPassedTests: 0, numFailedTests: 0, testResults: [] }).ok).toBe(false)
+  })
+})
+
+// 2.1.3-beta.39 (lane LEG39, PR 1): an independent review found the tmux re-attach step's
+// real-shell file never ran in CI (the `test` job does not start on a dispatch). Its file on
+// every Linux and Mac entry, right after the journals script's verdict, then its own verdict
+// and its row in the leg's summary, on the same footing as the journals script's. The file
+// registers each system's rows on that system only (no skipped row fails the verdict), and
+// an entry with no tmux fails its own row.
+describe('ci.yml: the tmux re-attach step\'s real-shell rows on every Linux and Mac entry', () => {
+  const RUN = 'npx vitest run tests/unit/remote-helper/tmux-reattach-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-tmux-reattach-real-shell.json"'
+  const rows: Array<[string, () => Job, () => Entry[]]> = [
+    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
+    ['macOS', () => mac, () => macLegs()],
+  ]
+  for (const [name, j, legs] of rows) {
+    it(`runs on every ${name} entry right after the journals script's verdict, whenever the job was not cancelled, with retries off and a report of its own, then its verdict, and its row is in the summary`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf('Fail the journals real-shell rows when no test ran, or one did not pass') + 1
+      expect(at).toBeGreaterThan(0)
+      expect(ids[at]).toBe("Run the tmux re-attach step's real-shell rows on this runner's sh family and tmux (lane LEG39)")
+      expect(ids[at + 1]).toBe('Fail the tmux re-attach real-shell rows when no test ran, or one did not pass')
+      const [runStep, verdict] = [steps[at], steps[at + 1]]
+      expect(legs().length).toBe(2)
+      for (const s of [runStep, verdict]) {
+        expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+        for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+      }
+      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+      expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-tmux-reattach-real-shell.json' })
+      expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+      // Its report is its own: neither the journals script's verdict nor the session folder's reads it, and this one reads neither.
+      expect(String(runStep.run)).not.toContain('vitest-journals-real-shell.json')
+      expect(String(runStep.run)).not.toContain('vitest-folder-real-shell.json')
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'tmux re-attach step real-shell rows (sh family and tmux, lane LEG39)' vitest-tmux-reattach-real-shell.json")
+    })
+
+    it(`installs tmux on the ${name} job before the step runs (the real-tmux rows have a tmux to find)`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf("Run the tmux re-attach step's real-shell rows on this runner's sh family and tmux (lane LEG39)")
+      const installs = steps.slice(0, at).filter((s) => /\btmux\b/.test(String(s.run ?? '')) && /(apt-get install|brew install|\binstall -m 755)/.test(String(s.run ?? '')))
+      expect(installs.length, 'a step before it installs tmux').toBeGreaterThan(0)
+    })
+  }
+
+  it('the file carries the quarantine header (CI only), registers each system\'s rows on that system only, and fails its own row, not skips, where an e2e leg has no tmux', () => {
+    const file = read('tests/unit/remote-helper/tmux-reattach-sh.test.ts')
+    // Its first line is the quarantine header (its two words split here, so this file is not taken for one).
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain("if (POSIX) describe('the tmux re-attach step on real shells (2.1.3-beta.39)', () => {")
+    expect(file).toContain("if (REAL_TMUX || E2E_LEG) describe('the tmux re-attach step against a real tmux (2.1.3-beta.39)', () => {")
+    expect(file).toContain("if (!POSIX) describe('the tmux re-attach step on a system with no /bin/sh (2.1.3-beta.39)', () => {")
+    expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
+    expect(file).toContain('const E2E_LEG = POSIX && !!process.env.REMOTE_HELPER_OUT')
+    expect(file).toContain("it('has a real tmux on the runner (the remote-helper-e2e legs install one)', () => {")
+  })
+})
+
+// 2.1.3-beta.39, lane CPC39: a container config's own command runs on its machine first, as a one-shot step of its own through the
+// session helper; its fixed texts (the sh family's wrapper) run on every Linux and Mac entry's real shells, after the tmux re-attach
+// step's rows, then their own verdict and their row in the leg's summary. The file registers each system's rows on that system only,
+// so a run on one counts no skipped row as not passed (scripts/ci/vitest-ran.mjs); the Windows rows of the same file run in the
+// Windows unit parts (the full suite, sharded), where it is one more file.
+describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac entry (lane CPC39)', () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 2): the same report also holds a post-connect command on a login shell outside the sh family (post-connect-login-shells-real.test.ts).
+  const RUN = 'npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"'
+  const rows: Array<[string, () => Job, () => Entry[]]> = [
+    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
+    ['macOS', () => mac, () => macLegs()],
+  ]
+  for (const [name, j, legs] of rows) {
+    it(`runs on every ${name} entry right after the tmux re-attach step's verdict, whenever the job was not cancelled, with retries off and a report of its own, then its verdict, and its row is in the summary`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf('Fail the tmux re-attach real-shell rows when no test ran, or one did not pass') + 1
+      expect(at).toBeGreaterThan(0)
+      expect(ids[at]).toBe("Run the machine step's real-shell rows on this runner's sh family (lane CPC39)")
+      expect(ids[at + 1]).toBe('Fail the machine step real-shell rows when no test ran, or one did not pass')
+      const [runStep, verdict] = [steps[at], steps[at + 1]]
+      expect(legs().length).toBe(2)
+      for (const s of [runStep, verdict]) {
+        expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+        for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+      }
+      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+      expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-machine-step-real-shell.json' })
+      expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+      // Its report is its own: no other real-shell verdict reads it, and this one reads none of theirs.
+      for (const other of ['vitest-journals-real-shell.json', 'vitest-folder-real-shell.json', 'vitest-tmux-reattach-real-shell.json', 'vitest-container-real-shell.json']) expect(String(runStep.run)).not.toContain(other)
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'machine step real-shell rows (sh family, lane CPC39)' vitest-machine-step-real-shell.json")
+    })
+  }
+
+  it('the file of the login shell rows carries the quarantine header (CI only), registers each shell\'s rows where the shell is, and always has a row that passes where there is none', () => {
+    const file = read('tests/unit/remote-helper/post-connect-login-shells-real.test.ts')
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain("if (!POSIX || found === '') continue")
+    expect(file).toContain("describe('where these rows run (LEG39 PR 2)', () => {")
+    expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
+  })
+
+  it('the Linux legs install Debian\'s csh beside tcsh, so the csh rows also run the Berkeley csh (with tcsh alone, /bin/csh answers as tcsh), and a pseudo-terminal driver is there for the Ctrl-C rows (LEG39 PR 2, review round 1)', () => {
+    const yml = read('.github/workflows/ci.yml')
+    expect(yml).toContain('openssh-server netcat-openbsd tmux tcsh csh zsh fish ksh')
+    const file = read('tests/unit/remote-helper/post-connect-login-shells-real.test.ts')
+    expect(file).toContain("'bsd-csh'")
+    expect(file).toContain("from './pty-driver'")
+    // The driver is Python's pty (the runners have python3), not the app's node-pty build.
+    expect(read('tests/unit/remote-helper/pty-driver.ts')).toContain('import fcntl, json, os, pty, select, struct, sys, termios, time')
+  })
+
+  it('the file carries the quarantine header (CI only), and registers each system\'s rows on that system only', () => {
+    const file = read('tests/unit/remote-helper/machine-step-real-shell.test.ts')
+    // Its first line is the quarantine header (its two words split here, so this file is not taken for one).
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain("if (POSIX) describe('the machine step on the real sh family (CPC39: MACHINE_STEP_WRAPPER)', () => {")
+    expect(file).toContain("if (WIN) describe('the machine step on the real Windows shells (CPC39)', () => {")
+    expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
+  })
+})
+
+// 2.1.3-beta.39, lane LEG39 (PR 4): a CLI tab whose post-connect command opens a shell of a closed table has the CLI made that shell's own
+// command, run through a fixed wrapper (session.ts POST_CONNECT_OPENS_WRAPPER). The launch runs on every Linux and Mac entry's real shells
+// with stand-in programs, right after the machine step's verdict, then its own verdict and its own row in the leg's summary. Its Windows part
+// is one pure row, run in the Windows unit parts (the full suite, sharded).
+describe('ci.yml: the opens-a-shell real-shell rows on every Linux and Mac entry (lane LEG39, PR 4)', () => {
+  const RUN = 'npx vitest run tests/unit/remote-helper/post-connect-opens-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-opens-real-shell.json"'
+  const rows: Array<[string, () => Job, () => Entry[]]> = [
+    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
+    ['macOS', () => mac, () => macLegs()],
+  ]
+  for (const [name, j, legs] of rows) {
+    it(`runs on every ${name} entry right after the machine step's verdict, whenever the job was not cancelled, with retries off and a report of its own, then its verdict, and its row is in the summary`, () => {
+      const steps = j().steps
+      const ids = steps.map(stepId)
+      const at = ids.indexOf('Fail the machine step real-shell rows when no test ran, or one did not pass') + 1
+      expect(at).toBeGreaterThan(0)
+      expect(ids[at]).toBe("Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)")
+      expect(ids[at + 1]).toBe('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass')
+      const [runStep, verdict] = [steps[at], steps[at + 1]]
+      expect(legs().length).toBe(2)
+      for (const s of [runStep, verdict]) {
+        expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
+        for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
+      }
+      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
+      expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-opens-real-shell.json' })
+      expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+      // Its report is its own: no other real-shell verdict reads it, and this one reads none of theirs.
+      for (const other of ['vitest-journals-real-shell.json', 'vitest-folder-real-shell.json', 'vitest-tmux-reattach-real-shell.json', 'vitest-container-real-shell.json', 'vitest-machine-step-real-shell.json']) expect(String(runStep.run)).not.toContain(other)
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'opens-a-shell real-shell rows (sh family, lane LEG39 PR 4)' vitest-opens-real-shell.json")
+    })
+  }
+
+  it('the file carries the quarantine header (CI only), registers its system rows on that system only, and a command the table does not take is refused on every system', () => {
+    const file = read('tests/unit/remote-helper/post-connect-opens-real-shell.test.ts')
+    // Its first line is the quarantine header (its two words split here, so this file is not taken for one).
+    expect(file.split('\n')[0].startsWith(`// ${'HOST'} ${'QUARANTINE'}: `)).toBe(true)
+    expect(file).toContain("if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the real sh family (LEG39 PR 4: POST_CONNECT_OPENS_WRAPPER)', () => {")
+    expect(file).toContain("describe('a command the table does not take is refused at the launch, on every system (LEG39 PR 4)', () => {")
+    expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
   })
 })
 

@@ -349,7 +349,7 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => { root.unmount() }); container.remove() })
 
-  // 2.1.3-beta.33 (planning #550, the approved mockup v3): the list opens with
+  // 2.1.3-beta.33 (the approved mockup v3): the list opens with
   // the menu and shows the accounts signed in on the tab's machine (the
   // Accounts page's rule), the current one ticked; "Other accounts..." opens
   // the dialog with every account, the greyed ones included.

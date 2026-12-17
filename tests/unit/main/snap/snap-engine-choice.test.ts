@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 /**
- * Which Snap a press uses (plan 2.1.3-beta.16 A1, aicc_planning#401): on
+ * Which Snap a press uses (plan 2.1.3-beta.16 A1): on
  * Windows the choice saved in Settings, Custom Commands, Snap, else the
  * default; on macOS and Linux always the previous Snap (the capture mode exits
  * 4 there). The IPC handler reads the saved choice at each press and hands

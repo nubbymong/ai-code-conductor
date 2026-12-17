@@ -15,6 +15,8 @@
 //   node cdp-sample.cjs window <seconds> <out.json>     Performance.getMetrics over one held session, plus the Services rows
 //   node cdp-sample.cjs profile <seconds> <out.cpuprofile>
 //   node cdp-sample.cjs ab <seconds> <out.json>         the same window three times: as is, prefers-reduced-motion: reduce, as is
+//   node cdp-sample.cjs page <view> <selector> <out.json> [--press <selector>]
+//                                                       click a page's rail button once (or the element --press names), wait for one part of it, read before and after (TK1, LG1)
 //   node cdp-sample.cjs resume [timeoutSec]             press Resume on the "Resume previous sessions?" prompt
 //   node cdp-sample.cjs open <n>                        open every resumed session once; wait for n terminals
 //   node cdp-sample.cjs hook                            the React hook stand-in, then a reload (before Resume)
@@ -128,7 +130,7 @@ const PAGE_STATE = `(async () => {
   let pty = null
   try {
     const snap = await window.electronAPI.serviceHealth.get()
-    services = (snap && snap.services || []).map((s) => ({ id: s.id, host: s.host, state: s.state, pid: s.pid, eventsTotal: s.eventsTotal, throughputPerSec: s.throughputPerSec, restartCount: s.restartCount, mainLoopStallsLastMin: s.mainLoopStallsLastMin, childLoopStallsLastMin: s.childLoopStallsLastMin, measured: s.measured || null, heldSessions: s.heldSessions }))
+    services = (snap && snap.services || []).map((s) => ({ id: s.id, host: s.host, state: s.state, pid: s.pid, eventsTotal: s.eventsTotal, throughputPerSec: s.throughputPerSec, restartCount: s.restartCount, mainLoopStallsLastMin: s.mainLoopStallsLastMin, childLoopStallsLastMin: s.childLoopStallsLastMin, measured: s.measured || null, heldSessions: s.heldSessions, onDemand: s.onDemand === true }))
     pty = snap && snap.pty && Array.isArray(snap.pty.sessions) ? snap.pty.sessions.map((p) => ({ sessionId: p.sessionId, bytesFromPty: p.bytesFromPty, chunksFromPty: p.chunksFromPty })) : null
   } catch (e) { services = { error: String(e && e.message || e) } }
   const running = document.querySelector('[data-testid="panel-tab-running"]')
@@ -343,10 +345,58 @@ async function openAllSessions(expected, { stepMs = 1200, timeoutSec = 180 } = {
 /** The page's state now (a short connection). */
 async function state(p = port()) { return withPage((cdp) => pageState(cdp), p) }
 
-module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, profile, reducedMotionAB, resume, openAllSessions, state, installReactHook, installBridge, sleep }
+/** A page's name as the rail's buttons carry it (data-tour="nav-<view>"). */
+const VIEW_OK = /^[a-z][a-z0-9-]{0,30}$/
+
+/**
+ * One page opening (2.1.3-beta.39, TK1): clicks the rail's button for `view` once, as a person
+ * would (LG1: or `press`, a selector of another element, such as a session's Logs button, so a
+ * pane inside a page can be timed from its own button), waits until `selector` matches something
+ * drawn (or timeoutSec, 1 to 50), and reads the
+ * renderer's metrics and the page state (the Services rows: Tokenomics' worker, its pid and state)
+ * before and after, in one session. `ms` is the time from the click to the part being drawn, taken
+ * in the page; `found` says whether it came up. The view is checked against a plain page name and
+ * the selector and `press` go into the page as data (JSON), never joined into its code. It touches no
+ * emulation and no focus. `open`: the unit suite's stand-in for the session.
+ */
+async function pageOpen(view, selector, { timeoutSec = 30, press = undefined } = {}, p = port(), { open = null } = {}) {
+  if (typeof view !== 'string' || !VIEW_OK.test(view)) throw new Error(`view must be a page name such as tokenomics, not ${JSON.stringify(view)}`)
+  if (typeof selector !== 'string' || selector.length === 0 || selector.length > 200) throw new Error('selector must be 1 to 200 characters')
+  if (press !== undefined && (typeof press !== 'string' || press.length === 0 || press.length > 200)) throw new Error('press must be 1 to 200 characters')
+  const pressed = press === undefined ? `[data-tour="nav-${view}"]` : press
+  const limitMs = Math.min(50, Math.max(1, Number(timeoutSec) || 30)) * 1000
+  return withPage(async (cdp) => {
+    await cdp.send('Performance.enable', { timeDomain: 'timeTicks' })
+    const read = async () => ({ t: Date.now(), metrics: (await cdp.send('Performance.getMetrics')).metrics, page: await pageState(cdp) })
+    const start = await read()
+    const opened = await evaluate(cdp, `(async () => {
+      const nav = document.querySelector(${JSON.stringify(pressed)});
+      if (!nav) return { found: false, ms: 0, nav: false };
+      const sel = ${JSON.stringify(selector)};
+      const drawn = () => { const e = document.querySelector(sel); return !!(e && e.getClientRects().length) };
+      const t0 = performance.now();
+      nav.click();
+      while (performance.now() - t0 < ${limitMs}) {
+        if (drawn()) return { found: true, ms: Math.round((performance.now() - t0) * 10) / 10, nav: true };
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return { found: false, ms: Math.round(performance.now() - t0), nav: true };
+    })()`)
+    const end = await read()
+    await cdp.send('Performance.disable').catch(() => {})
+    return { kind: 'page-open', view, selector, press: pressed, found: !!(opened && opened.found), ms: opened ? opened.ms : null, nav: opened ? opened.nav !== false : null, start, end }
+  }, p, open)
+}
+
+module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, profile, reducedMotionAB, pageOpen, resume, openAllSessions, state, installReactHook, installBridge, sleep }
 
 if (require.main === module) {
-  const [cmd, a1, a2] = process.argv.slice(2)
+  const argv = process.argv.slice(2)
+  const pressAt = argv.indexOf('--press')
+  const press = pressAt >= 0 ? argv[pressAt + 1] : undefined
+  if (pressAt >= 0) argv.splice(pressAt, 2)
+  const [cmd, a1, a2, a3] = argv
+  if (pressAt >= 0 && (cmd !== 'page' || !press)) { console.error('--press <selector> belongs to the page command'); process.exit(64) }
   // Only the app launch.js started on the staging root (CCC_STAGE_ROOT), never whatever listens on the port.
   const S = require(path.join(__dirname, '..', 'readme-shots', 'stage', 'stage-root.js'))
   try {
@@ -361,12 +411,13 @@ if (require.main === module) {
     window: async () => write(a2, await measureWindow(Number(a1) || 60)),
     profile: async () => write(a2, await profile(Number(a1) || 60)),
     ab: async () => write(a2, await reducedMotionAB(Number(a1) || 60)),
+    page: async () => write(a3, await pageOpen(a1, a2, { timeoutSec: Number(process.env.CCC_PAGE_TIMEOUT) || 30, press })),
     resume: async () => console.log(JSON.stringify(await resume(Number(a1) || 90))),
     open: async () => console.log(JSON.stringify(await openAllSessions(Number(a1) || 1))),
     state: async () => console.log(JSON.stringify(await state(), null, 1)),
     hook: async () => console.log(JSON.stringify(await installReactHook())),
     bridge: async () => console.log(JSON.stringify(await installBridge())),
   }[cmd]
-  if (!run) { console.error('usage: node cdp-sample.cjs window|profile|ab <seconds> <out> | resume [timeoutSec] | open <n> | state | hook | bridge'); process.exit(64) }
+  if (!run) { console.error('usage: node cdp-sample.cjs window|profile|ab <seconds> <out> | page <view> <selector> <out> [--press <selector>] | resume [timeoutSec] | open <n> | state | hook | bridge'); process.exit(64) }
   run().then(() => process.exit(0), (e) => { console.error(e && e.stack ? e.stack : e); process.exit(1) })
 }

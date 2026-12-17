@@ -4,7 +4,7 @@ This lane builds the window chrome: the title bar, the tab bar and its order, th
 status strip, the footer and the Services overlay. It follows the approved mockup v8 ("Approved v1
 - canvas 5b62f2d2c19a90a247b94b0e") and fixes findings 14, 15, 21 and 24 from the Fable review of
 the released beta.32. Where the code and the mockup differed, the mockup won. Owner rules held
-throughout: no explanatory sentence on a surface (planning #565), gentle transitions, one flat
+throughout: no explanatory sentence on a surface, gentle transitions, one flat
 harness pill with a coloured logo. The sidebar is not this lane's: findings 10, 11 and 23 and
 every sidebar file are left to lane SB.
 

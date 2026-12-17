@@ -1,6 +1,6 @@
 ## 2026-11-19 -- The Codex screen reader reads a composer with the shortcuts hint under its footer
 
-Section C5 of the 2.1.3-beta.10 plan (aicc_planning #349; a prerequisite of
+Section C5 of the 2.1.3-beta.10 plan (a prerequisite of
 A2, which moves the Watchdog's Codex retry onto the composer rule, whose
 screen reading is this reader).
 

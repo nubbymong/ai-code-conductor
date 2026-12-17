@@ -3,7 +3,7 @@
 // submit primitive confirms a typed text by it (composer-submit.ts), so these
 // are its cases. It was written for the line naming a saved image's path,
 // typed into a Codex session (sendImagePathToCodex), which went with the path
-// route in 2.1.3-beta.22 (ADR-032, aicc_planning#459); this file was
+// route in 2.1.3-beta.22 (ADR-032); this file was
 // tests/unit/renderer/codex-image-paste.test.ts until then, and moved here,
 // beside the reading, when only these cases were left. LINE is the text that
 // line typed, kept as a long text to wrap.

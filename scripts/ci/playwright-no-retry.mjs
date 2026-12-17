@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Fails a Playwright run that was retried, that Playwright reported flaky, that
- * failed, or that ran nothing (plan 2.1.3-beta.16, section A1, rule 27;
- * aicc_planning#401). The snap-e2e job in ci.yml runs Playwright with
+ * failed, or that ran nothing (plan 2.1.3-beta.16, section A1, rule 27).
+ * The snap-e2e job in ci.yml runs Playwright with
  * --retries=0 and then this, on the JSON report, so a test that passed only on
  * a second try can never read as a pass, even if a later config or command
  * line brings a retry back.

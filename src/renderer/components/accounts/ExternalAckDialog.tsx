@@ -1,6 +1,6 @@
 // The yes the user gives before the Accounts page signs out of, or archives,
-// a provider's own sign-in on this computer (nubbymong/aicc_planning#499,
-// moved from Settings, Accounts; 2.1.3-beta.32 review F3: one line, its
+// a provider's own sign-in on this computer
+// (moved from Settings, Accounts; 2.1.3-beta.32 review F3: one line, its
 // whole reason the hover). That sign-in is
 // shared with other apps on this computer, the provider's own CLI among
 // them, so signing out here signs them out too; archiving it is final (O5):
@@ -22,8 +22,10 @@ export function ExternalAckDialog({ kind, provider, snapshot, onConfirm, onCance
   onConfirm: () => void
   onCancel: () => void
 }) {
-  // onBody: AccountsModal portals this dialog onto document.body, so it stays
-  // on screen (and keeps hearing Escape) when the page's tab is hidden.
+  // onBody: AccountsModal portals this dialog onto document.body, outside the
+  // page's box, and this hook runs outside that portal. The dialog goes with its
+  // page when the tab is hidden (the page's effects, this Escape too, are let
+  // go) and is back with it.
   useDialogEscape(onCancel, true, undefined, { onBody: true })
   const home = externalHomeLabelInSentence(provider, externalHomeFolder(snapshot, provider.providerId))
   const title = kind === 'logout' ? `Sign out of ${home}?` : `Archive ${home}?`

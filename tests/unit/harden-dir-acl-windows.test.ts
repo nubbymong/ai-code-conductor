@@ -59,8 +59,8 @@ function icacls(args: string[]): boolean {
 
 /** The DACL entries icacls prints for `target`, one `principal:(flags)` each.
  *  Used only for this file's own checks of its fixtures, independent of the
- *  module under test, which reads the list as SDDL by SID since
- *  aicc_planning#474 (aclEntriesFromSddl). */
+ *  module under test, which reads the list as SDDL by SID
+ *  (aclEntriesFromSddl). */
 function aces(target: string): string[] {
   const out = execFileSync(ICACLS, [target], { encoding: 'utf8', windowsHide: true })
   return out
@@ -526,7 +526,7 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       // creator token's default DACL, which on THIS box carries an un-nameable
       // `NT AUTHORITY\LogonSessionId_0_<n>` (measured: `/remove` exits 1332
       // every time) — so a fully hardened directory read back as THREE entries
-      // when reads gave printed names (measured before aicc_planning#474, when
+      // when reads gave printed names (measured before the SID read, when
       // the module still read icacls' printed list), and the learning gate had
       // to discount it to recognise anything. On a
       // machine whose default DACL has no such principal (GitHub's windows
@@ -642,13 +642,13 @@ function sddlOf(target: string): string {
 }
 
 /**
- * aicc_planning#103 (2.1.1-beta.3), the real-ACL case: whoever owns the folder, the step
+ * 2.1.1-beta.3: the real-ACL case: whoever owns the folder, the step
  * keeps the user's full control and never writes an empty list. The folder
  * here is the Administrators group's (as a folder an elevated process made),
  * all of its entries inherited, one of them for a logon session's SID, whose
  * printed name icacls cannot resolve back. While reads gave printed names,
  * that sent the single replace to 1332 and the one-at-a-time fallback ran;
- * a read now names every entry by SID (aicc_planning#474), and icacls takes
+ * a read now names every entry by SID, and icacls takes
  * a logon session's SID back (measured with /findsid on a VM), so the single
  * replace may land instead. Either way the case holds the step to the same
  * end: the user's and SYSTEM's full control at every write.
@@ -755,7 +755,7 @@ function ownerSid(target: string): string {
  * grant's form, so both writes name the user with `/remove:g` ahead of the
  * grant that writes it again. If icacls applied those options as separate
  * writes, the user would lose the right to change the entries after the first
- * one and be left with no entry at all. The aicc_planning#103 case above
+ * one and be left with no entry at all. The real-ACL case above
  * cannot measure this: its entries are all inherited, which are never named
  * with `/remove:g`.
  *

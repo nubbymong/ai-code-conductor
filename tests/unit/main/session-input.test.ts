@@ -45,7 +45,7 @@
 //    the oldest waiting and counts it; a terminal replaced mid-envelope gets
 //    none of the rest, nor does the new one; with no terminal nothing is kept.
 //  - sendExitKeys (the quit keys, beta.9 section A2), directly and through
-//    gracefulExitPty: since beta.15 section B3 (aicc_planning#393) the keys
+//    gracefulExitPty: since beta.15 section B3 the keys
 //    the session's provider names, at their times. A Claude Code session's:
 //    Escape at once, Ctrl-C at 100 ms, /exit and Enter at
 //    300 ms, also through the session helper's terminal. A Codex session's:

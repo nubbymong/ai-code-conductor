@@ -17,6 +17,12 @@
  *
  * No older file is rewritten: configs.json, session-state.json and
  * settings.json are only read.
+ *
+ * 2.1.3-beta.39 (containers under machines): the mark gains a `containers`
+ * flag. Every mark written now says the pass that writes each container an
+ * old config names onto its machine's entries has run for the machines added
+ * then; a mark of beta.38 has no flag, and the next start runs that pass once,
+ * silently, and writes the flag into it (move-engine.ts).
  */
 import type { MoveCounts, MovePlan } from './move-plan'
 
@@ -35,6 +41,19 @@ export interface MoveRecord {
   asked: boolean
   /** Each machine target's answer, by `user@host:port`. */
   targets: Record<string, MoveAnswer>
+  /** 2.1.3-beta.39: the containers pass ran. Absent on a beta.38 mark. */
+  containers?: true
+}
+
+/** A mark's text as a record; null when it does not read as one (it is then left as it is). */
+export function moveRecordRead(text: string | null): MoveRecord | null {
+  if (text === null) return null
+  let v: unknown
+  try { v = JSON.parse(text) } catch { return null }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  if (o.v !== 1 || typeof o.version !== 'string' || typeof o.at !== 'number' || typeof o.asked !== 'boolean' || !o.targets || typeof o.targets !== 'object' || Array.isArray(o.targets)) return null
+  return { v: 1, version: o.version, at: o.at, asked: o.asked, targets: o.targets as Record<string, MoveAnswer>, ...(o.containers === true ? { containers: true as const } : {}) }
 }
 
 /** What a start does about the old configs. */
@@ -64,7 +83,7 @@ export function moveRecordOf(plan: MovePlan, added: (target: string) => boolean,
   for (const r of plan.rows) {
     targets[r.target] = added(r.target) ? 'added' : r.state === 'refused' ? 'refused' : unreached.has(r.target) ? 'notReached' : 'skipped'
   }
-  return { v: 1, version, at, asked, targets }
+  return { v: 1, version, at, asked, targets, containers: true }
 }
 
 /** The mark's text (one JSON object, a newline after it). */

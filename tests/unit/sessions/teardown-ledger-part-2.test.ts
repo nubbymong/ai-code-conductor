@@ -1,5 +1,5 @@
 /**
- * beta.34 S2.1.2 (planning #307 phase 3, part 2): the teardown ledger, part 2.
+ * beta.34 S2.1.2: the teardown ledger, part 2.
  *
  * Part 1 (teardown-ledger.test.ts) reads pty-manager.ts's own 40 facts across
  * 11 tab kinds and 8 endings. This file adds, on this computer through
@@ -59,6 +59,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { standInBuilder } from '../../helpers/flat-launch'
 
 interface StandIn {
   file: string; args: string[]; writes: string[]; kills: number
@@ -288,7 +289,7 @@ const { bufferSshLine, _getSetupLineBufferLenForTest } = await import('../../../
 const { entrySentinel } = await import('../../../src/shared/container-command')
 const { startDecisionInbox, attachInboxHolder, decisionInboxStoresForTest, _resetDecisionInboxForTest } = await import('../../../src/main/canvas/decision-inbox')
 const { resumeStoresForTest: resumeKept } = await import('../../../src/main/restart-resume-target')
-const { makeLocalJournalCarries, _setLocalJournalCarriesForTest, noteLocalClaudeLaunch, noteLocalClaudeTranscript } = await import('../../../src/main/sessions/local-journal-carries')
+const { makeLocalJournalCarries, _setLocalJournalCarriesForTest, CLAUDE_SWITCH_CARRY } = await import('../../../src/main/providers/claude/journal-carries')
 const { queueClaudeMarkerLine } = await import('../../../src/main/canvas/claude-marker-typing')
 const { designateCanvasWorktreeRoot } = await import('../../../src/main/canvas/canvas-store')
 const mcp = await import('../../../src/main/conductor-mcp-server') as unknown as Record<string, (...a: unknown[]) => unknown>
@@ -418,10 +419,9 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   // The tab's own marks
   'pty:kill restoredTabsNotStarted': { store: 'ipc/pty-handlers.ts:335', klass: 't1', how: 'state', read: (id) => ptyHandlerTabStoresForTest(id).restoredTabsNotStarted },
   'remote restoredTabs': { store: 'remote-helper/index.ts:245', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).restoredTabs },
-  'remote todayTabs': { store: 'remote-helper/index.ts:242', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).todayTabs },
   // S2.9: the tab's browser pane's view, held under the tab-close row (OUT before: only the renderer closed it).
   'browser views': { store: 'webview-manager.ts:16 views', klass: 'close', how: 'state', read: (id) => webviewOpenForTest(id), held: 'browserView' },
-  'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, local-journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
+  'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, providers/claude/journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
   'carry ranOn': { store: 'sessions/carried-journals.ts:303', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).ranOn },
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },
@@ -641,10 +641,10 @@ function registerStandIns(): void {
         prepareSessionHooks: (sid: string) => ({ hookFile: path.join(h.root, 'hooks', sid, 'hook.json'), dispose() {} }),
         // A kept session's hook file, written again for its serving (a stand-in: nothing is written).
         rewriteSessionHooks: (folder: string) => ({ hookFile: path.join(folder, 'hook.json'), dispose() {} }),
-        buildSpawnCommand: (o: Record<string, unknown>) => ({
+        buildSpawnCommand: standInBuilder((o) => ({
           cmd: 'stand-in-agent', args: [], env: { ...((o.realmLaunch as { env?: Record<string, string> } | undefined)?.env ?? {}) },
           hooksInstalled: !!o[named('{w}Hooks')], resumeId: RESUMED,
-        }),
+        })),
         ingestSessionTelemetry: (sessionId: string, o: { onClaim?: (c: unknown) => void; onRollout?: (r: unknown) => void }) => {
           o.onClaim?.({ id: claimedFor(sessionId), cwd: project, certain: false, exact: true })
           o.onRollout?.({ path: path.join(h.root, 'realm', 'sessions', 'claimed.jsonl'), sessionsDir: path.join(h.root, 'realm', 'sessions') })
@@ -833,13 +833,12 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   // The restored-tabs message the renderer sends at its start (pty:kill's and the remote helper's marks).
   take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }]) })
   take('remote restoredTabs', () => {})
-  take('remote todayTabs', () => {})
   // The tab's browser pane opens its view (the webview:open handler's own call).
   take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })
   // A Switch account on a conversation arms its carry; the transcript the tab then reports is its last id and its account's.
-  take('carry accounts', () => { noteLocalClaudeLaunch(id, { account: PROFILE, resumes: null }) })
-  take('carry armed', () => { noteLocalClaudeLaunch(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
-  take('carry lastId', () => { noteLocalClaudeTranscript(id, path.join(h.root, 'projects', 'ledger-project', `${claimedFor(id)}.jsonl`)) })
+  take('carry accounts', () => { CLAUDE_SWITCH_CARRY.launched(id, { account: PROFILE, resumes: null }) })
+  take('carry armed', () => { CLAUDE_SWITCH_CARRY.launched(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
+  take('carry lastId', () => { CLAUDE_SWITCH_CARRY.reported(id, path.join(h.root, 'projects', 'ledger-project', `${claimedFor(id)}.jsonl`)) })
   take('carry ranOn', () => {})
   // The status line's file for the session (the CLI's status line writes it), and an SSH sentinel's line not ended yet.
   take('status file', () => { fs.mkdirSync(path.dirname(statusFile(id)), { recursive: true }); fs.writeFileSync(statusFile(id), '{}') })

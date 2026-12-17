@@ -3,7 +3,7 @@
  * strip's Compact (/compact), the command bar's model pill (/model: Codex's
  * own model-and-effort picker), and Plan mode at launch (/plan). (The P3.15
  * line naming a saved image's path, sendImagePathToCodex, went with the path
- * route in 2.1.3-beta.22: ADR-032, aicc_planning#459.)
+ * route in 2.1.3-beta.22: ADR-032.)
  *
  * A command is typed only into Codex's READY, EMPTY composer, and its Enter is
  * pressed only when the screen then shows exactly that command typed, in the
@@ -109,7 +109,7 @@ export interface CodexRun { createdAt: number; spawnToken: number }
 
 export interface CodexComposerDeps {
   readScreen: (sessionId: string) => ScreenLine[] | null
-  /** 2.1.3-beta.13 B2 (aicc_planning#370): the session's window title, read
+  /** 2.1.3-beta.13 B2: the session's window title, read
    *  with each screen (while a turn runs Codex puts a braille spinner at the
    *  start of it: codexTitleBusy). Absent or null: the screen alone is read. */
   readTitle?: (sessionId: string) => string | null
@@ -208,7 +208,7 @@ export const defaultCodexComposerDeps: CodexComposerDeps = {
 const sameRun = (a: CodexRun | null, b: CodexRun | null): boolean =>
   !!a && !!b && a.createdAt === b.createdAt && a.spawnToken === b.spawnToken
 
-/** B2 (aicc_planning#370): the session's screen now, read with its window
+/** B2: the session's screen now, read with its window
  *  title. `turn`: busy by the screen itself (a status row, the queue hint),
  *  not by the title alone. Codex spins the title while a turn runs, and also
  *  for a moment as it starts (1 to 27 ms in the corpus), so the title alone
@@ -484,7 +484,7 @@ export function typeWhenCodexComposerReady(
 }
 
 /**
- * 2.1.3-beta.25 plan phase 3 (aicc_planning#481): whether a Codex session runs
+ * 2.1.3-beta.25 plan phase 3: whether a Codex session runs
  * on another machine. A Codex session reaches another machine only through
  * the session helper there (its SSH configs run nowhere else), so an SSH
  * Codex session is one. Its terminal's screen here is one that machine drew:

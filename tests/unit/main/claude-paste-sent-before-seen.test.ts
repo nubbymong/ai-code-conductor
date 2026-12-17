@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 lane L7f (planning #536; the owner's report of 2026-12-08 on
+// 2.1.3-beta.31 lane L7f (the owner's report of 2026-12-08 on
 // beta.30, a Claude Code tab on this computer): a picture pasted with Ctrl+V
 // showed "[Image #N]", the user pressed Enter, the picture reached the model,
 // and between that Enter and the reply the tab said "The picture is on the

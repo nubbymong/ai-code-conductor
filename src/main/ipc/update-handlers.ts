@@ -27,8 +27,8 @@ type Release = NonNullable<Awaited<ReturnType<typeof checkGitHubRelease>>>
 
 /** The release the newest GitHub check offered, for update:getVersion. Display
  *  only: the install path downloads what its own re-check answers, never this,
- *  so an offer from an earlier channel or an earlier check cannot be installed
- *  (aicc_planning#461). */
+ *  so an offer from an earlier channel or an earlier check cannot be installed.
+ */
 let cachedRelease: Release | null = null
 
 /** The newest GitHub check started. Two can be out at once (the check on a
@@ -50,7 +50,7 @@ function startCheck(): Promise<Release | null> {
 
 /** Asks GitHub for the newest release on the saved channel. A check that a
  *  newer one overtook answers with the newer one's answer, so its caller is not
- *  told of an offer the cache no longer holds (aicc_planning#461). */
+ *  told of an offer the cache no longer holds. */
 async function checkInOrder(): Promise<Release | null> {
   let run = startCheck()
   for (;;) {
@@ -69,7 +69,7 @@ let updateInProgress = false
 
 /** Whether an update lets go of the held sessions before its kill (plan
  *  section B2): Windows only; macOS and Linux end them. The install path and
- *  the update dialog's count (aicc_planning#514) both ask this. */
+ *  the update dialog's count both ask this. */
 const releasesHeldSessions = (): boolean => process.platform === 'win32'
 
 export function registerUpdateHandlers(): void {
@@ -104,12 +104,12 @@ export function registerUpdateHandlers(): void {
   // The offered version as the user reads it, prerelease part kept
   // (2.1.3-beta.11, 2.1.3-rc.1, 2.1.3), for Settings and the footer's Update
   // pill. It used to be the base version, so a beta offer read as the stable
-  // release (aicc_planning#369). Display only: nothing compares it.
+  // release. Display only: nothing compares it.
   ipcMain.handle('update:getVersion', async () => {
     return cachedRelease?.displayVersion || cachedRelease?.version || null
   })
 
-  // aicc_planning#514: the update dialog's counts. How many of the open local
+  // The update dialog's counts. How many of the open local
   // tabs the renderer names (by kind) an update now would keep running, by
   // the rule the install below lets go of held sessions by
   // (releasesHeldSessions, then the session helper's own rule). Read-only:
@@ -126,7 +126,7 @@ export function registerUpdateHandlers(): void {
     }
   })
 
-  // 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the restore
+  // 2.1.3-beta.34 (lane UH): the restore
   // notice after an update the user chose Keep running for. What came of each
   // tab the restore brought back (update-handover.ts): the session helper's
   // kept and stopped sessions here, where each SSH tab stands, asked with its
@@ -227,7 +227,7 @@ export function registerUpdateHandlers(): void {
     // 1. Ask GitHub again, on the channel saved now. Only this answer is
     // installed: the offer the user clicked may be from an earlier channel or
     // an earlier check, so a re-check that finds nothing, or fails, installs
-    // nothing from GitHub (aicc_planning#461).
+    // nothing from GitHub.
     let latestRelease: Release | null = null
     try {
       latestRelease = await checkInOrder()

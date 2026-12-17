@@ -108,6 +108,12 @@ export class LogSupervisor {
   // new-messages fan-out subscribers.
   private newMessagesSubs = new Set<(e: NewMessagesEvent) => void>()
 
+  // LG1: whether a Logs view is on screen. State, not a lifecycle message: it is
+  // kept here, posted to the worker when it is listening, and posted again at
+  // every ready (a restarted worker comes back following if a view is on screen).
+  // Never in the while-down buffer: only the last word matters.
+  private follow = false
+
   constructor(opts: LogSupervisorOptions) {
     this.opts = opts
     this.now = opts.now ?? (() => Date.now())
@@ -224,6 +230,9 @@ export class LogSupervisor {
         }
         this.appendLog('info', 'ready', 'logging worker ready (DB open)')
         this.flushBuffer()
+        // A worker starts not following: only an on view is said again. After the
+        // replay, so its catch-up pass reads the tails the replay just bound.
+        if (this.follow) this.postFollow(true)
         this.pushHealth()
         return
       }
@@ -343,11 +352,25 @@ export class LogSupervisor {
    *  other lifecycle message. `updatedAt` is the bind's time, taken here even
    *  when the message waits in the buffer. Read back via the
    *  `session-conversation` query: at the start, where a Claude tab takes it
-   *  over session-state.json when that file is behind it (aicc_planning#466,
-   *  session-restore-newest.ts has the rules), and by Save and close for a
+   *  over session-state.json when that file is behind it
+   *  (session-restore-newest.ts has the rules), and by Save and close for a
    *  tab with no live exact bind (resume-handlers.ts). */
   persistSessionConversation(sessionId: string, path: string, uuid: string): void {
     this.enqueueOrSend({ type: 'session-conversation-upsert', sessionId, path, uuid, updatedAt: Date.now() })
+  }
+
+  /** LG1: a Logs view is on screen (the Logs page, or a session's Logs pane), or
+   *  none is. On, the worker reads live transcripts at once and then every
+   *  second; off, once a minute (a transcript with a backlog every second until it
+   *  has caught up). Kept, and sent again at every ready. */
+  setFollow(on: boolean): void {
+    this.follow = on
+    if (this.sup.isShuttingDown() || !this.isListening()) return
+    this.postFollow(on)
+  }
+
+  private postFollow(on: boolean): void {
+    try { this.worker?.transport.post({ type: 'follow', on }) } catch { /* worker gone */ }
   }
 
   /** Subscribe to the worker's new-messages fan-out. Returns an unsubscribe. */

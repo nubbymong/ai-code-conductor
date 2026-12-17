@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (plan step L10.1, planning #543; decision D11): the remote OS
+ * 2.1.3-beta.31 (plan step L10.1; decision D11): the remote OS
  * of an SSH target.
  *
  * Nothing in the app sets a config's Remote OS: the New Session dialog has

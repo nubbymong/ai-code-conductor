@@ -1,6 +1,6 @@
 /**
- * Remote step 1's device check (plan 2.1.3-beta.17, section A2, rule 35;
- * aicc_planning#411): the app's own remote-helper code, under Node, against a
+ * Remote step 1's device check (plan 2.1.3-beta.17, section A2, rule 35):
+ * the app's own remote-helper code, under Node, against a
  * real Linux host over real ssh, with key sign-in only. From 2.1.3-beta.29
  * (plan section 5.7, step L5.8) also a real Mac host: the
  * remote-helper-e2e-macos job runs it there, with the Mac row's helper and
@@ -54,7 +54,7 @@
  * ssh killed at rest and the tab back on a new link; a shell session: a
  * resize read back by `stty`, then 20,000 lines printed while its bridge on
  * the host is stopped, its link's ssh killed, and the tab back with the
- * holder's replay, each line once; (2.1.3-beta.26, planning #485) a
+ * holder's replay, each line once; (2.1.3-beta.26) a
  * Terminal only tab's launch: its login shell, interactive, in the home
  * folder with the rc files read, no session folder written, ended by exit;
  * a partner terminal's: its login shell in the session's folder with nothing
@@ -67,7 +67,7 @@
  * tab whose post-connect command (a single program, then a loop: the #485
  * recheck) is stopped by Ctrl-C: an interactive shell in the home folder,
  * the tab not ended; one whose command exits: the tab ends with its status;
- * (planning #486, ADR-030 D8) a Claude Code tab whose config has a
+ * (ADR-030 D8) a Claude Code tab whose config has a
  * post-connect command: the command first, in the home folder, then the
  * fake CLI in the session's folder with what the command exported, the
  * command's variable gone and the command on no command line; one whose
@@ -94,8 +94,8 @@
  * its own tab only; each closed tab's hook state ended once, for its own id;
  * a running tab's folder kept by its end's removal while its holder has a
  * record (`held`), and a Check that removes a session folder whose holder is
- * gone and keeps the running tab's, naming both (aicc_planning#475); the list
- * the app takes at start-up removing no folder (aicc_planning#475; it did
+ * gone and keeps the running tab's, naming both; the list
+ * the app takes at start-up removing no folder (it did
  * from 2.1.3-beta.19 section 6.3 to 2.1.3-beta.24), and the next Check
  * removing that folder, named;
  * each closed tab's holder ended (term.end);
@@ -666,7 +666,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await until('the echo', () => out.includes('echo: hello'))
       pty.write('pwd\r')
       await until('its folder', () => out.includes(`cwd: ${machine.home}`))
-      // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the holder's own
+      // 2.1.3-beta.32 (lane L17 step L17.2): the holder's own
       // report reaches the app on this tab's connection. The collector the
       // Services overlay reads (src/main/helper-health.ts) asks it, and reads
       // this machine's helper holding the session, at helper 0.3.0 or later.
@@ -781,7 +781,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
-  // 2.1.3-beta.26 (planning #485; ADR-030 D20, parity rows Plain terminal and
+  // 2.1.3-beta.26 (ADR-030 D20, parity rows Plain terminal and
   // Partner terminal): the launches the app gives a Terminal only tab, a
   // partner terminal and a Terminal only tab whose post-connect command
   // attaches to a tmux session started elsewhere (remotePlainLaunchSpec,
@@ -859,7 +859,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
-  // Review fix round (planning #485): the real holder answers a launch in a
+  // Review fix round: the real holder answers a launch in a
   // folder that is not there with `io` and takes a later launch, so a partner
   // (index.ts gives it cwdFallback, its home folder there) opens at home, as
   // the usual path's failed cd left it, and the tab is told in one line.
@@ -951,7 +951,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     }
   })
 
-  // Review fix round (planning #485), and its recheck C2 for a loop: Ctrl-C
+  // Review fix round, and its recheck C2 for a loop: Ctrl-C
   // while a Terminal only tab's post-connect command runs (a tail -f, a
   // watch, an inner ssh waiting on a password, a loop) leaves the tab at an
   // interactive shell in the home folder, as the usual path's typed line
@@ -1084,7 +1084,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
-  // Recheck C2 (planning #485): `exit` in the post-connect command ends the
+  // Recheck C2: `exit` in the post-connect command ends the
   // tab with its status, as it ends the usual path's connection; the stop
   // guard (bash's EXIT trap) does not turn it into a shell.
   it('a Terminal only tab whose post-connect command exits: the tab ends with its status, no shell started after it', async () => {
@@ -1109,7 +1109,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
-  // 2.1.3-beta.26 (planning #486; ADR-030 D8): a Claude Code tab whose
+  // 2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose
   // config has a post-connect command, through the real helper on the real
   // host: the command runs first in the login shell, in the home folder;
   // then the CLI (the fake one) starts in the session's folder with what the
@@ -1164,7 +1164,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
   })
 
-  // planning #486's review fix round (MAJOR): the post-connect command runs
+  // The post-connect command runs
   // with none of the wrapper's positional parameters. A setup script it
   // sources with no arguments of its own, one that reads `$1` as its folder
   // (as Yocto's oe-init-build-env does) and then shifts its arguments away,
@@ -1616,7 +1616,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const r = await machines.check(machine.did)
       note('check-sweep', { r, logs: machineLogs.slice(logsBefore) })
       expect(r.ok, r.message).toBe(expectRc || r.ok)
-      // aicc_planning#475: each named, the stray with the bytes of its one file.
+      // Each named, the stray with the bytes of its one file.
       expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: removed the session folder sessions/${remoteSessionId('e2e-stray')} (1 byte); its session has ended`)
       expect(machineLogs.slice(logsBefore)).toContain(`[remote-helper] ${target.host}: kept the session folder sessions/${plan.helper.sid}; its session is still running there`)
       expect(r.message).toMatch(/ Removed the files of (an ended session|[0-9]+ ended sessions) there \([0-9.]+ [KM]B\)\./)
@@ -1634,9 +1634,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     expect(got.ended.filter((x) => x === id)).toEqual([id])
   })
 
-  // 6.3 (2.1.3-beta.19, aicc_planning#437) had the list the app takes at
+  // 6.3 (2.1.3-beta.19) had the list the app takes at
   // start-up remove a session folder whose holder is gone, unnamed, on a
-  // connection the user did not start. From 2.1.3-beta.25 (aicc_planning#475)
+  // connection the user did not start. From 2.1.3-beta.25
   // it removes none: the folder a quit leaves goes at the next Check, named.
   it('#475: the start-up list removes no session folder; the next Check removes one whose holder is gone, named, and keeps a running tab\'s', async () => {
     const d = remoteFakeDir
@@ -1679,7 +1679,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('its folder to go', `test -e "${live}" && echo there || echo gone`, 'gone')
   })
 
-  // 2.1.3-beta.19 section 1.2 (aicc_planning#437): a session kept until it is
+  // 2.1.3-beta.19 section 1.2: a session kept until it is
   // ended, by section 1.1's helper (`hold --until-ended`), as an SSH
   // Persistent tab's is.
   it('a 3 s clock session ends by its clock; an until-ended one outlives it with no connection, stays listed, attaches again with its replay and launches nothing, takes a status, a hook event and a tool call, and End ends it (2.1.3-beta.19 section 1.2)', async () => {
@@ -1708,7 +1708,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const relays: Relay[] = []
     try {
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
-      // 2.1.3-beta.25 (aicc_planning#484): a Claude launch on a Linux host
+      // 2.1.3-beta.25: a Claude launch on a Linux host
       // asks for the clipboard stand-in, and its `files` exec wrote it here.
       // On a Mac host it asks for none (session.ts clipStandInFolder: Linux
       // hosts only; 2.1.3-beta.29, plan step L5.8).
@@ -1749,7 +1749,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(sessionLogs).toContain(`[remote-helper] ${plan.helper.sid}: a session kept for this tab runs on ${target.host}; attaching to it, nothing is launched`)
       // The attach wrote no files: its `standin` read, over this real sshd,
       // found the stand-in the launch above wrote, so the tab takes pictures
-      // again (2.1.3-beta.25, aicc_planning#484).
+      // again (2.1.3-beta.25).
       expect(second.clipStandInReady, standInLines()).toBe(standIn)
       expect(second.pasteStandIn, standInLines()).toBe(standIn)
       // 1.1's contract: the attach ran the host reads and the field read again
@@ -1784,7 +1784,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
   })
 
-  // 2.1.3-beta.25 plan phase 2 (aicc_planning#481; its testing methodology's
+  // 2.1.3-beta.25 plan phase 2 (its testing methodology's
   // CI line): a Codex tab through the helper, SSH Persistent, its CLI a
   // stand-in (the fake CLI, where the machine's Check found Codex), launched
   // by the Codex package's remote launch: its one session file names the
@@ -1849,7 +1849,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await until('the status line from the session file', () => statusOf(id).length > statusBefore)
       const line = statusOf(id).at(-1)!
       note('codex-status', line)
-      // planning #508: "N / window" is the tokens in the window (last 9000 + 1000), the share's own count, not the cumulative 12000.
+      // "N / window" is the tokens in the window (last 9000 + 1000), the share's own count, not the cumulative 12000.
       expect(line).toMatchObject({ model: 'gpt-5.5', reasoningEffort: 'high', inputTokens: 10000, contextUsedPercent: 5, outputTokens: 3000, contextWindowSize: 200000 })
       for (const never of [d, home, 'never kept', 'secret', 'the answer', '.jsonl']) expect(JSON.stringify(line)).not.toContain(never)
       await until('the Stop event', () => eventsOf(id).some((e) => e.kind === 'Stop'))
@@ -1954,7 +1954,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     }
     // The machine's side: list mode names no such session, and its record goes.
     // Its folder went with the End above (a holder already gone counts as ended,
-    // then its folder is removed); the start-up list removes none (the 6.3 case's, aicc_planning#475).
+    // then its folder is removed); the start-up list removes none (the 6.3 case's).
     const listed = await listKept({ runner, installId: machines.installId(), log: sessionLog }, machine)
     expect(listed.ok, listed.ok ? '' : listed.why).toBe(true)
     if (!listed.ok) return
@@ -2001,7 +2001,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(after.helper.sha256).toBe(other.helper.sha256)
       // The first build's folder stays beside the other's while its kept
       // holder's own files name it (2.1.3-beta.19; per folder and named from
-      // 2.1.3-beta.24, aicc_planning#442): the Check's answer and log say so.
+      // 2.1.3-beta.24): the Check's answer and log say so.
       const both = lsDevice('/helper')
       note('helper-folders-while-held', { helper: both, store: lsDevice('/store') })
       expect(both).toEqual([helper.folder, other.helper.folder].sort())
@@ -2045,7 +2045,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     expect(lsDevice('/helper')).toEqual([other.helper.folder])
     expect(lsDevice('')).toEqual(top)
     expect(top).toEqual(expect.arrayContaining(['helper', 'owner', 'sessions', 'store']))
-    // Named, with its size, in the answer and in one log line (aicc_planning#442).
+    // Named, with its size, in the answer and in one log line.
     const removedLines = machineLogs.slice(logsBefore).filter((l) => l.includes('removed the earlier session helper folder'))
     expect(removedLines).toHaveLength(1)
     expect(removedLines[0].startsWith(`[remote-helper] ${target.host}: removed the earlier session helper folder helper/${helper.folder} (`)).toBe(true)

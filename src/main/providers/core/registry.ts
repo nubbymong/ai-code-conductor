@@ -73,6 +73,12 @@ export function providerMembers<K extends OptionalProviderMethod>(members: reado
   return out
 }
 
+/** A package's saved-prices file name: a plain lower-case .json name, no
+ *  separator and no leading dot. Tokenomics joins it onto the app's config
+ *  folder to read and to write the day's copy, so a name that is not plain
+ *  could write outside that folder. */
+const SAVED_PRICES_NAME = /^[a-z0-9][a-z0-9._-]{0,63}\.json$/
+
 /** Why a package is not registrable, or null. Exported so the conformance
  *  suite can assert the same rule the composition root relies on. Accepts
  *  `unknown` because it is the shape check: a malformed package must come
@@ -105,6 +111,11 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
     for (const fn of ['prepare', 'remove'] as const) {
       if (typeof rf[fn] !== 'function') return `realmFolders.${fn}() must be a function`
     }
+  }
+  const pricing = pkg.pricing
+  if (pricing !== undefined) {
+    if (typeof pricing !== 'object' || pricing === null) return 'pricing must be an object when present'
+    if (typeof pricing.savedAs !== 'string' || !SAVED_PRICES_NAME.test(pricing.savedAs)) return 'pricing.savedAs must be a plain lower-case .json file name'
   }
   const usage = pkg.usage
   if (usage !== undefined) {
@@ -162,6 +173,13 @@ export function registerProviderPackage(pkg: ProviderPackage): void {
   const problem = packageRegistrationProblem(pkg)
   if (problem) throw new Error(`registerProviderPackage(${String(pkg?.id)}): ${problem}`)
   if (packages.has(pkg.id)) throw new Error(`registerProviderPackage(${pkg.id}): already registered`)
+  // Two packages saving their prices in one file would overwrite each other's copy.
+  const savedAs = pkg.pricing?.savedAs
+  if (savedAs !== undefined) {
+    for (const [id, other] of packages) {
+      if (other.pricing?.savedAs === savedAs) throw new Error(`registerProviderPackage(${pkg.id}): pricing.savedAs "${savedAs}" is already ${id}'s`)
+    }
+  }
   packages.set(pkg.id, pkg)
   sessions.set(pkg.id, pkg.session)
 }

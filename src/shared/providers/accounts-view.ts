@@ -368,7 +368,62 @@ export type ProviderAccountUsageStatus = 'ok' | 'no-session-yet' | 'per-token' |
  *  figure in the account's own session history, as of `readingAt`. */
 export type ProviderAccountUsageSource = 'live' | 'read' | 'last-seen'
 
-export interface ProviderAccountUsageView {
+/** The kinds of allowance a usage reading can be (the weeklyUsage item of the
+ *  harness checklist, src/shared/providers/harness.ts):
+ *  - `windows`: a share used of windows that reset (the 5-hour and weekly
+ *    windows), as every reading is today. A reading with no kind is this one.
+ *  - `budget`: a money budget or a monthly allowance, an amount used of an
+ *    amount allowed (`budget`).
+ *  No allowance at all is not a third kind, because the two ways a view says it
+ *  exist already: an account whose key is paid per use has the `per-token`
+ *  status (nothing is read), and a harness that has no allowance (a local
+ *  model) gives a reading with no window, which the view words as no limits.
+ *  A view draws only the kinds it knows and never shows a kind it does not know
+ *  as zero (ADR-042, an unknown window is never zero). The accounts service
+ *  carries a reading's kind to the view, and the Usage cell draws `windows`
+ *  (or none) and nothing for any other kind: drawing `budget` is not built (it
+ *  waits for a mockup), and no harness gives one yet. */
+export const PROVIDER_USAGE_KINDS = ['windows', 'budget'] as const
+export type ProviderUsageKind = (typeof PROVIDER_USAGE_KINDS)[number]
+
+declare const UNKNOWN_USAGE_KIND: unique symbol
+/** A kind of allowance this build does not know (a later build's, or a package
+ *  newer than the window): carried to the view by its name alone, so the view
+ *  draws nothing for it. Only `unknownUsageKind` makes one, so the allowance
+ *  type below holds it as a member of its own and no cast puts one in. */
+export type ProviderUnknownUsageKind = string & { readonly [UNKNOWN_USAGE_KIND]: true }
+
+/** `kind` as a kind this build does not know: a plain lower-case word that is
+ *  not one of the kinds it knows; else null. */
+export function unknownUsageKind(kind: unknown): ProviderUnknownUsageKind | null {
+  if (typeof kind !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(kind)) return null
+  return (PROVIDER_USAGE_KINDS as readonly string[]).includes(kind) ? null : (kind as ProviderUnknownUsageKind)
+}
+
+/** A money budget or monthly allowance: an amount used of an amount allowed. */
+export interface ProviderUsageBudget {
+  /** ISO-4217 currency (e.g. "USD"), or the allowance's own unit word. */
+  currency: string
+  /** Used so far, in major units. */
+  used: number
+  /** The amount allowed, or null when the program reports none. */
+  limit: number | null
+  /** When the budget resets, epoch ms, when the program says. */
+  resetsAt?: number
+}
+
+/** What kind of allowance a reading is, and the budget only with the kind that
+ *  has one: a reading is windows (no kind, or `windows`) or a budget (`budget`,
+ *  with its `budget`), or a kind this build does not know (named alone), and
+ *  never a budget beside another kind. A package gives it on its usage reading
+ *  (UsageReading, src/main/providers/core/package.ts); the accounts service
+ *  carries it to the view (allowanceOfReading), and no reading gives one yet. */
+export type ProviderUsageAllowance =
+  | { kind?: 'windows'; budget?: never }
+  | { kind: 'budget'; budget: ProviderUsageBudget }
+  | { kind: ProviderUnknownUsageKind; budget?: never }
+
+export type ProviderAccountUsageView = {
   accountId: string
   providerId: ProviderId
   status: ProviderAccountUsageStatus
@@ -381,7 +436,7 @@ export interface ProviderAccountUsageView {
   /** The account's Codex credits, a count and not money, when the shown
    *  reading carries them; the key is omitted when it does not. */
   credits?: AllowanceCredits
-}
+} & ProviderUsageAllowance
 
 /** A usage stream's answer: `off` streams nothing (D5); `accounts` is how
  *  many views were sent. */

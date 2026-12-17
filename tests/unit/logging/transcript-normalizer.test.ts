@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { makeNormalizer, PARSER_VERSION, type MessageKind } from '../../../src/main/logging/transcript-normalizer'
+import { makeNormalizer, recordTypeName, PARSER_VERSION, type MessageKind } from '../../../src/main/logging/transcript-normalizer'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -43,9 +43,9 @@ function assistantEntry(content: unknown, extra?: object): object {
 // ---------------------------------------------------------------------------
 
 describe('PARSER_VERSION', () => {
-  it('is exported as a number (currently 1)', () => {
+  it('is exported as a number (currently 2: the rows it makes changed, an unread record is no longer kept)', () => {
     expect(typeof PARSER_VERSION).toBe('number')
-    expect(PARSER_VERSION).toBe(1)
+    expect(PARSER_VERSION).toBe(2)
   })
 })
 
@@ -57,7 +57,7 @@ describe('makeNormalizer', () => {
   it('returns an object with push() and stats', () => {
     const n = makeNormalizer()
     expect(typeof n.push).toBe('function')
-    expect(n.stats).toEqual({ malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0 })
+    expect(n.stats).toEqual({ malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0, unknownTypes: [] })
   })
 
   it('starts idx at 0 by default', () => {
@@ -432,6 +432,16 @@ const SKIP_TYPES = [
   'worktree-state',
   'file-history-snapshot',
   'summary',
+  // LOG1: Claude Code's internal records, written since about October, which
+  // the app never shows (its copies of API requests and their blobs, data-flow
+  // records, file-history deltas, the latch, the session owner, the bridge).
+  'api-request',
+  'api-request-blob',
+  'data-flow-records',
+  'file-history-delta',
+  'atis-latch',
+  'session-owner',
+  'bridge-session',
 ] as const
 
 describe('skip-list metadata types', () => {
@@ -462,68 +472,117 @@ describe('skip-list metadata types', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Unknown types → unknown row
+// Unknown types: counted and named, never stored (LOG1)
 // ---------------------------------------------------------------------------
 
 describe('unknown types', () => {
-  it('produces one unknown row for a user/assistant entry with message field absent', () => {
+  it('a user/assistant entry with the message field absent gives no row and is counted', () => {
     const n = makeNormalizer()
     const entry = { type: 'user', timestamp: '2024-01-01T00:00:00.000Z', data: { foo: 'bar' } }
-    const msgs = n.push(line(entry))
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].role).toBe('system')
-    expect(msgs[0].kind).toBe('unknown')
-    expect(msgs[0].content).toBe('')
+    expect(n.push(line(entry))).toEqual([])
     expect(n.stats.unknown).toBe(1)
   })
 
-  it('produces one unknown row for a user/assistant entry with message: null', () => {
+  it('a user/assistant entry with message: null gives no row and is counted', () => {
     const n = makeNormalizer()
     const entry = { type: 'assistant', timestamp: '2024-01-01T00:00:00.000Z', message: null }
-    const msgs = n.push(line(entry))
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].role).toBe('system')
-    expect(msgs[0].kind).toBe('unknown')
+    expect(n.push(line(entry))).toEqual([])
     expect(n.stats.unknown).toBe(1)
   })
 
-  it('produces one unknown row for a genuinely novel type', () => {
+  it('a user/assistant entry whose content shape cannot be read gives no row and is counted', () => {
     const n = makeNormalizer()
-    const entry = { type: 'hologram', timestamp: '2024-01-01T00:00:00.000Z', data: { foo: 'bar' } }
-    const msgs = n.push(line(entry))
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].role).toBe('system')
-    expect(msgs[0].kind).toBe('unknown')
-    expect(msgs[0].content).toBe('')
-    expect(n.stats.unknown).toBe(1)
+    expect(n.push(line({ type: 'assistant', message: { role: 'assistant', content: 42 } }))).toEqual([])
+    expect(n.push(line({ type: 'user', message: { role: 'user', content: null } }))).toEqual([])
+    expect(n.stats.unknown).toBe(2)
   })
 
-  it('stores the verbatim JSONL line in raw', () => {
+  it('a novel record type gives no row; stats.unknown counts it and stats.unknownTypes keeps its name once', () => {
     const n = makeNormalizer()
-    const rawLine = line({ type: 'hologram', id: 'abc123' })
-    const msgs = n.push(rawLine)
-    expect(msgs[0].raw).toBe(rawLine)
+    const entry = { type: 'future-record', timestamp: '2024-01-01T00:00:00.000Z', data: { foo: 'bar' } }
+    expect(n.push(line(entry))).toEqual([])
+    expect(n.push(line(entry))).toEqual([])
+    expect(n.stats.unknown).toBe(2)
+    expect(n.stats.unknownTypes).toEqual(['future-record'])
+    expect(n.stats.skippedMeta).toBe(0)
   })
 
-  it('caps raw at 32*1024 chars and appends truncation suffix', () => {
+  it('a novel type takes no idx', () => {
     const n = makeNormalizer()
-    // Build a JSONL line > 32KB by putting a huge field inside a novel-type entry
-    const big = 'X'.repeat(40_000)
-    const hugeEntry = { type: 'hologram', payload: big }
-    const rawLine = line(hugeEntry)
-    expect(rawLine.length).toBeGreaterThan(32 * 1024)
-
-    const msgs = n.push(rawLine)
-    expect(msgs[0].raw!.length).toBeLessThanOrEqual(32 * 1024 + 50) // cap + short suffix
-    expect(msgs[0].raw).toContain('…[truncated]')
+    n.push(line({ type: 'future-record' }))
+    expect(n.push(line(assistantEntry('After.')))[0].idx).toBe(0)
   })
 
-  it('counts unknown entries in stats.unknown', () => {
+  it('counts unknown entries in stats.unknown, each name once', () => {
     const n = makeNormalizer()
     n.push(line({ type: 'hologram' }))
     n.push(line({ type: 'wormhole' }))
-    expect(n.stats.unknown).toBe(2)
+    n.push(line({ type: 'hologram' }))
+    expect(n.stats.unknown).toBe(3)
+    expect(n.stats.unknownTypes).toEqual(['hologram', 'wormhole'])
     expect(n.stats.skippedMeta).toBe(0)
+  })
+
+  it('a record with no type, or a type that is not a string, is counted under (other)', () => {
+    const n = makeNormalizer()
+    expect(n.push(line({ data: 1 }))).toEqual([])
+    expect(n.push(line({ type: 7 }))).toEqual([])
+    expect(n.stats.unknown).toBe(2)
+    expect(n.stats.unknownTypes).toEqual(['(other)'])
+  })
+
+  it('a user/assistant entry that cannot be read is named by its type', () => {
+    const n = makeNormalizer()
+    n.push(line({ type: 'user', message: null }))
+    expect(n.stats.unknownTypes).toEqual(['user'])
+  })
+})
+
+describe('recordTypeName', () => {
+  it('keeps a name of 1 to 64 characters of letters, digits, underscore, dot and dash as it is', () => {
+    for (const ok of ['a', 'api-request', 'File.History_2', 'A'.repeat(64)]) expect(recordTypeName(ok)).toBe(ok)
+  })
+
+  it('anything else is (other): too long, empty, a space or a control character, not a string', () => {
+    for (const bad of ['A'.repeat(65), '', 'has space', 'tab\there', 'new\nline', 'bell\u0007', 'esc\u001b[31m', 'caf\u00e9', 'a/b', 7, null, undefined, {}]) {
+      expect(recordTypeName(bad), String(bad)).toBe('(other)')
+    }
+  })
+
+  it('a 65-character type is stored as (other), never as given', () => {
+    const n = makeNormalizer()
+    n.push(line({ type: 'B'.repeat(65) }))
+    n.push(line({ type: 'has space' }))
+    expect(n.stats.unknownTypes).toEqual(['(other)'])
+  })
+
+  it('keeps at most 32 names a normalizer', () => {
+    const n = makeNormalizer()
+    for (let i = 0; i < 40; i++) n.push(line({ type: `novel-${i}` }))
+    expect(n.stats.unknown).toBe(40)
+    expect(n.stats.unknownTypes).toHaveLength(32)
+    expect(n.stats.unknownTypes[0]).toBe('novel-0')
+    expect(n.stats.unknownTypes[31]).toBe('novel-31')
+  })
+})
+
+describe('Claude Code internal records (LOG1)', () => {
+  const internals: Array<Record<string, unknown>> = [
+    { type: 'api-request', timestamp: '2026-10-01T10:00:00.000Z', params: {} },
+    { type: 'api-request-blob', message: {} },
+    { type: 'data-flow-records', records: [] },
+    { type: 'file-history-delta', timestamp: '2026-10-01T10:00:00.000Z' },
+    { type: 'atis-latch' },
+    { type: 'session-owner' },
+    { type: 'bridge-session' },
+  ]
+
+  it('none of them is stored; each is metadata (skippedMeta), not unknown, and none is named', () => {
+    const n = makeNormalizer()
+    for (const rec of internals) expect(n.push(line(rec))).toEqual([])
+    expect(n.stats.skippedMeta).toBe(internals.length)
+    expect(n.stats.unknown).toBe(0)
+    expect(n.stats.unknownTypes).toEqual([])
   })
 })
 
@@ -730,7 +789,7 @@ describe('stats consistency', () => {
     n.push('bad json')                                        // malformed
     n.push(line({ type: 'attachment' }))                     // skippedMeta
     n.push(line({ type: 'hologram', id: 1 }))                // unknown
-    expect(n.stats).toEqual({ malformed: 1, skippedMeta: 1, unknown: 1, unknownParts: 0 })
+    expect(n.stats).toEqual({ malformed: 1, skippedMeta: 1, unknown: 1, unknownParts: 0, unknownTypes: ['hologram'] })
   })
 })
 
@@ -876,36 +935,6 @@ describe('interleaved text + tool_use + text → ordered rows', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Conversation-entry unknown paths: verbatim raw (task 5)
-// ---------------------------------------------------------------------------
-
-describe('conversation-entry unknown: verbatim raw', () => {
-  it('stores verbatim input line in raw when message field is absent', () => {
-    const n = makeNormalizer()
-    const rawLine = line({ type: 'user', timestamp: '2024-01-01T00:00:00.000Z', data: { x: 1 } })
-    const msgs = n.push(rawLine)
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].raw).toBe(rawLine)
-  })
-
-  it('stores verbatim input line in raw when message is null', () => {
-    const n = makeNormalizer()
-    const rawLine = line({ type: 'assistant', timestamp: '2024-01-01T00:00:00.000Z', message: null })
-    const msgs = n.push(rawLine)
-    expect(msgs[0].raw).toBe(rawLine)
-  })
-
-  it('stores verbatim input line in raw when content shape is unrecognizable', () => {
-    const n = makeNormalizer()
-    const rawLine = line({ type: 'assistant', message: { role: 'assistant', content: 42 } })
-    const msgs = n.push(rawLine)
-    expect(msgs).toHaveLength(1)
-    expect(msgs[0].kind as MessageKind).toBe('unknown')
-    expect(msgs[0].raw).toBe(rawLine)
-  })
-})
-
-// ---------------------------------------------------------------------------
 // Blank/whitespace-only lines → [] without counting malformed (task 6)
 // ---------------------------------------------------------------------------
 
@@ -940,27 +969,6 @@ describe('blank / whitespace-only lines', () => {
 // ---------------------------------------------------------------------------
 
 describe('surrogate-pair guard', () => {
-  it('capRaw: no lone high surrogate at the cut boundary (emoji at the edge)', () => {
-    // Build a string where a 4-byte emoji straddles the RAW_CAP boundary.
-    // An emoji like 🎉 = U+1F389 = two UTF-16 code units: 0xD83C 0xDF89 (high+low surrogate pair).
-    // Place the high surrogate exactly AT index RAW_CAP-1.
-    const RAW_CAP = 32 * 1024
-    const emoji = '🎉' // 🎉, 2 code units
-    // Pad to RAW_CAP-1 chars, then append emoji (puts high surrogate at index RAW_CAP-1)
-    const padded = 'A'.repeat(RAW_CAP - 1) + emoji + 'trailing'
-    // Push as a novel-type entry so capRaw is invoked
-    const rawLine = JSON.stringify({ type: 'hologram', payload: padded })
-    // rawLine length > RAW_CAP, so capRaw fires
-    const n = makeNormalizer()
-    const msgs = n.push(rawLine)
-    expect(msgs).toHaveLength(1)
-    const raw = msgs[0].raw!
-    // The truncated raw must NOT end with a lone high surrogate before the suffix
-    const suffix = '…[truncated]' // '…[truncated]'
-    const body = raw.endsWith(suffix) ? raw.slice(0, raw.length - suffix.length) : raw
-    expect(/[\uD800-\uDBFF]$/.test(body)).toBe(false)
-  })
-
   it('capMetaValue: no lone high surrogate in toolMeta value at 200-char boundary', () => {
     // Craft a tool input where file_path has an emoji high surrogate right at char 199
     const emoji = '🎉' // 🎉
@@ -987,7 +995,7 @@ describe('surrogate-pair guard', () => {
 
 describe('MessageKind type export', () => {
   it('the normalizer produces known MessageKind values', () => {
-    const validKinds = new Set<MessageKind>(['message', 'tool_call', 'sidechain', 'unknown'])
+    const validKinds = new Set<MessageKind>(['message', 'tool_call', 'sidechain'])
     const n = makeNormalizer()
     // message
     n.push(line(assistantEntry('hi'))).forEach(m => expect(validKinds.has(m.kind as MessageKind)).toBe(true))
@@ -997,9 +1005,9 @@ describe('MessageKind type export', () => {
     // sidechain
     n.push(line(assistantEntry('sub', { isSidechain: true })))
       .forEach(m => expect(validKinds.has(m.kind as MessageKind)).toBe(true))
-    // unknown
-    n.push(line({ type: 'novel', data: 'x' }))
-      .forEach(m => expect(validKinds.has(m.kind as MessageKind)).toBe(true))
+    // a novel type makes no row, so there is no unknown kind
+    expect(n.push(line({ type: 'novel', data: 'x' }))).toEqual([])
+    expect(validKinds.has('unknown' as MessageKind)).toBe(false)
   })
 })
 
@@ -1075,5 +1083,34 @@ describe('makeNormalizer with skip (P3.16, M1)', () => {
     const n = makeNormalizer({ skip: () => true, skippedLabel: 'off' })
     expect(n.push('{not json')).toEqual([])
     expect(n.stats.malformed).toBe(1)
+  })
+
+  // LOG1: a stretch made only of records that give no rows leaves no divider.
+  const internal = (s: number) => JSON.stringify({ type: 'api-request', timestamp: at(s), params: {} })
+  const future = (s: number) => JSON.stringify({ type: 'future-record', timestamp: at(s) })
+
+  it('a not-indexed stretch of only internal and unread records leaves no divider before the next kept row', () => {
+    const n = makeNormalizer({ startIdx: 5, skip: inWindow, skippedLabel: 'off' })
+    const rows = [user('before', 1), internal(11), future(12), internal(13), user('after', 21)].flatMap((l) => n.push(l))
+    expect(rows.map((r) => [r.idx, r.kind, r.content])).toEqual([
+      [5, 'message', 'before'],
+      [6, 'message', 'after'],
+    ])
+  })
+
+  it('an unreadable user entry (no message) in the stretch leaves no divider either', () => {
+    const n = makeNormalizer({ skip: inWindow, skippedLabel: 'off' })
+    const bad = JSON.stringify({ type: 'user', timestamp: at(14), message: null })
+    const rows = [bad, user('after', 21)].flatMap((l) => n.push(l))
+    expect(rows.map((r) => [r.idx, r.kind])).toEqual([[0, 'message']])
+  })
+
+  it('control: a stretch holding a user message still leaves its divider', () => {
+    const n = makeNormalizer({ startIdx: 5, skip: inWindow, skippedLabel: 'off' })
+    const rows = [internal(11), user('in', 12), future(13), user('after', 21)].flatMap((l) => n.push(l))
+    expect(rows.map((r) => [r.idx, r.kind, r.content])).toEqual([
+      [5, 'clear', 'off'],
+      [6, 'message', 'after'],
+    ])
   })
 })

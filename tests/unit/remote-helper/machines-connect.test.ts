@@ -1,6 +1,6 @@
 /**
- * 2.1.3-beta.32 lane L5.2 and L5.3 (plan D38, D40, D41, D56, A8, A9; planning
- * #551): Connect, Add by the machine itself, and the machine's own sign-in.
+ * 2.1.3-beta.32 lane L5.2 and L5.3 (plan D38, D40, D41, D56, A8, A9):
+ * Connect, Add by the machine itself, and the machine's own sign-in.
  * Against a fake ssh (fake-ssh.ts): nothing leaves this computer.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -394,7 +394,7 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
   })
 })
 
-// 2.1.3-beta.32 lane L5's fix round (review MINOR; plan D40, planning #540
+// 2.1.3-beta.32 lane L5's fix round (review MINOR; plan D40
 // owner comment of 8 Dec): the Add list by machine, which main gives the page.
 describe('the Add list by machine (D40)', () => {
   it('one entry per user, address and port, every saved SSH config that reaches it as its second part, and the machine added there', async () => {

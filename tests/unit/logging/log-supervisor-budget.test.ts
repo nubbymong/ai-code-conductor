@@ -1,4 +1,4 @@
-// The logging service on the one supervisor (planning #307, B9): the restart
+// The logging service on the one supervisor (B9): the restart
 // budget is given back after a period of stable running, so a few unrelated
 // crashes over days no longer leave session logging degraded for the run.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -162,6 +162,19 @@ describe('logging service: a replaced worker\'s late ready', () => {
     h.ready()                                         // the current worker's own ready is taken
     expect(h.health().state).toBe('listening')
     expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open', 'run-end'])
+  })
+
+  it('after crashes: a replaced worker\'s late ready is sent no follow word; the current worker\'s own ready is (LG1)', () => {
+    h = harness()
+    h.ready()
+    h.sup.setFollow(true)
+    h.last().exit(); vi.advanceTimersByTime(300)      // worker 2: never ready
+    h.last().exit(); vi.advanceTimersByTime(1100)     // worker 3: never ready
+    h.kids[1].t.emitToMain({ type: 'ready' })         // worker 2's ready, still draining out of its pipe
+    expect(h.kids[1].t.workerMessages.some((m) => m.type === 'follow')).toBe(false)
+    expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open'])
+    h.ready()
+    expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open', 'follow'])
   })
 
   it('after a Services-panel restart: the new worker is still starting', async () => {

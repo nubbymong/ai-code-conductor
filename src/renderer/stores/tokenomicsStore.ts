@@ -82,6 +82,17 @@ function rangeToWindow(range: TkRange, now: number): { from?: number } {
  *  off, or another init began), and subscribes to nothing. */
 let generation = 0
 
+/** TK1 (2.1.3-beta.39): tell main the page is on screen, or is not. Main
+ *  keeps the usage worker watching only while it is, and lets it sleep
+ *  after. Never waited for and never a failure: a main that refuses or has
+ *  no such channel leaves the page reading as before (it wakes the worker
+ *  for each read). Calls reach main in the order they are made. */
+function tellMain(onScreen: boolean): void {
+  try {
+    void Promise.resolve(window.electronAPI.tokenomics.setOnScreen?.(onScreen)).catch(() => {})
+  } catch { /* no bridge, or one that threw: nothing to tell */ }
+}
+
 export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
   summary: null,
   accounts: [],
@@ -101,6 +112,10 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     const tk = window.electronAPI.tokenomics
     const started = ++generation
 
+    // On screen, said before anything is asked: main holds the worker
+    // watching first, so the status below comes from a worker that is.
+    tellMain(true)
+
     // Fetch initial index status
     let status: TkIndexStatus
     try {
@@ -115,7 +130,9 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     // leaves no listener behind (they would stay on after the dispose, and
     // the next start would add three more).
     if (started !== generation) return
-    set({ indexStatus: status, error: status.error ?? null })
+    // A Rescan ends with a pushed completion; a page that was hidden heard none.
+    // Main says it is not indexing now: the Rescan is over.
+    set({ indexStatus: status, error: status.error ?? null, ...(status.indexing === false ? { rescanning: false } : {}) })
 
     // Subscribe to pushed status updates — carries the worker's fatal `error`
     // (e.g. a failed DB open) so the page leaves the 'indexing' gate instead
@@ -320,6 +337,9 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
   clearIndexBadge: () => set({ indexJustCompleted: false }),
 
   dispose: () => {
+    // The page is off screen (closed, hidden, or Tokenomics switched off):
+    // the worker may sleep. Said every time; main lets go of a hold once.
+    tellMain(false)
     // An init still waiting for main's answer is let go with it.
     generation++
     const { _unsubs } = get()

@@ -1,4 +1,4 @@
-// 2.1.3-beta.17, plan section C4 (aicc_planning#407): the resume list's pick
+// 2.1.3-beta.17, plan section C4: the resume list's pick
 // folders a run left in the temp folder when it ended without its sessions'
 // own end (a kill, a crash, a quiet uninstall). A start removes one only when
 // it is a real folder named as a launch names it, a day old or more, and

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * planning #553 (2.1.3-beta.32, lane L19), recheck MINOR 2: the approved
+ * 2.1.3-beta.32, lane L19: recheck MINOR 2: the approved
  * "Notices and dialogs" mockup v1 (canvas 08b4724ed85379c60447085e) draws a
  * needs-you mark on a tab whose toast holds a notice that needs the user
  * (its marks(): a held notice of tone needs). Without it a prompt not sent
@@ -152,7 +152,7 @@ describe('the mark as the approved mockup draws it (second recheck NIT 3)', () =
     act(() => { st().notify('s2', { text: 'Prompt not sent', tone: 'needs', ms: null, origin: 'prompt' }) })
     expect(shellOf('Docs').classList.contains('session-tab-shell')).toBe(true)
     const close = closeOf('Docs')
-    // The approved tab (planning #567, mockup v7): the close button comes up
+    // The approved tab (mockup v7): the close button comes up
     // under the pointer and on the tab's or its own focus ring (styles.css
     // .tab-x), and the mark steps one place left for it, so neither hides it.
     expect(close.className.split(/\s+/)).toEqual(expect.arrayContaining(['session-tab-close', 'tab-x']))

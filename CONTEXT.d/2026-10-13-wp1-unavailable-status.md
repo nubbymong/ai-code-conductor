@@ -5,7 +5,7 @@
   be taken: the macOS and Linux second-identity parts, and any part whose
   consent the owner does not give. That left a waiver, holding stable, or a
   false record. The owner-approved 2.1.1 stable plan (rule 10.6) takes the
-  gate change instead. Tracked privately as aicc_planning #286. The decision
+  gate change instead. The decision
   and its guard rails are in ADR-026.
 - **What changed:** `tests/wp1/binding.ts` gains `ITEM_STATUSES` (with
   `unavailable`), `UNAVAILABLE_ELIGIBLE`, `unavailableProblems`,
@@ -64,7 +64,7 @@
   is the owner's decision. It is recorded in
   `docs/wp1/owner-decisions-2026-10-13.md`, which WP1.73 now cites.
 - **WP1.30 and WP1.19** (ADR-026, settled points 5 and 6): WP1.30's
-  `reason` said its Windows half was deferred (aicc_planning #103). It has
+  `reason` said its Windows half was deferred. It has
   not been deferred since 2.1.1-beta.2, when the app's owner-only folder
   rule started securing the managed Codex folders. So the reason is
   corrected, the rule's tests are cited, and its text stands. No case

@@ -104,7 +104,7 @@ describe('buildCommandLine — the ONE rule for what gets typed', () => {
 })
 
 /**
- * aicc_planning#82: the escape rule is WHOLE-TEXT. A backslash or backtick
+ * The escape rule is WHOLE-TEXT. A backslash or backtick
  * anywhere in the command (on any line of a multi-line command) leaves every
  * {secret} in it literal. The message used to say the secret was "on a line"
  * with an escape and offered "move the secret to a line without one", a remedy

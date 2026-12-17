@@ -1,7 +1,7 @@
 // src/main/usage/remote-tab-usage.ts
 /**
  * The per-model weekly bars and extra usage of a tab through the session
- * helper on another machine (2.1.3-beta.19 section 3, aicc_planning#434), from
+ * helper on another machine (2.1.3-beta.19 section 3), from
  * this computer, never the host. Such a tab runs on its machine's own sign-in;
  * the helper there reads no credential and calls no network, so the only
  * reading of that account's usage is this computer's own, and only for an

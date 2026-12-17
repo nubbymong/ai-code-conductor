@@ -1,6 +1,6 @@
 ## 2026-11-19 -- A command bar prompt button sends on every session, by one rule
 
-Section A1 of the 2.1.3-beta.10 plan (aicc_planning #333; ADR-030 slice S14).
+Section A1 of the 2.1.3-beta.10 plan (ADR-030 slice S14).
 A behaviour change on purpose.
 
 **Before.** A prompt button wrote its text and Enter in one write
@@ -84,7 +84,7 @@ session; shell line buttons always run.
 composer rule, the status strip controls, canvas notes, Ask Conductor, /login
 and image paste.
 
-**Owed.** ADR-009 pass before stable (aicc_planning #320 list): a new IPC
+**Owed.** ADR-009 pass before stable: a new IPC
 channel and preload method that types into a session. The live SSH matrix is
 not owed (no radius file; it cannot see a prompt button); the SSH check is the
 plan's owner test steps 2 and 3.

@@ -2,9 +2,9 @@
   "schema": "provider-name-ceilings/2",
   "note": "Per-file ceilings of the provider-name ratchet (tests/unit/architecture/provider-name-ratchet.test.ts, which says exactly what is counted): for each TypeScript file in src/main, src/renderer, src/shared and src/preload outside the provider packages (src/main/providers and src/renderer/providers/<id>), how many comparisons with a provider name it holds, how many ids it defaults to one, how many registry lookups by a provider name it makes, how many launch styles it compares, and (in src/main/remote-helper) how many CLI flags, variables and paths it names, as they stand. A file lists the counts it holds; one it does not list is none. Lower a number when its count drops, take a count out at none and a file out when it holds none; never raise a number and never add a count or a file. `total` is the sum of `files`.",
   "total": {
-    "comparisons": 248,
-    "rederivations": 83,
-    "lookups": 20,
+    "comparisons": 218,
+    "rederivations": 81,
+    "lookups": 18,
     "launchStyleTests": 2,
     "remoteCliTerms": 0
   },
@@ -61,7 +61,7 @@
       "rederivations": 1
     },
     "src/main/ipc/pty-handlers.ts": {
-      "comparisons": 7,
+      "comparisons": 6,
       "rederivations": 1,
       "lookups": 2
     },
@@ -75,8 +75,8 @@
       "comparisons": 1
     },
     "src/main/pty-manager.ts": {
-      "comparisons": 16,
-      "rederivations": 15,
+      "comparisons": 15,
+      "rederivations": 14,
       "lookups": 4,
       "launchStyleTests": 2
     },
@@ -85,7 +85,7 @@
     },
     "src/main/sentinel/index.ts": {
       "comparisons": 1,
-      "lookups": 2
+      "lookups": 1
     },
     "src/main/sentinel/sentinel-analysis.ts": {
       "comparisons": 2,
@@ -107,10 +107,6 @@
     },
     "src/main/tokenomics/tk-db.ts": {
       "comparisons": 3
-    },
-    "src/main/tokenomics/tk-pricing.ts": {
-      "comparisons": 1,
-      "lookups": 1
     },
     "src/main/watchdog/watchdog-manager.ts": {
       "comparisons": 4,
@@ -155,13 +151,6 @@
     "src/renderer/components/ResumeSessionsPrompt.tsx": {
       "comparisons": 2,
       "rederivations": 2
-    },
-    "src/renderer/components/SessionDialog.tsx": {
-      "comparisons": 17,
-      "rederivations": 1
-    },
-    "src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx": {
-      "comparisons": 9
     },
     "src/renderer/components/SessionHeader.tsx": {
       "comparisons": 5,
@@ -224,7 +213,7 @@
       "comparisons": 1
     },
     "src/renderer/components/sidebar/Badges.tsx": {
-      "comparisons": 3
+      "comparisons": 2
     },
     "src/renderer/components/sidebar/ConfigRow.tsx": {
       "comparisons": 1,

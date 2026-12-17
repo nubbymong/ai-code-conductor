@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 lane L7 part 2a: no row without a leg, the real app on Linux and a Mac, saved passwords
 
-Plan 2.1.3-beta.30 (approved v1), steps L7.7, L7.6 and L7.9 (aicc_planning#491, #519). Tests
+Plan 2.1.3-beta.30 (approved v1), steps L7.7, L7.6 and L7.9. Tests
 and CI only: no file under src/ changed. Every job here stays dispatch-only (input
 `remote_helper_e2e`), and every sshd it reaches is on 127.0.0.1 on its own runner.
 

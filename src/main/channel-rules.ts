@@ -71,10 +71,6 @@ export function startRulesEngine(): void {
     fireMatching({ event: 'pr:merged', branch: p.branch, repo: p.repo, n: p.number }),
   )
 
-  onInternal('ci:failed', (p: InternalEventMap['ci:failed']) =>
-    fireMatching({ event: 'ci:failed', targetSessionId: p.sessionId, prBranch: p.prBranch, logTail: p.logTail }),
-  )
-
   onInternal('tokenomics:anomaly', (p: InternalEventMap['tokenomics:anomaly']) =>
     fireMatching({ event: 'tokenomics:anomaly', targetSessionId: p.sessionId, headroom: p.headroom }),
   )

@@ -6,6 +6,7 @@
 // command line, where `ps` shows it to every user. Argument shape only; no
 // shell runs.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 const host = vi.hoisted(() => ({ platform: 'linux' as NodeJS.Platform }))
 vi.mock('os', async (importOriginal) => {
@@ -17,7 +18,8 @@ vi.mock('fs', async (importOriginal) => {
   return { ...real, existsSync: (p: string) => (String(p).startsWith('/bin/') ? p === '/bin/bash' : real.existsSync(p)) }
 })
 
-const { buildClaudeLocalSpawn, elevatedKeptVariables } = await import('../../../../src/main/providers/claude/spawn')
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, elevatedKeptVariables } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 
 const BASE = { sessionId: 'ses-1', cwd: '/work', cols: 80, rows: 24, shellOnly: true, elevated: true }
 const SOURCE = { SHELL: '/bin/bash', PATH: '/usr/bin' }

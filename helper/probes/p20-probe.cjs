@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Probe P20 (ADR-030; plan 2.1.3-beta.13, section C1, aicc_planning #376):
+ * Probe P20 (ADR-030; plan 2.1.3-beta.13, section C1):
  * what Claude Code and Codex do when the app run that started them is gone.
  * It gates S16's second half, steps 2, 4 and 6
  * (CONTEXT.d/2026-11-19-what-a-held-agent-session-needs.md).

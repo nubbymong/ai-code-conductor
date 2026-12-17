@@ -1,6 +1,6 @@
 ## 2026-11-25 -- test(codex): Codex 0.172.0 on GPT-6.1 Terra recorded in the screen corpus (#427)
 
-Plan 2.1.3-beta.18, section 7.4 (aicc_planning #427). No product code changes. Beta.17's fix for a
+Plan 2.1.3-beta.18, section 7.4. No product code changes. Beta.17's fix for a
 footer that names its model in two words ("GPT-6.1 Terra low", src/shared/codex-screen.ts footerRe)
 rested on one composed row (tests/unit/shared/codex-screen-footer-model.test.ts); the corpus now holds
 the real screen.
@@ -30,7 +30,7 @@ the real screen.
   P19's stand-in answered with its one word and no mid-reply could be recorded. After P19's short
   prompt the footer wraps onto a second row (folder and thread title over 120 columns) and the reader
   reads the after-reply unrecognised on both ConPTYs, as Codex 0.170.0's wrapped footers do
-  (aicc_planning #357, still listed on the codex170 recordings); the corpus holds the long-prompt
+  (still listed on the codex170 recordings); the corpus holds the long-prompt
   launch, whose footer fits, so its after-reply shows the two words with a thread title.
 - **Not measured.** Codex 0.170.0 and 0.171.0 on GPT-6.1 Terra (the hold fetched 0.172.0 only),
   macOS and Linux, a signed-in Codex.

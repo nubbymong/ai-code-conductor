@@ -1,4 +1,4 @@
-## 2026-11-14 -- A pasted emoji is no longer split, and one program file that cannot be read no longer hides its folder (planning #307 lead B12, planning #310)
+## 2026-11-14 -- A pasted emoji is no longer split, and one program file that cannot be read no longer hides its folder
 
 Two small faults, one branch.
 

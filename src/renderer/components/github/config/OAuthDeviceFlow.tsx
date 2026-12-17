@@ -8,7 +8,7 @@ import {
   DialogButton,
   useDialogEscape,
 } from '../../ui/Dialog'
-import { useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
+import { usePageCloseEffect, useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
 import { useContainFocus } from '../../../onboarding/contain-focus'
 
 /** Main's answer to a sign-in poll. */
@@ -123,6 +123,20 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
   // same flow takes the cancel back. A real unmount has no such run, and the
   // cancel goes.
   const pendingCancel = useRef<{ flowId: string; timer: ReturnType<typeof setTimeout> } | null>(null)
+  // The flow the card holds now, for the two places that cancel one.
+  const flowIdRef = useRef(flow.flowId)
+  flowIdRef.current = flow.flowId
+  const scheduleCancel = (flowId: string) => {
+    if (endedFlow.current === flowId) return
+    const github = window.electronAPI?.github
+    const timer = setTimeout(() => {
+      if (pendingCancel.current?.timer === timer) pendingCancel.current = null
+      if (endedFlow.current === flowId) return
+      endedFlow.current = flowId
+      releaseFlow(github, flowId)
+    }, 0)
+    pendingCancel.current = { flowId, timer }
+  }
 
   useEffect(() => {
     const flowId = flow.flowId
@@ -156,22 +170,21 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
       }
     })()
     return () => {
+      // A hidden page's effects are all let go (PageHost): the card stops
+      // listening here, and takes the one poll's answer again when it is shown.
       live = false
-      if (endedFlow.current === flowId) return
-      // The card is going mid sign-in (its Settings tab closed, the setup step
-      // left): cancel the flow, as Cancel would. Otherwise main kept polling
-      // GitHub for the code until it expired, and a sign-in finished in the
-      // browser saved, or replaced, an account with nothing on screen to say so.
-      const github = window.electronAPI?.github
-      const timer = setTimeout(() => {
-        if (pendingCancel.current?.timer === timer) pendingCancel.current = null
-        if (endedFlow.current === flowId) return
-        endedFlow.current = flowId
-        releaseFlow(github, flowId)
-      }, 0)
-      pendingCancel.current = { flowId, timer }
+      // The flow was replaced by another while the card stays: cancel the old one.
+      if (flowIdRef.current !== flowId) scheduleCancel(flowId)
     }
   }, [flow.flowId])
+
+  // The card going away mid sign-in (its Settings tab closed, its page
+  // closed, the setup step left): cancel the flow, as Cancel would. Otherwise
+  // main kept polling GitHub for the code until it expired, and a sign-in
+  // finished in the browser saved, or replaced, an account with nothing on
+  // screen to say so. Not when its page is merely hidden: the sign-in goes on
+  // while the user looks at a session.
+  usePageCloseEffect(() => scheduleCancel(flowIdRef.current))
 
   const copy = async () => {
     // Clipboard access can reject when the window isn't focused or OS policy

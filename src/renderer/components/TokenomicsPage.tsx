@@ -187,7 +187,12 @@ export default function TokenomicsPage() {
   const leftOut = excluded.join('|')
   const rescanning = useTokenomicsStore((s) => s.rescanning)
 
+  // What `enabled` was when this effect last ran: the page opening, or
+  // Tokenomics switched on, is a start; a hide and a show is not.
+  const ranEnabled = useRef<boolean | null>(null)
   useEffect(() => {
+    const opening = ranEnabled.current !== enabled
+    ranEnabled.current = enabled
     if (!enabled) return
     const s = useTokenomicsStore.getState()
     // 2.1.3-beta.4: the store outlives the page. Before it asks for
@@ -197,8 +202,12 @@ export default function TokenomicsPage() {
     // an account the Account filter no longer lists.
     const leftOutNow = useSettingsStore.getState().settings.tokenomicsExcludedAccounts ?? NONE_LEFT_OUT
     const chosen = s.filter.account
+    // The detail is let go when the page opens, not when it is shown again
+    // after a hide (PageHost sets this effect up again then): the drawer the
+    // user was reading stays. A detail that holds an account left out since
+    // is read again by the effect below, which clears it when it is gone.
     useTokenomicsStore.setState({
-      selected: null,
+      ...(opening ? { selected: null } : {}),
       ...(chosen && leftOutNow.includes(chosen.key) ? { filter: { ...s.filter, account: undefined } } : {}),
     })
     s.init()

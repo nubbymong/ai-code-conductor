@@ -1,4 +1,4 @@
-// rc.14 review F2 (aicc_planning#46): Quit then Cancel must leave the app whole.
+// rc.14 review F2: Quit then Cancel must leave the app whole.
 //
 // On macOS `before-quit` fires BEFORE the window's `close` event, so the old
 // before-quit handler tore everything down (PTYs, MCP, logging, watchdog) and

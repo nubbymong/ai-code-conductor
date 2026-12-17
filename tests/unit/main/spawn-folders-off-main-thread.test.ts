@@ -1,4 +1,4 @@
-// [host] aicc_planning#451: the first local Claude Code start of a run made
+// [host] The first local Claude Code start of a run made
 // its folders owner-only on the main thread. Each writer of the spawn
 // (the settings file, the MCP config, the status-URL file, the canvas
 // plugin's tree) hardens its folder and then writes, in one synchronous
@@ -14,7 +14,7 @@
 //     loop turns while each one runs; the spawn's own writers then start none;
 //   - the order: nothing is made inside a folder before that folder's
 //     hardening has answered, and nothing is written ahead into ~/.claude
-//     (nor into the staging folder, planning #579);
+//     (nor into the staging folder);
 //   - the off-thread hardening asks icacls exactly what the main-thread one
 //     asks, in the same order, for every folder shape the main-thread cases
 //     cover, and answers the same. The one read it can add (to prove a folder
@@ -63,8 +63,8 @@
 //
 // Host-safe: icacls and whoami are a fake in memory (`node:child_process` is
 // mocked: execFileSync and execFile answer from the fake, every other program
-// start throws). A read is `icacls <folder> /save <file> /Q`
-// (aicc_planning#474): the fake writes the folder's list to that file as
+// start throws). A read is `icacls <folder> /save <file> /Q`:
+// the fake writes the folder's list to that file as
 // SDDL, as icacls does, and logs the read as the folder alone. whoami answers
 // with the user's SID, logged on its own (it is not an icacls run); off the
 // thread it answers in the same turn, so the runs the cases answer one at a
@@ -73,7 +73,7 @@
 // or written. The steps only run their Windows half on Windows, so these
 // cases run there (this machine and the Windows legs of CI).
 //
-// 2.1.3-beta.35 (planning #579): ~/.claude itself is never made owner-only
+// 2.1.3-beta.35: ~/.claude itself is never made owner-only
 // now, on either thread. When another tool's sandbox setup added a reader to
 // it, its re-lock rewrote the whole tree, each icacls run was killed at its
 // limit before it was done, and a writer that came before the step ahead had
@@ -144,7 +144,7 @@ const h = vi.hoisted(() => ({
   /** Every warning logged, in order. */
   warned: [] as string[],
   /** By file key and file identity: a file's own list, once
-   *  `/inheritance:d` gave it one (planning #579); a file not here takes
+   *  `/inheritance:d` gave it one; a file not here takes
    *  its folder's. */
   /** Keyed by the file's identity (its ino), which a move keeps. */
   files: new Map<string, { entries: string[] }>(),
@@ -212,7 +212,7 @@ vi.mock('node:child_process', async (importOriginal) => {
     const own = h.files.get(fileKey(file))
     return own ? `D:PAI${own.entries.join('')}` : `D:AI${inheritedByFile(folder.entries).join('')}`
   }
-  /** icacls on `<folder>\<name with *>` (planning #579's blanks): a read
+  /** icacls on `<folder>\<name with *>` (the blanks): a read
    *  saves each file's name and list; `/inheritance:d` gives each file what
    *  it inherits as a list of its own (h.protectAs may say otherwise). No
    *  file matching: exit 2, as icacls. */
@@ -308,7 +308,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 // The main-thread operations noted by label, as the freeze tracking would name
-// them (review round 3, planning #579): the real ones still run.
+// them: the real ones still run.
 const ops = vi.hoisted(() => ({ labels: [] as string[] }))
 vi.mock('../../../src/main/main-thread-ops', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/main-thread-ops')>()
@@ -360,10 +360,10 @@ let realHomedir: typeof os.homedir
 h.resources = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-spawn-ahead-res-'))
 const inTemp = (p: string) => !!p && path.resolve(p).startsWith(path.resolve(os.tmpdir()) + path.sep)
 const claudeDir = () => path.join(home, '.claude')
-/** The app's own folder in ~/.claude its token files are first written in (planning #579). */
+/** The app's own folder in ~/.claude its token files are first written in. */
 const stagingDir = () => path.join(claudeDir(), 'ccc-session-staging')
 /** What a writer logs, by the file's name, for a token it did not write
- *  for want of an owner-only file (planning #579). */
+ *  for want of an owner-only file. */
 const REFUSED_LINE = 'was not written: the app\'s owner-only files for a session were not ready'
 const refusedLines = (): string[] => h.warned.filter((w) => w.includes(REFUSED_LINE))
 /** The blanks in the staging folder: empty files the token files are
@@ -537,8 +537,8 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(calls.filter((c) => c.how === 'main thread'), 'no icacls run on the main thread').toEqual([])
     expect(answered, 'each run answered only after the event loop turned with it running').toBe(calls.length)
     expect(otherWork, 'other work ran while the first icacls run was still running').toEqual([1])
-    // The same work as before, with the staging folder where ~/.claude was
-    // (planning #579): it read, written and read again (the read that proves
+    // The same work as before, with the staging folder where ~/.claude was:
+    // it read, written and read again (the read that proves
     // it), then the batch of blanks given their own lists and read back (one
     // run each, for all of them), then each of the plugin's six folders read
     // and written: seventeen.
@@ -580,7 +580,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     const seen = h.calls.length
     await drive(hardenSpawnFoldersAhead())
     expect(h.calls.slice(seen).filter((c) => c.how === 'main thread')).toEqual([])
-    // The user's SID too (aicc_planning#474): asked once, off the thread.
+    // The user's SID too: asked once, off the thread.
     expect(h.whoami).toEqual(['off thread'])
     expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(0)
     expect(h.whoami, 'the spawn asks for it no more').toEqual(['off thread'])
@@ -638,7 +638,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(h.calls.length).toBe(seen)
   })
 
-  // planning #579 review: a blank's proof lasts ten minutes, as a folder's.
+  // A blank's proof lasts ten minutes, as a folder's.
   it('ten minutes on, the start reads the staging folder again off the main thread, writes nothing into a folder still owner-only, and makes a new batch of blanks in place of the old', async () => {
     learnPairAtStart()
     armSpawnFoldersAhead()
@@ -661,7 +661,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
   // proved no blank not keeping off further batches for two minutes
   // (sessionStagingWanted ignoring RETRY_AFTER_FAILURE_MS); a token written
   // straight into ~/.claude when no blank is to hand, as the first build of
-  // this lane did (planning #579 review: fail closed).
+  // this lane did (fail closed).
   it('a staging folder the start could not make owner-only: no blank is made, a token is not written (each writer says so, by file), a write with no secret still is, no icacls is started on the main thread; the start does not wait for it again for two minutes, nor try it meanwhile for a start held for the plugin', async () => {
     learnPairAtStart()
     h.shapeFor = (t) => (samePath(t, stagingDir()) ? { entries: [EVERYONE_FULL], refuseWrites: true } : { entries: [USERS_READ_INHERITED] })
@@ -1214,7 +1214,7 @@ describe.runIf(process.platform === 'win32')('a start waits a bounded time for i
     expect(h.warned.filter((w) => w.includes('ahead of the start within')), 'no word of a bound it did not reach').toEqual([])
   })
 
-  // aicc_planning#513 review: a start that asks again (pty-handlers.ts) waits
+  // A start that asks again (pty-handlers.ts) waits
   // only what its earlier wait left of the bound, and it reads whether the
   // work ended in time, so a start whose wait ran out its bound is not held
   // for the same work again. Mutations to prove this can fail: wait
@@ -1611,7 +1611,7 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
   }
 })
 
-// planning #579: each token file protected on its own, and ~/.claude left
+// Each token file protected on its own, and ~/.claude left
 // as the user and their other tools set it.
 describe.runIf(process.platform === 'win32')('a session\'s token files have an owner-only list of their own from their first byte, and ~/.claude is left as the user\'s tools set it', () => {
   /** A reader another tool adds to ~/.claude, passed down to what is in it. */
@@ -1717,7 +1717,7 @@ describe.runIf(process.platform === 'win32')('a session\'s token files have an o
     expect(h.calls.filter((c) => c.how === 'main thread' && !samePath(c.argv[0], path.join(root, 'config'))), 'no main-thread run but the folder the test hardened at start').toEqual([])
   })
 
-  // planning #579 review (lapsed proof): a blank older than ten minutes is
+  // Lapsed proof: a blank older than ten minutes is
   // not written into. Mutations to prove this can fail: take a blank whatever
   // its age (no age check in takeBlank); never start the next batch from a
   // write (no `void prepareSessionStagingDir()`).
@@ -1742,7 +1742,7 @@ describe.runIf(process.platform === 'win32')('a session\'s token files have an o
     expect(writeLocalSessionStatusUrl('s2', 'http://127.0.0.1:1/status?token=t')).not.toBe('')
   })
 
-  // planning #579 review: a failed write into a blank forgets the staging
+  // A failed write into a blank forgets the staging
   // folder's proof too. Mutations to prove this can fail: keep the store
   // after a failed write (no stagingFailed()); keep the folder's proof (no
   // forgetHardenedDir in stagingFailed); write into a blank that is not the
@@ -1772,7 +1772,7 @@ describe.runIf(process.platform === 'win32')('a session\'s token files have an o
     })
   }
 
-  // planning #579 review (fail closed). Mutation to prove this can fail:
+  // Mutation to prove this can fail:
   // leave the file there when its write is refused (atomicJsonWrite not
   // removing it): the session would launch on the last start's token.
   it('an MCP config with the app\'s server in it: written into a blank; refused once none is to hand, and the file there is removed (the launch then goes without it), said by its name', async () => {
@@ -1793,7 +1793,7 @@ describe.runIf(process.platform === 'win32')('a session\'s token files have an o
     expect(JSON.parse(fs.readFileSync(cfg, 'utf8'))).toEqual({ mcpServers: {} })
   })
 
-  // planning #579 review (the log): a write with no secret in it is not a
+  // The log: a write with no secret in it is not a
   // refusal and says nothing. Mutation to prove this can fail: refuse an empty
   // write too (the secret test without `data.length > 0`).
   it('with no blank to hand, a write with no secret still goes straight to its path, starting nothing and logging nothing: a kept session\'s empty status line file, a settings file before its hooks, an MCP config with no server', async () => {
@@ -1900,8 +1900,7 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
     expect(_reservedForTest('a1')).toEqual([])
     expect(_blanksForTest(), 'back in the store').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 1)
     // A tab whose session the update kept sets aside a whole start's too: its
-    // take-over can be refused, and the start then goes on as a fresh launch
-    // (review round 3, planning #579).
+    // take-over can be refused, and the start then goes on as a fresh launch.
     expect(startTokenFiles('k1')).toEqual({ sessionId: 'k1', tokenFiles: TOKEN_FILES_RESERVED_PER_START })
     // A start refused later in pty:spawn gives its set back (giveBackStartTokenFiles).
     expect(reserveStartTokenFilesNow({ sessionId: 'g2', tokenFiles: 3 }), 'three to hand').toBe(true)
@@ -2291,7 +2290,7 @@ describe.runIf(process.platform === 'win32')('the other steps of a session start
     expect(cli).toMatch(/if \(startWorkOffThreadOnly\(\)\) \{\s*await prepareHelpWorkspaceAhead\(resourcesDir, \{ appVersion: app\.getVersion\(\) \}\)\s*return ensureHelpWorkspace\(resourcesDir, \{ appVersion: app\.getVersion\(\), atSessionStart: true \}\)/)
   })
 
-  // planning #579 review: the line saying a session launched without the
+  // The line saying a session launched without the
   // canvas plugin is not said once per run. Mutation to prove this can fail:
   // log it once per process (the first build of this lane).
   it('sessions launched without the canvas plugin are said, at most once a minute, with how many', async () => {

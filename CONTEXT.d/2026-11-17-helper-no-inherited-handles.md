@@ -1,4 +1,4 @@
-## 2026-11-17 -- A held terminal keeps none of the app's open handles (aicc_planning#316, 2.1.3-beta.7 section A1)
+## 2026-11-17 -- A held terminal keeps none of the app's open handles (2.1.3-beta.7 section A1)
 
 **Why.** The app starts each holder through `aicc-helper hold --detach`, run
 by Node's `execFile`, which lets the child inherit every handle the app has
@@ -6,7 +6,7 @@ marked inheritable. The starter then started the holder with Rust's std
 `Command`, which also starts a child with inheritance on, so the holder got
 the same handles. The holder outlives the app, so those handles stayed open
 for as long as a held terminal ran. On macOS and Linux the same was true of
-every descriptor not marked close-on-exec. (aicc_planning#316)
+every descriptor not marked close-on-exec.
 
 **What changed.**
 - Windows: `spawn_detached` (`helper/src/detach.rs`) calls `CreateProcessW`

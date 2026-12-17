@@ -155,7 +155,7 @@ describe('preload bridge -- dynamic channels and the exposed surface', () => {
   })
 })
 
-// 2.1.3-beta.24 (aicc_planning#473; the recheck: this check had no test):
+// 2.1.3-beta.24 (this check had no test):
 // main says on one channel which held terminal was lost, by its id, and the
 // tab starts it again. Only an id of text, 1 to 200 characters (the most
 // pty-handlers' sessionIdSchema takes), reaches the renderer's callback.
@@ -186,7 +186,7 @@ describe('pty.onHeldTerminalLost -- only a terminal id reaches the callback', ()
   })
 })
 
-// 2.1.3-beta.25 plan phase 3, fix round 1 (aicc_planning#481): main says on
+// 2.1.3-beta.25 plan phase 3, fix round 1: main says on
 // the tab's own channel why a remote Plan mode launch's /plan was not sent, and
 // the note above its terminal says so. Only one of the four reasons reaches the
 // renderer's callback, and only on that session's channel.
@@ -217,7 +217,7 @@ describe("pty.onPlanModeNote -- only a Plan mode reason reaches the tab's callba
   })
 })
 
-// 2.1.3-beta.30 (planning #531): main says on the tab's own channel why its
+// 2.1.3-beta.30: main says on the tab's own channel why its
 // start took the usual SSH path while the session helper switch is on, and
 // the note above its terminal says so. Only a line of text of 1 to
 // REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback, and only on

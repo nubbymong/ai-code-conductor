@@ -7,7 +7,7 @@ import yaml from 'js-yaml'
 
 /**
  * CI and the release build test the app on the Node the app ships
- * (aicc_planning#418, plan 2.1.3-beta.18 section 7.2). Until then ci.yml set
+ * (plan 2.1.3-beta.18 section 7.2). Until then ci.yml set
  * Node 20 in ten jobs and release.yml in seven, while Electron 44.11.3 carries
  * Node 24.22.2: Node 20 and Node 24 delete an open file differently on
  * Windows, so a green run on Node 20 said little about the app's own runtime

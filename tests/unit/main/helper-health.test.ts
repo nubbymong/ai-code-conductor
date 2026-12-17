@@ -1,5 +1,5 @@
 // The helpers' reports for the Services overlay (2.1.3-beta.32, plan v3.3 lane
-// L17 step L17.2, planning #552): src/main/helper-health.ts, on stand-in
+// L17 step L17.2): src/main/helper-health.ts, on stand-in
 // links (the connection's own side is session-helper-connection-health.test.ts).
 //  - readHealthReport takes the contract's report and nothing else: exactly
 //    its fields, each within its bound, the whole at most 4096 bytes; a

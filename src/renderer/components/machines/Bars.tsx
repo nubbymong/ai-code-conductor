@@ -5,7 +5,8 @@
 // name and address, Running, VMs and containers as of its last Check (plan
 // 3.4, D34: "Checked <day>" when that was not today), Accounts, Connection,
 // Software with Last seen and Check; Remove in the head's menu, asked first).
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
+import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, checkedLine, lastCheckLine } from '../../../shared/machine-reason-words'
 import type { MachineToolStamp, MachineToolsReading } from '../../../shared/machine-tools'
@@ -148,7 +149,7 @@ export function RemoteBar({ name, address, needsCheck, rows, tools, toolsAge, bu
   onRemoveKeep: () => void
 }) {
   const [draft, setDraft] = useState(name)
-  useEffect(() => { setDraft(name) }, [name])
+  useOnChange(() => { setDraft(name) }, [name])
   const commit = () => {
     const n = draft.trim()
     if (n === name) return

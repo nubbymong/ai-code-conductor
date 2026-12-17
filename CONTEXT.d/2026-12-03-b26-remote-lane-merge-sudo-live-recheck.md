@@ -1,15 +1,15 @@
-## 2026-12-03 -- the lane merge of the planning #488 live check, and the planning #489 recheck fixes
+## 2026-12-03 -- the lane merge of the sudo live check, and the recheck fixes
 
-The planning #488 live-check fix branch (fix/b26-sudo-live, cut from this lane at 540a87d45; its
+The sudo live-check fix branch (fix/b26-sudo-live, cut from this lane at 540a87d45; its
 Remote helper e2e dispatch green on the ubuntu-26.04 runner, whose sudo is sudo-rs) is merged
-into fix/b26-remote-shapes, where planning #489 has been built since. Then the independent
+into fix/b26-remote-shapes, which has moved on since. Then the independent
 recheck's findings at ff7579291 and 08f2bb894 are fixed, one commit or more each.
 
 - **The merge (F1).** Conflicts kept both sides. `SUDO_STEP`'s sudo function runs a form that
   asks for nothing (`-k`, `-K`, `-V`, `-h` alone, and their long names) as typed, from the
   sudo-live branch, and still unsets the app's ssh askpass variables before `command sudo -A`,
   from this lane (the lane-merge recheck's L1). The protocol's two pinned wrappers and its
-  SUDO_STEP paragraph carry both; ADR-030 keeps planning #489's Session lifetime row and the
+  SUDO_STEP paragraph carry both; ADR-030 keeps the Session lifetime row and the
   sudo-live Containers and sudo row; `remote-sudo.test.ts` keeps both tests. The WP1 manifest
   and ledger were regenerated after. Checked to agree: the live files (the sudo step's
   provisioning sets a password rule for docker only, so the logind step's own sudo, which runs
@@ -53,7 +53,7 @@ recheck's findings at ff7579291 and 08f2bb894 are fixed, one commit or more each
   SSH tab, now also asks main once (`ssh.getState`) and applies `anchored` and `noReattach` from
   the answer when no push landed first and the view is still there, so a renderer reload no
   longer shows the plain pill until the next start. Pinned in `terminalview-kept-mark.test.tsx`.
-- **Security notes for planning #320.** Touched: `src/main/remote-helper/session.ts`
+- **Security notes.** Touched: `src/main/remote-helper/session.ts`
   (`SUDO_STEP`, the merge), `src/main/pty-manager.ts` (`SUDO_PROMPT_RE` and two comments),
   `src/main/providers/claude/remote-launch.ts` (`claudeRemoteConversation`, untrusted host input:
   still only a UUID, now also only from named events), `src/main/providers/types.ts` (a

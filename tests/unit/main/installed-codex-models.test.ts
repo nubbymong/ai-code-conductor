@@ -1,4 +1,4 @@
-// aicc_planning#362: main reads the installed Codex's own model list and
+// Main reads the installed Codex's own model list and
 // hands it to the model registry, so the Codex picker, the Codex launch's
 // effort check and Sentinel all offer that list. The accounts service is
 // faked: no process starts, no folder is made (the registry's resources

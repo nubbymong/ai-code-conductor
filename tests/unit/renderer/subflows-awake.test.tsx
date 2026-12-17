@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.32 D52 (aicc_planning #562), the window's half: a session whose
+ * 2.1.3-beta.32 D52, the window's half: a session whose
  * background agents or workflows are counting up under its prompt is awake.
  * The Watchdog sets `hasSubflows` on the session in its health push
  * (watchdog-subflows.test.ts holds how). Here:

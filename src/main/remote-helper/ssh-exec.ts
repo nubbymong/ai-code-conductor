@@ -35,7 +35,7 @@
  * (`AICC-HASH <nonce> ...`, `AICC-RESULT <nonce> ...`); what a host's rc files
  * print before them is discarded, up to 64 KiB, as section 6 says.
  *
- * 2.1.3-beta.26 (planning #487): a machine whose saved config keeps a
+ * 2.1.3-beta.26: a machine whose saved config keeps a
  * password is reached with the app's askpass (./askpass.ts): the runner's
  * `signIn` gives that ssh its askpass variables, and its argv asks for key
  * and password sign-in only, one password prompt, and a host key already
@@ -55,7 +55,7 @@
  * out) ends that ssh before its askpass answers (`setAbort`,
  * `signInCancelled`), for the same reason.
  *
- * 2.1.3-beta.32 (step L5.5; planning #551): a machine added with a key file
+ * 2.1.3-beta.32 (step L5.5): a machine added with a key file
  * of its own is reached with `-i <path>` and `IdentitiesOnly=yes` on every
  * ssh to it (the runner's `keyFile`, execArgv `keyFile`): the path is one
  * argument whatever it holds, checked by keyFileProblem before ssh starts,
@@ -71,7 +71,7 @@ import { Duplex } from 'stream'
 import type { ScriptName } from './scripts'
 import { hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
 import { statusLineOf, type StatusCarrier } from './scripts-windows'
-import type { LeaseOptions, SignInLease, SshSignIn } from './askpass'
+import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } from './askpass'
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
 
@@ -87,7 +87,7 @@ export const TARGET_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/
 
 /**
  * The user names the session helper takes (2.1.3-beta.30, plan C14, step
- * L5.7; planning #492), for every machine: the rule runs before the system is
+ * L5.7), for every machine: the rule runs before the system is
  * known. Lane L7 part 2f (the owner's rule of 6 Dec 2026: any legal Windows
  * account name works end to end) made it the shared rule
  * (shared/remote-names.ts remoteUserNameProblem), which the spawn's IPC door
@@ -212,7 +212,7 @@ export interface ExecArgvOptions {
    *  accepted and kept, as a plain SSH tab does; every later exec takes only
    *  the key known then. Not with `password`. */
   firstConnection?: boolean
-  /** 2.1.3-beta.26 (planning #487): its config keeps a password, which the
+  /** 2.1.3-beta.26: its config keeps a password, which the
    *  app's askpass answers (./askpass.ts): BatchMode off (it would turn the
    *  askpass off), one password prompt, key and password sign-in only (no
    *  keyboard-interactive prompt, which the askpass would refuse and the
@@ -229,17 +229,15 @@ export interface ExecArgvOptions {
    *  for every step while the user is at the machine, so it keeps the user's
    *  own sign-in methods (GSSAPI, host-based, as their ssh configuration
    *  says) and turns off only keyboard-interactive (USER_ONLY_OPTIONS),
-   *  where a saved password's ssh asks for key and password only (the
-   *  recheck of planning #487, F3). */
+   *  where a saved password's ssh asks for key and password only. */
   userOnly?: boolean
   /** With password and userOnly: no password answer can come to that ssh (the
    *  user is not at the machine and none is held; askpass.ts
    *  SignInLease.noPassword), so it turns password sign-in off
    *  (PasswordAuthentication=no) while BatchMode stays no, so a held
-   *  passphrase can still answer: it never reaches a password prompt (the
-   *  recheck of planning #487, F1). */
+   *  passphrase can still answer: it never reaches a password prompt. */
   noPassword?: boolean
-  /** 2.1.3-beta.32 (step L5.5; planning #551): the machine's own key file, a
+  /** 2.1.3-beta.32 (step L5.5): the machine's own key file, a
    *  path on this computer (SshRunner.keyFile): ssh is given `-i <path>` and
    *  IDENTITIES_ONLY_OPTION, so it signs in with that key alone. The path is
    *  one argument whatever it holds; the app never opens or reads the file.
@@ -253,7 +251,7 @@ export const PASSWORD_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPas
 export const USER_ONLY_OPTIONS: readonly string[] = ['BatchMode=no', 'NumberOfPasswordPrompts=1', 'KbdInteractiveAuthentication=no']
 /** What a userOnly ssh adds when no password answer can come (ExecArgvOptions.noPassword):
  *  it never reaches a password prompt, where an unanswered askpass would still
- *  end in a password try, sent empty (the recheck of planning #487, F1). */
+ *  end in a password try, sent empty. */
 export const NO_PASSWORD_OPTION = 'PasswordAuthentication=no'
 /** 2.1.3-beta.32 (step L5.5): what a machine's own key file adds beside its
  *  `-i <path>` (ExecArgvOptions.keyFile): ssh offers that key alone, not
@@ -264,7 +262,7 @@ export const IDENTITIES_ONLY_OPTION = 'IdentitiesOnly=yes'
 const KEY_FILE_HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u
 
 /**
- * 2.1.3-beta.32 (step L5.5; planning #551): why a key file's path cannot be
+ * 2.1.3-beta.32 (step L5.5): why a key file's path cannot be
  * given to ssh, or null when it can. A path on this computer, typed or
  * picked by the user; the app never opens, reads or looks for the file, and
  * ssh says what it finds there. It may hold spaces, apostrophes, quotes and
@@ -360,7 +358,7 @@ export interface ExecResult {
    *  before it had a process id. Set by the app alone, never read from
    *  anything ssh or the host printed. */
   notStarted?: true
-  /** 2.1.3-beta.26 (planning #487): why the sign-in failed, as the app's
+  /** 2.1.3-beta.26: why the sign-in failed, as the app's
    *  askpass saw it (a password the machine refused, a prompt it did not
    *  answer, a saved password that could not be used, so ssh signed in by
    *  key); only on a Permission denied, or with signInCancelled. Set by the
@@ -368,17 +366,17 @@ export interface ExecResult {
   signInNote?: string
   /** The app ended ssh itself because the user cancelled (or let time out) a
    *  password question, before ssh could send an empty password (askpass.ts
-   *  SignInLease.setAbort; the second recheck of planning #487, F3). It fails
+   *  SignInLease.setAbort). It fails
    *  as a refused sign-in does, with signInNote's words, and is final. Set by
    *  the app alone. */
   signInCancelled?: true
-  /** planning #489: runScript's `openWhen` read the exec's answer while it
+  /** runScript's `openWhen` read the exec's answer while it
    *  runs on: it stays open (`code` is null until it ends, and `stdout` is
    *  what it printed up to its answer). Set by the app alone. */
   open?: OpenExec
 }
 
-/** planning #489: an exec that answered and stays open (the anchored hold,
+/** An exec that answered and stays open (the anchored hold,
  *  scripts.ts `anchor`). */
 export interface OpenExec {
   /** ssh's process id on this computer (the e2e job's). */
@@ -463,6 +461,43 @@ export const EXEC_TIMEOUT_MS = 60_000
 
 export type SpawnFn = (file: string, args: readonly string[], opts: SpawnOptions) => ChildProcess
 
+/**
+ * How ssh is started with a lease's askpass variables (every ssh the app
+ * starts for a sign-in: an exec, a bridge, the update flow's ender). 2.1.3-beta.39
+ * (lane LEG39, PR 5): an ssh older than 8.4 runs its askpass only when no
+ * terminal is attached to it (askpass.ts: the older rule), and Node's
+ * `detached: true` gives the child a session of its own, with no controlling
+ * terminal even when the app was started from one. Any other lease, and no
+ * lease, starts ssh as before.
+ */
+export function signInSpawnOptions(env: Record<string, string>, lease?: Pick<SignInLease, 'env' | 'noTerminal'> | null): SpawnOptions {
+  const own: SpawnOptions = { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...env, ...(lease?.env ?? {}) } }
+  return lease?.noTerminal ? { ...own, detached: true } : own
+}
+
+/**
+ * The local ssh's version, read once and kept for the run, except a version
+ * the app cannot sign in with by itself (older than 8.4 where the older
+ * askpass rule is not used, a Windows ssh, not probed, `signsInOld` false:
+ * Update ssh on its tab, mended by Check): that one, and a version not read (null, or a read that failed), is
+ * read again at the next ask, so an ssh the user has just updated is seen
+ * without restarting the app (2.1.3-beta.39, lane LEG39, PR 5). Where the older
+ * rule signs in with an ssh older than 8.4 (macOS and Linux, `signsInOld`
+ * true) its version is no problem and is kept like any other, so no ask starts
+ * with an extra `ssh -V`. Two asks at once share one read.
+ */
+export function keptSshVersion(read: () => Promise<[number, number] | null>, signsInOld: () => boolean = () => false): () => Promise<[number, number] | null> {
+  let kept: Promise<[number, number] | null> | null = null
+  return () => {
+    if (kept) return kept
+    const p = read()
+    kept = p
+    const forget = () => { if (kept === p) kept = null }
+    p.then((v) => { if (v === null || (!atLeast(v, ASKPASS_MIN_SSH[0], ASKPASS_MIN_SSH[1]) && !signsInOld())) forget() }, forget)
+    return p
+  }
+}
+
 /** How the remote module starts ssh: tests hand fakes. */
 export interface SshRunner {
   /** ssh's absolute path (Windows: the system OpenSSH, found as a plain SSH tab finds it). */
@@ -472,10 +507,10 @@ export interface SshRunner {
   version(): Promise<[number, number] | null>
   spawn: SpawnFn
   env(): Record<string, string>
-  /** 2.1.3-beta.26 (planning #487): password sign-in for a machine whose
+  /** 2.1.3-beta.26: password sign-in for a machine whose
    *  saved config keeps a password (./askpass.ts). Absent: key sign-in only. */
   signIn?: SshSignIn
-  /** 2.1.3-beta.32 (step L5.5; planning #551): the key file of the machine at
+  /** 2.1.3-beta.32 (step L5.5): the key file of the machine at
    *  `target` (machines.ts keyFileFor: the one Connect was given while its
    *  Connect and Add run, else its record's), which every ssh to it is given
    *  (ExecArgvOptions.keyFile); null: the user's own keys and agent. Absent:
@@ -494,31 +529,26 @@ export function keyFileOf(runner: SshRunner, target: SshTarget): string | undefi
 
 /** The runner of the real ssh. `keyFile`: each machine's own key file (SshRunner.keyFile). */
 export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env, signIn?: SshSignIn, keyFile?: (target: SshTarget) => string | null): SshRunner {
-  let version: Promise<[number, number] | null> | null = null
+  // sshPath() throws when no ssh is found (sshProgram), and an `ssh -V`
+  // that fails after it started (a kept path gone, its time out) reads no
+  // version. Either reads as unknown and is not kept, so the next call
+  // reads again (an ssh installed later is found), and an exec meets its
+  // own failure at its spawn. A version read is kept for the run, but for
+  // one older than 8.4 where the sign-in cannot run with it (keptSshVersion).
+  const readVersion = (): Promise<[number, number] | null> => new Promise((resolve) => {
+    try {
+      execFile(sshPath(), ['-V'], { windowsHide: true, timeout: 10_000, env: sshEnv(env()) }, (_err, stdout, stderr) => {
+        resolve(parseSshVersion(`${stderr ?? ''}${stdout ?? ''}`))
+      })
+    } catch {
+      resolve(null)
+    }
+  })
   return {
     ...(signIn ? { signIn } : {}),
     ...(keyFile ? { keyFile } : {}),
     sshPath,
-    version: () => {
-      if (version) return version
-      // sshPath() throws when no ssh is found (sshProgram), and an `ssh -V`
-      // that fails after it started (a kept path gone, its time out) reads no
-      // version. Either reads as unknown and is not kept, so the next call
-      // reads again (an ssh installed later is found), and an exec meets its
-      // own failure at its spawn. A version read is kept for the run.
-      let settle: (v: [number, number] | null) => void = () => {}
-      const read = new Promise<[number, number] | null>((resolve) => { settle = resolve })
-      try {
-        execFile(sshPath(), ['-V'], { windowsHide: true, timeout: 10_000, env: sshEnv(env()) }, (_err, stdout, stderr) => {
-          settle(parseSshVersion(`${stderr ?? ''}${stdout ?? ''}`))
-        })
-      } catch {
-        return Promise.resolve(null)
-      }
-      version = read
-      void read.then((v) => { if (v === null && version === read) version = null })
-      return version
-    },
+    version: keptSshVersion(readVersion, () => signIn?.olderRule?.() === true),
     spawn: (file, args, opts) => nodeSpawn(file, args, opts),
     env: () => sshEnv(env()),
   }
@@ -660,7 +690,7 @@ export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signI
 }
 
 /**
- * 2.1.3-beta.32 (step L5.5, fix round; planning #551): an ssh that ended
+ * 2.1.3-beta.32 (step L5.5): an ssh that ended
  * because strict host key checking found no key known for the machine
  * ("No ED25519 host key is known for ... Host key verification failed."), as
  * a first look that took a saved password (StrictHostKeyChecking=yes) does on
@@ -713,7 +743,7 @@ function endNote(lease: SignInLease | null, keyNote: string | null, code: number
  * for a failed ssh: the result says how it ended. `stdin`, when given, is
  * written whole and then closed; otherwise standard input closes at once.
  *
- * planning #489: with `openWhen` (and no `stdin`), standard input stays open,
+ * With `openWhen` (and no `stdin`), standard input stays open,
  * and once what the exec printed reads as its answer (`openWhen` is true of
  * it), the result comes at once, with the exec still running (`open`): its
  * time limit ends there, what it prints after is not kept, and its sign-in
@@ -734,7 +764,7 @@ export async function runScript(
 ): Promise<ExecResult> {
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
-  const { command, status } = hostScriptCommand(script, values, opts.host)
+  const { command, status, stdinHead } = hostScriptCommand(script, values, opts.host)
   const version = await runner.version()
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, read once for this ssh.
   const keyFile = keyFileOf(runner, target)
@@ -745,7 +775,7 @@ export async function runScript(
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
-      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
+      child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
     } catch (err) {
       lease?.end({ code: null, stderr: '' })
       resolve({ code: null, stdout: '', stderr: (err as Error).message.slice(0, STDERR_MAX), timedOut: false, notStarted: true })
@@ -767,7 +797,7 @@ export async function runScript(
     const stop = () => { try { child.kill() } catch { /* gone */ } }
     if (opts.signal?.aborted) stop()
     else opts.signal?.addEventListener('abort', stop, { once: true })
-    // planning #489: an open exec's end, once it answered (openWhen).
+    // An open exec's end, once it answered (openWhen).
     let ended: ((r: ExecResult) => void) | undefined
     let signedIn = false
     const answerOpen = () => {
@@ -826,8 +856,15 @@ export async function runScript(
     child.on('error', (e) => { err.note(e.message); done(null, child.pid === undefined) })
     child.on('close', (code, signal) => done(typeof code === 'number' ? code : null, false, signal))
     child.stdin?.on('error', () => { /* ssh ended first: its exit says why */ })
-    if (opts.stdin) child.stdin?.end(opts.stdin)
-    else if (!opts.openWhen) child.stdin?.end()
+    // 2.1.3-beta.39 (containers under machines): the engine's sudo password line comes first on a
+    // container exec's input (host-scripts.ts ScriptContainer), where sudo reads it; never any other exec's.
+    // 2.1.3-beta.39 (PR 4): a container exec from a Windows machine reads the fixed script's text first (host-scripts.ts stdinHead), in the same place.
+    const first = stdinHead ?? (opts.host?.container?.sudo === 'stdin' ? opts.host.container.sudoLine?.() : undefined)
+    const input = first ? (opts.stdin ? Buffer.concat([first, opts.stdin]) : first) : opts.stdin
+    // An exec held open for its answer (openWhen, no input of its own) keeps its standard input open after the first line.
+    if (opts.openWhen && !opts.stdin) { if (first) child.stdin?.write(first) }
+    else if (input) child.stdin?.end(input)
+    else child.stdin?.end()
   })
 }
 
@@ -865,7 +902,7 @@ export interface ScriptResult {
  *  `endedOnly`, a last line that no line end follows is not read, for an
  *  answer that may have been cut short inside it (a link that dropped): its
  *  last word may be cut, so a size of 2600 would read as 26 (2.1.3-beta.24,
- *  aicc_planning#442, the Check's sweep in machines.ts). */
+ *  the Check's sweep in machines.ts). */
 export function readScriptLines(stdout: string, nonce: string, opts: { endedOnly?: boolean } = {}): { values: Map<string, string>; end: string | null } {
   const text = opts.endedOnly ? stdout.slice(0, stdout.lastIndexOf('\n') + 1) : stdout
   const values = new Map<string, string>()
@@ -884,7 +921,7 @@ export function readScriptLines(stdout: string, nonce: string, opts: { endedOnly
  *  null for `ok`, the reason for a refusal, and `unknown` for anything else,
  *  a reason the scripts would not print included. The one reading of it, for
  *  readScriptResult and for the bridge's stream (ExecStream), which reads the
- *  launcher's refusal as it comes (planning #527). */
+ *  launcher's refusal as it comes. */
 export function refusalWord(end: string): string | null {
   return end === 'ok' ? null : (/^refused ([a-z-]{1,40})$/.exec(end)?.[1] ?? 'unknown')
 }
@@ -932,7 +969,7 @@ export const EXIT_AFTER_OUTPUT_MS = 2_000
  * that found no holder read as a link not back yet (2.1.3-beta.19 section
  * 1.2, the Rocky host line's finding 1).
  *
- * One thing before the hash line is not dropped (planning #527): the
+ * One thing before the hash line is not dropped: the
  * launcher's own refusal (scripts.ts EXISTING: ~/.aicc or the device folder
  * is not as the app left it), an end line the launcher prints before any
  * hash line and then exits 0. It ends the stream with an error that carries
@@ -1028,7 +1065,7 @@ export class ExecStream extends Duplex {
  * the hash line says anything else, the launcher refuses before it, or nothing
  * comes within `timeoutMs`. The error carries `final`, and, when ssh never
  * started, `startError`: the error its start got, for the caller's log
- * (notStartedLogLine). A launcher's refusal (planning #527) carries `refused`,
+ * (notStartedLogLine). A launcher's refusal carries `refused`,
  * the word it printed, for the caller to say in plain words (this file cannot
  * reach machines.ts's refusalText); it is final, as a hash that failed is: the
  * folder is not as the app left it, which no new try mends.
@@ -1046,7 +1083,7 @@ export async function openScriptStream(
   timeoutMs: number,
   host?: ScriptHost,
 ): Promise<{ stream: ExecStream; pid: number | undefined; result: Promise<ExecResult> }> {
-  const { command, status } = hostScriptCommand(script, values, host)
+  const { command, status, stdinHead } = hostScriptCommand(script, values, host)
   const version = await runner.version()
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, as runScript gives it.
   const keyFile = keyFileOf(runner, target)
@@ -1055,7 +1092,10 @@ export async function openScriptStream(
   const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   let child: ChildProcess
   try {
-    child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
+    child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
+    // 2.1.3-beta.39: a container exec behind the engine's sudo reads its password line first (runScript's).
+    const first = stdinHead ?? (host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined)
+    if (first) child.stdin?.write(first)
   } catch (e) {
     lease?.end({ code: null, stderr: '' })
     // No ssh found, or none that could be spawned: nothing started.

@@ -1,6 +1,6 @@
 ## 2026-11-24 -- A restored tab not on screen: its kept session's tool calls are served, and one whose CLI ends is ended
 
-Plan 2.1.3-beta.17, section B1d (aicc_planning#423, the three findings of B1c's review), on
+Plan 2.1.3-beta.17, section B1d (the three findings of B1c's review), on
 B1c. Windows, behind the agent sessions' switch. This fragment supersedes the "Until the tab
 is shown" bullet of B1c's fragment (2026-11-24-takeover-hidden-tab-keeps-session.md), which is
 not edited (CONTEXT.d/README.md: never edit another entry's fragment).

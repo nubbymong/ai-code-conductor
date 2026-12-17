@@ -5,7 +5,7 @@
 // `-c model_reasoning_effort=<value>` is built from an allowlist, never from a
 // free string, and every level the registry offers for Codex is on it.
 import { describe, it, expect, vi } from 'vitest'
-import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
+import { doorParse, doorSafeParse } from '../../helpers/spawn-door'
 import { CODEX_EFFORTS, sanitizeRestoredSpawnOptions } from '../../../src/main/sanitize-restored-spawn-options'
 import baselineJson from '../../../resources/model-registry.json'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
@@ -19,8 +19,8 @@ const codex = (reasoningEffort: unknown) => ({
 describe('the Codex permission presets at the spawn boundary', () => {
   const preset = (permissionsPreset: unknown) => ({ cwd: 'C:/work', provider: 'codex', codexOptions: { permissionsPreset } })
   it('takes plan beside the four it had, and nothing else', () => {
-    for (const p of ['read-only', 'standard', 'auto', 'unrestricted', 'plan']) expect(spawnOptionsSchema.parse(preset(p))?.codexOptions?.permissionsPreset).toBe(p)
-    for (const bad of ['Plan', 'plan ', 'planning', '', 7]) expect(() => spawnOptionsSchema.parse(preset(bad)), JSON.stringify(bad)).toThrow()
+    for (const p of ['read-only', 'standard', 'auto', 'unrestricted', 'plan']) expect(doorParse(preset(p))?.codexOptions?.permissionsPreset).toBe(p)
+    for (const bad of ['Plan', 'plan ', 'planning', '', 7]) expect(() => doorParse(preset(bad)), JSON.stringify(bad)).toThrow()
   })
   it('a restored plan session keeps plan', () => {
     expect(sanitizeRestoredSpawnOptions({ provider: 'codex', codexOptions: { permissionsPreset: 'plan' } }).codexOptions.permissionsPreset).toBe('plan')
@@ -33,12 +33,12 @@ describe('the Codex reasoning effort allowlist', () => {
   })
 
   it('takes every level on it at the spawn boundary, max and ultra included', () => {
-    for (const e of CODEX_EFFORTS) expect(spawnOptionsSchema.parse(codex(e))?.codexOptions?.reasoningEffort).toBe(e)
+    for (const e of CODEX_EFFORTS) expect(doorParse(codex(e))?.codexOptions?.reasoningEffort).toBe(e)
   })
 
   it('refuses anything else, so no other text reaches the launch argument', () => {
     for (const bad of ['ultracode', 'bogus', 'max\n', ' low', 'low ', 'high;x', '', 42]) {
-      expect(() => spawnOptionsSchema.parse(codex(bad)), JSON.stringify(bad)).toThrow()
+      expect(() => doorParse(codex(bad)), JSON.stringify(bad)).toThrow()
     }
   })
 
@@ -57,7 +57,7 @@ describe('the Codex reasoning effort allowlist', () => {
       const out = sanitizeRestoredSpawnOptions({ provider: 'codex', codexOptions: { model: 'gpt-5.5', reasoningEffort: bad, permissionsPreset: 'auto' } }, log)
       expect(out.codexOptions.reasoningEffort, JSON.stringify(bad)).toBeUndefined()
       expect(out.codexOptions.model).toBe('gpt-5.5')
-      expect(() => spawnOptionsSchema.parse({ cwd: 'C:/work', ...out })).not.toThrow()
+      expect(() => doorParse({ cwd: 'C:/work', ...out })).not.toThrow()
     }
     expect(log).toHaveBeenCalledTimes(4)
     for (const good of CODEX_EFFORTS) {

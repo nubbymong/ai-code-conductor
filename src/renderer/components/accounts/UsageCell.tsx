@@ -1,5 +1,5 @@
 // An account's usage, as the Accounts dashboard shows it (2.1.3-beta.31,
-// nubbymong/aicc_planning#534; first the ledger's Usage column, #499), with
+// first the ledger's Usage column), with
 // the Account usage page's own rules (#507 used, #509 projected past a reset,
 // #511 no assumed windows).
 //
@@ -18,7 +18,7 @@
 // changes what it means and the age of any window kept from an older
 // reading; its rows (usageMoreRows) say the credits and a rate limit's
 // countdown. In place of the windows, a state in a word or two, its reason
-// in the tooltip (planning #565: no sentence on the page).
+// in the tooltip (no sentence on the page).
 //
 // An account that must sign in again names why ONCE, in its sign-in row.
 // Its usage carries only the button that fixes it (and how old its last
@@ -310,7 +310,7 @@ function SignInInstead({ action, onClick, title }: { action: string; onClick: ()
   )
 }
 
-/** The words in place of meters, a state in a word or two (planning #565),
+/** The words in place of meters, a state in a word or two,
  *  with its button at the right; `why`, the reason, is its tooltip. Its
  *  words are quiet; the button is never dimmed. */
 function Instead({ children, why, action, testId }: { children: string; why?: string; action?: React.ReactNode; testId?: string }) {
@@ -374,7 +374,7 @@ interface UsageParts {
   /** Where the figure is from, said on the details bar's rows only. */
   source: string | null
   /** What the Sign-in cell's reason does not say (a duplicate's account),
-   *  in a word or two, the note itself its tooltip (planning #565). */
+   *  in a word or two, the note itself its tooltip. */
   signInNote: { word: string; note: string } | null
 }
 
@@ -435,6 +435,15 @@ function profileParts(p: UsageCellProps): UsageParts {
   return { body, meaning, limitedUntil, approx, buckets: ok?.buckets ?? [], credits, source, signInNote: null }
 }
 
+/** Whether the Usage cell knows the kind of allowance a view carries (HDEF39
+ *  PR 2): windows, or none given (every reading today). A kind it does not know
+ *  draws nothing: not a window, not "No limits", never a 0% (ADR-042: an unknown
+ *  figure is not zero). A budget is one of those until its drawing is approved
+ *  (its mockup is waiting): its reading is carried, and not shown. */
+export function usageKindKnown(view: { kind?: unknown } | null | undefined): boolean {
+  return !view || view.kind === undefined || view.kind === 'windows'
+}
+
 /** A registry account's usage (Codex's). */
 function registryParts(p: UsageCellProps): UsageParts {
   const { item, now, reading, onSignInAgain } = p
@@ -450,6 +459,7 @@ function registryParts(p: UsageCellProps): UsageParts {
     if (item.registry && !canOfferSignInAgain(item.registry)) return { ...NONE, body: <Instead testId="accounts-signed-out">{FIGURE_SIGNED_OUT}</Instead> }
     return { ...NONE, body: <SignInInstead action="Sign in again" onClick={() => onSignInAgain(item.account)} /> }
   }
+  if (!usageKindKnown(view)) return { ...NONE, body: null }
   const ok = view && view.status === 'ok' && view.buckets.length > 0 ? view : null
   // CXF38 part 2 (2.1.3-beta.38): a report of the credits alone (no window)
   // is a reading: its credits are the figure, and the details row stays.
@@ -491,6 +501,7 @@ export function UsageCell(props: UsageCellProps) {
  *  figure is from, the note that changes what it means, and the age of any
  *  window kept from an older reading. Null with no reading. */
 export function usageAside(props: UsageCellProps): { text: string; title: string; live: boolean } | null {
+  if (props.item.source !== 'profile' && !usageKindKnown(props.item.view)) return null
   const at = lastReadingAt(props.item)
   if (at === null) return null
   const u = partsOf(props)
@@ -558,7 +569,7 @@ export type LineFigure =
 /** The account-wide windows of an account's current reading, or null when it has none to show. */
 export function readingBuckets(item: LedgerItem): readonly UsageBucket[] | null {
   if (item.source === 'profile') return item.row?.status === 'ok' && item.row.buckets.length > 0 ? item.row.buckets : null
-  return item.view && item.view.status === 'ok' && item.view.buckets.length > 0 ? item.view.buckets : null
+  return item.view && item.view.status === 'ok' && item.view.buckets.length > 0 && usageKindKnown(item.view) ? item.view.buckets : null
 }
 
 export function lineFigure(item: LedgerItem, now: number, reading: boolean): LineFigure {
@@ -566,6 +577,8 @@ export function lineFigure(item: LedgerItem, now: number, reading: boolean): Lin
   if (state === 'parked') return { kind: 'inactive' }
   if (state === 'off') return { kind: 'none', text: FIGURE_OFF }
   if (state === 'sign-in') return { kind: 'none', text: FIGURE_SIGNED_OUT }
+  // A kind the cell does not know: no figure, in no words (never a 0%; the cell draws nothing either).
+  if (item.source !== 'profile' && !usageKindKnown(item.view)) return { kind: 'none', text: '' }
   const buckets = readingBuckets(item)
   if (!buckets) {
     if (state === 'pending' || (reading && !(item.row ?? item.view))) return { kind: 'pending' }

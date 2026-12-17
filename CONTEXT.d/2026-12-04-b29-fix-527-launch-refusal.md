@@ -1,4 +1,4 @@
-## 2026-12-04 -- beta.29 planning #527: a refused helper launch is named outside Check too
+## 2026-12-04 -- beta.29: a refused helper launch is named outside Check too
 
 What was wrong: the helper's launcher (src/main/remote-helper/scripts.ts LAUNCH) starts with
 EXISTING: ~/.aicc and the device folder must be private folders of the user's, and the marker

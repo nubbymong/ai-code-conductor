@@ -78,11 +78,16 @@ const VALID: Record<string, unknown> = {
 
 async function load() {
   vi.resetModules()
-  const tk = await import('../../../src/main/tokenomics/tk-pricing')
+  const tkPricing = await import('../../../src/main/tokenomics/tk-pricing')
+  // Claude's two readers are its package's now (HDEF39 PR 2).
+  const { parseLiteLlmClaudePricing, parseCachedClaudePricing } = await import('../../../src/main/providers/claude/pricing')
+  const tk = { ...tkPricing, parseLiteLlmClaudePricing, parseCachedClaudePricing }
   const cx = await import('../../../src/main/providers/codex/pricing')
-  // Tokenomics reads Codex's prices through the registered package (WP2 PR 4).
+  // Tokenomics reads every harness's prices through the registered packages (WP2 PR 4; HDEF39 PR 2).
   const { registerProviderPackage } = await import('../../../src/main/providers/core')
   const { createCodexPackage } = await import('../../../src/main/providers/codex')
+  const { createClaudePackage } = await import('../../../src/main/providers/claude')
+  registerProviderPackage(createClaudePackage())
   registerProviderPackage(createCodexPackage())
   return { tk, cx }
 }

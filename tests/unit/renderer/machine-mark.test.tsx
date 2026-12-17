@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// A machine's mark on its Machines page card (planning #518, the approved
+// A machine's mark on its Machines page card (the approved
 // mockup "machines-uniform" v4, section 3.1): its system's shape as a low
 // relief in the card's own surface, in one 44 px box at the card's padding,
 // at one optical size. The size rule is held here for each of the nine kinds:

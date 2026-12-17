@@ -21,7 +21,7 @@ import { useThroughHelper } from '../hooks/useThroughHelper'
 import { REMOTE_ACCOUNT_NOT_SHOWN_LABEL, REMOTE_ACCOUNT_NOT_SHOWN_TITLE } from '../lib/remoteHelperAccountText'
 import { headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
 import { Cap, CapAction, CapLogo, CapPart, CapSkeleton, type CapState } from './ui/Cap'
-import { CardGlyph } from './sidebar/Badges'
+import { CardGlyph, HarnessGlyph } from './sidebar/Badges'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { useGitHubStore } from '../stores/githubStore'
@@ -280,7 +280,7 @@ function SshAuthPending({ sessionId, watchdog }: { sessionId: string; watchdog: 
         {watchdog}
       </AiccGroup>
       <Cap label="Claude" testId="session-group-claude">
-        <CapLogo harness="claude"><CardGlyph name="h-claude" /></CapLogo>
+        <CapLogo harness="claude"><HarnessGlyph harness="claude" /></CapLogo>
         <CapPart name="claude.ai" s="wait" />
         <CapPart name="Claude Code" s="wait" />
       </Cap>
@@ -323,7 +323,7 @@ function SshGroup({ session }: { session: Session }) {
         ? PERSISTENT_TITLE.helper
         : 'This remote session runs inside tmux — a dropped connection stays alive and reconnecting resumes it in place.'
       : throughHelper
-        // planning #489's review: held by a connection kept open for it, or not kept.
+        // Held by a connection kept open for it, or not kept.
         ? throughHelperTitle({ anchored: session.remoteAnchored === true, notKept: session.remoteNotKept === true })
         : 'Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.'
   const address = `${ssh.username}@${ssh.host}`
@@ -493,7 +493,7 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
   }
   return (
     <Cap label="Claude" testId="session-group-claude">
-      <CapLogo harness="claude"><CardGlyph name="h-claude" /></CapLogo>
+      <CapLogo harness="claude"><HarnessGlyph harness="claude" /></CapLogo>
       <CapPart
         name="claude.ai"
         s={aiS}
@@ -570,7 +570,7 @@ function CodexGroup({ session }: { session: Session }) {
   const cliWord = cli === 'signed-out' ? 'signed out' : cli === 'expired' ? 'expired' : cli === 'error' ? 'error' : undefined
   return (
     <Cap label="Codex" testId="session-group-codex">
-      <CapLogo harness="codex"><CardGlyph name="h-codex" /></CapLogo>
+      <CapLogo harness="codex"><HarnessGlyph harness="codex" /></CapLogo>
       {webId && (
         <CapPart
           name="chatgpt.com"
@@ -727,7 +727,7 @@ function AccountGroups({ session }: { session: Session }) {
   const claudeOffNow = useClaudeOff()
   // A tab through the session helper on its machine (the remote sessions
   // preview): its account comes from the field its start reads on that
-  // machine (2.1.3-beta.19 section 3, aicc_planning#434), or main says why
+  // machine (2.1.3-beta.19 section 3), or main says why
   // there is none.
   const throughHelper = useThroughHelper(session.id, isSshClaude)
   // The account part opens the Switch Account dialog where the session can
@@ -769,7 +769,7 @@ function AccountGroups({ session }: { session: Session }) {
   // alone (the mockup v8's Unmapped state).
   if (isSshClaude) {
     // A tab through the session helper names its account from the field its
-    // start read on its machine (2.1.3-beta.19 section 3, aicc_planning#434).
+    // start read on its machine (2.1.3-beta.19 section 3).
     // When that start named none, main says why and this part says so at once,
     // never a loading bar that waits for nothing (2.1.3-beta.18 release smoke).
     if (!remoteEmail && !sshProfileId && throughHelper && session.remoteAccountNotShown && REMOTE_ACCOUNT_NOT_SHOWN_TITLE[session.remoteAccountNotShown]) {

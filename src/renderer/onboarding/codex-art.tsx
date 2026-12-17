@@ -75,7 +75,7 @@ export function LaunchArt() {
   return (
     <div className="hc-stack" aria-hidden data-testid="hc-art-launch" data-ux-id="hc-art-launch">
       <div className="hc-vig">
-        <div className="hc-row hc-head"><b>New saved config</b></div>
+        <div className="hc-row hc-head"><b>New config</b></div>
         <div className="hc-cards">
           <div className="hc-card"><ProviderMark providerId="claude" size={18} /><div>Claude Code<div className="hc-muted">Anthropic</div></div></div>
           <div className="hc-card on"><ProviderMark providerId="codex" size={18} /><div>Codex<div className="hc-muted">OpenAI</div></div></div>

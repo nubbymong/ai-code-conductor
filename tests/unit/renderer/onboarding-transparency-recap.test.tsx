@@ -6,7 +6,7 @@
  * 1. Update channel. The row shows the channel matching the running build and
  *    never overrides a choice the user actually made. In the app the settings
  *    store already holds the build's channel once settings load
- *    (effectiveUpdateChannel, aicc_planning#469; pinned in
+ *    (effectiveUpdateChannel; pinned in
  *    update-channel-follows-build.test.tsx). These cases set the store
  *    directly, not through hydrate, so they pin the page's own write too.
  * 2. Session events. The hooks gateway is on by default and opens a loopback
@@ -165,7 +165,7 @@ describe('Transparency recap rows', () => {
   it('keeps the rest of the recap intact', () => {
     render()
     const text = container.textContent ?? ''
-    for (const label of ['Theme', 'Account', 'GitHub', 'Status line', 'Codex', 'Built-in Tools']) {
+    for (const label of ['Theme', 'Account', 'GitHub', 'Status line', 'Codex', 'Agent tools']) {
       expect(text).toContain(label)
     }
     // P4.11 (row 54): the Codex row is no longer labelled Beta.

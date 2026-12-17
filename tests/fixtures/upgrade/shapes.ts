@@ -47,12 +47,16 @@ export const SAVED = {
   winSudo: { cfg: { ...BASE, detachable: false, postCommand: 'cd C:\\work', hasSudoPassword: true }, sudo: true },
   /** A command that opens a shell of its own. */
   opens: { cfg: { ...BASE, detachable: false, postCommand: 'su - app' } },
+  /** A command that ends in a shell of the same user (2.1.3-beta.39, lane LEG39, PR 4): the helper starts the CLI inside it. */
+  nixDevelop: { cfg: { ...BASE, detachable: false, postCommand: 'cd /srv/app && nix develop' } },
   /** A cmd.exe command that takes the rest of its line. */
   cmdRem: { cfg: { ...BASE, detachable: false, postCommand: 'rem setup' } },
   /** A command that holds %. */
   percent: { cfg: { ...BASE, detachable: false, postCommand: 'set APP=%USERPROFILE%' } },
   /** The structured container Runtime. */
   runtime: { cfg: { ...BASE, detachable: false, runtime: { type: 'container', container: 'web' } } },
+  /** 2.1.2's container Runtime beside a free-text command of its own ("prep": run on the machine, then the container step). */
+  runtimeCmd: { cfg: { ...BASE, detachable: false, postCommand: 'cd /srv/app && docker compose up -d', runtime: { type: 'container', container: 'web' } }, v212: true },
   /** A Runtime the app does not compose (a name it refuses). */
   runtimeBad: { cfg: { ...BASE, detachable: false, runtime: { type: 'container', container: 'web;rm -rf' } } },
   /** 2.1.2's container: the legacy docker post-connect command and its badge (the seed's Standard docker). */
@@ -116,6 +120,7 @@ export const SEED_SSH: Readonly<Record<string, SeedSsh>> = {
   'cfg-l1-sudo-script': { machine: 'l1', shape: 'sudoScript', kind: 'cli' },
   'cfg-l1-opens': { machine: 'l1', shape: 'opens', kind: 'cli' },
   'cfg-l1-runtime': { machine: 'l1', shape: 'runtime', kind: 'cli' },
+  'cfg-l1-runtime-cmd': { machine: 'l1', shape: 'runtimeCmd', kind: 'cli' },
   'cfg-l1-runtime-bad': { machine: 'l1', shape: 'runtimeBad', kind: 'cli' },
   'cfg-l1-docker': { machine: 'l1', shape: 'docker', kind: 'cli' },
   'cfg-l1-docker-sudo': { machine: 'l1', shape: 'dockerSudo', kind: 'cli' },

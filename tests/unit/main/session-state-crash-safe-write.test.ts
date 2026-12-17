@@ -1,4 +1,4 @@
-// aicc_planning#466 (fix direction 3): session-state.json is written crash-
+// Fix direction 3: session-state.json is written crash-
 // safely. The staged file is flushed to the disk (fsync) before the rename
 // that replaces session-state.json, so an OS crash or power loss right after a
 // save cannot leave it empty or partial. atomic-write.ts does it only for a

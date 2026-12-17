@@ -4,7 +4,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { TerminalConfig } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
-import { isClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS } from '../lib/claudeOff'
+import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { codexPreference } from '../onboarding/provider-choice'
@@ -31,7 +31,7 @@ export interface LaunchGateSettings {
  *   - A Claude config (no provider means Claude), while Claude Code is off
  *     (a Codex-only install, WP2), EXCEPT a terminal-only config: it runs a
  *     plain shell and no Claude; the Claude provider is only its stored
- *     shape (see SessionDialog).
+ *     shape (see the config editor, config-editor/draft.ts).
  *
  * `settings` defaults to the live store; a component passes the values it
  * subscribed to, so its render and this rule read the same thing.
@@ -50,6 +50,14 @@ export function isConfigLaunchBlocked(
 /** The reason shown for a Claude config blocked because Claude Code is off
  *  (worded in claudeOff.ts, with the app's other Claude-off reasons). */
 export { CLAUDE_OFF_LAUNCH_REASON }
+
+/** Why a Terminal config on a machine cannot be made Persistent now: SSH Persistent
+ *  keeps a remote Claude Code session running, which needs Claude Code on. Undefined
+ *  while it can. Subscribed, so it follows the switch in Settings; the config editor
+ *  reads this alone and names no harness file (WP1 R8). */
+export function usePersistentHeldReason(): string | undefined {
+  return useClaudeOff() ? PERSISTENT_CLAUDE_OFF : undefined
+}
 
 /** Why this config cannot launch, naming its own provider, or undefined when
  *  it can. The rule is `isConfigLaunchBlocked`; this only words it. */
@@ -230,6 +238,7 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
       hasSudoPassword: config.sshConfig.hasSudoPassword,
       dockerContainer: config.sshConfig.dockerContainer,
       runtime: config.sshConfig.runtime,
+      containerRef: config.sshConfig.containerRef,
       // SSH tmux enhancement (items 1/3): these MUST ride through to the
       // launched session or the spawn never sees them. Dropping `detachable`
       // here left the owner's "never silently install tmux" opt-out inert

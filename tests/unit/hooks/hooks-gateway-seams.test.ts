@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { HooksGateway } from '../../../src/main/hooks/hooks-gateway'
 
 // The responder registry seam went with the gateway's permission hold
-// (2.1.3-beta.14, aicc_planning#358): the gateway holds no request open.
+// (2.1.3-beta.14): the gateway holds no request open.
 describe('HooksGateway seams', () => {
   it('registerSessionWithSecret stores a caller-supplied secret; hasSecret reflects it', () => {
     const gw = new HooksGateway({ emit: () => {} })

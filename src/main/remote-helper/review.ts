@@ -1,6 +1,6 @@
 /**
- * A review on the machine a remote session runs on (2.1.3-beta.21,
- * nubbymong/aicc_planning#446): what of it is the remote side's, with no CLI
+ * A review on the machine a remote session runs on (2.1.3-beta.21):
+ * what of it is the remote side's, with no CLI
  * named here. The review tool (conductor-mcp-server.ts registers it) decides what runs
  * and what it is sent; this file reads the change there and runs one program
  * there.
@@ -358,7 +358,7 @@ export async function runOnHost(ctx: HostReviewCtx, m: RemoteMachineRecord, spec
   if (r.timedOut) return { outcome: null, stdout: '', stderr: r.stderr, timedOut: true, cancelled: false }
   const failed = sshFailure(r)
   if (failed) return none(`${m.host} could not be reached: ${failed}`, r.stderr)
-  // planning #527: the launcher's refusal (scripts.ts EXISTING, before its
+  // The launcher's refusal (scripts.ts EXISTING, before its
   // hash line) is named, as a Check names it.
   const launch = launchFailure(r.stdout, nonce, {
     hash: (state) => `the session helper file on ${m.host} did not pass its hash check (${state}); press Check on the Machines page`,

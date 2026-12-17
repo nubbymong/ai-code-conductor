@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 2.1.3-beta.31 (planning #536, RC1; plan section 3.4, lane L7): the renderer
+// 2.1.3-beta.31 (RC1; plan section 3.4, lane L7): the renderer
 // half of a canvas marker and of a paste's placeholder read
 // (answerClaudeMarkerAsk) names WHY the session's prompt does not read ready
 // and empty, after its words for the user: the why word and the row counts

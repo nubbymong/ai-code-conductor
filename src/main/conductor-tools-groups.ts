@@ -1,4 +1,4 @@
-// The built-in tools' per-group switches (Settings, General, Built-in Tools)
+// The built-in tools' per-group switches (the Agent tools page)
 // as the saved settings hold them, read by one rule: only true or false
 // counts, and anything else reads as absent, so that group is on (settings
 // saved before the switches existed keep them on).
@@ -22,15 +22,16 @@ export function conductorToolGroupSwitches(raw: unknown): Record<string, boolean
   return out
 }
 
-/** The Agent tools page's three rows (2.1.3-beta.38), defined once in
- *  shared/agent-tools.ts. */
+/** The Agent tools page's in-use rows (2.1.3-beta.38; one per review tool from
+ *  2.1.3-beta.39), defined once in shared/agent-tools.ts. */
 export type { AgentToolRow }
 
 /**
  * Which row each tool belongs to, by the switch it is registered under
  * (conductor-mcp-server.ts createServer): the vision tools under Vision, the
- * canvas tools under Agent Canvas, the two review tools under their review
- * switches. A session counts for a row from its first call of one of its
+ * canvas tools under Agent Canvas (no switch of its own: the master's), and
+ * each review tool under its own review switch, a row each (the saved keys'
+ * own names). A session counts for a row from its first call of one of its
  * tools in its launch (conductor-mcp-server.ts noteAgentToolCall). The vision
  * and canvas lists are also the ones a launch on another machine reads
  * (providers/codex/conductor-tools.ts).
@@ -48,7 +49,8 @@ export const AGENT_TOOL_ROWS: Readonly<Record<AgentToolRow, readonly string[]>> 
     // 2.1.3-beta.31: the session's decisions not yet with the agent.
     'canvas_inbox',
   ],
-  review: ['codex_review', 'claude_review'],
+  codexReview: ['codex_review'],
+  claudeReview: ['claude_review'],
 })
 
 /** The tools in no row, never noted: app_state (Ask Conductor's mod reads it

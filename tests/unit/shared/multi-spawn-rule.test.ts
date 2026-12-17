@@ -54,14 +54,14 @@ describe('the words', () => {
 
   it('main\'s refusal says it and then what to do, and reads as a whole sentence in the tab', () => {
     const message = alreadyRunningRefusalMessage('App Dev')
-    expect(message).toBe("App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it.")
-    expect(refusedTabText({ message })).toBe("Not started. App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Allow Multi Spawn for it, then Restart this tab.")
+    expect(message).toBe("App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it.")
+    expect(refusedTabText({ message })).toBe("Not started. App Dev is already running. It isn't a Multi Spawn config, so it runs one at a time. Close the other copy, or turn on Multi spawn for it, then Restart this tab.")
   })
 
-  it('the words name the setting by the label the config dialog shows', () => {
-    const dialog = readFileSync(resolve(ROOT, 'src/renderer/components/SessionDialog.tsx'), 'utf8')
-    expect(dialog).toContain('Allow Multi Spawn')
-    expect(alreadyRunningRefusalMessage('x')).toContain('Allow Multi Spawn')
+  it('the words name the setting by the label the config editor shows', () => {
+    const editor = readFileSync(resolve(ROOT, 'src/renderer/components/config-editor/groups.tsx'), 'utf8')
+    expect(editor).toContain('<MoreRow name="Multi spawn"')
+    expect(alreadyRunningRefusalMessage('x')).toContain('turn on Multi spawn for it')
   })
 
   it('every refusal is plain ASCII', () => {
@@ -160,7 +160,7 @@ describe('the partner of an SSH session (#86)', () => {
   const session = {
     host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj',
     postCommand: 'sudo docker exec -it app bash', runtime: { type: 'container', engine: 'docker', container: 'app' },
-    dockerContainer: 'app', detachable: true, remoteOs: 'unix', hasPassword: true, hasSudoPassword: true,
+    dockerContainer: 'app', containerRef: 'app', detachable: true, remoteOs: 'unix', hasPassword: true, hasSudoPassword: true,
   } as const
 
   it('the parent id is the partner id without the suffix, and nothing for any other id', () => {
@@ -199,6 +199,7 @@ describe('the partner of an SSH session (#86)', () => {
     not({ postCommand: 'sudo docker exec -it app bash' }, 'post-connect command')
     not({ runtime: session.runtime }, 'container')
     not({ dockerContainer: 'app' }, 'legacy container')
+    not({ containerRef: 'app' }, 'a container under its machine (2.1.3-beta.39)')
     not({ detachable: true }, 'persistence')
     not({ detachable: undefined }, 'persistence unsaid')
     not({ reconnect: true }, 'reconnect')

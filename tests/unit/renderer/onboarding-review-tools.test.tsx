@@ -126,50 +126,67 @@ describe('Built-in Tools step', () => {
 describe('Transparency recap', () => {
   const renderStep = () => act(() => { root.render(React.createElement(TransparencyStep, { onNext: () => {}, onBack: () => {} })) })
   const toolsValue = () => {
-    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Built-in Tools')
+    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Agent tools')
     return c?.querySelector('.gh-d')?.textContent ?? ''
   }
 
-  it('discloses Claude review among the tools that are on', () => {
+  // The Agent Canvas has no switch (2.1.3-beta.39) but its tools reach every
+  // session while the master is on, so the recap names it as always on: a
+  // user with every switch off still reads that one tool can reach a session.
+  it('discloses Claude review among the tools that are on, and the Agent Canvas, which is always on', () => {
     setSettings({ codexEnabled: true })
     renderStep()
-    expect(toolsValue()).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Codex review, Claude review, Agent Canvas')
   })
 
   it('leaves Claude review out only when its own switch is off; Codex off leaves out Codex review alone', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, claudeReview: false } })
     renderStep()
-    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Codex review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Codex review, Agent Canvas')
     act(() => { root.unmount() })
     root = createRoot(container)
     setSettings({ codexEnabled: false })
     renderStep()
-    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Claude review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Claude review, Agent Canvas')
+  })
+
+  it('with every switch off the Agent Canvas is still named: it has none', () => {
+    setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false, codexReview: false, claudeReview: false } })
+    renderStep()
+    expect(toolsValue()).toBe('On: Agent Canvas')
+  })
+
+  // The page of the same name lists five rows and setup chooses four of them
+  // (Host screenshots has no card), so a count here ("4 of 4") would not match
+  // the page. The recap names what is on and counts nothing.
+  it('names the tools that are on and gives no count', () => {
+    setSettings({ codexEnabled: true })
+    renderStep()
+    expect(toolsValue()).not.toMatch(/\d|\bof\b/)
   })
 
   // The recap's own Codex row: onboarding-transparency-recap.test.tsx.
   it('leaves out Codex review while the user has not answered', () => {
     setSettings({})
     renderStep()
-    expect(toolsValue()).toBe('On: 3 of 4 tools (Vision, Claude review, Agent Canvas)')
+    expect(toolsValue()).toBe('On: Vision, Claude review, Agent Canvas')
   })
 })
 
 // 2.1.3-beta.38: Host screenshots has its switch on the Agent tools page
-// alone (its Vision row), not in onboarding or Settings; main still reads a
+// alone (a row of its own), not in onboarding or Settings; main still reads a
 // saved off (conductor-mcp-review-switches.test.ts).
 describe('no Host screenshots in onboarding', () => {
   it('the tools step has no screenshots card', () => {
     setSettings({ codexEnabled: true })
     act(() => { root.render(React.createElement(BuiltinToolsStep, { onNext: () => {}, onBack: () => {} })) })
-    expect(container.textContent).toContain('Agent Canvas')
     expect(container.textContent).not.toMatch(/screenshots, even over SSH/)
   })
 
   it('the recap counts no Host screenshots, whatever was saved for it', () => {
     setSettings({ codexEnabled: true, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } as never })
     act(() => { root.render(React.createElement(TransparencyStep, { onNext: () => {}, onBack: () => {} })) })
-    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Built-in Tools')
-    expect(c?.querySelector('.gh-d')?.textContent).toBe('On: 4 of 4 tools (Vision, Codex review, Claude review, Agent Canvas)')
+    const c = [...container.querySelectorAll('.gh-card')].find((x) => x.querySelector('.gh-t')?.textContent === 'Agent tools')
+    expect(c?.querySelector('.gh-d')?.textContent).toBe('On: Vision, Codex review, Claude review, Agent Canvas')
   })
 })

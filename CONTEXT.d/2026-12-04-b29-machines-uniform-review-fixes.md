@@ -1,6 +1,6 @@
-## 2026-12-04 -- planning #518 step 1: review fixes (Resets column, header row, hot model line, light marks, strip height)
+## 2026-12-04 -- review fixes (Resets column, header row, hot model line, light marks, strip height)
 
-One fix round on the planning #518 step 1 build, every review finding taken in its own commit on
+One fix round on the build, every review finding taken in its own commit on
 top. Read with 2026-12-04-b29-machines-uniform.md; where the two differ, this one is the later.
 
 Accounts page:
@@ -67,7 +67,7 @@ Round 2 (one MINOR left by the recheck): the third line is out again.
   used", 90% or more) a line of its own, making that closed line 84 px, while LINE_HEIGHTS_PX
   still said [64], the e2e width walk checks every closed line against it, and three file headers
   and the beta.28 pin say 64 px. The line reversed the rule of the Accounts ledger the owner
-  approved on 3 Dec (planning #517): a closed line has one shape, 64 px, and a hot model takes no
+  approved on 3 Dec: a closed line has one shape, 64 px, and a hot model takes no
   line of its own. The orchestrator took the recheck's second branch, under the owner's standing
   rules (no option rounds on wording or data; the agreed design first).
 - Every closed line is 64 px again; layout.ts's comment says one shape. The hot model is named on

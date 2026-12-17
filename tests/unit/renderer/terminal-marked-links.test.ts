@@ -1,5 +1,5 @@
 /**
- * Plan 2.1.3-beta.32, lane L9.1 (D50, A10; planning #550): a link a program
+ * Plan 2.1.3-beta.32, lane L9.1 (D50, A10): a link a program
  * marks itself (OSC 8) opens through the same door as a link the app finds,
  * https only, and never when its text shows another web address. These are
  * the pure rules in terminalLinks.ts; TerminalView's wiring is in

@@ -13,6 +13,7 @@
 // the picker route.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as path from 'path'
+import { flatLaunch } from '../../../helpers/flat-launch'
 
 const started: string[] = []
 vi.mock('child_process', async (importOriginal) => {
@@ -62,7 +63,8 @@ vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn:
 
 const codexSpawn = await import('../../../../src/main/providers/codex/spawn')
 const { __markScriptFoldersCheckedForTests } = await import('../../../../src/main/script-folders')
-const { resolveNodeExe, __resetNodeExeCache, buildCodexSpawn } = codexSpawn
+const { resolveNodeExe, __resetNodeExeCache, buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART } = codexSpawn
+const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
 const { logInfo } = await import('../../../../src/main/debug-logger')
 const SKIPPED = 'Node.js was not found, so the resume list was skipped and Codex starts directly'
 type Stat = 'file' | 'none' | 'unreachable'

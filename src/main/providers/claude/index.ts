@@ -1,14 +1,16 @@
 // Claude provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SshCapableProvider, SpawnOptions, TelemetrySource, HistorySession, ExitKey } from '../types'
+import type { SshCapableProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, SshRuntime, StatuslineData } from '../../../shared/types'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
+import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
-import { resolveClaudeBinary, buildClaudeLocalSpawn } from './spawn'
+import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
+import { CLAUDE_LOCAL_LAUNCH } from './local-launch'
 import {
   getRemoteSetupCommand, remoteSessionSettingsPath, remoteSessionMcpConfigPath,
   buildRemoteSessionCleanupCommand, buildWindowsRemoteSessionCleanupCommand, buildTmuxBinPatchCommand, buildRemoteTmuxKillCommand, buildContainerKillCommand,
@@ -32,6 +34,9 @@ import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
+import { CLAUDE_PRICING } from './pricing'
+import { createClaudeUsageOperations } from './usage'
+import type { ClaudeUsagePorts } from './usage'
 
 // The managed-launch surface is re-exported so the composition root and the
 // conformance suite reach it through this entry point, never by deep import.
@@ -48,6 +53,10 @@ export type { AuthorityKind, AuthorityEntry } from './managed-launch'
 // profiles.json as the neutral account registry sees it (WP2, design 6.2).
 export { claudeLegacySnapshot, claudeProfilePathRef } from './legacy-accounts'
 export type { ClaudeLegacyAccountsIo } from './legacy-store'
+
+// Anthropic's usage read, and the figures the package's usage operations answer from (HDEF39 PR 2).
+export { claudeUsageRead } from './usage-read'
+export type { ClaudeUsagePorts } from './usage'
 
 // The reviewer for Codex sessions (WP2 commit 5b): its launch, discovery and
 // adapter, and the ports the composition root hands it.
@@ -76,9 +85,13 @@ export interface ClaudePackageDeps {
    *  `claude auth status` probe and the sign-out beside it. Absent: the
    *  package offers no auth operations. */
   auth?: ClaudeAuthPorts
+  /** The usage figures (HDEF39 PR 2): the registry's realm lookup and the
+   *  neutral usage module's open-session and last-seen figures. Absent: the
+   *  package offers no usage operations, and `account.usage` stays unknown. */
+  usage?: ClaudeUsagePorts
 }
 
-/** 2.1.3-beta.15 B3 (aicc_planning#393): the keys a quit types into a Claude
+/** 2.1.3-beta.15 B3: the keys a quit types into a Claude
  *  Code the app started, as they were before they moved here from the session
  *  input module: Escape (cancel any pending input) at once, Ctrl-C (interrupt
  *  anything) at 100 ms, then /exit and Enter at 300 ms. */
@@ -96,17 +109,17 @@ export class ClaudeProvider implements SshCapableProvider {
   readonly remoteLaunch = claudeRemoteLaunch
   /** 2.1.3-beta.19 section 2: what the app makes around a local session and drops when it ends (lifecycle.ts). */
   readonly lifecycle = CLAUDE_LIFECYCLE
-  /** 2.1.3-beta.18 section 4 (aicc_planning#432): how the session input
+  /** 2.1.3-beta.18 section 4: how the session input
    *  module's doors type into a Claude Code session (run-screen.ts). */
   readonly runScreen = CLAUDE_RUN_SCREEN
   /** ADR-032 (row 14): Claude Code's own clipboard image paste, per OS, its
    *  key read from the account's keybindings (clipboard-paste.ts). */
   readonly clipboardPaste = CLAUDE_CLIPBOARD_PASTE
-  /** nubbymong/aicc_planning#458: an account signs in on this computer in a
+  /** An account signs in on this computer in a
    *  tab the app starts Claude Code in, so the user only signs in, when it
    *  asks or with /login (SessionProvider.localSignInTab). */
   readonly localSignInTab = true as const
-  /** aicc_planning#466: the app's transcript binder binds Claude Code's
+  /** The app's transcript binder binds Claude Code's
    *  transcripts and keeps each session's conversation record, which a
    *  restored tab resumes when the saved tab state is behind it
    *  (SessionProvider.recordedByTranscriptBinder). */
@@ -116,10 +129,21 @@ export class ClaudeProvider implements SshCapableProvider {
     return resolveClaudeBinary(legacyVersion)
   }
 
+  /** Claude Code's own part of a launch (spawn.ts ClaudeSpawnPart). Read when
+   *  a launch is folded or its request is checked, so it is on the prototype,
+   *  not built with each instance. */
+  get spawnPart(): SpawnPartContract { return CLAUDE_SPAWN_PART }
+
+  /** The protective variables a terminal tab carries for Claude Code, read
+   *  from the app's settings (spawn.ts claudeProtectiveEnv). */
+  terminalTabEnv(settings: Readonly<Record<string, unknown>> | null): Record<string, string> {
+    return claudeTerminalTabEnv(settings)
+  }
+
   // Filled in subsequent tasks (P0.5, P0.6, P0.8)
-  buildSpawnCommand(opts: SpawnOptions): { cmd: string; args: string[]; env: Record<string, string> } {
+  buildSpawnCommand(opts: SpawnOptions, tabEnv?: Readonly<Record<string, string>>): { cmd: string; args: string[]; env: Record<string, string> } {
     if (opts.ssh) throw new Error('SSH spawn handled by configureRemoteSettings -- see P0.5')
-    return buildClaudeLocalSpawn(opts)
+    return buildClaudeLocalSpawn(opts, process.env, tabEnv)
   }
   detectUiRunning(data: string, commandSent = true): boolean {
     return detectClaudeUi(data, commandSent)  // post-spawn convenience: assume claudeSent
@@ -187,6 +211,8 @@ export class ClaudeProvider implements SshCapableProvider {
    *  holder takes with no `hookKinds` in its launch; its connections report
    *  these kinds only. */
   readonly heldHookKinds: readonly string[] = HELPER_HOOK_KINDS
+  /** Its local launch: the start of a tab on this computer, in the shell the PTY manager prepared (local-launch.ts). */
+  readonly localLaunch: ProviderLocalLaunch = CLAUDE_LOCAL_LAUNCH
   remoteSessionCleanupCommand(sessionId: string): string {
     return buildRemoteSessionCleanupCommand(sessionId)
   }
@@ -243,7 +269,7 @@ export const claudeCapabilities: ProviderCapabilities = {
   'auth.retireReplaced': { state: 'unsupported', note: 'a Claude profile signs in again in its own home; nothing is replaced' },
   'realm.isolated': { state: 'unknown', platformOverrides: { darwin: 'unsupported' }, note: 'profile homes; not on macOS in WP1 (D2); not wired through this package yet' },
   'account.labelFields': { state: 'unknown', note: 'email read from the profile identity file; not wired through this package yet' },
-  'account.usage': { state: 'unknown', note: 'the per-account usage fetch lives in src/main/usage, not on this package; wired in a later slice' },
+  'account.usage': { state: 'unknown', note: 'the usage operations (usage.live, usage.lastSeen) exist once the composition root hands the package the usage figures; this package has none' },
   'session.launch': { state: 'supported' },
   'session.history': { state: 'supported', note: 'resume picker and history listing' },
   'session.cloud': { state: 'unknown', note: 'cloud agents run through cloud-agent-manager, not through the provider package; wired in a later slice' },
@@ -268,13 +294,30 @@ export const claudeWiredCapabilities: ProviderCapabilities = {
   'auth.logout': { state: 'supported', note: 'claude auth logout in the account\'s own profile home, run from the executable discovery proved with no shell (its process tree stopped at the time limit), with the status probe\'s hold, gate and environment, refused while a session or a check uses the profile, confirmed by the profile\'s state read afresh; the CLI also revokes the token. Signing out this computer\'s own sign-in (the primary profile; every profile on macOS, D2) needs the user\'s acknowledgement' },
 }
 
+/** `account.usage` once the usage figures are handed over (HDEF39 PR 2): an
+ *  open session's latest figure and the newest reading the app holds, from
+ *  memory only. A fresh read of an idle account is the app's background
+ *  check (src/main/usage), not an operation of this package. */
+const CLAUDE_USAGE_CAPABILITY = { state: 'supported', note: 'an open session\'s latest figure and the newest reading the app holds, from memory only (usage.live, usage.lastSeen); a fresh read of an idle account is the app\'s background check, not an operation of this package' } as const
+
+/** The declaration of the package the composition root registers: every port
+ *  handed over (the CLI ports, the sign-in ports and the usage figures). */
+export const claudeFullyWiredCapabilities: ProviderCapabilities = {
+  ...claudeWiredCapabilities,
+  'account.usage': CLAUDE_USAGE_CAPABILITY,
+}
+
 /** The declaration for the ports a package was created with: each key is
  *  claimed only when the operation behind it can run. Status and sign-out
  *  run the executable discovery proved, so they need the CLI ports too. */
-function claudeCapabilitiesFor(wired: { setup: boolean; auth: boolean }): ProviderCapabilities {
-  if (wired.setup && wired.auth) return claudeWiredCapabilities
-  if (!wired.setup) return claudeCapabilities
-  return { ...claudeCapabilities, 'cli.discovery': claudeWiredCapabilities['cli.discovery'], 'install.recipes': claudeWiredCapabilities['install.recipes'] }
+function claudeCapabilitiesFor(wired: { setup: boolean; auth: boolean; usage: boolean }): ProviderCapabilities {
+  const base = wired.setup && wired.auth
+    ? claudeWiredCapabilities
+    : !wired.setup
+      ? claudeCapabilities
+      : { ...claudeCapabilities, 'cli.discovery': claudeWiredCapabilities['cli.discovery'], 'install.recipes': claudeWiredCapabilities['install.recipes'] }
+  if (!wired.usage) return base
+  return base === claudeWiredCapabilities ? claudeFullyWiredCapabilities : { ...base, 'account.usage': CLAUDE_USAGE_CAPABILITY }
 }
 
 /** Ambient variables that could override a bound Claude realm (D3).
@@ -326,42 +369,80 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
 ]
 
 /** S2.7.3, the harness contract: what Claude Code owes the app, against the one
- *  checklist (src/shared/providers/harness.ts), item by item at each place: this
- *  package's own members, or a built-in row where the app's own code still does
- *  it for Claude Code (its local launch, hooks, account folders, weekly usage,
- *  journal carry, status and Sentinel check, until the launch move brings
- *  them here; S2.10 moved none), or a known gap by name. Held to it by
+ *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  place: this package's own members (and its window's, `descriptor.<path>`), or
+ *  a built-in row where the app's own code still does it for Claude Code (the
+ *  prologue of its local tab, its launch line, hooks, account folders and
+ *  status, until the launch move brings them here), or
+ *  a known gap by name. An item added to the checklist after those rows were
+ *  written carries no built-in row: where the app's own code does it and this
+ *  package has no member yet, its cell is the one seam gap, `doneInAppCode`
+ *  (the conformance test pins the list, and it only shrinks). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
-/** The tab on this computer, and the tab this computer's session helper holds: both start in spawnPty. The package
- *  has members for a held session (heldHookKinds, lifecycle.takeOver and serveUnseen), but they adopt and serve a
- *  session already held; the start itself is the app's, and so is the tool relay a held session gets
- *  (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which only Codex gives), so the
- *  cell is a built-in row, not those members. */
+/** The tab on this computer, and the tab this computer's session helper holds: both are started by spawnPty. The start
+ *  itself is this package's (local-launch.ts, the group's start, which agentTools at the local place names). What a tab
+ *  shares with it is still the manager's: the account the session runs under, the deferrals for a profile refresh and
+ *  the project settings check, the profile home's variables, the shell it builds and the line typed into it after its
+ *  wait (the claude-shell row of LOCAL_LAUNCH_STYLE). The package has members for a held session (heldHookKinds,
+ *  lifecycle.takeOver and serveUnseen), but they adopt and serve a session already held, and the tool relay a held
+ *  session gets is the app's (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which
+ *  only Codex gives), so the cell is a built-in row, not those members, until that prologue moves. */
 const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
 const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentionForEvent')
 const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
 const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
-const CLAUDE_USAGE = claudeBuiltIn('src/main/usage/account-usage.ts', 'fetchAccountUsage')
-const CLAUDE_JOURNAL_CARRY = claudeBuiltIn('src/main/sessions/local-journal-carries.ts', 'makeLocalJournalCarries')
-const CLAUDE_SENTINEL = claudeBuiltIn('src/main/sentinel/sentinel-version.ts', 'minVersionFindings')
+// What an account's usage is without a request: the figure an open session delivered, and the newest reading (usage.ts).
+const CLAUDE_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
+// The carry of a switched conversation's workflow journals: the lifecycle's doors (journal-carries.ts) and the prompt it hears.
+const CLAUDE_JOURNAL_CARRY: HarnessCell = { members: ['session.lifecycle.switchCarry', 'session.lifecycle.hookEvent'] }
+// The range its managed flows support and the floors check of the installed version (version-check.ts): Sentinel
+// reads both through the registry (sentinel/supported-range.ts). Its version READ and its analysis run are still
+// the app's (claude-headless.ts, which moves with the Claude Code headless run).
+const CLAUDE_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'setup.versionCheck'] }
 const CLAUDE_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
 const CLAUDE_STATUS_LINE: HarnessCell = { members: ['session.deliverStatusline', 'session.statuslineSetting', 'session.statusPostUrl'] }
 const CLAUDE_RESUME: HarnessCell = { members: ['session.lifecycle.keepResumeTarget', 'session.lifecycle.resumeTarget', 'session.resumeCommand', 'session.listHistorySessions'] }
+/** The seam gap: the app's own code does it, and this package has no member that does. Options: the config
+ *  editor's rows and the launch's fields are the app's. The tool relay a held tab gets: the session helper's wiring
+ *  (session-helper/app-wiring.ts useRelayConfig; the tool config of a tab on this computer is written by this
+ *  package's own start); this package's configureMcpServer is a documented no-op, so it is not named as the member
+ *  that does it. */
+const CLAUDE_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
+/** The models and effort levels, and how a pick applies: the window part's model control, the same at every place
+ *  (a run on another machine answers the harness's own picker). */
+const CLAUDE_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
+/** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
+ *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
+ *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and stand-in come
+ *  from the remote launch. The route serves a Linux host and a Windows host and no other, so on a macOS machine
+ *  there is no way to paste a picture: the cell at helperThere is that gap, pinned in the conformance test. */
+const CLAUDE_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
+const CLAUDE_IMAGE_PASTE_ON_MACHINE: HarnessCell = { gap: 'pictureOnMacMachine' }
+/** Sign in: the account's sign-in status and sign-out in its own profile home, the window's methods, and the tab
+ *  Claude Code is started in so the user only signs in. */
+const CLAUDE_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods', 'session.localSignInTab'] }
 export const CLAUDE_HARNESS: HarnessClaim = {
   level: 'full',
   firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
-    icon: claudeBuiltIn('src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'),
+    icon: { members: ['descriptor.icon'] },
     launchLine: claudeBuiltIn('src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'),
+    options: CLAUDE_IN_APP_CODE,
     tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
     restartClose: { local: CLAUDE_QUIT, helperHere: CLAUDE_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
     status: { local: CLAUDE_ATTENTION, helperHere: CLAUDE_ATTENTION, helperThere: CLAUDE_ATTENTION },
     events: { local: CLAUDE_HOOKS, helperHere: CLAUDE_HOOKS, helperThere: { members: ['session.remoteLaunch.launch'] } },
     statusLine: { local: CLAUDE_STATUS_LINE, helperHere: CLAUDE_STATUS_LINE, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
+    modelEffort: { local: CLAUDE_MODEL_EFFORT, helperHere: CLAUDE_MODEL_EFFORT, helperThere: CLAUDE_MODEL_EFFORT },
+    imagePaste: { local: CLAUDE_IMAGE_PASTE, helperHere: CLAUDE_IMAGE_PASTE, helperThere: CLAUDE_IMAGE_PASTE_ON_MACHINE },
+    // Its tool config of a tab on this computer is written by its own start (local-launch.ts); the relay a held tab gets is the app's.
+    agentTools: { local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] }, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    signIn: { local: CLAUDE_SIGN_IN, helperHere: CLAUDE_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
+    tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
     switchCarry: { local: CLAUDE_JOURNAL_CARRY, helperHere: CLAUDE_JOURNAL_CARRY, helperThere: { members: ['session.remoteLaunch.companionHome'] } },
     resume: { local: CLAUDE_RESUME, helperHere: CLAUDE_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumesInItsFolder'] } },
     sentinel: { local: CLAUDE_SENTINEL, helperHere: CLAUDE_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
@@ -384,8 +465,12 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     id: session.id,
     displayName: session.displayName,
     session,
-    capabilities: claudeCapabilitiesFor({ setup: !!deps.review, auth: !!deps.auth }),
+    capabilities: claudeCapabilitiesFor({ setup: !!deps.review, auth: !!deps.auth, usage: !!deps.usage }),
     harness: CLAUDE_HARNESS,
+    // Its model prices, for Tokenomics (pricing.ts): the registry's table and the live list's Claude part.
+    pricing: CLAUDE_PRICING,
+    // What an account's usage is without a request: an open session's figure and the newest reading (usage.ts).
+    ...(deps.usage ? { usage: createClaudeUsageOperations(deps.usage) } : {}),
     ambientAuthVariables,
     ownedLaunchVariables: claudeOwnedLaunchVariables,
     // On unless the user turned it off (A4): Claude-only users change nothing.
@@ -401,7 +486,7 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude
     // sessions keep their own launch path (A12).
-    // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): and a review on the
+    // 2.1.3-beta.25 plan phase 4: and a review on the
     // machine a remote Codex session runs on, through the session helper
     // there (remote-review.ts).
     ...(reviewLaunch ? { setup: reviewLaunch.setup, launch: reviewLaunch.launch, review: { ...reviewLaunch.review, remote: claudeRemoteReview } } : {}),

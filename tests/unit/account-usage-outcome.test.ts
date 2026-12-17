@@ -75,7 +75,7 @@ describe('resolveUsageOutcome — account panel state matrix', () => {
 })
 
 describe('resolveUsageOutcome: Sign in again only when the user must sign in', () => {
-  // nubbymong/aicc_planning#509: the app renews no sign-in, so nothing it
+  // The app renews no sign-in, so nothing it
   // does can find one expired: a lapsed token, or one the usage read refused,
   // keeps the last reading (never Sign in again) until a session opens.
   it('a lapsed or refused token keeps the last reading, never Sign in again', () => {
@@ -107,8 +107,8 @@ describe('resolveUsageOutcome: Sign in again only when the user must sign in', (
     expect(r.detail).not.toMatch(/open a session/)
   })
 
-  // nubbymong/aicc_planning#445 (review F6): the renewing hint's detail is one
-  // shared constant (since nubbymong/aicc_planning#509 the background check's
+  // Review F6: the renewing hint's detail is one
+  // shared constant (the background check's
   // own record: the page shows no Refreshing state).
   it("the renewing hint's detail is the shared constant, for a lapsed token and a 401 alike", () => {
     expect(resolveUsageOutcome(base, { signedIn: true, tokenUsable: false }, undefined).detail).toBe(USAGE_DETAIL_RENEWING)
@@ -116,7 +116,7 @@ describe('resolveUsageOutcome: Sign in again only when the user must sign in', (
   })
 })
 
-// nubbymong/aicc_planning#444 review P4-1: main and the page share the details
+// Main and the page share the details
 // by constant, so neither can reword one alone.
 describe('the needs-login details are the shared constants', () => {
   it('each is a distinct, plain value', () => {

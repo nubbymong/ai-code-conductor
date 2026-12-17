@@ -1,5 +1,5 @@
 /**
- * aicc_planning#570 (beta.33 lane V5): a Switch Account that carries the
+ * beta.33 lane V5: a Switch Account that carries the
  * conversation of a tab on another machine keeps its background workflows
  * resumable, as sessions/carried-journals.ts does for a tab on this computer.
  *

@@ -6,6 +6,7 @@
  * it and presses the doors.
  */
 import type { MachineReasonCode } from '../../shared/machine-reason-words'
+import { containerRowText } from '../../shared/container-rows'
 import type { RemoteConsentAsk } from '../../shared/remote-machines'
 import type { UpgradeMoveLeft, UpgradeMovePlan, UpgradeMoveRow } from '../../shared/upgrade/move-types'
 import { MOVE_ACTION_WORDS, MOVE_LEFT_STATES, MOVE_ROW_STATES, refusedState, type MoveAction, type MoveLeftState, type MoveRowState } from '../../shared/upgrade-move-words'
@@ -76,6 +77,11 @@ export function withLeft(left: readonly MoveLeftView[], sessionId: string, chang
 /** A row's configs, as its quiet second part. */
 export function configsText(row: UpgradeMoveRow): string {
   return row.configs.map((c) => c.label).join(', ')
+}
+
+/** 2.1.3-beta.39 (containers under machines): a row's container lines, one each, as the row's name and the container's. */
+export function containerLines(row: UpgradeMoveRow): string[] {
+  return (row.containers ?? []).map((c) => containerRowText(row.name, c))
 }
 
 /** Whether a label is a state (no full stop) and an action one to three words: the page's rule for every word it shows. */

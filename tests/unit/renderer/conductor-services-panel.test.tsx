@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * ConductorServicesPanel: the App section (Conductor D1b, Task 10; rebuilt in
- * 2.1.3-beta.32 from the approved Services v3, plan v3.3 lane L17 step L17.2,
- * planning #552). The helpers' cards, the two views against v3 and the
+ * 2.1.3-beta.32 from the approved Services v3, plan v3.3 lane L17 step L17.2).
+ * The helpers' cards, the two views against v3 and the
  * no-sentence check are in services-overlay.test.tsx.
  *
  * Verifies, on the rebuilt panel:
@@ -178,7 +178,7 @@ describe('ConductorServicesPanel: the App section', () => {
     })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    for (const [id, why] of [['hooks', 'Restarts with the app'], ['mcp', 'Restarts with the app'], ['tokenomics', 'Stopped']] as const) {
+    for (const [id, why] of [['hooks', 'Restarts with the app'], ['mcp', 'Restarts with the app'], ['tokenomics', 'Off in Settings']] as const) {
       const items = await menuOf(r.container, row(r.container, id))
       const restart = named(items, 'Restart')
       expect(restart.getAttribute('aria-disabled')).toBe('true')
@@ -533,6 +533,42 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
     await act(async () => { document.querySelector('[role="menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     const hooks = await menuOf(r.container, row(r.container, 'hooks'))
     expect(hooks.map((b) => b.textContent)).toEqual(['Restart', 'Show log', 'Copy report'])
+  })
+
+  // 2.1.3-beta.39: Vision's browser follows the Vision switch, so while it is
+  // off Start browser is refused with its reason, in Restart's own shape (the
+  // item, and the reason under it, read by its description); Stop browser is
+  // not (it ends nothing wrong).
+  it('while Vision is off, Start browser is refused with Vision is off and runs nothing; Stop browser still runs', async () => {
+    const { useSettingsStore, DEFAULT_SETTINGS, DEFAULT_CONDUCTOR_TOOLS } = await import('../../../src/renderer/stores/settingsStore')
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, vision: false } } })
+    mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+    const launch = vi.fn().mockResolvedValue({ ok: true, pid: 1 })
+    const stop = vi.fn().mockResolvedValue({ ok: true })
+    withVision(launch, stop)
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = () => { r.unmount(); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } }) }
+    const items = await menuOf(r.container, row(r.container, 'mcp'))
+    expect(items.map((b) => b.textContent)).toEqual(['Restart', 'Start browser', 'Stop browser', 'Show log', 'Copy report'])
+    const start = named(items, 'Start browser')
+    expect(start.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(start.getAttribute('aria-describedby')!)!.textContent).toBe('Vision is off')
+    await click(start)
+    expect(launch).not.toHaveBeenCalled()
+    expect(named(items, 'Stop browser').getAttribute('aria-disabled')).not.toBe('true')
+  })
+
+  it('with the master off, Start browser is refused, and the reason names Agent tools', async () => {
+    const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, conductorToolsEnabled: false } })
+    mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
+    withVision(vi.fn(), vi.fn())
+    const r = await renderPanel({ onClose: () => {} })
+    unmount = () => { r.unmount(); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } }) }
+    const start = named(await menuOf(r.container, row(r.container, 'mcp')), 'Start browser')
+    expect(start.getAttribute('aria-disabled')).toBe('true')
+    // The reason names the switch that is off: here the master (Agent tools), not Vision.
+    expect(document.getElementById(start.getAttribute('aria-describedby')!)!.textContent).toBe('Agent tools are off')
   })
 
   it('Start browser runs the store\'s launch once and says Started; one that did not start says Not started', async () => {

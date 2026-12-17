@@ -1,4 +1,4 @@
-// 2.1.3-beta.31 (planning #536, RC1 candidate d; plan section 3.4, lane L7):
+// 2.1.3-beta.31 (RC1 candidate d; plan section 3.4, lane L7):
 // holder-screen reads on every held tab. The tab that failed on 6 Dec was a
 // tab the session helper held on this computer; a paste there read the
 // renderer's view of the tab (session-input typingFor handed `heldScreen`
@@ -214,7 +214,7 @@ describe('the renderer\'s answer names why, after its words (claudeWhyTag)', () 
   })
 })
 
-// 2.1.3-beta.31 (planning #536, RC1; lane L7): a marker held on a held tab
+// 2.1.3-beta.31 (RC1; lane L7): a marker held on a held tab
 // says which rule held it, as the renderer's answer does: the reading's word,
 // then the why word and the row counts, read back by claudeWhyOfTag; never a
 // row's text (the typing logs this reason as its "held:" line).

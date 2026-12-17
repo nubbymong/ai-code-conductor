@@ -76,7 +76,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the command button shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -2021,14 +2021,22 @@ jobs:
   # runs C4 a second time with Claude Code's tab in a holder of the session
   # helper, its own start (3.5 min), 8 presses of 70 s (9.3 min) and its
   # close (2 min), 14.8 min, so `gate` is 185 (45 + 46.8 + 92.5 = 184.3,
-  # rounded up).
+  # rounded up). The config editor check (2.1.3-beta.39, CFG39 PR 1: a start
+  # hook bound 150 s, seven tests, one bound 180 s, and a close hook at 30 s:
+  # 9 min) makes the checks 101.5, so 147, 179 and 194 (45 + 101.5 = 146.5,
+  # rounded up; 45 + 3.5 + 29 + 101.5 = 179; 45 + 46.8 + 101.5 = 193.3,
+  # rounded up). The Orchestration preview page check (2.1.3-beta.39, the
+  # Cloud Agents spec rewritten: a start hook bound 150 s, a third test bound
+  # 120 s, and two more tests and a close hook at 30 s: 6 min, where it was 2.5)
+  # makes the checks 105, so 150, 183 and 197 (45 + 105; 45 + 3.5 + 29 + 105 =
+  # 182.5, rounded up; 45 + 46.8 + 105 = 196.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 185 || inputs.snap_e2e_paste == 'probe' && 170 || 138 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 197 || inputs.snap_e2e_paste == 'probe' && 183 || 150 }}
     permissions:
       contents: read
     strategy:
@@ -2298,10 +2306,61 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/command-buttons-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # 2.1.3-beta.37, Cloud Agents retired: the page keeps its place on the
-      # rail and shows one line, a start or retry is refused with the same
-      # words, and a saved list an earlier version left is kept byte for byte.
+      # 2.1.3-beta.39, the config editor (CFG39 PR 1): New config at 1600 by
+      # 1000 and 1280 by 720 beside the approved Config editor v1 mockup, each
+      # harness tab's rows, the shut groups' lines, an edit of a config on a
+      # machine, a Terminal config's secret argument (saved, never in the
+      # config file, reaching the shell), and a config made by picking a
+      # machine. Each shot asserted on what it must show before it is taken.
       # Same rules: retries off, and a retried or flaky test fails the job.
+      - name: Run the config editor shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/config-editor-report.json
+          CONFIG_EDITOR_E2E_OUT: ${{ runner.temp }}/snap-e2e/config-editor
+          CONFIG_EDITOR_RESULTS: ${{ runner.temp }}/snap-e2e/config-editor-results
+        run: npx playwright test tests/e2e/config-editor.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$CONFIG_EDITOR_RESULTS"
+
+      - name: Fail a config editor run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/config-editor-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.39 lane AGT39 (PR 2): the Agent tools page as the approved
+      # mockup v2 draws it, in the same built app, at 1280 by 800, dark and
+      # light: the head row and five rows (name, state word, a switch named by
+      # the name), the switches pressed, the master off, Settings, General
+      # without its Built-in Tools section, and the shared off switch's ring
+      # before and after on its other users (the GitHub account's rows, the
+      # app-wide features, the Providers card). Same rules: retries off, and
+      # a retried or flaky test fails the job.
+      - name: Run the Agent tools page shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/agent-tools-report.json
+          AGENT_TOOLS_E2E_OUT: ${{ runner.temp }}/snap-e2e/agent-tools
+          AGENT_TOOLS_RESULTS: ${{ runner.temp }}/snap-e2e/agent-tools-results
+        run: npx playwright test tests/e2e/agent-tools.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$AGENT_TOOLS_RESULTS"
+
+      - name: Fail an Agent tools run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/agent-tools-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.37, Cloud Agents retired; from 2.1.3-beta.39 the page keeps
+      # its place on the rail as the Orchestration preview: its chapters walk
+      # by keyboard, the page asks the network for nothing, three is one lazy
+      # chunk of the built renderer, the pane holds at most one WebGL context
+      # and leaves none when the tab is left, twenty visits with four shell
+      # tabs open blank no terminal, and a saved list an earlier version left
+      # is listed by Earlier agents and kept byte for byte. The step keeps its
+      # name. Same rules: retries off, and a retried or flaky test fails the job.
       - name: Run the Cloud Agents page check
         if: ${{ !cancelled() }}
         shell: bash
@@ -3538,11 +3597,19 @@ jobs:
 
       # tmux (2.1.3-beta.26): the attach step's tmux session,
       # which a Terminal only tab's post-connect command attaches to (D20).
+      # zsh, fish and ksh (2.1.3-beta.39, lane CPC39): the login shells the
+      # container exec head's and the machine step's real-shell rows run under
+      # where a runner has them (a runner has none of the three by default).
+      # csh (lane LEG39, PR 2, review round): Debian's Berkeley csh, so the csh rows run
+      # a csh that is not tcsh. With both packages installed /bin/csh is the Berkeley csh
+      # (update-alternatives picks /bin/bsd-csh), so a Linux leg has a tcsh row and a bsd-csh
+      # row and none named csh; only a Mac has a csh row. The rows reach the Berkeley csh,
+      # whose binary is /bin/bsd-csh, by a symlink named csh.
       - name: Provision an ephemeral key-auth sshd
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd tmux
+          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd tmux tcsh csh zsh fish ksh
           # Unlock the password-locked runner account for key sign-in (sshd with
           # UsePAM no refuses a locked account); password sign-in stays off.
           echo "$(whoami):ci-remote-helper-$(date +%s)" | sudo chpasswd
@@ -3995,8 +4062,14 @@ jobs:
       # 2.1.3-beta.26 (ADR-030 parity row Containers and
       # sudo): sudo in a post-connect command answered through the session
       # helper with the config's saved sudo password (the helper's asker mode
-      # as sudo's askpass), and a Terminal only tab's container entered as a
-      # step of its login shell. The account gets a new random password of
+      # as sudo's askpass), and (2.1.3-beta.39) a Terminal only tab in a
+      # container, through the session helper placed in it: twice, the
+      # engine run by the account's own docker group, and (the account's reach
+      # to the engine's socket taken away for the step, then put back) the
+      # engine run under sudo with the saved sudo password read through, so the
+      # ticket `sudo -S -v` makes is the one the exec's `sudo -n` finds, on
+      # this runner's real sudo (sudo-rs on one entry, sudo on the other). The
+      # account gets a new random password of
       # the run's, masked, set through chpasswd's standard input and kept in a
       # 0600 file whose path, never the password, the check is given; a
       # sudoers rule after the runner's own asks that password for docker and
@@ -4054,6 +4127,74 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-sudo.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.39 (containers under machines, PR 2): the probes that come
+      # before any product code, on the session helper inside a container: an
+      # alpine one (sh only) that runs, and one made and never started. The
+      # check places the helper in each through the engine's exec with today's
+      # fixed scripts, sends 1 MB through exec both ways, drops an ssh under a
+      # holder and attaches again, shows the folder gone once the last session
+      # ends, and measures the seconds a start takes with placing. The two
+      # containers are the check's own: the sudo check's container is not
+      # touched. After the sudo check, and also when it was red.
+      - name: "Provision a running container and a stopped one for the container check"
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name aicc-e2e-probe alpine:3.20 sh -c 'exec sleep 7200'
+          docker create --name aicc-e2e-cold alpine:3.20 sh -c 'exec sleep 7200'
+          for i in $(seq 1 40); do [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-probe)" = true ] && break; sleep 0.5; done
+          [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-probe)" = true ] || { echo "::error::the container did not start"; exit 1; }
+          [ "$(docker inspect --format '{{.State.Running}}' aicc-e2e-cold)" = false ] || { echo "::error::the second container is not stopped"; exit 1; }
+
+      - name: "Run the container check on the machine"
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_CONTAINER_RUNNING: aicc-e2e-probe
+          REMOTE_CONTAINER_STOPPED: aicc-e2e-cold
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-container.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container.json"
+
+      - name: Fail the container check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-container.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.39 (containers under machines, PR 2), the round-2 fix: the two
+      # scripts a container tab runs under the saved sudo password, on this
+      # runner's real shells, which the `test` job (it does not start on a
+      # dispatch) and a text pin do not reach. The machine-side `container`
+      # script (scripts.ts) on this runner's /bin/sh (dash on Ubuntu) with a
+      # stand-in sudo and engine, and the head before every container exec
+      # (host-scripts.ts SUDO_STDIN_HEAD) on each shell this runner has, against
+      # a stand-in sudo whose ticket is keyed on its parent process, as a sudo
+      # with no terminal keys it. 2.1.3-beta.39 (CON39 PR 4): and the frame a
+      # Windows machine's container exec runs in the container's shell (the
+      # script's text is the exec's first input line), on this runner's sh. The
+      # files are host quarantine ones (they
+      # start real shells), run here on CI only, and register a row for each
+      # shell that is there, so the verdict counts no skipped row. After the
+      # container check, before the logind check changes logind.
+      - name: Run the container scripts' real-shell rows on this runner's sh family (container script and sudo head)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/container-script-sh.test.ts tests/unit/remote-helper/container-exec-head-sh.test.ts tests/unit/remote-helper/windows-container-frame-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-container-real-shell.json"
+
+      - name: Fail the container real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-container-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
       # ADR-030 probe P3 on a clean-up host (FAIL, and its
@@ -4189,6 +4330,88 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # 2.1.3-beta.39 (lane LEG39, PR 1; an independent review's finding: the
+      # step's real-shell file never ran in CI, because the `test` job does not
+      # start on a dispatch): the tmux re-attach step, the one a tab whose
+      # session an older version left running under tmux starts through, run by
+      # this runner's real /bin/sh, bash, dash and zsh (where each is) against a
+      # stand-in tmux, and against the REAL tmux this job installed: the exact
+      # target, the options and wheel keys read back, the attach, which a runner
+      # with no terminal cannot make, ending the launch with the none mark and no
+      # CLI, and a session of another name or none at all. Its file is a host
+      # quarantine one (it starts real processes), run here on CI only, and it
+      # registers each system's rows on that system only, so the verdict counts
+      # no skipped row. After the journals script's rows, on every entry.
+      - name: Run the tmux re-attach step's real-shell rows on this runner's sh family and tmux (lane LEG39)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/tmux-reattach-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-tmux-reattach-real-shell.json"
+
+      - name: Fail the tmux re-attach real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-tmux-reattach-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.39 (lane CPC39): a container config's own post-connect
+      # command runs on its MACHINE first, as a one-shot step of its own through
+      # the session helper, and the tab enters the container only on its exit
+      # status 0. The step's fixed text (the sh family's wrapper, session.ts
+      # MACHINE_STEP_WRAPPER) run by this runner's real sh, dash, bash, ksh and
+      # zsh (where each is) as the launch starts them: the command's status
+      # through (0, 3, `exit 7`), a SIGINT to its process group ending the step
+      # with 130, its variables unset inside the command, the home folder as its
+      # folder. Its file is a host quarantine one (it starts real processes), run
+      # here on CI only, and it registers each system's rows on that system only
+      # (the Windows ones run in the Windows unit parts), so the verdict counts
+      # no skipped row. After the tmux re-attach step's rows, on every entry.
+      # 2.1.3-beta.39 (lane LEG39, PR 2): the same report also holds the rows of a
+      # post-connect command on a login shell outside the sh family (fish, tcsh and csh where
+      # the runner has them, and a stub login shell for any other kind), run by the real shells
+      # as the helper's launch starts them (post-connect-login-shells-real.test.ts, a host
+      # quarantine file, run here on CI only).
+      - name: Run the machine step's real-shell rows on this runner's sh family (lane CPC39)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
+
+      - name: Fail the machine step real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-machine-step-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab whose post-connect command opens a
+      # shell of the closed table (nix develop, nix-shell, poetry shell, pipenv shell,
+      # scl enable, a plain bash, zsh or sh) has the CLI made that shell's own command,
+      # and the login shell runs it through a fixed wrapper (session.ts
+      # POST_CONNECT_OPENS_WRAPPER). The launch run by this runner's real sh, dash,
+      # bash, ksh and zsh (where each is) as the holder starts it, with stand-in nix,
+      # nix-shell, poetry, pipenv, scl and CLI programs: the CLI inside the opened shell
+      # in the session's folder with its arguments whole, its status the tab's, a SIGINT
+      # to its process group ending the tab with 130, no function of the wrapper in the
+      # CLI's environment under an rc file's set -a. A host quarantine file (it starts
+      # real processes), run here on CI only; its Windows part is one pure row.
+      - name: Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/post-connect-opens-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-opens-real-shell.json"
+
+      - name: Fail the opens-a-shell real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-opens-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (the
       # fact F21), on the linux-x64 entry only, after every module check: the
       # real app on this runner as the app machine, built here and run under
@@ -4278,6 +4501,8 @@ jobs:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
           REMOTE_APP_PASSWORD_PORT: '2223'
           REMOTE_APP_PASSWORD_FILE: ${{ runner.temp }}/app-e2e/password
+          # 2.1.3-beta.39: the upgrade spec's container config starts in this container (the container check's own, still running).
+          REMOTE_UPGRADE_CONTAINER: aicc-e2e-probe
           REMOTE_APP_SECRET_SERVICE: gnome-keyring
           REMOTE_APP_KEYRING_FILE: ${{ runner.temp }}/app-e2e/keyring
           XDG_RUNTIME_DIR: ${{ runner.temp }}/app-e2e/xdg
@@ -4326,9 +4551,14 @@ jobs:
             if [ -f "$OUT/extra-args-readings.json" ]; then echo "- the extra arguments readings (facts F13 and F14): $(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).readings || {}; console.log(JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => /^f1[34]/.test(k)))))' "$OUT/extra-args-readings.json")"; fi
             row 'password check' vitest-password.json
             row 'sudo and container check' vitest-sudo.json
+            row 'container check' vitest-container.json
+            row 'container script and sudo head real-shell rows (sh family)' vitest-container-real-shell.json
             row 'logind check' vitest-logind.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
             row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
+            row 'tmux re-attach step real-shell rows (sh family and tmux, lane LEG39)' vitest-tmux-reattach-real-shell.json
+            row 'machine step real-shell rows (sh family, lane CPC39)' vitest-machine-step-real-shell.json
+            row 'opens-a-shell real-shell rows (sh family, lane LEG39 PR 4)' vitest-opens-real-shell.json
             if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -5006,6 +5236,88 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # 2.1.3-beta.39 (lane LEG39, PR 1; an independent review's finding: the
+      # step's real-shell file never ran in CI, because the `test` job does not
+      # start on a dispatch): the tmux re-attach step, the one a tab whose
+      # session an older version left running under tmux starts through, run by
+      # this runner's real /bin/sh, bash, dash and zsh (where each is) against a
+      # stand-in tmux, and against the REAL tmux this job installed: the exact
+      # target, the options and wheel keys read back, the attach, which a runner
+      # with no terminal cannot make, ending the launch with the none mark and no
+      # CLI, and a session of another name or none at all. Its file is a host
+      # quarantine one (it starts real processes), run here on CI only, and it
+      # registers each system's rows on that system only, so the verdict counts
+      # no skipped row. After the journals script's rows, on every entry.
+      - name: Run the tmux re-attach step's real-shell rows on this runner's sh family and tmux (lane LEG39)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/tmux-reattach-sh.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-tmux-reattach-real-shell.json"
+
+      - name: Fail the tmux re-attach real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-tmux-reattach-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.39 (lane CPC39): a container config's own post-connect
+      # command runs on its MACHINE first, as a one-shot step of its own through
+      # the session helper, and the tab enters the container only on its exit
+      # status 0. The step's fixed text (the sh family's wrapper, session.ts
+      # MACHINE_STEP_WRAPPER) run by this runner's real sh, dash, bash, ksh and
+      # zsh (where each is) as the launch starts them: the command's status
+      # through (0, 3, `exit 7`), a SIGINT to its process group ending the step
+      # with 130, its variables unset inside the command, the home folder as its
+      # folder. Its file is a host quarantine one (it starts real processes), run
+      # here on CI only, and it registers each system's rows on that system only
+      # (the Windows ones run in the Windows unit parts), so the verdict counts
+      # no skipped row. After the tmux re-attach step's rows, on every entry.
+      # 2.1.3-beta.39 (lane LEG39, PR 2): the same report also holds the rows of a
+      # post-connect command on a login shell outside the sh family (fish, tcsh and csh where
+      # the runner has them, and a stub login shell for any other kind), run by the real shells
+      # as the helper's launch starts them (post-connect-login-shells-real.test.ts, a host
+      # quarantine file, run here on CI only).
+      - name: Run the machine step's real-shell rows on this runner's sh family (lane CPC39)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
+
+      - name: Fail the machine step real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-machine-step-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      # 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab whose post-connect command opens a
+      # shell of the closed table (nix develop, nix-shell, poetry shell, pipenv shell,
+      # scl enable, a plain bash, zsh or sh) has the CLI made that shell's own command,
+      # and the login shell runs it through a fixed wrapper (session.ts
+      # POST_CONNECT_OPENS_WRAPPER). The launch run by this runner's real sh, dash,
+      # bash, ksh and zsh (where each is) as the holder starts it, with stand-in nix,
+      # nix-shell, poetry, pipenv, scl and CLI programs: the CLI inside the opened shell
+      # in the session's folder with its arguments whole, its status the tab's, a SIGINT
+      # to its process group ending the tab with 130, no function of the wrapper in the
+      # CLI's environment under an rc file's set -a. A host quarantine file (it starts
+      # real processes), run here on CI only; its Windows part is one pure row.
+      - name: Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run tests/unit/remote-helper/post-connect-opens-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-opens-real-shell.json"
+
+      - name: Fail the opens-a-shell real-shell rows when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-opens-real-shell.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9, on
       # the macos-arm64 entry only, after every module check: the real app on
       # this runner as the app machine, built here and run under Playwright's
@@ -5288,6 +5600,9 @@ jobs:
             row 'folder check' vitest-folder.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
             row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
+            row 'tmux re-attach step real-shell rows (sh family and tmux, lane LEG39)' vitest-tmux-reattach-real-shell.json
+            row 'machine step real-shell rows (sh family, lane CPC39)' vitest-machine-step-real-shell.json
+            row 'opens-a-shell real-shell rows (sh family, lane LEG39 PR 4)' vitest-opens-real-shell.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
@@ -6161,7 +6476,10 @@ jobs:
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true'
         shell: bash
         working-directory: helper
-        timeout-minutes: 15
+        # 20, from 15: the suite grew with the notice's tests (the stall waits are 20 s now), and
+        # the windows-11-arm leg's step took 14 min 14 s of the 15 on a green run. The job's own
+        # limit (30) still holds this step at 20 and the rest of the job, which took 1 min 37 s there.
+        timeout-minutes: 20
         run: cargo test --locked
 
       # The P7 script goes in as the record of how the probe ran (see the job's
@@ -6330,7 +6648,8 @@ jobs:
         if: steps.scope.outputs.helper != 'false'
         shell: bash
         working-directory: helper
-        timeout-minutes: 15
+        # The Helper job's limit (20, see its Test step).
+        timeout-minutes: 20
         run: cargo test --locked
 
       - name: Build the static arm64 Linux helper
@@ -6594,7 +6913,8 @@ jobs:
         if: steps.scope.outputs.helper != 'false'
         shell: bash
         working-directory: helper
-        timeout-minutes: 15
+        # The Helper job's limit (20, see its Test step).
+        timeout-minutes: 20
         run: cargo test --locked --target x86_64-apple-darwin
 
       # The app's own file check (scripts/verify-bundled-helper.mjs, each
@@ -6621,6 +6941,38 @@ jobs:
           path: helper/target/helper-darwin-x64
           if-no-files-found: error
           retention-days: 14
+
+  # 2.1.3-beta.39 (lane LEG39, PR 5): the older askpass rule, probed on a real
+  # OpenSSH older than 8.4 (Ubuntu 20.04's 8.2p1, in a container) against a
+  # password sshd on this runner: with no terminal attached and DISPLAY set, an
+  # ssh older than 8.4 (which ignores SSH_ASKPASS_REQUIRE) runs the program
+  # SSH_ASKPASS names, and with either missing it does not. The app's
+  # password sign-in on such an ssh (macOS and Linux) leans on exactly that
+  # (src/main/remote-helper/askpass.ts, ssh-exec.ts); the script's header lists
+  # its cases. It runs ONLY on a dispatch that names `remote_helper_e2e`, as
+  # that job does: section evidence, not a check a PR waits for. A throwaway
+  # account and a password of the run's (masked, in a file, in no argument or
+  # variable); it only reads the repository; the actions are pinned by commit.
+  # tests/unit/scripts/askpass-older-ssh-job.test.ts evaluates its condition.
+  askpass-older-ssh:
+    name: Askpass on an older ssh (probe)
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      - name: Probe the older askpass rule on OpenSSH 8.2
+        shell: bash
+        run: bash scripts/ci/askpass-older-ssh-probe.sh
 
   # PR numbers (ADR-030, SDLC table): on every pull request, a short table in the
   # job summary - how long is src/main/pty-manager.ts against its cap (the live

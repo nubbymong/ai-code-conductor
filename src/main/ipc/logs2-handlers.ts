@@ -27,6 +27,7 @@ import { getCodexLogBinder } from '../logging/codex-log-binder'
 import { detectOldLogArtifacts, executeWipe } from '../logging/logs-wipe'
 import { logInfo, logError } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
+import { onRendererLeave } from './renderer-leave'
 
 // ---------------------------------------------------------------------------
 // Bounds + Zod schemas
@@ -81,6 +82,8 @@ const renameSessionSchema = z
 const ingestStatusSchema = z.object({ sessionId: z.string().min(1).max(200) }).strict()
 
 const sessionConfigSchema = z.object({ sessionId: z.string().min(1).max(200) }).strict()
+
+const followSchema = z.object({ on: z.boolean() }).strict()
 
 // ---------------------------------------------------------------------------
 // Supervisor query helper
@@ -211,6 +214,28 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     const { sessionId } = sessionConfigSchema.parse(args)
     const rows = await q('session-config', { sessionId })
     return rows[0] ?? null     // { configId: string | null } | null
+  })
+
+  // 2.1.3-beta.39 (LG1): a Logs view is on screen, or none is. The renderer counts
+  // its views and says so on the edges (lib/logs-follow.ts), so this is one hold
+  // for the window: asked again it is the same hold, and the renderer leaving
+  // (closed, crashed, reloaded) sends off for itself, so a page that cannot say
+  // it left never keeps the log worker reading every second. Only the app
+  // window's main frame is heard (handleFromApp), and only a boolean.
+  let detachLeave: (() => void) | null = null
+  const followOff = (): void => {
+    const detach = detachLeave
+    detachLeave = null
+    detach?.()
+    getLogSupervisor()?.setFollow(false)
+  }
+  handle(IPC.LOGS2_FOLLOW, async (e, args: unknown) => {
+    const { on } = followSchema.parse(args)
+    if (!on) { followOff(); return }
+    const sup = getLogSupervisor()
+    if (!sup || detachLeave) return
+    sup.setFollow(true)
+    detachLeave = onRendererLeave(e.sender, followOff)
   })
 
   // PUSH: forward the worker's new-messages fan-out to the renderer so the open

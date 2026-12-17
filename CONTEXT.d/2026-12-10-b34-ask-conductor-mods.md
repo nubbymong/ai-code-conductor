@@ -72,7 +72,7 @@ What the Ask Conductor session on Claude Code now gets, and no other session:
 The header: the sentence under the title is gone, and Past discussions is the
 18 px neutral pill of the mockup (`data-ux-id="ask-band-history"` kept).
 
-Planning #320 list (security-sensitive surfaces this change touches; betas
+List (security-sensitive surfaces this change touches; betas
 skip the ADR-009 pass, one round before stable):
 
 1. Conductor MCP server: a new tool, `app_state` (read only, no arguments),

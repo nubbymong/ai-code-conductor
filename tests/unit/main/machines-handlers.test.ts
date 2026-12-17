@@ -14,7 +14,7 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import { HELD_SESSION_ID, MACHINES_NO_ANSWER, type MachinesSource, type MachineStatus } from '../../../src/shared/machines'
 import type { ThisComputerSystem } from '../../../src/shared/machine-kinds'
 
-// 2.1.3-beta.23 (aicc_planning#464): this computer's system is read by main
+// 2.1.3-beta.23: this computer's system is read by main
 // for its card; here it is a fixed answer, so nothing depends on the computer
 // the tests run on.
 const SYSTEM: ThisComputerSystem = { kind: 'windows', name: 'Windows 11', arch: 'x86-64' }
@@ -127,7 +127,7 @@ describe('registerMachinesHandlers', () => {
   it('passes each answer through from the source, and the id to End and Re-attach', async () => {
     const src = fakeSource()
     register(() => src)
-    // 2.1.3-beta.23 (aicc_planning#464): the status comes with this computer's system, for its card.
+    // 2.1.3-beta.23: the status comes with this computer's system, for its card.
     expect(await call(IPC.MACHINES_STATUS)).toEqual({ ...readyStatus, system: SYSTEM })
     expect(await call(IPC.MACHINES_SELF_TEST)).toEqual({ ok: true, at: 7, detail: 'fine' })
     expect(await call(IPC.MACHINES_END_SESSION, HELD)).toEqual({ ok: true })
@@ -136,7 +136,7 @@ describe('registerMachinesHandlers', () => {
     expect(src.reattach).toHaveBeenCalledWith(HELD)
   })
 
-  // 2.1.3-beta.23 (aicc_planning#464): the system is added to every answer
+  // 2.1.3-beta.23: the system is added to every answer
   // the app's window gets, a helper that did not answer included; a read of
   // it that fails leaves the source's answer as it was, never a failed call.
   it('adds this computer\'s system to a helper that did not answer too, and a read of it that throws adds nothing', async () => {

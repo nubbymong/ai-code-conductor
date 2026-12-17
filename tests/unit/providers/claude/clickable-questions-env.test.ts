@@ -13,7 +13,10 @@
  * through the spread.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { buildClaudeLocalSpawn } from '../../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn as buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from '../../../../src/main/providers/claude/spawn'
+import { flatLaunch } from '../../../helpers/flat-launch'
+
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 
 const BASE_OPTS = { sessionId: 'ses-1', cwd: '/work', cols: 80, rows: 24 }
 

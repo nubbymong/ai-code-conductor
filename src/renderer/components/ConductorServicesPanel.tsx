@@ -4,6 +4,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
+import { visionBrowserOffReason } from '../../shared/agent-tools'
 import type { AppUsage, DiagnosticsSnapshot, HelperHealthSnapshot, MachineUsage } from '../../shared/service-health'
 import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
@@ -26,7 +27,7 @@ import { hasSpawned } from '../ptyTracker'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
-// 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2, planning #552), rebuilt from
+// 2.1.3-beta.32 (plan v3.3 lane L17 step L17.2), rebuilt from
 // the approved mockup Services v3 (canvas 3a630ec365a28249cda4d8c6, R3). The
 // owner's direction: "the helpers should be reporting back their usage etc to
 // the main app and that should be visible in the uplifted services overlay -
@@ -105,6 +106,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // The view it opens in: what the user chose last, kept in the settings
   // (servicesView; absent or anything else reads Simple).
   const updateSettings = useSettingsStore((s) => s.updateSettings)
+  // 2.1.3-beta.39: Start browser is refused with its reason while Vision is off
+  // (the one rule main's launch also answers by, shared/agent-tools.ts).
+  const startBrowserWhy = useSettingsStore((s) => visionBrowserOffReason(s.settings.conductorToolsEnabled !== false, s.settings.conductorTools?.vision))
   const [view, setViewState] = useState<'simple' | 'advanced'>(() => servicesViewOf(useSettingsStore.getState().settings.servicesView))
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -557,7 +561,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                   restart: () => restart(s.id),
                   showLog: () => showLog(key),
                   copyReport: () => { void copy(s) },
-                  ...(s.id === SERVICE_ID.mcp ? { browser: { start: () => browser('start'), stop: () => browser('stop') } } : {}),
+                  ...(s.id === SERVICE_ID.mcp ? { browser: { start: () => browser('start'), stop: () => browser('stop'), startWhy: startBrowserWhy } } : {}),
                 })
                 return (
                   <ServiceRow

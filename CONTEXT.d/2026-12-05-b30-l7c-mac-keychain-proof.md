@@ -1,6 +1,6 @@
 ## 2026-12-05 -- beta.30 lane L7 part 2c: the app's read of a saved password from the macOS Keychain, proved in CI
 
-Plan 2.1.3-beta.30 (approved v1), step L7.9 (aicc_planning#491, #519). Tests and CI only: no
+Plan 2.1.3-beta.30 (approved v1), step L7.9. Tests and CI only: no
 file under src/ changed. The job stays dispatch-only (input `remote_helper_e2e`), and every
 sshd it reaches is on 127.0.0.1 on its own runner.
 

@@ -1,4 +1,4 @@
-// nubbymong/aicc_planning#509: the app keeps every reading it sees, and sends
+// The app keeps every reading it sees, and sends
 // nothing to get one:
 //  - each reading a session delivers is kept as the account's newest reading
 //    and written to the usage snapshots (a little later, and at quit), so an
@@ -91,6 +91,8 @@ vi.mock('https', () => {
 })
 
 const usage = await import('../../src/main/usage/account-usage')
+// The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
+;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 const {
   fetchAccountUsage, accountUsageNow, recordLiveUsageForSession, setLiveUsageTranscriptProfile, setLiveUsageSessionReports,
   noteHelperTabSession, recordHelperTabUsage, mergeReadings, statusLineCacheKey, stopAccountUsageChecker,

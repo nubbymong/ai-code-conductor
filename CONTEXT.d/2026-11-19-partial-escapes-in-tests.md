@@ -1,6 +1,6 @@
 ## 2026-11-19 -- Seven partial escapes and first-only replaces in the tests
 
-Section C2 of the 2.1.3-beta.12 plan (aicc_planning #350), widened in review to
+Section C2 of the 2.1.3-beta.12 plan, widened in review to
 five more sites of the same shape that the plan's premise check missed. Tests
 only: no product file changes, and no changed site asserts anything new or less.
 

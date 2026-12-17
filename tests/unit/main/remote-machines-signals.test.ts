@@ -1,5 +1,5 @@
 // The app's side of a tab through the session helper on another machine (plan
-// 2.1.3-beta.18, section 3.2; aicc_planning#431), as
+// 2.1.3-beta.18, section 3.2), as
 // registerRemoteMachinesHandlers plugs it into remote step 1 (the deps'
 // `signals`):
 //  - a tool stream is served as the tab's session with no credential: the
@@ -11,7 +11,7 @@
 //  - the tab's end ends its hook state there (endHelperHooks), and its
 //    account and usage source (endHelperAccount, 2.1.3-beta.19 section 3);
 //  - the account a start read goes to the status strip's helper account
-//    (setHelperAccount, 2.1.3-beta.19 section 3, aicc_planning#434), with
+//    (setHelperAccount, 2.1.3-beta.19 section 3), with
 //    the provider package's usage source for it, as it came;
 //  - the tools are served only while the built-in tools are on and their
 //    server has a port.
@@ -121,7 +121,7 @@ describe('the app\'s side of a helper tab', () => {
     expect(answers).toEqual([false, false, false, true])
   })
 
-  // 2.1.3-beta.30 (planning #491, plan step L2.2): until then off Windows
+  // 2.1.3-beta.30 (plan step L2.2): until then off Windows
   // nothing was plugged in.
   it('on macOS and Linux the same signals are plugged in as on Windows', () => {
     for (const p of ['darwin', 'linux'] as const) {

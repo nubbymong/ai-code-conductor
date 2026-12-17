@@ -20,12 +20,12 @@
  * then no more than the tab keeps, so the notice stays within reach (the VM
  * smoke of the release PR found 2 MiB of plain text pushed it out).
  *
- * 2.1.3-beta.13 (plan section A1, aicc_planning#374): a take-over whose
+ * 2.1.3-beta.13 (plan section A1): a take-over whose
  * holder offers the screen reads shows its replay only once its tab is at
  * the holder's size (or at the wait's cap), and sends the holder no size
  * meanwhile.
  *
- * 2.1.3-beta.13 (plan section A4, aicc_planning#382): at the holder's size the
+ * 2.1.3-beta.13 (plan section A4): at the holder's size the
  * notice goes on the row above the tab's last row and the empty rows above it
  * are cleared from the scrollback once they left the screen, so the notice is
  * the tab's first row; with `redraw: 'same-size'` (the console built into
@@ -118,11 +118,11 @@ function rig(o: {
   redraw?: RedrawWay
   /** The provider whose CLI it runs (the manager's for an agent session); a plain terminal when absent. */
   provider?: ProviderId
-  /** A tab's terminal: its tab is told when its holder is gone at an attach again (aicc_planning#473). */
+  /** A tab's terminal: its tab is told when its holder is gone at an attach again. */
   restartsWhenLost?: boolean
   /** A partner terminal's (its label ends in -partner, or -partner-here for this computer's partner of a session on another machine): 2.1.3-beta.34, it never waits for a Reconnect. */
   partner?: boolean | 'here'
-  /** The app's process id for a launch's or an attach's `appPid` (aicc_planning#473). */
+  /** The app's process id for a launch's or an attach's `appPid`. */
   appPid?: HelperPtyDriver['appPid']
   before?: (h: FakeHolder) => void
   connect?: (record: HolderRecord, open: (record: HolderRecord) => Promise<HolderConnection>) => Promise<HolderConnection>
@@ -348,7 +348,7 @@ describe('a connection that drops while the terminal runs is attached again', ()
 })
 
 /**
- * aicc_planning#473: the app's main process stalled for minutes, so the
+ * The app's main process stalled for minutes, so the
  * holder dropped its connection after 60 s with no frame (`timeout`, then a
  * close). With the holder still there (its app process runs, so its away
  * clock did not end it), the terminal attaches again once the main process
@@ -986,7 +986,7 @@ describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.3
 })
 
 /**
- * 2.1.3-beta.18 fix round, second pass (aicc_planning#431, PR #762 review):
+ * 2.1.3-beta.18 fix round, second pass:
  * what was typed while the terminal was detached goes at the attach again in
  * order, but a frame that is a lone Enter ('\r', or the tmux leave key then
  * '\r') goes PROMPT_ENTER_DELAY_MS after the frame before it, and what is
@@ -1001,7 +1001,7 @@ describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.3
  * the frame before it; input typed during the wait sent ahead of the Enter; a
  * frame the flush sent kept in the queue and sent again.
  *
- * 2.1.3-beta.19 section 6.2 (aicc_planning#440): the wait is the run's
+ * 2.1.3-beta.19 section 6.2: the wait is the run's
  * provider's own declaration (its run screen's heldEnterWaitMs), so these
  * terminals run Claude Code, its run screen registered;
  * session-helper-enter-wait.test.ts holds a plain terminal, and a provider
@@ -2292,7 +2292,7 @@ describe('shown again from the middle of its output (2.1.3-beta.12, plan section
     expect(s.normal).toContain('line 12000')
   }))
   /*
-   * 2.1.3-beta.13, plan section A1 (aicc_planning#374): a Windows console's
+   * 2.1.3-beta.13, plan section A1: a Windows console's
    * output is right only at the size it was made for, and a restored tab's
    * first size can differ for a moment from the one it settles at (93 columns
    * before its WebGL renderer, or a row short). So a take-over whose holder
@@ -2476,7 +2476,7 @@ describe('shown again from the middle of its output (2.1.3-beta.12, plan section
     }
 
     /*
-     * 2.1.3-beta.13, plan section A2 (aicc_planning#374): with the tab at its
+     * 2.1.3-beta.13, plan section A2: with the tab at its
      * holder's size and nothing shown before, a replay's rows are counted
      * with the cursor's row followed, so a Windows console's wrapped lines
      * count the 3 rows the tab gives them, not 5; what is shown starts on the

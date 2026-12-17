@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// The Accounts page as the 2.1.3-beta.31 dashboard (nubbymong/aicc_planning
-// #534, the approved v3 design; plan 3.1, section 5's L2 tests), with
+// The Accounts page as the 2.1.3-beta.31 dashboard
+// (the approved v3 design; plan 3.1, section 5's L2 tests), with
 // 2.1.3-beta.32's approved "Accounts page" mockup v1 (cards, no overview,
 // no sentence: tests/unit/renderer/accounts-cards-page.test.tsx has its
 // eight changes), drawn from the owner's seed (ten Claude Code profiles and

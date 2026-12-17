@@ -18,7 +18,7 @@ import type { DiagnosticsSnapshot } from '../../shared/service-health'
  *  - MONITOR sessions never sleep (RC8): a session advertising active
  *    monitors in its mode footer is quiet between triggers by design; the
  *    Watchdog flags it (`hasMonitors`) and the moon skips it.
- *  - SUB-FLOW sessions never sleep (2.1.3-beta.32 D52, aicc_planning #562):
+ *  - SUB-FLOW sessions never sleep (2.1.3-beta.32 D52):
  *    while background task rows under the prompt are counting up (a time
  *    changed in the last 120 s), the Watchdog flags it (`hasSubflows`) and
  *    the moon skips it, though its main turn has ended.

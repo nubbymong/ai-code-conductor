@@ -1,4 +1,4 @@
-// 2.1.3-beta.31, planning #533 (plan 3.3, L5.3 and L5.4): Claude Code's
+// 2.1.3-beta.31 (plan 3.3, L5.3 and L5.4): Claude Code's
 // "This session belongs to another account" prompt, read from a tab's screen
 // rows, and the words the tab shows while it is up and when Claude Code
 // ended at it.

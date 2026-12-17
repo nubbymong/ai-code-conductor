@@ -1,4 +1,4 @@
-// The Accounts page (nubbymong/aicc_planning#499), as the dashboard of
+// The Accounts page, as the dashboard of
 // 2.1.3-beta.31 (#534, the approved v3 design, plan 3.1) with the approved
 // "Accounts page" mockup v1 of 2.1.3-beta.32 (canvas 583a78fb501131b78882fb78):
 // two focus areas. beta.31's overview tiles are gone, and nothing takes
@@ -47,7 +47,7 @@ import type { ProviderId } from '../../../shared/providers'
 import { PROVIDER_IDS } from '../../../shared/providers/ids'
 import { arrangeCards, type UsageBand, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { managedListProviders } from '../../stores/providerAccountsStore'
-import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import { useOnChange, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
   CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RateLimitedLine,
 } from './usage-parts'
@@ -184,7 +184,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const views = data.views ?? []
   const [chosenContext, setContextState] = useState<AccountContext>(data.context ?? DEFAULT_ACCOUNT_CONTEXT)
   const savedContext = JSON.stringify(data.context ?? DEFAULT_ACCOUNT_CONTEXT)
-  useEffect(() => { setContextState(JSON.parse(savedContext) as AccountContext) }, [savedContext])
+  useOnChange(() => { setContextState(JSON.parse(savedContext) as AccountContext) }, [savedContext])
   // The providers the page has on: Claude Code's while its profiles are,
   // every other's while the registry lists it.
   const registryOn = new Set(data.registry.on ? managedListProviders(snapshot).map((p) => p.providerId) : [])

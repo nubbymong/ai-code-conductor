@@ -33,13 +33,12 @@ import {
   listResumableCanvases,
   openOwnCanvasForSession,
   resumeCanvasForSession,
-  sameProjectDir,
-  sameProjectDirExactCase,
   setCanvasSessionInfoResolver,
   type CanvasWorkspaceCheck,
   type CanvasLivenessQuery,
   type CanvasReviewDebt,
 } from './canvas-store'
+import { sameWorkspace } from './canvas-rules'
 import { dropReviewsForCanvas, getReviewCountsForCanvas, rebindReviewsToSession, reviewStoreFileExists } from './canvas-review-store'
 import { isPtySessionLive } from '../session-registry'
 import { getTranscriptBinder } from '../logging/logging-service'
@@ -282,60 +281,6 @@ function reviewDebt(canvasId: string): CanvasReviewDebt {
   const counts = getReviewCountsForCanvas(canvasId)
   if (counts) return { draftNotes: counts.draftNotes, openNotes: counts.openNotes, addressedNotes: counts.addressedNotes, liveRounds: counts.liveRounds }
   return reviewStoreFileExists(canvasId) ? 'unreadable' : 'none'
-}
-
-/**
- * SAME PROJECT AND SAME CONFIG — the second factor on every destructive
- * cross-session action (dismiss, whole-canvas delete, resume).
- *
- * WHY A SECOND FACTOR. `sameProjectDir` decides case-sensitivity from
- * `process.platform`, so on Windows and macOS it folds case for the whole
- * machine. Both platforms can carry case-SENSITIVE volumes — an NTFS directory
- * with the per-directory flag set, an APFS case-sensitive volume — on which
- * `…\Foo` and `…\foo` are two genuinely different projects that this compares
- * equal. A peer sitting in `foo` could then dismiss or resume a victim's canvas
- * rooted at `Foo`, and choosing where to sit is not an attack that needs any
- * privilege.
- *
- * WHERE THE CALLER'S configId COMES FROM, since that decides whether it is worth
- * anything: main's own spawn record (`noteSessionSpawnForCanvas`, called only
- * from `pty:spawn`), captured once when the user launched the tile. It is not a
- * per-call IPC argument, so nothing reachable from a canvas channel — and in
- * particular nothing an agent can drive — chooses it. Same standing as `cwd`.
- *
- * TWO SHAPES, because the second factor is only available on the newer rows:
- *
- *   - BOTH configIds known: they must be equal, and the project may then be
- *     compared the way the filesystem would.
- *   - EITHER missing — every pre-M4 canvas, and every session not launched from
- *     a named saved config, i.e. the common and legacy case — the project must
- *     match EXACTLY, case included. Round 1 fell back to the case-folded
- *     compare here, which left the whole case-fold hole open for precisely the
- *     rows most likely to hit it.
- *
- * THE RESIDUALS, STATED:
- *   - with both configIds known, a case-only-different pair of real projects
- *     whose sessions ALSO run the same config still matches. Both factors have
- *     to collide, which a peer cannot arrange by choosing a directory name;
- *   - the exact-case fallback is STRICTER than a case-insensitive filesystem,
- *     so an honest peer whose recorded cwd differs from the record's only by
- *     case is refused a dismiss/resume. The cost is one refusal on a
- *     destructive action — their own work is still theirs, and the canvas stays
- *     until its owner returns or they delete it from their own Library — which
- *     is the right side to fail on.
- *
- * Fails closed: a caller we have no project for, or a record that records none,
- * matches nothing.
- */
-function sameWorkspace(
-  mine: { cwd?: string; configId?: string },
-  theirs: { cwd?: string; configId?: string },
-): boolean {
-  if (!mine.cwd || !theirs.cwd) return false
-  if (mine.configId && theirs.configId) {
-    return mine.configId === theirs.configId && sameProjectDir(mine.cwd, theirs.cwd)
-  }
-  return sameProjectDirExactCase(mine.cwd, theirs.cwd)
 }
 
 /** The workspace check for one caller, as the store's guards take it. */

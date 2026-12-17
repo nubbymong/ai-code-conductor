@@ -1,6 +1,6 @@
 /**
  * A take-over's replay with the terminal queries in it taken out
- * (2.1.3-beta.13, plan section A3, aicc_planning#360; helper-pty.ts).
+ * (2.1.3-beta.13, plan section A3; helper-pty.ts).
  *
  * A program asks its terminal things by writing a query into its output: what
  * kind of terminal it is (DA1, DA2, XTVERSION), where the cursor is (DSR 6n),

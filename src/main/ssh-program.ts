@@ -1,5 +1,5 @@
 // The ssh every SSH start runs (a session, its End exec, the liveness probe),
-// moved here from pty-manager.ts (planning #310, item 5).
+// moved here from pty-manager.ts.
 //
 // On Windows the start walked PATH for ssh.exe in place, on the main
 // process's own thread, at every SSH start: a folder on a share that does not

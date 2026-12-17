@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.31 (plan step L10.2, planning #543): the chain from the machine
+ * 2.1.3-beta.31 (plan step L10.2): the chain from the machine
  * Add recorded as Windows to what is typed on that machine, for a config
  * made in the New Session dialog (it names no Remote OS).
  *
@@ -7,8 +7,10 @@
  * remote-helper module with a machines list plugged in, and the real
  * pty-manager with the Claude provider: (1) a tab on the usual SSH path (the
  * switch off until 2.1.3-beta.38; from then a shape on the NOT-YET list, a
- * password sign-in this build's helper cannot run) is sent the Windows setup,
- * never the POSIX one; (2) End of a
+ * password sign-in this build's helper cannot run, until LEG39 PR 5 emptied the
+ * list: nothing the route gives takes that path now, so the test takes it for
+ * its own length, old-path-seam.ts, until the deletion lane removes it) is sent
+ * the Windows setup, never the POSIX one; (2) End of a
  * session that was left running, rebuilt from the saved config, sends the
  * Windows clean-up, never the tmux kill. The control of each: the same
  * config on a Linux machine takes the POSIX ones, as before.
@@ -64,6 +66,7 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const { getSshFlow, killPty } = await import('../../../src/main/pty-manager')
 const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
 const { registerProvider } = await import('../../../src/main/providers')
+const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { buildWindowsRemoteSessionCleanupCommand, buildRemoteTmuxKillCommand } = await import('../../../src/main/providers/claude/ssh-shim')
 registerProvider(new ClaudeProvider())
@@ -106,13 +109,21 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('the usual SSH path on a machine added as Windows', () => {
+describe('the usual SSH path on a machine added as Windows (taken for one start)', () => {
   // 2.1.3-beta.38 (the remote cutover, ADR-046): no switch sends a tab there.
   // The config keeps a password and no helper sign-in is plugged in (runner
-  // {}), so its route is the NOT-YET key `password`: the usual SSH path, as
-  // the switch off made it until then. No expected value changed.
-  beforeEach(() => { h.password = 'made-up' })
-  afterEach(() => { h.password = null })
+  // {}), so its route was the NOT-YET key `password`: the usual SSH path, as
+  // the switch off made it until then. 2.1.3-beta.39 (lane LEG39, PR 5): that
+  // shape starts nothing now and the list is empty, so the usual SSH path is
+  // taken for one start (old-path-seam.ts). No expected value changed.
+  beforeEach(() => {
+    h.password = 'made-up'
+    takeTheUsualPath('password')
+  })
+  afterEach(() => {
+    h.password = null
+    restoreUsualPaths()
+  })
   const launch = async (): Promise<string[]> => {
     vi.useFakeTimers()
     const r = await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH } })

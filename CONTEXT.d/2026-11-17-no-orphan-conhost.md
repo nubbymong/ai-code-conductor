@@ -1,9 +1,8 @@
-## 2026-11-17 -- No conhost left behind by the self-test or an Insights run (aicc_planning#317, 2.1.3-beta.7 section C2)
+## 2026-11-17 -- No conhost left behind by the self-test or an Insights run (2.1.3-beta.7 section C2)
 
 **Why.** The beta.6 VM smoke found headless `conhost.exe` processes left
 running with no parent: three at 80x24 (the session helper's self-test) and
 one at 120x30 (an Insights run that was in progress at a normal quit).
-(aicc_planning#317)
 
 - Insights: the /insights terminal (`spawnClaudeInsights`) is main's own
   node-pty terminal, outside pty-manager. The quit teardown ended the setup

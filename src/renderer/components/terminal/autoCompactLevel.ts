@@ -1,7 +1,7 @@
 /**
  * The level at which Claude Code compacts a session's conversation on its own
  * (its auto-compact window), worked out from the session's status line
- * updates (planning #525).
+ * updates.
  *
  * The status line names no such level. From Claude Code 2.1.336 its
  * context_window.used_percentage is the share of it: a whole percent,
