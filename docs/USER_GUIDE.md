@@ -1342,6 +1342,18 @@ only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
 grey bars in the list until it ends.
 
+The head of an open conversation says where it ran (its project, machine,
+harness, account and when). The chips under it, **Messages**, **Tools** and
+**Files**, show the messages or a list of what the conversation ran or of the
+files its edits touched, most first, each with its count; beside them are its
+prompts, replies, hours of work and runs, and its cost when Tokenomics has it.
+**Chat** and **Plain**, beside **More**, draw the messages as chat or as one
+line of text each (the time, who and the words); the line at the top stays
+where it was when you switch, and your choice is kept. A session's Logs pane
+opens the conversation of its tab, drawn the same way. A long conversation
+loads older and newer pages as you scroll, or when you press **Older** or
+**Newer**.
+
 Logs follows a running conversation live only while a Logs view is on screen,
 the Logs tab or a session's Logs pane. With none on screen the app reads a
 running session's transcript about once a minute, and a view that opens catches
