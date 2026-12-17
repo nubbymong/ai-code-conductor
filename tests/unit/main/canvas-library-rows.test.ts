@@ -59,6 +59,7 @@ const evidence = await import('../../../src/main/canvas/canvas-evidence')
 const completion = await import('../../../src/main/canvas/canvas-completion')
 const link = await import('../../../src/main/canvas/canvas-session-link')
 const { registerCanvasHandlers } = await import('../../../src/main/ipc/canvas-handlers')
+const { resetKeptConfig } = await import('../../../src/main/config-kept')
 
 const OWNER = 'aaaa1111aaaa1111aaaa1111'
 const FOREIGN = 'bbbb2222bbbb2222bbbb2222'
@@ -76,11 +77,14 @@ const listLibrary = async (args: Record<string, unknown>): Promise<CanvasLibrary
 
 /** configs.json, as config-manager reads it. Written directly so a RENAME is a
  *  plain file edit — which is exactly the scenario the id-not-label design
- *  exists for. */
+ *  exists for. configs.json is answered from memory since 2.1.3-beta.40 (a change
+ *  made outside the app is noticed by a stat at most every 5 s), so a file edit
+ *  made here lets go of what is kept, as a restart does. */
 function writeConfigs(entries: Array<{ id: string; label: string }>): void {
   const dir = path.join(getResourcesDirectory(), 'CONFIG')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'configs.json'), JSON.stringify(entries))
+  resetKeptConfig()
 }
 
 const extraTempDirs: string[] = []
