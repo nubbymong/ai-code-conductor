@@ -297,10 +297,18 @@ const sameDay = (a: number, b: number) => {
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
 }
 
+/** How long past midnight a freeze that ended before it stays listed (2.1.3-beta.40): the Services part
+ *  says Slow for 10 minutes after the last slow freeze (renderer/lib/services-slow.ts SLOW_WINDOW_MS, the
+ *  same figure), and a freeze at 23:58 must not end that at 00:00. */
+export const FREEZE_CARRY_MS = 600_000
+
+/** A freeze is listed on the day it began, and for FREEZE_CARRY_MS after it ended. */
+const listed = (at: number, ms: number, now: number) => sameDay(at, now) || now - (at + ms) < FREEZE_CARRY_MS
+
 /** Today's freezes, oldest first (every build). */
 export function freezesToday(now: number = wall()): FreezeEntry[] {
   if (!deps) return []
-  return today.filter((e) => sameDay(e.at, now))
+  return today.filter((e) => listed(e.at, e.ms, now))
 }
 
 function keep(entry: FreezeEntry): void {
@@ -308,7 +316,7 @@ function keep(entry: FreezeEntry): void {
   today.push(entry)
   today.sort((a, b) => a.at - b.at)
   const now = wall()
-  today = today.filter((e) => sameDay(e.at, now)).slice(-TODAY_MAX)
+  today = today.filter((e) => listed(e.at, e.ms, now)).slice(-TODAY_MAX)
 }
 
 async function rotate(file: string): Promise<void> {
@@ -518,7 +526,7 @@ async function loadToday(): Promise<void> {
   const now = wall()
   for (const line of text.split('\n')) {
     const rec = line.trim() ? readRecordLine(line) : null
-    if (rec && sameDay(rec.atMs, now)) keep(entryOf(rec))
+    if (rec && listed(rec.atMs, rec.ms, now)) keep(entryOf(rec))
   }
 }
 
