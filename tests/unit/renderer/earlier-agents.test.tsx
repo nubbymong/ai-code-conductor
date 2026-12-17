@@ -178,10 +178,12 @@ describe('the dialog', () => {
     for (const row of all('earlier-agent-row')) {
       const slots = [...row.children] as HTMLElement[]
       expect(slots).toHaveLength(3)
-      for (const slot of slots.slice(1)) {
-        expect(slot.className).toMatch(/\bw-\[\d+px\]/)
-        expect(slot.className).toMatch(/\btext-right\b/)
-      }
+      for (const slot of slots.slice(1)) expect(slot.className).toMatch(/\btext-right\b/)
+      // The status keeps its own width; the date has a least width and never wraps, in any locale's format.
+      expect(slots[1].className).toMatch(/\bw-\[68px\]/)
+      expect(slots[2].className).toMatch(/\bmin-w-\[84px\]/)
+      expect(slots[2].className).toMatch(/\bwhitespace-nowrap\b/)
+      expect(slots[2].className).not.toMatch(/(^|\s)w-\[/)
     }
     const nodate = all('earlier-agent-row')[1]
     expect(nodate.children[2].textContent).toBe('')
@@ -266,6 +268,48 @@ describe('opening a row', () => {
     expect(scrolled.mock.calls[0][0]).toEqual({ block: 'nearest' })
     await openRow(1)
     expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('brings the open row into view again when its output arrives, so the block and Copy output are in view', async () => {
+    let settle!: (v: string) => void
+    api.getOutput.mockImplementationOnce(() => new Promise<string>((r) => { settle = r }))
+    await mount()
+    await openDialog()
+    await openRow(1)
+    // On the click: the row, with its output still being read.
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    await act(async () => { settle('half way') })
+    await flush()
+    // The block has grown below the fold: the row is brought into view again, the nearest way.
+    expect(scrolled).toHaveBeenCalledTimes(2)
+    expect(scrolled.mock.contexts[1]).toBe(all('earlier-agent-item')[1])
+    expect(scrolled.mock.calls[1][0]).toEqual({ block: 'nearest' })
+  })
+
+  it('does not scroll for the late answer of a row that is no longer open', async () => {
+    let settle!: (v: string) => void
+    api.getOutput.mockImplementationOnce(() => new Promise<string>((r) => { settle = r }))
+    await mount()
+    await openDialog()
+    await openRow(0) // its output is pending
+    await openRow(1) // the other row: its own output comes at once
+    const settled = scrolled.mock.calls.length
+    await act(async () => { settle('late output') })
+    await flush()
+    expect(scrolled).toHaveBeenCalledTimes(settled)
+  })
+
+  it('does not scroll for the late answer of a row that was closed', async () => {
+    let settle!: (v: string) => void
+    api.getOutput.mockImplementationOnce(() => new Promise<string>((r) => { settle = r }))
+    await mount()
+    await openDialog()
+    await openRow(0)
+    await openRow(0) // closed, its output still pending
+    const settled = scrolled.mock.calls.length
+    await act(async () => { settle('late output') })
+    await flush()
+    expect(scrolled).toHaveBeenCalledTimes(settled)
   })
 
   it('shows no Error when there is none', async () => {
