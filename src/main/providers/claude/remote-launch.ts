@@ -339,9 +339,8 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
 }
 
 /** The session's settings file: the host user's own settings (the `home`
- *  read, ~/.claude/settings.json) less mcpServers, as the usual SSH setup
- *  copies them into its session file (ssh-shim.ts generateRemoteSetupScript),
- *  then over them the status line, the helper's status mode, and the hooks,
+ *  read, ~/.claude/settings.json) less mcpServers (the usual SSH setup, deleted
+ *  in 2.1.3-beta.40, copied them the same way), then over them the status line, the helper's status mode, and the hooks,
  *  the host's own (in `reads`' order) then the helper's hook mode for the nine
  *  events, identical entries dropped. Claude Code reads some keys differently
  *  by source: a top-level effortLevel in the user's own settings is a
@@ -349,7 +348,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  is the session's effort (2.1.3-beta.18 fix round, item 2: without the copy
  *  a helper tab ran at the model's default effort, today's SSH tab at the
  *  user's). Throws when the helper's path or store cannot be put in a command
- *  safely: the tab then takes the usual SSH path. `account` (2.1.3-beta.20
+ *  safely: the tab then starts nothing and says why. `account` (2.1.3-beta.20
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
  *  settings are its sanitised copy (claudeAccountSettingsText), as that
  *  folder's settings.json is: a --settings file must not carry back what the
@@ -433,7 +432,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.leng
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 /** A name as display text: a string's first 128 characters (code points),
  *  so at most 256 UTF-16 units, inside the watcher's bound on a status
- *  string (statusline-watcher.ts STATUS_STRING_MAX), which drops a longer
+ *  string (session-signals/status-post.ts STATUS_STRING_MAX), which drops a longer
  *  value whole. */
 const nameText = (v: unknown): string | undefined => {
   const s = str(v)
@@ -444,15 +443,15 @@ const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFini
 
 /**
  * The tab's status line from one status, already cut to CLAUDE_STATUS_KEEP:
- * the fields the usual SSH status line shim builds (providers/claude/
- * ssh-shim.ts), with the model's id beside its name as the local bridge
+ * the fields the usual SSH status line shim built (deleted in 2.1.3-beta.40),
+ * with the model's id beside its name as the local bridge
  * gives it, and (2.1.3-beta.34, lane NS) the session's name and the
  * conversation's id. No transcript path, no account label, no usage buckets and no
  * extra usage: a remote path is display text, never the transcript binder's;
  * the label comes from the account field read at the tab's start
  * (CLAUDE_ACCOUNT_FIELD), and the per-model weekly buckets and extra usage
  * from this computer's own usage read of that account, never from the host
- * (2.1.3-beta.19 section 3: statusline-watcher.ts
+ * (2.1.3-beta.19 section 3: session-signals/helper-status.ts
  * setHelperAccount). Null when the status holds nothing to show.
  */
 export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>>): RemoteStatusLine | null {

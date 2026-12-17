@@ -22,9 +22,9 @@
  *  - when its tab is closed and the place it ran was listed and holds no
  *    session for it: a machine's listing (noteMachineListing, from
  *    remote-helper/kept.ts), This computer's (noteThisComputerListing, from
- *    the accounts:sessions door), and for the usual SSH path the left-running
- *    list in the same save (a session there is left running, or it ended
- *    with its tab). A place that could not be listed removes nothing, and
+ *    the accounts:sessions door), and for a session an earlier version kept
+ *    under tmux the left-running list in the same save (a session there is
+ *    left running, or it ended with its tab). A place that could not be listed removes nothing, and
  *    neither does any listing before this run's first save (which tabs are
  *    open is not known yet);
  *  - when its tab names no account any more (it became terminal only, say);
@@ -210,8 +210,8 @@ function onThisComputer(e: SessionAccountEntry): boolean {
 /**
  * The app saved its tabs (session:save, the same state noteSavedTabs reads).
  * Each tab that runs on an account is noted (its account, title and place);
- * a tab that names none any more loses its entry. A closed tab's entry on the
- * usual SSH path goes when the save's left-running list does not hold it; an
+ * a tab that names none any more loses its entry. A closed tab's entry for a session
+ * kept under tmux goes when the save's left-running list does not hold it; an
  * entry of any place that list holds was seen now.
  * Never throws: a save is never stopped by the record.
  */
@@ -263,7 +263,7 @@ export function noteSavedSessions(state: unknown): void {
         if (open.has(id)) continue
         // Whatever its place: a session the list holds was seen now, so a
         // helper session left running on a machine nobody lists is not the
-        // first to go past ENTRIES_MAX. Only a session on the usual SSH path
+        // first to go past ENTRIES_MAX. Only a session kept under tmux
         // is removed by the list not holding it.
         if (left.has(id)) e.seenAt = at
         else if (e.overSsh === true) { entries.delete(id); changed = true }

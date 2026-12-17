@@ -2,9 +2,11 @@
  * 2.1.3-beta.32 (plan v3.3 D17, D18, D21, D22): the pictures
  * folder, `<resources folder>/screenshots`. Until this beta the app kept every
  * Snap, every paste on the old SSH path and every vision screenshot there.
- * From this beta it keeps none: Snap and vision hold their picture in memory,
- * and the one file the app still writes is the old SSH path's fetch file,
- * deleted soon after (src/main/pictures-sweep.ts).
+ * From this beta it keeps none: Snap and vision hold their picture in memory.
+ * Until 2.1.3-beta.39 the one file the app still wrote was the old SSH path's
+ * fetch file, deleted soon after; 2.1.3-beta.40 deleted that path and its
+ * fetch, so the app writes none, and src/main/pictures-sweep.ts only clears
+ * one an earlier run left.
  *
  * This file holds what both sides read: the names the app's pictures carry,
  * the two answers of the Settings line's calls (pictures:summary,
@@ -73,14 +75,9 @@ export const TEMP_PICTURE_MARK = '-temp'
  */
 export const TEMP_PICTURE_SINCE_MS = Date.UTC(2026, 11, 8)
 
-/** A name for a picture this build writes: its prefix, the time it was
- *  written, a random tag, the mark and the extension (`.jpg`, or a copied
- *  file's own). */
-export function tempPictureName(kind: 'screenshot' | 'clipboard', ext: string, at: number, tag: string): string {
-  return `${kind}-${Math.trunc(at)}-${tag}${TEMP_PICTURE_MARK}${ext.toLowerCase()}`
-}
-
-/** True for a picture this build or a later one wrote (tempPictureName). */
+/** True for a picture a build between 2.1.3-beta.32 and 2.1.3-beta.39 wrote
+ *  (its name carried the mark: `clipboard-1700000000000-abcd1234-temp.png`).
+ *  No build writes one now; the sweep still clears what such a build left. */
 export function isTempPictureName(name: string): boolean {
   if (!isAppPictureName(name)) return false
   const ext = extOf(name)

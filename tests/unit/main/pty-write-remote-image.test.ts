@@ -1,13 +1,14 @@
 /**
  * The renderer's write door, `pty:write` (plan 2.1.3-beta.17, section A2,
  * plan-review finding 6). From 2.1.3-beta.18 (plan section
- * 3.2) a tab through the session helper has the image fetch tool, so the
- * app's own image request is no longer held back there: every write, that
- * one included, reaches writePty whole and unchanged. The kill door (a close or a Restart)
+ * 3.2) a long request is no longer held back on a tab through the session
+ * helper: every write, that one included, reaches writePty whole and unchanged. The kill door (a close or a Restart)
  * forgets a remote tab's start after killPty. The SSH flow door answers
- * 'through-helper' for a tab through the helper that has no SSH flow (also
- * after a start that failed), so the overlay's catch-up poll does not put the
- * 'Waiting for SSH login' card back over it.
+ * 'through-helper' for a tab through the helper (also after a start that
+ * failed), so the overlay's catch-up poll does not put the 'Waiting for SSH
+ * login' card back over it; any other tab answers 'connecting' (the old SSH
+ * path's own flow, which answered for itself, is deleted: 2.1.3-beta.40, lane
+ * LEG39, PR 6).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -22,11 +23,8 @@ vi.mock('electron', () => ({
 }))
 const writePty = vi.fn()
 const order: string[] = []
-const sshFlow = vi.fn((_id: string): { getState: () => unknown } | undefined => undefined)
 vi.mock('../../../src/main/pty-manager', () => ({
   spawnPty: vi.fn(), writePty: (...a: unknown[]) => writePty(...a), resizePty: vi.fn(), killPty: (id: string) => { order.push(`killPty ${id}`) },
-  getSshFlow: (id: string) => sshFlow(id),
-  endSshRemote: vi.fn(), probeTmuxLive: vi.fn(),
 }))
 const helperTab = vi.fn((_id: string) => false)
 /** The machine that keeps a kept tab's session (2.1.3-beta.19 section 1.2), by app session id. */
@@ -54,14 +52,14 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 registerPtyHandlers(() => ({} as never))
 const write = on.get('pty:write')!
 
-const LONG = `${'x'.repeat(300)} (use mcp__conductor__fetch_host_screenshot with filename="a.png" to load the image from the Conductor host)\r`
+const LONG = `${'x'.repeat(300)} (a one-line request longer than one 256-byte slice)\r`
 
 beforeEach(() => {
   writePty.mockClear()
 })
 
 describe('pty:write and a tab through the session helper', () => {
-  it('the app\'s own image request reaches writePty whole and unchanged, on a tab through the helper as on any other', () => {
+  it('a long one-line request reaches writePty whole and unchanged, on a tab through the helper as on any other', () => {
     expect(write).toBeTypeOf('function')
     helperTab.mockImplementation(() => true)
     try {
@@ -93,12 +91,11 @@ describe('pty:kill and a tab through the session helper', () => {
 })
 
 describe('ssh:flow:getState and a tab through the session helper', () => {
-  it('a tab through the helper with no SSH flow answers through-helper; any other tab with none answers connecting; a flow answers for itself', async () => {
+  it('a tab through the helper answers through-helper; any other tab answers connecting', async () => {
     const getState = handles.get('ssh:flow:getState')!
     expect(getState).toBeTypeOf('function')
     try {
       helperTab.mockImplementation(() => true)
-      sshFlow.mockImplementation(() => undefined)
       expect(await getState({}, 'tab-remote')).toEqual({ state: 'through-helper' })
       expect(helperTab).toHaveBeenCalledWith('tab-remote')
       // A kept tab's answer names the machine that keeps it (2.1.3-beta.19 section 1.2).
@@ -107,13 +104,8 @@ describe('ssh:flow:getState and a tab through the session helper', () => {
       keptOn.clear()
       helperTab.mockImplementation(() => false)
       expect(await getState({}, 'tab-usual')).toEqual({ state: 'connecting' })
-      // A flow of its own wins, whatever the helper says.
-      helperTab.mockImplementation(() => true)
-      sshFlow.mockImplementation(() => ({ getState: () => ({ state: 'claude-running' }) }))
-      expect(await getState({}, 'tab-flow')).toEqual({ state: 'claude-running' })
     } finally {
       helperTab.mockImplementation(() => false)
-      sshFlow.mockImplementation(() => undefined)
     }
   })
 })

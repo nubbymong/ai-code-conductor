@@ -12,9 +12,7 @@
 // its session's first reading and keeps the last reading with its age. A
 // session on another machine (an SSH tab, no local profile) counts too, filed
 // by the account email its status line reports. Its report carries no
-// transcript path, as the real SSH shim sends none
-// (ssh-shim-account-delivery.test.ts feeds the shim's own POST body through the
-// ingest to the sink). The background checker never queues an account in use.
+// transcript path, as the helper tab's status sends none. The background checker never queues an account in use.
 //
 // The page's read (accountUsageNow, allAccountsUsageNow,
 // streamAccountsUsageNow) sends NOTHING for any account. Only the background

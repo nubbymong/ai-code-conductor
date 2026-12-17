@@ -186,9 +186,8 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // ~/.claude/settings.json write. Overrides any statusLine inherited from the
   // shared clone so external `claude` runs outside CCC keep their native line.
   //
-  // Local unification (harmonise-remote): deliver over the SAME channel as the
-  // SSH shims — a loopback POST to the conductor MCP server, per-session HMAC in
-  // the query. No tunnel locally, so the only gate is the server having bound
+  // Local unification (harmonise-remote): deliver by a loopback POST to the conductor MCP server, per-session HMAC in
+  // the query. The only gate is the server having bound
   // (port > 0); statusPostUrl returns '' otherwise and the bridge falls back to
   // the watched status file. try/catch because the charset guard in
   // statusPostUrl throws rather than emitting a malformed URL — a failure here
@@ -205,7 +204,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
     const claude = getProvider('claude')
     let statusUrl = ''
     try {
-      statusUrl = claude.statusPostUrl?.(sessionId, undefined, getConductorMcpPort(), true) ?? ''
+      statusUrl = claude.statusPostUrl?.(sessionId, getConductorMcpPort(), true) ?? ''
     } catch {
       statusUrl = ''
     }

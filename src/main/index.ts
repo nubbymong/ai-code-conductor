@@ -11,7 +11,7 @@ import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
-import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, getSshFlow } from './pty-manager'
+import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
 import { holdsCodexGatewayToken } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession } from './session-input'
@@ -35,7 +35,8 @@ import {
   installCanvasPermissionGuard,
 } from './canvas/ccc-ux-protocol'
 
-import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
+import { startStatuslineWatcher, healGlobalStatusline } from './session-signals/status-file'
+import { setTranscriptPathSink, setStatuslineUsageSink } from './session-signals/status'
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { pruneRemovedAccountsUsage, setUsageCheckerTurnHook, setUsageRepairBuild } from './usage/account-usage'
 import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'
@@ -69,7 +70,7 @@ import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable }
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
-import { startPicturesSweep, removePendingFetchPictures } from './pictures-sweep'
+import { startPicturesSweep } from './pictures-sweep'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics-handlers'
 import { registerWebviewHandlers } from './ipc/webview-handlers'
 import { closeAllWebviews } from './webview-manager'
@@ -1308,7 +1309,6 @@ if (!gotTheLock) {
     // A change in the last 250 ms before a quit is written at the quit.
     app.once('will-quit', writeInbox)
     const decisionRoute = (id: string): RouteReading => {
-      if (getSshFlow(id) !== undefined && !isRemoteHelperTab(id)) return { route: 'none', why: 'usual-ssh' }
       if (isRemoteHelperTab(id)) return { route: 'none', why: 'holder-no-inbox' }
       const gw = getGateway()
       if (!gw || !gw.status().listening) return { route: 'none', why: 'gateway-off' }
@@ -1576,9 +1576,9 @@ if (!gotTheLock) {
     // End the vision browser an earlier run recorded and could not end (#329)
     void endRecordedVisionBrowser()
 
-    // Start the Conductor MCP server unconditionally so the fetch_host_screenshot
-    // tool is available for image transfer (Snap, image paste)
-    // in BOTH local and SSH sessions, regardless of whether browser vision is enabled.
+    // Start the Conductor MCP server unconditionally so the status ingest, the
+    // Agent Canvas and the review tools are available whether or not browser
+    // vision is enabled.
     // P7.2: resolve port from build mode (dev binds 19433, prod 19333) so dev
     // + prod can coexist on the same machine without EADDRINUSE. The
     // GlobalVisionConfig.mcpPort field is now deprecated and ignored -- per-session
@@ -1771,9 +1771,6 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // + idempotent — call it directly so the headless Chrome tree dies on quit.
     killSpawnedBrowser()
     stopConductorMcpServer()
-    // #554 (D21): the fetch tool's connection ends with the app, so a fetch
-    // file still waiting can never be fetched. Delete them now.
-    try { removePendingFetchPictures() } catch { /* none pending */ }
     killAllAgents()
     // The first-run Claude Code setup terminal is main's own, outside
     // pty-manager, so killAllPty does not reach it. Only the setup screen's

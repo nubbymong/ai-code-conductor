@@ -9,7 +9,7 @@
  * does.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput, type UsualPathReason } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, MARKED_STEP, PASSWORD_SIGN_IN_ABSENT, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput, type NothingReason } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -23,7 +23,7 @@ const MACHINE: RemoteMachineRecord = {
 }
 const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
-const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const NEW: PersistentStanding = { marked: false, configUnderTmux: false }
 
 const WINDOWS: RemoteMachineRecord = { ...MACHINE, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', os: 'Windows', shell: 'powershell', shellIsSh: false, home: 'C:\\Users\\dev' }
 const codexTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, helperOnly: true, ...o })
@@ -83,8 +83,8 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   it('every reason the route can give has a step, and none of the words name Claude Code or the usual path', () => {
     // 2.1.3-beta.39 (lane LEG39, PR 1): the three reasons of a tab attached under tmux are no reason to start nothing: a tab
     // gets them as the words of its note once attached, and has no step (HELPER_ONLY_STEP does not list them).
-    const underTmux = ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux']
-    for (const reason of Object.keys(ROUTE_WHY).filter((k) => !underTmux.includes(k)) as UsualPathReason[]) {
+    const underTmux = ['restoredUnmarked', 'configUnderTmux']
+    for (const reason of Object.keys(ROUTE_WHY).filter((k) => !underTmux.includes(k)) as NothingReason[]) {
       expect(HELPER_ONLY_STEP[reason], reason).toMatch(/\S/)
       const why = HELPER_ONLY_WHY[reason] ?? ROUTE_WHY[reason]
       expect(`${why} ${HELPER_ONLY_STEP[reason]}`, reason).not.toMatch(/Claude Code|usual SSH path/)
@@ -99,8 +99,8 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   // is attached to through the helper (not kept); a Codex one has none, nor
   // does its config's (a left-running session is a Claude Code session's).
   it('its own session never runs under tmux, so a Restart, a restore with no mark or a config with a session left running holds it to nothing', () => {
-    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux' } })
-    expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
+    expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: 'configUnderTmux' } })
+    expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
     // A restore with no mark has a reason of its own.
     expect(claudeTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true, tmux: { reason: 'restoredUnmarked' } })
     expect(codexTab({ ssh: PERSISTENT, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'until-ended' })
@@ -135,7 +135,7 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
   })
 
   it('kept by the helper (marked): the marked tab\'s step, never the usual path, in words that fit it', () => {
-    const marked: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
+    const marked: PersistentStanding = { marked: true, configUnderTmux: false }
     // 2.1.3-beta.26: a post-connect command added since is
     // run by its next launch, and so is one with a sudo
     // password saved for it.

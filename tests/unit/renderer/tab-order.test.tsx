@@ -22,7 +22,6 @@ vi.mock('../../../src/renderer/components/TerminalView', () => ({ killSessionPty
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypography: () => ({}) }))
 vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFor: vi.fn() }))
 
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { sidebarSessionOrder } = await import('../../../src/renderer/lib/sessionOrder')

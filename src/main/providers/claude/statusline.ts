@@ -24,9 +24,29 @@ import { buildStatuslineSetting } from './statusline-command'
 import { deployScriptFile, deployScriptBytes } from '../../script-deploy'
 import { checkDeployedScript } from '../../script-folders'
 import { logWarn } from '../../debug-logger'
+import { issueMcpSessionToken } from '../../conductor-mcp-server'
 
 /** The status line script's name in `<resourcesDir>/scripts/`. */
 const STATUSLINE_SCRIPT = 'claude-multi-statusline.js'
+
+/**
+ * The URL the local statusline bridge POSTs its payload to: the conductor MCP
+ * server's /status endpoint on this computer, with the session's own token.
+ * Empty when the server is not bound (`mcpPort` not above 0) or the MCP is off
+ * (`includeConductorMcp` false): the bridge then falls back to the per-session
+ * status file. Charset-asserted because the value is written into a file the
+ * bridge reads; every component is already charset-safe (hex sid via
+ * encodeURIComponent, hex HMAC token, numeric port), so the guard is a
+ * fail-closed backstop, not an expected path.
+ */
+export function statusPostUrl(sessionId: string, mcpPort: number, includeConductorMcp: boolean): string {
+  if (!(mcpPort > 0) || !includeConductorMcp) return ''
+  const url = `http://127.0.0.1:${mcpPort}/status?cccSessionId=${encodeURIComponent(sessionId)}&token=${issueMcpSessionToken(sessionId, 'claude')}`
+  if (!/^[A-Za-z0-9:/?=&._%-]+$/.test(url)) {
+    throw new Error('statusPostUrl: generated URL fails the charset guard')
+  }
+  return url
+}
 
 /**
  * Deploy the statusline script that Claude Code will invoke.
@@ -51,7 +71,7 @@ export async function deployClaudeStatuslineScript(resourcesDir: string): Promis
 
   // Write the Node.js statusline script.
   //
-  // Harmonised with the two REMOTE shims (ssh-shim.ts) in the local-unification
+  // Harmonised with the remote status line (deleted in 2.1.3-beta.40) in the local-unification
   // slice: the status object is built the same way (stdin rate_limits first),
   // the account/usage gather is the SHARED snippet (statusline-gather.ts), and
   // delivery is POST-FIRST to the conductor MCP server's /status endpoint

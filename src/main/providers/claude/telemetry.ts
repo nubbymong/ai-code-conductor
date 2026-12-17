@@ -1,7 +1,7 @@
 /**
- * Per-session Claude telemetry subscription (lifted from statusline-watcher.ts in P0.7).
+ * Per-session Claude telemetry subscription (lifted from the status line watcher in P0.7).
  *
- * The actual filesystem watcher is a single global watcher in statusline-watcher.ts
+ * The actual filesystem watcher is a single global watcher in session-signals/status-file.ts
  * (one fs.watch + poll covers all <resourcesDir>/status/*.json files). This module
  * exposes a per-session subscription API: a caller registers a callback for a given
  * session ID, and the global dispatcher routes matching updates here.
@@ -28,8 +28,8 @@ type Listener = (data: StatuslineData) => void
 const listeners = new Map<string, Set<Listener>>()
 
 /**
- * Internal: called by the global statusline dispatcher (statusline-watcher.ts and
- * pty-manager's SSH OSC sentinel parser) for every parsed StatuslineData payload.
+ * Internal: called by the status fan-out (session-signals/status.ts deliverStatus)
+ * for every parsed StatuslineData payload.
  * Routes to per-session subscribers registered via watchClaudeStatuslineFile().
  */
 export function notifyClaudeTelemetry(data: StatuslineData): void {

@@ -195,7 +195,7 @@ function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKep
   noteKeptLaunchStatusLine(sessionId)
   if (fs.existsSync(getLocalSessionStatusUrlPath(sessionId))) {
     let url = ''
-    try { url = tryGetProvider(b.launch.id)?.statusPostUrl?.(sessionId, undefined, getConductorMcpPort(), true) ?? '' } catch { url = '' }
+    try { url = tryGetProvider(b.launch.id)?.statusPostUrl?.(sessionId, getConductorMcpPort(), true) ?? '' } catch { url = '' }
     if (url) writeLocalSessionStatusUrl(sessionId, url)
     else removeLocalSessionStatusUrl(sessionId)
   }

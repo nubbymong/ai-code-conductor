@@ -58,8 +58,8 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 import { FakeHolder } from './session-helper-fake-holder'
 import { FakeSsh } from '../remote-helper/fake-ssh'
 
-/** An image request as the app types it: longer than 64 characters. */
-const REQUEST = `Please use the fetch_host_screenshot tool to fetch ${'x'.repeat(100)} and look at it.`
+/** A request as the app types it: one line, longer than 64 characters. */
+const REQUEST = `Please read the file ${'x'.repeat(100)} and tell me what it says.`
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
 async function until(cond: () => boolean, what: string, ms = 4000): Promise<void> {

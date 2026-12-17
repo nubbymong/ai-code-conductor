@@ -4,8 +4,7 @@
  *
  * The app hands Claude Code the tab's name at every start, and Claude Code
  * reports the session's name on its status line (`sessionName`, from the
- * local bridge, from the session helper's status and from the status line
- * shims of the usual SSH path alike). A reported name
+ * local bridge and from the session helper's status). A reported name
  * that changes, in a run whose session has carried the tab's name, is the
  * user's /rename: the tab takes it through the store's one rename path
  * (nameSession: its custom name and the logs/history DB's name), which a
@@ -147,14 +146,12 @@ describe('through the status line subscription', () => {
     expect(tab().customName).toBeUndefined()
   })
 
-  // Review finding 3 (fixer round): a tab on the usual SSH path. Its status
-  // is the remote status line shim's (ssh-shim.ts): the tab's own id, the
-  // session's name and the conversation's id, and no transcript path
-  // (ssh-shim-session-name.test.ts runs both shims and ties what they send,
-  // through the main process' ingest, to this shape). Mutation to prove this
+  // Review finding 3 (fixer round): a tab on a remote machine. Its status
+  // is the remote status line's (the tab's own id, the session's name and the
+  // conversation's id, and no transcript path). Mutation to prove this
   // can fail: key the pickup on transcriptPath alone, or leave the pickup out
   // of useStatuslineSubscription.
-  describe('a tab on the usual SSH path (the shim\'s payload: sessionName and conversationId, no transcriptPath)', () => {
+  describe('a tab on a remote machine (the status line\'s payload: sessionName and conversationId, no transcriptPath)', () => {
     const one = '11111111-1111-4111-8111-111111111111'
     const two = '22222222-2222-4222-8222-222222222222'
     const sshTab = () => act(() => { useSessionStore.getState().updateSession('s1', { sessionType: 'ssh' } as any) })

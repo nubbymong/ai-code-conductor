@@ -185,7 +185,6 @@ describe('the launch of a tab whose session may run under tmux', () => {
       expect(a[4]).toBe(LINUX.claudePath)
       expect(a[5]).toBe('tab-restored_1')
       expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on dev@rocky.lan:22`) && l.includes('attaches to its session under tmux'))).toBe(true)
-      expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
       // Not kept by the helper: tmux keeps its session; the away clock is the helper's.
       expect(tab.pty.untilEnded).toBe(false)
     } finally {

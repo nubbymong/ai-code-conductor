@@ -400,13 +400,12 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
     highlights: [
       '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
       'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
       'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-      'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the spanner (Agent tools) on the left rail' },
@@ -424,13 +423,12 @@ export const trainingSteps: TrainingStep[] = [
     // through the session helper there, so this copy keeps that line too.
     withoutClaude: {
       summary:
-        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
       highlights: [
         '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
         'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
         'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-        'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',

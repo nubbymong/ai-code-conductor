@@ -4,7 +4,6 @@
 // detection is now discrete hook events, so leaving/returning to a session does
 // nothing on its own.
 import { onHookEvent } from './session-signals/hooks'
-import { setRemoteAttentionSink, REMOTE_ATTENTION_NOTIFICATIONS, REMOTE_ATTENTION_CLEAR_EVENTS } from './ssh-attention'
 import { pushAttention } from './ipc/channel-handlers'
 import { emitInternal } from './internal-events'
 import { codexIdleMarks, codexPendingApprovals, codexOpenCalls, clearCodexIdleAttention, _clearAllCodexIdleAttentionForTest } from './codex-idle-attention'
@@ -20,13 +19,24 @@ export { clearCodexIdleAttention }
 
 // Notification types that mean "Claude is blocked waiting on the USER" -- each
 // raises the sidebar attention pulse (#274) -- and the events that clear it.
-// Both are built from the ONE list in ssh-attention.ts (what each type means is
-// written there), which the remote SSH hook is built from too, so a local and a
-// remote session act on exactly the same types and events.
-// Add a new type THERE, not here. An unknown type is ignored rather than
-// spuriously pulsing. Exported for the test that pins the two together.
-export const ATTENTION_NOTIFICATIONS: ReadonlySet<string> = new Set(REMOTE_ATTENTION_NOTIFICATIONS)
-export const ATTENTION_CLEAR_EVENTS: ReadonlySet<string> = new Set(REMOTE_ATTENTION_CLEAR_EVENTS)
+// The original set was just the idle and permission prompts, but Claude Code
+// has since added more user-blocking notifications, and a session sitting on
+// ANY of them is the same state: it waits, silently, until the user acts.
+//   - permission_prompt      a tool use is awaiting the user's Yes/No
+//   - idle_prompt            Claude finished ~60s ago; awaiting the next prompt
+//   - agent_needs_input      a (sub)agent escalated a decision to the user,
+//                            e.g. a subagent that cannot self-approve a command
+//   - elicitation_dialog     an MCP tool is asking the user a structured question
+//   - elicitation_url_dialog ...via a URL / OAuth-style prompt
+// Informational notifications (auth_success, agent_completed,
+// elicitation_complete, elicitation_response) are NOT here: they do not block
+// the user, so they neither raise nor clear. An unknown type is ignored rather
+// than spuriously pulsing. The clearing events: the user or the agent is acting.
+// Exported for the test that pins them.
+export const ATTENTION_NOTIFICATIONS: ReadonlySet<string> = new Set([
+  'permission_prompt', 'idle_prompt', 'agent_needs_input', 'elicitation_dialog', 'elicitation_url_dialog',
+])
+export const ATTENTION_CLEAR_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse'])
 
 // true = raise the flasher, false = clear it, null = ignore this event.
 export function attentionForEvent(e: HookEvent): boolean | null {
@@ -228,7 +238,6 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
 /** Test seam: drop every pending idle mark and approval, and allow a fresh start. */
 export function _resetAttentionSourceForTest(): void {
   _clearAllCodexIdleAttentionForTest()
-  setRemoteAttentionSink(null)
   started = false
 }
 
@@ -236,10 +245,6 @@ let started = false
 export function startAttentionSource(opts: AttentionSourceOptions = {}): void {
   if (started) return
   started = true
-  // An SSH session's attention events come over its own
-  // terminal, not through the gateway (ssh-attention.ts), and are routed
-  // exactly as the gateway's are. Registered whether or not a gateway exists.
-  setRemoteAttentionSink((e) => routeAttentionEvent(e, opts))
   // The gateway's events, from the session signals module (ADR-030 row 13).
   onHookEvent((e) => routeAttentionEvent(e, opts))
 }

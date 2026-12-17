@@ -280,8 +280,8 @@ export function noteConfigLaunch(note: ConfigLaunchNote): void {
  * differ, the last in the list), so a first run of this build that answers
  * Don't open still knows each config's account. A key that has an entry is
  * never changed. A tab that names no account, a terminal only tab, Ask
- * Conductor, a tab with no config and a tab on the usual SSH path seed
- * nothing. Each This computer tab's own account is kept in memory for its
+ * Conductor, a tab with no config and a tab an earlier version
+ * left under tmux seed nothing. Each This computer tab's own account is kept in memory for its
  * first start (noteConfigLaunch: a restored start there on another account is
  * a choice; a machine's tab never gets the Start picker, so it is not kept).
  * Never throws.

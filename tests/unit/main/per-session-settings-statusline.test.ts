@@ -16,7 +16,7 @@ import os from 'node:os'
 
 // Deterministic MCP port/token so the /status URL bake is assertable. The mock
 // applies to BOTH direct imports (writeLocalSessionMcpConfig) and the
-// statusPostUrl path inside ssh-shim.ts. Port is a mutable holder so one test
+// statusPostUrl in claude/statusline.ts. Port is a mutable holder so one test
 // can exercise the server-unbound (port 0) fallback.
 const h = vi.hoisted(() => ({ port: 19333 }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({

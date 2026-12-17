@@ -526,7 +526,7 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
 // -- A tab through the session helper on another machine (#509) --
 //
 // Such a tab runs Claude Code on that machine's own sign-in of an account
-// this computer holds (statusline-watcher.ts setHelperAccount found the
+// this computer holds (session-signals/helper-status.ts setHelperAccount found the
 // profile with the email the tab's start read). It is a session open on that
 // account: the page counts the account In use and the background checker
 // never queues it. Its frames carry the 5-hour and weekly windows Claude Code

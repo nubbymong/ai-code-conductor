@@ -42,17 +42,16 @@ afterAll(() => {
 
 const { ClaudeProvider, createClaudePackage } = await import('../../../src/main/providers/claude')
 const { CodexProvider, createCodexPackage } = await import('../../../src/main/providers/codex')
-const shim = await import('../../../src/main/providers/claude/ssh-shim')
+const statusline = await import('../../../src/main/providers/claude/statusline')
 const ui = await import('../../../src/main/providers/claude/ui-detection')
 const { buildStatuslineSetting } = await import('../../../src/main/providers/claude/statusline-command')
 const pricing = await import('../../../src/main/providers/codex/pricing')
 const { registerProvider, tryGetProvider } = await import('../../../src/main/providers')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
-const watcher = await import('../../../src/main/statusline-watcher')
+const watcher = { ...(await import('../../../src/main/session-signals/status-file')), ...(await import('../../../src/main/session-signals/status-post')) }
 const { writeLocalSessionSettings, getLocalSessionSettingsPath } = await import('../../../src/main/hooks/per-session-settings')
 const { getAllPricing } = await import('../../../src/main/tokenomics/tk-pricing')
 const { registryFallbackPricing } = await import('../../../src/main/providers/claude/pricing')
-const { randomId } = await import('../../../src/shared/id')
 const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
 
 afterEach(() => {
@@ -61,32 +60,10 @@ afterEach(() => {
 })
 
 describe('the provider operations are the package helpers they replaced [host]', () => {
-  it('Claude: the SSH surface, the screen readers and the statusline helpers delegate unchanged', () => {
+  it('Claude: the screen readers and the statusline helpers delegate unchanged', () => {
     const p = new ClaudeProvider()
     const sid = 'sid-route-1'
-    const nonce = randomId()
-    const container = { type: 'container' as const, engine: 'docker' as const, container: 'box1', sudo: true }
-    expect(p.remoteSessionCleanupCommand(sid)).toBe(shim.buildRemoteSessionCleanupCommand(sid))
-    expect(p.tmuxBinPatchCommand(sid)).toBe(shim.buildTmuxBinPatchCommand(sid))
-    expect(p.remoteTmuxKillCommand(sid)).toBe(shim.buildRemoteTmuxKillCommand(sid))
-    for (const opts of [undefined, { hasSudoPassword: true }, { sudoProbeNonce: nonce }]) {
-      expect(p.containerKillCommand(sid, container, opts)).toBe(shim.buildContainerKillCommand(sid, container, opts))
-    }
-    expect(p.containerKillCommand(sid, undefined)).toBe('')
-    const saw = `x\r\n${shim.END_SUDO_SENTINEL_PREFIX}_${nonce}\r\n`
-    for (const out of [saw, 'nothing here', `${shim.END_SUDO_SENTINEL_PREFIX}_${nonce}x`]) {
-      expect(p.parseEndSudoSentinel(out, nonce)).toBe(shim.parseEndSudoSentinel(out, nonce))
-    }
-    expect(p.parseEndSudoSentinel(saw, nonce)).toBe(true)
-    const setupOpts = { includeStatusLine: true, includeConductorMcp: true, remoteMcpPort: 40123 }
-    // Each call names a fresh temp file; everything else is the same command.
-    const sameTemp = (cmd: string) => cmd.replace(/ccc-setup-sid-route-1-[0-9a-f]+\.b64/g, 'ccc-setup-<temp>.b64')
-    expect(sameTemp(p.windowsRemoteSetupCommand(sid, setupOpts, nonce))).toBe(sameTemp(shim.getWindowsRemoteSetupCommand(sid, setupOpts, nonce)))
-    const launch = { sessionId: sid, envPrefixVars: ['A=1'], extraFlags: '--model x', continueFlag: '' }
-    expect(p.windowsLaunchCommand(launch)).toBe(shim.buildWindowsClaudeCommand(launch))
     for (const chunk of ['user@host:~$ ', String.fromCodePoint(0x276f) + ' ', 'plain text', String.fromCodePoint(0x256d) + String.fromCodePoint(0x2500).repeat(6) + ' box']) {
-      expect(p.lastPromptLine(chunk)).toBe(ui.lastPromptLineForClaude(chunk))
-      expect(p.looksLikeShellPromptTail(chunk)).toBe(ui.looksLikeShellPromptTail(chunk))
       for (const sent of [true, false]) expect(p.detectUiRunning(chunk, sent)).toBe(ui.detectClaudeUi(chunk, sent))
       expect(p.detectUiRunning(chunk)).toBe(ui.detectClaudeUi(chunk, true))
     }
@@ -102,9 +79,8 @@ describe('the provider operations are the package helpers they replaced [host]',
     expect(p.statuslineSetting(res, sid, urlFile)).toBeUndefined()
     __markScriptFoldersCheckedForTests(res)
     expect(p.statuslineSetting(res, sid, urlFile)).toEqual(buildStatuslineSetting(res, sid, urlFile))
-    expect(p.statusPostUrl(sid, undefined, h.port, true)).toBe(shim.statusPostUrl(sid, undefined, h.port, true))
-    expect(p.statusPostUrl(sid, 40123, h.port, true)).toBe(shim.statusPostUrl(sid, 40123, h.port, true))
-    expect(p.statusPostUrl(sid, undefined, 0, true)).toBe('')
+    expect(p.statusPostUrl(sid, h.port, true)).toBe(statusline.statusPostUrl(sid, h.port, true))
+    expect(p.statusPostUrl(sid, 0, true)).toBe('')
   })
 
   it('Codex: the package carries its prices, and its session provider the config.toml heal (in the temp CODEX_HOME)', () => {
@@ -152,7 +128,7 @@ describe('each consumer asks the registered provider [host]', () => {
     }) as never)
     const stop = watcher.startStatuslineWatcher(() => null)
     try {
-      watcher.dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: 'sid-route-2', model: 'm' }))
+      watcher.deliverStatusPost(JSON.stringify({ sessionId: 'sid-route-2', model: 'm' }))
       expect(delivered).toEqual([expect.objectContaining({ sessionId: 'sid-route-2' })])
       watcher.healGlobalStatusline()
       expect(healed).toBe(1)
@@ -160,7 +136,7 @@ describe('each consumer asks the registered provider [host]', () => {
       // one and never throws; the heal says why (the boot caller logs it).
       _resetProviderRegistryForTest()
       expect(tryGetProvider('claude')).toBeNull()
-      expect(() => watcher.dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: 'sid-route-3' }))).not.toThrow()
+      expect(() => watcher.deliverStatusPost(JSON.stringify({ sessionId: 'sid-route-3' }))).not.toThrow()
       expect(delivered).toHaveLength(1)
       expect(() => watcher.healGlobalStatusline()).toThrow(/not registered/)
     } finally {
@@ -180,7 +156,8 @@ describe('each consumer asks the registered provider [host]', () => {
     expect(file).toBe(getLocalSessionSettingsPath('sid-route-4'))
     expect(file.startsWith(h.tmp)).toBe(true)
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).statusLine).toEqual({ type: 'command', command: 'ROUTED res sid-route-4 with-url-file' })
-    expect(urls).toEqual([['sid-route-4', undefined, h.port, true]])
+    // 2.1.3-beta.40 (lane LEG39, PR 6): the post URL takes three arguments; the remote tunnel's port is gone.
+    expect(urls).toEqual([['sid-route-4', h.port, true]])
   })
 
   it('Tokenomics prices Codex models from the registered package and from nowhere else', () => {

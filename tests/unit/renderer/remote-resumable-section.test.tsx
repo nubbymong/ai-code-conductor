@@ -464,6 +464,35 @@ describe('Remote Resumable — context menu', () => {
     useSshEndNoticeStore.setState({ notices: [] })
   })
 
+  // 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): a session left under tmux
+  // that End did not end (failed, or no-target: the machine is not added, or the
+  // config no longer reaches it) is said once, with the command that ends it by
+  // hand, while the card still goes. Mutation to prove this can fail: drop the
+  // third argument of endRemoteAndReport in removeRemote.
+  it.each(['failed', 'no-target'])('an End that answered %s raises the notice of a session that may still run, and the card goes', async (outcome) => {
+    useSshEndNoticeStore.setState({ notices: [] })
+    useDetachedRemotesStore.setState({ entries: [entry()] })
+    endRemote.mockResolvedValue({ outcome } as never)
+    await mountThen({ liveness: { 'det-1': 'live' } })
+    await rightClick(cards()[0])
+    await click(q('[data-testid="rr-ctx-remove"]'))
+    await act(async () => { await Promise.resolve() })
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
+    expect(useSshEndNoticeStore.getState().notices).toMatchObject([{ kind: 'tmux', host: 'dev@pi.local', command: "tmux kill-session -t '=ccc-det-1'" }])
+    useSshEndNoticeStore.setState({ notices: [] })
+  })
+
+  it('an End that completed raises nothing', async () => {
+    useSshEndNoticeStore.setState({ notices: [] })
+    useDetachedRemotesStore.setState({ entries: [entry()] })
+    endRemote.mockResolvedValue({ outcome: 'completed' } as never)
+    await mountThen({ liveness: { 'det-1': 'live' } })
+    await rightClick(cards()[0])
+    await click(q('[data-testid="rr-ctx-remove"]'))
+    await act(async () => { await Promise.resolve() })
+    expect(useSshEndNoticeStore.getState().notices).toEqual([])
+  })
+
   // End is not awaited any more, so the ORDER is the contract: main reads the
   // End target as the call arrives, so End must go out before the entry is
   // dropped and the session state is saved. Mutation to prove this can fail:

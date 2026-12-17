@@ -6,9 +6,8 @@
  * connects one (conductor-mcp-server.ts serveToolStream), serving the one
  * review tool the check hands it, with the arguments the app's review tools
  * take (reviewToolShape). The app's own tool host (conductor-mcp-server.ts)
- * loads here only with Electron, its config and its data folders mocked, as
- * statusline-harness.ts does; this check serves the one tool it needs
- * instead, with the app's remote review as its run, as the running app wires
+ * loads here only with Electron, its config and its data folders mocked; this
+ * check serves the one tool it needs instead, with the app's remote review as its run, as the running app wires
  * it.
  *
  * What it saw is kept in a ToolHostSeen for the readings: every method the

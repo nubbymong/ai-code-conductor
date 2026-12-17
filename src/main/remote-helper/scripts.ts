@@ -385,8 +385,8 @@ const OWN = [
 /**
  * `cr` sets `K` to the root of the git checkout the session folder (`w`) is
  * in, whose local settings Claude Code also reads, or leaves it empty: the
- * rule the usual SSH setup applies on the host (providers/claude/ssh-shim.ts)
- * and ../git-local-settings-root.ts on this computer. git is asked in the
+ * rule ../git-local-settings-root.ts applies on this computer (the usual SSH
+ * setup, deleted in 2.1.3-beta.40, applied it on the host the same way). git is asked in the
  * session folder with every GIT_ variable removed and discovery across
  * filesystems allowed. A `.git` folder or file strictly below git's top
  * level, nearest the session folder, is the root instead; a linked worktree
@@ -429,8 +429,8 @@ const CHECKOUT_ROOT = [
  * `size`).
  *
  * The user's own file (`hm` = 1, a `home` read) is read as Claude Code reads
- * it, and as hooks/session-hooks-writer.ts resolveInheritedHooks and the
- * usual SSH setup (providers/claude/ssh-shim.ts) read it: links followed, so
+ * it, and as hooks/session-hooks-writer.ts resolveInheritedHooks reads it
+ * (the usual SSH setup, deleted in 2.1.3-beta.40, did too): links followed, so
  * a settings file or a `~/.claude` that is a dotfiles link (stow, chezmoi,
  * Home Manager) keeps its hooks in the session's settings. A project file
  * (`cwd`, `checkout`: a repository controls it) is taken only when every

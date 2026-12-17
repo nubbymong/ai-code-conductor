@@ -328,9 +328,9 @@ export interface DetachedRemote {
    *  runtime (a legacy docker post-command is recorded as the container it
    *  names). Absent on pre-#54 entries. */
   runtime?: SshRuntime
-  /** Multiplexer holding the session alive: 'tmux' on the usual SSH path
-   *  (psmux is the Windows-only path and is NOT wired yet — the field is
-   *  recorded for it); 'helper' for an SSH Persistent session the session
+  /** Multiplexer holding the session alive: 'tmux' for a session an earlier
+   *  version kept under tmux (or an Under tmux tab left running; psmux is the
+   *  Windows-only path and is NOT wired yet — the field is recorded for it); 'helper' for an SSH Persistent session the session
    *  helper keeps until it is ended (2.1.3-beta.19 section 1.2), with `did`. */
   mux: 'tmux' | 'psmux' | 'helper'
   /** With mux 'helper': the device id of the machine whose helper keeps it. */
@@ -386,11 +386,15 @@ export interface SessionState {
 /**
  * SSH Persistent — liveness result for a set of candidate detached remotes.
  *
- * Returned by the `ssh:checkDetachedLive` IPC after a main-side `tmux ls` over a
- * separate ssh exec built from the SAVED config. `outcome`:
- *   - 'verified'   — the host answered; `liveSessionIds` are the candidates whose
- *                    `ccc-<sessionId>` tmux target is actually alive. Any queried
- *                    id NOT in the list is confirmed DEAD.
+ * Returned by the `ssh:checkDetachedLive` IPC after a main-side list of the
+ * session helper's kept sessions on the machine the SAVED config reaches (one
+ * exec). A candidate the helper does not keep (a session an earlier build left
+ * under tmux) is never asked after: it comes back in `liveSessionIds` of a
+ * verified answer unchecked, and a question with none the helper keeps is
+ * 'unverified' (2.1.3-beta.40, lane LEG39, PR 6). `outcome`:
+ *   - 'verified'   — the host answered; `liveSessionIds` are the candidates that
+ *                    are alive (or, for a session left under tmux, not asked
+ *                    after). Any queried id NOT in the list is confirmed DEAD.
  *   - 'unverified' — the host could not be reached / auth failed / no completion
  *                    sentinel came back. Distinct from "dead": the caller FAILS
  *                    OPEN (still offers, marked "couldn't verify"), because a
@@ -402,7 +406,7 @@ export interface DetachedRemoteLiveness {
 }
 
 /**
- * What ending an SSH remote session did (`ssh:endRemote`, endSshRemote):
+ * What ending an SSH remote session did (`ssh:endRemote`):
  *   - 'completed'            the End exec ran to the end.
  *   - 'failed'               it could not connect, or timed out.
  *   - 'no-target'            main had no connection for the session.
@@ -525,14 +529,14 @@ export interface StatuslineData {
    *  report gives none to show. Main's own: set only on a local Codex
    *  session's updates (telemetry.ts withAllowance), which reach the window
    *  directly; a nested object, so the sentinel path's shape filter
-   *  (statusline-watcher.ts sanitiseSentinelPayload) drops it from every
+   *  (session-signals/status-post.ts sanitiseStatusPayload) drops it from every
    *  payload a host, a helper's frame or a file sends. The renderer copies
    *  it only through its validator (usage-parts.tsx allowanceCreditsOf). */
   allowanceCredits?: import('./usage-types').AllowanceCredits | null
   /** 2.1.3-beta.19 section 3: a tab through the session
    *  helper on another machine whose account is not named, and why (the
    *  header's account pill says so). Set by main for such a tab alone, from
-   *  its start's account read (statusline-watcher.ts setHelperAccount); the
+   *  its start's account read (session-signals/helper-status.ts setHelperAccount); the
    *  sanitiser drops it from every other payload. */
   remoteAccountNotShown?: RemoteAccountNotShown
   /** 2.1.3-beta.19 section 3: such a tab's per-model weekly bars and extra
@@ -545,7 +549,7 @@ export interface StatuslineData {
    *  the renderer resolves it to a theme hex via resolveIdentityColor(). */
   accountColour?: IdentityColorKey
   /** Logs v2 (Task 8): Claude Code's live `transcript_path` for this session,
-   *  surfaced by the bridge script. Consumed in main (statusline-watcher fan-out
+   *  surfaced by the bridge script. Consumed in main (the status fan-out, session-signals/status.ts
    *  -> transcript binder) as a continuous, exact discovery source; the renderer
    *  ignores it. */
   transcriptPath?: string

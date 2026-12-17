@@ -82,7 +82,7 @@ export async function refreshAllDetachedLiveness(configs: LaunchableConfig[]): P
 
 // ── The event hooks: every place a full SSH verify is allowed to happen ──
 //
-// The SSH `tmux ls` probe authenticates and spends a connection, so it runs on
+// The SSH liveness check (the helper's list mode) authenticates and spends a connection, so it runs on
 // EVENTS and never on a clock. That list is closed, and it is exactly these
 // four plus the app-start pass (App.tsx) and the tier-1 recovery transition
 // (hostReachability.ts). The repeating cheap check is the host ping, which can

@@ -76,7 +76,7 @@ describe('the route: another helper file there', () => {
 
   it('a tab the helper takes waits for the update (not the usual path, as before #566)', () => {
     expect(routeSshTab(input(BETA31))).toEqual({ via: 'helper', machine: BETA31, kind: 'until-ended', otherHelper: true })
-    expect(routeSshTab(input(BETA31, { standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } }))).toEqual({ via: 'helper', machine: BETA31, kind: 'until-ended', otherHelper: true })
+    expect(routeSshTab(input(BETA31, { standing: { marked: true, configUnderTmux: false } }))).toEqual({ via: 'helper', machine: BETA31, kind: 'until-ended', otherHelper: true })
     expect(routeSshTab(input(BETA31, { helperOnly: true }))).toMatchObject({ via: 'helper', otherHelper: true })
     // This build's helper there: no wait.
     expect(routeSshTab(input(CURRENT))).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
@@ -97,7 +97,7 @@ describe('the route: another helper file there', () => {
   const UNREACHABLE = { at: 1, ok: false, detail: 'ssh: connect to host rocky.lan port 22: Connection refused', unreachable: true as const }
   const REFUSED = { at: 1, ok: false, detail: 'its self-test failed' }
   const PLAIN = { ssh: { ...SSH_TAB, detachable: false } }
-  const MARKED_TAB = { standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } }
+  const MARKED_TAB = { standing: { marked: true, configUnderTmux: false } }
 
   it('a machine whose last Check failed only because it could not be reached, with another helper file there, goes to the update like a machine with no failed Check', () => {
     const rec = { ...BETA31, check: UNREACHABLE }
@@ -125,7 +125,7 @@ describe('the route: another helper file there', () => {
   // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux no longer keeps the usual path; the tab waits for the update as any tab the helper takes does.
   it('the legacy starting point: no machine added starts nothing; a session left under tmux there waits for the update, then is attached to', () => {
     expect(routeSshTab(input(undefined))).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
-    expect(routeSshTab(input(BETA31, { standing: { marked: false, sessionUnderTmux: true, configUnderTmux: false } }))).toEqual({ via: 'helper', machine: BETA31, kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux }, otherHelper: true })
+    expect(routeSshTab(input(BETA31, { standing: { marked: false, configUnderTmux: true } }))).toEqual({ via: 'helper', machine: BETA31, kind: 'away', noReattach: true, tmux: { reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux }, otherHelper: true })
   })
 })
 
@@ -183,7 +183,7 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(notices()).toEqual([{ sessionId: 'kept-1', state: 'updating' }, { sessionId: 'kept-1', state: 'updated' }])
     expect(shown).toEqual([])
     // The tab's Restart: the record is this build's now, so it starts through the helper, waiting for nothing.
-    expect(routeSshTab({ platform: 'win32', ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
+    expect(routeSshTab({ platform: 'win32', ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, standing: { marked: true, configUnderTmux: false } })).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
     pty!.kill()
     expect(logs.some((l) => l.includes('kept-1: waits while the session helper on dev@rocky.lan:22'))).toBe(true)
   })
@@ -285,7 +285,6 @@ describe('a tab on a machine with another helper: updated with no user step, the
     await flush()
     expect(calls.update).toEqual([DID, DID, DID, DID])
     third!.kill()
-    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
   })
 
   // 2.1.3-beta.38 (the remote cutover): a tab with the usual path skipped it (taking that path) until then.
@@ -382,7 +381,6 @@ describe('a tab on a machine with another helper: updated with no user step, the
     await flush()
     again!.kill()
     expect(calls.update).toEqual([DID, DID])
-    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
   })
 
   it('a tab closed while it waits hears nothing more', async () => {
@@ -659,7 +657,7 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
   // into a failed one, or the route stops at notChecked ("press Check") and
   // neither Retry nor the next connection runs the update again.
   const ROUTE = (rec: RemoteMachineRecord, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => routeSshTab({ platform: 'win32', ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, ...over })
-  const MARKED = { standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } }
+  const MARKED = { standing: { marked: true, configUnderTmux: false } }
   for (const [name, fail] of [
     ['it cannot be reached', (base: FakeHost) => ({ answer: () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection refused' }) }) as FakeHost],
     ['its self-test fails', (base: FakeHost) => ({ answer: (c: ExecCall) => (c.script === 'selftest' ? { stdout: `AICC-HASH ${c.values[0]} ok ${NEW}\nAICC-RESULT ${c.values[0]} {"ok":false,"helper":"0.2.0","checks":[{"name":"frames","ok":false}]}\n` } : base.answer(c)) }) as FakeHost],

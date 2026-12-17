@@ -12,7 +12,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { HELPER_ONLY_STEP, ROUTE_WHY, loginShellKind, postConnectShell, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
-import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 import { ROUTE_REASON_STATE } from '../../../src/main/update-handover'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -32,7 +32,7 @@ const machineOf = (shell: string): RemoteMachineRecord => ({ ...MACHINE, shell, 
 const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const COMMAND = 'cd /srv/app && eval (direnv export fish)'
-const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const NEW: PersistentStanding = { marked: false, configUnderTmux: false }
 const tab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 
 describe('LEG39 PR 2: postConnectShell names the shell that runs a post-connect command on a POSIX machine', () => {
@@ -104,8 +104,8 @@ describe('LEG39 PR 2: every kind of tab on such a machine goes through the helpe
     })
 
     it(`${shell} (${kind}): a session an earlier build left under tmux is attached to (the step is the launch's own), the command never run`, () => {
-      const r = tab({ machine, ssh: { ...PERSISTENT, postCommand: COMMAND }, standing: { ...NEW, sessionUnderTmux: true } })
-      expect(r).toMatchObject({ via: 'helper', machine, kind: 'away', noReattach: true, tmux: { reason: 'sessionUnderTmux' } })
+      const r = tab({ machine, ssh: { ...PERSISTENT, postCommand: COMMAND }, standing: { ...NEW, configUnderTmux: true } })
+      expect(r).toMatchObject({ via: 'helper', machine, kind: 'away', noReattach: true, tmux: { reason: 'configUnderTmux' } })
     })
   }
 
@@ -126,8 +126,8 @@ describe('LEG39 PR 2: the reason postCommandShell is gone from every map', () =>
     }
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): `postCommandOpens` and `password` are the last two shapes that left the list, so it is empty.
-  it('the NOT-YET list is empty: no remote tab takes the usual SSH path any more', () => {
-    expect([...REMOTE_NOT_YET]).toEqual([])
+  // 2.1.3-beta.40 (lane LEG39, PR 6): the NOT-YET list and its class are deleted with the old path; no reason has the class.
+  it('no reason is of a class that took the old SSH path: the classes are machine, helper and refused', () => {
+    for (const [k, v] of Object.entries(REMOTE_ROUTE_REASONS)) expect(['machine', 'helper', 'refused'], k).toContain(v.class)
   })
 })

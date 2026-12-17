@@ -23,7 +23,7 @@ import { createClaudePackage } from '../../src/main/providers/claude'
  *
  * Layered rather than substituted so the capability-backing check still finds
  * the methods a partial fake omits (`listHistorySessions`,
- * `configureRemoteSettings`, ...) -- a fake that only needs to intercept
+ * `deployStatuslineScript`, ...) -- a fake that only needs to intercept
  * `buildSpawnCommand` should not have to restate the rest.
  *
  * It takes BOTH mechanisms below, and the comment used to name only one.

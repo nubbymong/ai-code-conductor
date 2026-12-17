@@ -1,4 +1,4 @@
-// tests/unit/main/statusline-watcher-cleanup.test.ts
+// tests/unit/main/statusline-watcher-cleanup.test.ts (the status file's cleanup and sweep, session-signals/status-file.ts)
 // R-009 minor: per-session status files must be reapable (cleanupStatusFile) and
 // the watcher must sweep stale status files at boot so the 5s poll fan-out can't
 // grow unbounded for the life of the install.
@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// statusline-watcher imports electron + several main-process modules at load.
+// status-file.ts imports electron + several main-process modules at load.
 // None are exercised by cleanupStatusFile / sweepStaleStatusFiles, so stub the
 // heavy ones so the module resolves in a unit context.
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
@@ -20,7 +20,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => tmp,
 }))
 
-import { cleanupStatusFile, sweepStaleStatusFiles } from '../../../src/main/statusline-watcher'
+import { cleanupStatusFile, sweepStaleStatusFiles } from '../../../src/main/session-signals/status-file'
 
 function statusDir(): string { return path.join(tmp, 'status') }
 function writeStatus(sessionId: string, ageMs: number): string {

@@ -1010,7 +1010,7 @@ describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.3
 describe('input typed while detached: a lone Enter goes PROMPT_ENTER_DELAY_MS after the frame before it at the attach again (a Claude Code terminal)', () => {
   beforeAll(() => { registerProvider({ id: 'claude', runScreen: CLAUDE_RUN_SCREEN } as unknown as SessionProvider) })
   afterAll(() => { _resetProviderRegistryForTest() })
-  const REQUEST = `Please use the fetch_host_screenshot tool to fetch ${'x'.repeat(100)} and look at it.`
+  const REQUEST = `Please read the file ${'x'.repeat(100)} and tell me what it says.`
   /** Let the streams run a while, firing only the timers due now. */
   const turns = async (k = 40): Promise<void> => {
     for (let i = 0; i < k; i++) {

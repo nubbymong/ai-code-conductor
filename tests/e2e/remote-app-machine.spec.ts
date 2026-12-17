@@ -2767,7 +2767,7 @@ if (HOSTS) {
         whys: rc1Whys(id, pasteFrom),
       }
       expect(held, 'the clipboard does not hold the picture written to it').toBe(true)
-      expect(['pasted', 'sent', 'not-pasted', 'fetch']).toContain(pasted.outcome)
+      expect(['pasted', 'sent', 'not-pasted']).toContain(pasted.outcome)
 
       // The readings: every why-not-ready word main logged for the tab, and whether each decision reached the fake CLI by the row's end.
       const whys = rc1Whys(id, launchFrom)

@@ -19,7 +19,7 @@
  * ticks ask, and never twice at once. For an account it does not hold,
  * nothing is read: the strip says "not available" with the reason.
  *
- * Pure but for what its deps do: the caller (statusline-watcher.ts) hands the
+ * Pure but for what its deps do: the caller (session-signals/helper-status.ts) hands the
  * usage read, from the usage source of the tab's provider package
  * (providers/types.ts RemoteAccountUsage; one reader per source).
  */

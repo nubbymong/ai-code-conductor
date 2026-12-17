@@ -2,8 +2,8 @@
  * E2E (#546): the USER-VISIBLE fixed state, exercised in the REAL app + REAL
  * xterm (no mocks) — a drag selects terminal text and right-click copies it.
  *
- * What #546 changes (unit-tested in ssh-mouse-parity / classic-mouse-env /
- * ssh-tmux): the SSH launch now sets CLAUDE_CODE_DISABLE_MOUSE and forces tmux
+ * What #546 changed (unit-tested then in ssh-mouse-parity / classic-mouse-env /
+ * ssh-tmux, deleted with the old SSH path in 2.1.3-beta.40): the SSH launch set CLAUDE_CODE_DISABLE_MOUSE and forces tmux
  * `mouse off`, so the remote program never turns xterm's mouse tracking on. With
  * mouse tracking off, xterm owns the mouse and selection works — the parity the
  * fix restores for SSH sessions. This test proves that end state in the real
@@ -12,8 +12,8 @@
  * SCOPE / honesty:
  *  - This drives a LOCAL shell-only PTY (an SSH remote can't be stood up in the
  *    harness). It proves the renderer-side CONSEQUENCE of the fix's lever
- *    (tracking off ⇒ selection works); that the main process actually sets that
- *    lever for SSH is covered by the unit tests above.
+ *    (tracking off ⇒ selection works); that the session helper's launch sets
+ *    that lever is covered by classic-mouse-env.test.ts.
  *  - The BUG state (tracking ON ⇒ selection suppressed) is NOT e2e'd: on Windows
  *    a local ConPTY shell does not forward an application mouse-mode DECSET to
  *    xterm (verified — no ESC[< mouse report reaches the PTY), so the tracking

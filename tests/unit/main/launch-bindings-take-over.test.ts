@@ -142,7 +142,7 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
   providerCapability: () => ({ enabled: true }),
   tryGetProvider: (id: string) => ({
-    statusPostUrl: (sid: string, _r: unknown, port: number) => `http://127.0.0.1:${port}/status?cccSessionId=${sid}&token=new-run`,
+    statusPostUrl: (sid: string, port: number) => `http://127.0.0.1:${port}/status?cccSessionId=${sid}&token=new-run`,
     // B1d: the registry's Codex provider writes a kept hook file again (a session served while its tab is not shown).
     ...(id === 'codex' ? { rewriteSessionHooks: (dir: string, sid: string, port: number, secret: string) => { if (h.rewriteFails) return null; h.rewrites.push([dir, sid, port, secret]); return { hookFile: path.join(dir, 'hook.json'), dispose: () => { h.disposed.push(dir) } } } } : {}),
   }),

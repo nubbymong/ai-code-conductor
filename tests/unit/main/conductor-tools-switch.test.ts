@@ -83,7 +83,7 @@ describe('the built-in tools switches', () => {
   })
 
   it('keeps only saved true/false group switches (anything else reads as on)', () => {
-    setRead('ok', { conductorTools: { vision: false, canvas: true, hostTransfer: 'no', claudeReview: null } })
+    setRead('ok', { conductorTools: { vision: false, canvas: true, codexReview: 'no', claudeReview: null } })
     expect(mod.readConductorToolSwitches()).toEqual({ master: true, switches: { vision: false, canvas: true } })
     setRead('ok', { conductorTools: 'off' })
     expect(mod.readConductorToolSwitches()).toEqual({ master: true, switches: {} })

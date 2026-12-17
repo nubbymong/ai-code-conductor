@@ -94,7 +94,6 @@ const fakeClaude = {
   buildSpawnCommand: () => ({ cmd: 'fake-shell', args: [], env: { ...providerEnv } }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-  getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
   remoteLaunch: realClaude.remoteLaunch,
   // The launch part of a local session (SessionProvider.spawnPart): pty-manager folds the launch's fields by it.
   spawnPart: realClaude.spawnPart,

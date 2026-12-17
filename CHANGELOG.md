@@ -11,10 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.40] - 2026-12-17
 
+### Warnings
+- The Host screenshots switch in Agent tools is gone, with the tool it turned on: a session, one on another machine included, can no longer read a picture from this computer's screenshots folder. A choice saved in your settings stays in the file and does nothing. Alt+V and Snap are unchanged: they put the picture on the machine through the session helper.
+
+> The older way of starting a tab on another machine is removed. Every tab there runs through the session helper on its machine, so the app no longer types setup into a host's terminal or opens a reverse tunnel. Your saved configs are read as before and nothing in them is rewritten.
+
 ### Added
 - Services, Advanced has This week under Freezes today (betas): the causes that froze the app in the last seven days, each with how many times it came and how long it held the app, a New mark on a cause the week before did not have, and Copy for the rows. When a cause keeps coming back (3 times, or 60 seconds, in the week), or a background process of the app uses over 5 percent of a core for six hours in a row, the Services part of the title bar says Slow in amber, and a press opens Services at This week. It says it once for each cause until you open Services, and never as a toast. A window freeze, a freeze while the PC itself was busy, and the window's, the graphics process's and the main process's own CPU never raise it. A stable build shows none of this.
 
 ### Changed
+- The ssh and tmux way of starting a tab on another machine is removed from the app. A tab there starts through its machine's session helper, or starts nothing and says why on the tab. The update still reads every field of an older config, and a session an older version left running under tmux is still ended from the update's Machines page.
+- A session on another machine reaches the Conductor's tools, its status line and its attention signal through the session helper only. The older shim, hook and key file the app wrote into a host's Claude folder, and the reverse tunnel, are gone. What an older version left on a host is not touched.
+- The Feature Guide, the tips, the tour and the user guide no longer describe the older start: the partner shell's typed cd, a Terminal only tab's command typed at a first prompt, a tmux the app fetched or pushed, and the tmux scrollback view.
 - The update check asks GitHub's public address only. When that gets no answer (a timeout, a network error or a server error) it asks once more after 3 seconds, so a check takes at most 23 seconds. Each ask ends after 10 seconds, also when the reply stops part way or only trickles in, which could leave the check waiting for ever. A 404, a 403 and the hourly limit are answers and are not asked again. The GitHub CLI is no longer used to check for an update or to download one; the rule that nothing is installed without the release's CHECKSUMS.txt is unchanged.
 - A check that could not ask GitHub is logged as information with its reason, not as an error. The hourly limit is said once for each time it resets. Anything else that goes wrong in the check is still an error.
 - A freeze with nothing in flight now says whose it was, in Freezes today and in the record: App when the app's own work used most of it, PC busy when the PC was loaded or the app's watchdog could not run, and Not tracked when it was a wait inside Windows. The record in freezes.jsonl carries the main thread's CPU time in the freeze, the watchdog's worst late look and the PC's load (a line from an older version still reads).

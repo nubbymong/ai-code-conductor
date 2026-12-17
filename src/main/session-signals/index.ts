@@ -9,10 +9,13 @@
 //   status.ts  the status line fan-out (deliverStatus) and its two sinks. The
 //              sinks are not re-exported here, so a status sink cannot be
 //              taken for the hook route's (setHookTranscriptPathSink): set
-//              them through statusline-watcher.ts, which re-exports them.
+//              them from status.ts directly.
+//   status-post.ts, helper-status.ts, status-file.ts   the three ways a status
+//              line arrives (the MCP /status post, a helper tab's frames, the
+//              local status file fallback) and the one shape filter each passes
+//              (2.1.3-beta.40: they were statusline-watcher.ts).
 // It moves meaning only: every transport (the gateway, the session helper,
-// the status file watch, the MCP /status ingest, the SSH sentinel) stays
-// where it was.
+// the status file watch, the MCP /status ingest) stays where it was.
 import { setHookFeedEmit, setHookTranscriptPathSink, startHookSignals } from './hooks'
 
 export { onHookEvent, hookEvent, transcriptPath, helperHookEvent, endHelperHooks, dropHelperRings, hookFeedBuffer, helperHooksTaken } from './hooks'

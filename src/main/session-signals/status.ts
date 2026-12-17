@@ -1,10 +1,9 @@
 // src/main/session-signals/status.ts
-// What a status line means, once src/main/statusline-watcher.ts has parsed and
-// sanitised it (ADR-030 component row 13; 2.1.3-beta.8, section A2). The body
-// of the watcher's old fan-out, moved here as it was; the watcher keeps the
-// parsing, the sanitising, the file watch and dispatchSSHStatuslineUpdate, and
-// calls deliverStatus where it called the fan-out. The two sinks moved with it
-// and are re-exported from the watcher for the code that imports them there.
+// What a status line means, once it has been parsed and sanitised (ADR-030
+// component row 13; 2.1.3-beta.8, section A2). Every delivery calls
+// deliverStatus after its shape filter: the /status post (status-post.ts), the
+// status file watch (status-file.ts) and a helper tab's frames
+// (helper-status.ts). The two sinks are set from main's boot.
 import type { BrowserWindow } from 'electron'
 
 import { decorateStatuslineWithColour } from '../account-color'

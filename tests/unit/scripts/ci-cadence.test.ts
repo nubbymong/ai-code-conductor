@@ -224,9 +224,8 @@ describe('ci.yml: a label change does not restart the tests', () => {
       const ctx = pr(action, { labels: ['ci-run'], label: 'desktop-tested' })
       expect(runs('desktop-gate', ctx), action).toBe(true)
       // A skipped job reports "skipped" under its own name, over an earlier red
-      // result for the same commit: these two run again instead (about a minute).
+      // result for the same commit: this one runs again instead (about a minute).
       expect(runs('changelog', ctx), action).toBe(true)
-      expect(runs('ssh-smoke', ctx), action).toBe(true)
     }
     expect(runs('desktop-gate', push())).toBe(false)
   })

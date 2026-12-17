@@ -6,7 +6,7 @@
  *   1. The hooks gateway (earliest + exact): lifts `transcript_path` from every
  *      hook POST (incl. SessionStart) BEFORE redaction.
  *   2. The statusline bridge (continuous + exact): the per-session status JSON
- *      now carries `transcriptPath`, fanned out by statusline-watcher.
+ *      now carries `transcriptPath`, fanned out by the status fan-out (session-signals/status.ts).
  *
  * Both are "exact" sources. Per session this module:
  *   - debounces rapid duplicate notifications (coalesce a burst into one bind);

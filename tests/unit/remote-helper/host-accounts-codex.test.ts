@@ -67,7 +67,7 @@ const CLAUDE_VIA: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async 
 const base = {
   resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   runScreen: CLAUDE_RUN_SCREEN,
 }
 const claude = { ...base, id: 'claude', displayName: 'Claude', remoteLaunch: { ...claudeRemoteLaunch, accounts: () => CLAUDE_VIA } } as unknown as SessionProvider

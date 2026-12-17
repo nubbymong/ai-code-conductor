@@ -11,8 +11,7 @@
  *  - It is off in a packaged app, and when the app cannot say whether it is
  *    packaged; off for any value but 1.
  *  - Off: a Snap writes nothing. On: one file, under a name of its own,
- *    unmarked and not on the fetch list, so the sweep and the fetch timers
- *    never take it from under the CI check.
+ *    unmarked, so the sweep never takes it from under the CI check.
  *
  * Mutants this must catch: the switch read at each press (a later env change
  * turns it on); the packaged check dropped; a Snap writing its file with the
@@ -59,8 +58,8 @@ async function load(o: { env: string | undefined; app: undefined | { isPackaged:
   else process.env[ENV] = o.env
   h.app = o.app
   const capture = await import('../../../../src/main/screenshot-capture')
-  const sweep = await import('../../../../src/main/pictures-sweep')
-  return { capture, sweep }
+  const pictures = await import('../../../../src/shared/pictures')
+  return { capture, pictures }
 }
 
 beforeEach(() => { fs.rmSync(FOLDER, { recursive: true, force: true }) })
@@ -99,8 +98,8 @@ describe('the switch: unpackaged, and CCC_E2E_SNAP_FILE=1, and nothing else', ()
     }
   })
 
-  it('on: each Snap also writes one file of its own, unmarked and off the fetch list; clearing the switch afterwards changes nothing', async () => {
-    const { capture, sweep } = await load({ env: '1', app: { isPackaged: false } })
+  it('on: each Snap also writes one file of its own, unmarked; clearing the switch afterwards changes nothing', async () => {
+    const { capture, pictures } = await load({ env: '1', app: { isPackaged: false } })
     expect(capture.snapWritesTestFile()).toBe(true)
     delete process.env[ENV]
     expect(capture.snapWritesTestFile()).toBe(true)
@@ -110,7 +109,7 @@ describe('the switch: unpackaged, and CCC_E2E_SNAP_FILE=1, and nothing else', ()
     expect(files).toHaveLength(2)
     for (const f of files) {
       expect(f).toMatch(/^screenshot-\d+-[0-9a-f]{8}\.jpg$/)
-      expect(sweep.isPendingFetchPicture(f)).toBe(false)
+      expect(pictures.isTempPictureName(f)).toBe(false)
       expect(fs.readFileSync(path.join(FOLDER, f), 'utf8')).toBe('jpeg')
     }
   })

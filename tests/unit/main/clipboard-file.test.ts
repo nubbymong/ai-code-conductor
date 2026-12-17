@@ -5,7 +5,7 @@
 // Windows rules are checked on every OS.
 import { describe, it, expect } from 'vitest'
 import { hostname } from 'os'
-import { uriListToPaths, isClipboardFilePath, pickPasteableImage, mimeForImage } from '../../../src/main/clipboard-file'
+import { uriListToPaths, isClipboardFilePath, pickPasteableImage } from '../../../src/main/clipboard-file'
 
 const onWindows = process.platform === 'win32'
 
@@ -167,17 +167,6 @@ describe('pickPasteableImage', () => {
     for (const p of ['/a/a.png', '/a/a.jpg', '/a/a.jpeg', '/a/a.gif', '/a/a.webp', '/a/a.bmp']) {
       expect(pickPasteableImage([p], () => 1024), p).toEqual({ path: p })
     }
-  })
-})
-
-describe('mimeForImage', () => {
-  it('maps the allowed extensions case-insensitively', () => {
-    expect(mimeForImage('a.png')).toBe('image/png')
-    expect(mimeForImage('a.GIF')).toBe('image/gif')
-    expect(mimeForImage('a.bmp')).toBe('image/bmp')
-    expect(mimeForImage('a.webp')).toBe('image/webp')
-    expect(mimeForImage('a.jpeg')).toBe('image/jpeg')
-    expect(mimeForImage('a.unknown')).toBe('image/jpeg')
   })
 })
 

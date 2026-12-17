@@ -105,8 +105,8 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     // options, then the system ones when node-pty throws).
     expect(codexLaunch).toContain("    const spawnCodexPty = (conptyOptions: ConptySpawnOptions): pty.IPty => spawnAgentPty({ sessionId, kind: 'codex' }, spawnCmd, commandLine ?? spawnArgs, {\n      name: 'xterm-256color',\n      cols,\n      rows,\n      cwd: codexCwd,\n      env: spawnEnv,\n      ...conptyOptions,\n    })\n")
     expect(codexLaunch.match(/spawnCodexPty\(/g)).toHaveLength(2)
-    // SSH: node-pty's own, untouched.
-    expect(src.match(/pty\.spawn\(sshBin/g)).toHaveLength(1)
+    // No SSH start of its own: a remote tab goes through the session helper's door (PR 6).
+    expect(src).not.toContain('pty.spawn(ssh')
     expect(src).toContain("import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'\n")
   })
 })

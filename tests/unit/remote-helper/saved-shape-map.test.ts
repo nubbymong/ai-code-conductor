@@ -5,14 +5,14 @@
  * Connection saved), a tab kind, a machine and the tab's standing, with its
  * outcome written BY HAND: through the session helper (its holder's kind,
  * anchored, no re-attach, another helper to update first), nothing started
- * (its reason), or a start on the old path (its reason).
+ * (its reason).
  *
  * The saved config goes through main's own reader (update-handover.ts
  * savedSshOf: the block a tab's start is bound to), then the real
- * routeSshTab. Rows that start nothing or start on the old path are started
- * too, through remoteHelperPty with stand-in deps: the old path is a null
- * answer, nothing started is a note, and neither makes an exec (a machine
- * that is not added is never connected to).
+ * routeSshTab. Rows that start nothing are started too, through
+ * remoteHelperPty with stand-in deps: nothing started is a note, and makes
+ * no exec (a machine that is not added is never connected to). 2.1.3-beta.40
+ * (lane LEG39, PR 6): the old SSH path is deleted, so there is no third kind.
  *
  * The shapes come from tests/live/master-connectivity-cases.csv by the rule
  * tests/live/seed-matrix-configs.mjs uses (Standard or Tmux, key or
@@ -32,7 +32,7 @@ import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { savedSshOf } from '../../../src/main/update-handover'
 import { partnerSshOf } from '../../../src/shared/multi-spawn-rule'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
-import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, type RemoteRouteReason } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, type RemoteRouteReason } from '../../../src/shared/remote-machines'
 import { SAVED, type Saved, type SavedName } from '../../fixtures/upgrade/shapes'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeSsh } from './fake-ssh'
@@ -143,10 +143,9 @@ type Kind = 'cli' | 'second' | 'terminal' | 'partner' | 'signIn'
 
 const STANDINGS = {
   new: undefined,
-  kept: { marked: true, sessionUnderTmux: false, configUnderTmux: false },
-  tmux: { marked: false, sessionUnderTmux: true, configUnderTmux: false },
-  restored: { marked: false, sessionUnderTmux: false, restoredUnmarked: true, configUnderTmux: false },
-  cfgTmux: { marked: false, sessionUnderTmux: false, configUnderTmux: true },
+  kept: { marked: true, configUnderTmux: false },
+  restored: { marked: false, restoredUnmarked: true, configUnderTmux: false },
+  cfgTmux: { marked: false, configUnderTmux: true },
 } satisfies Record<string, PersistentStanding | undefined>
 type StandingName = keyof typeof STANDINGS
 
@@ -161,7 +160,6 @@ type PasswordCase = 'ok' | 'app' | 'oldSsh' | 'config' | 'absent'
 
 type Want =
   | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string; step?: string }
-  | { via: 'today'; reason: Key }
   | { via: 'nothing'; reason: Key }
 
 const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true; readShell?: true; tmux?: Key; container?: string; step?: string } = {}): Want => ({ via: 'helper', kind, ...more })
@@ -227,18 +225,15 @@ const ROWS: Row[] = [
   r('persistent', 'cli', 'none', NONE('notAdded')),
   r('persistent', 'cli', 'failed', NONE('notChecked')),
   // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux is attached to through the helper, not kept.
-  r('persistent', 'cli', 'linuxOff', TMUX('sessionUnderTmux'), { standing: 'tmux' }),
   r('persistent', 'cli', 'linuxOff', TMUX('restoredUnmarked'), { standing: 'restored' }),
   r('persistent', 'cli', 'linuxOn', H('away', { anchored: true, noReattach: true }), { standing: 'restored' }),
   r('persistent', 'cli', 'linuxOff', TMUX('configUnderTmux'), { standing: 'cfgTmux' }),
-  r('persistent', 'cli', 'linuxOn', TMUX('sessionUnderTmux', { anchored: true }), { standing: 'tmux' }),
   r('persistent', 'cli', 'linuxOn', TMUX('configUnderTmux', { anchored: true }), { standing: 'cfgTmux' }),
   r('persistent', 'cli', 'linuxUnread', TMUX('restoredUnmarked'), { standing: 'restored' }),
   r('persistent', 'cli', 'linuxUnknown', TMUX('configUnderTmux'), { standing: 'cfgTmux' }),
-  r('persistent', 'cli', 'mac', TMUX('sessionUnderTmux'), { standing: 'tmux' }),
   r('persistent', 'cli', 'otherHelper', TMUX('configUnderTmux', { otherHelper: true }), { standing: 'cfgTmux' }),
   // A Windows machine has no tmux: no standing holds a tab there.
-  r('persistent', 'cli', 'winCmd', H('until-ended'), { standing: 'tmux' }),
+  r('persistent', 'cli', 'winCmd', H('until-ended'), { standing: 'cfgTmux' }),
   r('persistent', 'cli', 'none', NONE('notAdded'), { standing: 'cfgTmux' }),
   r('persistent', 'cli', 'linuxOff', H('until-ended'), { standing: 'kept' }),
   r('persistent', 'cli', 'linuxUnread', H('until-ended'), { standing: 'kept' }),
@@ -249,9 +244,8 @@ const ROWS: Row[] = [
   r('persistent', 'cli', 'noBuild', NONE('noHelper'), { standing: 'kept' }),
   r('persistent', 'second', 'linuxUnread', H('away', { noReattach: true })),
   r('persistent', 'second', 'linuxUnknown', NONE('cleanUpUnknown')),
-  r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'tmux' }),
-  r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'restored' }),
   r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'cfgTmux' }),
+  r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'restored' }),
   r('persistent', 'terminal', 'linuxUnread', H('away')),
   r('persistent', 'terminal', 'linuxUnknown', H('away')),
   r('persistent', 'partner', 'linuxOn', H('away', { anchored: true })),
@@ -478,36 +472,26 @@ function outcomeOf(route: Route, helperOnly: boolean): Want {
   return { via: route.via, reason: route.reason }
 }
 
-/** The outcome a sign-in tab reads: it never takes the old path, so a route that would starts nothing. */
-function signInOutcome(w: Want): Want {
-  return w.via === 'today' ? { via: 'nothing', reason: w.reason } : w
-}
 
 const label = (row: Row): string => `${row.saved} ${row.kind} on ${row.machine}${row.standing ? ` (${row.standing})` : ''}${row.password ? ` password ${row.password}` : ''}`
 
 // ── The closed lists ────────────────────────────────────────────────────────
 
 /** Reasons no route rule gives, each with why: the start gives `launch`
- *  (index.ts, a launch through the helper it could not make); and from the cutover the three the old path
- *  once took go through the helper all the same. (`windowsShell` is given from 2.1.3-beta.39, LEG39 PR 3.) */
+ *  (index.ts, a launch through the helper it could not make); and the three
+ *  sudoNotByName, windowsSudo and cleanUpUnread, which go through the helper all the same. (`windowsShell` is given from 2.1.3-beta.39, LEG39 PR 3.) */
 // 2.1.3-beta.39: a container that is stopped, one the helper cannot run in and an engine that cannot be run are read at the START (container.ts),
 // not by a route rule; the one Not found row waits for a saved shape that writes a container name (the Add container page, PR 3), and
 // route-container-ref.test.ts has its rows.
 // 2.1.3-beta.39 (lane CPC39): `containerCommandFailed` is read at the START too: the step on the machine ended with a status other than 0, so the container is not entered.
 const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread', 'containerNotFound', 'containerStopped', 'containerNotSupported', 'containerNoEngine', 'containerSudo', 'containerCommandFailed']
 
-/** The NOT-YET list, by hand, with the shape that hits each key: it can only
- *  shrink (a lane that lifts a key takes it off here and off the map). */
-const NOT_YET_BY_HAND: Record<string, string> = {
-  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): the last two keys left, so nothing is on the list: no saved shape starts on the old path from the route.
-}
-
 describe('the closed lists', () => {
   const keys = Object.keys(ROUTE_WHY) as Key[]
 
   it('every reason has exactly one class, and the map names no other', () => {
     expect([...keys].sort()).toEqual(Object.keys(REMOTE_ROUTE_REASONS).sort())
-    for (const k of keys) expect(['machine', 'helper', 'refused', 'notYet'], k).toContain(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class)
+    for (const k of keys) expect(['machine', 'helper', 'refused'], k).toContain(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class)
   })
 
   it('every reason is the outcome of a row, or on the list of reasons no rule gives', () => {
@@ -515,35 +499,9 @@ describe('the closed lists', () => {
     for (const k of keys) expect(outcomes.has(k) !== GIVEN_BY_NO_RULE.includes(k), k).toBe(true)
   })
 
-  it('the NOT-YET list is the one by hand, which is empty: no row starts on the old path, and no key ever does', () => {
-    expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // Neither of the last two is on the list: a command that opens a shell and a password sign-in the app cannot run start through the helper or start nothing.
-    expect(REMOTE_NOT_YET).not.toContain('postCommandOpens')
-    expect(REMOTE_NOT_YET).not.toContain('password')
-    // 0 (2.1.3-beta.39, lane LEG39, PR 4 and PR 5: the last two keys left the list: `postCommandOpens` (a shell of the closed table has the CLI start inside it, any other starts nothing) and `password` (a password sign-in the app cannot run starts nothing, and says No password sign-in or Update ssh)). Before it: 1 (2.1.3-beta.39, lane LEG39, PR 4: `postCommandOpens` left the list: a shell of the closed table has the CLI start inside it, any other starts nothing). Before it: 2 (2.1.3-beta.39, lane LEG39 PR 2: `postCommandShell` left the list: a post-connect command on a login shell outside the sh family runs through the helper, in fish and the csh family by wrappers of their own, in any other through the machine's sh). Earlier: 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
-    expect(REMOTE_NOT_YET).toHaveLength(0)
-    // No row starts on the old path: nothing in the route gives that answer now (the `today` class stays in route.ts until the deletion lane).
-    for (const row of ROWS) expect(row.want.via, label(row)).not.toBe('today')
-  })
-
-  // The old path's deletion waits for the NOT-YET list to be empty, so each key names the PR that lifts it ("a later step" gives it no owner).
-  it('each container key on the NOT-YET list names the PR that lifts it; containerPostCommand is lifted (CPC39), and its replacement is a machine reason with a Retry', () => {
-    for (const k of REMOTE_NOT_YET) {
-      const lift = REMOTE_ROUTE_REASONS[k].lift ?? ''
-      if (lift.startsWith('CON39:')) expect(lift, k).toMatch(/\bPR [0-9]+\b/)
-    }
-    expect(Object.keys(REMOTE_ROUTE_REASONS)).not.toContain('containerPostCommand')
-    expect(REMOTE_ROUTE_REASONS.containerCommandFailed).toMatchObject({ class: 'machine' })
-  })
-
-  it('a reason no rule gives is never a NOT-YET one; the three the old path once took are of the helper class', () => {
-    for (const k of GIVEN_BY_NO_RULE) expect(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class, k).not.toBe('notYet')
-    for (const k of ['sudoNotByName', 'windowsSudo', 'cleanUpUnread'] as const) expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
-  })
-
-  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux is attached to by the helper; the route gives these three, in its `tmux`, so each is a row's outcome.
-  it('the three keys of a session under tmux are of the helper class, given by a rule (a row names each), and no row sends one to the old path', () => {
-    for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
+  // 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux is attached to by the helper; the route gives these two, in its `tmux`, so each is a row's outcome.
+  it('the two keys of a session under tmux are of the helper class, given by a rule (a row names each), and no row starts nothing for one', () => {
+    for (const k of ['restoredUnmarked', 'configUnderTmux'] as const) {
       expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
       expect(GIVEN_BY_NO_RULE, k).not.toContain(k)
       expect(ROWS.some((row) => row.want.via === 'helper' && row.want.tmux === k), k).toBe(true)
@@ -553,7 +511,7 @@ describe('the closed lists', () => {
 
   it('prints the counts by class', () => {
     const by = keys.reduce<Record<string, number>>((n, k) => ({ ...n, [REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class]: (n[REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class] ?? 0) + 1 }), {})
-    console.log(`[saved-shape-map] reasons ${keys.length}; by class ${JSON.stringify(by)}; not yet ${REMOTE_NOT_YET.length}; given by no rule ${GIVEN_BY_NO_RULE.length}`)
+    console.log(`[saved-shape-map] reasons ${keys.length}; by class ${JSON.stringify(by)}; given by no rule ${GIVEN_BY_NO_RULE.length}`)
     expect(keys.length).toBeGreaterThan(0)
   })
 })
@@ -561,7 +519,7 @@ describe('the closed lists', () => {
 describe('every saved SSH shape, mapped by hand', () => {
   it.each(ROWS.map((row) => [label(row), row] as const))('%s', (_name, row) => {
     const got = outcomeOf(routeSshTab(inputOf(row)), row.kind === 'second')
-    expect(row.kind === 'signIn' ? signInOutcome(got) : got).toEqual(row.want)
+    expect(got).toEqual(row.want)
   })
 
   it('the table is not empty, and every row is a different case', () => {
@@ -582,7 +540,7 @@ describe('every saved SSH shape, mapped by hand', () => {
   })
 })
 
-// ── The start itself: nothing started or the old path, with stand-in deps ──
+// ── The start itself: nothing started, with stand-in deps ───────────────────
 
 let logs: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
@@ -609,9 +567,9 @@ function plugIn(row: Row): FakeSsh {
  *  tab (the tmux standings are the app's own memory of earlier starts), not
  *  a sign-in tab (its own door), not one whose update failed earlier (the
  *  update module's memory). */
-const STARTED = ROWS.filter((row) => row.want.via !== 'helper' && (row.standing ?? 'new') !== 'tmux' && row.standing !== 'restored' && row.standing !== 'cfgTmux' && row.kind !== 'signIn' && MACHINES[row.machine].updateFailed !== true)
+const STARTED = ROWS.filter((row) => row.want.via !== 'helper' && row.standing !== 'restored' && row.standing !== 'cfgTmux' && row.kind !== 'signIn' && MACHINES[row.machine].updateFailed !== true)
 
-describe('the start itself: the old path is a null answer, nothing started is a note, and neither makes an exec', () => {
+describe('the start itself: nothing started is a note, and makes no exec', () => {
   beforeEach(() => {
     logs = []
     registerProvider({
@@ -643,10 +601,17 @@ describe('the start itself: the old path is a null answer, nothing started is a 
       ...(kept ? { remoteVia: 'helper' } : {}),
       configId: 'cfg1',
     } as never, 100, 30)
-    if (row.want.via === 'today') expect(pty).toBeNull()
-    else expect(remoteHelperFlowState(id)).toMatchObject({ nothing: true })
+    expect(remoteHelperFlowState(id)).toMatchObject({ nothing: true })
     expect(runner.calls).toHaveLength(0)
     pty?.kill()
     forgetRemoteHelperTab(id)
+  })
+})
+
+describe('the reasons of the closed lists keep their classes', () => {
+  it('a container config\'s own command that fails is a machine reason with a Retry; containerPostCommand is gone; the three the old path once took are of the helper class', () => {
+    expect(Object.keys(REMOTE_ROUTE_REASONS)).not.toContain('containerPostCommand')
+    expect(REMOTE_ROUTE_REASONS.containerCommandFailed).toMatchObject({ class: 'machine' })
+    for (const k of ['sudoNotByName', 'windowsSudo', 'cleanUpUnread'] as const) expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
   })
 })

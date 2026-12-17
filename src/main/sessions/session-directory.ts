@@ -59,7 +59,7 @@
  * by the launch that names it (the account identity module's capture, the
  * launch bindings' lease bind, pty-manager.ts for a plain shell) and by a
  * start through the helper or a status line on another machine
- * (setRunAccount: statusline-watcher.ts, the account identity module), read
+ * (setRunAccount: session-signals/helper-status.ts, the account identity module), read
  * by every store that held a copy. A fact of the tab: kept across a run's end
  * (a kill, an exit, a Restart, a Switch's gap, the session's end), which it
  * keeps the record for, and let go of by the tab's close (markTabClosed),
@@ -268,12 +268,10 @@ export interface Run {
  *  too; a hold that fails after the spawn leaves the fact as said); on
  *  another machine, through the session helper there (`remote-helper`: the
  *  remote helper module's start door answered, so a start that started
- *  nothing, a NOT-YET shape whose folder or user the old path refuses, or one
- *  that waits for that machine's helper update, is `remote-helper` too) or
- *  the old SSH path (`ssh`, a NOT-YET shape the old path took: said by that
- *  branch alone, pty-manager.ts, the one place the deletion removes; a
- *  remote launch whose route nobody said is `remote-helper`, never `ssh`). */
-export type LaunchRoute = 'local' | 'local-helper' | 'remote-helper' | 'ssh'
+ *  nothing, or one that waits for that machine's helper update, is
+ *  `remote-helper` too). 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path's
+ *  fourth value, `ssh`, is deleted with the path. */
+export type LaunchRoute = 'local' | 'local-helper' | 'remote-helper'
 
 /**
  * S2.8: what a run's launch said of itself. One per run, for every kind of
@@ -1050,8 +1048,7 @@ export function sayLaunch(id: string, said: LaunchSaid): void {
   if (said.designatedWorktree !== undefined && into.designatedWorktree === undefined) into.designatedWorktree = said.designatedWorktree
 }
 /** The adoption takes the spawn under way's launch facts for tab `id`, whole and frozen; null when none is under way.
- *  A route none said is this computer's own for a launch here and the session helper's for one on another machine:
- *  'ssh' is only ever said, by the old SSH branch (the one place that says it). */
+ *  A route none said is this computer's own for a launch here and the session helper's for one on another machine. */
 function takeLaunch(id: string): LaunchFacts | null {
   const u = underWay
   if (u?.id !== id) return null

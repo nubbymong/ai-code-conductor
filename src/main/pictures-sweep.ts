@@ -4,33 +4,25 @@
  *
  * `<resources folder>/screenshots` held every Snap, every paste on the old
  * SSH path and every vision screenshot an earlier build took, kept for good.
- * From this build the app keeps none. Four things live here:
+ * From 2.1.3-beta.32 the app kept none, but the old SSH path's fetch files; the
+ * app writes nothing there now (2.1.3-beta.40 deleted that path and its
+ * host fetch tool), and what is left in it is an earlier build's. Three
+ * things live here:
  *
- * 1. THE FETCH FILES (D21). The one file the app still writes there is the
- *    old SSH path's: a tab on that path gets the picture by the host fetch
- *    tool (fetch_host_screenshot), which reads it from this folder by name.
- *    Main writes it (writeTempPicture, or noteTempPicture for a copied image
- *    file), keeps its name on a list, and deletes it 60 seconds after the
- *    tool first fetches it (markPictureFetched) or 10 minutes after it was
- *    written, whichever comes first. Only names on that list are ever deleted
- *    this way.
- * 2. THE SWEEP (D22). At start, 10 minutes after start, and every hour, the
+ * 1. THE SWEEP (D22). At start, 10 minutes after start, and every hour, the
  *    files of the folder itself (never a sub-folder, never through a link)
  *    whose name carries the mark a build with this change puts on every name
  *    it writes (shared/pictures.ts TEMP_PICTURE_MARK), dated on or after the
  *    day the mark came in (TEMP_PICTURE_SINCE_MS), and older than the 10
  *    minutes above: a fetch file an earlier run of the app could not delete
- *    because it ended first. That earlier run may have been an OLDER build
+ *    because it ended first (the old SSH path's, deleted in 2.1.3-beta.40). That earlier run may have been an OLDER build
  *    (an update restarts the app), so the date is a fixed one and not this
  *    build's own. A picture an earlier build kept carries no mark and is
  *    never swept, whatever its date. The 10-minute pass is for a file that was
  *    younger than that when this run started.
- * 2b. THE QUIT (D21). The old SSH path's tunnel to the fetch tool ends with
- *    the app, so a fetch file still waiting then can never be fetched:
- *    removePendingFetchPictures deletes them all as the app quits.
- * 3. THE SUMMARY (D18): the app's pictures in the folder (the three name
+ * 2. THE SUMMARY (D18): the app's pictures in the folder (the three name
  *    prefixes), their count, their size and the oldest one's date.
- * 4. CLEAR (D17, D18): those pictures removed, on the user's press only.
+ * 3. CLEAR (D17, D18): those pictures removed, on the user's press only.
  *
  * Nothing here follows a link: a name is taken only when the folder's own
  * entry for it is a plain file, and removing a link would remove the link.
@@ -38,18 +30,16 @@
  */
 import * as fs from 'fs'
 import * as path from 'path'
-import { randomBytes } from 'crypto'
+
 import { getResourcesDirectory } from './data-paths'
 import { logInfo, logWarn } from './debug-logger'
 import {
-  isAppPictureName, isTempPictureName, tempPictureName, TEMP_PICTURE_SINCE_MS,
+  isAppPictureName, isTempPictureName, TEMP_PICTURE_SINCE_MS,
   type PicturesClearResult, type PicturesSummaryAnswer,
 } from '../shared/pictures'
 
-/** D21: a fetch file goes this long after the tool first fetches it... */
-export const FETCHED_PICTURE_MS = 60_000
-/** ...or this long after it was written, whichever comes first. The sweep
- *  leaves a marked file younger than this to its own timer. */
+/** A marked file younger than this is left to the pass after it (a fetch file
+ *  an older build wrote lives that long). */
 export const TEMP_PICTURE_MAX_MS = 10 * 60_000
 /** The sweep's period (L2.4). */
 export const PICTURES_SWEEP_EVERY_MS = 60 * 60_000
@@ -57,113 +47,6 @@ export const PICTURES_SWEEP_EVERY_MS = 60 * 60_000
 /** The folder, `<resources folder>/screenshots`. */
 export function picturesFolder(): string {
   return path.join(getResourcesDirectory(), 'screenshots')
-}
-
-// ---------------------------------------------------------------------------
-// 1. The fetch files (D21)
-// ---------------------------------------------------------------------------
-
-interface FetchFile {
-  file: string
-  writtenAt: number
-  fetchedAt: number | null
-  timer: ReturnType<typeof setTimeout> | null
-}
-
-/** The fetch files main wrote, by bare name. Only these are ever deleted
- *  by a fetch or by their time. */
-const fetchFiles = new Map<string, FetchFile>()
-
-function arm(name: string, entry: FetchFile, inMs: number): void {
-  if (entry.timer) clearTimeout(entry.timer)
-  entry.timer = setTimeout(() => removeFetchFile(name), Math.max(0, inMs))
-  entry.timer.unref?.()
-}
-
-/** Delete one fetch file main wrote, and forget it. A name not on the list
- *  is never touched. */
-function removeFetchFile(name: string): void {
-  const entry = fetchFiles.get(name)
-  if (!entry) return
-  fetchFiles.delete(name)
-  if (entry.timer) clearTimeout(entry.timer)
-  try {
-    fs.unlinkSync(entry.file)
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException | null)?.code
-    if (code !== 'ENOENT') logWarn(`[pictures] a fetch file could not be deleted (${code ?? 'error'}); the sweep takes it later`)
-  }
-}
-
-/** Put a file main just wrote in the folder on the fetch list, with its
- *  10-minute timer. */
-export function noteTempPicture(file: string, now: number = Date.now()): void {
-  const name = path.basename(file)
-  if (!isTempPictureName(name)) return
-  const entry: FetchFile = { file, writtenAt: now, fetchedAt: null, timer: null }
-  fetchFiles.set(name, entry)
-  arm(name, entry, TEMP_PICTURE_MAX_MS)
-}
-
-/**
- * Write a picture this build needs as a file (the old SSH path's fetch file,
- * or a Snap under the CI test switch) into the folder, under a marked name
- * of its own, readable by this user only, never over an existing file; put
- * it on the fetch list; answer its full path. Throws when it cannot be
- * written (the caller answers nothing to paste).
- */
-export function writeTempPicture(kind: 'screenshot' | 'clipboard', bytes: Buffer, ext: string, folder: string = picturesFolder()): string {
-  fs.mkdirSync(folder, { recursive: true })
-  const now = Date.now()
-  const file = path.join(folder, tempPictureName(kind, ext, now, randomBytes(4).toString('hex')))
-  fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 })
-  noteTempPicture(file, now)
-  return file
-}
-
-/**
- * The host fetch tool read `name` (a bare name in the folder). A fetch file
- * main wrote then goes 60 seconds after this first fetch, or at its
- * 10-minute mark if that is sooner; a second fetch moves nothing. A name not
- * on the list (a picture an earlier build kept) is left as it is.
- */
-export function markPictureFetched(name: string, now: number = Date.now()): void {
-  const entry = typeof name === 'string' ? fetchFiles.get(name) : undefined
-  if (!entry || entry.fetchedAt !== null) return
-  entry.fetchedAt = now
-  const left = entry.writtenAt + TEMP_PICTURE_MAX_MS - now
-  arm(name, entry, Math.min(FETCHED_PICTURE_MS, left))
-}
-
-/**
- * The app is quitting: the fetch tool's connection ends with it, so every
- * fetch file main wrote and has not deleted yet can never be fetched. Delete
- * them all now (only names on the list, as everywhere), and forget the list.
- * Answers how many were removed. Never throws.
- */
-export function removePendingFetchPictures(): number {
-  let removed = 0
-  for (const [name, entry] of [...fetchFiles]) {
-    if (entry.timer) clearTimeout(entry.timer)
-    fetchFiles.delete(name)
-    try {
-      fs.unlinkSync(entry.file)
-      removed++
-    } catch { /* gone already, or the next start's sweep takes it */ }
-  }
-  return removed
-}
-
-/** Test seam (no production caller): whether `name` is a fetch file main
- *  wrote and has not deleted yet. */
-export function isPendingFetchPicture(name: string): boolean {
-  return fetchFiles.has(name)
-}
-
-/** Test seam: forget the list and its timers. */
-export function _resetFetchPicturesForTest(): void {
-  for (const entry of fetchFiles.values()) if (entry.timer) clearTimeout(entry.timer)
-  fetchFiles.clear()
 }
 
 // ---------------------------------------------------------------------------
@@ -236,11 +119,6 @@ async function unlinkAll(files: PictureEntry[]): Promise<{ removed: PictureEntry
       const f = files[i + j]
       if (r === 'removed') removed.push(f)
       else if (r === 'left') left++
-      if (r === 'removed' || r === 'gone') {
-        const entry = fetchFiles.get(f.name)
-        if (entry?.timer) clearTimeout(entry.timer)
-        fetchFiles.delete(f.name)
-      }
     })
   }
   return { removed, left }

@@ -16,8 +16,8 @@
  *   (`program-update:changed`) when it changes: a release read, or a
  *   discovery that changed the install.
  * - `program-update:run`: a restart's install step, where the tab runs. A
- *   tab open through the session helper on another machine, or an SSH tab on
- *   the usual path naming an added machine, runs its CLI's own updater there
+ *   tab open through the session helper on another machine, or an SSH tab
+ *   naming an added machine, runs its CLI's own updater there
  *   through that machine's session helper (remote-helper updateRemoteProgram);
  *   any other runs the updater on this computer (program-update.ts), for the
  *   install discovery resolved, and discovery runs again once it passed (a

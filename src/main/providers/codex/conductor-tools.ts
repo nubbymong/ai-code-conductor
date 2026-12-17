@@ -10,7 +10,7 @@ import { AGENT_TOOL_ROWS } from '../../conductor-tools-groups'
  *  offered (the Agent tools page): a key that is absent is ON. */
 export interface ConductorToolSwitches {
   conductorToolsEnabled?: boolean
-  conductorTools?: { vision?: boolean; codexReview?: boolean; claudeReview?: boolean; hostTransfer?: boolean }
+  conductorTools?: { vision?: boolean; codexReview?: boolean; claudeReview?: boolean }
 }
 
 type SwitchKey = keyof NonNullable<ConductorToolSwitches['conductorTools']>
@@ -36,10 +36,6 @@ export interface CodexConductorTool {
 }
 
 export const CODEX_CONDUCTOR_TOOLS: ReadonlyArray<CodexConductorTool> = [
-  // Under Host screenshots (hostTransfer), as the server registers it: the
-  // switch is a row of its own on the Agent tools page (2.1.3-beta.39), and a
-  // saved off is read.
-  { name: 'fetch_host_screenshot', offered: (s) => switchOn(s, 'hostTransfer') },
   { name: 'claude_review', offered: (s) => switchOn(s, 'claudeReview') },
   ...CANVAS_TOOL_NAMES.map((name): CodexConductorTool => ({ name, offered: (s) => s.conductorToolsEnabled !== false })),
   // P4.2 (row 52): the vision tools under their switch, and the push to the

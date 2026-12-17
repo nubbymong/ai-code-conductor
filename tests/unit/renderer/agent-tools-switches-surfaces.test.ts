@@ -174,14 +174,14 @@ describe('the tips name the Agent tools page, not Settings, General', () => {
   })
 })
 
-// A comment that puts Host screenshots in the Vision row is read as the
-// switch's home by the next lane; since 2.1.3-beta.39 it is a row of its own.
-describe('no source comment puts the Host screenshots switch in the Vision row, or the tool toggles in Settings', () => {
+// A comment that puts a tool switch in the Vision row is read as the
+// switch's home by the next lane. (Host screenshots, once a row of its own, was
+// removed in 2.1.3-beta.40.)
+describe('no source comment puts a tool switch in the Vision row, or the tool toggles in Settings', () => {
   it.each([
     'src/main/conductor-mcp-server.ts',
     `src/main/providers/${SECOND}/conductor-tools.ts`,
     'src/renderer/stores/settingsStore.ts',
-    'src/renderer/utils/imageTransfer.ts',
   ])('%s', (file) => {
     const text = read(file)
     expect(text).not.toMatch(/Vision row/)

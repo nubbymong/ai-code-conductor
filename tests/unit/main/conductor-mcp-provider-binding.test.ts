@@ -94,7 +94,7 @@ function sseStatus(sessionId: string, token: string): Promise<number> {
 // no longer Claude's alone.
 const CLAUDE_ONLY = ['codex_review']
 const CODEX_ONLY = ['claude_review']
-const SHARED = 'fetch_host_screenshot'
+const SHARED = 'canvas_render'
 const NOW_BOTH = ['vision_status', 'vision_text', 'vision_screenshot', 'open_in_app_browser', 'canvas_render']
 
 describe('issueMcpSessionToken', () => {
@@ -189,7 +189,7 @@ describe('token issue sites', () => {
   it('no source outside the server names the direct minting function', () => {
     const files = Object.keys(SOURCES)
     expect(files.length).toBeGreaterThan(200)
-    expect(files.some((f) => f.endsWith('/src/main/providers/claude/ssh-shim.ts'))).toBe(true)
+    expect(files.some((f) => f.endsWith('/src/main/providers/claude/statusline.ts'))).toBe(true)
     const offenders = files.filter((f) => !f.endsWith('/src/main/conductor-mcp-server.ts') && /\bmcpSessionToken\b/.test(SOURCES[f]))
     expect(offenders).toEqual([])
   })

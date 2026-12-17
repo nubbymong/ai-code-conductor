@@ -146,7 +146,7 @@ function trustAccepted(state: Record<string, unknown>, keys: Set<string>, platfo
  * - Folder trust accepted in Claude Code's state file (~/.claude.json,
  *   projects, hasTrustDialogAccepted true) for `folder` or for any folder
  *   above it. Claude Code saves that flag when Yes is chosen in a folder other
- *   than the home folder (the remote trust pre-seed in ssh-shim.ts writes the
+ *   than the home folder (the session helper's trust pre-seed writes the
  *   same flag): the Windows install folder. Its own trust check walks up from
  *   the folder it starts in, so when a folder above the install folder is
  *   already trusted it asks nothing there and saves nothing for the install

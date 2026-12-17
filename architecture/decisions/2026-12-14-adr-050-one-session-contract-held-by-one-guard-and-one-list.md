@@ -208,7 +208,10 @@ same change.
   with a raised number a reviewer sees.
 - `pty-manager.ts` cannot grow by one line without the override label.
 - The Canvas service step, the old SSH path's deletion and S2.11 each start
-  from a closed list they may only shorten.
+  from a closed list they may only shorten. **As built in 2.1.3-beta.40
+  (ADR-059):** the old SSH path's deletion shortened it: `notHeld` 132 to 122,
+  `fixedRows` 51 to 41, the module-level stores of `pty-manager.ts` (RATCHET)
+  10 to 2, and `PTY_MANAGER_LINE_CAP` 6,595 to 2,519.
 - The names say what they do: `openSession`, `closeSessionKeys`,
   `markTabClosed`, and the rows `sessionKeys` and `closedMark`. The scope
   object, which held nothing of its own since S2.9, is gone.

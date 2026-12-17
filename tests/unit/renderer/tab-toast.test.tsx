@@ -482,7 +482,7 @@ describe('a canvas decision that did not reach the agent is the toast of its tab
   })
 
   it.each([
-    ['on its way at the idle prompt', { ...BUSY, reason: 'usual-ssh' }],
+    ['on its way at the idle prompt', { ...BUSY, reason: 'gateway-off' }],
     ['with the session helper', { key: 'abc123:R1', line: LINE, ended: false, withHolder: true }],
     ['offered, a reply open', { key: 'abc123:R1', line: LINE, ended: false, offered: true }],
   ])('one %s is not raised', async (_name, n) => {

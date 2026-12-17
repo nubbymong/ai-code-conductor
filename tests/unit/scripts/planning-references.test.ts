@@ -63,8 +63,6 @@ const FROZEN: Listed = {
   'helper/probes/c7-scenarios.json': { lines: 1, why: 'its sha256 is written into two recorded screens under helper/fixtures/screens/' },
   'helper/probes/h74-scenarios.json': { lines: 1, why: 'its sha256 is written into six recorded screens under helper/fixtures/screens/' },
   'helper/probes/p11-probe.cjs': { lines: 1, why: 'its sha256 is written into ADR-030' },
-  'src/main/statusline-watcher.ts': { lines: 5, why: 'the sweep was given no edit to this file; the next change given it rewrites these lines and lowers the count' },
-  'src/main/providers/claude/ssh-shim.ts': { lines: 5, why: 'the sweep was given no edit to this file; the next change given it rewrites these lines and lowers the count' },
 }
 
 type Hit = { path: string; line: number; text: string }

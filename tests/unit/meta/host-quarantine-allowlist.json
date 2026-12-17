@@ -414,10 +414,6 @@
     {
       "path": "tests/unit/session-state-read-failure.test.ts",
       "reason": "Through app code it saves the app's config; on Windows that runs icacls on folders under the test's temp root. One run on the test VM started: icacls.exe (9)."
-    },
-    {
-      "path": "tests/unit/ssh-spawn-records-mcp-credential.test.ts",
-      "reason": "Through app code it makes the app's install secret on its first canvas or record write, which saves the app's config; on Windows that runs icacls on folders under the test's temp root. One run on the test VM started: icacls.exe (2)."
     }
   ]
 }

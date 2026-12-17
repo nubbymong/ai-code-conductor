@@ -9,8 +9,9 @@
  * `tmux`). The REAL route decides (route.ts), fed as the window's start
  * feeds it.
  *
- * Fails: a shape of the list with no row, a shape of a seed with no row,
- * and a NOT-YET reason that is no row's outcome (the deletion's list).
+ * Fails: a shape of the list with no row, a shape of a seed with no row.
+ * 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path is deleted, so there is no
+ * list of shapes that still ran on it; the shapes stay, read as before.
  *
  * And the accounts: a config tied to no account signs in as the machine's
  * own sign-in; one tied to an account keeps the existing rule
@@ -25,7 +26,7 @@ import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { accountBinding } from '../../../src/main/remote-helper/host-accounts'
 import { tabAccountId } from '../../../src/main/remote-helper'
 import { savedSshOf } from '../../../src/main/update-handover'
-import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, type RemoteRouteReason } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, type RemoteRouteReason } from '../../../src/shared/remote-machines'
 import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
 import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../src/shared/account-state-words'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -50,12 +51,11 @@ const WHERE = { linux: LINUX, mac: MAC, windows: WINDOWS, zsh: { ...LINUX, shell
 type Where = keyof typeof WHERE
 
 /** The tab's standing: new; its config with a session left under tmux;
- *  restored with no mark of the helper; this run's earlier start on the old path. */
-const STANDING: Record<'new' | 'leftUnderTmux' | 'restored' | 'thisRun', PersistentStanding | undefined> = {
+ *  restored with no mark of the helper. */
+const STANDING: Record<'new' | 'leftUnderTmux' | 'restored', PersistentStanding | undefined> = {
   new: undefined,
-  leftUnderTmux: { marked: false, sessionUnderTmux: false, configUnderTmux: true },
-  restored: { marked: false, sessionUnderTmux: false, restoredUnmarked: true, configUnderTmux: false },
-  thisRun: { marked: false, sessionUnderTmux: true, configUnderTmux: false },
+  leftUnderTmux: { marked: false, configUnderTmux: true },
+  restored: { marked: false, restoredUnmarked: true, configUnderTmux: false },
 }
 type Standing = keyof typeof STANDING
 type Kind = 'cli' | 'terminal' | 'second'
@@ -74,7 +74,6 @@ const ROWS: Row[] = [
   r('key', 'terminal', 'linux', 'helper'), r('key', 'second', 'linux', 'helper'), r('winOs', 'terminal', 'windows', 'helper'),
   r('cd', 'cli', 'linux', 'helper'), r('winCd', 'cli', 'windows', 'helper'),
   r('sudoNamed', 'cli', 'linux', 'helper'), r('sudoScript', 'cli', 'linux', 'helper'), r('winSudo', 'cli', 'windows', 'helper'),
-  // NOT-YET shapes: the machine is added; Terminal only (and the partner) through the helper; the CLI on today's code, named on the tab.
   // 2.1.3-beta.39 (containers under machines): a container tab, a CLI tab (either assistant) and a Terminal only tab alike, goes through the helper placed in the container, on a Linux machine, a Mac and (PR 4: Docker Desktop, Linux containers) a Windows machine.
   r('docker', 'cli', 'linux', 'helper'), r('dockerSudo', 'cli', 'linux', 'helper'), r('runtime', 'cli', 'linux', 'helper'),
   r('docker', 'terminal', 'linux', 'helper'), r('dockerSudo', 'terminal', 'linux', 'helper'), r('runtime', 'terminal', 'linux', 'helper'),
@@ -110,7 +109,6 @@ const ROWS: Row[] = [
   // A session left under tmux: attached to through the helper, not kept, until it is ended (the page's End; the tab's own).
   r('persistent', 'cli', 'linux', 'configUnderTmux', { standing: 'leftUnderTmux' }),
   r('persistent', 'cli', 'linux', 'restoredUnmarked', { standing: 'restored' }),
-  r('persistent', 'cli', 'linux', 'sessionUnderTmux', { standing: 'thisRun' }),
   // Ended: the next start goes through the helper.
   r('persistent', 'cli', 'linux', 'helper', { standing: 'new' }),
 ]
@@ -152,19 +150,6 @@ describe('every config type after the page, by hand', () => {
   })
 
   // The list is empty (LEG39, PR 4 and PR 5): this holds for any key that is put on it again.
-  it('every NOT-YET reason is some row\'s outcome, and says the usual path', () => {
-    const got = new Set(ROWS.map((row) => row.want))
-    expect(REMOTE_NOT_YET.filter((k) => !got.has(k))).toEqual([])
-    for (const k of REMOTE_NOT_YET) expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Usual SSH path', action: null })
-  })
-
-  it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): postCommandOpens is refused (it starts nothing) and password starts nothing or goes through the helper, so the list is empty.
-    const notYet: string[] = []
-    expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
-    for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
-  })
-
   // 2.1.3-beta.39 (lane LEG39, PR 5): lifted. Nothing starts: the state and its one action are the tab's.
   it('a password sign-in the app cannot run is lifted: of the machine class, with No password sign-in and Edit config, or Update ssh and Check', () => {
     expect(REMOTE_ROUTE_REASONS.password).toEqual({ class: 'machine' })
@@ -173,8 +158,8 @@ describe('every config type after the page, by hand', () => {
     expect(REMOTE_ROUTE_STATES.oldSsh).toEqual({ state: 'Update ssh', action: 'check' })
   })
 
-  it('the three tmux keys are lifted: of the helper class with no lift, their tab says Under tmux with End (the page\'s End ends such a session too)', () => {
-    for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
+  it('the two tmux keys are lifted: of the helper class with no lift, their tab says Under tmux with End (the page\'s End ends such a session too)', () => {
+    for (const k of ['restoredUnmarked', 'configUnderTmux'] as const) {
       expect(REMOTE_ROUTE_REASONS[k]).toEqual({ class: 'helper' })
       expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Under tmux', action: 'end' })
     }

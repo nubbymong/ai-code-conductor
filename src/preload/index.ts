@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
-import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
+import { REMOTE_ROUTE_NOTE_MAX } from '../shared/remote-machines'
 import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
 import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
@@ -336,10 +336,9 @@ export interface ElectronAPI {
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
      *  with a local agent tab's configured folder, for the canvas roots its
-     *  kept session is served with meanwhile; 2.1.3-beta.19: a restored SSH
-     *  Persistent tab with no mark with its config id, which main then reads
-     *  as under tmux before the tab spawns). */
-    tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+     *  kept session is served with meanwhile; an SSH tab is named by its id
+     *  alone). */
+    tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => void
     /** The ids of the tabs an after-update restore brings
      *  back, named at the startup load, before any is restored: a session the
      *  update kept for one waits for it with no time limit from then. */
@@ -355,11 +354,11 @@ export interface ElectronAPI {
      *  Codex session's Plan mode /plan on another machine; only one of
      *  RemotePlanModeWhy's words reaches the callback. */
     onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
-    /** 2.1.3-beta.30: why this SSH tab's start took the
-     *  usual SSH path, and from 2.1.3-beta.38 (the remote cutover) why it
-     *  started nothing, as one line led by the reason's key
+    /** 2.1.3-beta.30: why this SSH tab's start started
+     *  nothing (from 2.1.3-beta.38, the remote cutover; until 2.1.3-beta.39 it
+     *  also said why a start took the usual SSH path), as one line led by the reason's key
      *  (shared/remote-machines.ts routeNoteOf); only a string of 1 to
-     *  REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback. */
+     *  REMOTE_ROUTE_NOTE_MAX characters reaches the callback. */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** A held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
@@ -381,7 +380,7 @@ export interface ElectronAPI {
     report: (report: import('../shared/service-health').PtyIntegrityReport) => void
   }
   /** 2.1.3-beta.34 (Restart session v2): what main has read of the harnesses' updates, and a restart's
-   *  install step where the tab runs (the tab, its harness and, for an SSH tab on the usual path, its
+   *  install step where the tab runs (the tab, its harness and, for an SSH tab, its
    *  machine; never a program, a path or a version). */
   programUpdate: {
     reading: () => Promise<import('../shared/program-update').ProgramUpdateReading | null>
@@ -1331,7 +1330,7 @@ const electronAPI: ElectronAPI = {
       if (typeof why === 'string' && (REMOTE_PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as RemotePlanModeWhy)
     }),
     onUsualPathNote: (sessionId, callback) => onChannel(ptyUsualPathNoteChannel(sessionId), (note: unknown) => {
-      if (typeof note === 'string' && note.length > 0 && note.length <= REMOTE_USUAL_PATH_NOTE_MAX) callback(note)
+      if (typeof note === 'string' && note.length > 0 && note.length <= REMOTE_ROUTE_NOTE_MAX) callback(note)
     }),
     onHeldTerminalLost: (callback) => onChannel(IPC.PTY_HELD_TERMINAL_LOST, (sessionId: unknown) => {
       if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 200) callback(sessionId)

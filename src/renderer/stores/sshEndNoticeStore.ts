@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { readSshEndRemoteResult } from '../../shared/ssh-end-result'
 import { manualContainerStopCommand } from '../../shared/container-command'
+import { tmuxExactTarget } from '../../shared/ssh-tmux-persistence'
 import { randomId } from '../../shared/id'
 
 // The one End outcome the user has to act on (live T24, 2026-09-25): the
@@ -21,12 +22,32 @@ export interface SshEndNotice {
   /** The command that stops this session's Claude in that container, run on
    *  the host: built here from the session id and the validated name only. */
   command: string
+  /** Absent: a container's sudo (above). */
+  kind?: 'container'
 }
+
+/**
+ * 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): a session an earlier build
+ * left running under tmux, which Remove of its Remote Resumable card could not
+ * end (the machine was not reached, or is not one added to the app, or the
+ * config no longer reaches it). The card goes either way; this says the
+ * session may still run, and the command that ends it by hand.
+ */
+export interface SshTmuxEndNotice {
+  id: string
+  kind: 'tmux'
+  /** `user@host` as the entry recorded it, shown as text only. */
+  host: string
+  /** `tmux kill-session` on the session's exact target (shared/ssh-tmux-persistence.ts), built from the session id only. */
+  command: string
+}
+
+export type SshEndNoticeAny = SshEndNotice | SshTmuxEndNotice
 
 interface SshEndNoticeState {
   /** Oldest first; the dialog shows the first. */
-  notices: SshEndNotice[]
-  show: (n: SshEndNotice) => void
+  notices: SshEndNoticeAny[]
+  show: (n: SshEndNoticeAny) => void
   dismiss: () => void
 }
 
@@ -42,13 +63,27 @@ export const useSshEndNoticeStore = create<SshEndNoticeState>((set) => ({
   dismiss: () => set((s) => ({ notices: s.notices.slice(1) })),
 }))
 
+/** Where a left-running session was recorded (its Remote Resumable entry's user and host): given by Remove of its card only. */
+export interface LeftRunning { host: string; username: string }
+
 /**
  * Read what End did and, for 'container-needs-sudo', queue the notice. Every
  * other outcome, and any result that fails validation, shows nothing: End has
  * always been best-effort and silent when it finishes normally.
  */
-export function reportSshEndResult(sessionId: string, result: unknown): void {
+export function reportSshEndResult(sessionId: string, result: unknown, left?: LeftRunning): void {
   const r = readSshEndRemoteResult(result)
+  // A left-running session that End did not end (the call named it): the one case where 'failed' and 'no-target' are
+  // shown. For any other End they show nothing (a tab the helper holds has nothing to end; its answer is 'no-target').
+  if (left && (r?.outcome === 'failed' || r?.outcome === 'no-target')) {
+    useSshEndNoticeStore.getState().show({
+      id: randomId(),
+      kind: 'tmux',
+      host: `${left.username}@${left.host}`,
+      command: `tmux kill-session -t ${tmuxExactTarget(sessionId)}`,
+    })
+    return
+  }
   if (!r || r.outcome !== 'container-needs-sudo' || !r.container) return
   const command = manualContainerStopCommand(sessionId, r.container.engine, r.container.name)
   if (!command) return
@@ -69,10 +104,10 @@ export function reportSshEndResult(sessionId: string, result: unknown): void {
  * resume entry): the order is the contract. Never throws (no preload in tests
  * or early boot, or a failed invoke).
  */
-export function endRemoteAndReport(sessionId: string, target: string | { sessionId: string; configId?: string }): void {
+export function endRemoteAndReport(sessionId: string, target: string | { sessionId: string; configId?: string }, left?: LeftRunning): void {
   try {
     const pending = window.electronAPI?.ssh?.endRemote?.(target)
-    void Promise.resolve(pending).then((r) => reportSshEndResult(sessionId, r)).catch(() => {})
+    void Promise.resolve(pending).then((r) => reportSshEndResult(sessionId, r, left)).catch(() => {})
   } catch {
     /* preload not available: the caller still closes */
   }

@@ -87,14 +87,12 @@ describe('provider registry (main core)', () => {
     // Each session.* key names its OWN backing method, so the rule is not
     // vacuous across the block: launch is backed by every session provider,
     // ssh (2.1.3-beta.25 phase 2) only by one whose remote launch through the
-    // session helper has a launch, never by the usual SSH path's
-    // configureRemoteSettings alone.
+    // session helper has a launch.
     expect(packageRegistrationProblem(pkg('codex', { ...fullCaps(), 'session.launch': { state: 'supported' } }))).toBeNull()
     expect(packageRegistrationProblem(pkg('codex', { ...fullCaps(), 'session.history': { state: 'supported' } }))).toBeNull()
     const sshCaps = { ...fullCaps(), 'session.ssh': { state: 'supported' as const } }
     expect(packageRegistrationProblem(pkg('codex', sshCaps))).toMatch(/session\.ssh is supported but the session provider has no remoteLaunch\.launch\(\)/)
     const withSession = (extra: Record<string, unknown>) => pkg('codex', sshCaps, { session: { ...fakeSession('codex'), ...extra } as ProviderPackage['session'] })
-    expect(packageRegistrationProblem(withSession({ configureRemoteSettings: () => '' }))).toMatch(/no remoteLaunch\.launch\(\)/)
     expect(packageRegistrationProblem(withSession({ remoteLaunch: {} }))).toMatch(/no remoteLaunch\.launch\(\)/)
     expect(packageRegistrationProblem(withSession({ remoteLaunch: { launch: 'not a function' } }))).toMatch(/no remoteLaunch\.launch\(\)/)
     expect(packageRegistrationProblem(withSession({ remoteLaunch: { hostReads: () => [], launch: () => ({}) } }))).toBeNull()

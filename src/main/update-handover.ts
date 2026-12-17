@@ -41,7 +41,6 @@ import type { DetachedRemoteLiveness } from '../shared/types'
 
 /** Each route reason as the notice's state (a closed set the renderer words). */
 export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> = Object.freeze({
-  sessionUnderTmux: 'notKept',
   restoredUnmarked: 'notKept',
   configUnderTmux: 'notKept',
   cleanUpUnknown: 'notChecked',

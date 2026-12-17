@@ -2,8 +2,9 @@
  * beta.33 S2.1.1: the teardown ledger.
  *
  * What pty-manager.ts holds for a session, read as real state, after each way
- * the session ends. The 40 facts are its module-level stores (35 since
- * beta.34 S2.2, 32 since S2.4), the tab record's four in the session directory
+ * the session ends. The 32 facts are its module-level stores (35 since
+ * beta.34 S2.2, 32 since S2.4; the eight of the old SSH path went with it in
+ * 2.1.3-beta.40, lane LEG39, PR 6), the tab record's four in the session directory
  * (the run, the pending start, the Restart mark and the live mark), its run's
  * input since S2.4 (the launch line's hold, the writes held behind it, the
  * last submitted write), each under the name it had as a store, and the
@@ -23,11 +24,10 @@
  * reader (which reads the directory's record since S2.2), and
  * the PTY integrity count's reset or end.
  *
- * Tab kinds (11): this computer through node-pty (terminal, Claude Code, the
+ * Tab kinds (9): this computer through node-pty (terminal, Claude Code, the
  * second provider), the same three through the session helper on this
- * computer (a fake manager), legacy SSH (Claude Code, terminal), and a tab
- * through the helper on another machine (Claude Code, the second provider,
- * terminal). Endings (8): P1, P2, P3.1, P3.2, P3.3, P7.1, P7.2, P7.3 (the
+ * computer (a fake manager), and a tab through the helper on another machine
+ * (Claude Code, the second provider, terminal). Endings (8): P1, P2, P3.1, P3.2, P3.3, P7.1, P7.2, P7.3 (the
  * plan's section 1.4 table). The real pty-manager, launch bindings, session
  * registry and pty:kill handler; node-pty, electron and the app's neighbours
  * faked; nothing is started.
@@ -251,7 +251,7 @@ vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => {
 })
 
 const pm = await import('../../../src/main/pty-manager')
-const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, getSshFlow, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds } = pm
+const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds } = pm
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { sessionStoresForTest, sessionRunForTest, lifecycleCore, SESSION_STORE_NAMES } = await import('../../../src/main/sessions/launch-bindings')
 type Fact = keyof typeof SESSION_STORE_NAMES
@@ -265,7 +265,6 @@ const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
 const { remoteSessionId } = await import('../../../src/main/remote-helper/session')
 const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
 const { FakeHolder } = await import('../main/session-helper-fake-holder')
-const { entrySentinel } = await import('../../../src/shared/container-command')
 
 /** The second provider's id, and a name pty-manager.ts spells with its word. */
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
@@ -279,7 +278,7 @@ const claimedFor = (sessionId: string): string => `1b2c3d4e-0000-4000-8000-${cre
 const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
 
 // ---------------------------------------------------------------------------
-// The 40 facts and their lifetime classes (plan 2.3 and 2.4).
+// The 32 facts and their lifetime classes (plan 2.3 and 2.4).
 // ---------------------------------------------------------------------------
 
 /** When a fact is let go:
@@ -288,25 +287,19 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
  *    held behind it, the last submitted write), let go when the run stops being
  *    the session's process: at a kill and at the session's end here, and at a
  *    write error too (part 2's P8);
- *  - killTail: at a kill's tail (T4) only; a natural exit leaves it;
- *  - kept: at a kill's tail, unless the setup mark is kept (a kill that is not
- *    a close, no tmux, no End sent: pty-manager.ts endLiveRun's keepSetupMark);
- *    never at a natural exit;
  *  - gone: when that process's exit is reported, or its grace passes;
  *  - end: at the session's end (T5), which a grace with no exit runs when the
  *    process is gone by the process table (S2.6 flipped H2);
  *  - start: when the pending start lands or is cancelled;
  *  - restart: when the next spawn of the id starts, or the session's end takes it;
  *  - bounded: never at an ending (a bounded or weak record, kept for the tab). */
-type Klass = 'run' | 'input' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
+type Klass = 'run' | 'input' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
 const CLASS: Record<Fact, Klass> = {
   ptySessions: 'run', launchPendingSessions: 'input', pendingWrites: 'input', recentWrites: 'input', shellOnlyProfileHolds: 'run',
-  sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
+  lastResumeTarget: 'run',
   launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
   refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
   notIndexedSessions: 'run', claudeTranscripts: 'run', claudeFolders: 'run',
-  sshTmuxWrappedBySession: 'killTail', endDispatchedBySession: 'killTail',
-  sshTargetBySession: 'kept', sshSetupTargetBySession: 'kept',
   agentRunFolders: 'gone', windowClosersOnExit: 'gone', endingRuns: 'gone',
   livePtySessions: 'end', sessionMeta: 'end', indexedRuns: 'end', gatewayTokens: 'end',
   refreshWaitSpawns: 'start', restartKills: 'restart',
@@ -318,14 +311,11 @@ const FACTS = Object.keys(SESSION_STORE_NAMES) as Fact[]
  *  process, its grace with no exit, the session's end, a pending start landing. */
 type Point = 'kill' | 'gone' | 'grace' | 'end' | 'land'
 interface At { fired: ReadonlySet<Point>; /** the kill was a close */ close: boolean }
-function releases(k: Klass, at: At, before: Snap): boolean {
+function releases(k: Klass, at: At): boolean {
   const kill = at.fired.has('kill')
-  const keepSetupMark = !at.close && before.sshSetupTargetBySession === true && before.sshTmuxWrappedBySession !== true && before.endDispatchedBySession !== true
   switch (k) {
     case 'run': return kill || at.fired.has('end')
     case 'input': return kill || at.fired.has('end')
-    case 'killTail': return kill
-    case 'kept': return kill && !keepSetupMark
     case 'gone': return at.fired.has('gone') || at.fired.has('grace')
     case 'end': return at.fired.has('end') || at.fired.has('grace')
     case 'start': return at.fired.has('land')
@@ -355,7 +345,7 @@ const seenHeld = new Set<Fact>()
 const holesSeen = new Set<Hole>()
 /** The named rows besides the ledger's own, each met at least once (the acquisition guard). */
 const rowsMet = new Set<string>()
-const ROWS = ['P7 keeps the SSH targets under a setup mark', 'the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
+const ROWS = ['the lease goes when its process does', 'carry: not ended while the old run ends', 'carry: ended after its exit', 'carry: ended after the grace', 'carry: the kept conversation survives the kill']
 /** The rows this file proves by a call (a spy, or a fake's count), each by name: not by state. The public answers snap() cross-checks are not counted here. */
 const byCall = new Set<string>()
 const viaCall = (row: string): void => { byCall.add(row) }
@@ -405,7 +395,7 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
   for (const f of FACTS) {
     const label = `${kind} ${ending} ${point}: ${f} (${CLASS[f]})`
     const hole = holeAt(kind, ending, point, f)
-    if (releases(CLASS[f], at, before)) {
+    if (releases(CLASS[f], at)) {
       if (hole) {
         // The hole is real here: what the session held, it still holds. Its fix flips this row.
         if (before[f]) { expect(now[f], `${label} is hole ${hole.id}: still held`).toBe(true); holesSeen.add(hole) }
@@ -467,7 +457,7 @@ interface Run {
 }
 interface Kind {
   name: string
-  family: 'node-pty' | 'helper-here' | 'ssh' | 'helper-remote'
+  family: 'node-pty' | 'helper-here' | 'helper-remote'
   /** Start the session and have it acquire what its kind acquires. */
   start(id: string): Run | Promise<Run>
   /** The spawn options, for a respawn and a prepared spawn. */
@@ -543,67 +533,12 @@ const helperAsked: string[] = []
 /** A respawn's own launch is under way (its questions to the helper are the launch's, not the ending's). */
 let inLaunch = false
 const launching = async <T>(go: () => T | Promise<T>): Promise<T> => { inLaunch = true; try { return await go() } finally { inLaunch = false } }
-const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
-const CONTAINER = { type: 'container', engine: 'docker', container: 'ledger-test' }
 const NO_LEASE = 'its launch takes no account lease: only the second provider\'s launch on this computer does'
 const NO_CLAIM = 'its watcher claims no conversation: only the second provider\'s launch on this computer does'
 const NOT_HERE = 'its launch runs on the other machine, which holds the lease and the claim (part 2: the neighbours)'
 /** A tab on this computer that is handed no lease and claims no conversation. */
 const RUN_KEYS = (stand: StandIn): Keys => ({ runs: [stand.handle], leases: [], conversations: [], cannot: { takenLeases: NO_LEASE, uncertainConversations: NO_CLAIM } })
 
-/** Legacy SSH (node-pty runs ssh): Claude Code set up inside a container on its host (its setup mark kept past a
- *  kill that is not a close), the same left running in tmux, and a terminal whose End was sent. */
-function sshKinds(): Kind[] {
-  return [
-    {
-      name: 'ssh Claude Code', family: 'ssh',
-      holds: ['ptySessions', 'sshNonceBySession', 'sshEntryNonceBySession', 'sshFlows', 'sshOscBuffers', 'sshTargetBySession', 'sshSetupTargetBySession', 'livePtySessions', 'sessionMeta'],
-      options: () => ({ ssh: { ...SSH, runtime: CONTAINER } }),
-      start(id) {
-        spawnPty(win, id, this.options() as never)
-        const stand = lastRun()
-        stand.feed('dev@host:~$ ')
-        getSshFlow(id)!.runPostCommand()
-        vi.advanceTimersByTime(201)
-        const nonce = pm._getSshEntryNonceForTest(id)!
-        stand.feed(`${entrySentinel(nonce, 'IN')}\r\nroot@0a1b2c3d4e5f:/# `)
-        getSshFlow(id)!.launchClaude()
-        stand.feed(`${entrySentinel(nonce, 'HERE')}\r\n`)
-        vi.advanceTimersByTime(301)
-        // A read that ends inside a sentinel's opening: held for the next.
-        stand.feed('ok \x1b]9999;')
-        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
-      },
-    },
-    {
-      name: 'ssh Claude Code left running in tmux', family: 'ssh',
-      holds: ['ptySessions', 'sshNonceBySession', 'sshFlows', 'sshTargetBySession', 'sshSetupTargetBySession', 'sshTmuxWrappedBySession', 'livePtySessions', 'sessionMeta'],
-      options: () => ({ ssh: SSH }),
-      start(id) {
-        spawnPty(win, id, this.options() as never)
-        const stand = lastRun()
-        getSshFlow(id)!.launchClaude()
-        vi.advanceTimersByTime(300)
-        stand.feed(`setup ok ${pm._getSshNonceForTest(id)} tmux=path\r\n`)
-        vi.advanceTimersByTime(1800)
-        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
-      },
-    },
-    {
-      name: 'ssh terminal', family: 'ssh',
-      holds: ['ptySessions', 'sshNonceBySession', 'sshFlows', 'sshOscBuffers', 'sshTargetBySession', 'endDispatchedBySession', 'livePtySessions', 'sessionMeta'],
-      options: () => ({ ssh: SSH, shellOnly: true }),
-      start(id) {
-        spawnPty(win, id, this.options() as never)
-        const stand = lastRun()
-        stand.feed('dev@host:~$ \x1b]9999;')
-        // Its End was sent (the remote session ended over a second connection).
-        void pm.endSshRemote(id)
-        return { keys: RUN_KEYS(stand), exit: () => stand.exit(0) }
-      },
-    },
-  ]
-}
 const fakeManager = new Proxy({
   routesPlain: () => true, routesAgents: () => true, holdsFor: () => false, endingFor: () => false,
   spawn: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
@@ -750,11 +685,6 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       }
       const killed = snap(id, keys)
       expectLedger(kind.name, ending, 'killed', before, killed, at(['kill']))
-      // A sweep leaves an SSH tab's setup mark and its targets (a Restart or a quit keeps them for a close or an End to come).
-      if (before.sshSetupTargetBySession && !before.sshTmuxWrappedBySession && !before.endDispatchedBySession) {
-        expect([killed.sshSetupTargetBySession, killed.sshTargetBySession], `${kind.name} ${ending}: the SSH targets under a setup mark`).toEqual([true, true])
-        rowsMet.add('P7 keeps the SSH targets under a setup mark')
-      }
       // The grace with no exit (the stand-in's timers; a helper tab's exit comes from its holder).
       if (fake) {
         await tick(GRACE)
@@ -814,7 +744,6 @@ function cells(kinds: Kind[], first: number): void {
     for (const ending of ENDINGS) {
       it(`${kind.name}, ${ending}`, async () => {
         vi.useFakeTimers()
-        if (kind.family === 'ssh') h.osPlatform = 'linux'
         await drive(kind, first + k, ending)
       })
     }
@@ -831,11 +760,6 @@ describe('the teardown ledger: this computer, through the session helper (a fake
   afterAll(() => { setSessionHelper(null) })
   afterEach(endAll)
   cells(localKinds('helper-here'), 3)
-})
-
-describe('the teardown ledger: legacy SSH', () => {
-  afterEach(endAll)
-  cells(sshKinds(), 6)
 })
 
 /** A tab through the session helper on another machine: the real remote launch over a fake ssh, held by a fake holder. */
@@ -1027,14 +951,13 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets, exactly, an
   // 11 since S2.7.2: the Claude Code transcript and folder are its run part's, the resume target a respawn kept its tab
   // slot's, and the indexed run and the not-indexed mark two facts of the tab's record (session-directory.ts Slots).
   // 10 since S2.7.4: the shell-only profile hold is its run's (session-directory.ts Run.profileHold).
-  // Left: the eight SSH stores, the uncertain conversations and the taken leases.
+  // 2 since 2.1.3-beta.40 (lane LEG39, PR 6): the eight stores of the old SSH path went with that path. Left: the
+  // uncertain conversations and the taken leases.
   // Exact since S2.10 (equal, not at most), so a store moved out lowers the number in the same change and none is
-  // added unseen. Who takes each of the ten: the eight stores of the old SSH path (sshNonceBySession,
-  // sshEntryNonceBySession, sshFlows, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession,
-  // sshTmuxWrappedBySession, sshOscBuffers) go with that path (beta.39); the two not keyed by a tab (the taken leases,
-  // by lease; the uncertain conversations, by conversation) leave with the doors named after the second provider
-  // (S2.11, the second provider's parity on the session contract).
-  const RATCHET = 10
+  // added unseen. The two left are not keyed by a tab (the taken leases, by lease; the uncertain conversations, by
+  // conversation): they leave with the doors named after the second provider (S2.11, the second provider's parity on the
+  // session contract).
+  const RATCHET = 2
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 
@@ -1074,9 +997,9 @@ describe('the reader', () => {
     for (const f of keyed) expect(asked[f], `${f} over a key`).toBe(false)
   })
 
-  it('is kept away from every provider: lifecycleCore carries none of its stores, nor the password-bearing SSH targets', () => {
+  it('is kept away from every provider: lifecycleCore carries none of its stores', () => {
     const core = lifecycleCore() as unknown as Record<string, unknown>
-    for (const name of ['ledgerStores', 'sshTargetBySession', 'sshSetupTargetBySession']) expect(name in core, `lifecycleCore carries ${name}`).toBe(false)
+    for (const name of ['ledgerStores']) expect(name in core, `lifecycleCore carries ${name}`).toBe(false)
   })
 })
 
