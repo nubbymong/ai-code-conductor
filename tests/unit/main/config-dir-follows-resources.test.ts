@@ -69,6 +69,7 @@ vi.mock('../../../src/main/account-profiles', async () => {
       fs.mkdirSync(dir, { recursive: true })
     },
     hardenCredentialDir: () => {},
+    hardenCredentialDirForWrite: () => true,
     hardenCredentialFile: (file: string) => { h.hardened.push(file) },
   }
 })
