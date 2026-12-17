@@ -16,7 +16,10 @@
 // against 3.44 % from their cycles, and the GPU process 6.14 % against 3.66 %.
 // The sampler also reads each process's CPU cycle count
 // (QueryProcessCycleTime), which is charged exactly, and the cycles per second
-// of that counter: CPU is taken from the cycles wherever both samples of an
+// of that counter. The counter has one rate on a machine, so one rate serves a
+// whole results folder (cycleRate: the highest any window's header read, since
+// a window read on a busy machine reads the rate low); CPU is taken from the
+// cycles wherever both samples of an
 // interval have them (source 'cycles'), and from the ticks only where they do
 // not (source 'windows', neither a lower nor an upper bound). Chromium's own
 // per-process figure (app.getAppMetrics, appCpuByRole) counts the same cycles.
@@ -49,19 +52,46 @@ function normalizeRow(raw) {
   return row
 }
 
-/** A sample file (JSON lines): its header, its ticks (each with how long the
- *  process query took) and its process rows. A byte order mark is dropped. */
+/** A sample file (JSON lines): its header (the last one; `headers` holds every header, as a file another
+ *  run appended to has several), its ticks (each with how long the process query took) and its process
+ *  rows. A byte order mark is dropped. */
 function parseSampleText(text) {
-  const out = { header: null, ticks: [], rows: [] }
+  const out = { header: null, headers: [], ticks: [], rows: [] }
   for (const line of String(text).replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (!line.trim()) continue
     let o
     try { o = JSON.parse(line) } catch { continue }
-    if (o.kind === 'header') out.header = o
+    if (o.kind === 'header') { out.header = o; out.headers.push(o) }
     else if (o.kind === 'tick') out.ticks.push(o)
     else if (o.kind === 'p') out.rows.push(normalizeRow(o))
   }
   return out
+}
+
+/** How far under the processor's own MHz the highest reading may be and still be read as at rest. */
+const RATE_AT_REST_TOLERANCE = 0.02
+
+/**
+ * The cycle counter's rate for one machine's readings (one results folder): cycles a second, and where
+ * the figure came from. The counter has one fixed rate on a machine; the sampler measures it again at the
+ * start of every window, on a thread that spins, and a busy machine takes the core from that thread, so a
+ * window read under load reads low and every percentage of that window reads high. So the rate is one for
+ * the folder: the highest of its windows' own readings (the one read on the quietest core), or, when even
+ * that is more than 2 % under the processor's own MHz (no window was read at rest), the MHz as cycles a
+ * second, marked. `lowest` is the lowest reading, beside it. A header with no rate counts for nothing;
+ * with no rate in any, `perSec` is null and the CPU is Windows' own time, as for a sampler without cycles.
+ * Never carried from one folder to another: pass one folder's headers.
+ */
+function cycleRate(headers) {
+  const hs = (headers || []).filter((h) => h && typeof h === 'object')
+  const rates = hs.map((h) => Number(h.cyclesPerSec)).filter((v) => Number.isFinite(v) && v > 0)
+  const mhzs = hs.map((h) => Number(h.mhz)).filter((v) => Number.isFinite(v) && v > 0)
+  const mhz = mhzs.length ? Math.max(...mhzs) : null
+  if (!rates.length) return { perSec: null, source: null, highest: null, lowest: null, mhz, windows: 0 }
+  const highest = Math.max(...rates)
+  const lowest = Math.min(...rates)
+  if (mhz !== null && highest < mhz * 1e6 * (1 - RATE_AT_REST_TOLERANCE)) return { perSec: mhz * 1e6, source: 'mhz', highest, lowest, mhz, windows: rates.length }
+  return { perSec: highest, source: 'highest', highest, lowest, mhz, windows: rates.length }
 }
 
 /** A process is its pid AND its start time: Windows reuses pids, and a reused
@@ -481,7 +511,7 @@ function fixed(v, d = 1) {
 }
 
 module.exports = {
-  MB, normalizeRow, parseSampleText, procKey, cpuPercent, cpuSample, ratePerSec, mean, percentile, summarizeByRole,
+  MB, normalizeRow, parseSampleText, cycleRate, procKey, cpuPercent, cpuSample, ratePerSec, mean, percentile, summarizeByRole,
   appCpuByRole, metricsObject, perfMetricsDelta, profileSelfTimes, attributeProfile, functionTimes, frameLabel,
   unescapedBackticks, backtickCounts, topLevelName, topLevelNamer, markdownTable, fixed,
 }

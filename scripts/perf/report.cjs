@@ -121,12 +121,14 @@ function roleFunction(parsed, ctx, record, runRec) {
 }
 
 /** The samples of [from, to] by role. Only the range's own ticks: a sample file another run appended
- *  to must not add that run's processes as zeros. CPU from the cycle counts where the header gives
- *  the counter's rate. */
-function analyseSamples(parsed, ctx, record, runRec, range) {
+ *  to must not add that run's processes as zeros. CPU from the cycle counts at `cyclesPerSec`: the
+ *  results folder's one rate (A.cycleRate; null when the folder has none, and then Windows' own time).
+ *  Without one given, the rate the file's own header read, which is only the right rate for a window
+ *  read on a quiet machine: a window read under load reads it low and its percentages high. */
+function analyseSamples(parsed, ctx, record, runRec, range, cyclesPerSec) {
   const roleOf = roleFunction(parsed, ctx, record, runRec)
-  const cyclesPerSec = parsed.header && Number(parsed.header.cyclesPerSec) > 0 ? Number(parsed.header.cyclesPerSec) : null
-  return { header: parsed.header, roles: A.summarizeByRole(parsed.rows, { ...range, roleOf, cyclesPerSec }).sort(byRoleOrder) }
+  const own = parsed.header && Number(parsed.header.cyclesPerSec) > 0 ? Number(parsed.header.cyclesPerSec) : null
+  return { header: parsed.header, roles: A.summarizeByRole(parsed.rows, { ...range, roleOf, cyclesPerSec: cyclesPerSec === undefined ? own : cyclesPerSec }).sort(byRoleOrder) }
 }
 
 /** CPU per role from the app's own figures between two snapshots, as a plain object; empty when
@@ -235,11 +237,11 @@ const sweepWord = (s) => (!s.length ? 'no' : s.some((x) => x.where === 'in') ? '
  * marks around it; its renderer figures from its own Performance readings. The reduced part is
  * valid only when the page took the emulation.
  */
-function abParts(ab, parsed, ctx, record, runRec) {
+function abParts(ab, parsed, ctx, record, runRec, cyclesPerSec) {
   const r = ab.result || {}
   const m = r.marks || {}
   const part = (name, from, to, a, b, metrics) => {
-    const cell = { roles: analyseSamples(parsed, ctx, record, runRec, { from, to }).roles, appCpu: appCpu(a, b, ctx) }
+    const cell = { roles: analyseSamples(parsed, ctx, record, runRec, { from, to }, cyclesPerSec).roles, appCpu: appCpu(a, b, ctx) }
     return {
       name, from, to,
       renderer: metrics && metrics.start && metrics.end ? A.perfMetricsDelta(metrics.start.metrics, metrics.end.metrics) : null,
@@ -387,6 +389,21 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     probes: !!(record.options && record.options.probes), label: record.label || null, app: record.app || null, load: (record.options && record.options.load) || null, probeSetup: [], starts: null,
     kind: runKind(record), machine: record.machine || null, day: null,
   }
+  // Each file is read once. The cycle counter's rate is one for the folder (one machine): the highest of the
+  // sampler headers of every window's and A/B's sample file (A.cycleRate), read before any window is analysed.
+  const jsonCache = new Map()
+  const readJson = (file) => { if (!jsonCache.has(file)) jsonCache.set(file, JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))); return jsonCache.get(file) }
+  const samplesCache = new Map()
+  const readSamples = (file) => { if (!samplesCache.has(file)) samplesCache.set(file, A.parseSampleText(fs.readFileSync(path.join(dir, file), 'utf8'))); return samplesCache.get(file) }
+  const sampleFiles = new Set()
+  for (const runRec of record.runs) {
+    if (runRec.kind === 'starts') continue
+    for (const wref of runRec.windows) sampleFiles.add(readJson(wref.file).samples)
+    for (const abRef of runRec.ab) sampleFiles.add(readJson(abRef.file).samples)
+  }
+  sampleFiles.delete(undefined)
+  const rate = A.cycleRate([...sampleFiles].flatMap((file) => readSamples(file).headers))
+  json.cycleRate = rate
   const raw = new Map()
   for (const runRec of record.runs) {
     json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [], freezes: runRec.freezes || null })
@@ -396,11 +413,11 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       continue
     }
     for (const wref of runRec.windows) {
-      const w = JSON.parse(fs.readFileSync(path.join(dir, wref.file), 'utf8'))
+      const w = readJson(wref.file)
       raw.set(w.tag, w)
       const ctx = contextOf(w, record)
-      const parsed = A.parseSampleText(fs.readFileSync(path.join(dir, w.samples), 'utf8'))
-      const a = analyseSamples(parsed, ctx, record, runRec, { from: w.from, to: w.to })
+      const parsed = readSamples(w.samples)
+      const a = analyseSamples(parsed, ctx, record, runRec, { from: w.from, to: w.to }, rate.perSec)
       json.header = json.header || a.header
       const queryMs = A.mean(parsed.ticks.filter((t) => t.t >= w.from && t.t <= w.to).map((t) => Number(t.queryMs)))
       // The day's first reading names the processes of the app already running (holders, helper, terminals): the tree its process starts are counted under.
@@ -437,13 +454,13 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       })
     }
     for (const abRef of runRec.ab) {
-      const ab = JSON.parse(fs.readFileSync(path.join(dir, abRef.file), 'utf8'))
+      const ab = readJson(abRef.file)
       if (!ab.result || ab.result.error || !ab.switchAt) { json.ab.push({ tag: ab.tag, error: (ab.result && ab.result.error) || 'no switch time' }); continue }
-      const w = JSON.parse(fs.readFileSync(path.join(dir, `window-${ab.tag}.json`), 'utf8'))
+      const w = readJson(`window-${ab.tag}.json`)
       const m = ab.result.marks || {}
       const ctx = contextOf(w, record, [m.start, m.switch, m.back, m.end])
-      const parsed = A.parseSampleText(fs.readFileSync(path.join(dir, ab.samples), 'utf8'))
-      json.ab.push({ tag: ab.tag, reduceMatched: ab.result.reduceMatched, parts: abParts(ab, parsed, ctx, record, runRec) })
+      const parsed = readSamples(ab.samples)
+      json.ab.push({ tag: ab.tag, reduceMatched: ab.result.reduceMatched, parts: abParts(ab, parsed, ctx, record, runRec, rate.perSec) })
     }
   }
   // Every window's probe figures, once its profile (taken after it) is read.
@@ -497,6 +514,17 @@ function serviceRows(w) {
   })
 }
 
+/** The sentence that says which cycle rate a folder's CPU figures use, and why (A.cycleRate): the counter has one
+ *  rate on a machine, and a window's own reading of it reads low when the machine was busy. */
+function rateSentence(rate) {
+  if (!rate || !rate.perSec) return "not measured (an older sampler), so CPU is Windows' tick-sampled time"
+  const mc = (v) => A.fixed(v / 1e6, 0)
+  if (rate.source === 'mhz') return `one rate for the whole folder: Windows reports ${rate.mhz} MHz and no window read within 2 % of it (the highest read ${mc(rate.highest)} million cycles a second, while the machine was busy), so the processor's own ${mc(rate.perSec)} million cycles a second is used`
+  const which = rate.windows === 1 ? "the one window's reading" : `the highest of its ${rate.windows} windows' readings`
+  const low = rate.lowest < rate.highest ? ` (the lowest read ${mc(rate.lowest)}, while the machine was busy)` : ''
+  return `one rate for the whole folder: ${which}, ${mc(rate.perSec)} million cycles a second${low}${rate.mhz ? `; Windows reports ${rate.mhz} MHz` : ''}`
+}
+
 /** report.md for one folder. pooledWith: { runs, first } when it is one of several folders, whose
  *  ablation verdict the first folder's report gives once for all of them. */
 function renderFolder(record, json, serviceMap, { functions = [], pooledWith = null } = {}) {
@@ -510,7 +538,7 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
   md.push('')
   md.push(`Measured ${new Date(record.started).toISOString().slice(0, 16).replace('T', ' ')} UTC on the Windows test VM: ${h.logicalCpus || '?'} logical CPUs, ${h.memMb || '?'} MB, ${h.os || '?'}. Harness at commit ${co.commit || '(not recorded)'}${co.changed ? ' with local changes' : ''}. The installed app ran in session 0 from SSH, on a README staging root, with the fake Claude CLI (scripts/readme-shots/stage/fake-claude.js).${json.aborted ? ` The run was cut short: ${json.aborted}.` : ''}`)
   md.push('')
-  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter ran at ${h.cyclesPerSec ? f0(h.cyclesPerSec / 1e6) + ' million cycles per second' : '(not measured: an older sampler)'}${h.mhz ? ` (Windows reports ${h.mhz} MHz)` : ''}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s${json.load ? ` (with the probes' load knobs, ${json.load}, at their rates instead: "The beta.33 probes" below)` : ''}, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
+  md.push(`CPU is a percent of ONE core (100 = one core busy all the time; the VM has ${h.logicalCpus || '?'}), the mean over each window, summed over every process of the row. ${CPU_NOTE} The sampler reads every ${h.intervalSec || '?'} s; its cycle counter: ${rateSentence(json.cycleRate)}. Idle: the fake CLIs rest at their prompt. Busy: each redraws a spinner every 120 ms and writes its status file every 2 s${json.load ? ` (with the probes' load knobs, ${json.load}, at their rates instead: "The beta.33 probes" below)` : ''}, and one transcript line per session is appended every ${(record.options && record.options.sidecarMs) || '?'} ms.`)
   md.push('')
   md.push('Caveats: session 0 forces DOM terminals (`--dom-terminals`) and the VM has no GPU (software GL), so renderer and GPU figures are not comparable to a desktop with WebGL terminals. The fake CLI is not Claude Code (no hook events, its own output rate), so read the numbers as relative between windows, not absolute. Defender is on but the VM does not reproduce desktop file churn; I/O ops/s (read + write operations, which include pipe and socket I/O, not only files) is the proxy.')
   md.push('')
@@ -1065,7 +1093,7 @@ function main() {
   })
 }
 
-module.exports = { sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
+module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }

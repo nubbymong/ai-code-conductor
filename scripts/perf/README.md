@@ -27,8 +27,17 @@ sampling at the clock tick (15.6 ms), so a process that runs in short bursts wok
 low or high: on the VM at N=25 busy the console hosts read 0.03 % of a core from those times against
 3.44 % from their cycles, and the GPU process 6.14 % against 3.66 %. The sampler also reads every
 process's cycle count (QueryProcessCycleTime, through PowerShell's Add-Type: nothing is installed),
-and the counter's rate, measured on a spinning thread when the sampler starts. Every mean and p95
-comes from the cycles. The report marks a cell that does not: `a` for the app's own figure
+and the counter's rate, measured on a spinning thread when the sampler starts (every window has its
+own sampler, so its own header). The counter has one fixed rate on a machine, but a busy machine takes
+the core from the spinning thread and the reading comes out low, which makes every percentage of that
+window come out high: on a 2,445 MHz runner the counter read 2,436 million cycles a second at rest
+and 2,055 and 1,980 in the two windows with 25 working tabs, and one two-hour window of another build
+read 740 where the same machine's window at rest read 2,290 (run 50041312030). So the report uses ONE
+rate for a whole results folder (one machine): the highest any of its windows read. When even that is
+more than 2 % under the processor's own MHz (no window was read at rest) it uses the MHz as cycles a
+second, and the report says so. The rate is never carried from one folder to another. report.json
+keeps each window's own reading (`windows[].cyclesPerSec`) and the folder's rate with where it came
+from (`cycleRate`). Every mean and p95 comes from the cycles. The report marks a cell that does not: `a` for the app's own figure
 (`app.getAppMetrics()` between the window's two snapshots), `w` for Windows' tick-sampled time,
 which is neither a lower nor an upper bound. Both are also shown beside the cycle figure in each
 window's own table.

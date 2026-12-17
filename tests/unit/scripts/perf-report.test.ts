@@ -813,10 +813,10 @@ describe('one cycle rate for a whole results folder', () => {
       const a = F.analyseFolder(folder(root, 'a', [{ tag: 'w', header: { cyclesPerSec: HZ, mhz: 2596 } }]), { services: [] }).json
       const b = F.analyseFolder(folder(root, 'b', [{ tag: 'w', header: { cyclesPerSec: 2300e6, mhz: 2300 } }, { tag: 'x', header: { cyclesPerSec: 1900e6, mhz: 2300 } }]), { services: [] }).json
       expect([a.cycleRate.perSec, b.cycleRate.perSec]).toEqual([HZ, 2300e6])
-      // The same counts at 2300e6 cycles a second are 11.25 %, not 10: a figure is the folder's own.
+      // The same counts at 2300e6 cycles a second are 11.252 %, not 10: a figure is the folder's own.
       expect(mainCpu(a, 'w')).toBeCloseTo(10, 6)
-      expect(mainCpu(b, 'w')).toBeCloseTo(11.25, 6)
-      expect(mainCpu(b, 'x')).toBeCloseTo(11.25, 6)
+      expect(mainCpu(b, 'w')).toBeCloseTo((10 * HZ) / 2300e6, 6)
+      expect(mainCpu(b, 'x')).toBeCloseTo((10 * HZ) / 2300e6, 6)
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
