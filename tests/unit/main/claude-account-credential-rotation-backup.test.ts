@@ -19,7 +19,7 @@
 // before it backs up (tests/unit/claude-account-rotation-hardening.test.ts holds
 // that to its rules). Here the proof answers true at once, so this file stays a
 // file about WHEN a backup is made, and no folder's access list is read or
-// written (the real proof would start icacls on a temp folder).
+// written (the real proof would run the access-list tool on a temp folder).
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
