@@ -75,8 +75,9 @@ if (typeof spawn !== 'function' || typeof endRemote !== 'function') throw new Er
 const FOLDER = 'C:\\Users\\Zoë O\'Neil\\My Work'
 /** A config made in the New Session dialog: no Remote OS. */
 const SSH = { host: 'winbox.lan', port: 22, username: 'zoe', remotePath: FOLDER }
-/** A post-connect command that opens a shell of its own: not through the helper yet. */
+/** A post-connect command that opens a shell of its own: not through the helper yet. On the Windows machine it is cmd's; on the Linux machine of the controls, su's. */
 const OPENS = 'cmd /k'
+const OPENS_POSIX = 'su -'
 const SHA = 'a'.repeat(64)
 /** A machine whose last Check read it and whose helper is this build's: the route reads its post-connect command (2.1.3-beta.39, LEG39 PR 5). */
 const record = (flavour?: 'windows') => ({
@@ -117,11 +118,12 @@ afterEach(() => {
 describe('the usual SSH path on a machine added as Windows', () => {
   // 2.1.3-beta.38 (the remote cutover, ADR-046): no switch sends a tab there.
   // The config's post-connect command opens a shell of its own, so its route
-  // is the NOT-YET key `postCommandOpens` (on the Linux machine of the control,
-  // whose login shell is not known to be of the sh family, `postCommandShell`):
-  // the usual SSH path, as the switch off made it until then. 2.1.3-beta.39
-  // (lane LEG39, PR 5): a saved password was this test's NOT-YET shape until the
-  // session helper took it; no expected value changed.
+  // is the NOT-YET key `postCommandOpens` (cmd /k on the Windows machine, su - on the
+  // Linux machine of the control): the usual SSH path, as the switch off made it
+  // until then. 2.1.3-beta.39 (lane LEG39): a saved password was this test's NOT-YET
+  // shape until PR 5 lifted it onto the session helper, and the control's login
+  // shell outside the sh family (`postCommandShell`) until PR 2 did; no expected
+  // value changed.
   const launch = async (): Promise<string[]> => {
     vi.useFakeTimers()
     const r = await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH, postCommand: OPENS } })
@@ -144,9 +146,9 @@ describe('the usual SSH path on a machine added as Windows', () => {
   it('the control: on a Linux machine the drive path is refused at the door, and a home folder gets the POSIX setup', async () => {
     records = [record()]
     await expect(spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH } })).rejects.toThrow(/cannot hold : \(U\+003A\)/)
-    h.configs = [{ id: 'cfgW', sessionType: 'ssh', sshConfig: { ...SSH, postCommand: OPENS, remotePath: '~/My Work' } }]
+    h.configs = [{ id: 'cfgW', sessionType: 'ssh', sshConfig: { ...SSH, postCommand: OPENS_POSIX, remotePath: '~/My Work' } }]
     vi.useFakeTimers()
-    await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH, postCommand: OPENS, remotePath: '~/My Work' } })
+    await spawn({}, SID, { cwd: '/w', configId: 'cfgW', ssh: { ...SSH, postCommand: OPENS_POSIX, remotePath: '~/My Work' } })
     h.writes = []
     getSshFlow(SID)!.launchClaude()
     vi.advanceTimersByTime(300)
