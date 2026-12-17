@@ -669,7 +669,7 @@ function remoteKinds(): Kind[] {
           c!.sendJson({ t: 'status', seq: 1, payload: { model: { display_name: 'Opus' } } })
           await until(() => remoteTabStoresForTest(id).statusModels, `${id}: its status model`)
         }
-        // The account its session is open on, through the identity module's own door (statusline-watcher.ts's account path).
+        // The account its session is open on, through the identity module's own door (session-signals/helper-status.ts's account path).
         noteRemoteSessionProfile(id, 'ledgerprofile')
         helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' }, lost: 1 }, { remote: true })
         for (let i = 0; i < RING_BUFFER_CAP; i++) helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' } }, { remote: true })

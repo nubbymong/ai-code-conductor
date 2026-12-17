@@ -48,7 +48,7 @@ const { buildStatuslineSetting } = await import('../../../src/main/providers/cla
 const pricing = await import('../../../src/main/providers/codex/pricing')
 const { registerProvider, tryGetProvider } = await import('../../../src/main/providers')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
-const watcher = await import('../../../src/main/statusline-watcher')
+const watcher = { ...(await import('../../../src/main/session-signals/status-file')), ...(await import('../../../src/main/session-signals/status-post')) }
 const { writeLocalSessionSettings, getLocalSessionSettingsPath } = await import('../../../src/main/hooks/per-session-settings')
 const { getAllPricing } = await import('../../../src/main/tokenomics/tk-pricing')
 const { registryFallbackPricing } = await import('../../../src/main/providers/claude/pricing')
@@ -152,7 +152,7 @@ describe('each consumer asks the registered provider [host]', () => {
     }) as never)
     const stop = watcher.startStatuslineWatcher(() => null)
     try {
-      watcher.dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: 'sid-route-2', model: 'm' }))
+      watcher.deliverStatusPost(JSON.stringify({ sessionId: 'sid-route-2', model: 'm' }))
       expect(delivered).toEqual([expect.objectContaining({ sessionId: 'sid-route-2' })])
       watcher.healGlobalStatusline()
       expect(healed).toBe(1)
@@ -160,7 +160,7 @@ describe('each consumer asks the registered provider [host]', () => {
       // one and never throws; the heal says why (the boot caller logs it).
       _resetProviderRegistryForTest()
       expect(tryGetProvider('claude')).toBeNull()
-      expect(() => watcher.dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: 'sid-route-3' }))).not.toThrow()
+      expect(() => watcher.deliverStatusPost(JSON.stringify({ sessionId: 'sid-route-3' }))).not.toThrow()
       expect(delivered).toHaveLength(1)
       expect(() => watcher.healGlobalStatusline()).toThrow(/not registered/)
     } finally {

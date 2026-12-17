@@ -525,14 +525,14 @@ export interface StatuslineData {
    *  report gives none to show. Main's own: set only on a local Codex
    *  session's updates (telemetry.ts withAllowance), which reach the window
    *  directly; a nested object, so the sentinel path's shape filter
-   *  (statusline-watcher.ts sanitiseSentinelPayload) drops it from every
+   *  (session-signals/status-post.ts sanitiseStatusPayload) drops it from every
    *  payload a host, a helper's frame or a file sends. The renderer copies
    *  it only through its validator (usage-parts.tsx allowanceCreditsOf). */
   allowanceCredits?: import('./usage-types').AllowanceCredits | null
   /** 2.1.3-beta.19 section 3: a tab through the session
    *  helper on another machine whose account is not named, and why (the
    *  header's account pill says so). Set by main for such a tab alone, from
-   *  its start's account read (statusline-watcher.ts setHelperAccount); the
+   *  its start's account read (session-signals/helper-status.ts setHelperAccount); the
    *  sanitiser drops it from every other payload. */
   remoteAccountNotShown?: RemoteAccountNotShown
   /** 2.1.3-beta.19 section 3: such a tab's per-model weekly bars and extra
@@ -545,7 +545,7 @@ export interface StatuslineData {
    *  the renderer resolves it to a theme hex via resolveIdentityColor(). */
   accountColour?: IdentityColorKey
   /** Logs v2 (Task 8): Claude Code's live `transcript_path` for this session,
-   *  surfaced by the bridge script. Consumed in main (statusline-watcher fan-out
+   *  surfaced by the bridge script. Consumed in main (the status fan-out, session-signals/status.ts
    *  -> transcript binder) as a continuous, exact discovery source; the renderer
    *  ignores it. */
   transcriptPath?: string

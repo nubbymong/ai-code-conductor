@@ -1,7 +1,7 @@
 /**
  * A tab through the session helper on another machine: its account label,
  * and its per-model weekly bars and extra usage (plan 2.1.3-beta.19, section
- * 3), statusline-watcher.ts setHelperAccount and
+ * 3), session-signals/helper-status.ts setHelperAccount and
  * dispatchHelperStatus:
  *
  * - the label is the account its start read on the host, through the one
@@ -75,10 +75,10 @@ vi.mock('../../../src/main/provider-accounts', () => ({
   }),
 }))
 
-const {
-  dispatchHelperStatus, dispatchSSHStatuslineUpdate, setHelperAccount, endHelperAccount, _resetHelperUsageForTest,
-  setStatuslineUsageSink, startStatuslineWatcher, noteHelperStart,
-} = await import('../../../src/main/statusline-watcher')
+const { dispatchHelperStatus, setHelperAccount, endHelperAccount, _resetHelperUsageForTest, noteHelperStart } = await import('../../../src/main/session-signals/helper-status')
+const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')
+const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
+const { setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
 const { _resetTabLaunchAccountsForTest, filesOnAgreement, noteTabLaunch, tabLaunchRecord } = await import('../../../src/main/remote-helper/tab-launch-account')
 // The start's read and the tab's signals, as the app wires them
 // (ipc/remote-machines-handlers.ts: account -> setHelperAccount).
@@ -609,7 +609,7 @@ describe('a host frame gives none of them', () => {
   })
 
   it('the not-shown reasons are main\'s alone: a status from any other path that names them has them dropped', () => {
-    dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: 'ssh-tab', model: 'Opus', remoteAccountNotShown: 'not-read', remoteUsageNotShown: 'own-sign-in' }))
+    deliverStatusPost(JSON.stringify({ sessionId: 'ssh-tab', model: 'Opus', remoteAccountNotShown: 'not-read', remoteUsageNotShown: 'own-sign-in' }))
     expect(sent).toEqual([{ sessionId: 'ssh-tab', model: 'Opus' }])
   })
 })

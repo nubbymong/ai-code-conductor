@@ -20,11 +20,13 @@ vi.mock('../../src/main/sentinel/index', () => ({ sentinelObserve: () => {} }))
 vi.mock('../../src/main/background-context', () => ({ isBackgroundContext: () => false }))
 vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { dispatchSSHStatuslineUpdate, setStatuslineUsageSink, startStatuslineWatcher } = await import('../../src/main/statusline-watcher')
+const { deliverStatusPost } = await import('../../src/main/session-signals/status-post')
+const { startStatuslineWatcher } = await import('../../src/main/session-signals/status-file')
+const { setStatuslineUsageSink } = await import('../../src/main/session-signals/status')
 
 type SinkCall = { sessionId: string; buckets: unknown; hasCredits: boolean; transcriptPath?: string }
 let calls: SinkCall[] = []
-// The string-dispatch path no-ops until a window is registered (sshDispatchWindow),
+// The string-dispatch path no-ops until a window is registered (the status window),
 // which only startStatuslineWatcher sets. A fake window is enough; the fan-out just
 // calls webContents.send on it.
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } }
@@ -37,7 +39,7 @@ beforeEach(() => {
 })
 afterEach(() => { stopWatcher?.(); stopWatcher = null })
 
-const dispatch = (payload: Record<string, unknown>) => dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: 'sess-1', ...payload }))
+const dispatch = (payload: Record<string, unknown>) => deliverStatusPost(JSON.stringify({ sessionId: 'sess-1', ...payload }))
 
 describe('the statusline fan-out harvests delivered usage to the sink', () => {
   it('forwards the sessionId and the buckets when a payload carries usageBuckets', () => {

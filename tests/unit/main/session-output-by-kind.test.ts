@@ -40,8 +40,6 @@ const h = vi.hoisted(() => {
     otherChildren: [] as string[],
     /** Each run screen feed, by the provider whose package was fed: [provider, session id, data]. */
     screens: [] as Array<[string, string, string]>,
-    /** Each status the usual SSH path took out of the stream: [session id, payload]. */
-    statuses: [] as Array<[string | undefined, string]>,
     nextPid: 6_000_001,
     make: (file: string): StandIn => {
       const dataCbs: Array<(d: string) => void> = []
@@ -163,10 +161,6 @@ vi.mock('../../../src/main/profile-consumers', async (importOriginal) => ({
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: async () => ({ ok: true }) }))
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
-vi.mock('../../../src/main/statusline-watcher', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/statusline-watcher')>()),
-  dispatchSSHStatuslineUpdate: (json: string, fromSessionId?: string) => { h.statuses.push([fromSessionId, json]) },
-}))
 
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killAllPty, isSessionWritable } = pm
@@ -250,7 +244,6 @@ const screensOf = (id: string): Array<[string, string]> => h.screens.filter(([, 
 function clearRecords(): void {
   h.sent.length = 0
   h.screens.length = 0
-  h.statuses.length = 0
   readers!.counted.length = 0
   readers!.fed.length = 0
 }
@@ -277,7 +270,6 @@ function expectNothing(id: string, label: string): void {
   expect(entriesOf(readers!.counted, id), `${label}: nothing counted`).toEqual([])
   expect(entriesOf(readers!.fed, id), `${label}: nothing fed to the Watchdog`).toEqual([])
   expect(screensOf(id), `${label}: nothing fed to a run screen`).toEqual([])
-  expect(h.statuses, `${label}: no status taken`).toEqual([])
 }
 
 function cases(kinds: Kind[]): void {

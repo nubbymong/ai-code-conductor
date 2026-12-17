@@ -204,6 +204,10 @@
       "lastPromptPress",
       "pasteQueues"
     ],
+    "src/main/session-signals/helper-status.ts": [
+      "helperAccounts",
+      "tabCalls"
+    ],
     "src/main/session-signals/hooks.ts": [
       "helperRings",
       "helperOverflowed",
@@ -218,10 +222,6 @@
     "src/main/sessions/launch-bindings.ts": [
       "unseenServed",
       "servedTokens"
-    ],
-    "src/main/statusline-watcher.ts": [
-      "helperAccounts",
-      "tabCalls"
     ],
     "src/main/tokenomics/tk-supervisor.ts": [
       "TokenomicsSupervisor.sessionAccounts"

@@ -48,7 +48,7 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({
   helperHookEvent: (id: string, _e: unknown, opts?: { remote?: boolean }) => { h.calls.push(`event ${id} ${JSON.stringify(opts ?? {})}`) },
   endHelperHooks: (id: string) => { h.calls.push(`end hooks ${id}`) },
 }))
-vi.mock('../../../src/main/statusline-watcher', () => ({
+vi.mock('../../../src/main/session-signals/helper-status', () => ({
   dispatchHelperStatus: (id: string, line: Record<string, unknown>) => { h.calls.push(`status ${id} ${JSON.stringify(line)}`) },
   setHelperAccount: (id: string, read: Record<string, unknown>, usage: unknown) => { h.calls.push(`account ${id} ${JSON.stringify(read)}`); h.usages.push(usage) },
   endHelperAccount: (id: string) => { h.calls.push(`end account ${id}`) },

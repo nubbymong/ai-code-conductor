@@ -433,7 +433,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.leng
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 /** A name as display text: a string's first 128 characters (code points),
  *  so at most 256 UTF-16 units, inside the watcher's bound on a status
- *  string (statusline-watcher.ts STATUS_STRING_MAX), which drops a longer
+ *  string (session-signals/status-post.ts STATUS_STRING_MAX), which drops a longer
  *  value whole. */
 const nameText = (v: unknown): string | undefined => {
   const s = str(v)
@@ -452,7 +452,7 @@ const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFini
  * the label comes from the account field read at the tab's start
  * (CLAUDE_ACCOUNT_FIELD), and the per-model weekly buckets and extra usage
  * from this computer's own usage read of that account, never from the host
- * (2.1.3-beta.19 section 3: statusline-watcher.ts
+ * (2.1.3-beta.19 section 3: session-signals/helper-status.ts
  * setHelperAccount). Null when the status holds nothing to show.
  */
 export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>>): RemoteStatusLine | null {

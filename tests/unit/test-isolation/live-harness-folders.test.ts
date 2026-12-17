@@ -21,7 +21,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ registerProvider: vi.fn() }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude', () => ({ ClaudeProvider: class {} }))
-vi.mock('../../../src/main/statusline-watcher', () => ({ startStatuslineWatcher: vi.fn() }))
+vi.mock('../../../src/main/session-signals/status-file', () => ({ startStatuslineWatcher: vi.fn() }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ startConductorMcpServer: vi.fn(), stopConductorMcpServer: vi.fn() }))
 vi.mock('../../../src/main/debug-logger', () => ({ closeDebugLogger: vi.fn() }))
 

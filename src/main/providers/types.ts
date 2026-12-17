@@ -319,7 +319,7 @@ export interface RemoteHostField {
  *  the tab's start named, never the host: the provider's account profiles on
  *  this computer, and one usage read of one of them. The provider package's,
  *  as its account field is: core looks nothing up for a provider that gives
- *  none (statusline-watcher.ts setHelperAccount). */
+ *  none (session-signals/helper-status.ts setHelperAccount). */
 export interface RemoteAccountUsage {
   /** 2.1.3-beta.25 plan phase 5: the account this source reads for the tab,
    *  by its id on this computer, for a provider whose accounts here carry no

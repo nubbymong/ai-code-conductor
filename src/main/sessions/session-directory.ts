@@ -59,7 +59,7 @@
  * by the launch that names it (the account identity module's capture, the
  * launch bindings' lease bind, pty-manager.ts for a plain shell) and by a
  * start through the helper or a status line on another machine
- * (setRunAccount: statusline-watcher.ts, the account identity module), read
+ * (setRunAccount: session-signals/helper-status.ts, the account identity module), read
  * by every store that held a copy. A fact of the tab: kept across a run's end
  * (a kill, an exit, a Restart, a Switch's gap, the session's end), which it
  * keeps the record for, and let go of by the tab's close (markTabClosed),

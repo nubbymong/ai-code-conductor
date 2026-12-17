@@ -43,7 +43,7 @@ export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-workt
 
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { isShFamilyShell, localSessionShell } from './login-shell'
-import { cleanupStatusFile } from './statusline-watcher'
+import { cleanupStatusFile } from './session-signals/status-file'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
 import { unregisterCodexReviewSession} from './conductor-mcp-server'

@@ -18,7 +18,7 @@ import type { SshRuntime } from '../../../shared/types'
  *  - `sessionName`: Claude Code's `session_name` (the name set with --name or
  *    /rename), its first 128 characters (code points), so at most 256 UTF-16
  *    units, inside the watcher's bound on a status string, which drops a
- *    longer one whole (statusline-watcher.ts STATUS_STRING_MAX);
+ *    longer one whole (session-signals/status-post.ts STATUS_STRING_MAX);
  *  - `conversationId`: its `session_id`, the conversation, which a /clear or a
  *    /resume changes. The status carries no transcript path from the host, so
  *    it is how the pickup tells one conversation from the next, as it is for a

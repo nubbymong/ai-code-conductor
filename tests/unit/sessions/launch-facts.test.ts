@@ -207,7 +207,7 @@ const { setRemoteHelperDeps, forgetRemoteHelperTab } = await import('../../../sr
 const { resolveCwd, isHomeOrAncestor } = await import('../../../src/main/path-utils')
 const { designatedWorktreeDir } = await import('../../../src/main/canvas/canvas-worktree')
 const { canvasRootsForSession, revokeCanvasUatRoots } = await import('../../../src/main/canvas/canvas-store')
-const { dispatchSSHStatuslineUpdate } = await import('../../../src/main/statusline-watcher')
+const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')
 const { FakeSsh } = await import('../remote-helper/fake-ssh')
 type LaunchFacts = import('../../../src/main/sessions/session-directory').LaunchFacts
 type RemoteMachineRecord = import('../../../src/main/remote-helper/machines').RemoteMachineRecord
@@ -520,7 +520,7 @@ describe('launch facts: the folders', () => {
     // A hook's transcript path, a status line and a terminal title, each naming another folder.
     const fed = [path.join(h.root, 'hook-folder'), path.join(h.root, 'status-folder'), path.join(h.root, 'title-folder')]
     routeHookTranscriptPath(id, path.join(fed[0], 'x.jsonl'), { attribute: () => {}, bind: () => {} })
-    dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: id, cwd: fed[1], workspace: { current_dir: fed[1] } }), id)
+    deliverStatusPost(JSON.stringify({ sessionId: id, cwd: fed[1], workspace: { current_dir: fed[1] } }))
     ;(currentRun(id)!.ptyProcess as unknown as { emit: (d: string) => void }).emit(`\x1b]0;${fed[2]}\x07`)
     expect(factsOf(id)).toBe(first)
     // A Restart reads none of them either.

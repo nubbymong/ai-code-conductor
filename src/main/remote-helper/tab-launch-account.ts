@@ -10,7 +10,7 @@
  * holds none, and when the launch was. Ids and a time only: never an email,
  * a name or a credential.
  *
- * - A launch writes its entry (statusline-watcher.ts noteHelperStart).
+ * - A launch writes its entry (session-signals/helper-status.ts noteHelperStart).
  * - An attach reads it: the entry of the same machine is the tab's account.
  *   An attach with no entry (one from before this record, or after it was
  *   dropped) keeps the account the start read, but its frames are filed only

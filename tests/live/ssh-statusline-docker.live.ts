@@ -138,7 +138,7 @@ describe('SSH statusline matrix — docker lane (LIVE, on-demand)', () => {
 // first-run wizard cannot swallow the prompt, and removed again if the lane
 // made it. T26 needs a STOPPED container with a shell entrypoint; the lane
 // creates and removes its own (`ccc-test-start`, from the fixture image).
-const { startStatuslineWatcher } = await import('../../src/main/statusline-watcher')
+const { startStatuslineWatcher } = await import('../../src/main/session-signals/status-file')
 // The command the End notice shows (T24): built by the same shared function.
 const { manualContainerStopCommand } = await import('../../src/shared/container-command')
 

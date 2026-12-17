@@ -11,11 +11,13 @@ const h = vi.hoisted(() => ({
   throwOnDispatch: false,
 }))
 
-vi.mock('../../src/main/statusline-watcher', () => ({
-  dispatchSSHStatuslineUpdate: (json: string) => {
+vi.mock('../../src/main/session-signals/status-post', () => ({
+  deliverStatusPost: (json: string) => {
     if (h.throwOnDispatch) throw new Error('boom')
     h.dispatched.push(json)
   },
+}))
+vi.mock('../../src/main/session-signals/status-file', () => ({
   cleanupStatusFile: () => {},
   startStatuslineWatcher: () => {},
 }))

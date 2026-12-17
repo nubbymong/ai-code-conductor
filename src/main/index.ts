@@ -35,7 +35,8 @@ import {
   installCanvasPermissionGuard,
 } from './canvas/ccc-ux-protocol'
 
-import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
+import { startStatuslineWatcher, healGlobalStatusline } from './session-signals/status-file'
+import { setTranscriptPathSink, setStatuslineUsageSink } from './session-signals/status'
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { pruneRemovedAccountsUsage, setUsageCheckerTurnHook, setUsageRepairBuild } from './usage/account-usage'
 import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'

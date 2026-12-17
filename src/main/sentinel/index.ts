@@ -109,7 +109,7 @@ export function sentinelModelDataChanged(): void {
 }
 
 // Lazy: claude-headless imports the pty-manager graph (which reaches electron.app
-// via update-watcher). Trigger A consumers (effort-tracker, statusline-watcher)
+// via update-watcher). Trigger A consumers (effort-tracker, the status fan-out)
 // import THIS module at load — keep their import chains free of that weight.
 async function headlessRunner(): Promise<typeof import('../claude-headless')> {
   return import('../claude-headless')

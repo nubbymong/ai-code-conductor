@@ -48,7 +48,11 @@ vi.mock('../../src/main/sentinel/index', async (importOriginal) => ({
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (...a: unknown[]) => { h.warned.push(a.map(String).join(' ')) }, logError: () => {}, logDebug: () => {} }))
 
-const watcher = await import('../../src/main/statusline-watcher')
+const watcher = {
+  ...(await import('../../src/main/session-signals/status-file')),
+  ...(await import('../../src/main/session-signals/status-post')),
+  ...(await import('../../src/main/session-signals/status')),
+}
 const { registerProvider } = await import('../../src/main/providers')
 const { ClaudeProvider } = await import('../../src/main/providers/claude')
 
@@ -170,7 +174,7 @@ describe('the per-session status file', () => {
       accountEmail: `someone${ch(0x202e)}@example.com${ch(7)}`,
       nested: { deep: { x: 1 } },
     })
-    watcher.dispatchSSHStatuslineUpdate(JSON.stringify(odd(ownPost)))
+    watcher.deliverStatusPost(JSON.stringify(odd(ownPost)))
     await writeAndWaitForRead(ownFile, odd(ownFile))
     const shown = h.sent.filter(([c]) => c === 'statusline:update').map(([, d]) => d as Record<string, unknown>)
     const viaPost = shown.find((d) => d.sessionId === ownPost)

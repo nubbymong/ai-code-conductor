@@ -42,7 +42,7 @@ import { readConfig } from './config-manager'
 import { readConductorToolSettings, readConductorToolSwitches, visionBrowserOffReasonOf } from './conductor-tools-switch'
 import { AGENT_TOOL_ROW_KEYS, visionUnavailableWords } from '../shared/agent-tools'
 import { agentToolRowOf, type AgentToolRow } from './conductor-tools-groups'
-import { dispatchSSHStatuslineUpdate } from './statusline-watcher'
+import { deliverStatusPost } from './session-signals/status-post'
 import { getInstallSecret } from './install-secret'
 import { isPackagedApp } from './update-watcher'
 import { resolveCdpPort, CDP_PORT_PROD } from '../shared/cdp-ports'
@@ -672,12 +672,9 @@ export function authorizeMessagePost(
 export const STATUS_BODY_MAX_BYTES = 64 * 1024
 
 /**
- * Ingest one status payload POSTed by a remote statusline shim over the
- * session's SSH reverse tunnel (harmonise-remote PR). This replaces smuggling
- * the payload through the PTY stream as an OSC sentinel: on Windows remotes the
- * sentinel crosses up to three stacked ConPTYs (pane → psmux → sshd), each of
- * which may re-render or swallow escape sequences — bytes that never arrive
- * cannot be parsed. An HTTP body has no such interpreter in the path.
+ * Ingest one status payload POSTed by a session's statusline bridge on this
+ * computer (the status line of a tab through the session helper arrives
+ * through the helper, not here).
  *
  * Binding rule (same as authorizeMessagePost, GHSA-f3wv): the payload's session
  * identity comes from the AUTHENTICATED token, never from the body. Whatever
@@ -685,8 +682,8 @@ export const STATUS_BODY_MAX_BYTES = 64 * 1024
  * host can only ever report status for the session whose HMAC it was issued —
  * one hostile host cannot repaint another session's statusline.
  *
- * Downstream, dispatchSSHStatuslineUpdate applies the same shape filter as the
- * OSC path (sanitiseSentinelPayload), so both deliveries feed one validator.
+ * Downstream, deliverStatusPost applies the one shape filter every status
+ * delivery passes (sanitiseStatusPayload).
  *
  * Pure decision + a single dispatch side-effect, exported for unit tests.
  */
@@ -709,7 +706,7 @@ export function ingestStatusPayload(
   }
   const bound = { ...(parsed as Record<string, unknown>), sessionId: authedSession }
   try {
-    dispatchSSHStatuslineUpdate(JSON.stringify(bound))
+    deliverStatusPost(JSON.stringify(bound))
   } catch {
     // The dispatcher swallows malformed payloads itself; a throw here means a
     // bug, not a bad request — but the shim's retry loop must not hammer.
@@ -1798,9 +1795,8 @@ export async function startMcpServer(
         return
       }
 
-      // Status ingest over the SSH reverse tunnel (harmonise-remote): the remote
-      // statusline shim POSTs its payload here instead of writing an OSC
-      // sentinel into the PTY stream. Auth is the same per-session HMAC gate as
+      // Status ingest: a session's statusline bridge on this computer POSTs its
+      // payload here. Auth is the same per-session HMAC gate as
       // every route above; the payload is bound to the AUTHENTICATED session in
       // ingestStatusPayload, so the body cannot speak for another session.
       if (req.method === 'POST' && req.url?.startsWith('/status')) {

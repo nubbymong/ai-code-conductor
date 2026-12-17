@@ -1,7 +1,7 @@
 import { stripAnsiForSentinel } from './ansi-strip'
 import { isSafeTmuxBin } from './ssh-tmux'
 import { TMUX_STAGE_SENTINEL_PREFIX } from './ssh-tmux-stage'
-import { sanitiseRemoteAccountEmail } from './statusline-watcher'
+import { sanitiseRemoteAccountEmail } from './session-signals/status-post'
 
 /**
  * Escape a string for literal (non-special) use inside `new RegExp(...)`.
@@ -112,7 +112,7 @@ export function parseTmuxSentinel(data: string, nonce: string): TmuxDetectionCla
  * empty, undecodable, or fails the display charset (never throws).
  */
 // ADR-009: the max + display charset now live in ONE place
-// (sanitiseRemoteAccountEmail, statusline-watcher.ts) and gate BOTH deliveries
+// (sanitiseRemoteAccountEmail, session-signals/status-post.ts) and gate BOTH deliveries
 // of this field -- this setup sentinel and the /status ingest, which used to
 // copy it verbatim and, because the renderer prefers its value, silently won.
 export function parseSetupAccountSentinel(data: string, nonce: string): string | undefined {

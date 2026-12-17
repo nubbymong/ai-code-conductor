@@ -94,7 +94,7 @@
  * field each start reads on the host (./host-reads.ts readHostForStart), and
  * its per-model weekly buckets and extra usage from this computer's own usage
  * reading of that account, through the usage source its provider package
- * hands (statusline-watcher.ts setHelperAccount); the helper reads no
+ * hands (session-signals/helper-status.ts setHelperAccount); the helper reads no
  * credential and calls no network. Prompt buttons and broadcast type into it by the
  * usual rule for a Claude Code tab.
  *
@@ -2495,7 +2495,7 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     const own = this.o.ownFiles ?? this.current.plan?.ownFiles ?? []
     // Launch or attach, now that the holder answered: which account the
-    // tab's usage is filed under (statusline-watcher.ts noteHelperStart).
+    // tab's usage is filed under (session-signals/helper-status.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
     if (launch) {
       this.signals?.launched(launch)

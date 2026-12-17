@@ -421,7 +421,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },
   // A kill's cleanup and the session's end (pty-manager.ts cleanupSessionResources, T3)
-  'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)), fixed: 'statusFile' },
+  'status file': { store: 'the status file on disk (session-signals/status-file.ts cleanupStatusFile, from pty-manager.ts)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)), fixed: 'statusFile' },
   'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, the release table\'s idleMarks row)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id), held: 'idleMarks' },
   'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id), held: 'idleMarks' },
   'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id), held: 'idleMarks' },
@@ -1386,7 +1386,7 @@ const OUT: Record<string, string> = {
   'claude-account-identity.ts:73 remoteProfileBySession': HELPERS,
   'claude-account-identity.ts:122 lastMtimeMs': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
   'usage/account-usage.ts:433 liveUsageBySession': 'a cache, bound 256 (plan 1.3)',
-  'statusline-watcher.ts:194, :305, :71': 'in the SSH status line blast radius: no reader may be added; a helper tab\'s end and a bound 256',
+  'session-signals/helper-status.ts (helperAccounts, tabCalls)': 'a helper tab\'s account and its usage source\'s call order: let go at the tab\'s end (endHelperAccount); no reader is added here',
   'tokenomics/tk-supervisor.ts:106, tokenomics/tokenomics-service.ts:55': 'caches, bounded, oldest dropped; never at a session\'s end (plan 1.3)',
   'session-accounts.ts:86': 'outlives the tab on purpose; not touched by S2 (plan 1.3)',
   'logging/transcript-binder.ts:185, :190, :197 (the maps inside)': 'the binder is stood in; the run it holds is read above by its endRun (\'transcript binder run\', by call), which lets go of these maps in the real binder',

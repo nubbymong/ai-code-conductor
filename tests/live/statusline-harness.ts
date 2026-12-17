@@ -61,7 +61,7 @@ vi.mock('../../src/main/ipc/setup-handlers', async (importOriginal) => ({
 export const { spawnPty, killPty, getSshFlow, writePty, resizePty, endSshRemote } = await import('../../src/main/pty-manager')
 const { registerProvider } = await import('../../src/main/providers')
 const { ClaudeProvider } = await import('../../src/main/providers/claude')
-const { startStatuslineWatcher } = await import('../../src/main/statusline-watcher')
+const { startStatuslineWatcher } = await import('../../src/main/session-signals/status-file')
 // Tier-0 delivery (harmonise-remote): the REAL conductor MCP server, so the
 // spawn path allocates the `-R` reverse tunnel and bakes the /status POST URL
 // into the remote statusLine command — the matrix proves the tunnel delivery

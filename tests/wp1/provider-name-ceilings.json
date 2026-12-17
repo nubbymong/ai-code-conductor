@@ -99,10 +99,10 @@
       "comparisons": 2,
       "rederivations": 2
     },
-    "src/main/session-signals/status.ts": {
+    "src/main/session-signals/status-file.ts": {
       "lookups": 1
     },
-    "src/main/statusline-watcher.ts": {
+    "src/main/session-signals/status.ts": {
       "lookups": 1
     },
     "src/main/tokenomics/tk-db.ts": {
