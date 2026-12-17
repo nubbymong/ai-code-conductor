@@ -31,6 +31,14 @@
  *   a read lower down brings it into view, once (measured, not shot).
  * - services-chevron-off.png (1280 by 720): the helper off: This computer's
  *   chevron is off, and a press reads nothing.
+ * - services-this-week-dark.png and -light.png, statuses-slow-bar-dark.png and
+ *   -light.png, services-freezes-today-dark.png and -light.png (2.1.3-beta.40,
+ *   lane STAT40): the title bar's Services part says Slow, and Services opens
+ *   in Advanced at the section that says why (a cause the week raised: This
+ *   week; a freeze that is slow now, on every build: Freezes today). Stand-in
+ *   rows (a week of two causes, one raised; a freeze of 24 s) answer the
+ *   panel, as main answers them; the view the user chose is not saved by the
+ *   press (the settings file is read back).
  *
  * This computer's helper, its report and its read are answered as main
  * answers them (the session helper's service row in serviceHealth:get,
@@ -439,5 +447,86 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await panel().locator('[data-testid="services-view-simple"]').click()
     await expect(panel().locator('.svc-exp:visible')).toHaveCount(0)
     record('off', { disabled: true })
+  })
+
+  // 2.1.3-beta.40 (lane STAT40): Slow, and where a press of it goes. Dark first, then the same state in the
+  // light theme (the stylesheet's tokens flip; the attribute is the one the app stamps on the document).
+  async function theme(t: 'dark' | 'light'): Promise<void> {
+    await page().evaluate((v) => { document.documentElement.dataset.theme = v }, t)
+    await away()
+    await page().waitForTimeout(500)
+  }
+  async function shut(): Promise<void> {
+    if (await panel().count() === 0) return
+    await pill().click()
+    await expect(panel()).toHaveCount(0, { timeout: 10_000 })
+  }
+  /** The rows main sends, with a week and a freeze list, as the snapshot carries them. */
+  async function slowRows(extra: Record<string, unknown>): Promise<void> {
+    const snap = await readRows()
+    const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: 'listening' } : r)), ...extra }
+    await answer({ 'serviceHealth:get': rows })
+    await send('serviceHealth:update', rows)
+  }
+  const bar = (): Locator => page().locator('[data-testid="status-group-aicc"]')
+  const WEEK = [
+    { cause: 'readFileSync of settings.json', times: 4, ms: 61_000, isNew: true as const },
+    { cause: 'Not tracked', times: 2, ms: 8_000 },
+  ]
+
+  test('Slow for a cause the week raised: a press opens Services in Advanced at This week, and keeps the view', async () => {
+    test.setTimeout(90_000)
+    await shut()
+    await answer({ 'machines:status': status('ready') })
+    await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true })
+    await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
+    const week = panel().locator('[data-testid="services-week"]')
+    await expect(week).toBeVisible({ timeout: 15_000 })
+    await expect(week).toBeInViewport()
+    // The press chose no view for the user: the saved settings (read back from the file, after the
+    // save has had its time) hold no Advanced.
+    await page().waitForTimeout(1500)
+    const file = path.join(ctx!.dataDir, 'resources', 'CONFIG', 'settings.json')
+    const saved = fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf-8')) as { servicesView?: string }) : {}
+    record('this-week', { view: 'advanced', savedView: saved.servicesView ?? null })
+    expect(saved.servicesView).not.toBe('advanced')
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-this-week-dark.png') })
+    await theme('light')
+    await panel().screenshot({ path: path.join(OUT, 'services-this-week-light.png') })
+    await theme('dark')
+  })
+
+  test('Slow now, a freeze of 24 s: the part says Slow on every build, and a press opens Services at Freezes today', async () => {
+    test.setTimeout(90_000)
+    await shut()
+    const now = Date.now()
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
+    await slowRows({ freezes })
+    await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
+    await expect(pill()).toHaveAttribute('title', 'Services: slow')
+    await away()
+    await page().waitForTimeout(500)
+    await bar().screenshot({ path: path.join(OUT, 'statuses-slow-bar-dark.png') })
+    await theme('light')
+    await bar().screenshot({ path: path.join(OUT, 'statuses-slow-bar-light.png') })
+    await theme('dark')
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
+    const list = panel().locator('[data-testid="services-freezes"]')
+    await expect(list).toBeVisible({ timeout: 15_000 })
+    await expect(list).toBeInViewport()
+    record('freezes-today', { view: 'advanced', rows: await list.locator('[data-freeze]').count() })
+    await away()
+    await page().waitForTimeout(500)
+    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-dark.png') })
+    await theme('light')
+    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-light.png') })
+    await theme('dark')
   })
 })
