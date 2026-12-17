@@ -192,8 +192,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   onNow.delete(PROFILES_PROVIDER)
   if (data.profiles.on) onNow.add(PROFILES_PROVIDER)
   const providersOn = PROVIDER_IDS.filter((p) => onNow.has(p))
-  // A saved provider context (beta.31's tile press; its token still clears
-  // it) that is not on now: every card shows, and the choice is kept for
+  // A saved provider context (a harness chip's press, or beta.31's tile
+  // press) that is not on now: every card shows, and the choice is kept for
   // when it is back.
   const context: AccountContext = chosenContext.providerId && !providersOn.includes(chosenContext.providerId)
     ? (({ providerId: _p, ...rest }) => rest)(chosenContext)
@@ -344,6 +344,11 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     if (context.kind === 'view' && context.viewId === id) setContext({ ...context, kind: 'availability', viewId: undefined })
     return null
   }
+  // The harness chips: the assistants that are on and hold an account, in
+  // display order, and the one the context filters by while it is set (so a
+  // pressed chip can always be let go, even with nothing left under it).
+  const holding = new Set(items.map((i) => i.providerId))
+  const harnesses = providersOn.filter((p) => holding.has(p) || p === context.providerId)
   const providerScoped = context.providerId ? items.filter((i) => i.providerId === context.providerId) : items
   // The bar: its head, then its body, for the mode it is in.
   const barHead: { title: string; accent?: string; actions?: React.ReactNode; onClose: () => void } | null = bar === null ? null
@@ -481,6 +486,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 <Contexts
                   context={context}
                   views={views}
+                  harnesses={harnesses}
                   editingId={bar?.mode === 'view' ? (bar.saved ? bar.view.id : 'new') : null}
                   onChange={(c) => { if (bar?.mode === 'view') closeBar(); setContext(c) }}
                   onNewView={() => setBar({ mode: 'view', view: { id: newViewId(), name: '', rules: [] }, saved: false })}

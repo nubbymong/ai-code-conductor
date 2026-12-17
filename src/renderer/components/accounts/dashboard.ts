@@ -20,8 +20,8 @@ export function contextView(context: AccountContext, views: readonly SavedView[]
 }
 
 /**
- * Whether a context shows a line. The pressed tile keeps its provider's
- * lines only. Availability shows the available and in-use lines ("Hide in
+ * Whether a context shows a line. The pressed harness chip keeps its
+ * provider's lines only. Availability shows the available and in-use lines ("Hide in
  * use" leaves the in-use ones out); All shows every line; a saved view shows
  * the lines all its rules hold for (a view no longer saved shows every line).
  * `editing`: the rules being built in the bar, shown as they are built.

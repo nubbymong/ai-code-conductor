@@ -112,7 +112,7 @@ export function countMatching(accounts: readonly AccountViewSubject[], view: Pic
 
 /** The context the page shows (settings.accountContext): Availability (the
  *  default; available and in-use accounts, with its "Hide in use" switch),
- *  All, or a saved view; and the pressed overview tile, when one is. */
+ *  All, or a saved view; and the pressed harness chip, when one is. */
 export interface AccountContext {
   kind: 'availability' | 'all' | 'view'
   /** With `view`: the view's id. */
@@ -120,8 +120,8 @@ export interface AccountContext {
   /** Availability's "Hide in use" switch. Kept while another context is
    *  shown, so it is as it was on the way back. */
   hideInUse?: boolean
-  /** The pressed overview tile: only this provider's accounts. Missing =>
-   *  every provider. */
+  /** The pressed harness chip (beta.31's overview tile before it): only this
+   *  provider's accounts. Missing => every provider. */
   providerId?: ProviderId
 }
 
