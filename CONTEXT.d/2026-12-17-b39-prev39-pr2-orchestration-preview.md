@@ -1,0 +1,150 @@
+## 2026-12-17 -- b39 PREV39 PR 2: the Orchestration preview takes the Cloud Agents page
+
+What it is. The page under the view id cloud-agents (CloudAgentsPage.tsx, still the
+sole default export of its file, so no saved page tab moves) is now the owner's
+clickable preview of an orchestrated project: eight chapters, Plan to Status, of mock
+data. It draws with WebGL (three 0.187.0, one canvas) and with SVG paths where a
+computer gives no WebGL2 or loses its context. It starts nothing, sends nothing and
+asks the network for nothing; the only thing it reads is the saved agents' list, for
+Earlier agents (PR 1), which now sits in the pane's header beside Close. The rail
+button and the tab read Orchestration preview; the view id, data-tour anchor, file and
+e2e spec name keep the old words.
+
+Owner questions, taken at their defaults. Q1 the sample project is named `Sample
+project` (one line of data, pinned by guards.test.ts). Q2 the rail and the tab read
+Orchestration preview, the pane's own header keeps Advanced Orchestration Preview, and
+one flow glyph, defined once in page-tab-meta.tsx (FLOW_PATH, FlowIcon), is used by
+the rail, the tab, the pane's header, the board's emblem and the Coordinator's mark;
+the cloud glyph is gone from the rail and the tab. Q3 src/main/cloud-agent-manager.ts
+is kept as it is. Q4 the Reviewer's label is Review, a middle dot, other harness: one label in
+the data. Refinements taken: F2, F4, F5, F6, F7, P1, P2, P3, P4. Left to the preview's own
+agent: F1, F3, F8.
+
+Vendored source: the round 5 preview build of 14 Dec 2026 (rounds 6 and 7 are not
+vendored; this run was told round 5). Digests at the copy (sha256, first 12 hex):
+CloudPreview.tsx 390d40d944d6 (now OrchestrationPreview.tsx), Board.tsx 8223b104f52b,
+Inspector.tsx 0703a7ac8b4d, Icons.tsx f30df09640a2, Paths.tsx 05eb999a443e, scene.ts
+51a1e9dfd7c5, layout.ts c4b48fb15d83, scenario.ts 472de125b4e7, usePreviewState.ts
+f47731aff9a8, styles.css d1f7c3f2518e (now orchestration-preview.css); tests
+preview.test.tsx f93329f6a1c3, Paths.test.tsx 9d6001e7ae26 (now paths.test.tsx),
+layout.test.ts 1e091bd26774, scenario.test.ts 41c1e075b4d4. The copy commit changed two
+things in the files and nothing else: the exported component's name and the
+stylesheet's import. Everything below is a change made after it, each with its own
+red test.
+
+Every change to the vendored files, against those digests:
+- scenario.ts: project.name is Sample project; hosts carry a `kind` (windows, linux,
+  macos, linux); accounts carry `harness` (claude or codex) and no `band`; models are
+  keyed by harness; the Reviewer's label; roles are state lines (two halves joined by a
+  middle dot, such as Builds a change and own branch; no trailing punctuation);
+  no task `purpose`; owner duties carry no scope line except Jess's; no `holderInfo` and
+  no `ui.pinnedBy`; chapter 8 reads Status; Verification's wires are request-checks and
+  evidence-approval only, and `detours` names the chapters that draw the review loop
+  inactive; `rulePin` is built from the rule's person and time.
+- layout.ts: INACTIVE_WIRE ('text-muted') is the one token for an inactive wire; the
+  review loop is drawn inactive; the evidence wire follows the chapter's list.
+- scene.ts, Paths.tsx: an inactive wire and its end dots use that token in WebGL and in
+  SVG; Surface sets `data-drawn-theme` on its canvas after every draw (the one hook
+  the tests and the page check read). An unused `mix` is gone.
+- Icons.tsx, Board.tsx, Inspector.tsx: the harness is the app's HarnessPill, the usage
+  is the app's UsagePie (band from ragFor: amber from 50, red from 90) with the hours
+  from the app's ResetHours, the machine mark is the app's MachineGlyph (the drawn OS
+  paths are gone); the key glyph is KeyMark; the model line is data-started; the
+  decision view is headed Approval rule with one Pinned line and no note; the
+  Inspector's account pair reads the pie; the flow glyph is FlowIcon (Icons' own flow
+  path is gone).
+- OrchestrationPreview.tsx: an optional `actions` slot at the end of the header, and
+  the header glyph is FlowIcon.
+- orchestration-preview.css: usage band colours come from the app's tokens; .nc-mark,
+  .nc-pinline, .nc-bar-end and the data-started rules are new; .nc-reset, .nc-sr-only
+  and .nc-usage i were dead and are gone.
+- Inspector.tsx and usePreviewState.ts: two effects (the inspector's scroll and focus
+  reset, the focus restore after a detail closes) run on useOnChangeLayout, because a
+  page kept under the page host runs every effect again at each show.
+Ported tests: the four source tests, with their imports adjusted, a dom.ts helper, and
+'Mission control' read as 'Status' where it was asserted.
+
+Why it is shaped this way.
+- The pane is a lazy chunk. CloudAgentsPage loads it with React.lazy from its named
+  export and shows an empty box in the stage colour while it loads (no text, no
+  spinner), so three, the pane and its stylesheet are fetched when the page is first
+  shown and the entry script holds none of them. A test reads that no file outside the
+  folder imports the pane, three or the stylesheet statically.
+- Earlier agents' dialog is drawn through PagePortal. The pane's box is a size
+  container with overflow hidden, so a fixed dialog inside it would be placed and
+  clipped by it, and the pane's unlayered button rules would restyle its buttons.
+- page-effects-run-once: four observer and measure effects of the pane stay as they
+  are, each with its reason in the ratchet's list (MAX_ALLOWED 51 to 55).
+- motion-census: the one Web Animations use, the handoff packet's single run (none
+  under reduced motion), is listed by file and count in ANIMATE_USES, with a case
+  that shows a second use and a use elsewhere red.
+- The sample's text is the owner-reviewed preview text; nothing was added to it, and
+  the data's only changes are those listed above.
+
+Build. package.json build.files names `!node_modules/three` (electron-builder adds the
+folder's contents to a pattern with no dot and no wildcard), because main and preload
+keep their dependencies external and nothing there imports three;
+tests/unit/scripts/three-packaging.test.ts holds that (five forms of import, the
+pattern, and NOTICE naming three.js 0.187.0 beside the splash's r160). dependency-floors
+holds three at 0.187.0, top-level copy. three and @types/three are exact versions; the
+lock was regenerated with --package-lock-only.
+
+Measured on a local build of this tip (electron-vite build): the entry script
+index-Y317sLVR.js (8,397,274 B raw, 1,981,901 B gzip -9) holds no isWebGLRenderer, and
+exactly one chunk does, OrchestrationPreview-CTmXFqf5.js (1,167,507 B raw, 214,361 B
+gzip -9), with its stylesheet OrchestrationPreview-qbTth_EK.css (30,972 B raw, 6,714 B
+gzip -9). index.html names neither. The Snap e2e page check re-reads these on the
+built app. app.asar and the installer against beta.38 are read from the installer run
+of the CI dispatch, and are added below.
+
+The page check (tests/e2e/cloud-agents.spec.ts, same file, same CI step) is three
+tests: (1) the tab opens on the preview, ArrowRight and Home walk the eight chapters,
+no http or https request is made, and the built entry script holds no isWebGLRenderer
+while one other chunk does; (2) after a WebGL probe, at most one live pane context,
+a theme flip repaints the same canvas, a forced loss shows the SVG paths and a restore
+the canvas, leaving the tab leaves no live pane context and coming back makes one; (3)
+four shell tabs, twenty visits to the tab and back, no terminal canvas on the page
+holds a lost context, then Earlier agents lists both saved agents at 1280 by 720 with
+400 lines of output and the saved file is byte for byte as it was. The spec names which
+path ran (WebGL or SVG) in its log and its annotations. The shell tabs are made through
+the config editor (createLocalTerminalConfig), not seeded in session-state.json: a seed
+comes back behind the Resume previous sessions prompt (session-restore.spec.ts). The old third case (a start or retry refused with
+the retirement words) is not in the spec any more: cloud-agent-dispatch-ipc.test.ts
+holds both refusals on the handlers, and the bridge methods it called go in PR 3. The
+job's minutes are 150, 183 and 197 (the page check is 6 minutes, from 2.5).
+
+WP1 legacy Codex gate. Red by this PR's own move, to be settled by the merge as in
+beta.37 and beta.38: MANIFEST DRIFT, and two UNMATCHED paths, src/renderer/components/
+orchestration-preview/scenario.ts [P11] (seven lines with the word, the accounts' and
+models' harness ids as data) and tests/unit/renderer/orchestration-preview/
+scenario.test.ts [P13] (three lines). The ledger and the manifest are not edited here.
+
+User-facing surfaces, each done or recorded as needing nothing: changelog.ts (two
+lines in the beta.39 entry, and Earlier agents' line now says it is in the preview's
+header) and CHANGELOG.md; app-knowledge.ts (the pages and Machines sections; no
+known-issues entry, because where a computer gives no WebGL the pane falls back by
+itself and there is no workaround to offer); tips-library.ts (one tip, no button, since
+a button would target the retired view id); the tour's rail card; README.md and
+docs/USER_GUIDE.md; the feature request form's area. No Feature Guide card and no
+README screenshot this beta: the app was not launched to take one, and a shot of the
+old retired line would be worse than none. PRIVACY.md needs nothing: the preview makes
+no request and reads only the saved list, and its cloud agents sentence stays true.
+
+Remote. Earlier agents and the preview have no remote side: the saved list is
+CONFIG/cloud-agents.json on this computer, and nothing in the preview reaches a machine.
+
+ADR-009 note. A beta defers the adversarial pass; none was run. Security-sensitive paths
+this PR touches: a new runtime dependency, three 0.187.0, renderer only (imported by
+scene.ts alone, bundled into a lazy chunk, left out of the installer's node_modules, and
+guarded against any import from src/main, src/preload or src/shared). It touches no IPC,
+preload, MCP, PTY argv, credential, updater or webPreferences code: PR 1's two read
+channels (cloudAgent:list, cloudAgent:getOutput, each answering the app's own window
+only) are unchanged here.
+
+Left for PR 3 (dead code, a later run): NewAgentDialog.tsx; agent-hub/ (both files,
+AgentHubOnboarding.tsx still holds the cloud glyph path); cloudAgentStore.ts; the
+seven bridge methods; the five write handlers; seven channel constants;
+cloud-agents-retired.ts; fifteen stale store mocks; the provider-name ceilings.
+
+Review owed. Spec compliance and code quality, by separate reviewers, before this is
+called complete.
