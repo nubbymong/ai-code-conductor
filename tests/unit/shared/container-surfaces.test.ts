@@ -80,44 +80,16 @@ describe('What\'s New (2.1.3-beta.39)', () => {
 // 2.1.3-beta.39 (containers under machines, PR 4): a container on a Windows machine goes through the helper, and a Mac's engine is looked for
 // in its usual install folders. What the entry says is what the build shows: stand-ins only for the engine on Windows and on a Mac.
 describe('What\'s New (2.1.3-beta.39, PR 4)', () => {
-  it('says a tab in a container goes through the helper on a Windows machine too, in the highlights and in the feature', () => {
+  // The release sweep: one change says it for every machine, so the Windows and Mac lines of their own (what Windows does, the Mac's engine lookup,
+  // which no release had wrong) are gone; the Feature Guide's known issue keeps those details (the checks below).
+  it('says a tab in a container goes through the helper on a Windows machine too, in the highlights and in the feature, and once', () => {
     expect(flat(entry.highlights ?? '')).toContain('On a Linux machine, a Mac or a Windows machine, a tab in a Linux container now starts through the session helper')
     const feature = changes.find((x) => x.startsWith('A tab in a container runs through the session helper.'))!
     expect(feature).toContain('on a Linux machine, a Mac or a Windows machine with a Linux container')
     expect(feature).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
     expect(feature).not.toContain('a Linux machine or a Mac with a Linux container')
-  })
-
-  it('says what a Windows machine does: Docker Desktop\'s Linux containers, no sudo, a Windows container refused, and no real engine shown', () => {
-    const c = changes.find((x) => x.startsWith('A tab in a container runs through the session helper on a Windows machine too'))
-    expect(c, 'a change on a Windows machine').toBeDefined()
-    expect(c).toContain('Docker Desktop set to Linux containers')
-    expect(c).toContain('has no sudo')
-    expect(c).toContain('a saved sudo password is never used or sent for it')
-    expect(c).toContain('A Windows container says Not supported')
-    expect(c).toContain('against a stand-in for the engine')
-    expect(c).toContain('a real engine on Windows is not shown yet')
-    expect(c).not.toContain(String.fromCharCode(0x2014))
-  })
-
-  it('warns that a config in a container on a Windows machine no longer takes the usual SSH path', () => {
-    const w = warnings.find((x) => x.startsWith('A tab whose config runs in a container on a Windows machine now goes through the session helper'))
-    expect(w, 'a warning on a Windows machine').toBeDefined()
-    expect(w).toContain('no longer takes the usual SSH path')
-    expect(w).toContain('it ends when the container\'s shell ends')
-    expect(w).toContain('a Windows container says Not supported')
-  })
-
-  it('names the Mac\'s engine lookup without any absolute path, and says what it does not find', () => {
-    const c = changes.find((x) => x.startsWith('On a Mac, the container\'s engine is looked for in the usual install folders'))
-    expect(c, 'a change on a Mac').toBeDefined()
-    expect(c).toContain('Docker Desktop, Homebrew and podman')
-    expect(c).toContain('.docker/bin in your home folder')
-    expect(c).toContain('non-login shell')
-    expect(c).toContain('said No engine')
-    expect(c).toContain('An engine installed in another folder is still not found')
-    expect(c).not.toMatch(/\/(?:usr|opt|Applications)\//)
-    expect(c).not.toContain(String.fromCharCode(0x2014))
+    expect(changes.filter((x) => x.startsWith('A tab in a container runs through the session helper'))).toHaveLength(1)
+    expect(feature).toContain('Not supported, for a Windows container or one without the assistant installed')
   })
 })
 

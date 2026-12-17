@@ -130,7 +130,7 @@ describe('the page\'s What\'s New lines are the brief\'s words', () => {
   const lines = changelog.find((e) => e.version === '2.1.3-beta.39')!.changes.map((c) => c.description)
 
   it('the page names every switch and says On or Off beside it, with the machines named and marked', () => {
-    expect(lines).toContain(`The Agent tools page names every switch and says On or Off beside it: Agent tools at the top, then Vision, Agent Canvas, ${FIRST_REVIEW}, ${SECOND_REVIEW} and Host screenshots, each a row of its own. In use on shows each machine's mark and name; point at one for its sessions.`)
+    expect(lines).toContain(`The Agent tools page says On or Off beside every switch: Agent tools at the top, then a row each for Vision, ${FIRST_REVIEW}, ${SECOND_REVIEW} and Host screenshots. The Agent Canvas has a row and no switch: it is always on while Agent tools are on, and one you turned off in an earlier build is on again. In use on shows each machine's mark and name; point at one for its sessions.`)
   })
 
   it('Settings, General has no Built-in Tools, and says where the account reviews use is', () => {
