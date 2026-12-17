@@ -156,7 +156,9 @@ the settings fix, the dark window and the 20 s wait (`src/renderer/changelog.ts`
   that run off the main thread are listed by name and not counted. The baseline writes the
   second harness's name in a path as a tilde (`keyOf`): the WP1 gate matches any file that
   spells that name, and a baseline listing the harness's source files would have been a new
-  entry in its ledger (it was, on the first run, and the gate failed on it).
+  entry in its ledger (it was, on the first run, and the gate failed on it). At the beta.39
+  merge the counts were read again on the merged tree: the other lanes since 40e15debb and the
+  channel-rule removal left every file's count equal to its number, so no number moved.
 - The hook feed line (`session-helper/manager.ts`, `HookFeedLog`, `:463`) is written only
   when something was refused or a held or spent time passed `HOOK_FEED_NOTABLE_MS` (1 s,
   half the hook's own 2 s deadline in `helper/src/hook.rs`), plus at most one summary an
@@ -205,9 +207,10 @@ the settings fix, the dark window and the 20 s wait (`src/renderer/changelog.ts`
   that answers ENOENT everywhere keeps the copy and logs once).
 - MINOR, the windows-11-arm Helper Test step (14 min 20 s of its 15 min limit with the
   final head; an earlier run of this lane timed out there): `.github/workflows/ci.yml` is not
-  this lane's file, so it is NOT changed here. RECOMMENDATION to the orchestrator: raise that
-  step's `timeout-minutes` (the job's own limit is 30; 20 for the step) when this lane is
-  merged. Any other helper test, or a slow runner, turns the aggregate red at the present limit.
+  this lane's file, so it was NOT changed here. The merge into beta.39 took the recommendation:
+  the Helper job's Test step has 20 minutes (the job's own limit stays 30; the rest of that leg's
+  job took 1 min 37 s), and so do the helper's other test steps that a test holds to the same
+  limit (the arm64 Linux job, the macOS job, release.yml's Windows on Arm job).
 - The first CI run of this round (49972864520, head d36afb162) failed on windows-11-arm
   in the closed notice's colour check, and nowhere else (every other job green): the
   window's surface read in the dark set, but its band and the middle of its sentence read
@@ -215,12 +218,21 @@ the settings fix, the dark window and the 20 s wait (`src/renderer/changelog.ts`
   whole window), for all ten seconds the check polled. Nothing of this round touched the
   Rust but a comment; the check had passed on the three earlier green runs. The cause is
   inferred from the log, not seen: a part of the notice was not painted over, or was painted
-  while something covered it, on that runner's desktop. The check now invalidates the whole
-  notice at each poll (`paint_again`, nothing waited for), and where the surface is drawn
-  right, the screen does not show the notice's surface and the band reads exactly what the
-  screen shows at that place, it says so in `notice-colours.txt` and does not fail. A
-  notice drawn in the wrong colours still fails wherever the screen shows it (windows-2025).
-  The Rust is not compiled or run on the author's PC; the Helper job proves it.
+  while something covered it, on that runner's desktop. The check marked the whole notice to
+  be painted again before each read (`paint_again`, nothing waited for), and where the
+  surface is drawn right, the screen does not show the notice's surface and the band reads
+  exactly what the screen shows at that place, it says so in `notice-colours.txt` and does
+  not fail. A notice drawn in the wrong colours still fails wherever the screen shows it
+  (windows-2025). The Rust is not compiled or run on the author's PC; the Helper job proves it.
+- The Opus recheck's one MINOR, taken at the beta.39 merge (test code only, helper/src
+  unchanged): the forced repaint before every read would have made the check pass on a notice
+  that never asks to be redrawn on a change of colours (the new colours are stored, and the
+  test painted them). `check_drawn` now reads for ten seconds with nothing forced, as before
+  that round. Only if that fails AND the screen does not show the notice's surface does it
+  write a line in `notice-colours.txt` saying the notice needed a second paint, with what
+  `describe` read, call `paint_again` and read for ten seconds more. Where the screen shows
+  the notice (windows-2025) nothing is forced. A passing read costs what it did. The Helper
+  job on the aggregate proves it; it was not compiled on the author's PC.
 - NIT, the comment lines of `write_mark` that had landed above `struct AppsTheme` in
   `helper/tests/notice_window.rs` are back above `fn write_mark` (comment only).
 - NIT, the ratchet fails when a count FALLS or a listed file has none left or is gone, and
@@ -278,7 +290,7 @@ statusline-watcher.ts are untouched), so the live SSH matrix does not apply.
   Helper job's Test step has a 15 minute limit and ran 14 minutes 14 s with this lane's tests;
   a run with a 10 s title bar wait in each of five checks timed out at the limit. The Windows
   tests that wait for the tray (the stall waits are now 20 s) are most of that; a longer limit
-  for that step would be a change to ci.yml, which this lane does not make.
+  for that step is a change to ci.yml, which this lane did not make and the merge did (20).
   On the windows-11-arm runner the screen shows a Windows setup page over the desktop (its
   picture of the notice is that page: the first colour check read the page and failed), so
   there the title bar is not read and the test says so; the dark title bar is read on

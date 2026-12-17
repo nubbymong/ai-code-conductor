@@ -278,9 +278,11 @@ read true; its electron.d.ts cite was a slip before the merge (:933 where the Ea
 at :937) and now reads :937. The other beta.39 fragments' cites into files this lane changed: the Agent
 tools page 1 fragment's boot start in main/index.ts moved :1545 to :1546 (this lane added one line, a
 comment, above it at 1049), and the preload bridge cites moved by the two lines this lane added at 998:
-containers-under-machines :1781 to :1783, tokenomics-asleep :1809 to :1811, logs-idle :1436 to :1438.
+containers-under-machines :1781 to :1783, tokenomics-asleep :1809 to :1811, logs-idle :1436 to :1438; and
+the Agent tools page 2 fragment's page-hidden-idle.test.tsx cite (the old row key `review` of
+`agentTools.inUse`), which moved :225-226 to :230-231 with this lane's edit to that file (read again at the tip).
 Did not move: logs-idle's electron.d.ts:556 (above the lane's lines at 937); the spawn-parts fragment's
 types.ts:1146 (src/main/providers/types.ts, not a file of this lane); the container fragments' index.ts
 :1177 and :1531 (src/main/remote-helper/index.ts); the Agent tools page 2 fragment's USER_GUIDE.md :1256
-(above the lane's hunk at 1369), the Agent tools page 2 fragment's page-hidden-idle.test.tsx cite (the old row key `review` of `agentTools.inUse`), which moved :225-226 to :230-231 with this lane's edit to that file (read again at the tip), and the app-knowledge.ts cites of the opens-a-shell fragment (the lane
+(above the lane's hunk at 1369), and the app-knowledge.ts cites of the opens-a-shell fragment (the lane
 edits two lines of it in place). No ADR from 054 on cites a line.

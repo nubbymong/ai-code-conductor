@@ -462,9 +462,9 @@ expansion, now that a `$` or `(` before `((` ends the match (`$(( ... ))` is nev
 still is, being preceded by a blank).
 
 Left for the orchestrator, and done at the aggregate merge (the last section): the description of the Conductor MCP server's `fetch_host_screenshot` tool
-(`conductor-mcp-server.ts`, text only) still says "for a session on the usual SSH path" (the file is on the
-security-sensitive list and the tool's old route goes with PR 6), and `helper-threat-model.md` still says a
-NOT-YET shape takes the usual SSH path (written as built in beta.38): both go with PR 6, which deletes the path. Windows ssh older than 8.4 stays unprobed (the
+(`conductor-mcp-server.ts`, text only) said "for a session on the usual SSH path" (the file is on the
+security-sensitive list), and `helper-threat-model.md` said a
+NOT-YET shape takes the usual SSH path (written as built in beta.38). Windows ssh older than 8.4 stays unprobed (the
 beta.40 list, before stable).
 
 
@@ -492,7 +492,9 @@ The orchestrator's check of the lane (Opus recheck, 2 MINOR, 1 NIT), settled her
    by test name in the orchestrator's report, not here.
 3. NIT, taken. `REDIRECTION` and `REDIRECTION_ALONE` in `post-connect-shape.ts` now read `<<<` (as `<{1,3}`) and a
    `{name}` before the operator, so `<<< a grep -q a && bash` and `{fd}>/dev/null [ -f x ] && bash` are refused (a test behind
-   a redirection), and `exec {fd}>log` and `exec <<< a`, which run no program, are steps, as `exec >>log 2>&1` was. The
+   a redirection). That change also let `exec {fd}>log` and `exec <<< a` through as steps (they run no program in bash and
+   zsh); the merge check ran them in dash, where they end the shell, and the `exec` case was put back at the beta.39 merge
+   (the last paragraphs of this fragment). The
    patterns stay one line each, so nothing was left out for readability. Red first: five refused rows in
    `post-connect-opens-reader.test.ts` and two step rows in `post-connect-shape.test.ts` (7 of 330); then the five post-connect
    files that run on this PC pass (439; `post-connect-opens-real-shell.test.ts` is quarantined here and runs in CI). The
@@ -513,3 +515,12 @@ lines out above them; :232 did not move). The two container fragments and the Ag
 Did not move: `machines.ts` :255, :640, :707, :1677, :1720 and :1744, and README.md :72. The "were" lines of the Windows container
 fragment name earlier numbers on purpose, and no ADR from 054 on cites a line. The statements in the PR 4 fragment and the preview
 fragment that a cite "did not move" describe those merges and are left as written.
+
+The orchestrator's check of this lane's merge into beta.39 (FINDINGS), settled at the beta.39 merge of the freeze lane:
+
+1. MINOR, the remote parts of the Feature Guide's settings-scope and project-hooks text (`app-knowledge.ts`), which still describe the old path's setup. It is not this merge's: the release sweep takes it.
+2. MINOR, the ADR-009 notes did not cover every security-sensitive path the lane touched. The note below is the answer.
+3. NIT, taken: the `exec` case of `opensShell` in `post-connect-shape.ts` skips only a redirection with a digit or `&` in front again (`EXEC_REDIRECTION`), so `exec {fd}>log`, `exec {fd}>&1`, `exec <<< a` and `exec 3<<< a` are refused. They run no program in bash and zsh, but dash looks for a program named `{fd}` or stops on the here-string, and the shell ends with no state from the app. Red first: the two step rows of `post-connect-shape.test.ts` moved to the refused list with two sibling rows (4 of 150 failed); then the ten post-connect and surface files that run on this PC pass (529). The comment, the protocol's post-connect section and the item 3 above say so.
+4. NIT, two records that contradicted themselves: the preview fragment's list of citations now has the `page-hidden-idle.test.tsx` cite among those that moved, and the paragraph "Left for the orchestrator" above is in the past tense.
+
+ADR-009 note, the aggregate merge (for the pre-stable round; betas skip the adversarial pass): two more files of the security-sensitive path table are in this lane. `src/main/ipc/remote-machines-handlers.ts` (the first row, `src/main/ipc/**`): no new channel and no new argument; it wires the ProgramData copy of the askpass program with its owner-only rule, and the Machines state handler runs `ssh -V` again through `refreshSshVersion`. `src/main/conductor-mcp-server.ts`: the text of one tool's description only. The post-connect reader changed once more after round 3: reading `<<<` and a named descriptor before a test as a redirection makes it refuse five more forms, and the side effect that `exec` with only a named descriptor or a here-string ran as a step was taken back, so the reader refuses exactly what it refused before for `exec`. What to attack: a form of `exec` with a redirection that an sh other than bash reads differently, which must not be a step; the reader still fails closed on a command it cannot read.
