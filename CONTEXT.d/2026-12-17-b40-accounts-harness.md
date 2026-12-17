@@ -37,7 +37,9 @@ colour, no gradient), here with the assistant's name as its words.
    name and colour); an account added for another assistant than the pressed chip lets the chip go
    (through the page's own context save, before the bar closes), so the new card joins the top of its
    group and is not filtered out; and letting go of the last chip, which takes the group with it,
-   moves the focus to the row's last chip (New view) instead of dropping it to the window's body.
+   moves the focus to the row's last chip (New view) instead of dropping it to the window's body (only
+when the focus was lost to the body: the effect is `useOnChangeLayout`, keyed on the group being
+open, because the page-effects guard refuses an effect that focuses and runs at every show).
 
 ### The decisions, and why
 
@@ -109,7 +111,8 @@ head the plan does not name.
 Commits on the lane branch, in order: 27df07a5f (red), 4438096e6 (the named pill), e4bae3b56 (the
 chips), 2ed3f4011 (the page data cases), 359944b2b (red, the surfaces), 21a3cd8e8 (the surfaces),
 2f986c34c (this fragment), 1394f6cac (the page's header comment); then the review round: e851dd027
-(red), 77a5206f0 (the fixes), and the commit carrying the changelog wording and this paragraph.
+(red), 77a5206f0 (the fixes), 5bd99c84b (the changelog wording, this section), 4412fb284 (the focus
+effect keyed on the group, as the page-effects guard requires) and the commit that names it here.
 
 - harness-pill.test.tsx, two new cases (the named pill's markup; its rules: room and type only, no
   fill, ring or height, a 12 px logo, 11 px words, no light-theme rule): red at 27df07a5f (no
