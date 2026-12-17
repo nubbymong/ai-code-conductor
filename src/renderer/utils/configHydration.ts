@@ -495,9 +495,11 @@ export function hydrateStores(configData: Record<string, unknown>): void {
   useMagicButtonStore.getState().hydrate(magicButtons as any)
 
   const settings = coerceObject(configData.settings, 'settings', warnings)
-  useSettingsStore.getState().hydrate(settings as any)
-
   const appMeta = coerceObject(configData.appMeta, 'appMeta', warnings)
+  // The settings are told which kind of install this is (2.1.3-beta.40, the title bar's pins): one that has seen a version
+  // before (lastSeenVersion is text, as onboarding reads it) already had the bar; any other has not. The meta is read first
+  // for that; the stores are still hydrated in their order.
+  useSettingsStore.getState().hydrate(settings as any, { upgrader: typeof appMeta.lastSeenVersion === 'string' && appMeta.lastSeenVersion !== '' })
   useAppMetaStore.getState().hydrate(appMeta as any)
 
   // Cloud agents is retired in 2.1.3 and replaced in 2.2: the saved agent list

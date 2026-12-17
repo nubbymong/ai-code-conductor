@@ -477,7 +477,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Tokenomics can be switched off, and rescanned',
         title: 'Tokenomics Is a Service You Control',
-        body: '**Settings, General, Tokenomics** has a switch for the usage index behind the Tokenomics page. It is on by default. Switch it **off** and nothing is read and its background worker does not run; what was recorded stays, and the page says **Tokenomics is off** with a **Turn on** button. Switch it on again and it catches up from where it stopped.\n\nTwo more controls. **Rescan** on the Tokenomics page reads every transcript again from the start, after you confirm; nothing is removed and the totals do not double, so it can only fill in what was missed. And in the same Settings section you can **leave accounts out** of the figures. That hides their usage from the totals, charts and session list, but it saves no disk work, because their transcripts are still read.\n\nThe **Services** overlay (the pill in the title bar) lists Tokenomics beside the other services. It reads **asleep** while the page is closed, and its Restart says **Wakes on open**.',
+        body: '**Settings, General, Tokenomics** has a switch for the usage index behind the Tokenomics page. It is on by default. Switch it **off** and nothing is read and its background worker does not run; what was recorded stays, and the page says **Tokenomics is off** with a **Turn on** button. Switch it on again and it catches up from where it stopped.\n\nTwo more controls. **Rescan** on the Tokenomics page reads every transcript again from the start, after you confirm; nothing is removed and the totals do not double, so it can only fill in what was missed. And in the same Settings section you can **leave accounts out** of the figures. That hides their usage from the totals, charts and session list, but it saves no disk work, because their transcripts are still read.\n\nThe **Services** overlay (the Services part of the title bar, or **Services** in the **Statuses** list while the bar is folded) lists Tokenomics beside the other services. It reads **asleep** while the page is closed, and its Restart says **Wakes on open**.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Settings -- General, Tokenomics',
@@ -1048,7 +1048,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Let Sentinel check each new Claude Code or Codex version',
         title: 'Sentinel',
-        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked. A newer version raises no warning by itself: the analysis of its release notes says whether it breaks anything.\n\nPress **Sentinel** in the title bar to open it beside Services: one row for each assistant, with its result.',
+        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked. A newer version raises no warning by itself: the analysis of its release notes says whether it breaks anything.\n\nPress **Sentinel** in the title bar, or in the **Statuses** list while the bar is folded, to open it beside Services: one row for each assistant, with its result. When the bar is folded, Sentinel slides out only for a new breaking finding or a check that could not run, and goes back once you have opened it.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Title bar -- Sentinel; Settings > General -- under Sentinel',
@@ -1065,7 +1065,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A count on an assistant\'s logo is Sentinel\'s',
         title: 'Sentinel\'s count',
-        body: 'With **Sentinel** on, an assistant\'s group in the title bar carries a small count when Sentinel found something for that assistant: **red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings. Info findings and the ones you muted or dismissed raise none.\n\nPoint at it for the result; press it to open Sentinel at that assistant\'s row, with its findings.',
+        body: 'With **Sentinel** on, an assistant\'s group in the title bar carries a small count (in its row of the **Statuses** list while that group is folded) when Sentinel found something for that assistant: **red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings. Info findings and the ones you muted or dismissed raise none.\n\nPoint at it for the result; press it to open Sentinel at that assistant\'s row, with its findings.',
         focusHint: 'Title bar -- the count on an assistant\'s logo',
       },
     },
@@ -1810,8 +1810,23 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Services shows what runs in the background',
         title: 'The Services Overlay',
-        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nA machine you added that is lost shows in the title bar, with its session and **Reconnect**, only while a tab is open on it; the overlay shows which card. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log. In Advanced, the **chevron** on the **App** head or beside a machine\'s name reads its usage once: the app\'s main, window and GPU, or a machine\'s helper and each of its sessions. Nothing is read until you press it.\n\nA service that could not start says why (for example **Port 19333 is in use**), and the **MCP server** has **Relaunch**, which starts it again without restarting the app. Its menu has **Start browser** and **Stop browser** for Vision\'s browser, and Advanced shows its **Port**, **Up** and **Restarts** and its own events.',
+        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. When the bar is folded, Services slides out only for Down, Degraded, Fallback or Slow, and otherwise it is in the **Statuses** list. Click it, or press **Services** in that list, for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nA machine you added that is lost shows in the title bar, with its session and **Reconnect**, only while a tab is open on it; the overlay shows which card. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log. In Advanced, the **chevron** on the **App** head or beside a machine\'s name reads its usage once: the app\'s main, window and GPU, or a machine\'s helper and each of its sessions. Nothing is read until you press it.\n\nA service that could not start says why (for example **Port 19333 is in use**), and the **MCP server** has **Relaunch**, which starts it again without restarting the app. Its menu has **Start browser** and **Stop browser** for Vision\'s browser, and Advanced shows its **Port**, **Up** and **Restarts** and its own events.',
         focusHint: 'Title bar -- Services, in the first group',
+      },
+    },
+  },
+
+  {
+    id: 'tip.title-bar-statuses',
+    category: 'transparency',
+    complexity: 'intermediate',
+    priority: 44,
+    variants: {
+      primary: {
+        shortText: 'One button holds the title bar\'s statuses',
+        title: 'The Statuses Button',
+        body: 'The **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: the app\'s own, and each assistant you use. Open it for a row and a **pin** on each; **Escape** closes it.\n\nA pinned group stays on the bar. A group that is not pinned is folded away, and one of its parts **slides out** beside the button only when it has news, and goes back when the news clears, never as a toast. The button\'s dot is the worst state that is not already on the bar. An update keeps every group pinned; a new install starts with none.',
+        focusHint: 'Title bar -- the Statuses button, left of the theme toggle',
       },
     },
   },

@@ -76,7 +76,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -1967,7 +1967,10 @@ jobs:
   # services-app-usage.png, services-machine-usage.png,
   # services-in-titlebar.png, services-short.png, services-short-end.png,
   # services-chevron-off.png), then the Sentinel shots, the Logs shots
-  # (logs-page/: logs-list.png, logs-dates.png, logs-search.png, logs-outline.png), the command button
+  # (logs-page/: logs-list.png, logs-dates.png, logs-search.png, logs-outline.png), the title bar statuses
+  # shots (title-bar-statuses/: statuses-rest-, statuses-flyout-,
+  # statuses-pinned-, statuses-provider- and statuses-sentinel-<width>.png,
+  # title-bar-statuses-1600.png), the command button
   # shots (command-buttons/), then the Cloud Agents page check's report (no
   # readings), then the sidebar group drag check's readings and its shot
   # (group-drag/: group-drag-readings.json, group-dragged.png), then the hang
@@ -2061,14 +2064,17 @@ jobs:
   # rounded up). The Logs shots (2.1.3-beta.40, LOGS40 PR 1: a start hook
   # bound 150 s, three tests and a close hook at 30 s: 4.5 min) make the checks 113, so
   # 158, 191 and 205 (45 + 113; 45 + 3.5 + 29 + 113 = 190.5, rounded up; 45 + 46.8 +
-  # 113 = 204.8, rounded up).
+  # 113 = 204.8, rounded up). The Services spec's same lost-session part on a folded bar
+  # (2.1.3-beta.40, STAT40 PR 2: a ninth test, bound 90 s: 1.5 min) makes the checks 114.5,
+  # so 160, 192 and 207 (45 + 114.5 = 159.5, rounded up; 45 + 3.5 + 29 + 114.5 = 192;
+  # 45 + 46.8 + 114.5 = 206.3, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 205 || inputs.snap_e2e_paste == 'probe' && 191 || 158 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 207 || inputs.snap_e2e_paste == 'probe' && 192 || 160 }}
     permissions:
       contents: read
     strategy:
@@ -2337,6 +2343,31 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/logs-page-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.40 lane STAT40 (PR 2): the title bar's Statuses button, its
+      # fly-out and the fold, beside the approved Title bar statuses v1
+      # mockup, in the same built app, dark, at 1600 by 1000 and 1280 by 720:
+      # the bar folded at rest, the fly-out with a row and a pin for each
+      # group, a pin saved and put back, an assistant's status page not
+      # operational sliding its group out, a new breaking finding sliding
+      # Sentinel out and opening it marking it seen, and the keyboard path.
+      # Each shot asserted on what it must show before it is taken. Same
+      # rules: retries off, and a retried or flaky test fails the job.
+      - name: Run the title bar statuses shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/title-bar-statuses-report.json
+          STATUSES_E2E_OUT: ${{ runner.temp }}/snap-e2e/title-bar-statuses
+          STATUSES_RESULTS: ${{ runner.temp }}/snap-e2e/title-bar-statuses-results
+        run: npx playwright test tests/e2e/title-bar-statuses.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$STATUSES_RESULTS"
+
+      - name: Fail a title bar statuses run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/title-bar-statuses-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.36, Command buttons v1 PR 2: the command row, the short

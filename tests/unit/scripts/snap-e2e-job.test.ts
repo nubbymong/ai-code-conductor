@@ -248,9 +248,10 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const services = slots('tests/e2e/services-sentinel-v4.spec.ts')
     // Moved (STAT40, 2.1.3-beta.40): two tests more, the Slow shots (dark and light of This week and
     // of Freezes today), each with a bound of its own: 8 min, where it was 6; then a third, the lost-session
-    // part's shots in each state (dark and light, at 1600 and 1280) with a bound of 90 s: 9.5 min.
-    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its eight tests, four with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 8, own: [150_000, 60_000, 60_000, 60_000, 90_000] })
-    expect(services.ms / MIN).toBe(9.5)
+    // part's shots in each state (dark and light, at 1600 and 1280) with a bound of 90 s: 9.5 min; then (third review round) a
+    // ninth, the same part on a folded bar, bound 90 s too: 11 min.
+    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its nine tests, five with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 9, own: [150_000, 60_000, 60_000, 60_000, 90_000, 90_000] })
+    expect(services.ms / MIN).toBe(11)
     // 2.1.3-beta.36 lane SVS: the Sentinel shots, its start hook bound and
     // five tests at the config timeout.
     const sentinel = slots('tests/e2e/sentinel-v4.spec.ts')
@@ -334,11 +335,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms
-    expect(checks / MIN).toBe(113)
+    expect(checks / MIN).toBe(114.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([158, 191, 205])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([160, 192, 207])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -770,6 +771,61 @@ describe('ci.yml: the Snap e2e dispatch also runs the Logs page spec', () => {
 
   it('is named in the text of the dispatch input that starts it', () => {
     expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('Logs shots')
+  })
+})
+
+// 2.1.3-beta.40 lane STAT40 (PR 2): after the Sentinel shots, the same dispatch
+// runs the title bar statuses spec against the built app, with retries off,
+// failing on a retried or flaky test as they do; its readings, its shots and
+// its report go into the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', () => {
+  const STATUSES_SPEC = 'tests/e2e/title-bar-statuses.spec.ts'
+  const RUN = 'Run the title bar statuses shots'
+  const CHECK = 'Fail a title bar statuses run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the Sentinel shots, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${STATUSES_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a Sentinel run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.STATUSES_E2E_OUT ?? '')
+    expect(out, 'STATUSES_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(STATUSES_SPEC)
+    expect(spec).toContain('process.env.STATUSES_E2E_OUT')
+    expect(spec).toContain("'title-bar-statuses-readings.json'")
+    expect(spec).toContain("'title-bar-statuses-1600.png'")
+    for (const prefix of ['statuses-rest', 'statuses-flyout', 'statuses-pinned', 'statuses-provider', 'statuses-sentinel']) expect(spec, prefix).toContain(`'${prefix}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the Logs shots', 'Run the command button shots'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('title bar statuses shots')
   })
 })
 

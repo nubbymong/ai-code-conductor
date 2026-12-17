@@ -30,6 +30,7 @@ vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ defaul
 
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useLinkRetryStore, linkRetryWord, _resetLinkRetryForTest } = await import('../../../src/renderer/lib/linkRetry')
 
@@ -70,6 +71,8 @@ beforeEach(async () => {
     pty: { onLinkRetry: vi.fn().mockReturnValue(() => {}) },
   }
   _resetLinkRetryForTest()
+  // The bar as it was before the fold: every group pinned, so the Services part is on it (the fold's own cases: statuses-flyout).
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, statusPins: { '*': true } }, isLoaded: true })
   useSessionStore.setState({ sessions: [TAB], activeSessionId: null })
   useHostAccountsStore.setState({ machines: [BUILD_BOX] } as never)
   useLinkRetryStore.setState({ incidents: { t1: { word: 'gaveup', terminal: 1, since: NOW, shown: true } }, pressed: {} })

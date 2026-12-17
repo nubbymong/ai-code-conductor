@@ -29,7 +29,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => ({
 }))
 
 const { default: SentinelDot } = await import('../../../src/renderer/components/sentinel/SentinelDot')
-const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
 const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 
 let container: HTMLDivElement

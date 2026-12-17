@@ -30,12 +30,15 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import type { IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../../../src/main/session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, type HeldLink, type HelperPtyDriver } from '../../../src/main/session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, NothingStartedError, setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, type HeldLink, type HelperPtyDriver } from '../../../src/main/session-helper/helper-pty'
 import { heldSessionId, type HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from './session-helper-fake-holder'
 import type { LinkRetryState } from '../../../src/shared/link-retry'
 
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('node-pty is not used in this file') } }))
+
+/** A connect error the machine answered with a final no (the driver's FinalError carries `answered`). */
+const answered = (why: string): Error => Object.assign(new Error(why), { answered: true })
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
 async function until(cond: () => boolean, what: string, ms = 4000): Promise<void> {
@@ -55,8 +58,9 @@ interface Rig {
   p: HelperPty
   exits: number[]
   clock: { now: number }
-  /** The connect fails with this while it is set. */
-  fail: { with: Error | null }
+  /** The connect fails with this while it is set; the attach again is refused with `attach`
+   *  (a holder that answered), the launch with `launch`. */
+  fail: { with: Error | null; attach: Error | null; launch: Error | null }
   /** The connect waits at this gate while it is set. */
   gate: { wait: Promise<void> | null }
 }
@@ -79,13 +83,13 @@ afterEach(async () => {
 
 /** A terminal through one fake holder. `local`: a tab's own terminal on this
  *  computer (the driver restarts it when lost); not `local`: a tab's on another machine. */
-function rig(o: { local?: boolean; partner?: boolean; label?: string } = {}): Rig {
+function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; startsNothing?: boolean } = {}): Rig {
   const store = mkdtempSync(join(tmpdir(), 'aicc-link-retry-'))
   folders.push(store)
   const app = `abcdef0123456789abcdef${String(n++ % 100).padStart(2, '0')}`
   const h = new FakeHolder(heldSessionId(app), app, store)
   const clock = { now: 1_000_000 }
-  const fail: Rig['fail'] = { with: null }
+  const fail: Rig['fail'] = { with: null, attach: null, launch: o.launchThrows ?? null }
   const gate: Rig['gate'] = { wait: null }
   const open = (record: HolderRecord) => HolderConnection.open({
     record,
@@ -98,11 +102,24 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string } = {}): Ri
     pingEveryMs: 0,
   })
   const driver: HelperPtyDriver = {
-    hold: async () => { h.writeRecord(); return h.record() },
+    hold: async () => {
+      if (o.holdThrows) throw o.holdThrows
+      h.writeRecord()
+      return h.record()
+    },
     connect: async (record) => {
       if (gate.wait) await gate.wait
+      if (o.connectThrows) throw o.connectThrows
       if (fail.with) throw fail.with
-      return open(record)
+      const conn = await open(record)
+      // A holder that answers the attach again, or the launch, with a refusal (its own code).
+      const request = conn.request.bind(conn) as (msg: { t: string }, ...rest: unknown[]) => Promise<Record<string, unknown>>
+      ;(conn as unknown as { request: typeof request }).request = (msg, ...rest) => (
+        fail.attach && msg.t === 'term.attach' ? Promise.reject(fail.attach)
+          : fail.launch && msg.t === 'term.launch' ? Promise.reject(fail.launch)
+            : request(msg, ...rest)
+      )
+      return conn
     },
     direct: vi.fn(() => fakeDirect()),
     ending: () => {},
@@ -110,6 +127,7 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string } = {}): Ri
     log: () => {},
     now: () => clock.now,
     ...(o.local ? { restartsWhenLost: true as const } : {}),
+    ...(o.startsNothing ? { startsNothing: true as const } : {}),
   }
   const p = new HelperPty({
     sid: h.sid,
@@ -372,6 +390,142 @@ describe('a terminal that says nothing', () => {
     await r.p.ended
     await tick(30)
     expect(said).toEqual([])
+  })
+})
+
+describe('a machine that ANSWERED and holds no session any more is not lost', () => {
+  // The machine answered (the bridge found no holder: exit 3, or any other final answer): main does not note
+  // a lost link for it (remote-helper/session.ts connect), so the title bar must not read Unreachable. The
+  // incident closes with `back`, and the tab's own text says the session is over (its exit follows).
+  it('a tab on another machine whose connect threw a final answer says retrying, then back, and its exit follows', async () => {
+    const said = listen()
+    const r = rig({ local: false })
+    await attached(r)
+    r.fail.with = answered('no holder runs for this tab on build-box any more')
+    r.h.fallBehind()
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(r.exits).toEqual([LOST_EXIT_CODE])
+    await tick(40)
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('a tab on another machine whose holder refused the attach again with its own code says retrying, then back', async () => {
+    const said = listen()
+    const r = rig({ local: false })
+    await attached(r)
+    r.fail.attach = new HolderError('ending', 'the holder is ending: its away clock ran out')
+    r.h.fallBehind()
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('control: a connect that failed with no answer from the machine still says gaveup (the link stayed down)', async () => {
+    const said = listen()
+    const r = rig({ local: false })
+    await attached(r)
+    r.fail.with = new Error('the machine did not answer after every try')
+    r.h.fallBehind()
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('control: an attach again that failed on the connection (no answer of a holder) still says gaveup', async () => {
+    const said = listen()
+    const r = rig({ local: false })
+    await attached(r)
+    r.fail.attach = new HolderError('io', 'the connection closed')
+    r.h.fallBehind()
+    await until(() => r.exits.length === 1, 'the exit')
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+})
+
+describe('a tab started again while its machine is down', () => {
+  // The link dropped and the bar says Reconnecting; the user presses the tab's own Restart while the machine is
+  // still down. The old terminal is ending (it says nothing), and the new start starts nothing. Its retry is
+  // still open for the tab: the new terminal says gaveup, so the bar reads Unreachable with Reconnect instead of
+  // Reconnecting with no button until the tab is closed.
+  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; startsNothing?: boolean }): Promise<{ said: Said[] }> {
+    const said = listen()
+    const first = rig({ local: false })
+    await attached(first)
+    let go: () => void = () => {}
+    first.gate.wait = new Promise<void>((res) => { go = res })
+    first.h.fallBehind()
+    await until(() => words(said).includes('retrying'), 'the retrying')
+    first.p.kill()
+    first.fail.with = new Error('the machine did not answer after every try')
+    go()
+    await tick(60)
+    expect(words(said)).toEqual(['retrying'])
+    rig({ local: false, label: first.p.label, ...second })
+    await tick(80)
+    return { said }
+  }
+
+  it('a start that ends with nothing started says gaveup with the new terminal\'s number', async () => {
+    const { said } = await restarted({ holdThrows: new NothingStartedError('the machine could not be reached') })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+    expect(said[1].id).toBe(said[0].id)
+  })
+
+  it('a driver that starts nothing says it for any failed hold, not only the one that names it', async () => {
+    const { said } = await restarted({ holdThrows: new Error('ssh: connect to host build-box port 22: no route to host'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  // 2.1.3-beta.40, the review of the fold: the fix above must not draw the false red the answered cases removed. A tab
+  // restarted AFTER its machine is back, whose start the machine refuses with an answer (its account is signed out
+  // there, its launcher refuses, its container is stopped), has no lost link: the retry closes with `back`, and the bar
+  // does not go red Unreachable with Reconnect for a machine that answered.
+  it('a start the machine ANSWERED with a refusal (an account signed out there) closes the retry with back, not gaveup', async () => {
+    const { said } = await restarted({ holdThrows: answered('the account is signed out there'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+    expect(said[1].id).toBe(said[0].id)
+  })
+
+  it('a start the container refused (a NothingStartedError that carries the answer) closes the retry with back too', async () => {
+    const { said } = await restarted({ holdThrows: new NothingStartedError('the container is stopped', true), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  it('a connect to the holder the machine answered with a final no closes the retry with back', async () => {
+    const { said } = await restarted({ holdThrows: undefined, connectThrows: answered('the launcher refused it'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  // Third review round: a launch the HOLDER refused (its own code, on a connection that is up) is an answer too: the
+  // machine is there, so the retry closes with back. A launch that failed on the connection itself is not one.
+  it('a launch the holder refused with a code of its own closes the retry with back, not gaveup', async () => {
+    const { said } = await restarted({ launchThrows: new HolderError('denied', 'the holder refused the launch: its program is not allowed'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+  })
+
+  it('control: a launch that failed on the connection itself (no answer of a holder) still says gaveup', async () => {
+    const { said } = await restarted({ launchThrows: new HolderError('io', 'the connection closed'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('control: a failed hold the machine did NOT answer (no route to it) still says gaveup', async () => {
+    const { said } = await restarted({ holdThrows: Object.assign(new Error('ssh: connect to host build-box port 22: no route to host'), { answered: false }), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  it('control: a start that ends with nothing started, with no retry open for the tab, says nothing', async () => {
+    const said = listen()
+    const r = rig({ local: false, holdThrows: new NothingStartedError('the machine could not be reached') })
+    await tick(80)
+    expect(r.p.isAttached).toBe(false)
+    expect(said).toEqual([])
+  })
+
+  it('control: a start that falls back to the usual way (a shell does start) says nothing: the retry stays open', async () => {
+    const { said } = await restarted({ holdThrows: new Error('the helper could not be started') })
+    expect(words(said)).toEqual(['retrying'])
   })
 })
 

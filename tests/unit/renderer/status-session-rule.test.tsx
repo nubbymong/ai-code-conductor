@@ -205,6 +205,48 @@ describe('a remote card that reads unreachable only because its last Check faile
 
 })
 
+describe('a link lost, then a Check that fails', () => {
+  // linkLost reads the loss itself (lostAt, no holder linked now, no Check has ANSWERED since, an ended tab), not
+  // the card's word: a Check that could not reach the machine is no answer, and the machine is still lost. The
+  // part stays, so Reconnect pressed on a machine that is still down does not make it vanish.
+  const machines = [added({ did: 'did-build', inUse: 0, reachable: false, lastSeen: NOW - 300_000, lastCheck: { at: NOW, ok: false } })]
+  const lost = () => cardsOf({ machines, readings: [reading({ id: 'did-build', holders: 0, lostAt: NOW - 1000 })], endedTabs: new Map([['did-build', 1]]) })
+
+  it('reads unreachable on its card, and still says a link was lost', () => {
+    const c = lost().find((x) => x.key === 'did-build')!
+    expect(c.state).toEqual({ tone: 'needs', word: 'unreachable' })
+    expect(c.linkLost).toBe(true)
+  })
+
+  it('keeps the machine part, Unreachable, with Reconnect, for the tab that has ended', () => {
+    expect(partsOf(lost(), [ENDED_TAB], machines)).toMatchObject([{ key: 'did-build', state: 'unreachable', tabs: [{ id: 't1', reconnect: true }] }])
+  })
+
+  it('control: a Check that ANSWERED after the loss still clears it', () => {
+    const answered = [added({ did: 'did-build', inUse: 0, reachable: true, lastSeen: NOW, lastCheck: { at: NOW, ok: true } })]
+    const c = cardsOf({ machines: answered, readings: [reading({ id: 'did-build', holders: 0, lostAt: NOW - 1000 })], endedTabs: new Map([['did-build', 1]]) }).find((x) => x.key === 'did-build')!
+    expect(c.linkLost).toBe(false)
+  })
+})
+
+describe('a tab that is only waiting for a link', () => {
+  // A tab in use with no link for over two minutes makes the card read unreachable (nothing came back), but no
+  // tab has given up its link there (no lostAt): the default is that nothing has given up yet, so it is not a
+  // lost link, and an ended tab on that machine reads nothing on the title bar. The card says it in Services.
+  const machines = [added({ did: 'did-build', inUse: 1 })]
+  const waiting = () => cardsOf({ machines, readings: [reading({ id: 'did-build', holders: 0, lostAt: null })], endedTabs: new Map([['did-build', 1]]) })
+
+  it('reads unreachable on its card, and does not say a link was lost', () => {
+    const c = waiting().find((x) => x.key === 'did-build')!
+    expect(c.state).toEqual({ tone: 'needs', word: 'unreachable' })
+    expect(c.linkLost).toBe(false)
+  })
+
+  it('gives no machine part for a tab that has ended there', () => {
+    expect(partsOf(waiting(), [ENDED_TAB], machines)).toEqual([])
+  })
+})
+
 describe('a remote card that needs a check, with a tab open there', () => {
   // The machine holds another build's helper (after an update, until its next link replaces it): the
   // sessions run. The card says it in Services; the title bar says no link was lost.
@@ -317,7 +359,7 @@ describe('the Services part and a card that needs the user', () => {
   }
 
   async function renderPill(): Promise<HTMLElement> {
-    const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+    const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root: Root = createRoot(container)

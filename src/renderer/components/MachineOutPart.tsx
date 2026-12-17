@@ -1,12 +1,7 @@
-import React, { useMemo } from 'react'
-import { useSessionStore } from '../stores/sessionStore'
-import { useConfigStore } from '../stores/configStore'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
-import { useHeldLinkStore } from '../utils/heldLink'
+import React from 'react'
 import { goToSession } from '../lib/goToSession'
-import { sidebarSessionOrder } from '../lib/sessionOrder'
-import { machinePartsOf, partSessionText, partSessionTitle, reconnectPart, useLinkRetryStore, type MachinePart } from '../lib/linkRetry'
-import { useLatestHelperCards } from './services/latestHelperCards'
+import { partSessionText, partSessionTitle, reconnectPart, type MachinePart } from '../lib/linkRetry'
+import { useMachineParts } from './statuses/useMachineParts'
 import { MachineGlyph } from './MachineMark'
 
 /** A machine's state, by its dot and tint: Unreachable is down (red), the other two amber. */
@@ -33,28 +28,7 @@ interface Props {
  * ellipsis, so those two are never pushed out of the capsule.
  */
 export default function MachineOutPart({ onOpenServices, servicesOpen = false }: Props) {
-  const incidents = useLinkRetryStore((s) => s.incidents)
-  const pressed = useLinkRetryStore((s) => s.pressed)
-  const sessions = useSessionStore((s) => s.sessions)
-  const configs = useConfigStore((s) => s.configs)
-  const groups = useConfigStore((s) => s.groups)
-  const sections = useConfigStore((s) => s.sections)
-  const machines = useHostAccountsStore((s) => s.machines)
-  const heldLinks = useHeldLinkStore((s) => s.tabs)
-  const cards = useLatestHelperCards((s) => s.cards)
-  const parts = useMemo(
-    () => machinePartsOf({
-      incidents,
-      pressed,
-      // The tabs in the order of the tab bar, so the first of a machine's is the first on the bar.
-      sessions: sidebarSessionOrder(sessions, { configs, groups, sections }),
-      machines,
-      heldLinks,
-      cards,
-      platform: window.electronPlatform,
-    }),
-    [incidents, pressed, sessions, configs, groups, sections, machines, heldLinks, cards],
-  )
+  const parts = useMachineParts()
   if (parts.length === 0) return null
   return (
     <>

@@ -1,0 +1,311 @@
+/**
+ * 2.1.3-beta.40 (lane STAT40, the approved "Title bar statuses" v1), third review round: the word a tab says when it is
+ * RESTARTED while its retry is still open (its link dropped, the bar says Reconnecting, and the user presses Restart).
+ * The start ends with nothing started, and the retry closes with one of two words (helper-pty.ts fallBack):
+ *
+ *   back    the machine ANSWERED the start (a refusal of its own: an account signed out there, a launcher that refuses,
+ *           a holder that could not start, a folder that is gone): no link is lost, the bar's incident closes;
+ *   gaveup  nothing answered it (no route, no read, no step): the machine is still lost, the bar reads Unreachable
+ *           with Reconnect.
+ *
+ * The earlier round read the flag `answered` off whatever error the start threw, and the errors did not agree: an
+ * account refusal said it always (a machine that never answered looked answered: a false all-clear), a launcher
+ * refusal never. This file goes through the REAL RemoteHelperPty against a fake host and a fake holder, so each case
+ * is the word the bar would hear, not a word a test made up. Sentences in the title bar are the renderer's (the
+ * statuses-* tests); this is main's.
+ *
+ * Mutants this must catch (each red): FinalError that always says answered (a tab on an account, its machine down,
+ * says back); a start error that never says answered (a launcher or hash refusal, a holder that could not start, a
+ * refused write of the session's files, an account folder that is gone, a refused read of the host's files each say
+ * gaveup); a container step that was lost with the link (LOST_EXIT_CODE) read as answered; a step that never ran
+ * saying nothing while the retry is open; an unreadable launcher answer read as answered.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import type { IPty } from 'node-pty'
+import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
+import { registerProvider } from '../../../src/main/providers'
+import { forgetRemoteHelperTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
+import { RemoteHelperPty, machineStepLaunchSpec, remoteSessionId, stepPtyId, type ContainerStart } from '../../../src/main/remote-helper/session'
+import { _resetHostAccountsForTest, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
+import { setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
+import type { RemoteMachines, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+import { FakeHolder } from '../main/session-helper-fake-holder'
+import { FakeSsh, result, type ExecCall, type FakeAnswer, type FakeHost } from './fake-ssh'
+import { adoptRun } from '../../../src/main/sessions/session-directory'
+
+/** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run. */
+const remoteHelperPty = (...a: Parameters<typeof remoteHelperDoor>): ReturnType<typeof remoteHelperDoor> => {
+  const pty = remoteHelperDoor(...a)
+  if (pty) adoptRun(a[1], { ptyProcess: pty, window: a[0], agent: null, appStartedCli: false })
+  return pty
+}
+
+const SHA = 'a'.repeat(64)
+const INSTALL = 'f'.repeat(32)
+const MACHINE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/local/bin/claude',
+  path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+}
+const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
+const PROFILES: HostProfile[] = [
+  { id: 'profile-work', accountEmail: 'work@example.com', name: 'Work' },
+  { id: 'profile-personal', accountEmail: 'personal@example.com', name: 'Personal' },
+]
+let profiles: HostProfile[]
+const VIA: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => profiles }
+const K = CLAUDE_REMOTE_ACCOUNTS.keys
+const provider = {
+  id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+  detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
+  remoteLaunch: { ...claudeRemoteLaunch, accounts: () => VIA },
+  runScreen: CLAUDE_RUN_SCREEN,
+} as unknown as SessionProvider
+
+type SignIn = { id?: Record<string, unknown>; cr?: Record<string, unknown> }
+const signedIn = (email: string): SignIn => ({ id: { [K.identity]: email }, cr: { [K.plan]: 'max', [K.expiresAt]: 1_764_000_000_000 } })
+
+let folders: Map<string, SignIn>
+let holder: FakeHolder
+let ssh: FakeSsh
+let store = ''
+let sent: Array<[string, unknown]>
+let said: Array<{ id: string; word: string; n: number }>
+const win = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false }
+
+function accountsOut(n: string): string {
+  const lines = [`AICC-HASH ${n} ok ${SHA}`]
+  const field = (slot: string, part: string, obj?: Record<string, unknown>) => { lines.push(`AICC-FIELD ${n} ${slot} ${part}`); if (obj) lines.push(JSON.stringify(obj)) }
+  field('own', 'id', signedIn('work@example.com').id)
+  field('own', 'cr', signedIn('work@example.com').cr)
+  for (const [id, f] of folders) { field(id, 'id', f.id); field(id, 'cr', f.cr) }
+  return `${lines.join('\n')}\nAICC-RESULT ${n} end ok\n`
+}
+
+/** The host as it is when it is well: the account scripts, one holder. */
+function answer(c: ExecCall): FakeAnswer {
+  const n = c.values[0]
+  switch (c.script) {
+    case 'accounts': return { stdout: accountsOut(n) }
+    case 'account': return { stdout: result(n, {}) }
+    case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+    case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
+    case 'reads': return { stdout: result(n, { f0: `ok ${Buffer.from(JSON.stringify({ theme: 'dark' })).toString('hex')}` }) }
+    case 'files': case 'unsession': return { stdout: result(n, {}) }
+    case 'list': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: [], removed: 0, skipped: 0 })}\n` }
+    default: return { code: 1 }
+  }
+}
+
+/** Every ssh to the machine fails: no route to it. */
+const DOWN: FakeAnswer = { code: 255, stderr: 'ssh: connect to host rocky.lan port 22: No route to host' }
+const down = (): FakeHost => ({ answer: () => DOWN, bridgeCut: () => ({ code: 255 }) }) as never
+/** The machine is back, except where `over` answers a script itself. */
+const up = (over: (c: ExecCall) => FakeAnswer | undefined = () => undefined): FakeHost => ({ answer: (c) => over(c) ?? answer(c), bridge: () => holder.connect() })
+
+async function until(ok: () => boolean, ms = 8000, what = 'the condition'): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const launchOf = () => holder.launch as { argv?: string[]; env?: Record<string, string> } | null
+const wordsOf = (id: string): string[] => said.filter((s) => s.id === id).map((s) => s.word)
+
+function start(id: string, extra: Record<string, unknown> = {}): IPty {
+  holder = new FakeHolder(remoteSessionId(id), id, store)
+  const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...extra }, 100, 30)
+  expect(pty, 'a tab through the helper, never the usual path').not.toBeNull()
+  return pty as IPty
+}
+
+/** A tab runs, its machine goes down and its link drops (the bar says Reconnecting), and the tab is closed with its retry
+ *  still open: the state a Restart starts from. */
+async function lose(id: string, extra: Record<string, unknown> = {}): Promise<void> {
+  const first = start(id, extra)
+  await until(() => launchOf() !== null, 8000, 'the first launch')
+  ssh.host = down()
+  holder.vanish()
+  await until(() => wordsOf(id).includes('retrying'), 8000, 'retrying')
+  first.kill()
+  await pause(1500)
+}
+
+/** The tab is started again (Restart) and says one word about it. */
+async function restartWord(id: string, extra: Record<string, unknown> = {}): Promise<string[]> {
+  const second = start(id, extra)
+  await until(() => wordsOf(id).length >= 2, 20_000, 'the second word')
+  await pause(250)
+  const words = wordsOf(id)
+  second.kill()
+  forgetRemoteHelperTab(id)
+  return words
+}
+
+beforeEach(() => {
+  registerProvider(provider)
+  _resetHostAccountsForTest()
+  store = mkdtempSync(join(tmpdir(), 'rh-retry-words-'))
+  profiles = PROFILES.map((p) => ({ ...p }))
+  folders = new Map([['profile-personal', signedIn('personal@example.com')]])
+  sent = []
+  said = []
+  setLinkRetryNotice((id, word, n) => { said.push({ id, word, n }) })
+  ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
+  setRemoteHelperDeps({
+    platform: 'win32',
+    settings: () => ({}),
+    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
+    runner: ssh,
+    bundledSha256: () => SHA,
+    systemPrefersDark: () => true,
+    log: () => {},
+    profileSignIn: (id) => ({ email: PROFILES.find((p) => p.id === id)?.accountEmail }),
+  })
+})
+afterEach(() => {
+  setLinkRetryNotice(undefined)
+  setRemoteHelperDeps(null)
+  if (store) rmSync(store, { recursive: true, force: true })
+  store = ''
+})
+
+describe('a tab on an account, restarted while its machine is down, is still lost', () => {
+  // The second review's MAJOR: refuseForAccount threw a FinalError, which always said the machine answered, so the tab
+  // closed its retry with `back` and the bar dropped the incident while the machine was still down.
+  it('its accounts could not be read (no route to the machine): gaveup, so the bar reads Unreachable with Reconnect', async () => {
+    const id = 'words-acct-down'
+    await lose(id, { profileId: 'profile-personal' })
+    expect(await restartWord(id, { profileId: 'profile-personal' })).toEqual(['retrying', 'gaveup'])
+  }, 40_000)
+
+  it('its account is stopped on this computer (the machine is not read at all): gaveup, nothing reached the machine', async () => {
+    const id = 'words-acct-stopped'
+    await lose(id, { profileId: 'profile-personal' })
+    profiles = profiles.map((p) => (p.id === 'profile-personal' ? { ...p, stopped: true } : p))
+    expect(await restartWord(id, { profileId: 'profile-personal' })).toEqual(['retrying', 'gaveup'])
+  }, 40_000)
+
+  it('control: the machine is back and its account is signed out there (the accounts read answered): back', async () => {
+    const id = 'words-acct-signed-out'
+    await lose(id, { profileId: 'profile-personal' })
+    ssh.host = up()
+    folders.delete('profile-personal')
+    expect(await restartWord(id, { profileId: 'profile-personal' })).toEqual(['retrying', 'back'])
+  }, 40_000)
+
+  it('the machine is back and its account folder is gone at the refresh: the machine answered, back', async () => {
+    const id = 'words-acct-gone'
+    await lose(id, { profileId: 'profile-personal' })
+    ssh.host = up((c) => (c.script === 'account' ? { stdout: result(c.values[0], { gone: 'yes' }) } : undefined))
+    expect(await restartWord(id, { profileId: 'profile-personal' })).toEqual(['retrying', 'back'])
+  }, 40_000)
+})
+
+describe('a start the machine refused after it answered (failWith): back; one it never answered: gaveup', () => {
+  // The second review's MINOR: a start's own failures went through failWith, a plain Error, so none of them said it had been
+  // answered. Each case below is a script of the start answering, and the word the bar hears.
+  const cases: Array<[string, (c: ExecCall) => FakeAnswer | undefined, 'back' | 'gaveup']> = [
+    ['the launcher refuses the hold (the device folder is not private)', (c) => (c.script === 'hold' ? { stdout: result(c.values[0], {}, 'refused device-folder-not-private') } : undefined), 'back'],
+    ['the helper file there fails its hash check', (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} mismatch ${SHA}\n` } : undefined), 'back'],
+    ['the hold ran and its holder could not start (exit 1 with its own reason)', (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n`, stderr: 'holder: could not bind its socket', code: 1 } : undefined), 'back'],
+    ['the holder started and the write of the session\'s files was refused', (c) => (c.script === 'files' ? { stdout: result(c.values[0], {}, 'refused no-space-left') } : undefined), 'back'],
+    ['the host\'s files could not be read: the read was refused', (c) => (c.script === 'reads' ? { stdout: result(c.values[0], {}, 'refused unreadable') } : undefined), 'back'],
+    ['control: the hold printed nothing the app can read (no answer of the helper)', (c) => (c.script === 'hold' ? { stdout: '', code: 0 } : undefined), 'gaveup'],
+    ['control: the write of the session\'s files could not reach the machine', (c) => (c.script === 'files' ? DOWN : undefined), 'gaveup'],
+    ['control: the read of the host\'s files could not reach the machine', (c) => (c.script === 'reads' ? DOWN : undefined), 'gaveup'],
+    ['control: the hold could not reach the machine', (c) => (c.script === 'hold' ? DOWN : undefined), 'gaveup'],
+  ]
+  cases.forEach(([name, over, word], i) => {
+    it(name, async () => {
+      const id = `words-start-${i}`
+      await lose(id)
+      ssh.host = up(over)
+      expect(await restartWord(id)).toEqual(['retrying', word])
+    }, 40_000)
+  })
+})
+
+describe('a container tab whose step is the start: the step\'s own end says what the machine did', () => {
+  const COMMAND = 'cd /srv && docker compose up -d'
+  const ID = 'words-step'
+  interface StepRig { pty: RemoteHelperPty; step: FakeHolder; shown: () => string }
+
+  /** The machine is back and starts the step's holder (`holds: false`: its hold is refused, so the step never runs). */
+  function stepRig(id: string, holds: boolean): StepRig {
+    const step = new FakeHolder(remoteSessionId(stepPtyId(id)), stepPtyId(id), store)
+    ssh.host = {
+      answer: (c) => (c.script === 'hold'
+        ? (holds ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...step.record(), endpoint: `/tmp/aicc-0/${step.sid}-0123456789abcdef.sock` })}\n` } : { stdout: result(c.values[0], {}, 'refused no-helper') })
+        : answer(c)),
+      bridge: () => (step.gone ? null : step.connect()),
+    }
+    const open = vi.fn(async () => ({ ok: false as const, reason: 'containerStopped' as const, why: 'its container is stopped (a stand-in)' }))
+    const container: ContainerStart = { open, rebuild: () => { throw new Error('not reached') }, refused: vi.fn() }
+    const made = machineStepLaunchSpec(MACHINE, COMMAND, 'sh', {}, 80, 24)
+    const outer = machineStepLaunchSpec(MACHINE, 'true', 'sh', {}, 80, 24).spec
+    const pty = new RemoteHelperPty({
+      appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec: outer, log: () => {}, container,
+      step: { spec: made.spec, machine: MACHINE }, reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    })
+    let text = ''
+    pty.onData((d) => { text += d })
+    return { pty, step, shown: () => text }
+  }
+
+  it('the step was lost with its link (no status): the machine did not answer it, so the retry closes with gaveup', async () => {
+    const id = `${ID}-lost`
+    await lose(id)
+    const r = stepRig(id, true)
+    await until(() => r.step.attached !== null && r.step.launch !== null, 8000, 'the step to run')
+    r.step.vanish()
+    await until(() => wordsOf(id).length >= 2, 20_000, 'the second word')
+    await pause(250)
+    expect(wordsOf(id)).toEqual(['retrying', 'gaveup'])
+    r.pty.kill()
+    await r.pty.ended
+  }, 40_000)
+
+  it('control: the step ended with an exit status of its own (3): the machine answered, back', async () => {
+    const id = `${ID}-three`
+    await lose(id)
+    const r = stepRig(id, true)
+    await until(() => r.step.attached !== null && r.step.launch !== null, 8000, 'the step to run')
+    r.step.exitChild(3)
+    await until(() => wordsOf(id).length >= 2, 20_000, 'the second word')
+    await pause(250)
+    expect(wordsOf(id)).toEqual(['retrying', 'back'])
+    r.pty.kill()
+    await r.pty.ended
+  }, 40_000)
+
+  it('the step never ran (its own start was refused): the retry still open for the tab says gaveup, not nothing', async () => {
+    const id = `${ID}-never`
+    await lose(id)
+    const r = stepRig(id, false)
+    await until(() => wordsOf(id).length >= 2, 20_000, 'the second word')
+    await pause(250)
+    expect(wordsOf(id)).toEqual(['retrying', 'gaveup'])
+    expect(said.filter((s) => s.id === id)[1].n).toBeGreaterThan(said.filter((s) => s.id === id)[0].n)
+    r.pty.kill()
+    await r.pty.ended
+  }, 40_000)
+
+  it('control: a step that never ran for a tab with no retry open says nothing', async () => {
+    const id = `${ID}-quiet`
+    const r = stepRig(id, false)
+    await pause(600)
+    expect(wordsOf(id)).toEqual([])
+    r.pty.kill()
+    await r.pty.ended
+  }, 20_000)
+})

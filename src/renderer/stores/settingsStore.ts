@@ -386,6 +386,12 @@ export interface AppSettings {
    *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
    *  seenOf and nextSeen). Absent = none seen. */
   servicesWeekSeen?: string[]
+  /** 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): which title bar groups sit on the bar (are
+   *  pinned), per group, with `'*'` for every group that has no pin of its own. A group that is not pinned shows a part on
+   *  the bar only while it is news. Read through isPinned (lib/titleStatus.ts): the group's own key, else `'*'`, else
+   *  hidden. migrateStatusPins writes it once at the first start of a build that has it: `{'*': true}` for someone who
+   *  already had the bar (the bar they know), `{'*': false}` for a new install. */
+  statusPins?: Record<string, boolean>
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   /** 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): one-time
@@ -539,7 +545,9 @@ export interface AppSettings {
 interface SettingsState {
   settings: AppSettings
   isLoaded: boolean
-  hydrate: (settings: AppSettings) => void
+  /** `options.upgrader`: whether this install is one that has run a build before (appMeta.lastSeenVersion is text), told by
+   *  the config hydration (2.1.3-beta.40, the title bar's pins). Not told: nothing is migrated that needs to know. */
+  hydrate: (settings: AppSettings, options?: { upgrader?: boolean }) => void
   updateSettings: (updates: Partial<AppSettings>) => Promise<unknown>
 }
 
@@ -646,6 +654,16 @@ export function migrateCanvasAlwaysOn(settings: AppSettings): { settings: AppSet
   return { settings: { ...settings, conductorTools: rest as unknown as ConductorToolsSettings }, changed: true }
 }
 
+// 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): the pins an install starts with, decided once.
+// Someone who updates already had the bar (every group on it), so their pins are {'*': true}, the bar they know; a new
+// install gets {'*': false}, the fold. A saved pin is kept, whatever kind of install this is, and a saved value that is not
+// a map of pins reads as absent. The key itself is its own guard (no flag): the second start finds it and changes nothing.
+export function migrateStatusPins(settings: AppSettings, install: { upgrader: boolean }): { settings: AppSettings; changed: boolean } {
+  const saved: unknown = settings.statusPins
+  if (typeof saved === 'object' && saved !== null && !Array.isArray(saved)) return { settings, changed: false }
+  return { settings: { ...settings, statusPins: { '*': install.upgrader } }, changed: true }
+}
+
 // Owner decision 2026-09-26: every user who updates chooses again whether they
 // use Codex; nothing carries over from the earlier Codex setting. A saved
 // `codexEnabled` without `codexAnswered` was written by a build before that
@@ -732,7 +750,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   settings: { ...DEFAULT_SETTINGS },
   isLoaded: false,
 
-  hydrate: (settings) => {
+  hydrate: (settings, options) => {
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...settings,
@@ -766,8 +784,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const views = migrateAccountViews(footer.settings)
     const agents = migrateAgentHelperDefaultOn(views.settings)
     const canvas = migrateCanvasAlwaysOn(agents.settings)
-    const migrated = canvas.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed || canvas.changed) {
+    // Told which kind of install this is (the config hydration does), or it is left as it is: a caller from before the fold, or
+    // a test, does not decide a user's pins.
+    const pins = options?.upgrader === undefined ? { settings: canvas.settings, changed: false } : migrateStatusPins(canvas.settings, { upgrader: options.upgrader })
+    const migrated = pins.settings
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed || canvas.changed || pins.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }

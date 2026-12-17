@@ -58,9 +58,7 @@ function mockApi(snap: DiagnosticsSnapshot): void {
   }
 }
 
-const { default: ConductorHealthPill } = await import(
-  '../../../src/renderer/components/ConductorHealthPill'
-)
+const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
 
 async function renderPill(props: { open: boolean; onOpen: () => void }): Promise<{
   container: HTMLElement

@@ -279,11 +279,16 @@ export interface HelperCardModel {
   keepsTotal: number
   /** The machine was reachable at its last Check (an added machine only). */
   reachable: boolean
-  /** Its unreachable (this card's state) comes from a LOST LINK: a tab gave up its link there, no
-   *  holder is linked now, no Check has answered since, and a tab of the user's has ended there
-   *  (2.1.3-beta.40, the title bar's session rule). Not for a card that is unreachable only because
-   *  its last Check failed: `reachable` stays false after any failed Check and no later link clears
-   *  it, so it says nothing of a link. False for This computer. */
+  /** A LINK WAS LOST there (2.1.3-beta.40, the title bar's session rule), worked out from the loss
+   *  itself and not from this card's word: a tab gave up its link there (main's note, lostAt), no
+   *  holder is linked now, no Check has ANSWERED since, and a tab of the user's has ended there.
+   *  - A Check that fails after the loss is no answer (it could not reach the machine): the machine
+   *    is still lost, so it keeps this true, whatever `reachable` then says.
+   *  - A card that is unreachable only because its last Check failed has no loss: `reachable` stays
+   *    false after any failed Check and no later link clears it, so it says nothing of a link.
+   *  - A tab that is only WAITING for a link (in use, no link for over two minutes) is not a loss:
+   *    nothing has given up yet, so the card says unreachable in Services and this stays false.
+   *  False for This computer. */
   linkLost: boolean
   /** Why it needs you, in one line (D57's line, then its data). */
   reason: string | null
@@ -570,6 +575,8 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     // closed. A tab that is starting again (inUse) is the wait above.
     const gaveUp = noLink && !waiting && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
     const lost = waiting || gaveUp
+    // The loss itself, whatever the card says: see HelperCardModel.linkLost.
+    const linkLost = snap !== null && holders === 0 && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
     const waitFrom = Math.max(seen, snap?.since ?? 0, input.waitingSince?.get(v.did) ?? 0)
     const state: ItemState = !v.reachable ? { tone: 'needs', word: 'unreachable' }
       : !v.checked ? { tone: 'needs', word: 'needs check' }
@@ -600,7 +607,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       keeps: [],
       keepsTotal: 0,
       reachable: v.reachable,
-      linkLost: lost && state.word === 'unreachable',
+      linkLost,
       reason,
       action: state.tone === 'needs' && state !== NOT_REPORTING ? 'reconnect' : null,
       lead: (state.tone === 'needs' && state !== NOT_REPORTING) || state.word === 'reconnecting' ? 'reconnect' : null,

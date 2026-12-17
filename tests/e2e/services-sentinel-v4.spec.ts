@@ -42,7 +42,12 @@
  * - statuses-lost-disconnected-, -reconnecting-, -not-reporting-, -long-names-,
  *   -two-machines- and -two-machines-folded- (dark and light, each at 1600 and at
  *   1280; 2.1.3-beta.40, lane STAT40): the lost-session part of the AICC group in
- *   every state it shows. A tab on another machine needs a real machine, which this
+ *   every state it shows, on the PINNED bar: this spec's app starts as an upgrader (the seed
+ *   writes lastSeenVersion, which the app reads as one), so every group is pinned and the
+ *   capsule holds Services and Sentinel beside the lost part. The last test of the file shoots the
+ *   same part on a FOLDED bar (every pin pressed off in the Statuses fly-out):
+ *   statuses-lost-folded-bar-dark-1600.png, -light-1600.png, -dark-1280.png and -light-1280.png,
+ *   with no pin pressed (asserted). A tab on another machine needs a real machine, which this
  *   job does not have; so the states are those a tab on this computer is in, said as
  *   main says them (a held link, then the retry words, with a terminal number no
  *   real terminal has reached) and a helper that stopped reporting. The last three
@@ -714,5 +719,81 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(part()).toHaveCount(0)
     await size(1600, 1000)
     record('lost-session-part', { states: ['disconnected', 'reconnecting', 'not-reporting', 'long-names', 'two-machines', 'two-machines-folded'], sizes: [1600, 1280] })
+  })
+
+  // 2.1.3-beta.40 (lane STAT40, third review round): the lost-session part on a FOLDED bar, the approved screen's main
+  // state. The shots above are of the pinned bar (an upgrader's: the seed reads as one). Here every pin is pressed off in the
+  // Statuses fly-out, as a user folds the bar (no pin is pressed: asserted), and the lost part is drawn in the app's group,
+  // the Statuses button beside it. The bar is pinned again at the end.
+  test('The lost-session part on a FOLDED bar (every pin off), dark and light at 1600 and 1280', async () => {
+    test.setTimeout(90_000)
+    await shut()
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
+    await slowRows(null)
+    await serviceRows('listening')
+    await size(1600, 1000)
+    const statusButton = page().locator('[data-testid="status-button"]')
+    const flyout = page().locator('[data-testid="status-flyout"]')
+    const pinned = flyout.locator('[data-testid^="status-pin-"][aria-pressed="true"]')
+    const unpinned = flyout.locator('[data-testid^="status-pin-"][aria-pressed="false"]')
+    const openFlyout = async (): Promise<void> => {
+      if ((await statusButton.getAttribute('aria-expanded')) !== 'true') await statusButton.click()
+      await expect(flyout).toBeVisible({ timeout: 10_000 })
+    }
+    // Fold the bar: each group's pin pressed off (the count is re-read after each press).
+    await openFlyout()
+    for (let i = 0; i < 6 && (await pinned.count()) > 0; i++) await pinned.first().click()
+    await expect(pinned).toHaveCount(0)
+    await page().keyboard.press('Escape')
+    await expect(flyout).toHaveCount(0, { timeout: 10_000 })
+
+    // Nothing lost: a held tab on a machine that is well is not news. Whether the app's group is shut here is read, not
+    // asserted: a check that could not run in the runner's own Sentinel is news, and holds it out.
+    await heldLink(TABS[0].id, 'up')
+    await page().waitForTimeout(500)
+    await expect(part()).toHaveCount(0)
+    record('lost-folded-bar-before', { groupShut: await bar().evaluate((el) => el.hasAttribute('data-gone')) })
+
+    // Gave up: the lost part slides the app's group out, with its session and Reconnect.
+    await retry('gaveup')
+    await expect(part()).toBeVisible({ timeout: 15_000 })
+    await expect(bar()).not.toHaveAttribute('data-gone', /.*/, { timeout: 10_000 })
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Disconnected')
+    await expect(bar().locator('[data-testid="status-out-reconnect"]')).toBeVisible()
+    // What else is out beside it is what the app's own Services and Sentinel have to say in this run (a check that could not
+    // run in the runner's Sentinel is news, and slides it out): read, not asserted. The folded Services and Sentinel parts
+    // with nothing to say are the title-bar statuses spec's, which answers them.
+    record('lost-folded-bar-inside', await page().evaluate(() => ({
+      servicesFolded: document.querySelector('[data-testid="status-group-aicc"] [data-conductor-pill]')?.hasAttribute('data-gone') ?? null,
+      sentinelFolded: document.querySelector('[data-testid="status-group-aicc"] [data-testid="sentinel-cap"]')?.hasAttribute('data-gone') ?? null,
+    })))
+    for (const width of [1600, 1280]) {
+      await size(width, width === 1600 ? 1000 : 720)
+      await away()
+      await page().waitForTimeout(400)
+      // The capsule holds the part and its button, inside the window (measured), and the Statuses button is beside it.
+      const box = await bar().boundingBox()
+      expect(box, `folded bar at ${width}: the capsule is drawn`).not.toBeNull()
+      expect(box!.x + box!.width, `folded bar at ${width}: the capsule is inside the window`).toBeLessThanOrEqual(width)
+      await expect(statusButton).toBeVisible()
+      record(`lost-folded-bar-${width}`, { capsule: { width: Math.round(box!.width) } })
+      for (const t of ['dark', 'light'] as const) {
+        await theme(t)
+        await bar().screenshot({ path: path.join(OUT, `statuses-lost-folded-bar-${t}-${width}.png`) })
+      }
+      await theme('dark')
+    }
+
+    // Back: the app's group folds again, and the bar is pinned as the rest of the spec expects it.
+    await retry('back')
+    await heldLink(TABS[0].id, 'none')
+    await expect(part()).toHaveCount(0)
+    await size(1600, 1000)
+    await openFlyout()
+    for (let i = 0; i < 6 && (await unpinned.count()) > 0; i++) await unpinned.first().click()
+    await expect(unpinned).toHaveCount(0)
+    await page().keyboard.press('Escape')
+    await expect(flyout).toHaveCount(0, { timeout: 10_000 })
+    record('lost-session-folded-bar', { sizes: [1600, 1280], themes: ['dark', 'light'] })
   })
 })

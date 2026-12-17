@@ -47,7 +47,7 @@ vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => 
 
 const { default: MachineOutPart } = await import('../../../src/renderer/components/MachineOutPart')
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
-const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useHeldLinkStore } = await import('../../../src/renderer/utils/heldLink')
@@ -370,8 +370,8 @@ describe('the title bar\'s AI Code Conductor group', () => {
   it('leads the group: the logo, the machine, its session, then Services, then Sentinel', async () => {
     arrange({ sessions: [T1], incidents: { t1: shown('gaveup') } })
     await bar()
-    const ids = Array.from(group().children).map((k) => k.getAttribute('data-testid') ?? (k.hasAttribute('data-conductor-pill') ? 'services' : k.className.split(' ')[0]))
-    expect(ids).toEqual(['status-group-aicc-logo', 'status-out-machine', 'status-out-session', 'services', 'sentinel-cap'])
+    const ids = Array.from(group().children).map((k) => k.getAttribute('data-testid') ?? k.className.split(' ')[0])
+    expect(ids).toEqual(['status-group-aicc-logo', 'status-out-machine', 'status-out-session', 'status-bar-services', 'sentinel-cap'])
   })
 
   it('with nothing lost the group is as it was: the logo, Services, Sentinel', async () => {
