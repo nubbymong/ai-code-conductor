@@ -28,11 +28,15 @@ export function usePreviewState() {
     setTrail(['project'])
     setStep(next)
   }
+  // The board goes back to the top for another chapter, not at each show of the page.
+  useOnChangeLayout(() => {
+    const board = root.current?.querySelector<HTMLElement>('.nc-scroll')
+    if (board) board.scrollTop = 0
+  }, [step])
+  // The chapter strip is centred on the chapter again at each show: a hidden strip loses its scroll.
   useLayoutEffect(() => {
     const pane = root.current
     if (!pane) return
-    const board = pane.querySelector<HTMLElement>('.nc-scroll')
-    if (board) board.scrollTop = 0
     const nav = pane.querySelector<HTMLElement>('.nc-chapters')
     const active = nav?.querySelector<HTMLElement>('[aria-current=step]')
     if (!nav || !active) return

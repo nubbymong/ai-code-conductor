@@ -129,14 +129,17 @@ export function Paths({ step }: { step: number }) {
   const [visible, setVisible] = useState(false)
   const previous = useRef(step)
   const [moving, setMoving] = useState(false)
+  // Whether the board was in view when last seen. It outlives a hide: the page host lets every effect go at a
+  // hide and sets them up again at a show, and a pane that began each show as 'not in view' would drop the
+  // stage the surface had just built and make a second one when the observer's first report came.
+  const seen = useRef(!window.IntersectionObserver)
   useLayoutEffect(() => {
     const board = anchor.current!.parentElement!
     let onPage = true
-    let inView = !window.IntersectionObserver
     const update = () =>
       setVisible(
         onPage &&
-          inView &&
+          seen.current &&
           !document.hidden &&
           (!board.checkVisibility ||
             board.checkVisibility({ visibilityProperty: true, opacityProperty: true })),
@@ -151,7 +154,7 @@ export function Paths({ step }: { step: number }) {
     }
     const view = window.IntersectionObserver
       ? new IntersectionObserver((entries) => {
-          inView = entries[entries.length - 1].isIntersecting
+          seen.current = entries[entries.length - 1].isIntersecting
           update()
         })
       : null
