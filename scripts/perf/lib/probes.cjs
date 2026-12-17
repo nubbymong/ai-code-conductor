@@ -231,8 +231,10 @@ function logRates(a, b) {
  * end of the last, so the counters and the memory cover the same stretch. `plannedBusy` is how many
  * working readings the plan had: fewer than that and the day did not reach its end. A reading whose
  * `tabsAll` is false had fewer CLIs running than the day had tabs: `tabsLost` names those readings, and
- * the stable-notes table does not quote a day that lost tabs (one that did would look cheaper). A figure
- * with no reading behind it is null, never 0.
+ * the stable-notes table does not quote a day that lost tabs (one that did would look cheaper). The first
+ * working reading's `appPids` seed the tree the processes started are counted under (appChildren), and the
+ * count is given only when the process-start trace covers the stretch (traceCovers): else it is null and
+ * `startsNote` says why. A figure with no reading behind it is null, never 0.
  */
 function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = null } = {}) {
   const all = (readings || []).slice().sort((a, b) => a.from - b.from)
@@ -251,9 +253,14 @@ function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = nul
   const messages = base && end ? messageRates(base.mainEnd, end.mainEnd) : null
   const logs = base && end && base.log && end.log ? logRates(base.log.end, end.log.end) : null
   let processesStarted = null
+  let startsNote = null
   if (starts && finite(mainPid) && hours !== null) {
-    const kids = appChildren(starts.starts, mainPid, base.to, end.to)
-    processesStarted = { total: kids.total, perHour: kids.total / hours, names: kids.names }
+    const cover = traceCovers(starts, base.to, end.to)
+    if (!cover.ok) startsNote = cover.reason
+    else {
+      const kids = appChildren(starts.starts, mainPid, base.to, end.to, (first && first.appPids) || [])
+      processesStarted = { total: kids.total, perHour: kids.total / hours, names: kids.names }
+    }
   }
   return {
     tabsLost: all.filter((r) => r.tabsAll === false).map((r) => r.tag),
@@ -274,6 +281,7 @@ function dayFigures(readings, { starts = null, mainPid = null, plannedBusy = nul
     messagesPerSec: messages ? messages.perSec : null,
     hookEventsPerSec: messages ? messages.hookPerSec : null,
     processesStarted,
+    startsNote,
     tops: { files: files ? files.top : [], messages: messages ? messages.top : [], logShapes: logs ? logs.top : [] },
   }
 }
@@ -289,32 +297,64 @@ function countFrames(trace, pid) {
 /** A process-start trace (watch-starts.ps1, JSON lines: a header, then { kind: 'start', t, pid,
  *  ppid, name }); a byte order mark and lines that are not JSON are skipped. */
 function parseStartTrace(text) {
-  const out = { header: null, starts: [] }
+  // lastSeen: the last time the watcher was heard (a start or its own tick, every 10 s), null when never.
+  const out = { header: null, starts: [], lastSeen: null }
+  const heard = (t) => { if (finite(t) && (out.lastSeen === null || t > out.lastSeen)) out.lastSeen = t }
   for (const line of String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (!line.trim()) continue
     let o
     try { o = JSON.parse(line) } catch { continue }
     if (o && o.kind === 'header') out.header = o
-    else if (o && o.kind === 'start' && finite(Number(o.pid))) out.starts.push({ t: Number(o.t), pid: Number(o.pid), ppid: Number(o.ppid), name: String(o.name || '') })
+    else if (o && o.kind === 'tick') heard(Number(o.t))
+    else if (o && o.kind === 'start' && finite(Number(o.pid))) { out.starts.push({ t: Number(o.t), pid: Number(o.pid), ppid: Number(o.ppid), name: String(o.name || '') }); heard(Number(o.t)) }
   }
   out.starts.sort((x, y) => x.t - y.t)
   return out
 }
 
-/** The processes the app started in [from, to]: those whose parent is the app's main process or
- *  one of them, taken in start order. By name, with their count. */
-function appChildren(starts, mainPid, from = -Infinity, to = Infinity) {
-  const tree = new Set([mainPid])
+/**
+ * The processes started under the app in [from, to]: those whose parent is the app's main process, one of
+ * `seeds` (the app's processes already running when the trace began: the samples know them, a holder or the
+ * helper above all) or one of the processes counted before them, taken in start order. By name, with their
+ * count. The trace is walked from its beginning so a child of a long-lived child is under it, but only starts
+ * inside [from, to] are counted. A start is a new process: a pid the tree held is of one that has ended, so it
+ * leaves the tree (and rejoins it only under a parent in it), and a stranger that was given a pid of one is not
+ * counted with it.
+ */
+function appChildren(starts, mainPid, from = -Infinity, to = Infinity, seeds = []) {
+  const tree = new Set([mainPid, ...seeds])
   const names = {}
   let total = 0
   for (const s of starts || []) {
-    if (!(s.t >= from && s.t <= to) || !tree.has(s.ppid) || s.pid === mainPid) continue
+    if (s.t > to) break
+    if (s.pid === mainPid) continue
+    const underApp = tree.has(s.ppid)
+    tree.delete(s.pid)
+    if (!underApp) continue
     tree.add(s.pid)
+    if (!(s.t >= from)) continue
     total++
     const n = s.name.toLowerCase()
     names[n] = (names[n] || 0) + 1
   }
   return { total, names }
+}
+
+/** How much of the stretch the watcher's trace was listening for: the longest it may have gone unheard at the end, ms. */
+const TRACE_SLACK_MS = 30000
+
+/**
+ * Whether a process-start trace covers [from, to]: it armed no later than `from` and was heard (a start or its
+ * own tick, every 10 s) within TRACE_SLACK_MS of `to`. { ok: true } or { ok: false, reason } in words.
+ */
+function traceCovers(trace, from, to) {
+  const armed = trace && trace.header ? Number(trace.header.armedAt) : NaN
+  if (!finite(armed)) return { ok: false, reason: 'the process-start trace does not say when its watcher armed' }
+  if (armed > from) return { ok: false, reason: `the process-start watcher armed after the stretch began (${Math.round((armed - from) / 60000)} min)` }
+  const seen = trace.lastSeen
+  if (!finite(seen)) return { ok: false, reason: 'the process-start watcher was never heard after it armed' }
+  if (seen < to - TRACE_SLACK_MS) return { ok: false, reason: `the process-start watcher stopped ${Math.round((to - seen) / 60000)} min before the end of the stretch` }
+  return { ok: true }
 }
 
 /**

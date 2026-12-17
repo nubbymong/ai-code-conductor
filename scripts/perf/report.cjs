@@ -171,6 +171,13 @@ const markGroup = (g, d = 2) => (g.sources.length ? A.fixed(g.value, d) + g.sour
 /** A group's value for the repeat figures: null when no role of it gave a reading. */
 const groupValue = (cell, group) => { const g = groupCpu(cell, group); return g.sources.length ? g.value : null }
 
+/** The pids of the processes in a sample the app owns (a role of its own or its terminals' group), as roleOf gives them. */
+function appPidsOf(parsed, roleOf) {
+  const pids = new Set()
+  for (const row of parsed.rows) if (groupOf(roleOf(row)) !== null) pids.add(row.pid)
+  return [...pids]
+}
+
 /** The CLIs seen running at once in a window, fewest to most, from its roles; null when no CLI row was seen. */
 function sessionsLiveOf(roles) {
   const cli = (roles || []).find((r) => r.role === 'fake-claude')
@@ -396,9 +403,12 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
       const a = analyseSamples(parsed, ctx, record, runRec, { from: w.from, to: w.to })
       json.header = json.header || a.header
       const queryMs = A.mean(parsed.ticks.filter((t) => t.t >= w.from && t.t <= w.to).map((t) => Number(t.queryMs)))
+      // The day's first reading names the processes of the app already running (holders, helper, terminals): the tree its process starts are counted under.
+      const appPids = json.kind === 'day' ? appPidsOf(parsed, roleFunction(parsed, ctx, record, runRec)) : null
       json.windows.push({
         tag: w.tag, kind: w.kind || null, n: w.n, mode: w.mode, focus: w.focus || null, off: w.off, from: w.from, to: w.to,
         sessionsLive: sessionsLiveOf(a.roles),
+        ...(appPids ? { appPids } : {}),
         roles: a.roles, appCpu: appCpu(w.mainStart, w.mainEnd, ctx), renderer: rendererDelta(w), services: serviceRows(w),
         sweeps: expectedSweeps(msOf(w.appStartedAt !== undefined ? w.appStartedAt : runRec.appStartedAt), w.from, w.to),
         queryMs, cyclesPerSec: (a.header && a.header.cyclesPerSec) || null,
@@ -453,7 +463,7 @@ function analyseDay(dir, record, json, raw) {
   const runRec = (record.runs || []).find((r) => r.kind === 'day') || {}
   const readings = json.windows.map((cell) => {
     const w = raw.get(cell.tag) || {}
-    return { tag: cell.tag, mode: cell.mode, from: cell.from, to: cell.to, tabsAll: tabsAllLive(cell), privateMb: appPrivateMb(cell), heap: w.heap || null, log: w.log || null, mainEnd: w.mainEnd || null }
+    return { tag: cell.tag, mode: cell.mode, from: cell.from, to: cell.to, tabsAll: tabsAllLive(cell), appPids: cell.appPids || [], privateMb: appPrivateMb(cell), heap: w.heap || null, log: w.log || null, mainEnd: w.mainEnd || null }
   })
   let starts = null
   if (runRec.startsTrace && fs.existsSync(path.join(dir, runRec.startsTrace))) starts = P.parseStartTrace(fs.readFileSync(path.join(dir, runRec.startsTrace), 'utf8'))
@@ -910,7 +920,7 @@ const EXTRA_ROWS = Object.freeze([
   { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncMsPerHour : null) },
   { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).messagesPerSec : null) },
   { key: 'hookEvents', label: 'Hook events that reached the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).hookEventsPerSec : null) },
-  { key: 'started', label: 'Processes the app started an hour', digits: 1, from: 'day', get: (j) => (dayOf(j) && dayOf(j).processesStarted ? dayOf(j).processesStarted.perHour : null) },
+  { key: 'started', label: 'Processes started an hour under the app (helpers and held sessions included)', digits: 1, from: 'day', get: (j) => (dayOf(j) && dayOf(j).processesStarted ? dayOf(j).processesStarted.perHour : null) },
   { key: 'memRest', label: 'Memory after 10 minutes at rest (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).restMb : null) },
   { key: 'rendererHeapStart', label: "The window's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j))[0]; return r ? r.rendererHeapMb : null } },
   { key: 'rendererHeapEnd', label: "The window's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j)).slice(-1)[0]; return r ? r.rendererHeapMb : null } },
@@ -966,6 +976,11 @@ function renderStable(builds, { quick = false } = {}) {
   for (const x of lostWindows) md.push('', `${x.label}: ${x.tags.join(', ')} had fewer CLIs running than tabs, so its processor figure is not quoted.`)
   const lostDays = builds.map((b) => ({ label: b.label || b.version, tags: [...new Set((b.day || []).flatMap((j) => (j.day && j.day.tabsLost) || []))] })).filter((x) => x.tags.length)
   for (const x of lostDays) md.push('', `${x.label} lost tabs in its day (${x.tags.join(', ')}): fewer CLIs were running than tabs, so its day figures are not quoted.`)
+  // The processes started are given only when the watcher covered the stretch; where it did not, the reason is here.
+  for (const b of builds) {
+    const why = [...new Set((b.day || []).map((j) => j.day && (j.day.startsNote || j.day.startsError)).filter(Boolean))]
+    if (why.length) md.push('', `${b.label || b.version}: processes started not measured: ${why.join('; ')}.`)
+  }
   // The hook events that reached the window: a build that got under half of what the busiest did had a
   // lighter day, so its log, file and memory figures do not compare with theirs.
   const hookRow = t.extras.find((r) => r.key === 'hookEvents')
