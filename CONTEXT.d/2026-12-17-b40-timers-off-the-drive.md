@@ -19,8 +19,8 @@ app's doing; stopping with it is.
 
 ### What this pull request does
 
-1. **`readConfigChecked(key, { kept: true })`** (`src/main/config-manager.ts:411`, the option at `:431`,
-   a good read kept at `:479`). For a key in KEPT_CONFIG_KEYS (`:293`, `settings` only) it answers from the
+1. **`readConfigChecked(key, { kept: true })`** (`src/main/config-manager.ts:423`, the option at `:448`,
+   a good read kept at `:496`). For a key in KEPT_CONFIG_KEYS (`:300`, `settings` and, since the small-stores pull request, `configs`) it answers from the
    text kept after the last good read or write, with no file call, outcome 'ok', a fresh parse each
    time (config-kept.ts rule f). With nothing kept it reads the file as today and keeps a good read.
    A key that is not kept ignores the option. Used by the eight readers: conductor-tools-switch.ts
@@ -32,12 +32,12 @@ app's doing; stopping with it is.
    (`conductor-tools-switch.test.ts` and the user-skills wiring test); their meaning is the same.
 2. **The file thread** (`src/main/file-thread.ts`, `src/main/file-thread-worker.cjs`, run from its text
    as config-read-worker.cjs is). One worker thread per drive (`driveOf` of main-thread-ops.ts), started
-   at first use, unref'd, ended after 60 s with nothing to do (`:60`). A job is one synchronous call
+   at first use, unref'd, ended after 60 s with nothing to do (`:61`). A job is one synchronous call
    sequence on the thread (open, use, close): no handle is held between turns, so a Windows rename over
    the file is never lost to ours (the beta.39 review's finding). Jobs: `gain` (what a growing file
    gained, with the identity read from the OPENED file before any byte is read; 'same', 'grew', 'whole',
    'ends' with the tail's cut first line marked, 'changed' with no bytes, or an errno-named error) and
-   `peek` (does the path exist, as lstat says). In order per drive; at most 64 waiting (`:62`), the 65th
+   `peek` (does the path exist, as lstat says). In order per drive; at most 64 waiting (`:63`), the 65th
    refused and asked again by its caller at its next tick; the main thread never waits and never reads
    the file itself instead. A thread that fails answers what waits as an error and is started again at
    most 3 times a minute, then said once in app.log (said again only after a thread has answered a job; a
@@ -46,13 +46,13 @@ app's doing; stopping with it is.
    refuses anything that is not an absolute path or a job it knows, and holds the numbers it is given to
    8 MiB.
 3. **The tail** (`src/main/providers/~/telemetry.ts`; `~` is the second harness's name, as in the
-   ratchet's keys). `claim()` (`:1039`) reports the claim at once and sends the first `gain` job last;
-   the 500 ms timer (`:1083`) sends one job per watch and nothing while one is out (`requestRead` `:1280`);
-   `onGain` (`:1320`) applies the answer: the identity is compared with the claimed one BEFORE any byte
+   ratchet's keys). `claim()` (`:1051`) reports the claim at once and sends the first `gain` job last;
+   the 500 ms timer (`:1096`) sends one job per watch and nothing while one is out (`requestRead` `:1293`);
+   `onGain` (`:1333`) applies the answer: the identity is compared with the claimed one BEFORE any byte
    is used, another file gives 'changed' and the claim is let go at the next tick as before, a smaller
    file starts again from its head and tail, a cut last line waits, `countBetween` is unchanged,
    `offset` moves only when an answer is applied, and the allowance mark is asked once per answer that
-   is read (`askAllowanceAfter` `:1293`) and no longer at every tick. A claim number rises at every
+   is read (`askAllowanceAfter` `:1306`) and no longer at every tick. A claim number rises at every
    claim, release and stop, and an answer with another number is dropped (the old `claimedPath` check
    would not catch the same rollout claimed again). `readNew` and `readSpan` are gone. Until the first
    answer the claim's read state is the run's own, marked as not counted (review round 1): a claim that
@@ -60,9 +60,9 @@ app's doing; stopping with it is.
    on the same conversation takes the keeping over (`emit`) with a read state built beside the first,
    with no windows; when the tab that kept it left gaps, that state is marked as not counted too and its
    offset goes back to 0, so the next tick reads again from the start with the run's windows (recheck).
-4. **The pick file's poll** (`pollPick` `:1512`): a `peek` job, one at a time, instead of an lstat at
+4. **The pick file's poll** (`pollPick` `:1527`): a `peek` job, one at a time, instead of an lstat at
    every tick of a picker launch (250 and 500 ms, no limit while the picker is open). Only when the peek
-   says the file is there does `readPick` (`:1465`) run as today, with its folder checks and its no-follow
+   says the file is there does `readPick` (`:1480`) run as today, with its folder checks and its no-follow
    open. The claim search of a launch that has not found its rollout (a 250 ms poll of the day folders)
    stays as it was; see "Not in this pull request" for what it still costs (it is NOT a 30 s search for a
    picker launch).
