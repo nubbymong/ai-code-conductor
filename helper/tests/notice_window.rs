@@ -42,8 +42,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
+    BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, RedrawWindow, ReleaseDC, SelectObject,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, SRCCOPY,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
@@ -1033,6 +1033,16 @@ fn describe(window: HWND) -> String {
     out
 }
 
+/// Mark all of the notice to be painted again. It is painted at the tray's next
+/// turn of its message loop (nothing is waited for here: the colour check polls),
+/// so a part of it that was not painted when it was first read, or was painted
+/// while something covered it, is painted now.
+fn paint_again(window: HWND) {
+    // SAFETY: a plain call on a window of the tray (it may be gone, which fails
+    // quietly); no rectangle and no region: the whole window and its children.
+    unsafe { RedrawWindow(window, std::ptr::null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN) };
+}
+
 /// Whether a pixel is `want` (`0xRRGGBB`), give or take the screen's rounding.
 fn is_colour(got: [u8; 3], want: u32) -> bool {
     let want = [(want >> 16) as u8, (want >> 8) as u8, want as u8];
@@ -1052,6 +1062,7 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
     let inside = [(4, 4), (4, 150)];
     let mut own = None;
     let drawn = until(Duration::from_secs(10), || {
+        paint_again(window);
         own = client_pixels_at(window, &inside);
         match &own {
             None => true,
@@ -1064,6 +1075,22 @@ fn check_drawn(window: HWND, set: notice::Palette, dark_bar: bool) {
         keep_note(&format!("wanted {:06x} over {:06x}: the window's own colours could not be read, nothing checked", set.surface, set.band));
         return;
     };
+    if !drawn {
+        // A desktop that covers the notice (the windows-11-arm runner's setup page, on the
+        // screen over the whole window): the window's surface is drawn in its colour, and its
+        // band reads what the desktop shows at that place, which the screen shows there too
+        // and does not show the notice's surface. Its own colours there are the desktop's, not
+        // the notice's, so they say nothing about the notice: said, not checked. A notice drawn
+        // in the wrong colours reads in them on the screen too, wherever the screen shows it,
+        // and fails below.
+        let surface_on_screen = pixels_at(window, &[(4, 4)]).map(|s| is_colour(s[0], set.surface)).unwrap_or(false);
+        let band_is_desktops = pixels_at(window, &[(4, 150)]).map(|s| s[0] == p[1]).unwrap_or(false);
+        if is_colour(p[0], set.surface) && !surface_on_screen && band_is_desktops {
+            eprintln!("the desktop covers the notice's band: its own colours there are the desktop's, so its band was not checked");
+            keep_note(&format!("wanted {:06x} over {:06x}: the window drew its surface {:02x?}; its band reads {:02x?}, what the screen shows there, so it was not checked ({})", set.surface, set.band, p[0], p[1], describe(window)));
+            return;
+        }
+    }
     assert!(drawn, "the notice is not drawn in {:06x} over {:06x}: its surface {:02x?}, its band {:02x?}. {}", set.surface, set.band, p[0], p[1], describe(window));
     // The title bar: only where the screen shows this window (its surface and band are what the window drew), waited for four seconds.
     let on_screen = |s: &[[u8; 3]]| is_colour(s[0], set.surface) && is_colour(s[1], set.band);
