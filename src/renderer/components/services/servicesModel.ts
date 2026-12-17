@@ -15,7 +15,7 @@ import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } f
 import type {
   AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
-import type { HelperState, MachineStatus } from '../../../shared/machines'
+import type { HeldSession, HelperState, MachineStatus } from '../../../shared/machines'
 import { machineShownName } from '../../../shared/container-rows'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
@@ -265,6 +265,10 @@ export interface HelperCardModel {
   unreported: number
   /** A helper runs there (the app has a connection to one of its holders). */
   running: boolean
+  /** The tabs its helper keeps running that no app is attached to (2.1.3-beta.40), by name: the
+   *  helper on this computer, from the held sessions the card already reads. An added machine's
+   *  card has no names to read, so it keeps none here. */
+  keeps: string[]
   /** The machine was reachable at its last Check (an added machine only). */
   reachable: boolean
   /** Why it needs you, in one line (D57's line, then its data). */
@@ -407,6 +411,28 @@ export function endedTabsByMachine(sessions: readonly EndedTabSession[], machine
   return out
 }
 
+/** How many of the tabs a helper keeps the card names (more are counted), how long a name is, and how
+ *  many are kept at most. */
+export const KEEPS_INLINE_MAX = 3
+export const KEEPS_NAME_MAX = 24
+export const KEEPS_MAX = 50
+
+/** The tabs a helper keeps running that the app is not attached to (2.1.3-beta.40; the app closed and
+ *  opened again, or a tab restored and not yet taken over): their names, in the order the helper lists
+ *  them. Not a report the app runs on its own (`run`), not a partner terminal (it is the tab's), not a
+ *  session the app is attached to. A name is one line of text of at most KEEPS_NAME_MAX characters. */
+export function keptNames(sessions: readonly HeldSession[] | null | undefined): string[] {
+  const out: string[] = []
+  for (const s of sessions ?? []) {
+    if (!s || s.run === true || s.kind === 'partner' || s.attached === true) continue
+    const one = (typeof s.label === 'string' ? s.label : '').replace(/\s+/g, ' ').trim()
+    const chars = [...one]
+    out.push(chars.length === 0 ? 'Session' : chars.length > KEEPS_NAME_MAX ? `${chars.slice(0, KEEPS_NAME_MAX - 1).join('')}\u2026` : one)
+    if (out.length >= KEEPS_MAX) break
+  }
+  return out
+}
+
 /** What machinesWithTabs reads of a tab in the session store. */
 export interface MachineTabSession {
   id: string
@@ -501,6 +527,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     report: figuresOf(local, at),
     unreported: local && local.answered > 0 ? local.holders - local.answered : 0,
     running: !!local && local.holders > 0,
+    keeps: keptNames(status?.sessions),
     reachable: true,
     reason: localReason,
     // Start is the self-test, which brings a failed helper back; with no
@@ -555,6 +582,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       report: figuresOf(m, at),
       unreported: m && m.answered > 0 ? holders - m.answered : 0,
       running: holders > 0,
+      keeps: [],
       reachable: v.reachable,
       reason,
       action: state.tone === 'needs' && state !== NOT_REPORTING ? 'reconnect' : null,

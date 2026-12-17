@@ -3,7 +3,7 @@ import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
+  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
   type Figure, type HelperCardModel, type ItemState, type LogLine, type UsageGroupModel,
 } from './servicesModel'
 import { UsageBlock, UsageChevron } from './UsageBlock'
@@ -196,6 +196,11 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
           <DotsButton label={`${c.name} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
         </div>
         <span className="svc-sub svc-meta" data-system>{c.system}</span>
+        {c.keeps.length > 0 && (
+          <span className="svc-since svc-meta" data-keeps title={c.keeps.join(', ')}>
+            {c.keeps.length <= KEEPS_INLINE_MAX ? `Kept: ${c.keeps.join(', ')}` : `Kept: ${c.keeps.length}`}
+          </span>
+        )}
         <div className="svc-foot">
           <div className="svc-stats svc-meta" data-stats>{statParts(c, who, p.advanced)}</div>
           <div className="svc-why">
@@ -206,6 +211,11 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
         <div className="svc-fold" data-open={unfolded ? 'true' : 'false'} data-fold="more">
           <div>
             <div className="svc-more">
+              {c.keeps.length > KEEPS_INLINE_MAX && (
+                <ul className="svc-keeps svc-meta" data-keeps-list>
+                  {c.keeps.map((n, i) => <li key={`${i}-${n}`}>{n}</li>)}
+                </ul>
+              )}
               {r ? (
                 <>
                   <div className="svc-sparks" title="The last 30 minutes" data-history>
