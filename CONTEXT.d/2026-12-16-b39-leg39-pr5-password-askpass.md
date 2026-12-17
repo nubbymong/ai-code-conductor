@@ -2,7 +2,9 @@
 
 Lane LEG39, PR 5 of the legacy removal, on branch `chore/b39-legacy-askpass` (based on
 `40e15debb`). The NOT-YET list goes from three keys (`postCommandShell`,
-`postCommandOpens`, `password`) to two (`postCommandShell`, `postCommandOpens`).
+`postCommandOpens`, `password`) to two (`postCommandShell`, `postCommandOpens`) on this lane's own
+base; round 2 merged the aggregate, which holds PR 2 (`postCommandShell`), so at the merged tip it goes
+from two (`password`, `postCommandOpens`) to ONE: `postCommandOpens`.
 
 ### What a password sign-in the app cannot run does now
 
@@ -14,7 +16,8 @@ started nothing). It now starts nothing, and the tab says its state:
   outside plain ASCII with no short name and no copy, or no password sign-in plugged in
   (`src/shared/remote-machines.ts:141`, state `:253`).
 - `oldSsh` (state Update ssh, action Check, class machine): this computer's ssh is
-  older than 8.4 where the older askpass rule cannot run, which is the Windows ssh
+  older than 8.4 where the older askpass rule is not used, which is the Windows ssh,
+  where the rule was not probed (accepted for beta.39, below)
   (`src/shared/remote-machines.ts:142`, state `:254`; words `route.ts:415`, step
   `route.ts:505`). A kept tab's note names Check, never End (`route.ts:642`).
 - The route is told the kind and never reads the sentence: `RouteInput.oldSsh`
@@ -83,8 +86,9 @@ what sshd made as root). The final dispatch (below) runs the fixed probe again.
 ### The question 4 default taken
 
 Probe in CI and use the rule if it holds: the rule held on 8.2 (cases A to D), so it is
-used, off Windows. The fallback (Update ssh with Check everywhere, with a known issue
-naming OpenSSH 8.4) stays only where the rule cannot run: the Windows ssh.
+used, off Windows. The fallback (Update ssh with Check, with a known issue
+naming OpenSSH 8.4) stays only where the rule is not used: the Windows ssh, where it was
+not probed (accepted for beta.39, below).
 
 ### Designs dropped
 
@@ -253,3 +257,27 @@ sign-in may start (a lease waits for the lookup and judges again, so a copy that
 exist is still never run and no saved password goes to an ssh that cannot ask for it).
 What a reviewer should attack: that no saved password is released in the window while a
 lookup runs and then fails; the retry's one-at-a-time guard and its 30 s wait.
+
+### Round 2: the Windows ssh older than 8.4 is accepted for beta.39 (decision of 17 Dec 2026)
+
+Review round 1 left one finding open: no Windows ssh older than 8.4 was probed, yet Windows
+ships the Update ssh fallback, and the plan allows the fallback only after a failed probe.
+The orchestrator's decision (17 Dec 2026) is **option 1: the unprobed Windows fallback is
+accepted for beta.39.** The beta.39 consequence, said plainly: on Windows 10, whose own
+`ssh.exe` is 8.1, a config that signs in with a password gets Update ssh with Check, and a
+password-only machine cannot be added from that ssh until it is updated to OpenSSH 8.4 or
+newer. At the base such a config could not be added either; the machines that had the old
+path to lose were those already added by key.
+
+Nothing behavioural changes in this PR, and no probe is built here. A **Windows probe goes on
+the beta.40 list, before stable**: a pinned Win32-OpenSSH 8.1 client, checked against its
+SHA-256, run on the Windows leg that already has a password-only sshd and the real helper as
+the askpass (`tests/live/remote-password.live.ts`), with `DISPLAY` set, started once as today
+(hidden console) and once with `detached: true`. It must read three things: the askpass ran
+once, the output arrived over the pipes, and no console window showed for the askpass. If it
+holds, `AskpassDeps.olderRule` is turned on for Windows in that one place (red first in
+`askpass.test.ts`), and the spawn audit's DETACHED_PROCESS-with-pipes hazard
+(`main-spawn-console-audit.test.ts`) is settled in the same change; if it fails, the fallback
+stays and the run is cited. Until then no sentence says the rule "cannot run" there: it was
+not used there because it was not probed (`app-platform-rules.test.ts` pins the words).
+OpenSSH before 8.2 off Windows is not probed either.

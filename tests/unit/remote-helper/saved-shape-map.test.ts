@@ -153,7 +153,7 @@ type StandingName = keyof typeof STANDINGS
 
 /** How the app can sign in with a saved password now: `ok` (it can),
  *  `app` (its own problem: no helper program), `oldSsh` (its ssh is older than
- *  8.4 where the older askpass rule cannot run), `config` (the saved
+ *  8.4 where the older askpass rule is not used: a Windows ssh, not probed), `config` (the saved
  *  password's own: none saved on this computer), `absent` (no password
  *  sign-in plugged in at all). */
 type PasswordCase = 'ok' | 'app' | 'oldSsh' | 'config' | 'absent'

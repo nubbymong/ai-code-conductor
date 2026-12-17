@@ -97,7 +97,7 @@ const ROWS: Row[] = [
   r('cmdRem', 'cli', 'windows', 'helper'), r('cmdRem', 'terminal', 'windows', 'helper'), r('cmdRem', 'second', 'windows', 'helper'),
   r('percent', 'cli', 'windows', 'helper'), r('percent', 'terminal', 'windows', 'helper'), r('percent', 'second', 'windows', 'helper'),
   r('opens', 'cli', 'linux', 'postCommandOpens'), r('opens', 'terminal', 'linux', 'helper'),
-  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing and says its state: Update ssh (the ssh is older than 8.4 where the older askpass rule cannot run), or No password sign-in.
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing and says its state: Update ssh (the ssh is older than 8.4 where the older askpass rule is not used: a Windows ssh, not probed), or No password sign-in.
   r('password', 'cli', 'linux', 'oldSsh', { oldSsh: true }), r('password', 'terminal', 'linux', 'oldSsh', { oldSsh: true }), r('password', 'second', 'linux', 'oldSsh', { oldSsh: true }),
   r('password', 'cli', 'linux', 'password', { noProgram: true }), r('password', 'terminal', 'linux', 'password', { noProgram: true }), r('password', 'second', 'linux', 'password', { noProgram: true }),
   // A runtime the app does not compose: refused, its config to edit.

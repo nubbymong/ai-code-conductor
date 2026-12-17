@@ -334,7 +334,7 @@ describe('the askpass server: a saved password that is not given to ssh', () => 
     const nonAscii = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
     // Probe P2 is the Windows ssh client's limit: the rule is switched on here, whatever host runs this (needsAsciiProgram).
     expect(await broker({ program: () => nonAscii, needsAsciiProgram: true }).b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
-    // 2.1.3-beta.39 (lane LEG39, PR 5): the ssh's version is a problem only where the older askpass rule cannot run (Windows: olderRule off); below.
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the ssh's version is a problem only where the older askpass rule is not used (Windows: olderRule off, not probed there); below.
     expect(await broker({ olderRule: false }).b.lease(T, [8, 1])).toEqual(keyOnly(ASKPASS_TEXT.oldSsh([8, 1])))
     expect(await broker({ olderRule: false }).b.lease(T, [8, 4])).toHaveProperty('env')
   })
@@ -519,7 +519,7 @@ describe('an ssh older than 8.4: the older askpass rule (macOS and Linux)', () =
     expect(l.noTerminal).toBe(true)
   })
 
-  it('where the rule cannot run (Windows: olderRule off) the ssh\'s version is the app\'s problem, said as the ssh\'s; with it on, it is none', async () => {
+  it('where the rule is not used (Windows: olderRule off, not probed there) the ssh\'s version is the app\'s problem, said as the ssh\'s; with it on, it is none', async () => {
     const off = broker({ platform: 'win32', olderRule: false })
     off.b.noteVersion(OLD)
     expect(off.b.problem()).toBe(ASKPASS_TEXT.oldSsh(OLD))

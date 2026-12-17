@@ -105,9 +105,9 @@ describe('route: a tab whose config keeps a password, where the app cannot run i
   })
 })
 
-// 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 where the older askpass rule cannot run (a Windows ssh waits on its
-// hidden console, probe P2): the tab says Update ssh, with Check, which reads the ssh again. The route is told it was the
-// ssh's version (RouteInput.oldSsh), never reads it from the sentence.
+// 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 where the older askpass rule is not used (a Windows ssh: the rule was not probed
+// there, and the fallback is accepted for beta.39 as an unprobed one): the tab says Update ssh, with Check, which reads the ssh again. The route
+// is told it was the ssh's version (RouteInput.oldSsh), never reads it from the sentence.
 describe('route: a tab whose config keeps a password, where this computer\'s ssh is too old for the app\'s askpass', () => {
   const OLD = { passwordSignIn: ASKPASS_TEXT.oldSsh([8, 1]), oldSsh: true as const }
   const why = `${ROUTE_WHY.oldSsh}: ${ASKPASS_TEXT.oldSsh([8, 1])}`
