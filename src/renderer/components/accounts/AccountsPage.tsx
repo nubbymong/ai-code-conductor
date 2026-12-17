@@ -1,11 +1,12 @@
 // The Accounts page, as the dashboard of
 // 2.1.3-beta.31 (#534, the approved v3 design, plan 3.1) with the approved
 // "Accounts page" mockup v1 of 2.1.3-beta.32 (canvas 583a78fb501131b78882fb78):
-// two focus areas. beta.31's overview tiles are gone, and nothing takes
-// their place.
+// two focus areas. beta.31's overview tiles are gone; since 2.1.3-beta.40 a
+// chip for each assistant, after the views, takes their one job: list one
+// assistant's accounts at a time.
 //
 //  - The list: the contexts (Contexts.tsx: Availability with "Hide in use",
-//    All, the saved views, New view) over one card per account
+//    All, the saved views, New view, and the assistant chips) over one card per account
 //    (AccountCard.tsx), each CARD_WIDTH_PX wide, in two left-aligned
 //    columns from CARD_TWO_COLUMNS_PAGE_PX of PAGE (one under it: the
 //    page's width decides, so opening the bar never moves a card; the
