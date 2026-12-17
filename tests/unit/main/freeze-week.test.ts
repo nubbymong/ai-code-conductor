@@ -45,7 +45,7 @@ function fixture(): FreezeRecord[] {
     // the rollout reader: 4 x, 50 s, a file named by date and id
     ...N(4, (i) => fsOp('readFileSync', `rollout-2026-12-1${i}T10-20-30-0198aa11-2222-3333-4444-55556666777${i}.jsonl`, i === 3 ? 12_500 : 12_500, ['readFileSync (fs:400)', 'readRollout (index.js:7)'], (1 + i) * DAY + 2 * H)),
     rec({ ms: 37_300, agoMs: 3 * DAY + H, inFlight: [{ label: 'start of git.exe', ms: 37_300, overlapMs: 37_300 }], stack: { frames: ['spawn (node:child_process:1)', 'runGit (index.js:55)'] } }),
-    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'icacls.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: ['spawnSync (node:child_process:2)', 'hardenDir (index.js:60)'] } }),
+    rec({ ms: 22_900, agoMs: 4 * DAY + H, inFlight: [{ label: 'attrib.exe on one folder', ms: 22_900, overlapMs: 22_900 }], stack: { frames: ['spawnSync (node:child_process:2)', 'hardenDir (index.js:60)'] } }),
     fsOp('readFileSync', 'settings.json', 22_100, ['readFileSync (fs:400)', 'machinesState (index.js:70)'], 5 * DAY + H),
     // nothing in flight: 4 x, 19 s
     ...N(4, (i) => rec({ ms: i === 0 ? 4_000 : 5_000, agoMs: (1 + i) * DAY + 7 * H, what: 'tick (no tracked app operation in flight)' })),
@@ -116,7 +116,7 @@ describe('the week', () => {
       ['readFileSync of settings.json, no stack', 2, 56_000],
       ['readFileSync of rollout-#.jsonl from readRollout', 4, 50_000],
       ['start of git.exe from runGit', 1, 37_300],
-      ['icacls.exe on one folder from hardenDir', 1, 22_900],
+      ['attrib.exe on one folder from hardenDir', 1, 22_900],
       ['readFileSync of settings.json from machinesState', 1, 22_100],
       ['Not tracked', 4, 19_000],
       ['start of session-helper.exe from startHelper', 1, 5_900],
@@ -266,7 +266,7 @@ describe('reading seven days of the files, off the main thread', () => {
       'readFileSync of settings.json, no stack',
       'readFileSync of rollout-#.jsonl from readRollout',
       'start of git.exe from runGit',
-      'icacls.exe on one folder from hardenDir',
+      'attrib.exe on one folder from hardenDir',
       'readFileSync of settings.json from machinesState',
       'Not tracked',
       'Utility tokenomics CPU',
