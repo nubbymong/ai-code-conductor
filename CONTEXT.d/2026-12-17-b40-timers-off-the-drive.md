@@ -170,7 +170,16 @@ scratch files, not committed.
 
 ### ADR-009 note (for the pre-stable round)
 
-This pull request touches no path of the ADR-009 table by name. What the round should still see:
+This pull request touches three paths the ADR-009 table matches, and the round should read them as
+paths, not only as the notes below:
+
+- `src/main/ipc/upgrade-move-handlers.ts` (the table's `src/main/ipc/**`): the settings read behind the
+  handler answers from the kept text. No channel, schema or payload changed.
+- `src/main/provider-accounts.ts` (:42 and :84) and `src/main/providers/compose.ts` (:49), which are
+  account code by concern: the same one-word change, the settings read answers from the kept text. No
+  account, credential or identity rule changed.
+
+What else the round should see:
 
 - The rollout's identity check (device and file id) moves to a worker thread (`file-thread-worker.cjs`
   `gain`), and the main thread compares the answer's identity with the claimed one again before it uses
@@ -183,8 +192,12 @@ This pull request touches no path of the ADR-009 table by name. What the round s
 - The quit guard (freeze-watchdog.ts `quitGuard`, which ends the process at 'quit') now also takes a count
   from the file threads (index.ts: `late: () => fileThreadsHeldAtQuit()`). The count is a number made in
   the main process from jobs the main process sent; no channel, no preload change, nothing from a window
-  reaches it. It ends the process only when a thread still had a job out for 250 ms at the teardown.
-- `account-web-sessions.json`, credential folders and the updater are not touched. The eight settings
+  reaches it. It ends the process only when a thread still had a job out for 250 ms at the teardown. Since
+  the recheck the 'quit' listener ends the threads itself, as its first step, before the guard reads the
+  count, so the guard can also end the process on the update-install exit and on SIGTERM (both leave
+  through `app.exit` and skip the quit teardown). No updater file is edited: the install path in
+  `ipc/update-handlers.ts` is untouched and only reaches the same listener.
+- `account-web-sessions.json` and credential folders are not touched, and no updater file is edited. The eight settings
   readers now answer from the text kept by beta.39's rules; a hand edit of settings.json while the app
   runs is seen after an asynchronous check, as for `readConfig` (config-kept.ts rule d), where it was seen
   at once before for these eight.
@@ -282,6 +295,6 @@ This pull request touches no path of the ADR-009 table by name. What the round s
 - The WP1 legacy-harness gate sees ONE new matched path from this pull request: the telemetry tail test
   (`tests/unit/providers/~/telemetry-tail-off-thread.test.ts`, predicates P01, P07 and P13). Its manifest
   digest moves for that path only (the digest is over path and predicate ids, not line counts); the
-  ledger row is the lane owner's to add. No other matched path was added, removed or given another
+  ledger row was added in 4fbf40bf8. No other matched path was added, removed or given another
   predicate, and no new file names the harness except that test.
 - The result of the dispatched CI run is on the pull request.

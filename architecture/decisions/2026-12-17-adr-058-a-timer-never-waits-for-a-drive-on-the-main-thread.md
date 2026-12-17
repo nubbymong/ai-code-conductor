@@ -2,8 +2,10 @@
 
 - Status: Accepted (2.1.3-beta.40, lane FRZ40, pull request 1 of 4)
 - Date: 2026-12-17
-- Related: ADR-009 (the lane's fragment carries the note; no path in its table is
-  touched by this pull request). Numbered 058: ADR-057 is the last ADR at this
+- Related: ADR-009 (the lane's fragment carries the note; the table paths this pull
+  request touches are `src/main/ipc/upgrade-move-handlers.ts` and the two account
+  readers `src/main/provider-accounts.ts` and `src/main/providers/compose.ts`, each
+  a one-word change to a settings read; no updater file is edited). Numbered 058: ADR-057 is the last ADR at this
   lane's base. The number is the next free one at merge.
 
 ## Context
