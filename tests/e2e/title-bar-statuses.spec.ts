@@ -22,9 +22,10 @@
  * - statuses-flyout-services-1600.png: Services pressed in the fly-out opens its overlay, the fly-out closes, and Escape
  *   gives focus back to the Statuses button (the part is folded, so there is nothing else to give it to).
  *
- * The lost-machine part on a folded bar (a new install's default) is shot by services-sentinel-v4.spec.ts, the step before
- * this one in the same job (statuses-lost-*.png, dark and light, each at 1600 and 1280): it needs tabs and a helper's links,
- * which that spec holds, and is not drawn a second time here.
+ * The lost-machine part is shot by services-sentinel-v4.spec.ts, the step before this one in the same job: on the PINNED bar
+ * (that spec's app starts as an upgrader, which the seed reads as one: statuses-lost-*.png, dark and light, each at 1600 and
+ * 1280) and, in its last test, on a FOLDED bar, every pin pressed off in the fly-out (statuses-lost-folded-bar-*.png, the
+ * same widths and themes). It needs tabs and a helper's links, which that spec holds, and is not drawn a second time here.
  *
  * Every shot is at rest: the pointer is moved off everything before the wait. Sentinel's state and the service status are
  * answered as main answers them (sentinel:getState, sentinel:stateUpdate, serviceStatus:get and serviceStatus:update,
