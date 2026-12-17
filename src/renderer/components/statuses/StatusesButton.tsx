@@ -27,6 +27,7 @@ export function StatusesButton({ dot, open, flyoutId, onToggle, buttonRef }: {
         title={buttonTitle(dot)}
         onClick={onToggle}
         data-testid="status-button"
+        data-tour="statuses"
         data-ux-id="status-button"
       >
         <span className="cap-dot" aria-hidden data-testid="status-button-dot" data-ux-id="status-button-dot" />
