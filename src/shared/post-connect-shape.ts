@@ -439,12 +439,16 @@ function nothingAfter(text: string): boolean {
   return true
 }
 
-/** The programs whose failure is a test: a list `<test> && <shell>` that ends before the shell with no output and no error. */
-const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'hash', 'false'])
+/**
+ * The programs whose failure is a test: a list `<test> && <shell>` that ends before the shell with no output and no error. The shell
+ * builtins and `test`, and the few programs whose status says "not found" and nothing else (`grep -q`, `pgrep`, `getent`, `cmp -s`).
+ * A program that says why it failed (`cd`, `source`, `git`, `make`) is not one.
+ */
+const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'hash', 'false', 'grep', 'egrep', 'fgrep', 'pgrep', 'pidof', 'getent', 'cmp'])
 
 /**
  * Whether the command's last simple command (the shell) may be skipped: it follows a `||`, or a `&&` after a test (`[ -f flake.nix ]`,
- * `command -v nix`, `[[ -f x ]]`, `(( n > 1 ))`), anywhere back along its list (up to a `;`, a newline or a lone `&`). Skipped, the shell never
+ * `command -v nix`, `[[ -f x ]]`, `(( n > 1 ))`), anywhere back along its list (up to a `;`, a newline that ends a line or a lone `&`). Skipped, the shell never
  * opens, the CLI never starts, and the tab ends with the test's status and nothing on screen. A `&&` after a step that says why it failed
  * (`cd`, `source`) is not one.
  *
@@ -453,10 +457,19 @@ const TEST_PROGRAMS = new Set(['[', '[[', 'test', 'command', 'type', 'which', 'h
  * - the gaps between pieces are read right to left with their brackets counted (`( )` and `{ }`), so a `;` or a newline INSIDE a
  *   substitution or a group that was walked past does not end the list, and only one at the list's own level does;
  * - `&>` and `&>>` (the next piece starts with the `>` right after the `&`) and `|&` are redirections and pipes, not the end of a list;
+ * - a newline that goes on is not the end of a list: one right after `&&` or `||` (blanks and comments between), or after a backslash;
  * - every piece back along the list, whatever it is split from, is looked at for a test program (`[`, `test`, `command`...), or for `((`,
  *   which opens an arithmetic test (not `$((`, an expansion), once a `&&` lies between it and the shell.
  */
 function mayBeSkipped(command: string, commands: readonly ScannedWord[][], at: number): boolean {
+  /** Whether the newline at `k` of the gap goes on with the same list: a backslash before it, or an `&&` or `||` (or a pipe) before it past blanks. */
+  const continues = (gap: string, k: number): boolean => {
+    let j = k - 1
+    if (gap[j] === '\r') j--
+    if (gap[j] === '\\') return true
+    while (j >= 0 && /\s/.test(gap[j])) j--
+    return j >= 0 && (gap[j] === '&' || gap[j] === '|')
+  }
   const gapBefore = (i: number): string => command.slice(i === 0 ? 0 : commands[i - 1][commands[i - 1].length - 1].end, commands[i][0].start).replace(/#[^\n]*/g, '')
   let chain = false
   let depth = 0
@@ -475,7 +488,8 @@ function mayBeSkipped(command: string, commands: readonly ScannedWord[][], at: n
       } else if (c === '&') {
         // `&>` and `&>>` are a redirection, `|&` a pipe: neither ends the list.
         if (after(k) !== '>' && gap[k - 1] !== '|' && depth <= 0) return false
-      } else if ((c === ';' || c === '\n') && depth <= 0) return false
+      } else if (c === ';' && depth <= 0) return false
+      else if (c === '\n' && depth <= 0 && !continues(gap, k)) return false
     }
     const before = commands[i - 1]
     // A `{ ...; }` group is the status of its last command, as a `( ... )` one is: the `;` inside it is not the end of the list either.
