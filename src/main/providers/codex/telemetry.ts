@@ -1335,7 +1335,7 @@ export function watchAndClaimRollout(
     gainOut = false
     if (answer.kind === 'error' || answer.kind === 'peek') return // try again next poll
     // The other answers (a small file's text, a save) are not answers to a gain: nothing here asked for them.
-    if (answer.kind === 'text' || answer.kind === 'toolong' || answer.kind === 'saved' || answer.kind === 'refused') return
+    if (answer.kind === 'text' || answer.kind === 'toolong' || answer.kind === 'saved' || answer.kind === 'refused' || answer.kind === 'ran') return
     if (answer.kind === 'changed') { claimedFileChanged = true; return }
     if (claimedIdentity === null) claimedIdentity = answer.identity
     else if (answer.identity !== claimedIdentity) { claimedFileChanged = true; return }

@@ -9,7 +9,8 @@
 // fstat and a close every 500 ms for as long as a session was open (about 4,370
 // opens an hour), and four freezes of 4 to 24 s sat in them.
 //
-// What this is: one worker thread per drive, started at first use, unref'd, and
+// What this is: one worker thread per drive (and one more per drive for the program starts of the `run`
+// job), started at first use, unref'd, and
 // ended after IDLE_MS with nothing to do. A job is sent to the thread of its file's
 // drive and answered to the one that sent it, in order per drive. The jobs are in
 // file-thread-worker.cjs (read its head): each is ONE synchronous call sequence on
@@ -103,7 +104,22 @@ export interface SaveJob {
   /** The first save of this name in the run: its own old staging files are swept. */
   sweep: boolean
 }
-export type FileJob = GainJob | PeekJob | ReadJob | SaveJob
+/**
+ * One of Windows' own programs started on the thread (file-thread-worker.cjs `run`), so the start is not
+ * made on the main thread. `file` is the path the job concerns (its drive chooses the thread; the program's own
+ * folder when it concerns none). `env` is the environment the program gets. Runs on a thread of its own per
+ * drive, apart from the reads and saves of that drive.
+ */
+export interface RunJob {
+  kind: 'run'
+  file: string
+  program: string
+  args: readonly string[]
+  timeoutMs: number
+  capture: 'utf8' | 'latin1' | null
+  env: Readonly<Record<string, string>>
+}
+export type FileJob = GainJob | PeekJob | ReadJob | SaveJob | RunJob
 
 export type FileAnswer =
   | { kind: 'same'; identity: string; size: number }
@@ -115,6 +131,7 @@ export type FileAnswer =
   | { kind: 'text'; identity: string; size: number; bytes: Buffer }
   | { kind: 'toolong'; size: number }
   | { kind: 'saved'; size: number }
+  | { kind: 'ran'; code: number | null; text: string }
   | { kind: 'refused'; why: 'folder' }
   | { kind: 'error'; name: string; stage?: 'write' | 'rename' }
 
@@ -278,6 +295,9 @@ export function createFileThreads(deps: FileThreadDeps = {}): AppFileThreads {
       if (!job || typeof job.file !== 'string' || job.file.length === 0) return false
       let drive: string
       try { drive = driveOf(job.file) } catch { return false }
+      // A program start has a thread of its own on the drive: a read of the drive is never held behind
+      // a program that waits on it, nor a program behind a read.
+      if (job.kind === 'run') drive = `run:${drive}`
       let lane = lanes.get(drive)
       if (!lane) {
         lane = { worker: null, waiting: new Map(), restarts: [], failed: false, idle: null, said: false }

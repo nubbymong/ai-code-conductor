@@ -397,6 +397,49 @@ describe('the worker\'s save job (real files)', () => {
   })
 })
 
+describe('the worker\'s run job: which programs it starts, and how (FRZ40 pull request 2; nothing is started here)', () => {
+  // The job starts a program from this thread and answers its exit code, so the start (about 8 ms on a
+  // CI runner, 13 on an arm one, on the thread that made the process) is not made on the main thread. Only
+  // two of Windows' own programs, by absolute path; every case below is refused before a start, or names a
+  // program that is not there, so no process is made in this file. The one that starts a real program is
+  // tests/unit/main/file-thread-run-real.test.ts, which runs in CI only.
+  const tool = (dir: string, name: string) => join(dir, name)
+  const job = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    kind: 'run', file: tool(folder(), 'whoami.exe'), program: tool(folder(), 'whoami.exe'), args: ['/user'], timeoutMs: 1000, capture: null, env: {}, ...over,
+  })
+
+  it('refuses a program that is not one of the two, a program with no folder, and one with a name only', () => {
+    const d = folder()
+    for (const program of [tool(d, 'cmd.exe'), tool(d, 'powershell.exe'), tool(d, 'whoami.exe.bat'), 'whoami.exe', 'whoami', '', 42]) {
+      expect(run(job({ program })), String(program)).toEqual({ kind: 'error', name: 'EINVAL' })
+    }
+  })
+
+  it('refuses arguments that are not a short list of short text without a NUL, and a time limit outside one second to two minutes', () => {
+    const d = folder()
+    const program = tool(d, 'whoami.exe')
+    for (const args of ['/user', null, [1], ['a\0b'], Array.from({ length: 65 }, () => 'x'), ['x'.repeat(4097)]]) {
+      expect(run(job({ program, args })), JSON.stringify(args)?.slice(0, 30)).toEqual({ kind: 'error', name: 'EINVAL' })
+    }
+    for (const timeoutMs of [0, -1, 999, 120_001, Number.NaN, '5000', null]) {
+      expect(run(job({ program, timeoutMs })), String(timeoutMs)).toEqual({ kind: 'error', name: 'EINVAL' })
+    }
+    expect(run(job({ program, capture: 'base64' }))).toEqual({ kind: 'error', name: 'EINVAL' })
+    expect(run(job({ program, env: 'PATH=x' }))).toEqual({ kind: 'error', name: 'EINVAL' })
+    expect(run(job({ program, env: { A: 1 } }))).toEqual({ kind: 'error', name: 'EINVAL' })
+  })
+
+  it('a program that is not there ended without an exit code: ran, code null, nothing captured', () => {
+    const d = folder()
+    expect(run(job({ file: d, program: tool(d, 'whoami.exe') }))).toEqual({ kind: 'ran', code: null, text: '' })
+    expect(run(job({ file: d, program: tool(d, 'whoami.exe'), capture: 'utf8' }))).toEqual({ kind: 'ran', code: null, text: '' })
+  })
+
+  it('its file must be an absolute path like any job\'s: the lane is the drive it names', () => {
+    expect(run(job({ file: 'relative.exe' }))).toEqual({ kind: 'error', name: 'EINVAL' })
+  })
+})
+
 describe('the worker block the app runs (its message loop, from its text)', () => {
   // The app runs FILE_THREAD_WORKER_SOURCE as a worker; the tests above call runJob as a module, so
   // the part that is not exported (the parentPort branch and its { id, answer } envelope) is run
@@ -581,6 +624,33 @@ describe('one thread per drive', () => {
     t.submit(peek('F:/1'), () => { throw new Error('a listener') })
     t.submit(peek('F:/2'), (a) => got.push(a.kind))
     made[0].answerAll()
+    expect(got).toEqual(['peek'])
+    t.shutdown()
+  })
+})
+
+describe('a program start has its own thread on the drive', () => {
+  const start = (file: string) => ({ kind: 'run' as const, file, program: file, args: [], timeoutMs: 5000, capture: null, env: {} })
+  it('a run job on a drive goes to a thread of its own, so a read of that drive is never held behind a program, nor a program behind a read', () => {
+    const t = threads()
+    expect(t.submit(peek('F:/a/one'), () => {})).toBe(true)
+    expect(t.submit(start('F:/Windows/System32/whoami.exe'), () => {})).toBe(true)
+    expect(t.submit(peek('F:/a/two'), () => {})).toBe(true)
+    expect(t.submit(start('F:/x/tool.exe'), () => {})).toBe(true)
+    expect(made.map((w) => w.drive)).toEqual(['F:', 'run:F:'])
+    expect(made[0].posted.map((m) => m.job.kind)).toEqual(['peek', 'peek'])
+    expect(made[1].posted.map((m) => m.job.kind)).toEqual(['run', 'run'])
+    t.shutdown()
+  })
+
+  it('a program that never ends holds only its own drive\'s program thread', () => {
+    const t = threads()
+    t.submit(start('F:/x/tool.exe'), () => {})
+    const got: string[] = []
+    t.submit(peek('F:/a/one'), (a) => got.push(a.kind))
+    t.submit(start('C:/x/tool.exe'), () => {})
+    expect(made.map((w) => w.drive)).toEqual(['run:F:', 'F:', 'run:C:'])
+    made[1].answerAll()
     expect(got).toEqual(['peek'])
     t.shutdown()
   })
@@ -947,6 +1017,13 @@ describe('the in-process reader (the same job function, called directly)', () =>
     t.submit(peek(f), (a) => { there = a })
     expect(there).toEqual({ kind: 'peek', exists: true })
     t.shutdown()
+  })
+
+  it('refuses a program start: a unit test never makes a process through it, and the caller starts it the way it did before', () => {
+    const t = inProcessFileThreads()
+    let told = 0
+    expect(t.submit({ kind: 'run', file: join(folder(), 'whoami.exe'), program: join(folder(), 'whoami.exe'), args: [], timeoutMs: 1000, capture: null, env: {} }, () => { told++ })).toBe(false)
+    expect(told).toBe(0)
   })
 
   it('runFileJob gives the same answer as the worker\'s own function', () => {

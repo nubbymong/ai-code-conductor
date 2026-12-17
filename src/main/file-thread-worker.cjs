@@ -51,6 +51,19 @@
 //         `sweep` removes this name's own staging files left an hour ago (a killed
 //         write). Answers { kind: 'saved', size } or { kind: 'error', name, stage }
 //         with the staging file removed.
+//   run   one of Windows' own programs started from this thread (2.1.3-beta.40, FRZ40
+//         pull request 2), so the start (the process is made on the thread that calls
+//         it: 8 to 13 ms on a CI runner, 21 runs measured) is not made on the main
+//         thread. By absolute path, and only whoami.exe and icacls.exe; the arguments
+//         are at most 64 plain strings; the time limit is one second to two minutes;
+//         the program gets the environment the job carries, none of this thread's own
+//         (it has none). Run with spawnSync, no shell, no window, stdin and stderr
+//         closed; stdout is kept (at most 1 MiB, as `capture` names its encoding) or
+//         dropped. Answers { kind: 'ran', code, text }: `code` is the exit code of a
+//         program that ended on its own, and null for one that did not (killed on the
+//         limit, never started, printed past the limit); `text` is '' unless captured.
+//         It runs on a thread of its own per drive (file-thread.ts), so a program held
+//         by a drive that does not answer never holds a read of that drive.
 // An error (the file is missing, the drive reports one) is answered
 // { kind: 'error', name } with the errno name, and nothing else.
 //
@@ -244,6 +257,52 @@ function save(fs, path, job) {
 }
 
 
+const RUN_PROGRAMS = new Set(['icacls.exe', 'whoami.exe'])
+const RUN_MAX_ARGS = 64
+const RUN_MAX_ARG_BYTES = 4096
+const RUN_MAX_ENV_ENTRIES = 512
+const RUN_MAX_OUTPUT_BYTES = 1024 * 1024
+
+/** One of Windows' own programs, started here and waited for (see the head of this file). */
+function run(path, job) {
+  const program = job.program
+  if (typeof program !== 'string' || program.length === 0 || program.length > 4096 || program.includes('\0') || !path.isAbsolute(program)) return { kind: 'error', name: 'EINVAL' }
+  if (!RUN_PROGRAMS.has(path.basename(program).toLowerCase())) return { kind: 'error', name: 'EINVAL' }
+  const args = job.args
+  if (!Array.isArray(args) || args.length > RUN_MAX_ARGS) return { kind: 'error', name: 'EINVAL' }
+  for (const a of args) {
+    if (typeof a !== 'string' || a.length > RUN_MAX_ARG_BYTES || a.includes('\0')) return { kind: 'error', name: 'EINVAL' }
+  }
+  const timeoutMs = job.timeoutMs
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000) return { kind: 'error', name: 'EINVAL' }
+  const capture = job.capture === undefined ? null : job.capture
+  if (capture !== null && capture !== 'utf8' && capture !== 'latin1') return { kind: 'error', name: 'EINVAL' }
+  const env = job.env
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return { kind: 'error', name: 'EINVAL' }
+  const keys = Object.keys(env)
+  if (keys.length > RUN_MAX_ENV_ENTRIES) return { kind: 'error', name: 'EINVAL' }
+  for (const k of keys) {
+    if (typeof env[k] !== 'string' || k.includes('\0') || env[k].includes('\0')) return { kind: 'error', name: 'EINVAL' }
+  }
+  let result
+  try {
+    result = require('node:child_process').spawnSync(program, args, {
+      env,
+      windowsHide: true,
+      timeout: timeoutMs,
+      stdio: ['ignore', capture === null ? 'ignore' : 'pipe', 'ignore'],
+      maxBuffer: RUN_MAX_OUTPUT_BYTES,
+      encoding: capture === null ? undefined : capture,
+    })
+  } catch {
+    return { kind: 'ran', code: null, text: '' }
+  }
+  // `error` is set for a start that failed, a kill on the limit, and output past the limit; a signal for a
+  // program that was killed: none of those is an exit code.
+  if (!result || result.error || (result.signal ?? null) !== null || typeof result.status !== 'number') return { kind: 'ran', code: null, text: '' }
+  return { kind: 'ran', code: result.status, text: capture !== null && typeof result.stdout === 'string' ? result.stdout : '' }
+}
+
 /** Run one job with `fs` and `path`; the answer to post (without its id). Never throws. */
 function runJob(job, fs, path) {
   try {
@@ -256,6 +315,7 @@ function runJob(job, fs, path) {
       case 'peek': return peek(fs, job)
       case 'read': return read(fs, job)
       case 'save': return save(fs, path, job)
+      case 'run': return run(path, job)
       default: return { kind: 'error', name: 'EINVAL' }
     }
   } catch (err) {
