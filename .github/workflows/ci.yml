@@ -6476,7 +6476,10 @@ jobs:
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true'
         shell: bash
         working-directory: helper
-        timeout-minutes: 15
+        # 20, from 15: the suite grew with the notice's tests (the stall waits are 20 s now), and
+        # the windows-11-arm leg's step took 14 min 14 s of the 15 on a green run. The job's own
+        # limit (30) still holds this step at 20 and the rest of the job, which took 1 min 37 s there.
+        timeout-minutes: 20
         run: cargo test --locked
 
       # The P7 script goes in as the record of how the probe ran (see the job's
@@ -6645,7 +6648,8 @@ jobs:
         if: steps.scope.outputs.helper != 'false'
         shell: bash
         working-directory: helper
-        timeout-minutes: 15
+        # The Helper job's limit (20, see its Test step).
+        timeout-minutes: 20
         run: cargo test --locked
 
       - name: Build the static arm64 Linux helper
@@ -6909,7 +6913,8 @@ jobs:
         if: steps.scope.outputs.helper != 'false'
         shell: bash
         working-directory: helper
-        timeout-minutes: 15
+        # The Helper job's limit (20, see its Test step).
+        timeout-minutes: 20
         run: cargo test --locked --target x86_64-apple-darwin
 
       # The app's own file check (scripts/verify-bundled-helper.mjs, each

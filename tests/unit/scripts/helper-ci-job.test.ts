@@ -462,7 +462,7 @@ describe('ci.yml: the arm64 Helper job', () => {
     for (const name of ['Install the pinned Rust toolchain', 'Build', 'Test']) expect(work(armStep(name)), name).toEqual(work(named(name)))
     const minutes = (s: Step) => (s as Record<string, unknown>)['timeout-minutes']
     expect(minutes(armStep('Test'))).toBe(minutes(named('Test')))
-    expect(minutes(armStep('Test'))).toBe(15)
+    expect(minutes(armStep('Test'))).toBe(20)
     const at = (name: string) => arm.steps.findIndex((s) => s.name === name)
     expect(ARM_FOUR.map(at)).toEqual([at('Test') + 1, at('Test') + 2, at('Test') + 3, at('Test') + 4])
     expect(at('Test')).toBe(at('Build') + 1)

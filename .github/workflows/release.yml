@@ -525,7 +525,8 @@ jobs:
       - name: Test the helper on Windows on Arm
         shell: bash
         working-directory: helper
-        timeout-minutes: 15
+        # The Helper job's limit in ci.yml (20): the same suite on the same runner.
+        timeout-minutes: 20
         run: cargo test --locked
 
       - name: Build the arm64 Windows helper
