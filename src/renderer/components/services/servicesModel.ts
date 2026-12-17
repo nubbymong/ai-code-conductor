@@ -103,6 +103,12 @@ export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number;
   return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : [])].join('\t')).join('\n')
 }
 
+/** What Copy report puts on the clipboard for Freezes today: the reports of the freezes listed, newest
+ *  first as the list shows them, a blank line between, and nothing else. */
+export function freezesCopyText(freezes: ReadonlyArray<{ report: string }>): string {
+  return [...freezes].reverse().map((f) => f.report).filter((r) => typeof r === 'string' && r !== '').join('\n\n')
+}
+
 /** A day and a time: "6 Dec 23:10". */
 export function dateText(ms: number): string {
   const d = new Date(ms)

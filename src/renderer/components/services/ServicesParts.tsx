@@ -3,7 +3,7 @@ import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
+  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
   type Figure, type HelperCardModel, type ItemState, type LogLine, type UsageGroupModel,
 } from './servicesModel'
 import { UsageBlock, UsageChevron } from './UsageBlock'
@@ -320,7 +320,10 @@ export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: 
       )}
       {freezes.length > 0 && (
         <section className="svc-sec" aria-label="Freezes today" data-testid="services-freezes">
-          <div className="svc-label"><span className="svc-label-t">Freezes today</span></div>
+          <div className="svc-label">
+            <span className="svc-label-t">Freezes today</span>
+            {onCopyText && <button type="button" className="svc-act" aria-label="Copy freeze report" data-testid="services-freezes-copy" onClick={() => onCopyText(freezesCopyText(freezes))}>Copy report</button>}
+          </div>
           <div className="svc-tray">
             <div className="svc-tbl svc-tbl--frz" role="table" aria-label="Freezes today">
               <div className="svc-tr svc-th" role="row"><span>Time</span><span>Length</span><span className="svc-td-n">In flight</span></div>

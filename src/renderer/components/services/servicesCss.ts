@@ -193,7 +193,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tr { display: grid; column-gap: 6px; align-items: center; height: 17px; padding: 0 9px 0 10px; }
 .svc-panel .svc-tbl--pty .svc-tr { grid-template-columns: minmax(0, 1fr) 40px 24px 50px 22px; }
 .svc-panel .svc-tbl--dog .svc-tr { grid-template-columns: minmax(0, 1fr) 58px 34px; }
-.svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 38px minmax(0, 1fr); }
+.svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 52px minmax(0, 1fr); }
 .svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
 .svc-panel .svc-tbl--wk .svc-tr { grid-template-columns: minmax(0, 1fr) 38px 52px; }
 .svc-panel .svc-tbl--wk .svc-wk-c { display: flex; align-items: baseline; gap: 6px; }

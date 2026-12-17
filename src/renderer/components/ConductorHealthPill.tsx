@@ -106,8 +106,11 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
     const t = setTimeout(() => setWrongLong(true), WRONG_HOLD_MS)
     return () => clearTimeout(t)
   }, [wrong])
-  const w = worstService(wrong && !wrongLong ? holdWrong(services) : services, !open && reason !== null)
-  const slow = !open && reason !== null && w.word === SLOW_WORD
+  // Slow now is a state and is said while Services is open too; a raised cause is news that opening Services
+  // marks as seen, so it is not said then.
+  const says = reason !== null && (reason.why === 'now' || !open)
+  const w = worstService(wrong && !wrongLong ? holdWrong(services) : services, says)
+  const slow = says && w.word === SLOW_WORD
   // The one timeout of slow now: at its end, and only while it is slow (open or shut: it is judged
   // again then, so the word is right when Services is shut). It judges again then.
   const until = reason?.why === 'now' ? reason.until : null
@@ -123,8 +126,8 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
       ref={buttonRef}
       onClick={() => {
         // Opened from Slow: Services opens in Advanced, at Freezes today for a slow freeze and at
-        // This week for a raised cause.
-        if (slow) { if (reason.why === 'now') requestFreezesFocus(); else requestWeekFocus() }
+        // This week for a raised cause. A press that closes it asks it nothing.
+        if (slow && !open) { if (reason.why === 'now') requestFreezesFocus(); else requestWeekFocus() }
         onOpen()
       }}
       data-conductor-pill
