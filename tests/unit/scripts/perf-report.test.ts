@@ -612,6 +612,17 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(md).not.toContain('candidate: processes started not measured')
   })
 
+  // Review finding: the sentence meant for the stable notes called the processor and memory cells "the app's own processes", but
+  // the figure also holds the session helper, its holders and the vision browser (196 to 232 MB of the quick day's 937 to 1,399).
+  it('says what is in the figure it calls the app, and does not call it the app\'s own processes', () => {
+    const md = table(three())
+    expect(md).toContain('"The app" in a row is the Electron processes')
+    expect(md).toContain('the session helper and its holders')
+    expect(md).toContain('the vision browser')
+    expect(md).toMatch(/shells, console hosts and CLIs of the sessions are not in it/)
+    expect(md).not.toContain("the app's own processes")
+  })
+
   it('is the mean of the runs with their spread, from the values it has', () => {
     expect(S.summarise([10, 11])).toEqual({ runs: 2, mean: 10.5, spread: 1 })
     expect(S.summarise([7])).toEqual({ runs: 1, mean: 7, spread: null })
