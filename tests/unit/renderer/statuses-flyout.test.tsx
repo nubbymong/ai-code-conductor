@@ -222,6 +222,23 @@ describe('the rows and their pins', () => {
     expect(rows()).toEqual(['status-row-aicc', 'status-row-claude'])
   })
 
+  it('a row for a group that is not pinned shows its parts as they are; the one only drawn when it is not well stays shut', async () => {
+    await mount()
+    await press(button())
+    expect(q('status-claude-code')?.hasAttribute('data-gone')).toBe(false)
+    expect(q('status-claude-claude-ai')?.hasAttribute('data-gone')).toBe(false)
+    expect(q('status-claude-api')?.hasAttribute('data-gone')).toBe(true)
+  })
+
+  it('a part that is news is out on the bar and shut in its row, the group\'s other parts staying in the row', async () => {
+    ;(window.electronAPI.serviceStatus.get as any).mockResolvedValue({ ...providerStatus, claudeCode: { id: 'code', label: 'code', status: 'partial_outage' } })
+    await mount()
+    await press(button())
+    expect(q('status-group-claude')?.hasAttribute('data-gone')).toBe(false)
+    expect(q('status-claude-code')?.hasAttribute('data-gone')).toBe(true)
+    expect(q('status-claude-claude-ai')?.hasAttribute('data-gone')).toBe(false)
+  })
+
   it('has no row for a provider that is off', async () => {
     await mount({ '*': false }, { claudeEnabled: false })
     await press(button())
