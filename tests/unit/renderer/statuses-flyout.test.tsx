@@ -291,7 +291,9 @@ describe('the live region', () => {
     await mount()
     let changes = 0
     const watcher = new MutationObserver((m) => { changes += m.length })
+    // The region itself, and its parent (a region that is made again on every render is announced again).
     watcher.observe(region(), { childList: true, characterData: true, subtree: true })
+    watcher.observe(region().parentElement!, { childList: true })
     await act(async () => { handlers.diagnostics!(crashed()) })
     // Wrong for 12 s: past the 10 s that make it news.
     await act(async () => { await vi.advanceTimersByTimeAsync(12_000) })
