@@ -13,6 +13,7 @@
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
+import { readFileSync } from 'fs'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const STAGE_DIR = resolve(PERF, '..', 'readme-shots', 'stage')
@@ -21,8 +22,9 @@ const G = createRequire(join(PERF, 'lib', 'guard.cjs'))('./guard.cjs') as {
   testVmRefusal: (o: { platform: string; env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => string | null
   hostedRunner: (env: Record<string, string | undefined> | undefined) => boolean
   hostedRunnerRefusal: (o: { platform: string; env: Record<string, string | undefined> | undefined }) => string | null
-  machineKind: (o: { env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => { kind: string; model: string | null; manufacturer: string | null }
+  machineKind: (o: { env: Record<string, string | undefined>; model?: string; manufacturer?: string; processor?: string | null }) => { kind: string; model: string | null; manufacturer: string | null; processor?: string }
   machineModel: (exec: (cmd: string, args: string[]) => string) => { model?: string; manufacturer?: string }
+  processorName: (exec: (cmd: string, args: string[]) => string) => string | null
   checkStagedApp: (S: unknown, rec: Record<string, unknown>, ports: number[], deps?: { platform: string; exec: FakeExec }) => unknown
   resultsDir: (S: unknown, stage: { ROOT: string }, given: string | null, stamp: string) => string
 }
@@ -93,6 +95,23 @@ describe('a GitHub-hosted Windows runner may run it, beside the test VM', () => 
     expect(G.machineKind({ env: {} })).toEqual({ kind: 'unknown', model: null, manufacturer: null })
     // A desktop that set one half of the pair reads as what it is.
     expect(G.machineKind({ env: { GITHUB_ACTIONS: 'true' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }).kind).toBe('unknown')
+  })
+
+  // The processor is named in the run record, so a table can say when two builds were measured on different ones (the processor
+  // moves a processor cell by up to a fifth, and a runner is drawn for each leg).
+  it("names the processor beside the kind of machine, when it was read, and leaves the field out when it was not", () => {
+    expect(G.machineKind({ env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation', processor: 'AMD EPYC 7763 64-Core Processor' })).toEqual({ kind: 'GitHub-hosted runner', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation', processor: 'AMD EPYC 7763 64-Core Processor' })
+    expect(G.machineKind({ env: RUNNER, processor: null })).not.toHaveProperty('processor')
+    expect(G.processorName(() => 'AMD EPYC 7763 64-Core Processor  \r\n')).toBe('AMD EPYC 7763 64-Core Processor')
+    expect(G.processorName(() => '')).toBeNull()
+    expect(G.processorName(() => { throw new Error('no powershell') })).toBeNull()
+  })
+
+  it("has the sampler's header name the processor too, so a results folder says what it ran on even without the run record", () => {
+    const ps1 = readFileSync(join(PERF, 'sample-processes.ps1'), 'utf8')
+    expect(ps1).toMatch(/Win32_Processor/)
+    expect(ps1).toMatch(/cpuName\s*=/)
+    expect(readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')).toMatch(/processor: ?G\.processorName\(|G\.processorName\(\)/)
   })
 })
 

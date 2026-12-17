@@ -689,6 +689,62 @@ describe('the stable-notes table: three builds side by side', () => {
     expect(table(three())).not.toMatch(/The spread of the runs is a quarter/)
   })
 
+  // Review finding (escalated): each build's probes ran on a runner of their own, the table said only "GitHub-hosted runner", and
+  // the spread beside a cell is two runs on ONE runner, so a processor cell moved by up to a fifth with the runner drawn and
+  // nothing showed it. The table names the processor of each build's probes and days, and stars the processor cells when the
+  // probes did not all run on the same one.
+  describe('the processor each build ran on', () => {
+    const on = (probesOn: Array<{ name?: string | null; mhz?: number | null }>, dayOn: Array<{ name?: string | null; mhz?: number | null }> = probesOn) => ({ probes: probesOn.map((p) => ({ name: null, mhz: null, ...p })), day: dayOn.map((p) => ({ name: null, mhz: null, ...p })) })
+    const withProc = (b: Build, processors: ReturnType<typeof on>): Build => ({ ...b, processors } as Build)
+    const two = (a: ReturnType<typeof on>, b: ReturnType<typeof on>) => [withProc(build('2.1.2', '2.1.2', [probes(10, 20, 40), probes(11, 22, 44)], [day()]), a), withProc(build('2.1.3-beta.39', '2.1.3-beta.39', [probes(8, 16, 30), probes(8.5, 16.4, 30.5)], [day()]), b)]
+
+    it("names each build's processor for the probes and for the day, beside the kind of machine", () => {
+      const md = table(two(on([{ mhz: 2445 }], [{ mhz: 2445 }]), on([{ mhz: 2596 }], [{ mhz: 2300 }])))
+      expect(md).toContain('Processors of the probes: 2.1.2 2445 MHz; 2.1.3-beta.39 2596 MHz.')
+      expect(md).toContain('Processors of the days: 2.1.2 2445 MHz; 2.1.3-beta.39 2300 MHz.')
+      expect(md).toContain('Measured on: GitHub-hosted runner.')
+    })
+
+    it("stars the processor cells, and says why, when the builds' probes did not run on the same processor", () => {
+      const md = table(two(on([{ mhz: 2445 }]), on([{ mhz: 2596 }])))
+      for (const start of ['Processor at rest', 'Processor with 10 working tabs', 'Processor with 25 working tabs']) {
+        const cells = rowOf(md, start).split('|').slice(2, 4)
+        expect(cells.every((c) => c.includes(' (!)')), start).toBe(true)
+      }
+      // The memory and the counts of the day are not processor cells.
+      for (const start of ['Memory after start', 'MB an hour', 'Lines added to app.log an hour', 'File calls an hour']) expect(rowOf(md, start), start).not.toContain('(!)')
+      expect(md).toMatch(/\(!\) The builds' probes did not all run on the same processor \(2\.1\.2 2445 MHz; 2\.1\.3-beta\.39 2596 MHz\), so their processor cells do not compare/)
+    })
+
+    it('stars nothing when the probes ran on one processor, whatever the days ran on', () => {
+      const md = table(two(on([{ mhz: 2596 }], [{ mhz: 2445 }]), on([{ mhz: 2596 }], [{ mhz: 2300 }])))
+      expect(md).not.toContain('(!)')
+      expect(md).toContain('Processors of the days: 2.1.2 2445 MHz; 2.1.3-beta.39 2300 MHz.')
+    })
+
+    it("tells processors apart by their name when they have one, and by their MHz when they do not", () => {
+      const a = (name: string) => on([{ name, mhz: 2445 }])
+      expect(table(two(a('Test CPU A'), a('Test CPU B')))).toContain('(!) The builds')
+      expect(table(two(a('Test CPU A'), a('Test CPU A')))).not.toContain('(!)')
+      expect(table(two(a('Test CPU A'), on([{ name: '  Test  CPU A ', mhz: 2445 }])))).not.toContain('(!)')
+      expect(table(two(a('Test CPU A'), a('Test CPU A')))).toContain('Processors of the probes: 2.1.2 Test CPU A (2445 MHz); 2.1.3-beta.39 Test CPU A (2445 MHz).')
+    })
+
+    it('stars them when one build\'s own two probe runs were on two processors', () => {
+      const md = table(two(on([{ mhz: 2445 }, { mhz: 2596 }]), on([{ mhz: 2596 }])))
+      expect(rowOf(md, 'Processor with 10 working tabs')).toContain('(!)')
+      expect(md).toContain('2.1.2 2445 MHz and 2596 MHz')
+    })
+
+    it('does not star what it cannot compare: a build whose processor was not recorded is named so', () => {
+      const md = table(two(on([]), on([{ mhz: 2596 }])))
+      expect(md).not.toContain('(!)')
+      expect(md).toContain('Processors of the probes: 2.1.2 not recorded; 2.1.3-beta.39 2596 MHz.')
+      // Nothing recorded anywhere: no line at all, as before.
+      expect(table(three())).not.toContain('Processors of the probes')
+    })
+  })
+
   it('writes beside the table what it was measured on, and what the figures are and are not', () => {
     const md = table(three())
     expect(md).toContain('Measured on: GitHub-hosted runner.')
@@ -760,37 +816,38 @@ describe('the stable-notes table: a day that did not carry the same load', () =>
   })
 })
 
+const HZ = 2588e6
+const APP = '"C:\\Programs\\AI Code Conductor\\AI Code Conductor.exe" --user-data-dir=C:\\stage\\data\\electron-userdata'
+type Win = { tag: string; header: Record<string, unknown> | null }
+
+/** A results folder with one run and a window for each header: the same process, a main using 10 % of the machine's true rate. */
+function folder(root: string, name: string, wins: Win[], options: Record<string, unknown> = { probes: true }): string {
+  const dir = join(root, name)
+  mkdirSync(dir, { recursive: true })
+  const refs: Array<{ file: string }> = []
+  for (const w of wins) {
+    const lines: string[] = []
+    if (w.header) lines.push(JSON.stringify({ kind: 'header', tag: w.tag, t: 0, samplerPid: 9001, intervalSec: 5, durationSec: 10, logicalCpus: 4, memMb: 8192, ...w.header }))
+    for (let k = 0; k <= 2; k++) {
+      lines.push(JSON.stringify({ kind: 'tick', t: k * 5000, k, n: 1, queryMs: 5, cycleMs: 1 }))
+      lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid: 100, ppid: 4, name: 'AI Code Conductor.exe', created: 1000, user: 0, kernel: 0, priv: 100e6, ws: 100e6, handles: 10, threads: 10, rops: 0, wops: 0, cyc: k * 0.1 * 5 * HZ, tc: k * 5000, ...(k === 0 ? { cmd: APP } : {}) }))
+    }
+    writeFileSync(join(dir, `samples-${w.tag}.jsonl`), lines.join('\n') + '\n')
+    writeFileSync(join(dir, `window-${w.tag}.json`), JSON.stringify({ tag: w.tag, run: 'r', kind: 'grid', n: 0, mode: 'busy', off: 'none', from: 0, to: 10000, samples: `samples-${w.tag}.jsonl` }))
+    refs.push({ file: `window-${w.tag}.json` })
+  }
+  writeFileSync(join(dir, 'run.json'), JSON.stringify({ started: 1, options, label: name, stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [], runs: [{ id: 'r', n: 1, appPid: 100, windows: refs, profiles: [], ab: [] }] }))
+  return dir
+}
+
 describe('one cycle rate for a whole results folder', () => {
   // The cycle counter has one rate on a machine. The sampler measures it again at the start of every window, on a thread that
   // spins, and a busy machine takes the core from that thread: the reading comes out low, and every percentage of that window
   // comes out high. The report therefore uses one rate for a folder (one machine): the highest any of its windows read.
-  const HZ = 2588e6
   const F = R as unknown as {
     analyseFolder: (dir: string, serviceMap: Record<string, unknown>) => { json: Record<string, any> }
   }
   const CR = (A as unknown as { cycleRate: (headers: Array<Record<string, unknown> | null>) => { perSec: number | null; source: string | null; highest: number | null; lowest: number | null; mhz: number | null; windows: number } }).cycleRate
-  const APP = '"C:\\Programs\\AI Code Conductor\\AI Code Conductor.exe" --user-data-dir=C:\\stage\\data\\electron-userdata'
-  type Win = { tag: string; header: Record<string, unknown> | null }
-
-  /** A results folder with one run and a window for each header: the same process, a main using 10 % of the machine's true rate. */
-  function folder(root: string, name: string, wins: Win[]): string {
-    const dir = join(root, name)
-    mkdirSync(dir, { recursive: true })
-    const refs: Array<{ file: string }> = []
-    for (const w of wins) {
-      const lines: string[] = []
-      if (w.header) lines.push(JSON.stringify({ kind: 'header', tag: w.tag, t: 0, samplerPid: 9001, intervalSec: 5, durationSec: 10, logicalCpus: 4, memMb: 8192, ...w.header }))
-      for (let k = 0; k <= 2; k++) {
-        lines.push(JSON.stringify({ kind: 'tick', t: k * 5000, k, n: 1, queryMs: 5, cycleMs: 1 }))
-        lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid: 100, ppid: 4, name: 'AI Code Conductor.exe', created: 1000, user: 0, kernel: 0, priv: 100e6, ws: 100e6, handles: 10, threads: 10, rops: 0, wops: 0, cyc: k * 0.1 * 5 * HZ, tc: k * 5000, ...(k === 0 ? { cmd: APP } : {}) }))
-      }
-      writeFileSync(join(dir, `samples-${w.tag}.jsonl`), lines.join('\n') + '\n')
-      writeFileSync(join(dir, `window-${w.tag}.json`), JSON.stringify({ tag: w.tag, run: 'r', kind: 'grid', n: 1, mode: 'busy', off: 'none', from: 0, to: 10000, samples: `samples-${w.tag}.jsonl` }))
-      refs.push({ file: `window-${w.tag}.json` })
-    }
-    writeFileSync(join(dir, 'run.json'), JSON.stringify({ started: 1, options: { probes: true }, label: name, stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [], runs: [{ id: 'r', n: 1, appPid: 100, windows: refs, profiles: [], ab: [] }] }))
-    return dir
-  }
   const mainCpu = (json: Record<string, any>, tag: string) => json.windows.find((c: Cell) => c.tag === tag).roles.find((r: Role) => r.role === 'main').cpuMean as number
 
   it('gives two windows with the same cycle counts the same figure, whatever their own headers read', () => {
@@ -889,6 +946,37 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
       expect(r.status, r.stderr).toBe(0)
       expect(existsSync(out)).toBe(true)
       expect(readFileSync(out, 'utf8')).toContain('not measured')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it("reads each build's processor from its sampler headers, names it beside the table and stars the processor cells when the builds ran on two", () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-proc-'))
+    try {
+      const a = join(root, 'a')
+      const b = join(root, 'b')
+      folder(a, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2445, cpuName: 'Test CPU A' } }])
+      folder(b, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }])
+      const out = join(root, 'out', 'stable-notes.md')
+      const r = run(['--builds', a, b, '--out', out])
+      expect(r.status, r.stderr).toBe(0)
+      const md = readFileSync(out, 'utf8')
+      expect(md).toContain('Processors of the probes: a Test CPU A (2445 MHz); b Test CPU B (2596 MHz).')
+      expect(md).toContain("(!) The builds' probes did not all run on the same processor")
+      expect(md.split('\n').find((l) => l.startsWith('| Processor with 10 working tabs'))).toMatch(/10\.0 \(one run\) \(!\) \| 10\.0 \(one run\) \(!\) \|/)
+      // On one processor there is neither the line of stars nor the stars.
+      const c = join(root, 'c')
+      folder(c, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596, cpuName: 'Test CPU B' } }])
+      const out2 = join(root, 'out2', 'stable-notes.md')
+      expect(run(['--builds', b, c, '--out', out2]).status).toBe(0)
+      expect(readFileSync(out2, 'utf8')).not.toContain('(!)')
+      // The folder's own run record names it too, for a sampler without the name.
+      const d = join(root, 'd')
+      const dd = folder(d, 'probes-1', [{ tag: 'n10-busy', header: { cyclesPerSec: HZ, mhz: 2596 } }])
+      const rec = JSON.parse(readFileSync(join(dd, 'run.json'), 'utf8'))
+      writeFileSync(join(dd, 'run.json'), JSON.stringify({ ...rec, machine: { ...rec.machine, processor: 'Test CPU D' } }))
+      const out3 = join(root, 'out3', 'stable-notes.md')
+      expect(run(['--builds', d, '--out', out3]).status).toBe(0)
+      expect(readFileSync(out3, 'utf8')).toContain('Processors of the probes: d Test CPU D (2596 MHz).')
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
