@@ -5,7 +5,8 @@
 // v1.5.9 chip removal (whose source was the GLOBAL last-login at tick time).
 import fs, { promises as fsp } from 'node:fs'; import path from 'node:path'
 import { BrowserWindow } from 'electron'
-import { readProfileAccountEmail, getProfileConfigDir, sharedRoot, listProfiles, isValidProfileId, backupProfileHomeToCanonical } from './account-profiles'
+import { readProfileAccountEmail, getProfileConfigDir, sharedRoot, listProfiles, isValidProfileId, backupProfileHomeToCanonical, proveAccountIdentityFolder } from './account-profiles'
+import { logWarn } from './debug-logger'
 import { hasTransientProfileConsumer } from './profile-consumers'
 import { IPC } from '../shared/ipc-channels'
 import { colourForEmail } from './account-color'
@@ -157,8 +158,12 @@ const lastMtimeMs = new Map<string, number>()         // sessionId -> last seen 
 // on one account share one credential file, and one rotation must cost one
 // backup, not one per session. Only ever observed by stat; never read here.
 // profileId -> the last credential stamp seen, and whether it changed on the
-// previous poll (armed = "back up once it has stopped moving").
-const rotationStampByProfile = new Map<string, { last: string; armed: boolean }>()
+// previous poll (armed = "back up once it has stopped moving"); and how the
+// proof of the identity folder that the backup waits for has gone
+// (followCredentialRotation): the polls in a row it was not given, and, once
+// that reached ROTATION_PROOF_TRIES, the time before which it is not asked again.
+interface RotationWatch { last: string; armed: boolean; unproven: number; holdUntil: number | null }
+const rotationStampByProfile = new Map<string, RotationWatch>()
 // profileId -> the email we last broadcast a "new account detected" prompt for.
 // Sessions sharing a profile home all observe the same /login, so this dedups the
 // prompt to one per (profile, email) instead of one per session.
@@ -422,11 +427,65 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   const stamp = await credentialRotationStamp(profileId)
   if (stamp === null) return
   const seen = rotationStampByProfile.get(profileId)
-  if (!seen) { rotationStampByProfile.set(profileId, { last: stamp, armed: false }); return }
+  if (!seen) { rotationStampByProfile.set(profileId, { last: stamp, armed: false, unproven: 0, holdUntil: null }); return }
   if (stamp !== seen.last) { seen.last = stamp; seen.armed = true; return } // still moving: look again next poll
   if (!seen.armed) return
+  // The backup writes into the account's identity folder, which Windows must
+  // have shown owner-only first. That proof is asked off the main thread, HERE,
+  // so the backup's own check finds the folder proven and starts no icacls: it
+  // used to start one from this 5 s poll while the drive did not answer
+  // (15 Dec 2026, 22.9 s). Nothing is written into a folder that was not
+  // proven: the poll after this one asks again, three times, then once in
+  // ten minutes.
+  if (seen.holdUntil !== null && performance.now() < seen.holdUntil) return
+  const proven = await proveIdentityFolder(profileId)
+  if (rotationStampByProfile.get(profileId) !== seen) return // the watch ended while the proof ran
+  if (!proven) { noteRotationProofMissed(seen); return } // stays armed: the next ask is the poll's
+  seen.unproven = 0
+  seen.holdUntil = null
+  // The credential may have moved while the proof ran: that is a change seen
+  // now, so it is armed again and backed up only once the same stamp is seen
+  // at the poll after it, as any change is.
+  const after = await credentialRotationStamp(profileId)
+  if (after === null || rotationStampByProfile.get(profileId) !== seen) return
+  if (after !== seen.last) { seen.last = after; seen.armed = true; return }
   seen.armed = false
   try { backupProfileHomeToCanonical(profileId) } catch { /* best-effort, like the exit-time backup */ }
+}
+
+/** Polls in a row the proof may be asked at the poll's own pace. */
+const ROTATION_PROOF_TRIES = 3
+/** After that many misses, how long before it is asked again. */
+const ROTATION_PROOF_RETRY_MS = 10 * 60 * 1000
+/** The longest a poll waits for one proof; it goes on in the background and the
+ *  next poll joins it. icacls has its own limit on each run, which is far
+ *  under this. */
+const ROTATION_PROOF_WAIT_MS = 30 * 1000
+/** What is logged when the identity folder could not be shown owner-only: fixed
+ *  words, once per process. */
+export const ROTATION_PROOF_LOG =
+  '[profiles] the backup of a signed-in account was not made: its folder could not be shown to be owner-only; it is asked again'
+let rotationProofSaid = false
+
+/** The profile's identity folder proven owner-only off the main thread, waited
+ *  for at most ROTATION_PROOF_WAIT_MS. Never rejects. */
+function proveIdentityFolder(profileId: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), ROTATION_PROOF_WAIT_MS)
+    ;(timer as { unref?: () => void }).unref?.()
+    proveAccountIdentityFolder(profileId).then(
+      (ok) => { clearTimeout(timer); resolve(ok) },
+      () => { clearTimeout(timer); resolve(false) },
+    )
+  })
+}
+
+function noteRotationProofMissed(seen: RotationWatch): void {
+  seen.unproven++
+  if (seen.unproven >= ROTATION_PROOF_TRIES) seen.holdUntil = performance.now() + ROTATION_PROOF_RETRY_MS
+  if (rotationProofSaid) return
+  rotationProofSaid = true
+  logWarn(ROTATION_PROOF_LOG)
 }
 
 /** Start polling a live session's identity file for mid-session account changes. */
@@ -483,6 +542,7 @@ export function _resetClaudeAccounts(): void {
   lastMtimeMs.clear()
   rotationStampByProfile.clear()
   detectedByProfile.clear()
+  rotationProofSaid = false
   recheckInFlight = false
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
 }

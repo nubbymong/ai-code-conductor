@@ -47,6 +47,17 @@ describe('where it runs', () => {
     expect(s).toMatch(/const UPDATE_HARDEN_AHEAD_MS = 4_000/)
   })
 
+  it('the start proves CONFIG off the thread right after the daily snapshot, unwaited, before the window exists', () => {
+    const s = src('index.ts')
+    const snap = s.indexOf('try { snapshotConfig() }')
+    const prove = s.indexOf('\n    proveConfigDirOffThread()\n', snap)
+    const window = s.indexOf('createWindow()', snap)
+    expect(snap).toBeGreaterThan(0)
+    expect(prove).toBeGreaterThan(snap)
+    expect(prove, 'before the window is made').toBeLessThan(window)
+    expect(s.slice(snap, prove)).not.toMatch(/await /)
+  })
+
   it('a close request starts it, unwaited, before the window is asked', () => {
     const s = src('index.ts')
     const ask = s.indexOf('askRenderer: () => {')
