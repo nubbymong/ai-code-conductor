@@ -189,13 +189,37 @@ describe('a rotation backed up off the main thread', () => {
     expect(saves).toEqual([])
   })
 
-  it('a file the drive answered about but this app may not read is absent, as readFileSync\'s throw was', async () => {
+  const failing = (file: string, name: string): FileThreads => ({ submit: (job, done) => { done(job.file.endsWith(file) ? { kind: 'error', name } : runFileJob(job)); return true }, shutdown: () => {} })
+
+  it('a .claude.json this app may not read is no identity: nothing to back up', async () => {
     lay({})
-    const denying = (file: string): FileThreads => ({ submit: (job, done) => { done(job.file.endsWith(file) ? { kind: 'error', name: 'EACCES' } : runFileJob(job)); return true }, shutdown: () => {} })
-    expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => denying('.claude.json') }))).toBe('nothing')
+    for (const name of ['EACCES', 'EPERM', 'ENOENT']) {
+      expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('.claude.json', name) })), name).toBe('nothing')
+    }
     expect(saves).toEqual([])
-    // The credentials unreadable: only the identity is saved, as before.
-    expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => denying('.credentials.json') }))).toBe('done')
+  })
+
+  it('an accounts list the drive answered about but gave no text of, other than not being there, is unanswered: the guard is never skipped for it', async () => {
+    lay({ email: 'other@x.test', profileEmail: 'a@x.test' })
+    // A list that is not there names no profile (listProfiles did): the backup goes on.
+    expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('profiles.json', 'ENOENT') }))).toBe('done')
+    saves = []
+    // Any other answer says nothing sure of who the profile is: the home that was switched to another
+    // account must not be saved into this profile's identity folder, so nothing is saved and it is asked again.
+    for (const name of ['EACCES', 'EPERM', 'ELOOP', 'EINVAL', 'ENAMETOOLONG', 'EISDIR', 'ENOTDIR', 'EFBIG']) {
+      expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('profiles.json', name) })), name).toBe('unanswered')
+    }
+    expect(saves).toEqual([])
+  })
+
+  it('a credentials file the stamp shows is there, that this app may not read, is unanswered: the account is not saved without its credential', async () => {
+    lay({})
+    for (const name of ['EACCES', 'EPERM']) {
+      expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('.credentials.json', name) })), name).toBe('unanswered')
+    }
+    expect(saves).toEqual([])
+    // Not there at all: only the identity is saved, as before.
+    expect(await backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => failing('.credentials.json', 'ENOENT') }))).toBe('done')
     expect(saves.map((s) => path.basename(s.file))).toEqual(['.claude.json'])
   })
 
