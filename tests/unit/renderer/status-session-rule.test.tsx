@@ -8,8 +8,11 @@
  * Pure, on servicesModel (helperCards, machinesWithTabs) and the machine part
  * (lib/linkRetry.ts machinePartsOf), and on the Services part itself:
  * - a remote card that needs a check, or is unreachable, with no tab there gives
- *   no machine part and no beat on Services; the same card with a tab open
- *   there gives the machine part, Unreachable;
+ *   no machine part and no beat on Services. With a tab open there, only a card
+ *   that says the machine cannot be reached, with no link to a holder, and only for a
+ *   tab that has itself ended, gives the machine part, Unreachable: a card that needs a
+ *   check (another build's helper), a failed or missing helper on this computer, and a
+ *   card read that is older than a tab's link give nothing, because no link was lost;
  * - a helper with holders, none of them an older helper, none answering after
  *   it did before reads "not reporting" on its card, and gives the amber
  *   machine part "Not reporting" only with a tab there; a report back clears it,
@@ -20,7 +23,8 @@
  *
  * Mutants this must catch: a machine with no tab open counted; the Services beat
  * kept; "not reporting" drawn for a first read, an older helper, a helper that
- * answers, or after a report back; a local tab with no held link counted.
+ * answers, or after a report back; a local tab with no held link counted; a card
+ * that needs a check, a failed helper, a link held, or a live tab, drawn Unreachable.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
@@ -80,6 +84,8 @@ function tab(id: string, label: string, remote?: { did: string }): any {
 }
 
 const REMOTE_TAB = tab('t1', 'demo-session', { did: 'did-build' })
+/** The same tab once its terminal has ended (the lost link's last word: it exited). */
+const ENDED_TAB = { ...REMOTE_TAB, ptyExited: true }
 const LOCAL_TAB = tab('t2', 'local-session')
 
 function partsOf(cards: ReturnType<typeof cardsOf>, sessions: any[], machines: RemoteMachineView[], heldLinks: Record<string, unknown> = {}) {
@@ -124,10 +130,71 @@ describe.each([
     // A tab on this computer, or on another machine, is not a tab there.
     expect(partsOf(cards(), [LOCAL_TAB], machines, { t2: {} })).toEqual([])
   })
+})
 
-  it('with a tab open there gives the machine part, Unreachable, naming the machine and the session', () => {
-    const parts = partsOf(cards(), [REMOTE_TAB], machines)
-    expect(parts).toMatchObject([{ key: 'did-build', name: 'build-box', kind: 'ubuntu', state: 'unreachable', word: 'Unreachable', tabs: [{ id: 't1', name: 'demo-session' }] }])
+describe('a remote card that reads unreachable, with a tab open there', () => {
+  const machines = [added({ did: 'did-build', reachable: false })]
+  const cards = () => cardsOf({ machines })
+
+  it('gives the machine part, Unreachable, for a tab that has ended, naming the machine and the session, with Reconnect', () => {
+    const parts = partsOf(cards(), [ENDED_TAB], machines)
+    expect(parts).toMatchObject([{ key: 'did-build', name: 'build-box', kind: 'ubuntu', state: 'unreachable', word: 'Unreachable', machines: 1, tabs: [{ id: 't1', name: 'demo-session', machine: 'did-build', reconnect: true }] }])
+  })
+
+  it('gives nothing for a tab that is alive: no link was lost there, and a card read may be older than its link', () => {
+    expect(partsOf(cards(), [REMOTE_TAB], machines)).toEqual([])
+  })
+
+  it('gives nothing for a tab that never started', () => {
+    expect(partsOf(cards(), [{ ...ENDED_TAB, neverStarted: true }], machines)).toEqual([])
+  })
+
+  it('gives nothing while the app holds a link to a holder there (a Check that failed earlier is not a lost link)', () => {
+    const linked = cardsOf({ machines, readings: [reading({ id: 'did-build', holders: 1, answered: 1, held: 1 })] })
+    expect(linked.find((x) => x.key === 'did-build')!.running).toBe(true)
+    expect(partsOf(linked, [ENDED_TAB], machines)).toEqual([])
+  })
+
+  it('names only the tabs that have ended, and says Reconnect only for them', () => {
+    const live = tab('t5', 'live-session', { did: 'did-build' })
+    const parts = partsOf(cards(), [live, ENDED_TAB], machines)
+    expect(parts).toHaveLength(1)
+    expect(parts[0].tabs).toEqual([{ id: 't1', name: 'demo-session', machine: 'did-build', reconnect: true }])
+  })
+})
+
+describe('a remote card that needs a check, with a tab open there', () => {
+  // The machine holds another build's helper (after an update, until its next link replaces it): the
+  // sessions run. The card says it in Services; the title bar says no link was lost.
+  const machines = [added({ did: 'did-build', checked: false })]
+
+  it('gives nothing, for a live tab or an ended one', () => {
+    const cards = cardsOf({ machines })
+    expect(cards.find((x) => x.key === 'did-build')!.state).toEqual({ tone: 'needs', word: 'needs check' })
+    expect(partsOf(cards, [REMOTE_TAB], machines)).toEqual([])
+    expect(partsOf(cards, [ENDED_TAB], machines)).toEqual([])
+  })
+})
+
+describe('This computer\'s card that needs the user, with a held tab', () => {
+  const held = { t2: { terminal: 1, off: false, pressed: false } }
+  const stateOf = (cards: ReturnType<typeof cardsOf>) => cards.find((x) => x.key === HELPER_HEALTH_THIS_COMPUTER)!.state
+
+  it.each([
+    ['failed', 'failed'],
+    ['not-installed', 'not installed'],
+  ])('a helper %s gives no machine part: it is one incident (Services), not two', (live, word) => {
+    // A row that is down says not installed where the status does, else failed (liveHelperState).
+    const helperRow = { ...createInitialHealth('helper', 'Session helper', 'utility-process'), state: 'crashed' } as never
+    const cards = helperCards({
+      helpers: { capturedAt: NOW, since: NOW - 86_400_000, machines: [], events: [] },
+      status: { ...status(), helper: { state: live, version: '0.3.0' } } as MachineStatus,
+      machines: [],
+      helperRow,
+      platform: 'win32',
+    })
+    expect(stateOf(cards)).toEqual({ tone: 'needs', word })
+    expect(partsOf(cards, [LOCAL_TAB], [], held)).toEqual([])
   })
 })
 
@@ -176,10 +243,17 @@ describe('a helper that stops reporting', () => {
     ])
   })
 
-  it('Unreachable outranks Not reporting on a machine', () => {
+  it('Unreachable (a tab that gave up its link) outranks Not reporting on a machine', () => {
+    const cards = cardsOf({ machines, readings: [silent()], events: [event('did-build', 'no-report')] })
+    const parts = machinePartsOf({ incidents: { t1: { word: 'gaveup', terminal: 1, since: NOW, shown: true } }, sessions: [REMOTE_TAB], machines, heldLinks: {}, cards, platform: 'win32' })
+    expect(parts).toMatchObject([{ state: 'unreachable' }])
+  })
+
+  it('a card that says unreachable while a holder answers is no Not reporting either: a machine whose Check failed but whose link is up says nothing', () => {
     const lost = [added({ did: 'did-build', reachable: false })]
     const cards = cardsOf({ machines: lost, readings: [silent()], events: [event('did-build', 'no-report')] })
-    expect(partsOf(cards, [REMOTE_TAB], lost)).toMatchObject([{ state: 'unreachable' }])
+    expect(cardOf(cards).state).toEqual({ tone: 'needs', word: 'unreachable' })
+    expect(partsOf(cards, [ENDED_TAB], lost)).toEqual([])
   })
 })
 

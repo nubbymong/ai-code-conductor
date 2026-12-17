@@ -92,7 +92,7 @@ function arrange(o: { sessions?: any[]; incidents?: Record<string, ReturnType<ty
   useLatestHelperCards.setState({ cards: (o.cards ?? null) as never })
 }
 
-async function mount(onOpenServices: () => void = () => {}): Promise<void> {
+async function mount(onOpenServices: (from?: HTMLElement | null) => void = () => {}): Promise<void> {
   await act(async () => { root.render(createElement(MachineOutPart, { onOpenServices })) })
   await settle()
 }
@@ -137,6 +137,7 @@ describe('the machine part', () => {
     expect(m.title).toBe('build-box: unreachable')
     expect(m.getAttribute('aria-label')).toBe('build-box: unreachable')
     expect(m.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(m.getAttribute('aria-expanded')).toBe('false')
     expect(q('status-out-machine-dot')).not.toBeNull()
     expect(q('status-out-machine-mark')?.querySelector('svg')).not.toBeNull()
     expect(q('status-out-machine-name')?.textContent).toBe('build-box')
@@ -165,7 +166,7 @@ describe('the machine part', () => {
     arrange({ sessions: [T1], incidents: { t1: shown('gaveup') } })
     await mount()
     await act(async () => { (q('status-out-reconnect') as HTMLButtonElement).click() })
-    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', { tag: 'app-deps' })
+    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', expect.objectContaining({ tag: 'app-deps' }))
     expect(door.routeRun).toHaveBeenCalledTimes(1)
   })
 
@@ -195,18 +196,18 @@ describe('the machine part', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('two tabs on the machine say "2 sessions", titled Open 2 sessions, and open the first', async () => {
+  it('two tabs on the machine say "2 sessions", titled for what the press does (the first), and open the first', async () => {
     arrange({ sessions: [T1, T2], incidents: { t1: shown('gaveup'), t2: shown('gaveup') } })
     await mount()
     const go = q('status-out-session-name') as HTMLButtonElement
     expect(go.textContent).toBe('2 sessions')
-    expect(go.title).toBe('Open 2 sessions')
+    expect(go.title).toBe('Open demo-session (first of 2)')
     await act(async () => { go.click() })
     expect(useSessionStore.getState().activeSessionId).toBe('t1')
     expect(wentTo).toEqual(['t1'])
     await act(async () => { (q('status-out-reconnect') as HTMLButtonElement).click() })
-    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', { tag: 'app-deps' })
-    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't2', { tag: 'app-deps' })
+    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', expect.objectContaining({ tag: 'app-deps' }))
+    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't2', expect.objectContaining({ tag: 'app-deps' }))
   })
 
   it('pressing the machine opens Services', async () => {
@@ -217,22 +218,107 @@ describe('the machine part', () => {
     expect(open).toHaveBeenCalledTimes(1)
   })
 
-  it('This computer: a local tab its helper holds, and its Reconnect is the tab\'s own', async () => {
+  it('This computer: a local tab its helper holds, said in the tab\'s own word (Disconnected), and its Reconnect is the tab\'s own', async () => {
     arrange({ sessions: [LOCAL], incidents: { t3: shown('gaveup') }, held: { t3: { terminal: 1, off: true, pressed: false } } })
     await mount()
     expect(q('status-out-machine-name')?.textContent).toBe('This computer')
+    expect(q('status-out-machine-state')?.textContent).toBe('Disconnected')
+    expect(q('status-out-machine')?.title).toBe('This computer: disconnected')
     await act(async () => { (q('status-out-reconnect') as HTMLButtonElement).click() })
     expect(door.reconnectHeldTab).toHaveBeenCalledWith('t3')
     expect(door.routeActionRun).not.toHaveBeenCalled()
   })
 
-  it('two machines are two parts, in the order of their first tabs', async () => {
-    const other = { ...tab('t4', 'other-session', { did: 'did-other' }), sshConfig: { host: 'other-box', port: 22, username: 'dev' } }
+  describe('two machines or more at once', () => {
+    // One dropped network loses every machine together: the group holds ONE part, so Services and
+    // Sentinel are never pushed out of the capsule (styles.css .cap-lost; measured in the Snap e2e).
     const OTHER_BOX = { ...BUILD_BOX, did: 'did-other', name: 'dev@other-box:22', target: 'dev@other-box:22', label: 'other-box' } as RemoteMachineView
-    arrange({ sessions: [other, T1], incidents: { t4: shown('gaveup'), t1: shown('gaveup') } })
-    useHostAccountsStore.setState({ machines: [BUILD_BOX, OTHER_BOX] } as never)
+    const OTHER = { ...tab('t4', 'other-session', { did: 'did-other' }), sshConfig: { host: 'other-box', port: 22, username: 'dev' } }
+
+    function two(incidents: Record<string, ReturnType<typeof shown>>): void {
+      arrange({ sessions: [OTHER, T1], incidents })
+      useHostAccountsStore.setState({ machines: [BUILD_BOX, OTHER_BOX] } as never)
+    }
+
+    it('are one part, "2 machines", with the worst word, and the whole story in the hover', async () => {
+      two({ t4: shown('gaveup'), t1: shown('retrying') })
+      await mount()
+      expect(container.querySelectorAll('[data-testid="status-out-machine"]')).toHaveLength(1)
+      expect(container.querySelectorAll('[data-testid="status-out-session"]')).toHaveLength(1)
+      expect(q('status-out-machine-name')?.textContent).toBe('2 machines')
+      expect(q('status-out-machine-state')?.textContent).toBe('Unreachable')
+      expect(q('status-out-machine-mark')).toBeNull()
+      expect(q('status-out-machine')?.title).toBe('2 machines: other-box unreachable, build-box reconnecting')
+      expect(q('status-out-machine')?.getAttribute('aria-label')).toBe('2 machines: other-box unreachable, build-box reconnecting')
+    })
+
+    it('name the session of the worst machine, and Reconnect acts on the lost tabs of both', async () => {
+      two({ t4: shown('gaveup'), t1: shown('gaveup') })
+      await mount()
+      expect(q('status-out-session-name')?.textContent).toBe('2 sessions')
+      expect(q('status-out-session-name')?.title).toBe('Open other-session (first of 2)')
+      await act(async () => { (q('status-out-reconnect') as HTMLButtonElement).click() })
+      expect(door.routeActionRun).toHaveBeenCalledWith('check', 't4', expect.objectContaining({ tag: 'app-deps' }))
+      expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', expect.objectContaining({ tag: 'app-deps' }))
+    })
+
+    it('with one of them only reconnecting, the part is Reconnecting and has no button', async () => {
+      two({ t4: shown('retrying'), t1: shown('retrying') })
+      await mount()
+      expect(q('status-out-machine-state')?.textContent).toBe('Reconnecting')
+      expect(q('status-out-reconnect')).toBeNull()
+    })
+  })
+
+  it('Reconnect leaves a tab whose link is up alone, on a machine where another tab is lost', async () => {
+    const live = tab('t5', 'live-session', { did: 'did-build' })
+    arrange({ sessions: [live, T1], incidents: { t1: shown('gaveup') } })
     await mount()
-    expect([...container.querySelectorAll('[data-testid="status-out-machine-name"]')].map((e) => e.textContent)).toEqual(['other-box', 'build-box'])
+    expect(q('status-out-session-name')?.textContent).toBe('demo-session')
+    await act(async () => { (q('status-out-reconnect') as HTMLButtonElement).click() })
+    expect(door.routeActionRun).toHaveBeenCalledTimes(1)
+    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', expect.objectContaining({ tag: 'app-deps' }))
+  })
+
+  it('a machine whose card says unreachable while its tab\'s link is up (a read older than the link) draws nothing, and no Reconnect', async () => {
+    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: false, state: { tone: 'needs', word: 'unreachable' } }
+    arrange({ sessions: [T1], cards: [card] })
+    await mount()
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('a card that says unreachable for a tab that has ended draws the part, with Reconnect', async () => {
+    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: false, state: { tone: 'needs', word: 'unreachable' } }
+    arrange({ sessions: [{ ...T1, ptyExited: true }], cards: [card] })
+    await mount()
+    expect(q('status-out-machine-state')?.textContent).toBe('Unreachable')
+    expect(q('status-out-reconnect')).not.toBeNull()
+  })
+
+  it('a card that needs a check, with a tab open there, draws nothing', async () => {
+    const card = { key: 'did-build', name: 'build-box', kind: 'ubuntu', running: true, state: { tone: 'needs', word: 'needs check' } }
+    arrange({ sessions: [{ ...T1, ptyExited: true }], cards: [card] })
+    await mount()
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('names what it does: expanded while Services is open, Reconnect named for its machine, the group class for the width rules', async () => {
+    arrange({ sessions: [T1], incidents: { t1: shown('gaveup') } })
+    await act(async () => { root.render(createElement(MachineOutPart, { onOpenServices: () => {}, servicesOpen: true })) })
+    await settle()
+    expect(q('status-out-machine')?.getAttribute('aria-expanded')).toBe('true')
+    expect(q('status-out-reconnect')?.getAttribute('aria-label')).toBe('Reconnect build-box')
+    expect(q('status-out-machine')?.className).toContain('cap-lost')
+    expect(q('status-out-session')?.className).toContain('cap-lost')
+  })
+
+  it('pressing the machine tells Services which button asked, so Escape gives focus back to it', async () => {
+    arrange({ sessions: [T1], incidents: { t1: shown('gaveup') } })
+    const open = vi.fn()
+    await mount(open)
+    const button = q('status-out-machine') as HTMLButtonElement
+    await act(async () => { button.click() })
+    expect(open).toHaveBeenCalledWith(button)
   })
 
   it('a tab that is closed takes the part with it', async () => {

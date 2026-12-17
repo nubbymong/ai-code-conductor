@@ -12,12 +12,16 @@
  *   the one a press opens. A tab on this computer is on This computer; a tab on
  *   another machine is on the machine sessionMachine gives.
  * - Reconnect: a tab on this computer calls reconnectHeldTab; a tab on another
- *   machine calls routeActionRun 'check' (their doors, mocked here).
+ *   machine calls routeActionRun 'check' (their doors, mocked here). Pressed, the part
+ *   says Reconnecting, with no button, until the tab says a word, the Check does not
+ *   reach the machine, the tab closes, or one guard timeout (60 s) ends; a tab whose
+ *   link is up is never acted on.
  *
  * Mutants this must catch: the wait dropped; the timeout left armed after `back`;
  * a second timeout for a second `retrying` of the same incident; an earlier
  * terminal's word taken; a removed tab's incident kept; the machine of a local tab
- * read as a machine; Reconnect on the wrong door.
+ * read as a machine; Reconnect on the wrong door; a pressed Reconnect that never
+ * ends (no word, a failed Check, no guard), or leaves its guard armed.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { LinkRetryWord } from '../../../src/shared/link-retry'
@@ -25,6 +29,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { HELPER_HEALTH_THIS_COMPUTER } from '../../../src/shared/service-health'
 
 const door = vi.hoisted(() => ({
+  check: vi.fn(async (_did: string): Promise<{ ok: boolean; message: string } | undefined> => ({ ok: true, message: '' })),
   reconnectHeldTab: vi.fn(async (_id: string) => undefined),
   routeRun: vi.fn(),
   routeActionRun: vi.fn((_action: string, _id: string, _deps: unknown) => door.routeRun),
@@ -36,12 +41,13 @@ vi.mock('../../../src/renderer/utils/heldLink', async (importOriginal) => ({
 vi.mock('../../../src/renderer/lib/routeStateToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/renderer/lib/routeStateToast')>()),
   routeActionRun: door.routeActionRun,
-  appRouteActionDeps: () => ({ tag: 'app-deps' }),
+  appRouteActionDeps: () => ({ tag: 'app-deps', check: door.check }),
 }))
 
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useHeldLinkStore } = await import('../../../src/renderer/utils/heldLink')
 const {
-  LINK_WAIT_MS, _resetLinkRetryForTest, linkRetryWord, listenForLinkRetry, machinePartsOf, partSessionText, reconnectPart, useLinkRetryStore,
+  LINK_WAIT_MS, PRESS_WAIT_MS, _resetLinkRetryForTest, linkRetryWord, listenForLinkRetry, machinePartsOf, partSessionText, reconnectPart, useLinkRetryStore,
 } = await import('../../../src/renderer/lib/linkRetry')
 
 const word = (sessionId: string, w: LinkRetryWord['word'], terminal = 1): LinkRetryWord => ({ sessionId, terminal, word: w })
@@ -64,9 +70,13 @@ beforeEach(() => {
   door.reconnectHeldTab.mockClear()
   door.routeActionRun.mockClear()
   door.routeRun.mockClear()
+  door.check.mockReset()
+  door.check.mockResolvedValue({ ok: true, message: '' })
+  useHeldLinkStore.setState({ tabs: {} })
 })
 afterEach(() => {
   _resetLinkRetryForTest()
+  useHeldLinkStore.setState({ tabs: {} })
   vi.useRealTimers()
 })
 
@@ -173,7 +183,7 @@ describe('the machine part of an incident', () => {
     linkRetryWord(word('t1', 'gaveup'))
     const [part] = shown([tab('t1', 'demo-session', { did: 'did-build' })])
     expect(part).toMatchObject({ key: 'did-build', name: 'build-box', kind: 'ubuntu' })
-    expect(part.tabs).toEqual([{ id: 't1', name: 'demo-session' }])
+    expect(part.tabs).toEqual([{ id: 't1', name: 'demo-session', machine: 'did-build', reconnect: true }])
     expect(partSessionText(part)).toBe('demo-session')
   })
 
@@ -188,7 +198,7 @@ describe('the machine part of an incident', () => {
   it('a session name is the user\'s name for it when it has one', () => {
     linkRetryWord(word('t1', 'gaveup'))
     const named = { ...tab('t1', 'config-label', { did: 'did-build' }), customName: '  my work  ' }
-    expect(shown([named])[0].tabs).toEqual([{ id: 't1', name: 'my work' }])
+    expect(shown([named])[0].tabs).toEqual([{ id: 't1', name: 'my work', machine: 'did-build', reconnect: true }])
   })
 
   it('two tabs on one machine read "2 sessions", the first in tab order first', () => {
@@ -225,8 +235,139 @@ describe('Reconnect on a machine part', () => {
       incidents: useLinkRetryStore.getState().incidents, sessions: [tab('t1', 'demo-session', { did: 'did-build' })], machines: [BUILD_BOX], heldLinks: {}, cards: null, platform: 'win32',
     })
     reconnectPart(part)
-    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', { tag: 'app-deps' })
+    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', expect.objectContaining({ tag: 'app-deps' }))
     expect(door.routeRun).toHaveBeenCalledTimes(1)
     expect(door.reconnectHeldTab).not.toHaveBeenCalled()
+  })
+})
+
+describe('a Reconnect that was pressed', () => {
+  const remote = () => [tab('t1', 'demo-session', { did: 'did-build' })]
+  const partsNow = (sessions: any[] = remote(), extra: Partial<Parameters<typeof machinePartsOf>[0]> = {}) => machinePartsOf({
+    incidents: useLinkRetryStore.getState().incidents,
+    pressed: useLinkRetryStore.getState().pressed,
+    sessions,
+    machines: [BUILD_BOX],
+    heldLinks: {},
+    cards: null,
+    platform: 'win32',
+    ...extra,
+  })
+  const pressed = () => Object.keys(useLinkRetryStore.getState().pressed)
+  /** The tab gave up; Reconnect is pressed on its part. Answers the part that was pressed. */
+  function press(sessions: any[] = remote(), extra: Partial<Parameters<typeof machinePartsOf>[0]> = {}) {
+    linkRetryWord(word('t1', 'gaveup'))
+    const part = partsNow(sessions, extra)[0]
+    reconnectPart(part)
+    return part
+  }
+
+  it('says Reconnecting with no button to press, and a second press does nothing', () => {
+    const before = press()
+    expect(pressed()).toEqual(['t1'])
+    expect(partsNow()).toMatchObject([{ state: 'reconnecting', word: 'Reconnecting', tabs: [{ id: 't1', reconnect: false }] }])
+    reconnectPart(before)
+    expect(door.routeActionRun).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['retrying', 'reconnecting'],
+    ['gaveup', 'unreachable'],
+  ] as const)('the tab saying %s answers it: the part reads %s, from its own word', (w, state) => {
+    press()
+    linkRetryWord(word('t1', w, 2))
+    expect(pressed()).toEqual([])
+    expect(partsNow()).toMatchObject([{ state }])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('the tab saying back answers it, and the part is gone', () => {
+    press()
+    linkRetryWord(word('t1', 'back', 2))
+    expect(pressed()).toEqual([])
+    expect(partsNow()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a Check that does not reach the machine puts Unreachable back, with its button', async () => {
+    door.check.mockResolvedValue({ ok: false, message: 'no answer' })
+    press()
+    const deps = door.routeActionRun.mock.calls[0][2] as { check: (did: string) => Promise<unknown> }
+    await deps.check('did-build')
+    expect(pressed()).toEqual([])
+    expect(partsNow()).toMatchObject([{ state: 'unreachable', tabs: [{ id: 't1', reconnect: true }] }])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a Check that throws is a Check that did not reach it', async () => {
+    door.check.mockRejectedValue(new Error('ipc closed'))
+    press()
+    const deps = door.routeActionRun.mock.calls[0][2] as { check: (did: string) => Promise<unknown> }
+    await expect(deps.check('did-build')).resolves.toBeUndefined()
+    expect(pressed()).toEqual([])
+  })
+
+  it('a Check that reaches it keeps Reconnecting, until the tab speaks', async () => {
+    press()
+    const deps = door.routeActionRun.mock.calls[0][2] as { check: (did: string) => Promise<unknown> }
+    await deps.check('did-build')
+    expect(pressed()).toEqual(['t1'])
+    expect(partsNow()).toMatchObject([{ state: 'reconnecting' }])
+  })
+
+  it('one guard timeout ends it when nothing is heard, and nothing is armed after', () => {
+    press()
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(PRESS_WAIT_MS - 1)
+    expect(pressed()).toEqual(['t1'])
+    vi.advanceTimersByTime(1)
+    expect(pressed()).toEqual([])
+    expect(partsNow()).toMatchObject([{ state: 'unreachable' }])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('the tab closing ends it, with the incident, and its guard', () => {
+    const off = listenForLinkRetry({ onLinkRetry: () => () => {} })
+    useSessionStore.setState({ sessions: remote() })
+    press()
+    expect(pressed()).toEqual(['t1'])
+    useSessionStore.setState({ sessions: [] })
+    expect(pressed()).toEqual([])
+    expect(incident('t1')).toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+    off()
+  })
+
+  describe('a tab on this computer', () => {
+    const local = [tab('t1', 'demo-session')]
+    const pressLocal = async (held: { off: boolean; pressed: boolean }) => {
+      useHeldLinkStore.setState({ tabs: { t1: { terminal: 1, ...held } } })
+      linkRetryWord(word('t1', 'gaveup'))
+      reconnectPart(partsNow(local, { heldLinks: useHeldLinkStore.getState().tabs })[0])
+      await Promise.resolve(); await Promise.resolve()
+    }
+
+    it('stays pressed while its held link still waits for main\'s answer: the tab\'s words follow', async () => {
+      await pressLocal({ off: true, pressed: true })
+      expect(door.reconnectHeldTab).toHaveBeenCalledWith('t1')
+      expect(pressed()).toEqual(['t1'])
+    })
+
+    it('is not pressed once its held link no longer waits (answered, and no word is coming)', async () => {
+      await pressLocal({ off: true, pressed: false })
+      expect(door.reconnectHeldTab).toHaveBeenCalledWith('t1')
+      expect(pressed()).toEqual([])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+  })
+
+  it('never acts on a tab whose link is up', () => {
+    const live = tab('t5', 'live-session', { did: 'did-build' })
+    linkRetryWord(word('t1', 'gaveup'))
+    const [part] = partsNow([live, ...remote()])
+    expect(part.tabs.map((t) => t.id)).toEqual(['t1'])
+    reconnectPart({ tabs: [...part.tabs, { id: 't5', name: 'live-session', machine: 'did-build', reconnect: false }] })
+    expect(door.routeActionRun).toHaveBeenCalledTimes(1)
+    expect(door.routeActionRun).toHaveBeenCalledWith('check', 't1', expect.anything())
   })
 })
