@@ -27,7 +27,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { Cdp, getJson, sleep } = require('./cdp-sample.cjs')
+const { Cdp, getJson, sleep, heapAfterGc } = require('./cdp-sample.cjs')
 const PP = require('./lib/page-probes.cjs')
 
 const port = () => Number(process.env.CCC_PERF_INSPECT_PORT) || 9229
@@ -96,11 +96,15 @@ async function sources(p = port()) {
     return { dir, files }`), p)
 }
 
-/** The beta.33 probes' counter in main (lib/page-probes.cjs installMainProbe): installed once per
- *  app start; its counts ride every snapshot from then on (`probe`). */
+/** The beta.33 probes' counters in main (lib/page-probes.cjs installMainProbe): installed once per
+ *  app start; its counts ride every snapshot from then on (`probe`). From 2.1.3-beta.40 they include
+ *  every file call and every message to the window (OPT40 PR 1), so electron is given too. */
 async function installProbe(p = port()) {
-  return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.installMainProbe, ["require('fs')", 'globalThis'])}`), p)
+  return withMain((cdp) => mainEval(cdp, `return ${PP.call(PP.installMainProbe, ["require('fs')", 'globalThis', 'undefined', "require('electron')"])}`), p)
 }
+
+/** Main's heap after a forced collection, over its inspector (cdp-sample.cjs heapAfterGc). */
+async function heap(p = port()) { return withMain((cdp) => heapAfterGc(cdp), p) }
 
 /** The app window's renderer: its webContents is the one showing renderer/index.html. */
 const APP_WINDOW = `const { BrowserWindow, webContents } = require('electron')
@@ -181,7 +185,7 @@ async function waitShown({ timeoutMs = 60000, pollMs = 50, deps = {} } = {}, p =
   return { timedOut: true, lastHidden, attachedUp, pollMs }
 }
 
-module.exports = { snapshot, profile, sources, installProbe, frames, focus, waitShown }
+module.exports = { snapshot, profile, sources, installProbe, heap, frames, focus, waitShown }
 
 if (require.main === module) {
   const [cmd, a1, a2] = process.argv.slice(2)

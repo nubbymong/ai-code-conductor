@@ -356,6 +356,8 @@ type Ops = { holdFocus: () => Promise<Rec>; setFocus: (want: string) => Promise<
 type StartOps = { launch: () => Promise<number>; shown: () => Promise<Rec>; check: () => Rec }
 const Mr = req('./run-matrix.cjs') as { runPhase: (phase: Phase, ops: Ops) => Promise<Rec>; coldStart: (one: Rec, ops: StartOps) => Promise<Rec> }
 const Cs = req('./cdp-sample.cjs') as {
+  heapAfterGc: (cdp: { send: (method: string, params?: Rec) => Promise<Rec> }) => Promise<Rec>
+  pageHeapAfterGc: (p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
   holdFocus: (p: number, o: { open: () => Promise<unknown>; settleMs?: number }) => Promise<{ page: Rec; release: () => Promise<Rec> }>
   measureWindow: (seconds: number, p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
 }
@@ -603,5 +605,39 @@ describe("a phase reads the heap after the window, where its plan says to", () =
     const w = await Mr.runPhase(phase(true), f.ops)
     expect(w.heap).toEqual({ error: 'the page did not answer' })
     expect(f.said).toEqual(['settle', 'window', 'save', 'after'])
+  })
+})
+
+describe('the heap after a forced collection (cdp-sample.cjs heapAfterGc)', () => {
+  const cdpWith = (usage: Rec | Error) => {
+    const said: string[] = []
+    return {
+      said,
+      send: async (method: string) => {
+        said.push(method)
+        if (method === 'Runtime.getHeapUsage') { if (usage instanceof Error) throw usage; return usage }
+        return {}
+      },
+    }
+  }
+
+  it('collects first, then reads the heap in MB, in that order', async () => {
+    const c = cdpWith({ usedSize: 100 * 1048576, totalSize: 160 * 1048576 })
+    const h = await Cs.heapAfterGc(c)
+    expect(c.said).toEqual(['HeapProfiler.enable', 'HeapProfiler.collectGarbage', 'Runtime.getHeapUsage'])
+    expect(h).toMatchObject({ usedMb: 100, totalMb: 160 })
+    expect(typeof h.at).toBe('number')
+  })
+
+  it('refuses to give a number when the heap could not be read, instead of zero', async () => {
+    await expect(Cs.heapAfterGc(cdpWith(new Error('no heap')))).rejects.toThrow('no heap')
+    await expect(Cs.heapAfterGc(cdpWith({}))).rejects.toThrow(/heap usage/)
+  })
+
+  it("reads the app page's through a session of its own, closed after", async () => {
+    const c = Object.assign(cdpWith({ usedSize: 5 * 1048576, totalSize: 6 * 1048576 }), { closed: 0, close() { this.closed++ } })
+    const h = await Cs.pageHeapAfterGc(9333, { open: async () => c })
+    expect(h).toMatchObject({ usedMb: 5, totalMb: 6 })
+    expect(c.closed).toBe(1)
   })
 })

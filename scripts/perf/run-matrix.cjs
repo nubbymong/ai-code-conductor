@@ -1,11 +1,12 @@
 // Performance harness (scripts/perf, see README.md): run the whole measurement grid on the Windows test
-// VM against the INSTALLED app, on a README staging root, and leave every reading in one folder for
-// report.cjs.
+// VM (or a GitHub-hosted Windows runner) against the INSTALLED app, on a README staging root, and leave
+// every reading in one folder for report.cjs.
 //
 //   CCC_PERF_TEST_VM=1 CCC_STAGE_ROOT=<root> node scripts/perf/run-matrix.cjs --prepare --app-version 2.1.3-beta.6 [options]
 //
-// It runs only on the test VM: Windows, CCC_PERF_TEST_VM=1, and a Hyper-V guest (lib/guard.cjs); it
-// refuses anywhere else, a desktop that sets the opt-in included. Start it on the VM from SSH through
+// It runs only on the test VM or on a GitHub-hosted Windows runner: Windows, CCC_PERF_TEST_VM=1, and a
+// Hyper-V guest or the runner's own marks (lib/guard.cjs); it refuses anywhere else, a desktop that
+// sets the opt-in included. Start it on the VM from SSH through
 // WMI (Invoke-CimMethod Win32_Process Create), so it and the app it starts run in session 0, outside
 // the SSH session's job (README.md has the command).
 //
@@ -56,6 +57,19 @@
 //   --fill-at 25         after busy: switch the CLIs to fill (10,000 lines each) and measure that window
 //   --starts 5           cold starts at the middle N: process start to window shown, and what the app
 //                        started in its first 20 s (watch-starts.ps1)
+//
+// --day runs one long run instead (2.1.3-beta.40, OPT40 PR 1; README.md, "The day"): ten tabs working
+// for two hours, each at 30 pieces of output, 2 status ticks and 2 hook events a second, read at 5 min,
+// at 30 min, at the end, and after 10 min at rest: the processes' private memory and the heap of the
+// window and of main after a forced collection, with main's file calls, its messages to the window,
+// the lines added to app.log and the processes the app started counted all along. The figure it
+// exists for is the MB an hour the app grows from minute 30 to the end. It is the probes' counters
+// (--probes is implied), and its plan is its own (no profiles, A/B, ablations, focus, fill or cold
+// starts).
+//   --day-minutes 120    the length of the day
+//   --day-read-at 5,30   the minutes the first readings start at (each is a --window; the last one
+//                        ends the day, and a reading at rest follows)
+//   --day-rest 10        minutes at rest before the last reading
 'use strict'
 
 const fs = require('fs')
@@ -67,13 +81,20 @@ const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const STAGE_DIR = path.resolve(HERE, '..', 'readme-shots', 'stage')
 
-const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts'])
-const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes'])
+const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest'])
+const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day'])
 
 /** The defaults: the B1 service grid's, and the beta.33 probes' (--probes). '=n' is the --n list. */
 const DEFAULTS = Object.freeze({
   b1: Object.freeze({ n: '1,10,25', settle: 300, window: 180, modeSettle: 300, profileAt: '25', abAt: '25', ablate: 'tokenomics,logging,hooks', load: 'off', focusAt: 'none', fillAt: 'none', starts: 0 }),
   probes: Object.freeze({ n: '1,8,25', settle: 120, window: 60, modeSettle: 60, profileAt: '=n', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: '8', fillAt: '25', starts: 5 }),
+})
+/** The day's own defaults (--day): the probes' counters, ten tabs, no profile, A/B, ablation, focus, fill or start. */
+const DAY = Object.freeze({
+  defaults: Object.freeze({ n: '10', settle: 300, window: 60, modeSettle: 60, profileAt: 'none', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,hooks=2', focusAt: 'none', fillAt: 'none', starts: 0 }),
+  minutes: 120,
+  readAt: '5,30',
+  restMinutes: 10,
 })
 /** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
 const FOCUS_SETTLE = 30
@@ -104,8 +125,10 @@ function parseOptions(argv) {
     if (!Number.isInteger(v) || v < 1 || v > MAX_SESSIONS) throw new Error(`${name}: ${s} is not a whole number from 1 to ${MAX_SESSIONS}`)
     return v
   })
-  const probes = argv.includes('--probes')
-  const D = probes ? DEFAULTS.probes : DEFAULTS.b1
+  const day = argv.includes('--day')
+  for (const name of ['--day-minutes', '--day-read-at', '--day-rest']) if (!day && argv.includes(name)) throw new Error(`${name} needs --day`)
+  const probes = argv.includes('--probes') || day
+  const D = day ? DAY.defaults : probes ? DEFAULTS.probes : DEFAULTS.b1
   const ablate = list('--ablate', D.ablate).filter((s) => s !== 'none')
   for (const s of ablate) if (!OFF_SETTING[s]) throw new Error(`--ablate: ${s} is not one of none, ${Object.keys(OFF_SETTING).join(', ')}`)
   const n = opt('--n', D.n)
@@ -147,6 +170,13 @@ function parseOptions(argv) {
     fillAt: at('--fill-at', D.fillAt),
     starts: num('--starts', D.starts, { int: true }),
     out: opt('--out', null),
+    day,
+  }
+  if (day) {
+    o.dayMinutes = num('--day-minutes', DAY.minutes, { min: 1 })
+    o.dayRestMinutes = num('--day-rest', DAY.restMinutes)
+    o.dayReadAt = dayReadAt(list('--day-read-at', DAY.readAt), o.dayMinutes, o.window)
+    if (o.ns.length !== 1) throw new Error('--day takes one --n count')
   }
   if (!o.ns.length) throw new Error('--n names no session count')
   for (const [name, list] of [['--focus-at', o.focusAt], ['--fill-at', o.fillAt]]) for (const v of list) if (!o.ns.includes(v)) throw new Error(`${name}: ${v} is not one of the --n counts (${o.ns.join(', ')})`)
@@ -155,10 +185,54 @@ function parseOptions(argv) {
   return o
 }
 
+/**
+ * The minutes the day's early readings start at, checked: numbers that go up, each a window that ends
+ * before the next starts, and all of them done before the last reading (the window that ends the day).
+ */
+function dayReadAt(items, dayMinutes, windowSec) {
+  const at = items.map((s) => {
+    const v = Number(s)
+    if (!Number.isFinite(v) || v < 0) throw new Error(`--day-read-at: ${s} is not a number of minutes`)
+    return v
+  })
+  const lastStart = dayMinutes * 60 - windowSec
+  let end = 0
+  at.forEach((v, i) => {
+    if (i > 0 && v <= at[i - 1]) throw new Error('--day-read-at must go up: ' + items.join(','))
+    if (v * 60 >= dayMinutes * 60) throw new Error(`--day-read-at: ${items[i]} is not before --day-minutes (${dayMinutes})`)
+    if (v * 60 < end || v * 60 + windowSec > lastStart) throw new Error(`--day-read-at: ${items[i]} is too near the end (or the reading before it): a reading takes ${windowSec} s and the last one starts ${lastStart} s into the day`)
+    end = v * 60 + windowSec
+  })
+  return at
+}
+
+/** A reading's tag: `day-5m`, `day-2h` (whole hours are hours). */
+const dayTag = (minutes) => `day-${minutes % 60 === 0 ? minutes / 60 + 'h' : minutes + 'm'}`
+
+/**
+ * The day: one run of N tabs working, read at each of dayReadAt minutes and at the end, then resting.
+ * Each working reading is a `window` long and starts `at` seconds from when the first settle began (the
+ * last one ends the day), with the heap read after a forced collection; `settle` is the wait before
+ * it, from the end of the one before. The rest reading follows its own settle.
+ */
+function planDay(o) {
+  const phases = []
+  let ended = 0
+  for (const m of [...o.dayReadAt, null]) {
+    const at = m === null ? o.dayMinutes * 60 - o.window : m * 60
+    const minutes = m === null ? o.dayMinutes : m
+    phases.push({ tag: dayTag(minutes), mode: 'busy', at, settle: at - ended, window: o.window, profile: 0, ab: 0, heap: true })
+    ended = at + o.window
+  }
+  phases.push({ tag: 'day-rest', mode: 'idle', settle: Math.round(o.dayRestMinutes * 60), window: o.window, profile: 0, ab: 0, heap: true })
+  return { id: 'day', kind: 'day', n: o.ns[0], off: 'none', phases }
+}
+
 /** The runs, each one app start: its N, what kind of run, the service
  *  switched off, and its windows. The ablations are all on, each service off
  *  in turn, then all on again. */
 function planMatrix(o) {
+  if (o.day) return [planDay(o)]
   const runs = o.ns.map((n) => {
     const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0 }))
     // The focus windows: the same busy load with the page focused, then unfocused, each with frames.
@@ -222,7 +296,7 @@ function writerSeconds(run, from, o) {
  * session-0 window never has the input focus, so without the hold the page reads unfocused.
  * ops (async; doRun's real steps, the unit suite's stand-ins): holdFocus() -> { page, error?,
  * release() }, setFocus(want), settle(phase), window(phase) -> the window record, frames(phase),
- * save(w), after(phase). Returns the window record.
+ * heap(phase) (only for a phase that asks, the day's), save(w), after(phase). Returns the window record.
  */
 async function runPhase(phase, ops) {
   const hold = phase.focus === 'focused' ? await ops.holdFocus() : null
@@ -232,6 +306,8 @@ async function runPhase(phase, ops) {
     await ops.settle(phase)
     w = await ops.window(phase)
     if (phase.frames) w.frames = await ops.frames(phase)
+    // The heaps after a forced collection (the day's readings): a failure is kept as the failure, never as a number.
+    if (phase.heap) w.heap = await ops.heap(phase).catch((e) => ({ error: e.message }))
   } finally {
     if (hold) {
       const atRelease = await hold.release()
@@ -276,6 +352,7 @@ const cdp = require('./cdp-sample.cjs')
 const mainInspector = require('./main-inspector.cjs')
 const P = require('./lib/probes.cjs')
 const FRZ = require('./lib/freezes.cjs')
+const AL = require('./lib/applog.cjs')
 const { traceEvents } = require('./lib/trace-events.cjs')
 
 let opts = null
@@ -287,6 +364,9 @@ const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/
 
 let OUT = null
 let record = null
+/** The run's tally of app.log (lib/applog.cjs): made once the sessions run (what the log held before is
+ *  not the run's), read at both ends of every window and every minute of the day. */
+let logTally = null
 const log = (m) => {
   const line = `${new Date().toISOString()} ${m}`
   console.log(line)
@@ -449,12 +529,39 @@ async function framesOf(tag, seconds) {
 async function windowReadings(run, phase, runRec) {
   const tag = phase.tag
   log(`window ${tag}: ${phase.window} s`)
+  const logStart = logTally ? logTally.snapshot() : null
   const mainStart = await snap()
   const s = sampler(tag, phase.window)
   const from = Date.now()
   const [renderer, samplerExit] = await Promise.all([cdp.measureWindow(phase.window, PORT).catch((e) => ({ error: e.message })), s.child.done])
   const mainEnd = await snap()
-  return { tag, run: run.id, kind: run.kind, n: run.n, mode: phase.mode, focus: phase.focus || null, off: run.off, appStartedAt: runRec.appStartedAt, from, to: Date.now(), samples: s.file, samplerExit, renderer, mainStart, mainEnd }
+  const w = { tag, run: run.id, kind: run.kind, n: run.n, mode: phase.mode, focus: phase.focus || null, off: run.off, appStartedAt: runRec.appStartedAt, from, to: Date.now(), samples: s.file, samplerExit, renderer, mainStart, mainEnd }
+  if (logTally) w.log = { start: logStart, end: logTally.snapshot() }
+  return w
+}
+
+/** The heaps after a forced collection, the app window's and main's (the day's readings); each is its
+ *  own failure when it could not be read. */
+async function heapReadings() {
+  return {
+    renderer: await cdp.pageHeapAfterGc(PORT).catch((e) => ({ error: e.message })),
+    main: await mainInspector.heap(INSPECT).catch((e) => ({ error: e.message })),
+  }
+}
+
+/** The process-start watcher for `seconds` (watch-starts.ps1), armed before this returns; null when it
+ *  did not arm (the run goes on without the starts' count, and says so). */
+async function watchStarts(file, seconds, runRec) {
+  const watcher = startChild('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'watch-starts.ps1'), '-Out', file, '-DurationSec', String(Math.ceil(seconds))], 'starts', { killAfterMs: (seconds + 60) * 1000 })
+  record.harnessPids.push(watcher.pid)
+  for (let k = 0; k < 60; k++) {
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('"kind":"header"')) return watcher
+    await sleep(500)
+  }
+  runRec.startsError = 'the process-start watcher did not start listening'
+  log('  ' + runRec.startsError)
+  watcher.kill()
+  return null
 }
 
 /** Write a window's record, and list it in the run's when its sampler did not fail. */
@@ -519,6 +626,8 @@ async function doRun(run, stage) {
   let sidecar = null
   let rec = null
   let tree = []
+  let logPoll = null
+  let startsWatcher = null
   const stopSidecar = async () => {
     if (!sidecar) return
     try { sidecar.stdin.end() } catch { /* already closed */ }
@@ -556,6 +665,16 @@ async function doRun(run, stage) {
     if (opts.probes) {
       runRec.mainProbe = await mainInspector.installProbe(INSPECT).catch((e) => ({ error: e.message }))
       log('  main probe: ' + JSON.stringify(runRec.mainProbe))
+      // The lines app.log gains from here on. The day reads it every minute too: a rotation (10 MB) is
+      // seen between two reads, and what crossed it is not counted (lib/applog.cjs).
+      logTally = AL.createLogTally(path.join(stage.DATA, 'debug'))
+      logTally.snapshot()
+      if (run.kind === 'day') {
+        logPoll = setInterval(() => { try { logTally.snapshot() } catch { /* the next read tries again */ } }, 60000)
+        // Every process the app starts, all day (kernel start events: no polling when the runner allows it).
+        runRec.startsTrace = 'starts-day.jsonl'
+        startsWatcher = await watchStarts(path.join(OUT, runRec.startsTrace), writerSeconds(run, 0, opts) + 900, runRec)
+      }
     }
     for (let i = 0; i < run.phases.length; i++) {
       const phase = run.phases[i]
@@ -573,8 +692,13 @@ async function doRun(run, stage) {
             record.harnessPids.push(sidecar.pid)
           }
           if (phase.mode !== 'busy') await stopSidecar()
-          log(`settle ${phase.settle} s (${phase.mode})`)
-          await sleep(phase.settle * 1000)
+          log(`settle ${phase.settle} s (${phase.mode})${phase.at !== undefined ? `, the reading at ${phase.at} s of the day` : ''}`)
+          if (phase.at !== undefined) {
+            // The day's readings are on the clock from when its first settle began, so one that ran long
+            // does not move the next.
+            if (!runRec.dayStartedAt) { runRec.dayStartedAt = Date.now(); save() }
+            await sleep(Math.max(0, runRec.dayStartedAt + phase.at * 1000 - Date.now()))
+          } else await sleep(phase.settle * 1000)
           // The bridge counters, for every session running now (again: only new sessions are added).
           if (opts.probes) runRec.bridge = await cdp.installBridge(PORT).catch((e) => ({ error: e.message }))
           runRec.state = await cdp.state(PORT).catch((e) => ({ error: e.message }))
@@ -582,6 +706,7 @@ async function doRun(run, stage) {
         },
         window: () => windowReadings(run, phase, runRec),
         frames: () => framesOf(phase.tag, phase.frames),
+        heap: () => heapReadings(),
         save: (w) => saveWindow(w, runRec),
         after: async () => {
           if (phase.focus === 'unfocused') runRec[`refocus-${phase.tag}`] = await setFocus('focused')
@@ -595,6 +720,9 @@ async function doRun(run, stage) {
     log(`run ${run.id} failed: ${e.message}`)
   } finally {
     await stopSidecar()
+    if (logPoll) clearInterval(logPoll)
+    if (logTally) { try { runRec.logEnd = logTally.snapshot() } catch { /* not read */ } logTally = null }
+    if (startsWatcher) { startsWatcher.kill(); await startsWatcher.done }
     // The tree before the stop: what of it is still alive afterwards is ended by pid and start time.
     tree = rec ? appTree(rec) : []
     runRec.treeAtStop = tree.length
@@ -715,10 +843,12 @@ async function cli() {
   if (opts.dryRun) {
     for (const r of runs) console.log(r.kind === 'starts' ? `${r.id}: ${r.starts} cold starts at N=${r.n}` : `${r.id}: N=${r.n} off=${r.off} ${r.phases.map((p) => `${p.tag}(settle ${p.settle}, window ${p.window}${p.focus ? ', ' + p.focus : ''}${p.frames ? ', frames ' + p.frames : ''}${p.profile ? ', profile ' + p.profile : ''}${p.ab ? ', A/B/A ' + p.ab : ''})`).join(' then ')}`)
     if (opts.load) console.log(`load: ${opts.load}`)
+    if (opts.day) console.log(`day: ${opts.dayMinutes} min, readings at ${[...opts.dayReadAt, opts.dayMinutes].join(', ')} min, then ${opts.dayRestMinutes} min at rest`)
     console.log(`about ${mins} min`)
     return
   }
-  const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, ...(process.platform === 'win32' ? G.machineModel() : {}) })
+  const machine = process.platform === 'win32' ? G.machineModel() : {}
+  const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, ...machine })
   if (refusal) throw new S.StageRefusal(refusal)
   const stage = S.resolveStage(process.env)
   if (!opts.prepare) S.ensureMarker(stage.ROOT, { create: false })
@@ -739,7 +869,7 @@ async function cli() {
   OUT = out
   fs.mkdirSync(OUT, { recursive: true })
   const exe = process.env.CCC_STAGE_APP_EXE ? path.resolve(process.env.CCC_STAGE_APP_EXE) : null
-  record = { started: Date.now(), options: opts, label: opts.label, app: { exe, productVersion: exe ? productVersion(exe) : null }, ports: { cdp: PORT, inspect: INSPECT }, stageRoot: stage.ROOT, checkout: checkout(), harnessPids: [process.pid], plan: runs, runs: [] }
+  record = { started: Date.now(), options: opts, label: opts.label, app: { exe, productVersion: exe ? productVersion(exe) : null }, ports: { cdp: PORT, inspect: INSPECT }, stageRoot: stage.ROOT, checkout: checkout(), machine: G.machineKind({ env: process.env, ...machine }), harnessPids: [process.pid], plan: runs, runs: [] }
   save()
   log(`perf matrix: ${runs.length} runs, about ${mins} min; results in ${OUT}; checkout ${record.checkout.commit || '?'}${record.checkout.changed ? ' (with changes)' : ''}`)
   try {
