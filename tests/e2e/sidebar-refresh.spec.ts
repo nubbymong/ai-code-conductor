@@ -571,10 +571,13 @@ test.describe('The sidebar, beside mockup v8', () => {
 
     // 2.1.3-beta.40 (PAGE39 PR 2; the review of it, finding 14): the strip with
     // two pinned pages, the page tab and More tabs, in the built app. The main
-    // column is held to 860px, as a stand-in for a window at its 1280px minimum
+    // column is held to 760px, as a stand-in for a window at its 1280px minimum
     // with the sidebar at its widest, so the session tabs do not all fit and
-    // More tabs counts the rest. Then 540px: the page tabs share half the strip
-    // and give up their names. Every page is closed again for the shots after.
+    // More tabs counts the rest. (860px was the stand-in while every page tab
+    // was 136px wide; with the pinned tabs as wide as their names the first CI
+    // read at 860px was Insights 106px, Logs 89px, the page tab 136px, and the
+    // session tabs all fit, so More tabs was off.) Then 540px: the pinned tabs
+    // give way first. Every page is closed again for the shots after.
     const main = page().locator('main').first()
     const pageTab = (v: string) => page().locator(`[data-testid="tab-pages"] [data-testid="page-tab"][data-page="${v}"]`)
     const rail = (v: string) => page().locator(`aside [data-tour="nav-${v}"]`)
@@ -586,7 +589,7 @@ test.describe('The sidebar, beside mockup v8', () => {
       await page().getByTestId('page-tab-menu-pin').click()
       await expect(pageTab(v)).toHaveAttribute('aria-label', /, pinned$/)
     }
-    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '860px' })
+    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '760px' })
     await pin('insights')
     await pin('logs')
     await rail('tokenomics').click()
