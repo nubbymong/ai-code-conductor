@@ -1,4 +1,4 @@
-import { Avatar, Harness, Usage, Icon, Shift, StageBar } from './Icons'
+import { Avatar, Harness, Usage, Icon, KeyMark, StageBar } from './Icons'
 import { Paths } from './Paths'
 import {
   ui,
@@ -297,7 +297,7 @@ export function Board({ frame: f, select, selection, inspectorId }: PanelProps) 
               accounts[sessions.coordinator.account].harness,
             ].join(' · ')}
           >
-            <Shift />
+            <KeyMark />
             <span>
               <b>{sessions.coordinator.role}</b>
               <small>{f.activity.coordinator}</small>

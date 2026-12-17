@@ -123,7 +123,7 @@ export function StageBar({ stage }: { stage: Stage }) {
     </span>
   )
 }
-export function Shift() {
+export function KeyMark() {
   return (
     <span className="nc-key" aria-hidden="true">
       <svg

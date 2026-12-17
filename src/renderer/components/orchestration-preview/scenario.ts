@@ -1,6 +1,6 @@
 // One fictional project. Each chapter reads the same plan at a different decision point.
 export const project = {
-  name: 'Noctule 80',
+  name: 'Sample project',
   plan: 'Dashboard release',
   heading: 'Advanced Orchestration Preview',
   decision:
