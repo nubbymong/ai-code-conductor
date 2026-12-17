@@ -166,7 +166,6 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     })
   })
 
-
   handle(IPC.LOGS2_SEARCH, async (_e, args: unknown) => {
     const { query, limit } = searchSchema.parse(args)
     return q('search', { query, limit: limit ?? 50 })
