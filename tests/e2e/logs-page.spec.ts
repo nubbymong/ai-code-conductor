@@ -383,7 +383,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await expect(page().locator('[data-testid="logs-chip-files"]')).toHaveText('Files3')
     const facts = page().locator('[data-testid="logs-facts"] .lg-fact')
     await expect(facts).toHaveCount(5, { timeout: 10_000 })
-    expect(await facts.allTextContents()).toEqual(['7prompts', '9replies', '2.5hours', '2runs', '$3.68'])
+    expect(await facts.allTextContents()).toEqual(['7prompts', '9replies', '2.5h', '2runs', '$3.68'])
     await expect(page().locator('[data-testid="logs-meta"] .lg-where')).toHaveText('alpha')
     // a group named View of two buttons, one pressed (the sidebar's switch look, 24 px)
     await expect(page().locator('[data-testid="logs-view"]')).toHaveAttribute('role', 'group')
