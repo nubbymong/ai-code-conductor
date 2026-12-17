@@ -149,6 +149,30 @@ interface ReviewFileRecord {
 }
 
 const records = new Map<string, ReviewFileRecord>()
+/**
+ * The TEXT of a canvas's reviews.json, for the reporting reads only (readRecordNoRebind), kept so
+ * that the counts the Library, the completion guard and the agent's "notes waiting" line ask for
+ * make no file call after the first (FRZ40 pull request 2; 438 calls an hour in beta.38).
+ *
+ * This is NOT the records map and warms nothing the rule at readRecordNoRebind forbids: it holds
+ * the file's own text (or "too big to read"), never a parsed record, so every read still parses,
+ * cleans and heals afresh, and the version rules that moved under a canvas (deadVersionIds) are
+ * applied at every read. At most REVIEW_TEXT_MEMO_MAX canvases (the oldest kept goes first), a
+ * canvas is dropped by every write of its file (persist), by a rebind and a settle (which
+ * may write it) and by dropReviewsForCanvas, and an entry names the file it came from, so a
+ * changed resources folder never answers from the other folder's text. Only persist() writes
+ * reviews.json.
+ */
+const REVIEW_TEXT_MEMO_MAX = 64
+const reviewTextMemo = new Map<string, { file: string; text: string | null; size: number }>()
+function memoizeReviewText(canvasId: string, entry: { file: string; text: string | null; size: number }): void {
+  reviewTextMemo.delete(canvasId)
+  if (reviewTextMemo.size >= REVIEW_TEXT_MEMO_MAX) {
+    const oldest = reviewTextMemo.keys().next()
+    if (!oldest.done) reviewTextMemo.delete(oldest.value)
+  }
+  reviewTextMemo.set(canvasId, entry)
+}
 /** Canvases whose reviews.json exists but does not validate. */
 const broken = new Set<string>()
 
@@ -182,6 +206,8 @@ function reviewsJsonPath(canvasId: string): string {
 }
 
 function persist(record: ReviewFileRecord): void {
+  // The file is about to change, or its write may fail half way: what the counts kept of it goes.
+  reviewTextMemo.delete(record.canvasId)
   const dir = canvasDir(record.canvasId)
   mkdirSecure(dir)
   atomicWriteSecure(reviewsJsonPath(record.canvasId), JSON.stringify(record, null, 2))
@@ -806,6 +832,7 @@ function loadRecord(canvasId: string, sessionId: string): ReviewFileRecord | nul
  * is fresh. A broken store stays broken: preserved evidence is never touched.
  */
 export function rebindReviewsToSession(canvasId: string, sessionId: string): void {
+  reviewTextMemo.delete(canvasId)
   if (!SESSION_ID_RE.test(sessionId)) return
   if (broken.has(canvasId)) return
   const record = loadRecord(canvasId, sessionId)
@@ -1079,27 +1106,37 @@ export function getReviewCountsForCanvas(canvasId: string): CanvasReviewCounts |
 }
 
 /** Read + validate reviews.json WITHOUT loadRecord's owner re-stamp, its disk
- *  heal, or its counter repair. Nothing here is cached either: a reporting read
- *  must not warm a cache that only `dropReviewsForCanvas` ever evicts. */
+ *  heal, or its counter repair. Nothing parsed is cached here: a reporting read
+ *  must not warm a cache that only `dropReviewsForCanvas` ever evicts. What IS
+ *  kept is the file's text, in the small memo above (reviewTextMemo), so a
+ *  reading that asks again makes no file call; it is parsed afresh every time. */
 function readRecordNoRebind(canvasId: string): ReviewFileRecord | null {
   let raw: string
   try {
     const file = reviewsJsonPath(canvasId)
-    // Size first, because this runs on the main thread once PER CANVAS every
-    // time the library opens, and a session's own canvases are swept without
-    // the MAX_REVIEW_SWEEP bound. A legal record is kilobytes; the format's own
-    // maxima (200 reviews × 100 notes × 4000 chars) allow tens of megabytes, and
-    // whatever else happens to be sitting at that path allows anything at all.
-    // Refusing to read it is the same outcome as failing to parse it: no counts.
-    const size = fs.statSync(file).size
-    if (size > MAX_REVIEW_FILE_BYTES) {
-      // Say so. A silent refusal leaves the counts simply absent on both
-      // surfaces — the library row and the agent's "notes waiting" line — for a
-      // canvas whose notes still open perfectly well when you click into it.
-      logInfo(`[canvas-reviews] counts skipped for ${canvasId}: reviews.json is ${size} bytes`)
-      return null
+    const kept = reviewTextMemo.get(canvasId)
+    if (kept && kept.file === file) {
+      if (kept.text === null) return null // too big, as when it was looked at
+      raw = kept.text
+    } else {
+      // Size first, because this runs on the main thread once PER CANVAS every
+      // time the library opens, and a session's own canvases are swept without
+      // the MAX_REVIEW_SWEEP bound. A legal record is kilobytes; the format's own
+      // maxima (200 reviews × 100 notes × 4000 chars) allow tens of megabytes, and
+      // whatever else happens to be sitting at that path allows anything at all.
+      // Refusing to read it is the same outcome as failing to parse it: no counts.
+      const size = fs.statSync(file).size
+      if (size > MAX_REVIEW_FILE_BYTES) {
+        // Say so. A silent refusal leaves the counts simply absent on both
+        // surfaces — the library row and the agent's "notes waiting" line — for a
+        // canvas whose notes still open perfectly well when you click into it.
+        logInfo(`[canvas-reviews] counts skipped for ${canvasId}: reviews.json is ${size} bytes`)
+        memoizeReviewText(canvasId, { file, text: null, size })
+        return null
+      }
+      raw = fs.readFileSync(file, 'utf8')
+      memoizeReviewText(canvasId, { file, text: raw, size })
     }
-    raw = fs.readFileSync(file, 'utf8')
   } catch {
     return null
   }
@@ -1520,6 +1557,7 @@ function deadVersionIds(canvasId: string): Set<string> {
  * so an unowned/broken store is left alone. Returns notes settled.
  */
 export function settleReviewsForSupersededVersions(canvasId: string, versionIds: readonly string[]): number {
+  reviewTextMemo.delete(canvasId)
   const canvas = getCanvasStateById(canvasId)
   if (!canvas) return 0
   const record = loadRecord(canvasId, canvas.sessionId)
@@ -3380,6 +3418,7 @@ export function deleteAnnotationsForVersions(canvasId: string, versionIds: reado
  * unbounded one for a long-running app that renders, reviews and deletes.
  */
 export function dropReviewsForCanvas(canvasId: string): void {
+  reviewTextMemo.delete(canvasId)
   records.delete(canvasId)
   broken.delete(canvasId)
   // The pending-capture register is the third map that would outlive the
@@ -3389,8 +3428,14 @@ export function dropReviewsForCanvas(canvasId: string): void {
 
 /** Test seam: drop all in-memory state so each test starts cold. */
 export function _resetCanvasReviewStoreForTest(): void {
+  reviewTextMemo.clear()
   records.clear()
   broken.clear()
+}
+
+/** Test seam: what the store holds in memory (the loaded records, and the canvases whose file text the counts kept). */
+export function _reviewStoreHeldForTest(): { records: number; memo: string[] } {
+  return { records: records.size, memo: [...reviewTextMemo.keys()] }
 }
 
 
