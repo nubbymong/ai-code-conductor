@@ -52,7 +52,8 @@ PR 3.
 
 ### Behaviour changes, each with its own red commit
 
-The four findings of the merge check, before the fold, each red then green:
+The four findings of the merge check, before the fold, each red then green (and a fifth, found
+by the first run of the built-app check):
 
 1. **A link that was answered is not retried again** (`helper-pty.ts` `connectAnswered`,
    `attachRefused`, `lost(why, answered)`; `remote-helper/session.ts` `FinalError.answered`,
@@ -63,6 +64,17 @@ The four findings of the merge check, before the fold, each red then green:
 3. **A lost link needs a tab of the user's that ended there** (`servicesModel.ts` `linkLost`).
 4. **The docs of the above** (changelog, app knowledge, `linkRetry.ts`, the PR 1 fragment's
    sentence) say what the code does.
+
+5. **A part that slid out and was pressed stays out while its overlay is open**
+   (`TitleBar.tsx` `servicesHeld`, `sentinelHeld`; red in
+   `tests/unit/renderer/statuses-held-part.test.tsx`). Opening Services marks its raised
+   causes seen and opening Sentinel marks its findings seen, so the news that brought a part
+   out is gone as its overlay opens, and the part shut from under it: the button that closes
+   the overlay, and the one it stands under. The first run of the built-app check found it (a
+   second press on the Sentinel part waited for a part that was gone). Whether a part was out
+   is what it was while its overlay was closed; it goes back when the overlay closes, and a
+   part that was shut when its overlay opened (from the fly-out, or an assistant's mark) is not
+   pulled out.
 
 Also, with no change in behaviour: the live region's test now watches the region's parent,
 so a region rebuilt on every render is caught (the mutant fails it); the provider ids are

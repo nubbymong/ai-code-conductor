@@ -10,7 +10,7 @@
  * Mutants this must catch: the part shut by the news clearing while its overlay is open; the part kept out after the
  * overlay has closed; a press on one part holding the other out.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createElement, act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createInitialHealth, type DiagnosticsSnapshot, type HelperHealthSnapshot } from '../../../src/shared/service-health'
@@ -33,7 +33,9 @@ const H = SENTINEL_LEGACY_PROVIDER
 const NOW = 1_765_200_000_000
 const CAUSE = 'existsSync of settings.json from silenceWindowMs'
 const WEEK = [{ cause: CAUSE, times: 13, ms: 178_000 }]
-const DIAG: DiagnosticsSnapshot = { capturedAt: NOW, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }], log: [], week: WEEK, raise: [CAUSE] } as DiagnosticsSnapshot
+const CALM: DiagnosticsSnapshot = { capturedAt: NOW, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }], log: [] }
+/** A cause that keeps coming back and that Services has not been opened on: its part says Slow. */
+const RAISED = { ...CALM, week: WEEK, raise: [CAUSE] } as DiagnosticsSnapshot
 const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [], events: [] }
 const STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 const snapOf = (findings: unknown[] = []): SentinelStateSnapshot => ({
@@ -51,11 +53,12 @@ describe('a part that slid out for news and was pressed', () => {
   const fade = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 260)) }); await settle() }
   const isOut = (id: string) => !q(id)!.hasAttribute('data-gone')
 
-  beforeEach(async () => {
+  /** The title bar mounted with Services reading `diag`. */
+  const mount = async (diag: DiagnosticsSnapshot) => {
     ;(globalThis as any).window.electronAPI = {
       window: { isMaximized: vi.fn().mockResolvedValue(false), onMaximizedChanged: vi.fn().mockReturnValue(() => {}), minimize: vi.fn(), maximize: vi.fn(), close: vi.fn() },
       serviceStatus: { get: vi.fn().mockResolvedValue(null), onUpdate: vi.fn().mockReturnValue(() => {}) },
-      serviceHealth: { get: vi.fn().mockResolvedValue(DIAG), restart: vi.fn(), onUpdate: vi.fn().mockReturnValue(() => {}), helpers: vi.fn().mockResolvedValue(HELPERS) },
+      serviceHealth: { get: vi.fn().mockResolvedValue(diag), restart: vi.fn(), onUpdate: vi.fn().mockReturnValue(() => {}), helpers: vi.fn().mockResolvedValue(HELPERS) },
       machines: { status: vi.fn().mockResolvedValue(STATUS), runSelfTest: vi.fn(), remote: { state: vi.fn().mockResolvedValue({ machines: [] }), check: vi.fn() } },
       pty: { onLinkRetry: vi.fn().mockReturnValue(() => {}) },
       config: { save: vi.fn().mockResolvedValue(true) },
@@ -69,7 +72,7 @@ describe('a part that slid out for news and was pressed', () => {
     root = createRoot(container)
     await act(async () => { root.render(createElement(TitleBar, { sidebarOpen: true, onToggleSidebar: () => {} })) })
     await settle()
-  })
+  }
   afterEach(() => {
     act(() => { root.unmount() })
     container.remove()
@@ -79,6 +82,7 @@ describe('a part that slid out for news and was pressed', () => {
   })
 
   it('Sentinel: stays out while its overlay is open, though opening it marked the finding seen, and goes back after', async () => {
+    await mount(CALM)
     await act(async () => { useSentinelStore.getState().applyUpdate(snapOf([breaking('f1')])) })
     await settle()
     expect(isOut('sentinel-cap')).toBe(true)
@@ -96,7 +100,25 @@ describe('a part that slid out for news and was pressed', () => {
     expect(q('status-group-aicc')!.hasAttribute('data-gone')).toBe(true)
   })
 
+  it('a part that was shut when its overlay opened is not pulled out by it, after a time it was out', async () => {
+    await mount(CALM)
+    await act(async () => { useSentinelStore.getState().applyUpdate(snapOf([breaking('f1')])) })
+    await settle()
+    await act(async () => { q('sentinel-cap')!.click() })
+    await settle()
+    await act(async () => { q('sentinel-cap')!.click() })
+    await fade()
+    expect(isOut('sentinel-cap')).toBe(false)
+    // Opened again from an assistant's mark, with no news: the overlay stands under the button, and the part stays shut.
+    await act(async () => { useSentinelStore.getState().openAt(H) })
+    await settle()
+    expect(q('sentinel-panel')).not.toBeNull()
+    expect(isOut('sentinel-cap')).toBe(false)
+    expect(q('status-group-aicc')!.hasAttribute('data-gone')).toBe(true)
+  })
+
   it('Services: stays out while its overlay is open, though opening it marked the cause seen, and goes back after', async () => {
+    await mount(RAISED)
     const part = () => q('status-bar-services')!
     expect(part().hasAttribute('data-gone')).toBe(false)
     expect(part().querySelector('.cap-word[data-on]')?.textContent).toBe('Slow')
@@ -112,15 +134,21 @@ describe('a part that slid out for news and was pressed', () => {
   })
 
   it('a press on one part does not hold the other out', async () => {
+    await mount(RAISED)
     await act(async () => { useSentinelStore.getState().applyUpdate(snapOf([breaking('f1')])) })
     await settle()
     await act(async () => { q('status-bar-services')!.click() })
     await settle()
-    // Services opened (Sentinel closes with it); the Sentinel part, whose news is not seen, is out as news, and only that.
+    // Services opened (and marked its cause seen); Sentinel's news was not opened on, so its part is out as news, and only that.
     expect(q('services-panel')).not.toBeNull()
     await act(async () => { q('status-bar-services')!.click() })
     await fade()
     expect(q('status-bar-services')!.hasAttribute('data-gone')).toBe(true)
     expect(isOut('sentinel-cap')).toBe(true)
+    // And pressing Sentinel does not hold Services out: its cause is seen, so it stays shut.
+    await act(async () => { q('sentinel-cap')!.click() })
+    await settle()
+    expect(q('sentinel-panel')).not.toBeNull()
+    expect(q('status-bar-services')!.hasAttribute('data-gone')).toBe(true)
   })
 })

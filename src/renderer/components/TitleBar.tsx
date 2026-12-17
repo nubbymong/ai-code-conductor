@@ -80,6 +80,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const flyoutId = useId()
   const overlayHost = useRef<'aicc' | 'anchor'>('aicc')
   const aiccShownNow = useRef(true)
+  const servicesHeld = useRef(false)
+  const sentinelHeld = useRef(false)
 
   // The Services part: the overlay gives focus back to it when Escape closes it, or to the machine
   // part when that is the button that opened it (2.1.3-beta.40).
@@ -278,8 +280,15 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   // open (it does not slide out from under its own panel).
   const aiccShown = groupOnBar(aicc, pins) || (overlayHost.current === 'aicc' && (panelMounted || sentinelMounted))
   aiccShownNow.current = aiccShown
-  const servicesOnBar = partOnBar(aicc, servicesPart, pins)
-  const sentinelOnBar = partOnBar(aicc, sentinelPart, pins)
+  // A part that slid out for news and was pressed stays out while the overlay it opened is open: opening Services or Sentinel
+  // marks what brought it out as seen, so the news is gone as the overlay opens, and the part must not shut from under it (it
+  // is the button that closes it). Whether it was out is what it was while the overlay was closed; it goes back when it closes.
+  const servicesNewsOut = partOnBar(aicc, servicesPart, pins)
+  const sentinelNewsOut = partOnBar(aicc, sentinelPart, pins)
+  if (!panelOpen) servicesHeld.current = servicesNewsOut
+  if (!sentinelOpen) sentinelHeld.current = sentinelNewsOut
+  const servicesOnBar = servicesNewsOut || (panelOpen && servicesHeld.current)
+  const sentinelOnBar = sentinelNewsOut || (sentinelOpen && sentinelHeld.current)
   const togglePin = (id: string) => { void updateSettings?.({ statusPins: { ...(pins ?? {}), [id]: !isPinned(pins, id) } }) }
 
   const overlays = (
