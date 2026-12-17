@@ -78,8 +78,9 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   const [cliAvailable, setCliAvailable] = useState<boolean | null>(null)
   const cliShown = useRef<boolean | null>(null)
   // How many times a found has been shown (by a poll, a confirm or Check
-  // again). A false that waits to be confirmed means nothing once a true was
-  // shown after it began to wait: that false then came after a true.
+  // again). Once a true was shown after a first false began to wait, the
+  // confirm's own false came after that true: it is a new first false, not
+  // the second of two.
   const trueShown = useRef(0)
   const showCli = useCallback((v: boolean | null) => {
     cliShown.current = v
