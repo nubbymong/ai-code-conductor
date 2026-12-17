@@ -3947,7 +3947,7 @@ describe('ci.yml: the tmux re-attach step\'s real-shell rows on every Linux and 
 // Windows unit parts (the full suite, sharded), where it is one more file.
 describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac entry (lane CPC39)', () => {
   // 2.1.3-beta.39 (lane LEG39, PR 2): the same report also holds a post-connect command on a login shell outside the sh family (post-connect-login-shells-real.test.ts).
-  const RUN = 'npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts tests/unit/remote-helper/post-connect-login-shells-probe.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"'
+  const RUN = 'npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"'
   const rows: Array<[string, () => Job, () => Entry[]]> = [
     ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
     ['macOS', () => mac, () => macLegs()],
@@ -3982,6 +3982,16 @@ describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac ent
     expect(file).toContain("if (!POSIX || found === '') continue")
     expect(file).toContain("describe('where these rows run (LEG39 PR 2)', () => {")
     expect(file).not.toMatch(/describe\.skipIf|\bit\.skipIf|\.skip\(|\.todo\(/)
+  })
+
+  it('the Linux legs install Debian\'s csh beside tcsh, so the csh rows also run the Berkeley csh (with tcsh alone, /bin/csh answers as tcsh), and a pseudo-terminal driver is there for the Ctrl-C rows (LEG39 PR 2, review round 1)', () => {
+    const yml = read('.github/workflows/ci.yml')
+    expect(yml).toContain('openssh-server netcat-openbsd tmux tcsh csh zsh fish ksh')
+    const file = read('tests/unit/remote-helper/post-connect-login-shells-real.test.ts')
+    expect(file).toContain("'bsd-csh'")
+    expect(file).toContain("from './pty-driver'")
+    // The driver is Python's pty (the runners have python3), not the app's node-pty build.
+    expect(read('tests/unit/remote-helper/pty-driver.ts')).toContain('import fcntl, json, os, pty, select, struct, sys, termios, time')
   })
 
   it('the file carries the quarantine header (CI only), and registers each system\'s rows on that system only', () => {

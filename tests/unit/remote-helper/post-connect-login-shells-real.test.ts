@@ -15,13 +15,17 @@
  *   folder whatever folder the command left (`cd /`), with the variable the command exported, the stand-in's folder first on PATH,
  *   the arguments whole (a quote, an empty one, a newline, a dollar, a backslash) and none of the launch's own variables;
  * - a command that fails (status 1) starts no CLI, says why in one line and starts the login shell; `exit 7` in the command ends the
- *   launch with 7 and starts nothing; a SIGINT to the command's process group (Ctrl-C: no terminal here, so the group is signalled)
- *   runs nothing after it and starts no CLI;
+ *   launch with 7 and starts nothing; a Ctrl-C at a pseudo-terminal (pty-driver.ts: the login shell has job control there, as in a tab)
+ *   runs nothing after it and starts no CLI, and a builtin of the shell failing at the end of the command is the command's status 1;
+ * - what each shell does then was measured on the runners (run 49935139599) and is asserted as measured, in BEHAVES below: the tail
+ *   answers (the line, the login shell) on fish (a stop guard on the signal: the line says the command was stopped), on tcsh and on
+ *   a Mac's csh (the line says it failed, exit status 1); Debian's csh (the Berkeley csh) ends the whole `-c` text on either, so its
+ *   launch ends with the shell's own message and nothing after it, a limit its known issue names.
  * - AICC_POST_CONNECT is gone from the environment the command runs in.
  * For a Terminal only tab: the login shell starts again after the command, in the folder the command left, with what it exported,
  * and `-i` (the stub stands in for the second start, whose first start is the real shell).
  * For the container step: the command's exit status ends the step (0, 1, 3, `exit 7`), the command's variable is gone, the folder is
- * the home folder, and a SIGINT ends it with a status that is never 0.
+ * the home folder, and a Ctrl-C at a pseudo-terminal ends it with a status that is never 0.
  * The other kind (a login shell the machine's sh runs the command for): the sh family's wrappers with the stub started again by `-l`.
  *
  * MUTANTS (each turns the row named): the command's variable left in the environment (the variable row); the status not handed to
@@ -29,7 +33,7 @@
  * session's folder (the folder row); the step ending with 0 (the status rows); `-i` swapped for `-l` in the tail (the Terminal only row).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { spawn, spawnSync } from 'child_process'
+import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -113,28 +117,17 @@ afterAll(() => { if (base) fs.rmSync(base, { recursive: true, force: true }) })
 
 interface Ended { code: number | null; signal: NodeJS.Signals | null; out: string }
 
-/** Signals the process GROUP a launch's login shell leads (started detached, so its pid is its group's), by bash's own `kill`, never a bare pid of this process. */
-function signalGroup(leader: number, signal: 'INT' | 'KILL'): void {
-  spawnSync('/bin/bash', ['-c', `kill -${signal} -- "-$0"`, String(leader)], { stdio: 'ignore' })
-}
-
-/** The launch as the helper's holder starts it: its argv, its folder, its environment (HOME and the empty start-up files above beside it, nothing else of this process's). `during`: called once the command printed `ready`, to signal it. */
-function run(spec: LaunchSpec, during?: (pid: number) => void): Promise<Ended> {
+/** The launch as the helper's holder starts it: its argv, its folder, its environment (HOME and the empty start-up files above beside it, nothing else of this process's), on pipes. */
+function run(spec: LaunchSpec): Promise<Ended> {
   return new Promise((resolve, reject) => {
     const child = spawn(spec.argv[0], spec.argv.slice(1), {
       cwd: spec.cwd,
       env: { ...spec.env, HOME: base, XDG_CONFIG_HOME: path.join(base, '.config'), XDG_DATA_HOME: path.join(base, '.local', 'share'), PATH: '/usr/bin:/bin' },
       stdio: ['ignore', 'pipe', 'pipe'],
-      detached: during !== undefined,
     })
     let out = ''
-    let signalled = false
-    const timer = setTimeout(() => { if (during) signalGroup(child.pid!, 'KILL'); else child.kill('SIGKILL'); reject(new Error(`the launch did not end: ${out}`)) }, 60_000)
-    const take = (b: Buffer): void => {
-      out += b.toString('utf8')
-      if (during && !signalled && out.includes('ready')) { signalled = true; during(child.pid!) }
-    }
-    child.stdout.on('data', take)
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`the launch did not end: ${out}`)) }, 60_000)
+    child.stdout.on('data', (b: Buffer) => { out += b.toString('utf8') })
     child.stderr.on('data', (b: Buffer) => { out += b.toString('utf8') })
     child.on('error', (e) => { clearTimeout(timer); reject(e) })
     child.on('close', (code, signal) => { clearTimeout(timer); resolve({ code, signal, out }) })
@@ -161,11 +154,30 @@ function withStubLogin(spec: LaunchSpec, shell: string): LaunchSpec {
 /** A launch on a pseudo-terminal: its argv, folder and environment as `run` gives them. */
 const onPty = (spec: LaunchSpec, steps: Parameters<typeof runOnPty>[1]) => runOnPty({ argv: spec.argv, cwd: spec.cwd, env: { ...spec.env, HOME: base, XDG_CONFIG_HOME: path.join(base, '.config'), XDG_DATA_HOME: path.join(base, '.local', 'share'), PATH: '/usr/bin:/bin' } }, steps)
 
-// bsd-csh: Debian's `csh` package (/bin/bsd-csh, the Berkeley csh), run through a symlink named csh. On the Linux legs /bin/csh itself is
-// tcsh (an alternative), so the `csh` rows are tcsh answering to that name and the `bsd-csh` rows are the csh that is not tcsh.
+/**
+ * What each shell does with a Ctrl-C at a pseudo-terminal, and with a builtin of its own failing at the end of the command, as the
+ * runners measured it (run 49935139599, Linux x64 and arm64, macOS):
+ * - 'stopped': the tail answers, and its line says the command was stopped (fish: the stop guard on the signal);
+ * - 'failed': the tail answers, and its line says the command failed (exit status 1) (tcsh and a Mac's csh);
+ * - 'ends': the shell ends its whole `-c` text with status 1 (Debian's csh, the Berkeley csh): its own message, then nothing: no line, no shell.
+ */
+const BEHAVES: Record<string, { ctrlC: 'stopped' | 'failed' | 'ends'; builtin: 'failed' | 'ends' }> = {
+  fish: { ctrlC: 'stopped', builtin: 'failed' },
+  tcsh: { ctrlC: 'failed', builtin: 'failed' },
+  csh: { ctrlC: 'failed', builtin: 'failed' },
+  'bsd-csh': { ctrlC: 'ends', builtin: 'ends' },
+}
+const realPath = (p: string): string => (p === '' ? '' : fs.realpathSync(p))
+const CTRL_C = [{ needle: 'ready', send: '\x03', after: 1 }] as const
+
+// bsd-csh: Debian's `csh` package (/bin/bsd-csh, the Berkeley csh), run through a symlink named csh. With tcsh installed beside it, a Linux
+// runner's /bin/csh is an alternative that answers as one of the two (the Berkeley csh, once the package is there); a `csh` that is
+// the same file as tcsh's or bsd-csh's is that row already, so the `csh` rows are registered only where csh is a file of its own (a Mac's).
 for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh', CSH_SYNTAX], ['bsd-csh', CSH_SYNTAX]] as const) {
   const found = shellPath(name)
   if (!POSIX || found === '') continue
+  if (name === 'csh' && [realPath(shellPath('tcsh')), realPath(shellPath('bsd-csh'))].includes(realPath(found))) continue
+  const behaves = BEHAVES[name]
   const shell = (): string => (name === 'bsd-csh' ? path.join(base, 'bsd', 'csh') : found)
   describe(`a post-connect command on ${name} (${found}, which is ${path.basename(fs.realpathSync(found))}) as a login shell (LEG39 PR 2)`, () => {
     const machine = (): RemoteMachineRecord => record(shell())
@@ -211,37 +223,45 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
       expect(left.out).not.toContain('CLI:')
     }, 120_000)
 
-    it('a SIGINT to the command\'s process group (Ctrl-C) runs nothing after it and starts no CLI', async () => {
-      const r = await run(cliSpec(machine(), 'echo ready\nsleep 30\necho not-reached'), (pid) => signalGroup(pid, 'INT'))
-      expect(r.out).not.toContain('not-reached')
-      // Measured on the runners (the known issue says it): fish ends its whole `-c` text on a SIGINT, so the launch ends with 130 and
-      // nothing follows; csh and tcsh end the command only, so the status goes to the tail, which says it failed and starts the login shell.
-      if (name === 'fish') expect(r.code, r.out).toBe(130)
-      else expect(r.out, r.out).toContain('The post-connect command failed (exit status 1), so Claude Code was not started.')
-      expect(r.out, `${r.out} (code ${r.code}, signal ${r.signal})`).not.toContain('CLI:')
-    }, 90_000)
-
-    it('a builtin of the shell that fails at the end of the command (a cd to a missing folder, an undefined variable) ends it with status 1: the line, no CLI, the login shell started again with -i', async () => {
+    it('a builtin of the shell that fails at the end of the command (a cd to a missing folder, an undefined variable) is the command\'s status 1: the line, no CLI, the login shell started again with -i; on a shell that ends its whole -c text, its own message and nothing after it', async () => {
       for (const command of syntax.failing) {
         const r = await run(withStubLogin(cliSpec(machine(), command), shell()))
         expect(r.out, command).toContain('before')
-        expect(r.out, command).toContain('The post-connect command failed (exit status 1)')
-        expect(r.out, command).toContain('so Claude Code was not started')
-        expect(r.out, command).toContain('NU:-i:')
         expect(r.out, command).not.toContain('CLI:')
+        if (behaves.builtin === 'failed') {
+          expect(r.out, command).toContain('The post-connect command failed (exit status 1)')
+          expect(r.out, command).toContain('so Claude Code was not started')
+          expect(r.out, command).toContain('NU:-i:')
+        } else {
+          expect(r.code, r.out).not.toBe(0)
+          expect(r.out, command).not.toContain('was not started')
+          expect(r.out, command).not.toContain('NU:')
+        }
       }
     }, 120_000)
 
-    if (PYTHON !== '') it('Ctrl-C at a terminal, with the command a job of its own (measured)', async () => {
+    if (PYTHON !== '') it('Ctrl-C at a terminal while the command runs, with the command a job of its own: nothing after it runs and no CLI starts; the CLI tab and the container step answer as measured', async () => {
       const stop = 'sh -c \'echo ready; sleep 30\'\necho not-reached'
-      const cliStop = await onPty(withStubLogin(cliSpec(machine(), stop), shell()), [{ needle: 'ready', send: '\x03', after: 1 }])
-      console.log(`MEASURE ctrl-c cli ${name}: ${JSON.stringify(cliStop)}`)
-      expect(cliStop.out).not.toContain('not-reached')
-      expect(cliStop.out).not.toContain('CLI:')
-      const step = await onPty(machineStepLaunchSpec(machine(), stop, syntax.kind, TERMINAL, 100, 30).spec, [{ needle: 'ready', send: '\x03', after: 1 }])
-      console.log(`MEASURE ctrl-c step ${name}: ${JSON.stringify(step)}`)
-      expect(step.out).not.toContain('not-reached')
-    }, 120_000)
+      const cli = await onPty(withStubLogin(cliSpec(machine(), stop), shell()), CTRL_C)
+      expect(cli.timedOut, cli.out).toBe(false)
+      expect(cli.out).toContain('ready')
+      expect(cli.out, cli.out).not.toContain('not-reached')
+      expect(cli.out, cli.out).not.toContain('CLI:')
+      if (behaves.ctrlC === 'ends') {
+        expect(cli.code, cli.out).not.toBe(0)
+        expect(cli.out, cli.out).not.toContain('was not started')
+        expect(cli.out, cli.out).not.toContain('NU:')
+      } else {
+        expect(cli.code, cli.out).toBe(0)
+        expect(cli.out, cli.out).toContain(behaves.ctrlC === 'stopped' ? 'The post-connect command was stopped, so Claude Code was not started' : 'The post-connect command failed (exit status 1), so Claude Code was not started')
+        expect(cli.out, cli.out).toContain('NU:-i:')
+      }
+      // The container step: whatever the shell does, the step never ends with 0 (the container is not entered).
+      const step = await onPty(machineStepLaunchSpec(machine(), stop, syntax.kind, TERMINAL, 100, 30).spec, CTRL_C)
+      expect(step.timedOut, step.out).toBe(false)
+      expect(step.out, step.out).not.toContain('not-reached')
+      expect(step.code === 0 && step.signal === null, `${step.out} (code ${step.code}, signal ${step.signal})`).toBe(false)
+    }, 150_000)
 
     it('a Terminal only tab: the login shell starts again, with `-i`, in the folder the command left and with what it exported', async () => {
       const spec = remotePlainLaunchSpec(machine(), { partner: false, postCommand: syntax.leave }, TERMINAL, work, 100, 30)
@@ -256,7 +276,7 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
       expect(where.out).toContain(work)
     }, 90_000)
 
-    it('the container step: the command\'s status ends it (0, 1, 3, `exit 7`), its variable is gone, its folder is the home folder, and a SIGINT never ends it with 0', async () => {
+    it('the container step: the command\'s status ends it (0, 1, 3, `exit 7`), its variable is gone, its folder is the home folder', async () => {
       const step = (command: string): LaunchSpec => machineStepLaunchSpec(machine(), command, syntax.kind, TERMINAL, 100, 30).spec
       expect((await run(step('true'))).code).toBe(0)
       expect((await run(step('false'))).code).toBe(1)
@@ -270,9 +290,6 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
       expect(shown.code, shown.out).toBe(0)
       expect(shown.out).not.toMatch(new RegExp(`^${POST_CONNECT_ENV}=`, 'm'))
       expect(shown.out).toContain(base)
-      const stopped = await run(step('echo ready\nsleep 30\necho not-reached'), (pid) => signalGroup(pid, 'INT'))
-      expect(stopped.out).not.toContain('not-reached')
-      expect(stopped.code === 0 && stopped.signal === null, `${stopped.out} (code ${stopped.code}, signal ${stopped.signal})`).toBe(false)
     }, 180_000)
   })
 }
