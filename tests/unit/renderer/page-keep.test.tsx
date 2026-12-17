@@ -604,7 +604,7 @@ describe('the real parts in the real page tabs: what a finished or a begun flow 
       expect(ctl.pages).toEqual({ page: 'logs', pinned: [] })
     })
 
-    it('Accounts, an account being signed in (the Codex sign-in dialog): the sign-in finishes and the dialog goes, Logs opens', async () => {
+    it('Accounts, an account being signed in (the add dialog of the second provider): the sign-in finishes and the dialog goes, Logs opens', async () => {
       const cap = { enabled: true, labelExperimental: false }
       const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
       const provider: ProviderInstallationView = {
