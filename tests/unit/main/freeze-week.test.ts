@@ -129,6 +129,8 @@ describe('the cause of a freeze', () => {
       'fs.readFileSync of jane.smith.json',
       'fs.readFileSync of build-box-7.json',
       'fs.readFileSync of D:\\Projects\\Moonshot\\roadmap.md',
+      // A sign-in file of the other harness is a file of its kind here, like any name that is not the app's own fixed list.
+      'fs.readFileSync of auth.json',
       'start of my-secret-deploy.cmd',
       'start of C:\\Tools\\Acme\\acme-sync.exe',
       'start of git.exe',
@@ -147,6 +149,7 @@ describe('the cause of a freeze', () => {
       'readFileSync of a json file from f',
       'readFileSync of a json file from f',
       'readFileSync of a file from f',
+      'readFileSync of a json file from f',
       'start of a program from f',
       'start of a program from f',
       'start of git.exe from f',

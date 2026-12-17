@@ -77,7 +77,7 @@ const PHRASE = /^(?:#|one|an?|the|each|all)(?: (?:blanks?|folders?|files?|KB|MB|
  *  its kind, never by name. */
 const KNOWN_FILES = new Set([
   '.backup-complete.json', '.claude.json', '.credentials.json', '.mcp.json', 'account-dashboard.json', 'account-web-sessions.json', 'accounts.json',
-  'app-meta.json', 'app-run.json', 'app-running.json', 'app.log', 'auth.json', 'bindings.json', 'browser.json', 'canvas.json', 'carry-marks.json',
+  'app-meta.json', 'app-run.json', 'app-running.json', 'app.log', 'bindings.json', 'browser.json', 'canvas.json', 'carry-marks.json',
   'catalogue.json', 'claude-authority-manifest.json', 'cloud-agents.json', 'command-bar-ui.json', 'command-sections.json', 'commands.json',
   'conductor-secret.json', 'conductor-shim.log', 'config-accounts.json', 'config-groups.json', 'config-sections.json', 'configs.json',
   'decision-inbox.json', 'excalidraw.json', 'feature-state.json', 'findings.jsonl', 'freeze-counts.jsonl', 'freezes.jsonl', 'github-cache.json',
