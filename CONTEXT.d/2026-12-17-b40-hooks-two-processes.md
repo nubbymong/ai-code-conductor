@@ -84,3 +84,32 @@ processes on Windows, one elsewhere) and a Claude Code before 2.1.139, one the a
 a container tab still start four on Windows. PR 1 does not move an event off the process start and adds no
 port; the cost per event is now read by the hooks off/on pairs of the probes (below), which is where PR 2
 and PR 3 are judged.
+
+**Measured, one dispatch (run 50149882376, head 1a1ff14d3, three builds: 2.1.2, 2.1.3-beta.39 and
+this candidate, each a day of ten working tabs at the day's load of 2 hook events a second a tab, windows-2025
+runners).** The day's start trace names what each hook event starts under the app:
+
+| Build | Processes started in the day | By name | Per helper start | An hour | Hook events reaching the window a second |
+| :-- | --: | :-- | --: | --: | --: |
+| 2.1.2 (http hooks) | none | none | - | 0.0 | 20.0 |
+| 2.1.3-beta.39 (shell form) | 163,046 | bash.exe 81,317, conhost.exe 40,872, aicc-helper.exe 40,852 | 3.99 | 109,905 | 16.7 |
+| candidate (program form) | 124,743 | conhost.exe 62,337, aicc-helper.exe 62,404 | 2.00 | 84,105 | 19.8 |
+
+So each event starts two processes where it started four (the shell form's two bash.exe, the helper and its
+console host become the helper and its console host). The hour's count falls by less than half because the candidate
+carries more events: 16.7 events a second reached the window with the shell form against 19.8 (the stand-in drops an
+event that finds eight of its helper processes running, and the slower shell form meets that limit more often; an
+inference, the day's report does not print the drops).
+
+**The hooks off/on pairs (what an event costs the machine).** Added to the probes plan as the run `hooks-n10`
+(README, "The hooks off/on pairs"); ran end to end in a quick dispatch (run 50164704432, 20 s windows,
+2.1.2 and 2.1.3-beta.39 only, stamped "not to be quoted"): the stand-ins sent 5.4 events a second in the on
+windows and none in the off windows (131 events in the 24 s of one on window against none in the off window),
+Defender's live check was off, 4 logical CPUs; beta.39 read 2911 processor seconds an hour (spread 823,
+148 ms an event) and 2.1.2 265 (spread 941, 13.5 ms an event), both starred as too noisy at that window
+length. The full figures (60 s windows, two pairs a build, the candidate's column) come from the probes leg
+of run 50149882376, which was still running when this was written: they are in that run's "Perf measure table"
+job (stable-notes.md, rows "Processor seconds an hour for hook events" and "Milliseconds of processor a hook event
+costs"). The reading that follows from them (the app's processor with the events' processes costed, build against
+build, and whether the difference to 2.1.2 is explained) is not made here without them; a processor figure compares only with the
+other builds of the same probes leg of the same dispatch.
