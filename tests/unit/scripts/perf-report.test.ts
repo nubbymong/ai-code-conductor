@@ -659,6 +659,13 @@ describe('the stable-notes table: a day that did not carry the same load', () =>
     expect(md([build('a', 20), build('b', 0, [])])).not.toMatch(NOTE)
   })
 
+  it('says "none" for a log that gained no line over the stretch, and "not measured" only for a log that was not read', () => {
+    const withLog = (lines: number | null): Build => ({ label: 'a', version: 'a', machines: ['GitHub-hosted runner'], probes: [], day: [{ day: { ...(day(20).day as Record<string, unknown>), logLinesPerHour: lines, tops: { files: [], messages: [], logShapes: [] } } }] })
+    expect(md([withLog(0)])).toMatch(/Log lines none\./)
+    expect(md([withLog(null)])).toMatch(/Log lines not measured\./)
+    expect(md([withLog(0)])).not.toMatch(/Log lines not measured/)
+  })
+
   it('shows a build whose hook events were not counted as not measured, never as none', () => {
     const row = md([build('a', 20), build('b', null)]).split('\n').find((l) => l.startsWith('| Hook events that reached the window a second')) || ''
     expect(row).toContain('20.0 (one run)')
