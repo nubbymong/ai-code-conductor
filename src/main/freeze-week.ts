@@ -15,7 +15,8 @@
 // programs (a fixed list below), an IPC channel or a name in the app's own code,
 // with every id masked (a long digit or hex run, a GUID): never a folder, an
 // account, a machine or a session. A file that is not on the list reads 'a json
-// file' (or 'a file'); a name with no dot reads 'a folder'.
+// file' (or 'a file'); a name with no dot reads 'a folder' for a file call, and
+// 'a program' for a start or a run of one that is not on the list of programs the app starts.
 //
 // Never raised: a window freeze (Window), a freeze whose cause is the PC being
 // busy (PC busy), and the window's, the GPU's and the main process's CPU (they
@@ -94,7 +95,7 @@ const FILE_PREFIXES = ['rollout-', 'ccc-usage-cache-']
 /** The programs src/main starts itself (each has a start site there) and a row may name, without their extension.
  *  Any other program reads as "a program", also one the app's own text mentions but never starts. */
 const KNOWN_PROGRAMS = new Set([
-  'aicc-helper', 'bash', 'claude', 'cmd', 'gh', 'git', 'icacls', 'node', 'open', 'ping', 'powershell', 'ps', 'reg', 'sh', 'ssh', 'taskkill', 'which', 'zsh',
+  'aicc-helper', 'bash', 'claude', 'cmd', 'gh', 'git', 'icacls', 'node', 'open', 'ping', 'powershell', 'ps', 'reg', 'sh', 'ssh', 'taskkill', 'which', 'whoami', 'zsh',
 ])
 
 /** Every id out: a GUID, a run of 8 or more hex digits, a run of 2 or more digits; a date or id
@@ -109,8 +110,10 @@ function maskIds(s: string): string {
 }
 
 /** A subject (the part after 'of' or 'on'): the name of one of the app's own files or programs, else a
- *  phrase of the app's own, else the kind of thing it was ('a json file', 'a program', 'a folder'). */
-function subjectOf(raw: string): string {
+ *  phrase of the app's own, else the kind of thing it was ('a json file', 'a program', 'a folder').
+ *  `program` is true when the label is a start or a run of something: a name with no extension then
+ *  is a program the app does not name, never a folder (a bare name is a folder only for a file call). */
+function subjectOf(raw: string, program = false): string {
   // eslint-disable-next-line no-control-regex
   let s = raw.replace(/[\x00-\x1f\x7f]/g, '').trim()
   const cut = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'))
@@ -125,7 +128,7 @@ function subjectOf(raw: string): string {
   if (KNOWN_PROGRAMS.has(lower) || (PROGRAM_EXT.has(ext) && KNOWN_PROGRAMS.has(lower.slice(0, dot)))) return lower
   const prefix = FILE_PREFIXES.find((p) => lower.startsWith(p))
   if (prefix) return `${prefix}#${FILE_EXT.has(ext) ? `.${ext}` : ''}`
-  if (dot <= 0) return 'a folder'
+  if (dot <= 0) return program ? 'a program' : 'a folder'
   if (PROGRAM_EXT.has(ext)) return 'a program'
   return FILE_EXT.has(ext) ? `a ${ext} file` : 'a file'
 }
@@ -135,7 +138,7 @@ export function labelOf(raw: string): string {
   // eslint-disable-next-line no-control-regex
   const label = String(raw ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/^fs\./, '').trim()
   const m = /^(.*?\b(?:of|on) )(.+)$/.exec(label)
-  const text = m ? `${maskIds(m[1])}${subjectOf(m[2])}` : maskIds(label.replace(/[\\/]+/g, ' ').trim())
+  const text = m ? `${maskIds(m[1])}${subjectOf(m[2], /^(?:start|run) of /.test(label))}` : maskIds(label.replace(/[\\/]+/g, ' ').trim())
   return text.slice(0, 80)
 }
 

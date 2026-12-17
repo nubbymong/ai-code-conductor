@@ -173,6 +173,21 @@ describe('the cause of a freeze', () => {
     // The origin is a name in the app's own code, masked the same way.
     expect(W.causeOf(rec({ inFlight: [{ label: 'start of git.exe', ms: 1, overlapMs: 1 }], stack: { frames: ['run4f9a2c1d7e (index.js:1)'] } }))).toBe('start of git.exe from run#')
   })
+
+  it('a start or a run of a program that is not the app\'s own and has no extension reads as a program, never as a folder; a file call on a bare name still reads as a folder', () => {
+    expect(W.labelOf('start of nosuchprogram')).toBe('start of a program')
+    expect(W.labelOf('run of C:\\Tools\\Somewhere\\nosuchprogram')).toBe('run of a program')
+    expect(W.labelOf('start of nosuchprogram.exe')).toBe('start of a program')
+    // A file call on a name with no dot is a folder, as before.
+    expect(W.labelOf('fs.readdirSync of AcmeCorp')).toBe('readdirSync of a folder')
+    expect(W.labelOf('fs.statSync of nosuchprogram')).toBe('statSync of a folder')
+  })
+
+  it('whoami is a program the app starts (account-profiles.ts runs whoami.exe): it is named, with or without its extension', () => {
+    expect(W.labelOf('start of whoami.exe')).toBe('start of whoami.exe')
+    expect(W.labelOf('run of whoami')).toBe('run of whoami')
+    expect(W.labelOf('run of C:\\Windows\\System32\\whoami.exe')).toBe('run of whoami.exe')
+  })
 })
 
 describe('the week', () => {
