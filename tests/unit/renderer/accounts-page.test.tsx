@@ -156,6 +156,15 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     }
     expect(chips.map((c) => c.textContent)).toEqual(['Claude', 'Codex'])
     expect(lines().some((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    // After the views: the group follows the contexts' row in the page, and a
+    // hairline of its own sets it apart, a second choice and not another view.
+    expect(one('accounts-contexts-row')!.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const divider = one('accounts-harness-divider')
+    expect(divider).not.toBeNull()
+    expect(divider!.getAttribute('aria-hidden')).toBe('true')
+    expect(divider!.style.background).toBe('var(--border-subtle)')
+    expect(divider!.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(one('accounts-contexts-row')!.compareDocumentPosition(divider!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('the Claude chip lists only Claude Code\'s accounts and is saved with the context; All keeps it; Add account opens on the assistant chosen', async () => {
@@ -207,6 +216,72 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     await click(one('accounts-harness-filter-codex'))
     expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
     expect(lines().length).toBeGreaterThan(0)
+    // Let go, that assistant is switched on and holds nothing: no chip for it,
+    // so no chip for either, and no group. An assistant needs an account to
+    // have a chip (the rule's own case: the first-seed case below has the
+    // other assistant switched off, which this does not).
+    expect(one('accounts-harness-filter-codex')).toBeNull()
+    expect(one('accounts-harness-filter-claude')).toBeNull()
+    expect(document.querySelector('[role="group"][aria-label="Assistant"]')).toBeNull()
+  })
+
+  it('letting go of the pressed chip of an assistant that holds nothing, with the keyboard, leaves the focus in the row (the chip goes with its group)', async () => {
+    const s = seed({ context: { kind: 'availability', providerId: 'codex' } })
+    const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, lifecycle: 'archived' as const, archivedAt: NOW - DAY, isProviderDefault: false } : a))
+    await draw({ ...s, accounts: { ...s.accounts!, accounts } })
+    const chip = one('accounts-harness-filter-codex')!
+    chip.focus()
+    expect(document.activeElement).toBe(chip)
+    await click(chip)
+    expect(one('accounts-harness-filter-codex')).toBeNull()
+    // Not the window's body: the next Tab goes on from the row.
+    expect(document.activeElement).toBe(one('accounts-new-view'))
+  })
+
+  it('a press that leaves the group in place leaves the focus where it was', async () => {
+    await draw(seed())
+    const chip = one('accounts-harness-filter-claude')!
+    chip.focus()
+    await click(chip)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(one('accounts-harness-filter-claude'))
+  })
+
+  it('an account added for the other assistant while a chip is pressed is listed: the chip is let go; one added for the pressed assistant keeps it', async () => {
+    const actions = fakeActions()
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    const calls = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    // Add account for the pressed assistant: the filter stays.
+    await click(one('accounts-add'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenLastCalledWith('claude', expect.anything())
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    // For the other assistant: the chip is let go before the bar closes, so the new card is not hidden by it.
+    await click(one('accounts-add'))
+    await click(one('accounts-add-provider-codex'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenLastCalledWith('codex', expect.anything())
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
+    expect(one('accounts-bar-host')).toBeNull()
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
+    expect(lines().some((l) => l.dataset.accountKey!.startsWith('codex:'))).toBe(true)
+  })
+
+  it('an account that could not be added leaves the chip pressed and the bar open', async () => {
+    const actions = fakeActions({ addWith: vi.fn(async () => 'Could not add') })
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    const calls = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    await click(one('accounts-add'))
+    await click(one('accounts-add-provider-codex'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything())
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
+    expect(one('accounts-bar-host')).not.toBeNull()
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
   })
 })
 

@@ -900,11 +900,11 @@ describe('the mockup\u2019s pieces: the week\u2019s pie, the role, the sign-in b
     expect(card(RESEARCH)!.getAttribute('aria-label')).toBe('Claude, Research: open details')
   })
 
-  // 2.1.3-beta.40: the owner, 10 Dec 2026: "on accounts page its not super
-  // clear to differentiate between the two assistants, the icons are very
-  // small". A card's harness pill names its assistant, and the card's own
-  // name says it too (a screen reader reads the card's name in place of what
-  // is inside it).
+  // 2.1.3-beta.40: the owner (10 Dec 2026) found the two assistants not easy
+  // to tell apart on this page, and the logos too small to do it (the exact
+  // words are in the lane's CONTEXT.d fragment). A card's harness pill names
+  // its assistant, and the card's own name says it too (a screen reader reads
+  // the card's name in place of what is inside it).
   it('every card\u2019s harness pill names its assistant: the logo, then its one-word name, a picture to a screen reader', async () => {
     await draw(seed())
     expect(cards().length).toBeGreaterThan(2)
@@ -957,6 +957,31 @@ describe('the mockup\u2019s pieces: the week\u2019s pie, the role, the sign-in b
     // A screen reader hears the assistant first.
     expect(claude.getAttribute('aria-label')).toBe('Claude, Work, Primary: open details')
     expect(second.getAttribute('aria-label')).toBe(`${PROVIDER_NAMES[REGISTRY]}, Work, Default: open details`)
+  })
+
+  it('a chip that leaves the open card out of the list closes its details: no bar headed by a card that is not there; its own chip keeps both', async () => {
+    const s = seed()
+    const work = s.accounts!.accounts.find((a) => a.legacyId === pid('w0rk'))!
+    await draw(withBuild(s, { identityId: work.identityId, providerLabel: work.providerLabel }))
+    // The registry's account of the pair is open: the bar is headed by the one name the pair shares.
+    await click(card(BUILD))
+    expect(one('accounts-bar-host')?.dataset.mode).toBe('details')
+    expect(one('accounts-bar-title')?.textContent).toBe('Work')
+    // Its own assistant's chip: the card stays, so does its bar.
+    await click(one(`accounts-harness-filter-${REGISTRY}`))
+    expect(card(BUILD)).not.toBeNull()
+    expect(card(WORK)).toBeNull()
+    expect(one('accounts-bar-host')?.dataset.mode).toBe('details')
+    // The other's: the card is out of the list, and the bar goes with it.
+    await click(one('accounts-harness-filter-claude'))
+    expect(card(BUILD)).toBeNull()
+    expect(card(WORK)).not.toBeNull()
+    expect(one('accounts-bar-host')).toBeNull()
+    // Releasing the pressed chip lists both again, and the bar stays closed.
+    await click(one('accounts-harness-filter-claude'))
+    expect(card(BUILD)).not.toBeNull()
+    expect(card(WORK)).not.toBeNull()
+    expect(one('accounts-bar-host')).toBeNull()
   })
 
   it('a sign-in that has ended: a "sign in" button in place of the dot, which signs in without opening the card; one ending soon keeps its dot', async () => {
