@@ -87,6 +87,8 @@ describe('what is news, and what opening Sentinel marks', () => {
   it('what opening marks: every key that counts, findings of every kind and failed checks', () => {
     const snap = snapOf([breaking('f1'), f({ id: 'w' }), f({ id: 'm', status: 'muted' })], { harnesses: { [H]: record({ failed: 'notes', checkedAt: 3 }) } })
     expect(sentinelCountingKeys(snap, [H]).sort()).toEqual(['f1', failedKey(H, 3), 'w'].sort())
+    // Only the assistants given: a finding of another is not shown, so it is not marked.
+    expect(sentinelCountingKeys(snapOf([breaking('f1'), f({ id: 'fc', severity: 'high', provider: 'codex' })]), [H])).toEqual(['f1'])
     expect(sentinelCountingKeys(null, [H])).toEqual([])
   })
 
@@ -121,6 +123,19 @@ describe('opening Sentinel writes what was seen', () => {
     expect(saved.calls.filter(([k, v]) => k === 'appMeta' && v.sentinelSeen?.includes('f1'))).toHaveLength(1)
     // The rest of the meta is kept.
     expect(useAppMetaStore.getState().meta.lastSeenVersion).toBe('2.1.3-beta.39')
+  })
+
+  it('marks only what an assistant in use shows: a finding of an assistant that is off stays news', () => {
+    const codex = f({ id: 'fc', severity: 'high', provider: 'codex' })
+    useSentinelStore.setState({ snap: snapOf([breaking('f1'), codex], { harnesses: { [H]: record(), codex: record() } }), inUse: [H] })
+    useSentinelStore.getState().setPanelOpen(true)
+    expect(useAppMetaStore.getState().meta.sentinelSeen).toEqual(['f1'])
+    expect(sentinelNewsKeys(useSentinelStore.getState().snap, [H, 'codex'], new Set(useAppMetaStore.getState().meta.sentinelSeen))).toEqual(['fc'])
+    // Not said yet: every assistant, as before the title bar's feed has told it.
+    useAppMetaStore.setState({ meta: { lastSeenVersion: '2.1.3-beta.39' }, isLoaded: true })
+    useSentinelStore.setState({ inUse: null })
+    useSentinelStore.getState().openAt(H)
+    expect(useAppMetaStore.getState().meta.sentinelSeen).toEqual(['f1', 'fc'])
   })
 
   it('openAt, from an assistant\'s mark, writes them too', () => {

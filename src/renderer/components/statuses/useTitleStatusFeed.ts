@@ -141,6 +141,11 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
   const sentinelSnap = useSentinelStore((s) => s.snap)
   const sentinelOn = useSettingsStore((s) => isSentinelEnabled(s.settings.sentinelEnabled))
   const inUse = useSentinelInUse()
+  // What opening Sentinel marks seen is what its overlay shows: the assistants in use, as the store is told here.
+  useEffect(() => {
+    useSentinelStore.setState({ inUse })
+    return () => useSentinelStore.setState({ inUse: null })
+  }, [inUse])
   const metaLoaded = useAppMetaStore((s) => s.isLoaded)
   const savedKeys = useAppMetaStore((s) => s.meta.sentinelSeen)
   const seenKeys = useMemo(() => new Set(sentinelSeenOf(savedKeys)), [savedKeys])

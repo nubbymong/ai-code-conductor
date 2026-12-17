@@ -22,11 +22,14 @@ export const SENTINEL_SEEN_MAX = 200
 /** The key of a check of `harness` that could not run. */
 export const failedKey = (harness: SentinelProvider, checkedAt: number | null): string => `${harness}|failed|${checkedAt}`
 
-/** Every key that counts now, for every assistant: the ids of its counted findings and the keys of its failed checks. */
+/** Every key that counts now, for the assistants given (the ones in use, which are the rows Sentinel shows): the ids of their
+ *  counted findings and the keys of their failed checks. */
 export function sentinelCountingKeys(snap: SentinelStateSnapshot | null | undefined, harnesses: readonly SentinelProvider[]): string[] {
   if (!snap) return []
   const keys = new Set<string>()
-  for (const f of snap.findings ?? []) if (findingCounted(f) && typeof f.id === 'string' && f.id !== '') keys.add(f.id)
+  for (const f of snap.findings ?? []) {
+    if (findingCounted(f) && harnesses.includes(findingHarness(f)) && typeof f.id === 'string' && f.id !== '') keys.add(f.id)
+  }
   for (const h of harnesses) {
     const r = harnessRecord(snap, h)
     if (r && r.failed !== null && !harnessRunning(snap, h)) keys.add(failedKey(h, r.checkedAt))

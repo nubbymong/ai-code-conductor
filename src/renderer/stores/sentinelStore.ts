@@ -15,18 +15,23 @@ import { useAppMetaStore } from './appMetaStore'
 
 /** Opening Sentinel is what marks it seen (2.1.3-beta.40, the title bar's fold, T5): every key that counts is kept in the
  *  app's meta (the newest 200), so the Sentinel part, which slides out of the fold for a finding that is new, goes back and
- *  does not come again for it, however the app is restarted. Never before the meta is loaded (it would overwrite it), and
+ *  does not come again for it, however the app is restarted. Only what the overlay shows is marked: the findings of the
+ *  assistants in use (`inUse`, which the title bar's feed keeps here; before it has said, every assistant), so a finding of
+ *  an assistant that is off is still news when it is turned on. Never before the meta is loaded (it would overwrite it), and
  *  nothing is written when nothing is new. */
-function markSeen(snap: SentinelStateSnapshot | null): void {
+function markSeen(snap: SentinelStateSnapshot | null, inUse: readonly SentinelProvider[] | null): void {
   const app = useAppMetaStore.getState()
   if (!app.isLoaded) return
-  const next = nextSentinelSeen(sentinelSeenOf(app.meta.sentinelSeen), sentinelCountingKeys(snap, SENTINEL_PROVIDERS))
+  const next = nextSentinelSeen(sentinelSeenOf(app.meta.sentinelSeen), sentinelCountingKeys(snap, inUse ?? SENTINEL_PROVIDERS))
   if (next) app.update({ sentinelSeen: next })
 }
 
 interface SentinelUiState {
   snap: SentinelStateSnapshot | null
   panelOpen: boolean
+  /** The assistants in use, as the title bar's feed last said (the rows Sentinel shows): what opening marks as seen.
+   *  Null until it has said. */
+  inUse: readonly SentinelProvider[] | null
   /** The row to open as the overlay opens from a mark, and a count that
    *  changes with each such press (the same mark pressed again opens its
    *  row again). Null: no row asked for. */
@@ -42,6 +47,7 @@ interface SentinelUiState {
 export const useSentinelStore = create<SentinelUiState>((set, get) => ({
   snap: null,
   panelOpen: false,
+  inUse: null,
   focus: null,
 
   applyUpdate: (next) => set({ snap: next }),
@@ -62,12 +68,12 @@ export const useSentinelStore = create<SentinelUiState>((set, get) => ({
   },
 
   setPanelOpen: (open) => {
-    if (open) markSeen(get().snap)
+    if (open) markSeen(get().snap, get().inUse)
     set(open ? { panelOpen: true } : { panelOpen: false, focus: null })
   },
 
   openAt: (harness) => {
-    markSeen(get().snap)
+    markSeen(get().snap, get().inUse)
     set((s) => ({ panelOpen: true, focus: { harness, seq: (s.focus?.seq ?? 0) + 1 } }))
   },
 }))
