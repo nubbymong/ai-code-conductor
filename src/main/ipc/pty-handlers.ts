@@ -603,11 +603,11 @@ export const spawnOptionsSchema = z.object({
 
 // Charset-gate the session id (#265; independently reached by #242 F2). It is
 // interpolated into the remote setup script (base64'd and piped to `node` on the
-// remote), into filenames on the remote, and into ssh-shim's statusLine.command
+// remote), into filenames on the remote, and into the status line command
 // (a string Claude runs via `sh -c` on every statusline refresh). Real ids are
 // CSPRNG hex (src/shared/id.ts), so this only ever rejects a caller that already
 // controls the renderer or local config — a defence-in-depth gate, not an
-// embargoed bug. ssh-shim re-sanitises via safeSid as a backstop. Exported so the
+// embargoed bug. Exported so the
 // boundary contract is unit-tested against the real schema.
 export const sessionIdSchema = z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/, 'session id has invalid characters')
 

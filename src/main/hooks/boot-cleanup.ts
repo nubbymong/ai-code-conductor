@@ -66,7 +66,7 @@ function runsHelperHookModeFor(hooks: unknown, sid: string): boolean {
  * install's status line bridge for that id, or the helper's hook mode for
  * its holder. A file that only names a /hook/ address is not taken for one:
  * an older leftover, or a file an SSH session from another computer wrote
- * here (ssh-shim.ts writes that same name and that same hook shape).
+ * here (the old SSH setup, deleted in 2.1.3-beta.40, wrote that same name and that same hook shape).
  */
 function writtenByLocalLaunch(sid: string, parsed: unknown, resourcesDir: () => string): boolean {
   if (!APP_SESSION_ID.test(sid) || !parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false

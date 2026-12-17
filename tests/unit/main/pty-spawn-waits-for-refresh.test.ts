@@ -109,7 +109,6 @@ const fakeProvider = {
   buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }), detectUiRunning: () => false,
   ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-  getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
 } as never
 const sent: Array<[string, unknown]> = []
 const win = { webContents: { send: (ch: string, payload?: unknown) => { sent.push([ch, payload]) } }, isDestroyed: () => false } as never

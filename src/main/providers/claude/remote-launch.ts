@@ -339,9 +339,8 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
 }
 
 /** The session's settings file: the host user's own settings (the `home`
- *  read, ~/.claude/settings.json) less mcpServers, as the usual SSH setup
- *  copies them into its session file (ssh-shim.ts generateRemoteSetupScript),
- *  then over them the status line, the helper's status mode, and the hooks,
+ *  read, ~/.claude/settings.json) less mcpServers (the usual SSH setup, deleted
+ *  in 2.1.3-beta.40, copied them the same way), then over them the status line, the helper's status mode, and the hooks,
  *  the host's own (in `reads`' order) then the helper's hook mode for the nine
  *  events, identical entries dropped. Claude Code reads some keys differently
  *  by source: a top-level effortLevel in the user's own settings is a
@@ -444,8 +443,8 @@ const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFini
 
 /**
  * The tab's status line from one status, already cut to CLAUDE_STATUS_KEEP:
- * the fields the usual SSH status line shim builds (providers/claude/
- * ssh-shim.ts), with the model's id beside its name as the local bridge
+ * the fields the usual SSH status line shim built (deleted in 2.1.3-beta.40),
+ * with the model's id beside its name as the local bridge
  * gives it, and (2.1.3-beta.34, lane NS) the session's name and the
  * conversation's id. No transcript path, no account label, no usage buckets and no
  * extra usage: a remote path is display text, never the transcript binder's;

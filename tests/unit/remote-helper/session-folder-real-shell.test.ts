@@ -49,8 +49,6 @@ import * as path from 'path'
 import { CMD_FOLDER_ENV, POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_FILE, postConnectFileOf, remoteLaunchSpec, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { remoteFolderProblem } from '../../../src/shared/remote-names'
-import { SETUP_SHELL_WORD_JS, getRemoteSetupCommand, posixStatusLineCommandJs } from '../../../src/main/providers/claude/ssh-shim'
-import { partnerFolderLine } from '../../../src/main/ssh-partner-folder'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -429,94 +427,4 @@ if (WIN) describe('the session\'s folder through cmd.exe and PowerShell on a Win
       }, 120_000)
     }
   })
-})
-
-// Lane L7 part 2g (items B and F): the usual SSH path's own shell lines, on the real sh family.
-// Item B: the status line command the remote setup writes (posixStatusLineCommandJs), whose
-// paths are under the remote home: each a single-quoted word, so the shim and its URL file reach
-// `node` byte for byte, whatever the home holds. A stand-in `node` first on PATH writes its first
-// argument and the two variables the command sets.
-if (POSIX) describe('the usual SSH path\'s lines on the real sh family (lane L7 part 2g)', () => {
-  let bin = ''
-  beforeAll(() => {
-    bin = path.join(base, 'usual-bin')
-    fs.mkdirSync(bin)
-    const node = path.join(bin, 'node')
-    fs.writeFileSync(node, '#!/bin/sh\nif [ -n "$AICC_NODE_OUT" ]; then printf \'%s\\n%s\\n%s\' "$1" "$CCC_STATUS_URL_FILE" "$CLAUDE_MULTI_SESSION_ID" > "$AICC_NODE_OUT"; else cat > /dev/null; fi\n')
-    fs.chmodSync(node, 0o755)
-  })
-
-  const statusCommand = new Function('tmuxPath', 'urlPath', 'shimPath', `${SETUP_SHELL_WORD_JS};return ${posixStatusLineCommandJs('s1', true)}`) as (t: string, u: string, s: string) => string
-
-  for (const sh of SHELLS) {
-    // The fix round: a plain home is the bytes the command always had, bare; the others are one quoted word.
-    for (const name of ['plain_home-1.2', HOSTILE, ...POSIX_ONLY, ...TAKEN]) {
-      it(`${sh}: the status line command under a home named ${JSON.stringify(name)} gives node the shim's path byte for byte`, () => {
-        const home = path.join(base, name)
-        const shim = path.join(home, '.claude', 'conductor-ssh-statusline.js')
-        const url = path.join(home, '.claude', 'ccc-status-s1.url')
-        const r = spawnSync(sh, ['-c', statusCommand('', url, shim)], { cwd: base, env: { PATH: `${bin}:/usr/bin:/bin`, AICC_NODE_OUT: out }, input: '', encoding: 'utf8', timeout: 30_000 })
-        expect(readOut(), `${r.stdout}${r.stderr}`).toBe(`${shim}\n${url}\ns1`)
-        expect(r.status).toBe(0)
-      }, 60_000)
-    }
-  }
-})
-
-// Lane L7 part 2g (item F): the usual SSH path's setup line (getRemoteSetupCommand), exactly as the
-// app types it, and its partner shell's folder line (partnerFolderLine), on the real sh family. A
-// stand-in `node` reads the decoded script and drops it; a stand-in `clear` writes the folder the
-// shell is in. HOME is the test's folder, so `~` is it. A name of the folder rule's set reaches
-// `cd` byte for byte, as `~/<name>`, as a name under the home and as a whole path; a name outside
-// it is refused before any line is made.
-if (POSIX) describe('the usual SSH path\'s cd on the real sh family (lane L7 part 2g)', () => {
-  let bin = ''
-  beforeAll(() => {
-    bin = path.join(base, 'usual-cd-bin')
-    fs.mkdirSync(bin)
-    fs.writeFileSync(path.join(bin, 'node'), '#!/bin/sh\ncat > /dev/null\n')
-    // The folder alone, with no line end after it (`$(...)` drops pwd's own).
-    fs.writeFileSync(path.join(bin, 'clear'), '#!/bin/sh\nprintf \'%s\' "$(pwd)" > "$AICC_CLEAR_OUT"\n')
-    fs.chmodSync(path.join(bin, 'node'), 0o755)
-    fs.chmodSync(path.join(bin, 'clear'), 0o755)
-  })
-  const run = (sh: string, line: string): { status: number | null; why: string } => {
-    const r = spawnSync(sh, ['-c', line], { cwd: base, env: { PATH: `${bin}:/usr/bin:/bin`, HOME: base, AICC_CLEAR_OUT: out }, input: '', encoding: 'utf8', timeout: 30_000 })
-    return { status: r.status, why: `${r.stdout}${r.stderr}` }
-  }
-  const NAMES = [HOSTILE, ...POSIX_ONLY, ...TAKEN]
-  const taken = NAMES.filter((n) => remoteFolderProblem(n, false) === null)
-
-  it('takes the names of the rule\'s set, and they are not all ASCII', () => {
-    expect(taken).toEqual([...POSIX_ONLY.filter((n) => n === '-dash first'), ...TAKEN])
-  })
-
-  for (const sh of SHELLS) {
-    for (const name of taken) {
-      for (const form of [`~/${name}`, name, `<base>/${name}`]) {
-        it(`${sh}: ${JSON.stringify(form)} through the setup line and the partner's line reaches cd byte for byte`, () => {
-          const folder = form.replace('<base>', base)
-          const want = path.join(base, name)
-          const setupLine = getRemoteSetupCommand('s1', folder, null, { includeConductorMcp: false }, 'n1')
-          // Both lines are typed into the remote's line editor: ASCII only, whatever the folder's script (the fix round's MINOR 4).
-          expect(setupLine).toMatch(/^[\x20-\x7e]+$/)
-          const setup = run(sh, setupLine)
-          expect(readOut(), setup.why).toBe(want)
-          expect(setup.status).toBe(0)
-          const partner = partnerFolderLine('s1-partner', { shellOnly: true }, { remotePath: folder })
-          expect(partner).not.toBeNull()
-          expect(partner).toMatch(/^[\x20-\x7e]+\r$/)
-          const typed = run(sh, `${partner!.slice(0, -1)} && clear`)
-          expect(readOut(), typed.why).toBe(want)
-        }, 60_000)
-      }
-    }
-  }
-
-  for (const name of NAMES.filter((n) => !taken.includes(n))) {
-    it(`${JSON.stringify(name)}: refused before a line is made, by the setup line and by the partner's`, () => {
-      expect(() => getRemoteSetupCommand('s1', name, null, { includeConductorMcp: false }, 'n1')).toThrow(/^Refusing to build SSH setup command: the remote directory cannot /)
-      expect(partnerFolderLine('s1-partner', { shellOnly: true }, { remotePath: name })).toBeNull()
-    })
-  }
 })

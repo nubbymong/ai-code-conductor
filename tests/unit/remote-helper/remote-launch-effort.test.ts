@@ -24,92 +24,30 @@
  * settings keys as today's file does (every key but mcpServers, then the
  * app's statusLine and hooks over them).
  *
- * Today's file is made by RUNNING the real setup script (the text the host
- * runs) against an in-memory file system, as ssh-shim-user-settings.test.ts
- * does; the helper's is the Claude Code package's remote launch. Red on
- * 1656fe80: with no effort saved and effortLevel in the host user's settings,
- * the helper tab resolved to the model's default.
+ * The old file is stated as the rule it followed (usualSessionFile): the old
+ * setup script that made it is deleted with the old SSH path (2.1.3-beta.40);
+ * the helper's is the Claude Code package's remote launch. Red on 1656fe80:
+ * with no effort saved and effortLevel in the host user's settings, the
+ * helper tab resolved to the model's default.
  */
 import { describe, it, expect } from 'vitest'
-import * as nodePath from 'path'
-import { generateRemoteSetupScript } from '../../../src/main/providers/claude/ssh-shim'
+
 import { claudeRemoteLaunch, REMOTE_SETTINGS_FILE } from '../../../src/main/providers/claude/remote-launch'
 import type { RemoteHostFile, RemoteLaunchOptions } from '../../../src/main/providers/types'
 
 const HOME = '/home/remote-user'
-const SID = 'sid-effort'
-const NONCE = 'effortNonce1'
-const EUID = 1000
 
-/** Today's per-session settings file for the host user's settings bytes
- *  (null: no file), from the real setup script run in memory. */
-function todaysSessionFile(userSettings: string | null): Record<string, unknown> {
-  const path = nodePath.posix
-  const files = new Map<string, Buffer>()
-  const modes = new Map<string, number>()
-  const settingsPath = path.join(HOME, '.claude', 'settings.json')
-  if (userSettings !== null) files.set(settingsPath, Buffer.from(userSettings, 'utf8'))
-  const err = (code: string, p: string) => Object.assign(new Error(`${code}: ${p}`), { code })
-  const fds = new Map<number, string>()
-  let nextFd = 30
-  const stat = (t: string) => ({ mode: 0o100000 | (modes.get(t) ?? 0o644), uid: EUID, gid: EUID, nlink: 1, isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false })
-  const fs = {
-    constants: { X_OK: 1, W_OK: 2 },
-    mkdirSync: () => {},
-    chmodSync: (p: string, mode: number) => { if (files.has(p)) modes.set(p, mode & 0o7777) },
-    existsSync: (p: string) => files.has(p),
-    accessSync: (p: string, mode?: number) => { if (mode === 2 && files.has(p)) return; throw err('ENOENT', p) },
-    rmSync: (p: string) => { files.delete(p); modes.delete(p) },
-    readFileSync: (p: string, enc?: unknown) => {
-      const b = files.get(p)
-      if (b === undefined) throw err('ENOENT', p)
-      const e = typeof enc === 'string' ? enc : (enc as { encoding?: string } | undefined)?.encoding
-      return e ? b.toString(e as BufferEncoding) : Buffer.from(b)
-    },
-    openSync: (p: string, flags: string, mode?: number) => {
-      if (flags === 'r+') { if (!files.has(p)) throw err('ENOENT', p) } else if (flags === 'wx') {
-        if (files.has(p)) throw err('EEXIST', p)
-        files.set(p, Buffer.alloc(0))
-        modes.set(p, (mode ?? 0o666) & ~0o022)
-      } else throw new Error(`harness: unexpected open flags ${flags}`)
-      fds.set(nextFd, p)
-      return nextFd++
-    },
-    fchmodSync: (fd: number, mode: number) => { modes.set(fds.get(fd)!, mode & 0o7777) },
-    fstatSync: (fd: number) => stat(fds.get(fd)!),
-    fchownSync: () => {},
-    closeSync: (fd: number) => { fds.delete(fd) },
-    writeFileSync: (p: string | number, c: unknown, opts?: Record<string, unknown>) => {
-      const body = Buffer.isBuffer(c) ? Buffer.from(c) : Buffer.from(String(c), 'utf8')
-      const t = typeof p === 'number' ? fds.get(p)! : p
-      if (typeof p !== 'number' && opts?.flag === 'wx' && files.has(t)) throw err('EEXIST', t)
-      if (!files.has(t)) modes.set(t, ((opts?.mode as number | undefined) ?? 0o666) & ~0o022)
-      files.set(t, body)
-    },
-    appendFileSync: () => {},
-    realpathSync: (p: string) => { if (!files.has(p) && /\.json$/.test(p)) throw err('ENOENT', p); return p },
-    statSync: (p: string) => { if (!files.has(p)) throw err('ENOENT', p); return stat(p) },
-    lstatSync: (p: string) => { if (!files.has(p)) throw err('ENOENT', p); return stat(p) },
-    renameSync: (a: string, b: string) => { const v = files.get(a); if (v === undefined) throw err('ENOENT', a); files.set(b, v); files.delete(a) },
-  }
-  const childProcess = {
-    execSync: () => { throw new Error('not found') },
-    execFileSync: () => { throw new Error('not found') },
-    spawn: () => { throw new Error('not in this test') },
-  }
-  const req = (name: string): unknown => {
-    if (name === 'fs') return fs
-    if (name === 'os') return { homedir: () => HOME }
-    if (name === 'path') return path
-    if (name === 'child_process') return childProcess
-    throw new Error(`harness: unexpected require ${name}`)
-  }
-  const proc = { env: {}, pid: 4242, geteuid: () => EUID, stdout: { write: () => true } }
-  // eslint-disable-next-line no-new-func -- deliberate: the host's own script, run in memory.
-  new Function('require', 'process', generateRemoteSetupScript(SID, null, { includeConductorMcp: false }, NONCE, '~'))(req, proc)
-  const out = files.get(path.join(HOME, '.claude', `settings-${SID}.json`))
-  if (!out) throw new Error('the setup wrote no per-session settings file')
-  return JSON.parse(out.toString('utf8')) as Record<string, unknown>
+/** The per-session settings file the usual SSH setup made for the host user's
+ *  settings bytes (null: no file), stated as the rule it followed (that setup
+ *  is deleted, 2.1.3-beta.40): every top-level key of the user's settings.json
+ *  but mcpServers, a file that is not a JSON object giving none. */
+function usualSessionFile(userSettings: string | null): Record<string, unknown> {
+  if (userSettings === null) return {}
+  let parsed: unknown
+  try { parsed = JSON.parse(userSettings) } catch { return {} }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+  const { mcpServers: _ignored, ...kept } = parsed as Record<string, unknown>
+  return kept
 }
 
 const HELPER = {
@@ -157,8 +95,8 @@ function runsAt(args: readonly string[], flagFile: Record<string, unknown>, user
   }
 }
 
-/** Today's SSH launch line passes --effort and --model from the saved
- *  options only (pty-manager.ts, the SSH branch's claudeAppFlags). */
+/** The usual SSH launch line (deleted, 2.1.3-beta.40) passed --effort and
+ *  --model from the saved options only. */
 const todaysArgs = (saved: Saved): string[] => [
   ...(saved.effortLevel ? ['--effort', saved.effortLevel] : []),
   ...(saved.model ? ['--model', saved.model] : []),
@@ -169,7 +107,7 @@ type Saved = Pick<RemoteLaunchOptions, 'effortLevel' | 'model'>
 describe('the model of Claude Code\'s effort agrees with the host line', () => {
   const user = { effortLevel: 'xhigh', model: 'fable[1m]' }
   it('today\'s SSH tab, no effort saved: xhigh (its session file carries the user\'s effortLevel)', () => {
-    expect(runsAt(todaysArgs({}), todaysSessionFile(JSON.stringify(user)), user)).toEqual({ effort: 'xhigh', model: 'fable[1m]' })
+    expect(runsAt(todaysArgs({}), usualSessionFile(JSON.stringify(user)), user)).toEqual({ effort: 'xhigh', model: 'fable[1m]' })
   })
   it('beta.17\'s helper tab, no session file: the model\'s default, the user\'s model', () => {
     expect(runsAt([], {}, user)).toEqual({ effort: 'the model\'s default', model: 'fable[1m]' })
@@ -197,7 +135,7 @@ describe('a helper tab runs at the effort and model today\'s SSH tab runs at, fo
     for (const [savedName, saved] of SAVED) {
       it(`host settings: ${hostName}; ${savedName}`, () => {
         const text = host === null ? null : JSON.stringify(host)
-        const today = todaysSessionFile(text)
+        const today = usualSessionFile(text)
         const helper = helperLaunch(saved, text)
         expect(runsAt(helper.args, helper.file, host ?? {})).toEqual(runsAt(todaysArgs(saved), today, host ?? {}))
         // The same flags from the saved options.
@@ -210,7 +148,7 @@ describe('a helper tab runs at the effort and model today\'s SSH tab runs at, fo
   it('every key of the user\'s own settings today\'s file carries, the helper\'s carries with the same value (the app\'s statusLine and hooks aside)', () => {
     for (const [, host] of HOST_SETTINGS) {
       const text = host === null ? null : JSON.stringify(host)
-      const { statusLine: _a, hooks: _b, ...today } = todaysSessionFile(text)
+      const { statusLine: _a, hooks: _b, ...today } = usualSessionFile(text)
       const { statusLine: _c, hooks: _d, ...helper } = helperLaunch({}, text).file
       expect(helper).toEqual(today)
     }

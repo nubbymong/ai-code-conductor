@@ -211,8 +211,8 @@ const BARE_FOLDER_OPERAND_RE = /^(?:~(?:\/[A-Za-z0-9_./-]*)?|[A-Za-z0-9_./-]+)$/
 
 /** Lane L7 part 2g (item F): a session folder of the folder rule's set
  *  (remoteFolderProblem) as one operand of a POSIX shell's `cd --`, for the
- *  usual SSH path's setup line (ssh-shim.ts getRemoteSetupCommand) and its
- *  partner shell's line (ssh-partner-folder.ts partnerFolderLine). A folder
+ *  old SSH path's setup line and its partner shell's line (both deleted in
+ *  2.1.3-beta.40). A folder
  *  of the old bare set stays bare (`/srv/app`, `~/repo`). Any other is
  *  single-quoted, a single quote in it closed, given escaped and opened
  *  again (`'\''`), with a leading `~/` left outside the quotes, so the shell

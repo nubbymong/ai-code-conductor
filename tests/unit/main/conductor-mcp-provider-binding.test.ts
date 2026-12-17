@@ -189,7 +189,7 @@ describe('token issue sites', () => {
   it('no source outside the server names the direct minting function', () => {
     const files = Object.keys(SOURCES)
     expect(files.length).toBeGreaterThan(200)
-    expect(files.some((f) => f.endsWith('/src/main/providers/claude/ssh-shim.ts'))).toBe(true)
+    expect(files.some((f) => f.endsWith('/src/main/providers/claude/statusline.ts'))).toBe(true)
     const offenders = files.filter((f) => !f.endsWith('/src/main/conductor-mcp-server.ts') && /\bmcpSessionToken\b/.test(SOURCES[f]))
     expect(offenders).toEqual([])
   })

@@ -52,9 +52,6 @@ import type { StatuslineData } from '../../../shared/types'
  * - Claude Code on this computer: the bridge's update
  *   (providers/claude/statusline.ts: cost.total_cost_usd and
  *   rate_limits.five_hour / seven_day, the usage gather filling a gap).
- * - Claude Code over SSH on the usual path: the remote shim's update, by the
- *   /status tunnel or the CMSTATUS sentinel (providers/claude/ssh-shim.ts),
- *   the same fields.
  * - Claude Code through the session helper: claudeRemoteStatusLine
  *   (providers/claude/remote-launch.ts), the same fields.
  * - Codex on this computer: its rollout telemetry

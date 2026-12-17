@@ -24,7 +24,7 @@ import type { SshRuntime } from './types'
 // Docker/podman container-name charset (both engines enforce this on create).
 // Exported because the End path revalidates the SAME name independently before
 // interpolating it into the in-container kill command (buildContainerKillCommand,
-// ssh-shim.ts) — a second boundary, but deliberately not a second COPY of the
+// the old SSH path's, now frozen in main/upgrade/end-left-tmux.ts) — a second boundary, but deliberately not a second COPY of the
 // charset, which could drift from this one.
 export const CONTAINER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 // The conservative charset the SSH remotePath used before lane L7 part 2g
@@ -34,7 +34,7 @@ const CONTAINER_DIR_RE = /^[A-Za-z0-9_./~-]+$/
 // The entry nonce is interpolated into a shell line (inside single quotes, as a
 // printf ARGUMENT and an env-var VALUE). randomId() is lowercase hex; anything
 // else is refused rather than quoted, so no quoting rule ever has to be right.
-// The End sudo sentinel's nonce (buildContainerKillCommand, ssh-shim.ts) rides
+// The End sudo sentinel's nonce (containerKillCommand, main/upgrade/end-left-tmux.ts) rides
 // the End line as a bare printf argument and a RegExp part under the same rule,
 // so it checks against this one constant rather than a copy of it.
 export const ENTRY_NONCE_RE = /^[a-z0-9]{8,64}$/
@@ -259,8 +259,8 @@ export function parseDockerPostCommand(postCommand: string): SshRuntime | null {
 
 /**
  * The session id as every per-session remote file name carries it: each
- * character outside [A-Za-z0-9_-] becomes `_` (the rule ssh-shim.ts applies
- * when it writes `settings-<id>.json`, `mcp-<id>.json`, `ccc-status-<id>.url`
+ * character outside [A-Za-z0-9_-] becomes `_` (the rule the old SSH setup applied
+ * when it wrote `settings-<id>.json`, `mcp-<id>.json`, `ccc-status-<id>.url`
  * and the attention files `ccc-attn-<id>.key` and `ccc-attn-<id>.up`). The
  * one copy of that rule the in-container stop script below uses, so the kill
  * pattern and the file names cannot disagree.
@@ -286,7 +286,7 @@ export function containerSessionKillPattern(sessionId: string): string {
  * `sh -c`: remove the session's files (its settings, MCP config and status
  * URL, and the attention hook's key and marker), then `exec pkill` the anchored
  * pattern above. The ONE builder for it: the End path's in-container kill
- * (buildContainerKillCommand, ssh-shim.ts) and the command the End notice
+ * (containerKillCommand, main/upgrade/end-left-tmux.ts) and the command the End notice
  * shows (manualContainerStopCommand) both embed this, so the two cannot
  * differ. The order is load-bearing (see buildContainerKillCommand, point 1):
  * the `sh -c` running this has the marker in its own argv, so the files go

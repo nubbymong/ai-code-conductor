@@ -108,7 +108,6 @@ const fakeProvider = Object.assign(Object.create(ClaudeProvider.prototype) as ob
   buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-  getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
 }) as unknown as import('../../../src/main/providers/types').SessionProvider
 
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never

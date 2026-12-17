@@ -63,7 +63,7 @@ import { FakeWindowsSsh } from './fake-ssh-windows'
 const fakeProvider = {
   id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   remoteLaunch: claudeRemoteLaunch,
   runScreen: CLAUDE_RUN_SCREEN,
 } as unknown as SessionProvider

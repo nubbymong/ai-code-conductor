@@ -64,9 +64,6 @@ const sshProvider = Object.assign(Object.create(ClaudeProvider.prototype) as obj
   listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }),
   configureMcpServer: async () => {},
-  getSshSettingsPath: () => '',
-  getSshMcpConfigPath: () => '',
-  configureRemoteSettings: () => '',
   deliverStatusline: () => {},
 })
 const fakeWin = { webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } }, isDestroyed: () => false } as never

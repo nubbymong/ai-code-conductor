@@ -10,20 +10,18 @@
 //    clipboard did not take: no key, and the hint says it was not written.
 //  - The text chord (Ctrl+V with no text): only a picture pastes; a copied
 //    file or nothing answers no picture.
-//  - A tab on the old SSH path: a press from outside the terminal saves the
-//    picture and answers the fetch request by its file name, never its path;
-//    a press in the terminal takes nothing.
-//  - A helper tab before phase 5's route: the same request from outside the
-//    terminal, "not available yet" in it, nothing to paste for the text
-//    chord; with the route registered, the route.
+//  - A helper tab before phase 5's route: the picture saved and the request
+//    by its file name from outside the terminal, "not available yet" in it,
+//    nothing to paste for the text chord; with the route registered, the route.
 //  - Snap: the picture onto the clipboard for every kind of session (Q1),
 //    then the key and the sentence on this computer, the request by file
-//    name elsewhere; a picture the clipboard did not take, nothing pasted.
+//    name for a helper tab with no route; a picture the clipboard did not
+//    take, nothing pasted.
 //    No path in any answer or door call, on Rectangle's and Window's
 //    sentences alike. Since 2.1.3-beta.32 (plan L2.1, L2.2)
 //    the picture comes from memory: a Snap to a tab on this computer, or to
-//    a helper tab through its route, writes no file; one to a tab on the old
-//    SSH path writes the one fetch file it asks for (saveFetchPicture), and
+//    a helper tab through its route, writes no file; one to a helper tab with
+//    no route writes the one fetch file it asks for (saveFetchPicture), and
 //    a fetch file that cannot be written pastes nothing.
 //  - Snap's token is taken for the press's own session (review round 1,
 //    R1-2).
@@ -322,29 +320,7 @@ describe('a Claude Code or Codex session on this computer', () => {
   })
 })
 
-describe('a tab on the old SSH path (Q9), and a helper tab before phase 5\'s route', () => {
-  it('old SSH path, from outside the terminal: the picture saved and the request by file name, never its path', async () => {
-    where = 'ssh'
-    const r = await press('image', false)
-    expect(r).toEqual({ outcome: 'fetch', filename: 'clipboard-1-abcd.jpg' })
-    expect(saves).toBe(1)
-    expect(JSON.stringify(r)).not.toMatch(/\\\\|res/)
-    expect(door).toEqual([])
-  })
-
-  it('old SSH path, a press in the terminal, or the text chord: nothing taken, nothing saved', async () => {
-    where = 'ssh'
-    expect(await press('image', true)).toMatchObject({ reason: 'no-picture' })
-    expect(await press('text', true)).toMatchObject({ reason: 'no-picture' })
-    expect(saves).toBe(0)
-  })
-
-  it('old SSH path, nothing to save: the hint', async () => {
-    where = 'ssh'
-    saved = { error: 'too-large' }
-    expect(await press('image', false)).toMatchObject({ outcome: 'not-pasted', reason: 'too-large' })
-  })
-
+describe('a helper tab before phase 5\'s route', () => {
   it('a helper tab with no remote route: the request from outside the terminal, "not available yet" in it, nothing to paste for the text chord', async () => {
     where = 'helper'
     expect(await press('image', false)).toEqual({ outcome: 'fetch', filename: 'clipboard-1-abcd.jpg' })
@@ -384,21 +360,19 @@ describe('Snap\'s picture (2.1.5)', () => {
     }
   })
 
-  it('a tab on the old SSH path or a helper tab with no route: the picture still onto this computer\'s clipboard (Q1), one fetch file written, and the request by its name', async () => {
-    for (const w of ['ssh', 'helper'] as const) {
-      where = w
-      written = []
-      fetchSaves = []
-      const pic = picture()
-      expect(await paste.pasteSnapPicture('s1', pic, SNAP_RECTANGLE_SENTENCE), w).toEqual({ outcome: 'fetch', filename: 'screenshot-1700000000000-abcd1234-temp.jpg' })
-      expect(written, w).toHaveLength(1)
-      expect(fetchSaves, w).toEqual([pic])
-    }
+  it('a helper tab with no route: the picture still onto this computer\'s clipboard (Q1), one fetch file written, and the request by its name', async () => {
+    where = 'helper'
+    written = []
+    fetchSaves = []
+    const pic = picture()
+    expect(await paste.pasteSnapPicture('s1', pic, SNAP_RECTANGLE_SENTENCE)).toEqual({ outcome: 'fetch', filename: 'screenshot-1700000000000-abcd1234-temp.jpg' })
+    expect(written).toHaveLength(1)
+    expect(fetchSaves).toEqual([pic])
     expect(door).toEqual([])
   })
 
   it('a fetch file that cannot be written: nothing to paste, and no request', async () => {
-    where = 'ssh'
+    where = 'helper'
     fetchThrows = true
     expect(await paste.pasteSnapPicture('s1', picture(), SNAP_RECTANGLE_SENTENCE)).toMatchObject({ outcome: 'not-pasted', reason: 'no-picture' })
     expect(door).toEqual([])

@@ -66,7 +66,7 @@ import { recordOutputReaders, entriesOf } from '../../helpers/session-output-rea
 const base = {
   resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
 }
 // Claude Code's, for the usual path's own case; Codex's with its package's remote launch.
 const claudeProvider = { ...base, id: 'claude', displayName: 'Claude', remoteLaunch: claudeRemoteLaunch } as unknown as SessionProvider

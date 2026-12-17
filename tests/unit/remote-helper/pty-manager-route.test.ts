@@ -72,7 +72,7 @@ import { recordOutputReaders, entriesOf, type OutputReaders } from '../../helper
 const fakeProvider = {
   id: 'claude', displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   // The Claude package's own remote launch (2.1.3-beta.18 section 2).
   remoteLaunch: claudeRemoteLaunch,
   runScreen: CLAUDE_RUN_SCREEN,

@@ -95,8 +95,8 @@ export const CAPABILITY_OPERATION: Readonly<Record<CapabilityKey, CapabilityBack
   'session.cloud': null,
   // 2.1.3-beta.25 phase 2: a session on another machine
   // runs through the session helper there by the provider's remote launch
-  // (its `launch`, a dotted member), for Codex only that way; no longer the
-  // usual SSH path's configureRemoteSettings, which Codex never gets.
+  // (its `launch`, a dotted member), for Codex only that way; the usual SSH
+  // path is deleted (2.1.3-beta.40).
   'session.ssh': { sessionMethod: 'remoteLaunch.launch' },
 }
 

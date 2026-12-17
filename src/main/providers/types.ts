@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
-import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, SshRuntime, StatuslineData, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
@@ -1182,7 +1182,7 @@ export interface SessionProvider {
   /** Optional -- Claude only: the session's statusline POST URL on the
    *  conductor MCP server ('' while the server is not bound or the MCP is off;
    *  throws rather than build a URL that fails its charset guard). */
-  statusPostUrl?(sessionId: string, remoteMcpPort: number | undefined, mcpPort: number, includeConductorMcp: boolean): string
+  statusPostUrl?(sessionId: string, mcpPort: number, includeConductorMcp: boolean): string
   /** Optional -- Codex: remove the conductor block an older build wrote into
    *  the user's own provider config; the MCP server asks at start and stop. */
   removeLegacyMcpServerConfig?(): void
@@ -1562,79 +1562,4 @@ export interface ClipboardPasteRule {
    *  module awaits it before the key. Absent: the CLI reads the clipboard
    *  itself. */
   clipboardToolMissing?(platform: NodeJS.Platform): boolean | Promise<boolean>
-}
-
-export interface SshCapableProvider extends SessionProvider {
-  getSshSettingsPath(sessionId: string): string
-  /**
-   * Path to the per-session MCP config file on the remote, passed via
-   * `claude --mcp-config <path>`. Mirrors getSshSettingsPath but for the
-   * canonical mcpServers registry (since Claude CLI ignores mcpServers in
-   * --settings files).
-   */
-  getSshMcpConfigPath(sessionId: string): string
-  /** Returns shell command to write settings + statusline shim on remote.
-   *  opts mirror the renderer master switches (absent = on):
-   *  includeStatusLine=false omits the statusLine stanza; includeConductorMcp=false
-   *  writes an empty remote mcpServers (no built-in tools). includeAttention
-   *  (absent = OFF, unlike the two above) gives the remote Claude the command
-   *  hook that carries its attention events back over the terminal
-   *  (ssh-attention.ts).
-   *  `nonce` (#242 finding F1 (b)): host-generated per-session random token
-   *  (randomId(), src/shared/id.ts) baked into the `setup ok` sentinel this
-   *  command's script emits -- required, not optional, so a caller cannot
-   *  silently regress to the pre-nonce sentinel shape. */
-  configureRemoteSettings(
-    sessionId: string,
-    remotePath: string,
-    hooksConfig: { port: number; secret: string } | null,
-    opts: { includeStatusLine?: boolean; includeConductorMcp?: boolean; remoteMcpPort?: number; includeAttention?: boolean } | undefined,
-    nonce: string,
-  ): string
-  /** configureRemoteSettings for a Windows remote (cmd.exe), same contract. */
-  windowsRemoteSetupCommand(
-    sessionId: string,
-    opts: { includeStatusLine?: boolean; includeConductorMcp?: boolean; remoteMcpPort?: number } | undefined,
-    nonce: string,
-  ): string
-  /** The launch line on a Windows remote, every variable set cmd.exe's way. */
-  windowsLaunchCommand(input: { sessionId: string; envPrefixVars: string[]; extraFlags: string; continueFlag: string }): string
-  /** The POSIX command that removes the per-session files a session planted
-   *  on the remote; run over its own ssh exec when the session is closed. */
-  remoteSessionCleanupCommand(sessionId: string): string
-  /** The same removal on a Windows remote (cmd.exe or PowerShell); run over
-   *  its own ssh exec on End and on a close. */
-  windowsRemoteSessionCleanupCommand(sessionId: string): string
-  /** The line a persistent (tmux) session writes before its launch to point
-   *  the remote statusline at the staged tmux binary. */
-  tmuxBinPatchCommand(sessionId: string): string
-  /** End remote: kills exactly this session's tmux session and removes its
-   *  per-session files (run over its own ssh exec). */
-  remoteTmuxKillCommand(sessionId: string): string
-  /** End remote: the in-container kill for a container runtime, '' for none.
-   *  `sudoProbeNonce`: printed in a sentinel when sudo cannot elevate. */
-  containerKillCommand(sessionId: string, runtime: SshRuntime | undefined, opts?: { hasSudoPassword?: boolean; sudoProbeNonce?: string }): string
-  /** End remote: whether `output` carries this End's sudo sentinel. */
-  parseEndSudoSentinel(output: string, nonce: string): boolean
-  /** The last line of `data`, escapes stripped, as a shell-prompt candidate;
-   *  '' when it is too long to be one or is the provider's own composer. */
-  lastPromptLine(data: string): string
-  /** SessionProvider.detectUiRunning with `commandSent` REQUIRED on the SSH
-   *  surface: before the launch command is written only the strict reading
-   *  applies, so a remote shell prompt that draws the composer glyph or box
-   *  characters is never read as the UI. A call that drops the argument does
-   *  not compile here (WP2 PR 4 review, A1-Q1). */
-  detectUiRunning(data: string, commandSent: boolean): boolean
-  /** Whether the end of `data` is a bare shell prompt (the CLI has exited). */
-  looksLikeShellPromptTail(data: string): boolean
-}
-
-/** Type guard. It tells the one SSH-capable provider (Claude) apart from the
- *  rest by three members only that provider has; it does not vouch for the
- *  others. Every member is enforced at compile time on the class that
- *  implements SshCapableProvider (ClaudeProvider), and a registered package's
- *  session surface is that class; test fakes that drive only the spawn branch
- *  carry these three. */
-export function isSshCapable(p: SessionProvider): p is SshCapableProvider {
-  return 'getSshSettingsPath' in p && 'getSshMcpConfigPath' in p && 'configureRemoteSettings' in p
 }

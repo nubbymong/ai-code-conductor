@@ -1,13 +1,14 @@
 /**
  * THE ENDER (2.1.3-beta.38, the upgrade migration): ends a session an older
  * build left running under tmux on a machine, from the update flow's
- * machines page (its End), without the old session code. beta.39 deletes
- * that code; these builders are frozen copies of it (providers/claude/
- * ssh-shim.ts: buildRemoteTmuxKillCommand, buildRemoteSessionCleanupCommand,
- * buildWindowsRemoteSessionCleanupCommand, buildContainerKillCommand; and
- * ssh-tmux.ts safeSid), held equal to it while both exist by
- * tests/unit/upgrade/end-left-tmux-parity.test.ts, which also pins their
- * text so the copies stand alone once the old code is gone.
+ * machines page (its End), without the old session code. beta.40 deleted
+ * that code; these builders are frozen copies of it (the old
+ * providers/claude/ssh-shim.ts: buildRemoteTmuxKillCommand,
+ * buildRemoteSessionCleanupCommand, buildWindowsRemoteSessionCleanupCommand,
+ * buildContainerKillCommand; and the old ssh-tmux.ts safeSid), held equal to it
+ * until then by a parity test; tests/unit/upgrade/end-left-tmux-parity.test.ts
+ * now pins their text and one digest of every line they build, so the copies
+ * stand alone.
  *
  * Its rules:
  * - The session id reaches a command only as safeSid's output

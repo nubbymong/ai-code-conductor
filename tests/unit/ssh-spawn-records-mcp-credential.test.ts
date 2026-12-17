@@ -56,9 +56,6 @@ const fakeProvider = {
   listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }),
   configureMcpServer: async () => {},
-  getSshSettingsPath: () => '',
-  getSshMcpConfigPath: () => '',
-  configureRemoteSettings: () => '',
 } as unknown as SessionProvider
 
 const fakeWin = { webContents: { send() {} }, isDestroyed: () => false } as never

@@ -58,7 +58,6 @@ const fakeProvider = Object.assign(Object.create(ClaudeProvider.prototype) as ob
   buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
   resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-  getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
 }) as unknown as SessionProvider
 
 const sent: Array<[string, unknown]> = []
