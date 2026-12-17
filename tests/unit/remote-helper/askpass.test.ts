@@ -697,6 +697,22 @@ describe('an askpass program whose lookup is still running', () => {
     slow.finish(null)
     expect(await waiting).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
   })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5, round 2): an ssh already known to be too old is the app's problem whether or not the program's lookup runs; the lookup
+  // only holds back the folder's name, which is not known yet.
+  it('an ssh already known to be too old is said while the lookup runs, and still once it ended with a copy', async () => {
+    const slow = slowCopy()
+    const { b } = broker({ ...base, platform: 'win32', olderRule: false, copyProgram: slow.copyProgram })
+    b.noteVersion([8, 1])
+    expect(b.problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+    await slow.begun
+    expect(b.problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+    expect(b.sshTooOld()).toBe(true)
+    slow.finish(copyOf())
+    await b.warm()
+    expect(b.problem()).toBe(ASKPASS_TEXT.oldSsh([8, 1]))
+    expect(b.sshTooOld()).toBe(true)
+  })
 })
 
 // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): a copy that failed (a slow PowerShell, a busy file) is not final for the run. It is tried
@@ -767,6 +783,54 @@ describe('an owner-only copy that failed once', () => {
     now += ASKPASS_COPY_RETRY_MS * 10
     expect(bare.b.problem()).toBe(ASKPASS_TEXT.nonAscii)
     expect(asked).toEqual([])
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5, round 2): the timed retry belongs to the tab's own ask (problem), which is where a password tab is judged. A lease
+  // waits for a lookup that runs, and starts one only where none has run for the program or a press brought the retry forward, so an ssh to a
+  // machine that keeps no password never waits for the copy of a program it will not use.
+  it('a lease to a machine that keeps no password does not try the copy again once the wait has passed; the tab\'s own ask does', async () => {
+    let now = 1_000_000
+    let calls = 0
+    const { b } = broker({ program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null, now: () => now, copyProgram: async () => (++calls === 1 ? null : copyOf()) }, { none: true })
+    await b.warm()
+    expect(calls).toBe(1)
+    now += ASKPASS_COPY_RETRY_MS * 3
+    expect(await b.lease(T, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii) })
+    expect(await b.lease(T, [9, 5])).toEqual({ keyOnly: ASKPASS_TEXT.cannotAsk(ASKPASS_TEXT.nonAscii) })
+    expect(calls).toBe(1)
+    // The tab's ask finds its time come and starts the retry, once; the lease that follows waits for it and gets the copy.
+    expect(b.problem()).toBeNull()
+    const l = await b.lease(T, [9, 5])
+    expect(calls).toBe(2)
+    expect(l).toBeNull()
+    expect(b.problem()).toBeNull()
+  })
+
+  it('a lease whose credential read ends after the wait is not handed out with no program: key sign-in with its note, and no retry starts under it', async () => {
+    let now = 1_000_000
+    let calls = 0
+    const { b } = broker({
+      program: () => NON_ASCII, needsAsciiProgram: true, shortPath: async () => null, now: () => now,
+      // The read of the saved password is where the time passes; a retry that began now would never end.
+      password: () => { now += ASKPASS_COPY_RETRY_MS; return { password: SECRET } },
+      copyProgram: async () => { calls++; return calls === 1 ? null : new Promise<null>(() => {}) },
+    })
+    await b.warm()
+    expect(calls).toBe(1)
+    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
+    expect(calls).toBe(1)
+  })
+
+  it('a program that is no longer the one that was looked up at the last step of a lease is not handed out: key sign-in with its note', async () => {
+    let program = NON_ASCII
+    const OTHER = NON_ASCII.replace('rgen', 'rgen2')
+    const { b } = broker({
+      program: () => program, needsAsciiProgram: true, shortPath: async () => null, copyProgram: async () => copyOf(),
+      // The jump check is where the program changes under the lease (the app's folder moved while ssh's configuration was read).
+      jump: async () => { program = OTHER; return false },
+    })
+    const l = await b.lease(T, [9, 5])
+    expect(l).toEqual(keyOnly(ASKPASS_TEXT.nonAscii))
   })
 })
 
