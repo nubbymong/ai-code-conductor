@@ -117,7 +117,10 @@ rotation backup, the whoami and access-list starts), claude-account-identity.ts 
 owner-only-folders.ts (the native tools now start from the file thread), account web sessions answered
 from memory, two owner-only files written from a worker (mode 0600, exclusive create, staged name never
 followed through a link), the worker's folder identity check, and the worker's `run` job (two system
-programs only, absolute path, no shell). No finding of an unfixed vulnerability was made.
+programs only, no shell, jobs from the main process alone). The worker itself checks that the path is
+absolute and that its file name is whoami.exe or icacls.exe; that the folder is the system folder is the
+main process's doing (systemFolder), which a later pass may want the worker to check as well.
+No finding of an unfixed vulnerability was made.
 
 ### What this pull request leaves for later
 
