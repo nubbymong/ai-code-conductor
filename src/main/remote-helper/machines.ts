@@ -431,8 +431,10 @@ interface RecordsFile {
 export interface MachineStore {
   /** The records as stored; null only when there are none yet (no file).
    *  Throws when they are there but do not read. A write still on its way
-   *  reads as written. */
-  read(): unknown
+   *  reads as written. `fresh`: from the file, not from what a store kept in
+   *  memory remembers (the read a WRITE is built on: it writes the whole list,
+   *  so a machine added by another copy since the last check must be in it). */
+  read(opts?: { fresh?: boolean }): unknown
   /** Keep `value`. The file's write settles once it is on the disk
    *  (2.1.3-beta.34: its flush off the main thread); one in memory may
    *  answer at once. */
@@ -465,7 +467,10 @@ export const RECORDS_UNREAD = 'the remote machines file does not read; it was le
  *  change made by another copy of the app is seen after the check config-kept.ts (d)
  *  describes. What the caller gets is a fresh parse of the text each time. Without `kept`
  *  it is as it was: the file is read at every call. The only writer of the file is this
- *  store. */
+ *  store, but a copy of the app run beside this one on the same data folder, a hand edit
+ *  or a restore may change it, and RemoteMachines writes the whole list: the read a write
+ *  is built on is `fresh` (it reads the file and keeps what it read), so no machine added
+ *  that way is lost by the next rename, add or check. */
 export function fileStore(file: string, kept?: KeptIo): MachineStore {
   let pending: { text: string } | null = null
   let chain: Promise<void> = Promise.resolve()
@@ -482,9 +487,9 @@ export function fileStore(file: string, kept?: KeptIo): MachineStore {
     await fs.promises.rename(tmp, file)
   }
   return {
-    read: () => {
+    read: (opts) => {
       if (pending) return JSON.parse(pending.text)
-      if (kept) {
+      if (kept && !opts?.fresh) {
         const text = keptText(KEPT_RECORDS_KEY, file, kept)
         if (text !== null) {
           try {
@@ -1618,8 +1623,8 @@ export class RemoteMachines {
   /** The records. Only none at all (null) makes this install's id and writes
    *  it; records that are there but do not read, or hold no valid install id or
    *  list, throw and are left as they are. */
-  private load(): RecordsFile {
-    const raw = this.deps.store.read()
+  private load(fresh = false): RecordsFile {
+    const raw = this.deps.store.read(fresh ? { fresh: true } : undefined)
     if (raw === null) {
       const made: RecordsFile = { v: 1, installId: this.rand(), machines: [] }
       this.saveSoon(made, 'the new install id')
@@ -1682,7 +1687,7 @@ export class RemoteMachines {
    */
   noteJobReading(did: string, reading: WindowsJobReading): void {
     if (!isWindowsJobReading(reading)) return
-    const f = this.load()
+    const f = this.load(true)
     const m = f.machines.find((x) => x.did === did)
     if (!m || m.flavour !== 'windows' || m.jobReading === reading) return
     f.machines = f.machines.map((x) => (x.did === did ? { ...x, jobReading: reading } : x))
@@ -1732,7 +1737,7 @@ export class RemoteMachines {
   addContainers(did: string, entries: readonly ContainerEntry[]): { added: number; saved: Promise<boolean> } {
     const none = { added: 0, saved: Promise.resolve(true) }
     if (entries.length === 0) return none
-    const f = this.load()
+    const f = this.load(true)
     const m = f.machines.find((x) => x.did === did)
     if (!m) return none
     const have = m.containers ?? []
@@ -1995,7 +2000,7 @@ export class RemoteMachines {
         try { kept = this.deps.machinePassword?.save(did, p.password) === true } catch { kept = false }
         if (!kept) this.deps.log(`[remote-helper] ${key} (${did.slice(0, 8)}): its password could not be kept in the credential store; its next sign-in asks for it`)
       }
-      const f = this.load()
+      const f = this.load(true)
       f.machines = [...f.machines.filter((m) => m.did !== did), added]
       await this.save(f)
       this.deps.log(`[remote-helper] added ${key} (${did.slice(0, 8)}): ${added.check.ok ? 'checked' : `not checked: ${added.check.detail ?? ''}`}`)
@@ -2038,7 +2043,7 @@ export class RemoteMachines {
       const b = await this.deps.bundled()
       if (!b.ok) return { result: { ok: false, message: b.why } }
       const made = await this.provision({ did: m.did, target: { host: m.host, port: m.port, user: m.user }, label: m.label, helpers: b.helpers, first: false, addedAt: m.addedAt, known: m })
-      const f = this.load()
+      const f = this.load(true)
       // 2.1.3-beta.32 (plan D39, D43): its name as it is now (a rename made
       // while the Check ran counts), then what the Check read (namedRecord).
       const cur = f.machines.find((x) => x.did === m.did) ?? m
@@ -2161,7 +2166,7 @@ export class RemoteMachines {
     {
       const swept = await this.sweep({ host: m.host, port: m.port, user: m.user }, m.did, this.installId(), m.helper, launchHash(m), scriptHostOf(m))
       const kept = swept.copies.kept.length
-      const f = this.load()
+      const f = this.load(true)
       const cur = f.machines.find((x) => x.did === m.did)
       // A copy it removed is named in the log (sweep); a sweep cut short keeps the count.
       const answered = swept.answered === true
@@ -2187,7 +2192,7 @@ export class RemoteMachines {
     const problem = machineNameProblem(name)
     if (problem) return { ok: false, message: MACHINE_TEXT.nameRefused(problem), messageCode: 'name-refused', messageData: reasonDataText(problem) }
     const n = (name as string).trim()
-    const f = this.load()
+    const f = this.load(true)
     const cur = f.machines.find((x) => x.did === m.did)
     if (!cur) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
     const named = n ? withNameOf(cur, { label: n, hostName: cur.hostName, customName: true }) : withNameOf(cur, { label: ownName(cur), hostName: cur.hostName })
@@ -2210,7 +2215,7 @@ export class RemoteMachines {
   async saveContainer(req: unknown): Promise<RemoteActionResult> {
     const r = readContainerSave(req)
     if (!r) return { ok: false, message: CONTAINER_SAVE_REFUSED, messageCode: 'refused' }
-    const f = this.load()
+    const f = this.load(true)
     const cur = f.machines.find((x) => x.did === r.did)
     if (!cur) return { ok: false, message: MACHINE_TEXT.notFound, messageCode: 'machine-not-listed' }
     const have = cur.containers ?? []
@@ -2285,7 +2290,7 @@ export class RemoteMachines {
 
   /** The machine off the list, and what the app keeps of it for the run. */
   private async forget(m: RemoteMachineRecord): Promise<void> {
-    const f = this.load()
+    const f = this.load(true)
     f.machines = f.machines.filter((x) => x.did !== m.did)
     await this.save(f)
     try { this.deps.forgotten?.(m.did) } catch { /* the app's own */ }
