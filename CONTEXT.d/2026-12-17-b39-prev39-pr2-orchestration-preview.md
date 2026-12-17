@@ -218,7 +218,9 @@ itself and there is no workaround to offer); tips-library.ts (one tip, no button
 a button would target the retired view id); the tour's rail card; README.md and
 docs/USER_GUIDE.md; the feature request form's area. No Feature Guide card and no
 README screenshot this beta: the app was not launched to take one, and a shot of the
-old retired line would be worse than none. PRIVACY.md needs nothing: the preview makes
+old retired line would be worse than none. The Font and Size hint for Panels in Settings
+(SettingsPage.tsx) no longer names Cloud Agents or Vision (the preview sets its own sizes), and the
+What's New line for the page carries no word of how it is drawn or when its code loads. PRIVACY.md needs nothing: the preview makes
 no request and reads only the saved list, and its cloud agents sentence stays true.
 
 Remote. Earlier agents and the preview have no remote side: the saved list is
