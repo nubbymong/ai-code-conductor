@@ -135,7 +135,7 @@ describe('GuidedTour: every card, per assistants in use', () => {
       const { bodies: cards, wholes } = walk(on)
       expect(wholes.size).toBe(7)
       for (const [title, text] of wholes) expect(text, `${title} ${JSON.stringify(on)}`).not.toContain('Codex')
-      expect(cards.get('Saved configs live here')).toContain(`whenever you want (Claude, here or on another machine over SSH, where a session ends if the link drops unless Persistent is on).`)
+      expect(cards.get('Saved configs live here')).toContain(`whenever you want (Claude, here or on another machine over SSH, where a session comes back if a dropped link returns within two minutes, and Persistent keeps it until you end it).`)
       expect(cards.get('Review what your agent builds')).toContain('anyone here can pick up.')
       expect(cards.get('Help lives here')).toBe('The Feature Guide explains every feature in depth whenever you want it and can hand your question to Ask Conductor, a Claude session that knows the app.')
     }
@@ -151,7 +151,7 @@ describe('GuidedTour: every card, per assistants in use', () => {
 
   it('both on: every card word for word as before, the canvas and help cards apart (P4.1, P4.3), and the SSH kinds named by what a dropped link does', () => {
     const cards = walk(BOTH).bodies
-    expect(cards.get('Saved configs live here')).toBe(`The left panel has two modes ${DASH} Saved is your launcher, Running is your live sessions. A saved config is a reusable launcher: project folder, model, account. Open the Saved tab, press "+ New" and pick Config to create one, then start a session from it whenever you want (Claude or Codex here; Claude on another machine over SSH, where a session ends if the link drops unless Persistent is on; Codex on another machine through the session helper, a preview).`)
+    expect(cards.get('Saved configs live here')).toBe(`The left panel has two modes ${DASH} Saved is your launcher, Running is your live sessions. A saved config is a reusable launcher: project folder, model, account. Open the Saved tab, press "+ New" and pick Config to create one, then start a session from it whenever you want (Claude or Codex here; Claude on another machine over SSH, where a session comes back if a dropped link returns within two minutes, and Persistent keeps it until you end it; Codex on another machine through the session helper, a preview).`)
     // 2.1.3-beta.30 (plan section 7, L9): was "Codex on a Linux machine through the session helper, a preview in the app on Windows".
     // WP2 PR 4, P4.1: the Codex note is gone; the card is the same for both.
     expect(cards.get('Review what your agent builds')).toBe(CANVAS_BEFORE_NOTE)
@@ -171,7 +171,7 @@ describe('GuidedTour: every card, per assistants in use', () => {
       root = createRoot(container)
       const card = walk(on).bodies.get('Saved configs live here')!
       expect(card, JSON.stringify(on)).not.toMatch(/\bplain\b/i)
-      expect(card, JSON.stringify(on)).toContain('a session ends if the link drops unless Persistent is on')
+      expect(card, JSON.stringify(on)).toContain('a session comes back if a dropped link returns within two minutes, and Persistent keeps it until you end it')
     }
   })
 })
