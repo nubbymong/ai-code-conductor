@@ -1,11 +1,20 @@
 /**
  * Vitest setup — mocks for Electron and window.electronAPI
  */
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
 // Redirects the process temp dir to a disposable per-worker root and provides
 // real writable mock paths (instead of the drive-relative '/mock/...'). Imported
 // for its side effects too — must load before any test creates a temp fixture.
 import { MOCK_RESOURCES, MOCK_USERDATA } from '../helpers/test-tmp'
+
+// Settings from memory (src/main/config-kept.ts): the main process keeps the text of
+// settings.json after its last good read or write, so a test that writes a settings file
+// by hand and reads it through readConfig again would see the one before. This is the ONE
+// reset: it runs before every test, here, and so is not repeated in any test file. The
+// module imports nothing, so loading it here loads no `fs` ahead of a file's own mocks.
+// (A test that vi.resetModules()s gets a fresh copy of the kept state with its fresh modules.)
+import { resetKeptConfig } from '../../src/main/config-kept'
+beforeEach(() => { resetKeptConfig() })
 
 // Mock electron module for main process tests
 vi.mock('electron', () => ({

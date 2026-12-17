@@ -10,6 +10,12 @@
 //!   hung or its page not answering, `tray::app_stalled`, with or without a
 //!   session held): none again in the same closure or stall, until the app is
 //!   back or answers and then goes again;
+//! - a stall's notice comes only once the app has been silent for
+//!   `NOTICE_AFTER` (20 s, `Facts::quiet`, `tray::quiet_for`). The icon and
+//!   its tip say it sooner (`tray::HUNG_AFTER`, 10 s, for a window that does
+//!   not answer; `tray::SETTLE` for sessions let go of), so a freeze of ten
+//!   or fifteen seconds shows the amber icon and no window. Once it is up it
+//!   stays until the app answers, even when a sleep counts the silence again;
 //! - none after a clean quit (no running mark: `tray::Went::Quit`);
 //! - none while the app restarts for an update (the mark says "update")
 //!   unless it is still gone `UPDATE_QUIET` (two minutes) later;
@@ -41,6 +47,16 @@
 //! value for the monitor the window is on. It sits 16 px (scaled) in from the
 //! lower right of the primary monitor's work area, and stays there: its title
 //! bar does not move it.
+//!
+//! Its colours (`Scheme`, `scheme_of`): the approved design's light set
+//! (`LIGHT`); the app's own dark set (`DARK`, each colour one of the dark
+//! tokens in `src/renderer/styles.css`, named beside it) with a dark title bar
+//! while Windows' apps are in dark mode (`AppsUseLightTheme` is 0); and
+//! Windows' own colours while high contrast is on, which wins over both. They
+//! are read again when Windows says the colours or settings changed
+//! (`WM_SETTINGCHANGE`), so a notice that is open follows the change. Every
+//! text of the dark set is at least 4.5:1 on the ground it is drawn on
+//! (`Palette::texts`, `contrast`).
 
 use crate::tray::{minutes_text, App, Shown, Went, PRODUCT};
 use std::time::Duration;
@@ -80,6 +96,10 @@ pub const CLOSE_BUTTON: &str = "Close";
 /// How long an update's own restart is given before the notice says the app
 /// closed.
 pub const UPDATE_QUIET: Duration = Duration::from_secs(120);
+/// How long the app must have been silent before a stall's notice comes up
+/// (`Facts::quiet`). The tray's icon turns amber sooner: a freeze of ten or
+/// fifteen seconds is seen there and gives no window.
+pub const NOTICE_AFTER: Duration = Duration::from_secs(20);
 /// The title bar's icon: the key alone, with no light (`helper/assets/tray/key.ico`,
 /// made by `scripts/export-tray-icons.mjs` from the approved notice's key).
 pub const KEY_ICON: &[u8] = include_bytes!("../assets/tray/key.ico");
@@ -225,6 +245,10 @@ pub struct Facts {
     /// or it comes within `tray::WOKE_QUIET` of Windows saying the PC woke
     /// (`tray::woke`).
     pub late: bool,
+    /// How long the app has been silent: the longest of its silences
+    /// (`tray::quiet_for`), none when it is not (zero). A stall's notice
+    /// waits for `NOTICE_AFTER` of it.
+    pub quiet: Duration,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +264,10 @@ pub struct Rules {
     /// Closed by the user, or begun at a late look: nothing is shown until
     /// the next closure or stall.
     hidden: bool,
+    /// This stall has been silent for `NOTICE_AFTER` at some look: the notice
+    /// is due, and stays due while the stall lasts (a sleep counts the silence
+    /// again, and the window that was up stays up).
+    waited: bool,
 }
 
 impl Rules {
@@ -262,6 +290,10 @@ impl Rules {
             // A new closure or stall is a new notice; a stall first seen at a
             // late look is a sleep's, not the app's.
             self.hidden = facts.late && episode == Some(Episode::Stall);
+            self.waited = false;
+        }
+        if episode == Some(Episode::Stall) && facts.quiet >= NOTICE_AFTER {
+            self.waited = true;
         }
         if self.hidden {
             return None;
@@ -273,7 +305,8 @@ impl Rules {
             }
             // 2.1.3-beta.38: a stall shows with none held too (the app's own
             // stall, `tray::app_stalled`, needs no held session).
-            (Some(Episode::Stall), _, Shown::NotResponding { sessions } | Shown::Running { sessions }) => Some(Says::NotResponding { sessions }),
+            // The stall is the icon's from its first look; the window waits for `NOTICE_AFTER`.
+            (Some(Episode::Stall), _, Shown::NotResponding { sessions } | Shown::Running { sessions }) => self.waited.then_some(Says::NotResponding { sessions }),
             _ => None,
         }
     }
@@ -286,14 +319,171 @@ impl Rules {
     }
 }
 
+/// A colour as `0xRRGGBB`.
+pub type Rgb = u32;
+
+/// Every colour the notice draws, as `0xRRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    /// The window's ground, behind the tile, the title and the sentence.
+    pub surface: Rgb,
+    /// The band at the bottom, behind the buttons, and its line above it.
+    pub band: Rgb,
+    pub line: Rgb,
+    /// The title, and the sentence.
+    pub text: Rgb,
+    pub text2: Rgb,
+    /// Open app: its face and its words.
+    pub primary: Rgb,
+    pub primary_text: Rgb,
+    /// Close, and Open app greyed: the face, its edge, the edge's lower side,
+    /// the words, and the greyed words (`muted`).
+    pub button: Rgb,
+    pub button_line: Rgb,
+    pub button_bottom: Rgb,
+    pub button_text: Rgb,
+    pub muted: Rgb,
+    /// The status tile: its disc and its glyph.
+    pub tint: Rgb,
+    pub ink: Rgb,
+}
+
+/// The light set, as the owner approved it (helper tray v1).
+pub const LIGHT: Palette = Palette {
+    surface: 0xf3f4f7,
+    band: 0xebecef,
+    line: 0xd5d6d9,
+    text: 0x1b1d23,
+    text2: 0x535760,
+    primary: 0x0b5cbf,
+    primary_text: 0xffffff,
+    button: 0xfcfdfd,
+    button_line: 0xe4e4e4,
+    button_bottom: 0xcacaca,
+    button_text: 0x1b1d23,
+    muted: 0x8a8d94,
+    tint: 0xfff2d9,
+    ink: 0x925500,
+};
+
+/// The dark set: the app's own dark palette (the dark tokens in
+/// `src/renderer/styles.css`; `tests/unit/helper-notice-dark-palette.test.ts`
+/// keeps each colour equal to the token named beside it, and checks the
+/// contrast ratios). The tile's disc is the app's own amber tint, the warning
+/// colour at 20% over the surface; its glyph is the warning colour.
+pub const DARK: Palette = Palette {
+    surface: 0x1c2430,       // --surface-raised
+    band: 0x111720,          // --surface-panel
+    line: 0x33404f,          // --border-strong
+    text: 0xeef2f7,          // --text-primary
+    text2: 0xa8b2c0,         // --text-secondary
+    primary: 0x2f9bff,       // --brand
+    primary_text: 0x0a0e13,  // --text-on-brand
+    button: 0x222c39,        // --surface-overlay
+    button_line: 0x33404f,   // --border-strong
+    button_bottom: 0x33404f, // --border-strong
+    button_text: 0xeef2f7,   // --text-primary
+    muted: 0x8c949d,         // --text-muted
+    tint: 0x464336,          // --status-warning at 20% over --surface-raised
+    ink: 0xecc14e,           // --status-warning
+};
+
+/// Which colours the notice has now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    /// The approved design.
+    Light,
+    /// Windows' apps are in dark mode: the app's dark set and a dark title bar.
+    Dark,
+    /// Windows' own colours, whatever else is set.
+    HighContrast,
+}
+
+/// The scheme from what Windows says now: whether high contrast is on, and
+/// `AppsUseLightTheme` of the signed-in user (0: apps are dark; None: the
+/// value is not there, as before Windows 10 1809, so light). High contrast
+/// wins over dark.
+pub fn scheme_of(high_contrast: bool, apps_use_light_theme: Option<u32>) -> Scheme {
+    if high_contrast {
+        Scheme::HighContrast
+    } else if apps_use_light_theme == Some(0) {
+        Scheme::Dark
+    } else {
+        Scheme::Light
+    }
+}
+
+impl Scheme {
+    /// The colours the notice paints itself; None for high contrast, which
+    /// is Windows' own (the system's window, text and highlight colours).
+    pub fn palette(self) -> Option<Palette> {
+        match self {
+            Scheme::Light => Some(LIGHT),
+            Scheme::Dark => Some(DARK),
+            Scheme::HighContrast => None,
+        }
+    }
+
+    /// Whether the title bar is Windows' dark one.
+    pub fn dark_title_bar(self) -> bool {
+        self == Scheme::Dark
+    }
+}
+
+/// A pressed button's face: a tenth darker, each channel on its own.
+pub fn darker(c: Rgb) -> Rgb {
+    let part = |shift: u32| ((c >> shift) & 0xFF) * 9 / 10;
+    part(0) | (part(8) << 8) | (part(16) << 16)
+}
+
+/// The contrast ratio of two colours as WCAG 2 gives it: 1.0 for the same
+/// colour, 21.0 for black on white; 4.5 is the least for text.
+pub fn contrast(a: Rgb, b: Rgb) -> f64 {
+    fn channel(c: u32) -> f64 {
+        let c = f64::from(c & 0xFF) / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let luminance = |c: Rgb| 0.2126 * channel(c >> 16) + 0.7152 * channel(c >> 8) + 0.0722 * channel(c);
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+impl Palette {
+    /// Every text the notice draws, each with its colour and the ground it is
+    /// drawn on (`sys::paint_notice`, `paint_button` and `static_colours`):
+    /// the title and the sentence on the surface, Close and Open app on their
+    /// faces (and on the pressed faces), Open app greyed on Close's face, and
+    /// the tile's glyph on its disc.
+    pub fn texts(&self) -> [(&'static str, Rgb, Rgb); 8] {
+        [
+            ("the title", self.text, self.surface),
+            ("the sentence", self.text2, self.surface),
+            ("Close", self.button_text, self.button),
+            ("Close pressed", self.button_text, darker(self.button)),
+            ("Open app", self.primary_text, self.primary),
+            ("Open app pressed", self.primary_text, darker(self.primary)),
+            ("Open app greyed", self.muted, self.button),
+            ("the tile's glyph", self.ink, self.tint),
+        ]
+    }
+}
+
 /// The window itself, on Windows: one per tray process, made at its first
 /// showing and kept, hidden, until the tray ends. It runs on the tray's own
 /// thread (the tray's loop dispatches its messages) and is drawn here, as
 /// the approved design draws it: the surface, the band and its line, and the
 /// amber tile; the title and the sentence in two of Windows' own static
-/// controls; the buttons in a class of their own. Windows' high contrast
-/// colours replace every colour while it is on, and every length follows the
-/// display's scale (`WM_DPICHANGED`).
+/// controls; the buttons in a class of their own. Its colours are the
+/// approved light set, or the app's dark set with a dark title bar while
+/// Windows' apps are dark (`Scheme`), and Windows' high contrast colours
+/// replace every colour while it is on; they are read again at each
+/// `WM_SETTINGCHANGE` (and the other colour and display messages), so an open
+/// notice follows a change. Every length follows the display's scale
+/// (`WM_DPICHANGED`).
 ///
 /// It stays where it is put, at the lower right of the primary display's
 /// work area: its title bar answers as a border, not a caption, and a move
@@ -309,11 +499,14 @@ impl Rules {
 /// Unsafe code: the window, its controls and their drawing. Each block says
 /// why it is sound (`// SAFETY:`); `tests/unsafe_notes.rs` keeps that so.
 /// user32 and gdi32 stay delay-loaded (`helper/.cargo/config.toml`), and
-/// nothing of shcore is called.
+/// nothing of shcore is called. advapi32 (`RegGetValueW`, for `AppsUseLightTheme`)
+/// and dwmapi (`DwmSetWindowAttribute`, for the dark title bar) are loaded from
+/// the system folder at the call, as the tray's other libraries are, so no
+/// other mode loads them and the program's imports do not change.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub mod sys {
-    use super::{layout, place, scaled, Layout, Rect, Says, Words, CLASS, CLOSE_BUTTON, OPEN_BUTTON};
+    use super::{darker, layout, place, scaled, scheme_of, Layout, Rect, Says, Scheme, Words, CLASS, CLOSE_BUTTON, OPEN_BUTTON};
     use crate::tray::PRODUCT;
     use crate::winproc::wide;
     use std::cell::{Cell, RefCell};
@@ -325,7 +518,7 @@ pub mod sys {
         SetStretchBltMode, SetTextColor, StretchBlt, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HALFTONE,
         HBRUSH, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, NULL_BRUSH, NULL_PEN, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, SRCCOPY,
     };
-    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
     use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetDlgCtrlID, GetDlgItem, GetParent, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassExW, SendMessageW, SetWindowPos,
@@ -361,6 +554,19 @@ pub mod sys {
     const SS_ENDELLIPSIS: u32 = 0x4000;
     const MK_LBUTTON: usize = 0x0001;
     const HCF_HIGHCONTRASTON: u32 = 0x0001;
+    /// winreg.h: `HKEY_CURRENT_USER`, as the header casts it (sign-extended).
+    const HKEY_CURRENT_USER: usize = 0x8000_0001u32 as i32 as isize as usize;
+    /// `RRF_RT_REG_DWORD`: a value of the type DWORD only.
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    /// Where Windows keeps whether apps are light or dark: `AppsUseLightTheme`.
+    const PERSONALIZE_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    const APPS_USE_LIGHT_THEME: &str = "AppsUseLightTheme";
+    /// dwmapi.h: the title bar in its dark form (attribute 20 from Windows 10
+    /// version 2004; 19 before it).
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_2004: u32 = 19;
+    /// `RDW_FRAME`: the title bar and border are drawn again too.
+    const RDW_FRAME: u32 = 0x0400;
     const TRANSPARENT_BACKGROUND: i32 = 1;
     const PS_SOLID: i32 = 0;
     const PS_INSIDEFRAME: i32 = 6;
@@ -375,6 +581,11 @@ pub mod sys {
     const HTBORDER: LRESULT = 18;
 
     type Proc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+    type AnyFn = unsafe extern "system" fn() -> isize;
+    /// advapi32 `RegGetValueW` (hkey, sub key, value, flags, type, data, size).
+    type RegGetValueFn = unsafe extern "system" fn(usize, *const u16, *const u16, u32, *mut u32, *mut c_void, *mut u32) -> i32;
+    /// dwmapi `DwmSetWindowAttribute` (window, attribute, value, its size).
+    type SetWindowAttributeFn = unsafe extern "system" fn(HWND, u32, *const c_void, u32) -> i32;
 
     /// What was pressed on the notice.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -391,11 +602,14 @@ pub mod sys {
         scheme: *mut u16,
     }
 
-    /// The notice's colours: the approved design's, or Windows' own while
-    /// high contrast is on.
+    /// The notice's colours (`Palette`, in Windows' byte order): the approved
+    /// design's light set, the app's dark set, or Windows' own while high
+    /// contrast is on.
     #[derive(Clone, Copy)]
     struct Colours {
         high: bool,
+        /// The dark set is in use: the title bar is Windows' dark one.
+        dark: bool,
         surface: COLORREF,
         band: COLORREF,
         line: COLORREF,
@@ -417,12 +631,6 @@ pub mod sys {
         ((hex >> 16) & 0xFF) | (hex & 0xFF00) | ((hex & 0xFF) << 16)
     }
 
-    /// A pressed button's face: a tenth darker.
-    fn darker(c: COLORREF) -> COLORREF {
-        let part = |shift: u32| ((c >> shift) & 0xFF) * 9 / 10;
-        part(0) | (part(8) << 8) | (part(16) << 16)
-    }
-
     fn high_contrast() -> bool {
         let mut hc = HighContrast { size: std::mem::size_of::<HighContrast>() as u32, flags: 0, scheme: std::ptr::null_mut() };
         // SAFETY: `hc` is a whole HIGHCONTRASTW (its size field says so), a
@@ -431,24 +639,91 @@ pub mod sys {
         read && hc.flags & HCF_HIGHCONTRASTON != 0
     }
 
+    /// A library from the system folder only, kept for the life of this process.
+    fn system_library(name: &str) -> Option<*mut c_void> {
+        let name = wide(name);
+        // SAFETY: `name` is NUL-ended and lives through the call; the handle
+        // the call returns is never freed.
+        let module = unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        if module.is_null() {
+            None
+        } else {
+            Some(module)
+        }
+    }
+
+    /// The export `name` (NUL-ended) of `module`, read as the function type `F`.
+    fn export<F: Copy>(module: *mut c_void, name: &'static [u8]) -> Option<F> {
+        if std::mem::size_of::<F>() != std::mem::size_of::<AnyFn>() {
+            return None;
+        }
+        // SAFETY: `module` is a library `system_library` loaded and never
+        // freed, and `name` is NUL-ended.
+        let any = unsafe { GetProcAddress(module, name.as_ptr()) }?;
+        // SAFETY: `F` is a function pointer type of the size of `AnyFn`
+        // (checked above), and each caller names the type the export's own
+        // documentation gives.
+        Some(unsafe { std::mem::transmute_copy::<AnyFn, F>(&any) })
+    }
+
+    /// `AppsUseLightTheme` of the signed-in user, read now: 0 when apps are
+    /// dark. None when it cannot be read (the value is not there before
+    /// Windows 10 1809). advapi32 is loaded from the system folder at this
+    /// call, so no mode but the tray's asks for it.
+    fn apps_use_light_theme() -> Option<u32> {
+        let get = export::<RegGetValueFn>(system_library("advapi32.dll")?, b"RegGetValueW\0")?;
+        let (key, value) = (wide(PERSONALIZE_KEY), wide(APPS_USE_LIGHT_THEME));
+        let mut data = 0u32;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: `get` is `RegGetValueW` (the type its documentation gives);
+        // `key` and `value` are NUL-ended and live through the call; `data`
+        // and `size` are locals of the size the call is told (a DWORD).
+        let status = unsafe { get(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut data as *mut u32 as *mut c_void, &mut size) };
+        (status == 0).then_some(data)
+    }
+
+    /// The title bar in Windows' dark form while `dark`, and its light form
+    /// otherwise. A Windows that does not know the attribute leaves it as it
+    /// was. dwmapi is loaded from the system folder at this call.
+    fn title_bar(window: HWND, dark: bool) {
+        let Some(set) = system_library("dwmapi.dll").and_then(|module| export::<SetWindowAttributeFn>(module, b"DwmSetWindowAttribute\0")) else {
+            return;
+        };
+        let on = i32::from(dark);
+        for attribute in [DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_2004] {
+            // SAFETY: `set` is `DwmSetWindowAttribute` (the type its
+            // documentation gives); `window` is the notice; `on` is a local
+            // BOOL of the size the call is told, alive through it.
+            let done = unsafe { set(window, attribute, &on as *const i32 as *const c_void, std::mem::size_of::<i32>() as u32) };
+            if done >= 0 {
+                return;
+            }
+        }
+    }
+
+    /// The colours now: read each time they are asked for, so a change
+    /// Windows makes while the notice is open is picked up at the next
+    /// `rescale`.
     fn colours() -> Colours {
-        if !high_contrast() {
+        let scheme = scheme_of(high_contrast(), apps_use_light_theme());
+        if let Some(p) = scheme.palette() {
             return Colours {
                 high: false,
-                surface: rgb(0xf3f4f7),
-                band: rgb(0xebecef),
-                line: rgb(0xd5d6d9),
-                text: rgb(0x1b1d23),
-                text2: rgb(0x535760),
-                primary: rgb(0x0b5cbf),
-                primary_text: rgb(0xffffff),
-                button: rgb(0xfcfdfd),
-                button_line: rgb(0xe4e4e4),
-                button_bottom: rgb(0xcacaca),
-                button_text: rgb(0x1b1d23),
-                muted: rgb(0x8a8d94),
-                tint: rgb(0xfff2d9),
-                ink: rgb(0x925500),
+                dark: scheme == Scheme::Dark,
+                surface: rgb(p.surface),
+                band: rgb(p.band),
+                line: rgb(p.line),
+                text: rgb(p.text),
+                text2: rgb(p.text2),
+                primary: rgb(p.primary),
+                primary_text: rgb(p.primary_text),
+                button: rgb(p.button),
+                button_line: rgb(p.button_line),
+                button_bottom: rgb(p.button_bottom),
+                button_text: rgb(p.button_text),
+                muted: rgb(p.muted),
+                tint: rgb(p.tint),
+                ink: rgb(p.ink),
             };
         }
         let system = |index| {
@@ -458,6 +733,7 @@ pub mod sys {
         let (window, text) = (system(COLOR_WINDOW), system(COLOR_WINDOWTEXT));
         Colours {
             high: true,
+            dark: false,
             surface: window,
             band: window,
             line: text,
@@ -845,11 +1121,13 @@ pub mod sys {
     /// Everything again at `dpi`, with the colours as they are now.
     fn rescale(window: HWND, dpi: u32) {
         let paint = Paint::new(dpi);
+        let dark = paint.colours.dark;
         give_fonts(window, paint.title, paint.text);
         set_paint(Some(paint));
+        title_bar(window, dark);
         arrange(window);
-        // SAFETY: a plain call on the notice: it and its controls are drawn again.
-        unsafe { RedrawWindow(window, std::ptr::null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN) };
+        // SAFETY: a plain call on the notice: it, its title bar and its controls are drawn again.
+        unsafe { RedrawWindow(window, std::ptr::null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME) };
     }
 
     fn set_text(window: HWND, id: i32, text: &str) {
@@ -1037,6 +1315,7 @@ pub mod sys {
             return None;
         }
         let paint = Paint::new(dpi_of(window));
+        title_bar(window, paint.colours.dark);
         let (button, statics) = (wide(BUTTON_CLASS), wide(STATIC_CLASS));
         let controls = [
             (TITLE_ID, statics.as_ptr(), SS_LEFTNOWORDWRAP | SS_NOPREFIX | SS_ENDELLIPSIS, ""),

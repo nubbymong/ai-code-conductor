@@ -509,14 +509,17 @@ the screen says so once: *AI Code Conductor closed*, then how many sessions
 are still running and how many minutes they wait for the app, with
 **Open app** (it starts the app as the icon's menu does) and **Close**.
 When the app stops answering (its window or its page, with or without
-sessions held, or the sessions it had open for over a minute), the same
-window says *AI Code Conductor is not responding*, then *Your 5 sessions
+sessions held, or the sessions it had open for over a minute), the tray icon
+turns amber, and once it has been silent for 20 seconds the same window
+says *AI Code Conductor is not responding*, then *Your 5 sessions
 are safe. Give it a minute before ending it.* (with none held, *Give it a
 minute before ending it.*), with **Close** only. If you end a frozen app in Task
 Manager, end AI Code Conductor alone, not the *AI Code Conductor session
 keeper* entries: those hold your sessions for its next start. The notice
-never takes the keyboard from what you are typing in, follows Windows' high
-contrast colours, updates in place, and goes by itself once the app is back
+never takes the keyboard from what you are typing in, is dark (with a dark
+title bar) while Windows' apps are in dark mode and light otherwise, changes
+with that setting while it is open, follows Windows' high contrast colours,
+updates in place, and goes by itself once the app is back
 or answers (or, once it has closed, nothing is held); **Close** hides it until the app next closes or stops
 answering. It does not come up after a normal quit, after the PC wakes from
 sleep, or while an update restarts the app, unless the app is still gone two
