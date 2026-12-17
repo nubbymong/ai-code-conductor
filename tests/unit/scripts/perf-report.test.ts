@@ -24,7 +24,7 @@ import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
 import { spawnSync } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
@@ -39,7 +39,7 @@ const R = req('./report.cjs') as {
   markCpu: (c: Cpu) => string
   markGroup: (g: { value: number; sources: string[] }) => string
   roleFunction: (parsed: unknown, ctx: Record<string, unknown>, record: Record<string, unknown>, runRec: Record<string, unknown>) => (row: Record<string, unknown>) => string | null
-  abParts: (ab: Record<string, unknown>, parsed: unknown, ctx: Record<string, unknown>, record: Record<string, unknown>, runRec: Record<string, unknown>) => Array<{ name: string; rendererCpu: Cpu; gpuCpu: Cpu; mainCpu: Cpu; valid: boolean }>
+  abParts: (ab: Record<string, unknown>, parsed: unknown, ctx: Record<string, unknown>, record: Record<string, unknown>, runRec: Record<string, unknown>, cyclesPerSec?: number | null) => Array<{ name: string; rendererCpu: Cpu; gpuCpu: Cpu; mainCpu: Cpu; valid: boolean }>
   ablationSummary: (cells: Cell[]) => { refMean: number; spread: number | null; enough: boolean; rows: Array<{ cell: Cell; saved: number | null; aboveNoise: boolean | null }> } | null
   pooledAblation: (runs: Cell[][]) => { totals: number[]; refMean: number; spread: number | null; enough: boolean; rows: Array<{ off: string; runs: Array<{ value: number } | null>; mean: number; saved: number; aboveNoise: boolean | null }> } | null
   verdictWord: (row: { saved: number | null; aboveNoise: boolean | null }) => string
@@ -757,6 +757,121 @@ describe('the stable-notes table: a day that did not carry the same load', () =>
     const row = md([build('a', 20), build('b', null)]).split('\n').find((l) => l.startsWith('| Hook events that reached the window a second')) || ''
     expect(row).toContain('20.0 (one run)')
     expect(row).toContain('not measured')
+  })
+})
+
+describe('one cycle rate for a whole results folder', () => {
+  // The cycle counter has one rate on a machine. The sampler measures it again at the start of every window, on a thread that
+  // spins, and a busy machine takes the core from that thread: the reading comes out low, and every percentage of that window
+  // comes out high. The report therefore uses one rate for a folder (one machine): the highest any of its windows read.
+  const HZ = 2588e6
+  const F = R as unknown as {
+    analyseFolder: (dir: string, serviceMap: Record<string, unknown>) => { json: Record<string, any> }
+  }
+  const CR = (A as unknown as { cycleRate: (headers: Array<Record<string, unknown> | null>) => { perSec: number | null; source: string | null; highest: number | null; lowest: number | null; mhz: number | null; windows: number } }).cycleRate
+  const APP = '"C:\\Programs\\AI Code Conductor\\AI Code Conductor.exe" --user-data-dir=C:\\stage\\data\\electron-userdata'
+  type Win = { tag: string; header: Record<string, unknown> | null }
+
+  /** A results folder with one run and a window for each header: the same process, a main using 10 % of the machine's true rate. */
+  function folder(root: string, name: string, wins: Win[]): string {
+    const dir = join(root, name)
+    mkdirSync(dir, { recursive: true })
+    const refs: Array<{ file: string }> = []
+    for (const w of wins) {
+      const lines: string[] = []
+      if (w.header) lines.push(JSON.stringify({ kind: 'header', tag: w.tag, t: 0, samplerPid: 9001, intervalSec: 5, durationSec: 10, logicalCpus: 4, memMb: 8192, ...w.header }))
+      for (let k = 0; k <= 2; k++) {
+        lines.push(JSON.stringify({ kind: 'tick', t: k * 5000, k, n: 1, queryMs: 5, cycleMs: 1 }))
+        lines.push(JSON.stringify({ kind: 'p', t: k * 5000, pid: 100, ppid: 4, name: 'AI Code Conductor.exe', created: 1000, user: 0, kernel: 0, priv: 100e6, ws: 100e6, handles: 10, threads: 10, rops: 0, wops: 0, cyc: k * 0.1 * 5 * HZ, tc: k * 5000, ...(k === 0 ? { cmd: APP } : {}) }))
+      }
+      writeFileSync(join(dir, `samples-${w.tag}.jsonl`), lines.join('\n') + '\n')
+      writeFileSync(join(dir, `window-${w.tag}.json`), JSON.stringify({ tag: w.tag, run: 'r', kind: 'grid', n: 1, mode: 'busy', off: 'none', from: 0, to: 10000, samples: `samples-${w.tag}.jsonl` }))
+      refs.push({ file: `window-${w.tag}.json` })
+    }
+    writeFileSync(join(dir, 'run.json'), JSON.stringify({ started: 1, options: { probes: true }, label: name, stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [], runs: [{ id: 'r', n: 1, appPid: 100, windows: refs, profiles: [], ab: [] }] }))
+    return dir
+  }
+  const mainCpu = (json: Record<string, any>, tag: string) => json.windows.find((c: Cell) => c.tag === tag).roles.find((r: Role) => r.role === 'main').cpuMean as number
+
+  it('gives two windows with the same cycle counts the same figure, whatever their own headers read', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const dir = folder(root, 'probes-1', [{ tag: 'rest', header: { cyclesPerSec: HZ, mhz: 2596 } }, { tag: 'busy', header: { cyclesPerSec: 1814e6, mhz: 2596 } }])
+      const { json } = F.analyseFolder(dir, { services: [] })
+      // Read with its own header, the second window said 14.27 and the first 10.
+      expect(mainCpu(json, 'rest')).toBeCloseTo(10, 6)
+      expect(mainCpu(json, 'busy')).toBeCloseTo(10, 6)
+      expect(json.cycleRate).toMatchObject({ perSec: HZ, source: 'highest', highest: HZ, lowest: 1814e6, windows: 2 })
+      // Each window's own reading is kept, as it was read.
+      expect(json.windows.map((c: Cell & { cyclesPerSec: number }) => c.cyclesPerSec)).toEqual([HZ, 1814e6])
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('never carries a rate from one results folder to another: each is its own machine', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const a = F.analyseFolder(folder(root, 'a', [{ tag: 'w', header: { cyclesPerSec: HZ, mhz: 2596 } }]), { services: [] }).json
+      const b = F.analyseFolder(folder(root, 'b', [{ tag: 'w', header: { cyclesPerSec: 2300e6, mhz: 2300 } }, { tag: 'x', header: { cyclesPerSec: 1900e6, mhz: 2300 } }]), { services: [] }).json
+      expect([a.cycleRate.perSec, b.cycleRate.perSec]).toEqual([HZ, 2300e6])
+      // The same counts at 2300e6 cycles a second are 11.25 %, not 10: a figure is the folder's own.
+      expect(mainCpu(a, 'w')).toBeCloseTo(10, 6)
+      expect(mainCpu(b, 'w')).toBeCloseTo(11.25, 6)
+      expect(mainCpu(b, 'x')).toBeCloseTo(11.25, 6)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('takes the highest of the headers, or the processor\'s own MHz when the highest is more than 2 % under it (no window was read at rest)', () => {
+    const at = (cyclesPerSec: number | null, mhz: number | null) => ({ kind: 'header', ...(cyclesPerSec === null ? {} : { cyclesPerSec }), ...(mhz === null ? {} : { mhz }) })
+    // The readings of the runs so far: 0.3 to 1.1 % under the processor's MHz at rest.
+    expect(CR([at(2588e6, 2596), at(2055e6, 2596)])).toMatchObject({ perSec: 2588e6, source: 'highest', mhz: 2596 })
+    expect(CR([at(2436e6, 2445)])).toMatchObject({ perSec: 2436e6, source: 'highest' })
+    // Every window read under load: the highest is more than 2 % under the MHz, so the MHz stands in, and says so.
+    expect(CR([at(2098e6, 2300), at(740e6, 2300)])).toMatchObject({ perSec: 2300e6, source: 'mhz', highest: 2098e6, mhz: 2300 })
+    // Exactly at the line: 2 % under is still the highest.
+    expect(CR([at(2254e6, 2300)])).toMatchObject({ perSec: 2254e6, source: 'highest' })
+    // No MHz: the highest stands. No reading at all: none, and the CPU is Windows' time as before.
+    expect(CR([at(2098e6, null)])).toMatchObject({ perSec: 2098e6, source: 'highest', mhz: null })
+    expect(CR([at(null, 2300), null, { kind: 'header', cyclesPerSec: 0 }])).toMatchObject({ perSec: null, source: null })
+    expect(CR([])).toMatchObject({ perSec: null, source: null, windows: 0 })
+  })
+
+  it('uses the processor\'s MHz for a folder whose windows were all read under load, and writes the rate and where it came from into report.json', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const dir = folder(root, 'busy', [{ tag: 'a', header: { cyclesPerSec: 2098e6, mhz: 2588 } }, { tag: 'b', header: { cyclesPerSec: 740e6, mhz: 2588 } }])
+      const r = spawnSync(process.execPath, [join(PERF, 'report.cjs'), dir], { encoding: 'utf8' })
+      expect(r.status, r.stderr).toBe(0)
+      const json = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))
+      expect(json.cycleRate).toMatchObject({ perSec: 2588e6, source: 'mhz', highest: 2098e6, mhz: 2588 })
+      const md = readFileSync(join(dir, 'report.md'), 'utf8')
+      expect(md).toMatch(/one rate for the whole folder/)
+      expect(md).toMatch(/no window read within 2 % of it/)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it("says how the rate was chosen: the highest of the windows' own readings, and the lowest beside it", () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-rate-'))
+    try {
+      const dir = folder(root, 'two', [{ tag: 'a', header: { cyclesPerSec: HZ, mhz: 2596 } }, { tag: 'b', header: { cyclesPerSec: 1814e6, mhz: 2596 } }])
+      expect(spawnSync(process.execPath, [join(PERF, 'report.cjs'), dir], { encoding: 'utf8' }).status).toBe(0)
+      const md = readFileSync(join(dir, 'report.md'), 'utf8')
+      expect(md).toContain("one rate for the whole folder: the highest of its 2 windows' readings, 2588 million cycles a second (the lowest read 1814, while the machine was busy)")
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it("cuts the A/B/A parts with the folder's rate too, not the header of the file they were read from", () => {
+    const t0 = 1_763_330_000_000
+    const ticks = Array.from({ length: 6 }, (_, k) => t0 + k * 5_000)
+    let cyc = 0
+    const rows = ticks.flatMap((t, k) => {
+      if (k > 0) cyc += 0.1 * 5 * HZ
+      return [A.normalizeRow({ kind: 'p', t, pid: 100, ppid: 4, name: 'AI Code Conductor.exe', created: 1_000, user: 0, kernel: 0, cyc, tc: t, ...(k === 0 ? { cmd: '"C:\\Programs\\AI Code Conductor\\AI Code Conductor.exe"' } : {}) })]
+    })
+    const ab = { from: t0, switchAt: t0 + 12_500, to: t0 + 25_000, result: { reduceMatched: true, asIs: { start: { metrics: [] }, end: { metrics: [] } }, reduced: { start: { metrics: [] }, end: { metrics: [] } }, marks: {} } }
+    const parts = R.abParts(ab, { header: { cyclesPerSec: 1814e6 }, rows }, C.contextFrom({}), { stageRoot: 'C:\\x' }, { appPid: 100 }, HZ)
+    expect(parts[0].mainCpu).toEqual({ value: expect.closeTo(10, 6), source: 'cycles' })
+    // Without the folder's rate the file's own header is read, as before.
+    expect(R.abParts(ab, { header: { cyclesPerSec: 1814e6 }, rows }, C.contextFrom({}), { stageRoot: 'C:\\x' }, { appPid: 100 })[0].mainCpu.value).toBeCloseTo(14.27, 1)
   })
 })
 
