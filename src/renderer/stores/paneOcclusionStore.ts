@@ -148,7 +148,7 @@ interface PageCloseHost {
   owed: Set<{ current: () => void }>
   /** The parts whose effect is set up and say they hold unfinished work (a part-filled form, a running sign-in). */
   kept: Set<PartHold>
-  /** The parts that were there when the page was hidden: their effects are let go until the show, so what they hold is read from them as they were last drawn. */
+  /** The parts whose effects are let go until the show, so what they hold is read from them as they were last drawn: the parts that were there when the page was hidden, and the parts that mount while it is hidden. */
   parked: Set<PartHold>
   /** What was last told through onKept: the page holds work, or not. */
   told: boolean

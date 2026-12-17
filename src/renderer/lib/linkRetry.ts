@@ -9,7 +9,8 @@
  * said of each tab as ONE incident (useLinkRetryStore): `retrying` shows
  * Reconnecting only once 10 s pass with no `back` (one timeout for the incident,
  * so a link that returns in a moment is never news), `gaveup` shows
- * Unreachable at once. `back`, or the tab leaving the session store, ends it.
+ * Unreachable at once. `back`, or the tab leaving the session store, ends it. A machine that
+ * ANSWERED and holds no session any more is no lost link: its tab says `back`, never `gaveup`.
  * A word of an earlier terminal of the tab never overrides a later one's.
  *
  * The part that is drawn is worked out by machinePartsOf, pure: one part for
@@ -17,9 +18,10 @@
  * ("2 sessions" for more); a machine with no tab open there is never one
  * (the session rule). Two machines or more fold into ONE part ("2 machines"), so
  * the group never grows past Services and Sentinel. Only a tab that is itself lost
- * can make a machine Unreachable (its own `gaveup`, or an ended tab on a machine
- * whose card says it cannot be reached and holds no link): a card that needs a
- * check, or has failed, never does, and a tab whose link is up is never named.
+ * can make a machine Unreachable (its own `gaveup`, or an ended tab on a machine whose
+ * card says a link was lost there: its `linkLost`, worked out from the loss itself): a card
+ * that needs a check, or has failed, never does, a tab that is only waiting for a link
+ * does not, and a tab whose link is up is never named.
  * No timer or listener runs at rest: the one timeout of an incident is armed by
  * its `retrying` and gone with it; a Reconnect pressed holds one guard timeout
  * until the tab says a word.
@@ -258,12 +260,13 @@ function sessionName(s: PartSession): string {
 }
 
 /** What a helper card says of one of its machine's tabs, or null. A helper that stopped reporting is
- *  every tab's there. A machine is Unreachable for a tab only when its card says the unreachable is a
- *  lost link (linkLost: a tab gave up its link there, no holder is linked now, no Check has answered
- *  since) and that tab has ended: a tab whose link is up is never named by a card read that may be older
- *  than its link, a card that is unreachable only because its last Check failed (which no later link
- *  clears) is not a lost link, and a card that needs a check, has failed or is not installed is not one
- *  either (the card says it in the Services overlay). */
+ *  every tab's there. A machine is Unreachable for a tab only when its card says a link was lost there
+ *  (linkLost, worked out from the loss itself: a tab gave up its link there, no holder is linked now, no
+ *  Check has answered since; a Check that failed after the loss keeps it) and that tab has ended: a tab
+ *  whose link is up is never named by a card read that may be older than its link, a tab that is only
+ *  waiting for a link is not a loss, a card that is unreachable only because its last Check failed (which
+ *  no later link clears) is not a lost link, and a card that needs a check, has failed or is not installed
+ *  is not one either (the card says it in the Services overlay). */
 function cardSays(card: HelperCardModel | undefined, s: PartSession): MachineState | null {
   if (!card || card.state.tone !== 'needs') return null
   if (card.state.word === 'not reporting') return 'not-reporting'
@@ -282,8 +285,8 @@ function wordOf(state: MachineState, key: string): string {
 
 /** The part to draw (2.1.3-beta.40; the session rule): each machine with a tab open there that is
  *  news, ordered by its first tab; two machines or more are one part. Three things are news, worst
- *  first: a tab that gave up its link, or that has ended on a machine its card says cannot be reached
- *  (Unreachable); a link that has been on its way back for 10 s, or a Reconnect pressed (Reconnecting);
+ *  first: a tab that gave up its link, or that has ended on a machine whose card says a link was lost
+ *  there (Unreachable); a link that has been on its way back for 10 s, or a Reconnect pressed (Reconnecting);
  *  a helper that stopped reporting (Not reporting). A card that needs you with no tab open on its
  *  machine is not: it says so in the Services overlay only. A machine a tab runs on is its device id (a
  *  tab on another machine, by sessionMachine) or This computer (a tab whose session helper holds it). */

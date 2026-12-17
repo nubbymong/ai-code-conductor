@@ -43,7 +43,12 @@ out (PR 2), and no setup step is added (PR 3).
   on the bar; its card in Services still says it (a tab puts its machine on the bar
   through `tabMachineKey`, `servicesModel.ts`). A tab that ends during a retry with
   no attach says a word too (`closeRetry`: `back` when it is over, `gaveup` when
-  it was replaced), so a remote tab never stays Reconnecting.
+  it was replaced), so a remote tab does not stay Reconnecting after its program ended or another
+  connection took it. Two cases were added after the merge check (STAT40 PR 2): a tab restarted while
+  its machine is down says `gaveup` with the new terminal's number (`fallBack`, nothing started, a retry
+  still open), and a machine that ANSWERED and no longer holds the session closes the retry with `back`
+  (`lost`; the driver's `answered` flag on its final answer, a holder's own refusal of the attach):
+  neither reads Unreachable.
 - **Not reporting.** A helper that holds sessions and has stopped reporting reads Not
   reporting on its card, and on the bar while a tab is open there
   (`silentMachines`, `NOT_REPORTING`). A helper from before reports existed still
