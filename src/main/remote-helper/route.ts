@@ -398,7 +398,7 @@ export const ROUTE_WHY = {
    *  session helper starts it inside a shell of a closed table (the CLI is that shell's own
    *  command: postCommandOpensRewrite); this is given for any other, for a Windows machine's
    *  too, and starts nothing. */
-  postCommandOpens: 'its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does, or one the command can skip (after ||, or after a test with &&)',
+  postCommandOpens: 'its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one of those few on a machine whose login shell is fish, csh or tcsh, or one that is not the last thing the command does, or one the command can skip (after ||, or after a test with &&)',
   /** 2.1.3-beta.26: a config that saves a sudo
    *  password, whose own post-connect command (with a Terminal only tab's
    *  container entry after it) calls no sudo by that name

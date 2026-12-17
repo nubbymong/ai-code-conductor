@@ -109,7 +109,7 @@ describe('route: any other command that opens a shell starts nothing, and the ta
 
   it('the words: no assistant named (a helper-only session is refused with the same sentence), the way through named', () => {
     expect(HELPER_ONLY_WHY).not.toHaveProperty('postCommandOpens')
-    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one that is not the last thing the command does, or one the command can skip (after ||, or after a test with &&)')
+    expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell the session helper cannot start the assistant inside: one of another user or on another machine (su, sudo -i, ssh, a tmux or screen attach), or one outside the few it takes (nix develop, nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh), or one of those few on a machine whose login shell is fish, csh or tcsh, or one that is not the last thing the command does, or one the command can skip (after ||, or after a test with &&)')
     expect(HELPER_ONLY_STEP.postCommandOpens).toBe('make its config\'s post-connect command end, or add that machine, or that user on it, as a machine of its own and point the config at it, then Restart')
     expect(ROUTE_WHY.postCommandOpens).not.toMatch(/usual SSH path/i)
     expect(ROUTE_WHY.postCommandOpens).not.toMatch(/Claude Code/)
