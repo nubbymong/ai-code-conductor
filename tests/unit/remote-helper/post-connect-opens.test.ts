@@ -133,11 +133,13 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   /** The CLI's start as the launch writes it: the folder, the stand-in's folder if any, the program and its arguments, each quoted. */
   /** The launch's own variables the start sets inside the shell (a shell that clears its environment, nix-shell --pure, would lose them): the
    *  account's LANG, TERM and COLORTERM only where the shell has none (what the user's own command exported is the one the CLI gets), then the
-   *  provider's and the terminal's outright. Not HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's variable or the sudo
-   *  answer's (the wrapper takes them off). */
+   *  provider's and the terminal's outright. TERM reads `dumb` as none too: bash sets TERM=dumb itself where its environment has none
+   *  (`nix develop -i` drops TERM, and the `sh` of a nix shell is bash), and a CLI given `dumb` loses its colours or, for Codex, asks to continue.
+   *  Not HOME, USER, LOGNAME, SHELL or PATH (the shell's own), nor the command's variable or the sudo answer's (the wrapper takes them off). */
   const DEFAULTS: Array<[string, string]> = [['LANG', 'en_GB.UTF-8'], ['TERM', 'xterm-256color'], ['COLORTERM', 'truecolor']]
+  const defaultOf = (k: string, v: string): string => (k === 'TERM' ? `case \${TERM-} in ''|dumb) TERM=${q(v)} ;; esac` : `[ -n "\${${k}-}" ] || ${k}=${q(v)}`)
   const carried = (c: { env: Readonly<Record<string, string>> }): string => [
-    ...DEFAULTS.map(([k, v]) => `[ -n "\${${k}-}" ] || ${k}=${q(v)}`),
+    ...DEFAULTS.map(([k, v]) => defaultOf(k, v)),
     'export LANG TERM COLORTERM',
     'export ' + Object.entries({ ...c.env, ...env }).map(([k, v]) => `${k}=${q(v)}`).join(' '),
   ].join('; ')
@@ -220,7 +222,7 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
     const text = spec.env[POST_CONNECT_ENV]
     // The start's own text: the command's last word, in single quotes (a quote in it written '\'').
     const inner = text.slice(text.indexOf('--run ') + 6).slice(1, -1).split("'\\''").join("'")
-    expect(inner).toContain(`[ -n "\${LANG-}" ] || LANG='en_GB.UTF-8'; [ -n "\${TERM-}" ] || TERM='xterm-256color'; [ -n "\${COLORTERM-}" ] || COLORTERM='truecolor'; export LANG TERM COLORTERM; export CLAUDE_CONFIG_DIR='/home/dev/.claude-b' PROVIDER_HOME='/home/dev/it'\\''s' COLORFGBG='15;0'; exec `)
+    expect(inner).toContain(`[ -n "\${LANG-}" ] || LANG='en_GB.UTF-8'; case \${TERM-} in ''|dumb) TERM='xterm-256color' ;; esac; [ -n "\${COLORTERM-}" ] || COLORTERM='truecolor'; export LANG TERM COLORTERM; export CLAUDE_CONFIG_DIR='/home/dev/.claude-b' PROVIDER_HOME='/home/dev/it'\\''s' COLORFGBG='15;0'; exec `)
     // Not the identity, the PATH, the command's variable or the sudo answer's.
     expect(inner).not.toMatch(/(^|[\s;])(HOME|USER|LOGNAME|SHELL|PATH)=/)
     for (const never of [POST_CONNECT_ENV, ...Object.values(SUDO_ENV)]) expect(inner, never).not.toContain(never)
@@ -233,10 +235,13 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
       return text.slice(text.indexOf('--run ') + 6).slice(1, -1).split("'\\''").join("'")
     }
     const text = inner(cli)
-    for (const name of ['LANG', 'TERM', 'COLORTERM']) {
-      expect(text, name).toContain(`[ -n "\${${name}-}" ] || ${name}=`)
-      expect(text, name).not.toMatch(new RegExp(`export [^;]*\\b${name}=`))
-    }
+    for (const name of ['LANG', 'COLORTERM']) expect(text, name).toContain(`[ -n "\${${name}-}" ] || ${name}=`)
+    // TERM reads `dumb` as none: bash gives itself TERM=dumb where its environment has none (`nix develop -i` drops TERM, and the `sh` of a nix
+    // shell is bash), so the plain "is it empty" test of the other two would keep `dumb` for the CLI (Codex asks "Continue anyway?" on it, and
+    // Claude Code loses its colours). The old form is gone.
+    expect(text).toContain(`case \${TERM-} in ''|dumb) TERM='xterm-256color' ;; esac`)
+    expect(text).not.toContain('[ -n "${TERM-}" ]')
+    for (const name of ['LANG', 'TERM', 'COLORTERM']) expect(text, name).not.toMatch(new RegExp(`export [^;]*\\b${name}=`))
     expect(text).toContain('export LANG TERM COLORTERM')
     // The provider's and the terminal's variables are exported outright, after the defaults. (A provider that sets one of the three is refused by the launch itself.)
     expect(text).toContain("export CLAUDE_CODE_DISABLE_MOUSE='1' COLORFGBG='15;0'; exec ")

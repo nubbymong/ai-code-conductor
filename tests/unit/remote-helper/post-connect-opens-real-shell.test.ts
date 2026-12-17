@@ -5,8 +5,10 @@
  * (session.ts remoteLaunchSpec, POST_CONNECT_OPENS_WRAPPER). This file runs the launch as the helper's holder starts it
  * (the login shell, interactive, `-c`, the wrapper as its text, the rewritten command in AICC_POST_CONNECT only) on the REAL
  * shells of the CI runners, in a temporary home with empty start-up files. The programs the command names are stand-ins that
- * do what the real ones do with their command (run it, from the folder the command started in; nix and nix-shell with --pure or
- * -i clear the environment but for HOME, TERM and PATH, as the real ones do; scl hands a lone word on as the command text and
+ * do what the real ones do with their command (run it, from the folder the command started in; nix-shell --pure clears the environment
+ * but for HOME, TERM and PATH, and nix develop -i but for HOME and PATH: it drops TERM too, as the real ones do, and runs its command with
+ * the `sh` of a nix shell, which is bash, where bash is present on the runner: bash gives itself TERM=dumb where its environment has none;
+ * scl hands a lone word on as the command text and
  * joins several after a `--` as its own three joins do: the 1.x line with bare spaces, 2.0.x with the first bare and each later
  * word in double quotes, and 20130529 to 20140815 (RHEL 7's package) with EVERY word in double quotes, the first too); the CLI is a stand-in
  * that prints what it was started with. For each login shell present (sh, dash, bash, ksh, zsh) and each tool of the table:
@@ -15,7 +17,8 @@
  *   (spaces, quotes, a dollar sign, a backtick, a newline), the clipboard stand-in's folder first on PATH, and
  *   AICC_POST_CONNECT and every AICC_SUDO_ name unset;
  * - a shell that clears its environment (nix-shell --pure, nix develop -i) still gives the CLI the launch's own variables (the
- *   account's folder, the terminal's colours, TERM, COLORTERM), which the start sets inside it; and a LANG, TERM or COLORTERM the
+ *   account's folder, the terminal's colours, TERM, COLORTERM), which the start sets inside it; a TERM that nix develop -i dropped and bash
+ *   made `dumb` is the account's, not `dumb` (the start reads `dumb` as none); and a LANG, TERM or COLORTERM the
  *   user's own command exported before the shell is the one the CLI gets (the start sets the account's only where the shell has none);
  * - the CLI's status is the tab's (0, 3), a SIGINT to the process group ends the tab with 130, and a folder that cannot be
  *   opened ends it with 1 before the CLI starts;
@@ -31,7 +34,8 @@
  * MUTANTS (each turns the row named): scl given the start as `sh -c <start>` in several words (the scl rows, on the joins: the
  * 1.x join runs a bare `cd` and starts the CLI in the home folder, the 2.0.x join changes the arguments); scl given the user's `--`
  * (the third join quotes the whole start as one command name, so nothing starts); the account's LANG, TERM and COLORTERM exported
- * outright (the "user's own command exported" row); the start without its variables (the --pure rows); the CLI start not quoted (the argument row); the start run after the command, not in it
+ * outright (the "user's own command exported" row); TERM tested for empty only, so `dumb` stays (the "clears its environment" row on
+ * nix develop -i, and the `dumb` row); the start without its variables (the --pure rows); the CLI start not quoted (the argument row); the start run after the command, not in it
  * (the "inside the shell" row: the stand-in tool's own marker is missing); `exit $aicc_status` as `exit 0` (the status rows);
  * the stop guard dropped (the SIGINT row on bash); the `set +a` guard dropped (the BASH_FUNC row); the folder not entered
  * (the folder row).
@@ -97,12 +101,24 @@ beforeAll(() => {
     return p
   }
   // What each does with its command, as the real one does: runs it (nix's -c takes a program and its arguments; nix-shell's --run a text for a shell).
-  // nix develop -i and nix-shell --pure clear the environment but for what nix keeps (HOME, TERM, PATH here).
+  // nix-shell --pure clears the environment but for what nix keeps (HOME, TERM, PATH here); nix develop -i erases every variable not named with
+  // --keep-env-var, so TERM goes too (HOME and PATH stay here). The command a nix shell runs finds `sh` in the shell's own PATH, which is bash:
+  // under -i the stand-in runs the command's `sh` as bash (a link named sh in nix-bin) where the runner has bash. Bash sets TERM=dumb for itself
+  // when it is started with none, so a start that tests TERM for empty only hands the CLI `dumb`.
+  const bashHere = shellPath('bash')
+  if (bashHere !== '') {
+    fs.mkdirSync(path.join(bin, 'nix-bin'))
+    fs.symlinkSync(bashHere, path.join(bin, 'nix-bin', 'sh'))
+  }
   write('nix', [
     '[ "$1" = develop ] || { echo "stand-in nix: not develop" >&2; exit 9; }', 'shift', 'pure=0',
     'for a in "$@"; do case $a in -i|--ignore-environment) pure=1 ;; esac; done',
     'while [ $# -gt 0 ] && [ "$1" != -c ]; do shift; done', '[ "$1" = -c ] || exit 9', 'shift', 'echo "TOOL=nix"',
-    'if [ $pure = 1 ]; then exec env -i HOME="$HOME" TERM="$TERM" PATH="$PATH" "$@"; fi', 'exec "$@"',
+    'if [ $pure = 1 ]; then',
+    '  nixsh="$(dirname "$0")/nix-bin/sh"',
+    '  if [ "$1" = sh ] && [ -x "$nixsh" ]; then shift; set -- "$nixsh" "$@"; fi',
+    '  exec env -i HOME="$HOME" PATH="$PATH" "$@"',
+    'fi', 'exec "$@"',
   ].join('\n'))
   write('nix-shell', [
     'pure=0', 'for a in "$@"; do case $a in --pure) pure=1 ;; esac; done',
@@ -279,12 +295,26 @@ if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the 
         expect(lineOf(r.out, 'CTERM'), command).toBe('24bit')
         expect(lineOf(r.out, 'TERMV'), command).toBe('screen')
       }
-      // A shell that clears what the command exported (HOME, TERM and PATH kept): TERM is the command's, the other two are the account's.
+      // A shell that clears what the command exported: nix-shell --pure keeps TERM (the command's own), drops the other two (the account's);
+      // nix develop -i drops all three, so all three are the account's, and TERM is not the `dumb` bash gives itself.
+      const pure = await runOpens({ sh, command: 'export LANG=de_DE.UTF-8 COLORTERM=24bit TERM=screen && nix-shell --pure -p git' })
+      expect(pure.code, pure.out).toBe(0)
+      expect(lineOf(pure.out, 'TERMV'), pure.out).toBe('screen')
+      expect(lineOf(pure.out, 'LANGV'), pure.out).toBe('C.UTF-8')
+      expect(lineOf(pure.out, 'CTERM'), pure.out).toBe('truecolor')
       const cleared = await runOpens({ sh, command: 'export LANG=de_DE.UTF-8 COLORTERM=24bit TERM=screen && nix develop -i' })
       expect(cleared.code, cleared.out).toBe(0)
-      expect(lineOf(cleared.out, 'TERMV'), cleared.out).toBe('screen')
+      expect(lineOf(cleared.out, 'TERMV'), cleared.out).toBe('xterm-256color')
       expect(lineOf(cleared.out, 'LANGV'), cleared.out).toBe('C.UTF-8')
       expect(lineOf(cleared.out, 'CTERM'), cleared.out).toBe('truecolor')
+    }, 120_000)
+
+    it(`${name}: a TERM of dumb is read as none: nix develop -i drops TERM and bash makes it dumb, the CLI gets the account's; a dumb the command exported is the account's too`, async () => {
+      for (const command of ['nix develop -i', 'export TERM=dumb && nix develop', 'export TERM=dumb && nix-shell -p git']) {
+        const r = await runOpens({ sh, command })
+        expect(r.code, r.out).toBe(0)
+        expect(lineOf(r.out, 'TERMV'), `${command}: ${r.out}`).toBe('xterm-256color')
+      }
     }, 120_000)
 
     it(`${name}: the CLI's status is the tab's: 0, 3 and 1`, async () => {
@@ -356,6 +386,7 @@ if (POSIX) describe('a CLI tab whose command opens a shell of the table, on the 
       expect(r.code, r.out).toBe(0)
       expect(lineOf(r.out, 'CONFIG_DIR'), `${command}: ${r.out}`).toBe(path.join(base, 'acct b'))
       expect(lineOf(r.out, 'FGBG'), command).toBe('15;0')
+      expect(lineOf(r.out, 'TERMV'), command).toBe('xterm-256color')
     }
   }, 120_000)
 
