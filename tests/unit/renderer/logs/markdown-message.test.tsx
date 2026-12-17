@@ -96,6 +96,23 @@ describe('MarkdownMessage', () => {
     expect(less).toBeTruthy()
   })
 
+  it('a long paragraph counts as the lines it wraps to: one source line of 3000 characters is clamped at six lines', () => {
+    act(() => root.render(React.createElement(MarkdownMessage, { content: 'word '.repeat(600), clampLines: 6 })))
+    expect(container.querySelector('[data-clamped]')?.getAttribute('data-clamped')).toBe('true')
+    // control: a short paragraph is not
+    act(() => root.render(React.createElement(MarkdownMessage, { content: 'word '.repeat(20), clampLines: 6 })))
+    expect(container.querySelector('[data-clamped]')?.getAttribute('data-clamped')).toBe('false')
+  })
+
+  it('the expander says the words it is given (the Logs page says More and Less)', () => {
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n\n')
+    act(() => root.render(React.createElement(MarkdownMessage, { content: long, clampLines: 6, words: { more: 'More', less: 'Less' } })))
+    const btn = Array.from(container.querySelectorAll('button'))[0]
+    expect(btn.textContent).toBe('More')
+    act(() => btn.click())
+    expect(Array.from(container.querySelectorAll('button'))[0].textContent).toBe('Less')
+  })
+
   it('does not show an expander for short content', () => {
     act(() => root.render(React.createElement(MarkdownMessage, { content: 'just one line' })))
     const expander = Array.from(container.querySelectorAll('button')).find((b) =>

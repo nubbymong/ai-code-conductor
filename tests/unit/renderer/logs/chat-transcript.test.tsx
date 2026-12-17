@@ -79,248 +79,377 @@ async function flush() {
   })
 }
 
-describe('ChatTranscriptView (presentational)', () => {
-  it('renders you/claude role headers, a tool row and dividers; a row of an unknown kind draws nothing, not even a wrapper (LOG1)', async () => {
-    await act(async () => {
-      root.render(React.createElement(ChatTranscriptView, viewProps(WINDOW)))
-    })
-    await flush()
+const at = (h: number, m: number, day = 13): number => new Date(2026, 11, day, h, m, 0).getTime()
+const keysOf = (): Array<string | null> => [...container.querySelectorAll('[data-msgkey]')].map((n) => n.getAttribute('data-msgkey'))
+const press = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click() }) }
+const fold = (n = 0) => container.querySelectorAll<HTMLElement>('[data-fold]')[n]
+const foldButton = (n = 0) => fold(n)?.querySelector('button.lg-run') as HTMLElement
 
-    const text = container.textContent || ''
-    // Layout C role headers.
-    expect(text).toContain(`${YOU}`)
-    expect(text).toContain('you')
-    expect(text).toContain(`${CLAUDE}`)
-    expect(text).toContain('claude')
-    // Markdown message body rendered through the sanitizer.
-    expect(container.querySelector('strong')?.textContent).toBe('there')
-    // Tool row.
-    expect(text).toContain('Edit')
-    // Dividers.
+describe('ChatTranscriptView (presentational)', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 11, 17, 12, 0, 0)) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('your prompt is a raised block under You with its time; a reply is plain text under the harness\'s registry name, with its mark; a tool call is not drawn until its fold opens; an unknown kind draws nothing (LOG1)', async () => {
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(WINDOW))) })
+    await flush()
+    const you = container.querySelector('[data-role="user"]') as HTMLElement
+    expect(you.getAttribute('data-who')).toBe('you')
+    expect(you.querySelector('.lg-who')?.textContent).toContain('You')
+    expect(you.querySelector('.lg-text')?.textContent).toContain('hello claude')
+    const reply = container.querySelector('[data-role="assistant"]') as HTMLElement
+    expect(reply.querySelector('.lg-who')?.textContent).toContain('Claude')
+    expect(reply.querySelector('[data-testid="provider-mark-claude"]')).toBeTruthy()
+    expect(container.querySelector('strong')?.textContent).toBe('there') // Markdown, sanitised, as before
+    // The old words and marks are gone: no lower-case "you", no "claude", no glyphs.
+    expect(container.textContent).not.toContain(YOU)
+    expect(container.textContent).not.toContain(CLAUDE)
+    // The tool call is one fold, closed; the unknown row is not drawn, not even a wrapper.
+    expect(container.querySelector('[data-testid="logs-skeleton"]')).toBeNull()
+    expect(fold().textContent).toContain('1 tool')
+    expect(container.querySelector('[data-msgkey="1:2"]')).toBeNull()
+    expect(container.querySelector('[data-msgkey="1:5"]')).toBeNull()
     expect(container.querySelector('[data-divider="clear"]')).toBeTruthy()
     expect(container.querySelector('[data-divider="relaunch"]')).toBeTruthy()
-    // The unknown row (idx 5) is not drawn: no muted row, no words, no empty wrapper.
-    expect(container.querySelector('[data-unknown="true"]')).toBeNull()
-    expect(text).not.toContain('unsupported entry')
-    expect(container.querySelector('[data-msgkey="1:5"]')).toBeNull()
-    // The other five rows of the window still draw.
-    expect([...container.querySelectorAll('[data-msgkey]')].map((n) => n.getAttribute('data-msgkey'))).toEqual(['1:0', '1:1', '1:2', '1:3', '1:4'])
   })
 
-  // LOGS40: the rows the user did not type are no longer drawn as "you": a slash
-  // command, a background result, an interruption, a compaction summary and the
-  // harness's own context are each one quiet line, named for its kind, with the
-  // time. Their text is not drawn.
-  it('a command, a background result, an interruption, a compaction and a context row are one quiet line each, by name and time, and their text is not drawn', async () => {
-    const T = new Date(2026, 11, 14, 9, 46, 0).getTime()
-    const quiet: Logs2Message[] = [
-      msg({ idx: 0, kind: 'message', role: 'user', content: 'a real prompt', ts: T }),
-      msg({ idx: 1, kind: 'command', role: 'user', content: '<command-name>/model</command-name> SECRET-A', ts: T }),
-      msg({ idx: 2, kind: 'background', role: 'user', content: '<task-notification>SECRET-B</task-notification>', ts: T }),
-      msg({ idx: 3, kind: 'interrupt', role: 'user', content: '[Request interrupted by user] SECRET-C', ts: T }),
-      msg({ idx: 4, kind: 'compaction', role: 'user', content: 'This session is being continued SECRET-D', ts: T }),
-      msg({ idx: 5, kind: 'context', role: 'user', content: '<user-prompt-submit-hook>SECRET-E', ts: T }),
+  it('a reply of a run of the other harness reads that harness\'s name and mark', async () => {
+    const rows = [
+      msg({ idx: 0, kind: 'message', role: 'assistant', content: 'from one', provider: 'claude', ts: at(9, 25) }),
+      msg({ idx: 1, kind: 'message', role: 'assistant', content: 'from the other', provider: 'codex', runId: 2, ts: at(9, 26) }),
     ]
-    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(quiet))) })
-    await flush()
-    const lines = [...container.querySelectorAll('[data-quiet]')]
-    expect(lines.map((l) => l.getAttribute('data-quiet'))).toEqual(['command', 'background', 'interrupt', 'compaction', 'context'])
-    expect(lines.map((l) => l.textContent)).toEqual(['Command09:46', 'Background09:46', 'Interrupted09:46', 'Compacted09:46', 'Context09:46'])
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    const replies = [...container.querySelectorAll('[data-role="assistant"]')]
+    expect(replies.map((r) => r.querySelector('.lg-who')?.textContent)).toEqual(['Claude09:25', 'Codex09:26'])
+    expect(replies[1].querySelector('[data-testid="provider-mark-codex"]')).toBeTruthy()
+    expect(replies[0].querySelector('[data-testid="provider-mark-codex"]')).toBeNull()
+  })
+
+  it('everything between two messages is one fold: its count and the tools by how often they ran; it opens to the calls, and a call opens to its input', async () => {
+    const tools = ['Bash', 'Bash', 'Agent', 'Read', 'Bash', 'Read', 'Read'].map((name, i) =>
+      msg({ idx: 1 + i, kind: 'tool_call', role: 'assistant', toolName: name, toolMeta: JSON.stringify({ command: `run ${i}` }), ts: at(9, 26) }))
+    const rows = [msg({ idx: 0, kind: 'message', role: 'user', content: 'go', ts: at(9, 25) }), ...tools, msg({ idx: 8, kind: 'message', role: 'assistant', content: 'done', ts: at(9, 30) })]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    expect(container.querySelectorAll('[data-fold]')).toHaveLength(1)
+    expect(foldButton().querySelector('.k')?.textContent).toBe('7 tools')
+    expect(foldButton().querySelector('.v')?.textContent).toBe('Bash 3 \u00b7 Read 3 \u00b7 Agent 1')
+    expect(foldButton().getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelectorAll('[data-fold] [data-msgkey]')).toHaveLength(0)
+    await press(foldButton())
+    expect(foldButton().getAttribute('aria-expanded')).toBe('true')
+    const calls = [...fold().querySelectorAll('button[aria-expanded]')].filter((b) => b !== foldButton())
+    expect(calls).toHaveLength(7)
+    expect(fold().querySelector('[data-tool-detail]')).toBeNull()
+    await press(calls[0])
+    expect(fold().querySelector('[data-tool-detail]')?.textContent).toContain('run 0')
+    await press(foldButton())
+    expect(fold().querySelectorAll('button[aria-expanded]')).toHaveLength(1)
+  })
+
+  it('a background result is counted apart from the tools in its fold, and a quiet line opens to its words', async () => {
+    const rows = [
+      msg({ idx: 0, kind: 'message', role: 'assistant', content: 'working', ts: at(9, 25) }),
+      msg({ idx: 1, kind: 'background', role: 'user', content: '<task-notification>found-word</task-notification>', ts: at(9, 26) }),
+      ...Array.from({ length: 9 }, (_, i) => msg({ idx: 2 + i, kind: 'tool_call', role: 'assistant', toolName: 'Bash', ts: at(9, 27) })),
+      msg({ idx: 11, kind: 'message', role: 'user', content: 'ok', ts: at(9, 30) }),
+    ]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    expect(foldButton().querySelector('.k')?.textContent).toBe('1 background result \u00b7 9 tools')
+    expect(foldButton().querySelector('.v')?.textContent).toBe('Bash 9')
+    await press(foldButton())
+    expect(container.querySelector('[data-quiet="background"]')).toBeTruthy()
+    expect(container.textContent).not.toContain('found-word')
+    await press(container.querySelector('[data-quiet="background"] button'))
+    expect(container.querySelector('[data-testid="quiet-text"]')?.textContent).toContain('found-word')
+  })
+
+  it('a command, an interruption and a context row fold like a tool, each named by its kind; their words are not drawn', async () => {
+    const rows = [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'a real prompt', ts: at(9, 46) }),
+      msg({ idx: 1, kind: 'command', role: 'user', content: '<command-name>/model</command-name> SECRET-A', ts: at(9, 46) }),
+      msg({ idx: 2, kind: 'interrupt', role: 'user', content: '[Request interrupted by user] SECRET-C', ts: at(9, 46) }),
+      msg({ idx: 3, kind: 'context', role: 'user', content: '<user-prompt-submit-hook>SECRET-E', ts: at(9, 46) }),
+    ]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    expect(foldButton().querySelector('.k')?.textContent).toBe('1 command \u00b7 1 interruption \u00b7 1 context line')
+    expect(container.textContent).not.toMatch(/SECRET/)
+    await press(foldButton())
+    expect([...container.querySelectorAll('[data-quiet]')].map((l) => l.textContent)).toEqual(['Command09:46', 'Interrupted09:46', 'Context09:46'])
     expect(container.textContent).not.toMatch(/SECRET/)
     // Only the typed prompt is "you".
     expect(container.querySelectorAll('[data-role="user"]')).toHaveLength(1)
-    expect([...container.querySelectorAll('[data-msgkey]')].map((n) => n.getAttribute('data-msgkey'))).toEqual(['1:0', '1:1', '1:2', '1:3', '1:4', '1:5'])
   })
 
-  // A search can find words in a quiet line, so it opens to its text on a press (as a tool call does),
-  // and opens by itself when it is the match the reader picked.
-  describe('a quiet line opens to its text', () => {
-    const T = new Date(2026, 11, 14, 9, 46, 0).getTime()
-    const rows = (): Logs2Message[] => [
-      msg({ idx: 0, kind: 'message', role: 'user', content: 'a real prompt', ts: T }),
-      msg({ idx: 1, kind: 'command', role: 'user', content: '<command-name>/model</command-name> found-word', ts: T }),
-      msg({ idx: 2, kind: 'context', role: 'user', content: 'harness found-word text', ts: T }),
-      msg({ idx: 3, kind: 'interrupt', role: 'user', content: '', ts: T }),
+  it('a compaction is a boundary line with its time that opens to its words, not a fold', async () => {
+    const rows = [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'q', ts: at(9, 25) }),
+      msg({ idx: 1, kind: 'compaction', role: 'user', content: 'This session is being continued SECRET-D', ts: at(9, 46) }),
+      msg({ idx: 2, kind: 'message', role: 'assistant', content: 'a', ts: at(9, 47) }),
     ]
-    const line = (kind: string) => container.querySelector(`[data-quiet="${kind}"]`) as HTMLElement
-    const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click() }) }
-
-    it('pressed, it shows its text; pressed again, it hides it; the text is not there until then', async () => {
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows()))) })
-      expect(container.textContent).not.toContain('found-word')
-      const btn = line('command').querySelector('button') as HTMLElement
-      expect(btn.getAttribute('aria-expanded')).toBe('false')
-      await press(btn)
-      expect(btn.getAttribute('aria-expanded')).toBe('true')
-      expect(line('command').querySelector('[data-testid="quiet-text"]')?.textContent).toContain('found-word')
-      expect(container.querySelectorAll('[data-testid="quiet-text"]')).toHaveLength(1)
-      await press(btn)
-      expect(container.textContent).not.toContain('found-word')
-    })
-
-    it('a line with no text has nothing to open: it is not a button that does anything', async () => {
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows()))) })
-      const btn = line('interrupt').querySelector('button') as HTMLButtonElement
-      expect(btn.disabled).toBe(true)
-      expect(btn.getAttribute('aria-expanded')).toBeNull()
-    })
-
-    it('the line that is the picked match is open, with a still mark; the reader can close it', async () => {
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 2 } })) })
-      expect(line('context').querySelector('[data-testid="quiet-text"]')?.textContent).toContain('found-word')
-      expect(line('command').querySelector('[data-testid="quiet-text"]')).toBeNull()
-      expect(container.querySelector('[data-msgkey="1:2"]')?.getAttribute('data-picked')).toBe('true')
-      expect([...container.querySelectorAll('[data-picked]')]).toHaveLength(1)
-      await press(line('context').querySelector('button')!)
-      expect(line('context').querySelector('[data-testid="quiet-text"]')).toBeNull()
-      expect(container.querySelector('[data-msgkey="1:2"]')?.getAttribute('data-picked')).toBe('true') // the mark stays
-    })
-
-    it('another match picked: the one that was open by itself closes, and the new one opens', async () => {
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 1 } })) })
-      expect(line('command').querySelector('[data-testid="quiet-text"]')).toBeTruthy()
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 2 } })) })
-      expect(line('command').querySelector('[data-testid="quiet-text"]')).toBeNull()
-      expect(line('context').querySelector('[data-testid="quiet-text"]')).toBeTruthy()
-      expect(container.querySelector('[data-msgkey="1:1"]')?.getAttribute('data-picked')).toBeNull()
-    })
-
-    it('a picked message keeps the still mark too, and none is marked without a pick', async () => {
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows()))) })
-      expect(container.querySelectorAll('[data-picked]')).toHaveLength(0)
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows()), picked: { runId: 1, idx: 0 } })) })
-      expect(container.querySelector('[data-msgkey="1:0"]')?.getAttribute('data-picked')).toBe('true')
-    })
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    expect(container.querySelectorAll('[data-fold]')).toHaveLength(0)
+    expect(container.querySelector('[data-quiet="compaction"]')?.textContent).toBe('Compacted09:46')
+    expect(container.textContent).not.toContain('SECRET-D')
   })
 
-  // The part on screen, told to the outline: the time of the first and the last message in view.
-  describe('the part on screen is told to the outline', () => {
-    const T = 1_700_000_000_000
-    const win = (): Logs2Message[] => Array.from({ length: 6 }, (_, i) => msg({ idx: i, kind: 'message', role: i % 2 ? 'assistant' : 'user', content: `m${i}`, ts: T + i * 1000 }))
-    let frames: FrameRequestCallback[] = []
-    beforeEach(() => {
-      frames = []
-      vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length })
-      vi.stubGlobal('cancelAnimationFrame', () => {})
+  it('a line with its time marks the first day, each new day, each resume, and each rotation; none is upper case', async () => {
+    const rows = [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'q', ts: at(23, 50, 13) }),
+      msg({ idx: 1, kind: 'relaunch', role: 'system', content: '', ts: at(0, 5, 14) }),
+      msg({ idx: 2, kind: 'message', role: 'assistant', content: 'a', ts: at(0, 6, 14) }),
+      msg({ idx: 3, kind: 'clear', role: 'system', content: '', ts: at(0, 9, 14) }),
+    ]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    const seps = [...container.querySelectorAll('[role="separator"]')].map((n) => n.textContent)
+    expect(seps).toEqual(['Sun 13 Dec', 'Mon 14 Dec', 'Resumed 00:05', 'Continued 00:09'])
+    const cls = [...container.querySelectorAll('[role="separator"]')].map((n) => n.className).join(' ')
+    expect(cls).not.toMatch(/uppercase/)
+  })
+
+  it('a boundary that falls inside a run of tool calls sits inside the fold, and the fold is still one', async () => {
+    const rows = [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'q', ts: at(9, 25) }),
+      msg({ idx: 1, kind: 'tool_call', role: 'assistant', toolName: 'Bash', ts: at(9, 26) }),
+      msg({ idx: 2, kind: 'relaunch', role: 'system', content: '', ts: at(9, 52) }),
+      msg({ idx: 3, kind: 'tool_call', role: 'assistant', toolName: 'Read', ts: at(9, 53) }),
+      msg({ idx: 4, kind: 'message', role: 'assistant', content: 'a', ts: at(9, 54) }),
+    ]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    expect(container.querySelectorAll('[data-fold]')).toHaveLength(1)
+    expect(container.querySelector('[data-divider="relaunch"]')).toBeNull()
+    expect(foldButton().querySelector('.k')?.textContent).toBe('2 tools')
+    await press(foldButton())
+    expect(fold().querySelector('[data-divider="relaunch"]')?.textContent).toBe('Resumed 09:52')
+  })
+
+  it('a reply is clamped with More; More opens it; a prompt is not clamped at the reply\'s length', async () => {
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n\n')
+    const rows = [msg({ idx: 0, kind: 'message', role: 'user', content: long, ts: at(9, 25) }), msg({ idx: 1, kind: 'message', role: 'assistant', content: long, ts: at(9, 26) })]
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(rows))) })
+    const reply = container.querySelector('[data-role="assistant"]') as HTMLElement
+    expect(reply.querySelector('[data-clamped]')?.getAttribute('data-clamped')).toBe('true')
+    expect((container.querySelector('[data-role="user"]') as HTMLElement).querySelector('[data-clamped]')?.getAttribute('data-clamped')).toBe('false')
+    const more = [...reply.querySelectorAll('button')].find((b) => b.textContent === 'More') as HTMLElement
+    expect(more).toBeTruthy()
+    await press(more)
+    expect(reply.querySelector('[data-clamped]')?.getAttribute('data-clamped')).toBe('false')
+    expect([...reply.querySelectorAll('button')].some((b) => b.textContent === 'Less')).toBe(true)
+  })
+
+  it('the scroller is a log region named Messages, in the tab order', async () => {
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(WINDOW))) })
+    const s = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+    expect(s.getAttribute('role')).toBe('log')
+    expect(s.getAttribute('aria-label')).toBe('Messages')
+    expect(s.getAttribute('tabindex')).toBe('0')
+    expect(s.getAttribute('data-ux-id')).toBe('logs-messages')
+  })
+
+  describe('Older and Newer, the two ends of what is loaded', () => {
+    it('Older is a button at the top, Newer one at the bottom; each loads its page; none where the conversation starts or ends', async () => {
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atStart: false, atEnd: false, loadOlder, loadNewer })) })
+      const older = container.querySelector('[data-sentinel="top"] button') as HTMLElement
+      const newer = container.querySelector('[data-sentinel="bottom"] button') as HTMLElement
+      expect(older.textContent).toBe('Older')
+      expect(newer.textContent).toBe('Newer')
+      expect(older.getAttribute('data-ux-id')).toBe('logs-older')
+      expect(newer.getAttribute('data-ux-id')).toBe('logs-newer')
+      await press(older)
+      expect(loadOlder).toHaveBeenCalledTimes(1)
+      await press(newer)
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atStart: true, atEnd: true, loadOlder, loadNewer })) })
+      expect(container.querySelector('[data-sentinel="top"] button')).toBeNull()
+      expect(container.querySelector('[data-sentinel="bottom"] button')).toBeNull()
     })
-    afterEach(() => { vi.unstubAllGlobals() })
-    /** Each message is 100 px tall in a 250 px view that starts at the top of the page. */
-    const layout = (scrollTop: number) => {
+
+    it('grey bars stand in the place of a page on its way, with no button and no words', async () => {
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atStart: false, atEnd: false, loadingOlder: true, loadingNewer: true, loadNewer: vi.fn(async () => {}) })) })
+      expect(container.querySelector('[data-sentinel="top"] .lg-skel')).toBeTruthy()
+      expect(container.querySelector('[data-sentinel="bottom"] .lg-skel')).toBeTruthy()
+      expect(container.querySelector('[data-sentinel="top"] button')).toBeNull()
+      expect(container.querySelector('[data-sentinel="bottom"] button')).toBeNull()
+      expect(container.textContent).not.toMatch(/loading/i)
+    })
+
+    it('a page that could not be read says Could not load with Retry in its own place, and Retry asks for it again', async () => {
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atStart: false, atEnd: false, pageError: 'older', loadOlder, loadNewer })) })
+      expect(container.querySelector('[data-sentinel="top"]')?.textContent).toBe('Could not loadRetry')
+      expect(container.querySelector('[data-sentinel="top"] button')?.textContent).toBe('Retry')
+      await press(container.querySelector('[data-sentinel="top"] button'))
+      expect(loadOlder).toHaveBeenCalledTimes(1)
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atStart: false, atEnd: false, pageError: 'newer', loadOlder, loadNewer })) })
+      expect(container.querySelector('[data-sentinel="bottom"]')?.textContent).toBe('Could not loadRetry')
+      await press(container.querySelector('[data-sentinel="bottom"] button'))
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+    })
+
+    it('scrolling to the bottom of what is loaded loads the newer page once, and does not make the reader follow', async () => {
+      let resolveNewer: () => void = () => {}
+      const loadNewer = vi.fn(() => new Promise<void>((res) => { resolveNewer = res }))
+      const setFollow = vi.fn()
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atEnd: false, loadNewer, setFollow })) })
       const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
-      scroller.getBoundingClientRect = () => ({ top: 0, bottom: 250, height: 250, left: 0, right: 100, width: 100, x: 0, y: 0, toJSON: () => ({}) })
-      container.querySelectorAll<HTMLElement>('[data-ts]').forEach((n, i) => {
-        n.getBoundingClientRect = () => ({ top: i * 100 - scrollTop, bottom: i * 100 + 100 - scrollTop, height: 100, left: 0, right: 100, width: 100, x: 0, y: 0, toJSON: () => ({}) })
+      Object.defineProperty(scroller, 'scrollHeight', { value: 1000, configurable: true })
+      Object.defineProperty(scroller, 'clientHeight', { value: 200, configurable: true })
+      scroller.scrollTop = 790 // at the bottom
+      await act(async () => {
+        scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
+        scroller.dispatchEvent(new Event('scroll', { bubbles: true }))
       })
-      return scroller
-    }
-    const run = async () => { await act(async () => { const f = frames.splice(0); f.forEach((cb) => cb(0)) }) }
-
-    it('the first and the last message that are on screen, once the window is in, and again as it scrolls', async () => {
-      const seen: unknown[] = []
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(win()), onViewport: (v: unknown) => seen.push(v) })) })
-      const scroller = layout(0)
-      await run()
-      expect(seen.at(-1)).toEqual({ startTs: T, endTs: T + 2000 }) // 0 to 250 px: messages 0, 1 and 2 (the third is cut)
-      layout(250)
-      await act(async () => { scroller.dispatchEvent(new Event('scroll', { bubbles: true })) })
-      await run()
-      expect(seen.at(-1)).toEqual({ startTs: T + 2000, endTs: T + 4000 })
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      expect(setFollow).not.toHaveBeenCalledWith(true)
+      await act(async () => { resolveNewer(); await Promise.resolve() })
     })
 
-    it('says nothing twice for one view, and nothing when no one asked', async () => {
-      const seen: unknown[] = []
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(win()), onViewport: (v: unknown) => seen.push(v) })) })
-      const scroller = layout(0)
-      await run()
+    it('at the bottom of the end of the conversation the reader follows; one scrolled up does not', async () => {
+      const setFollow = vi.fn()
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atStart: true, atEnd: true, follow: false, setFollow })) })
+      const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+      Object.defineProperty(scroller, 'scrollHeight', { value: 1000, configurable: true })
+      Object.defineProperty(scroller, 'clientHeight', { value: 200, configurable: true })
+      scroller.scrollTop = 790
       await act(async () => { scroller.dispatchEvent(new Event('scroll', { bubbles: true })) })
-      await run()
-      expect(seen).toHaveLength(1)
-      frames = []
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(win()))) })
-      await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll', { bubbles: true })) })
-      expect(frames).toHaveLength(0)
-    })
-
-    it('a window with nothing on screen says so (null), once', async () => {
-      const seen: unknown[] = []
-      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(win()), onViewport: (v: unknown) => seen.push(v) })) })
-      layout(0)
-      await run()
-      layout(10_000) // scrolled far past everything
-      await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll', { bubbles: true })) })
-      await run()
-      expect(seen.at(-1)).toBeNull()
+      expect(setFollow).toHaveBeenCalledWith(true)
     })
   })
 
-  it('a first page that is on its way is grey bars: no spinner, no words; an older page on its way is grey bars at the top', async () => {
+  describe('Plain', () => {
+    const rowsP = (): Logs2Message[] => [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'a **bold** prompt\nsecond line', ts: at(9, 25) }),
+      msg({ idx: 1, kind: 'tool_call', role: 'assistant', toolName: 'Bash', toolMeta: JSON.stringify({ command: 'git status\nmore' }), ts: at(9, 26) }),
+      msg({ idx: 2, kind: 'background', role: 'user', content: 'SECRET words', ts: at(9, 27) }),
+      msg({ idx: 3, kind: 'message', role: 'assistant', content: Array.from({ length: 40 }, (_, i) => `reply ${i}`).join('\n\n') + ' **kept**', ts: at(9, 28) }),
+    ]
+    const plain = (extra: Record<string, unknown> = {}) => React.createElement(ChatTranscriptView, { ...viewProps(rowsP()), view: 'plain' as const, ...extra })
+
+    it('draws text, not Markdown: the marks stay as typed, nothing is clamped, nothing folds', async () => {
+      await act(async () => { root.render(plain()) })
+      expect(container.querySelector('strong')).toBeNull()
+      expect(container.querySelector('.logs-md')).toBeNull()
+      expect(container.querySelector('[data-clamped]')).toBeNull()
+      expect(container.querySelector('[data-fold]')).toBeNull()
+      expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'More')).toBe(false)
+      const lines = [...container.querySelectorAll('.lg-pr')]
+      expect(lines[0].querySelector('.x')?.textContent).toBe('a **bold** prompt\nsecond line')
+      expect(lines[3].querySelector('.x')?.textContent).toContain('reply 39 **kept**')
+    })
+
+    it('one line each: time, who, the words; a tool is time, the tool and the first line of its input; a background result is one quiet line named by its kind', async () => {
+      await act(async () => { root.render(plain()) })
+      const lines = [...container.querySelectorAll('.lg-pr')]
+      expect(lines).toHaveLength(4)
+      expect(lines.map((l) => l.getAttribute('data-k'))).toEqual(['you', 'tool', 'quiet', 'claude'])
+      expect(lines[0].querySelector('time')?.textContent).toBe('09:25')
+      expect(lines[0].querySelector('.w')?.textContent).toBe('You')
+      expect(lines[1].querySelector('.n')?.textContent).toBe('Bash')
+      expect(lines[1].querySelector('.x')?.textContent).toContain('git status')
+      expect(lines[1].querySelector('.x')?.textContent).not.toContain('more')
+      expect(lines[2].textContent).toContain('Background')
+      expect(container.textContent).not.toContain('SECRET')
+      expect(lines[3].querySelector('.w')?.textContent).toBe('Claude')
+      // a tool line does not open
+      expect(container.querySelectorAll('[data-tool-detail]')).toHaveLength(0)
+      expect(lines[1].querySelector('button')).toBeNull()
+    })
+
+    it('a rule beside each prompt, the same boundaries as Chat, the picked line marked', async () => {
+      const rows = [...rowsP(), msg({ idx: 4, kind: 'relaunch', role: 'system', content: '', ts: at(9, 52) }), msg({ idx: 5, kind: 'compaction', role: 'user', content: 'x', ts: at(9, 53) })]
+      await act(async () => { root.render(plain({ messages: rows, picked: { runId: 1, idx: 3 } })) })
+      expect(container.querySelector('.lg-pr[data-k="you"]')).toBeTruthy()
+      expect([...container.querySelectorAll('.lg-pd')].map((n) => n.textContent)).toEqual(['Sun 13 Dec', 'Resumed 09:52', 'Compacted 09:53'])
+      expect([...container.querySelectorAll('[data-picked]')].map((n) => n.getAttribute('data-msgkey'))).toEqual(['1:3'])
+    })
+
+    it('Older and Newer, the skeleton and Could not load are the same as in Chat', async () => {
+      const loadOlder = vi.fn(async () => {})
+      await act(async () => { root.render(plain({ atStart: false, loadOlder })) })
+      await press(container.querySelector('[data-sentinel="top"] button'))
+      expect(loadOlder).toHaveBeenCalledTimes(1)
+      await act(async () => { root.render(plain({ atStart: false, loadingOlder: true })) })
+      expect(container.querySelector('[data-sentinel="top"] .lg-skel')).toBeTruthy()
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), view: 'plain' as const, error: new Error('x'), retry: vi.fn() })) })
+      expect(container.textContent).toContain('Could not load')
+    })
+  })
+
+  describe('a switch between Chat and Plain keeps the line at the top at the top', () => {
+    const proto = Element.prototype as any
+    const orig = proto.getBoundingClientRect
+    let top = 0
+    let height = 100 // a row is 100 px tall in Chat and 20 px in Plain
+    const rect = (t: number, h: number) => ({ top: t, bottom: t + h, height: h, left: 0, right: 100, width: 100, x: 0, y: t, toJSON: () => ({}) })
+    beforeEach(() => {
+      proto.getBoundingClientRect = function (this: HTMLElement) {
+        if (this.getAttribute('data-testid') === 'chat-transcript') return rect(0, 300)
+        const s = this.getAttribute('data-seq')
+        return s === null ? rect(0, 0) : rect(Number(s) * height - top, height)
+      }
+    })
+    afterEach(() => { proto.getBoundingClientRect = orig })
+
+    it('the first message in view is still the first in view, at the same height, after the other view is drawn', async () => {
+      const rows = Array.from({ length: 12 }, (_, i) => msg({ idx: i, kind: 'message', role: i % 2 ? 'assistant' : 'user', content: `m${i}`, ts: at(9, i) }))
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), view: 'chat' as const })) })
+      const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+      Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v }, configurable: true })
+      top = 450 // message 4 is the first one in view, 50 px of it above the view
+      height = 20
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), view: 'plain' as const })) })
+      // message 4 sits at 4 * 20 = 80 in Plain; it was 50 px above the top, so the view's top is 80 + 50
+      expect(top).toBe(130)
+      expect(container.querySelector('[data-seq="4"]')).toBeTruthy()
+    })
+
+    it('a row that is inside a fold in Chat is found by the fold that holds it', async () => {
+      const rows = [
+        msg({ idx: 0, kind: 'message', role: 'user', content: 'q', ts: at(9, 0) }),
+        ...Array.from({ length: 5 }, (_, i) => msg({ idx: 1 + i, kind: 'tool_call', role: 'assistant', toolName: 'Bash', ts: at(9, 1 + i) })),
+        msg({ idx: 6, kind: 'message', role: 'assistant', content: 'a', ts: at(9, 9) }),
+      ]
+      height = 20
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), view: 'plain' as const })) })
+      const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+      Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = v }, configurable: true })
+      top = 3 * 20 + 5 // tool row 3 (seq 3) is the first in view
+      height = 100
+      await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), view: 'chat' as const })) })
+      // the fold holds seq 1..5 and is drawn at seq 1: the view goes to the fold's own top, not into the void
+      const f = container.querySelector('[data-fold]') as HTMLElement
+      expect(f.getAttribute('data-seq')).toBe('1')
+      expect(top).toBeGreaterThanOrEqual(0)
+      expect(top).toBeLessThanOrEqual(1 * 100 + 200)
+    })
+  })
+
+  // a 'jump' into a fold: the fold with the row opens (the row is what the reader asked to see)
+  it('a fold with the row that was jumped to or picked is open', async () => {
+    const rows = [
+      msg({ idx: 0, kind: 'message', role: 'user', content: 'q', ts: at(9, 25) }),
+      msg({ idx: 1, kind: 'background', role: 'user', content: 'found-word', ts: at(9, 26) }),
+      msg({ idx: 2, kind: 'tool_call', role: 'assistant', toolName: 'Bash', ts: at(9, 27) }),
+      msg({ idx: 3, kind: 'message', role: 'assistant', content: 'a', ts: at(9, 28) }),
+    ]
+    ;(Element.prototype as any).scrollIntoView = vi.fn()
+    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(rows), picked: { runId: 1, idx: 1 } })) })
+    expect(foldButton().getAttribute('aria-expanded')).toBe('true')
+    expect(container.querySelector('[data-msgkey="1:1"]')?.getAttribute('data-picked')).toBe('true')
+    await press(foldButton()) // the reader's own press wins
+    expect(foldButton().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('a first page that is on its way is grey bars: no spinner, no words; a failed one says "Could not load" and offers Retry', async () => {
     await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), loading: true })) })
-    await flush()
     expect(container.querySelector('.lg-skel')).toBeTruthy()
     expect(container.textContent).toBe('')
-    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), loadingOlder: true })) })
-    await flush()
-    expect(container.querySelector('[data-sentinel="top"] .lg-skel')).toBeTruthy()
-    expect(container.textContent).not.toMatch(/loading/i)
-  })
-
-  it('a first page that failed says "Could not load" and offers Retry; with no way to retry given, it says only that', async () => {
     const retry = vi.fn()
     await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), error: new Error('x'), retry })) })
-    await flush()
     expect(container.textContent).toContain('Could not load')
-    const btn = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Retry') as HTMLElement
-    await act(async () => { btn.click() })
+    await press([...container.querySelectorAll('button')].find((b) => b.textContent === 'Retry'))
     expect(retry).toHaveBeenCalledTimes(1)
-    await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), error: new Error('x') })) })
-    await flush()
-    expect(container.textContent).toContain('Could not load')
-    expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'Retry')).toBe(false)
-  })
-
-  it('P3.12: an assistant turn of a Codex run reads codex with the Codex mark; a Claude run\'s still reads claude', async () => {
-    const mixed: Logs2Message[] = [
-      msg({ idx: 0, kind: 'message', role: 'assistant', content: 'from claude', provider: 'claude' }),
-      msg({ idx: 1, kind: 'message', role: 'assistant', content: 'from codex', provider: 'codex', runId: 2 }),
-    ]
-    await act(async () => {
-      root.render(React.createElement(ChatTranscriptView, viewProps(mixed)))
-    })
-    await flush()
-    const rows = [...container.querySelectorAll('[data-role="assistant"]')]
-    expect(rows).toHaveLength(2)
-    expect(rows[0].textContent).toContain(CLAUDE)
-    expect(rows[0].textContent).toContain('claude')
-    expect(rows[1].textContent).not.toContain(CLAUDE)
-    expect(rows[1].textContent).not.toContain('claude')
-    expect(rows[1].textContent).toContain('codex')
-    expect(rows[1].querySelector('[data-testid="agent-glyph-codex"]')).toBeTruthy()
-  })
-
-  it('blue tone for user header, mauve tone for claude header', async () => {
-    await act(async () => {
-      root.render(React.createElement(ChatTranscriptView, viewProps(WINDOW)))
-    })
-    await flush()
-    const userRow = container.querySelector('[data-role="user"]')
-    const asstRow = container.querySelector('[data-role="assistant"]')
-    expect(userRow?.querySelector('.text-\\[var\\(--color-blue\\)\\]')).toBeTruthy()
-    expect(asstRow?.querySelector('.text-\\[var\\(--color-mauve\\)\\]')).toBeTruthy()
-  })
-
-  it('does NOT call useWindowedTurns — renders with no electronAPI present', async () => {
-    // Remove the IPC entirely: a presentational component must not touch it.
-    const saved = (globalThis as any).window.electronAPI
-    delete (globalThis as any).window.electronAPI
-    try {
-      await act(async () => {
-        root.render(React.createElement(ChatTranscriptView, viewProps(WINDOW)))
-      })
-      await flush()
-      expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
-    } finally {
-      ;(globalThis as any).window.electronAPI = saved
-    }
   })
 })
 

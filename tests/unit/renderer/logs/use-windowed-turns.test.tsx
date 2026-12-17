@@ -699,6 +699,37 @@ describe('useWindowedTurns: pages both ways (LOGS40)', () => {
     expect(result.current.atEnd).toBe(true)
   })
 
+  it('an older page that could not be read is said in its own place, and the window is as it was; the next try clears it', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    const held = result.current.messages.length
+    readMessages.mockImplementationOnce(async () => { throw new Error('worker busy') })
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(result.current.pageError).toBe('older')
+    expect(result.current.messages.length).toBe(held)
+    expect(result.current.loadingOlder).toBe(false)
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(result.current.pageError).toBeNull()
+    expect(result.current.messages.length).toBe(2 * PAGE_SIZE)
+  })
+
+  it('a newer page that could not be read is said in its own place too', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 300 }) })
+    await flush()
+    readMessages.mockImplementationOnce(async () => { throw new Error('worker busy') })
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    expect(result.current.pageError).toBe('newer')
+    expect(result.current.loadingNewer).toBe(false)
+    await act(async () => { await result.current.loadNewer() })
+    await flush()
+    expect(result.current.pageError).toBeNull()
+  })
+
   it('a conversation scope pages the same way (the page asks by conversation)', async () => {
     const { result } = renderHook(() => useWindowedTurns({ conversationId: 7 }))
     await flush()
