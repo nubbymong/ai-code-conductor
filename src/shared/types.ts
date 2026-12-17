@@ -386,11 +386,15 @@ export interface SessionState {
 /**
  * SSH Persistent — liveness result for a set of candidate detached remotes.
  *
- * Returned by the `ssh:checkDetachedLive` IPC after a main-side `tmux ls` over a
- * separate ssh exec built from the SAVED config. `outcome`:
- *   - 'verified'   — the host answered; `liveSessionIds` are the candidates whose
- *                    `ccc-<sessionId>` tmux target is actually alive. Any queried
- *                    id NOT in the list is confirmed DEAD.
+ * Returned by the `ssh:checkDetachedLive` IPC after a main-side list of the
+ * session helper's kept sessions on the machine the SAVED config reaches (one
+ * exec). A candidate the helper does not keep (a session an earlier build left
+ * under tmux) is never asked after: it comes back in `liveSessionIds` of a
+ * verified answer unchecked, and a question with none the helper keeps is
+ * 'unverified' (2.1.3-beta.40, lane LEG39, PR 6). `outcome`:
+ *   - 'verified'   — the host answered; `liveSessionIds` are the candidates that
+ *                    are alive (or, for a session left under tmux, not asked
+ *                    after). Any queried id NOT in the list is confirmed DEAD.
  *   - 'unverified' — the host could not be reached / auth failed / no completion
  *                    sentinel came back. Distinct from "dead": the caller FAILS
  *                    OPEN (still offers, marked "couldn't verify"), because a

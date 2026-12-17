@@ -86,8 +86,10 @@ export const IPC = {
   // cleanup over a separate ssh exec) before/instead of a plain close.
   SSH_END_REMOTE: 'ssh:endRemote',
   // SSH Persistent (resume liveness): renderer asks main whether a set of
-  // detached `ccc-<sessionId>` tmux sessions are still ALIVE on a config's host,
-  // via a `tmux ls` over a separate ssh exec. Returns DetachedRemoteLiveness.
+  // left-running sessions are still ALIVE on a config's host. Only a session the
+  // session helper keeps is asked of the machine (the helper's list mode, one exec);
+  // a session an earlier build left under tmux is never asked after, so it is never
+  // read as gone (2.1.3-beta.40, lane LEG39, PR 6). Returns DetachedRemoteLiveness.
   SSH_CHECK_DETACHED_LIVE: 'ssh:checkDetachedLive',
   // SSH Persistent (resume liveness, TIER 1): is a HOST answering at all? One
   // ICMP echo with a TCP:22 fallback — no ssh, no auth, no credentials. Cheap
