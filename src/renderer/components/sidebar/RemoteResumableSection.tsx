@@ -35,7 +35,7 @@ import { MENU_WORDS } from '../ui/menuWords'
  * exactly one state pill and there are only two of them:
  *
  *   - Resumable (success)   — anything we have not CONFIRMED gone.
- *   - Unreachable (danger)  — tier 2 says the tmux target is dead, or tier 1
+ *   - Unreachable (danger)  — tier 2 says the left-running session is gone, or tier 1
  *                             says the host stopped answering.
  *
  * There is deliberately NO "Checking" pill. A check is an event, not a state,
@@ -68,7 +68,7 @@ export function pillForLiveness(state: EntryDisplayLiveness): 'resumable' | 'unr
 }
 
 /** The one liveness verdict that BLOCKS a resume: an authenticated answer that
- *  the tmux target is gone. Tier 1's 'unreachable' is an inference about the
+ *  the left-running session is gone. Tier 1's 'unreachable' is an inference about the
  *  host, not about the session, so it never blocks (see the fail-open note). */
 function isConfirmedDead(state: EntryDisplayLiveness): boolean {
   return state === 'dead'

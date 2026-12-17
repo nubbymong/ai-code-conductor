@@ -429,8 +429,9 @@ export interface ElectronAPI {
      *  reconnects to from the SAVED config (Phase 3.5). Resolves with what End
      *  did once its exec finishes; read it with readSshEndRemoteResult. */
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../../shared/types').SshEndRemoteResult>
-    /** SSH Persistent (resume liveness): ask main whether a config's detached
-     *  `ccc-<sessionId>` tmux sessions are still alive on the host. */
+    /** SSH Persistent (resume liveness): ask main whether a config's
+     *  left-running sessions (the ones the session helper keeps, asked through
+     *  its list mode) are still alive on the host. */
     checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../../shared/types').DetachedRemoteLiveness>
     /** SSH Persistent (resume liveness, tier 1): is a host answering at all?
      *  ICMP + TCP:22 fallback, no ssh/auth. Demote-only — see host-ping.ts. */

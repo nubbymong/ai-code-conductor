@@ -122,8 +122,10 @@ export function resetDetachedLiveness(): void {
 }
 
 /**
- * App-restart path: probe the restored persistent-SSH sessions' OWN tmux targets
- * and return the ids whose remote is CONFIRMED gone (verified, not alive). Grouped
+ * App-restart path: ask whether the restored persistent-SSH sessions are still
+ * kept on their machines (a left-running session the helper keeps, asked through
+ * its list mode) and return the ids whose remote is CONFIRMED gone (verified,
+ * not alive). Grouped
  * by configId (only sessions with a configId can be probed — the target is built
  * from the saved config). Unverified hosts contribute nothing (fail-open: no
  * notice for a host that is merely asleep). Never throws.

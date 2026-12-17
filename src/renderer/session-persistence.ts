@@ -831,8 +831,9 @@ export async function restoreSavedSessions(
 
     // SSH Persistent (resume liveness): app-restart auto-reattach is UNCHANGED
     // (each persistent SSH session already re-spawned above and reattaches
-    // optimistically). Reconcile ASYNC — never blocking restore: probe each
-    // restored persistent SSH session's own tmux target, and for any the host
+    // optimistically). Reconcile ASYNC — never blocking restore: ask whether each
+    // restored persistent SSH session is still kept on its machine (a left-running
+    // session the helper keeps, its list mode), and for any the host
     // CONFIRMS is gone, flag it so the pane shows the "remote session ended"
     // notice with Start new (rather than silently handing back a blank session
     // that looks like the one left running). Unverified hosts flag nothing.

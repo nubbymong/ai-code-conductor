@@ -2027,8 +2027,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return endLeftTmuxSession({ host: s.host, port: normalizeSshPort(s.port), username: s.username }, sessionId)
   })
 
-  // SSH Persistent (resume liveness): is a set of DETACHED `ccc-<sessionId>` tmux
-  // sessions still alive on a config's host? The connection target is built
+  // SSH Persistent (resume liveness): is a set of left-running sessions (the
+  // ones the session helper keeps, asked through its list mode) still alive on
+  // a config's host? The connection target is built
   // ENTIRELY from the SAVED config named by `configId` (host/user/port) with the
   // password from that config's keychain slot — never from the renderer, which
   // supplies only the config id and the candidate session ids. The ids reach the
