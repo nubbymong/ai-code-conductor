@@ -8,9 +8,10 @@
  * worker through the supervisor's promise-based query() (15 s timeout, can't hang).
  *
  * The kinds map onto the worker's handleQuery() switch (transcripts-worker.ts):
- *   list-slots, read-messages, turn-summary, search, delete-slot, clear-all,
- *   ingest-stats. Scope is flattened into args ({configId} | {sessionId}) because
- *   the worker's scopeFromArgs() reads args.configId / args.sessionId directly.
+ *   conversation-groups, conversations, outline, conversation-for-session,
+ *   read-messages, search, delete-conversation, clear-all, ingest-stats. Scope is
+ *   flattened into args ({conversationId} | {sessionId}) because the worker's
+ *   scopeFromArgs() reads args.conversationId / args.sessionId directly.
  *
  * LOGS2_NEW_MESSAGES is a PUSH: at registration we subscribe to the supervisor's
  * new-messages fan-out and forward each event to the renderer's webContents
@@ -21,6 +22,7 @@
 import { ipcMain, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
+import { CONVERSATION_BY, CONVERSATIONS_PAGE_MAX } from '../../shared/logs-conversations'
 import { getLogSupervisor, getTranscriptBinder } from '../logging/logging-service'
 import { rememberSessionName, forgetSessionName, writeNameSidecar, nodeNameSidecarDeps, writeRealmNameSidecar, nodeRealmNameFs } from '../logging/session-name-sidecar'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
@@ -34,20 +36,32 @@ import { onRendererLeave } from './renderer-leave'
 // ---------------------------------------------------------------------------
 
 const READ_LIMIT_MAX = 1000
-const SEARCH_LIMIT_MAX = 500
+const SEARCH_LIMIT_MAX = CONVERSATIONS_PAGE_MAX
 
-/** Exactly one of configId | sessionId — never both, never neither (the worker's
- *  scopeFromArgs throws on neither; an ambiguous both is rejected up front). */
+/** Exactly one of conversationId | sessionId — never both, never neither (the
+ *  worker's scopeFromArgs throws on neither; an ambiguous both is rejected up front). */
 const scopeSchema = z
   .object({
-    configId: z.string().min(1).max(200).optional(),
+    conversationId: z.number().int().positive().optional(),
     sessionId: z.string().min(1).max(200).optional(),
   })
   .strict()
   .refine(
-    (s) => (s.configId === undefined) !== (s.sessionId === undefined),
-    { message: 'scope must include exactly one of configId or sessionId' },
+    (s) => (s.conversationId === undefined) !== (s.sessionId === undefined),
+    { message: 'scope must include exactly one of conversationId or sessionId' },
   )
+
+const bySchema = z.enum(CONVERSATION_BY)
+const conversationGroupsSchema = z.object({ by: bySchema }).strict()
+const conversationsSchema = z
+  .object({
+    by: bySchema,
+    key: z.string().max(500),
+    before: z.object({ lastTs: z.number().int(), conversationId: z.number().int().positive() }).strict().optional(),
+    limit: z.number().int().min(1).max(CONVERSATIONS_PAGE_MAX),
+  })
+  .strict()
+const conversationIdSchema = z.object({ conversationId: z.number().int().positive() }).strict()
 
 /** anchor: the literal 'tail' or an explicit {runId, idx} message address. */
 const anchorSchema = z.union([
@@ -64,7 +78,6 @@ const readMessagesSchema = z
   })
   .strict()
 
-const turnSummarySchema = z.object({ scope: scopeSchema }).strict()
 
 const searchSchema = z
   .object({
@@ -73,7 +86,6 @@ const searchSchema = z
   })
   .strict()
 
-const deleteSlotSchema = z.object({ scope: scopeSchema }).strict()
 
 const renameSessionSchema = z
   .object({ sessionId: z.string().min(1).max(200), configLabel: z.string().max(200), customName: z.string().max(200).optional() })
@@ -81,7 +93,6 @@ const renameSessionSchema = z
 
 const ingestStatusSchema = z.object({ sessionId: z.string().min(1).max(200) }).strict()
 
-const sessionConfigSchema = z.object({ sessionId: z.string().min(1).max(200) }).strict()
 
 const followSchema = z.object({ on: z.boolean() }).strict()
 
@@ -124,8 +135,25 @@ function handleFromApp(
  *  Codex binder's path). */
 export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isCodexSession: (sessionId: string) => boolean): void {
   const handle = handleFromApp(getWindow)
-  handle(IPC.LOGS2_LIST_SLOTS, async () => {
-    return q('list-slots', {})
+  handle(IPC.LOGS2_CONVERSATION_GROUPS, async (_e, args: unknown) => {
+    const { by } = conversationGroupsSchema.parse(args)
+    const rows = await q('conversation-groups', { by })
+    return rows[0] ?? { building: true, groups: [] }
+  })
+
+  handle(IPC.LOGS2_CONVERSATIONS, async (_e, args: unknown) => {
+    return q('conversations', { ...conversationsSchema.parse(args) })
+  })
+
+  handle(IPC.LOGS2_OUTLINE, async (_e, args: unknown) => {
+    const { conversationId } = conversationIdSchema.parse(args)
+    return q('outline', { conversationId })
+  })
+
+  handle(IPC.LOGS2_CONVERSATION_FOR_SESSION, async (_e, args: unknown) => {
+    const { sessionId } = ingestStatusSchema.parse(args)
+    const rows = (await q('conversation-for-session', { sessionId })) as Array<{ conversationId: number }>
+    return rows[0]?.conversationId ?? null
   })
 
   handle(IPC.LOGS2_READ_MESSAGES, async (_e, args: unknown) => {
@@ -138,20 +166,16 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     })
   })
 
-  handle(IPC.LOGS2_TURN_SUMMARY, async (_e, args: unknown) => {
-    const { scope } = turnSummarySchema.parse(args)
-    return q('turn-summary', { ...scope })
-  })
 
   handle(IPC.LOGS2_SEARCH, async (_e, args: unknown) => {
     const { query, limit } = searchSchema.parse(args)
     return q('search', { query, limit: limit ?? 50 })
   })
 
-  handle(IPC.LOGS2_DELETE_SLOT, async (_e, args: unknown) => {
-    const { scope } = deleteSlotSchema.parse(args)
-    const rows = await q('delete-slot', { ...scope })
-    return rows[0] ?? { deletedRuns: 0, deletedMessages: 0 }
+  handle(IPC.LOGS2_DELETE_CONVERSATION, async (_e, args: unknown) => {
+    const { conversationId } = conversationIdSchema.parse(args)
+    const rows = await q('delete-conversation', { conversationId })
+    return rows[0] ?? { deleted: false, deletedRuns: 0, deletedMessages: 0 }
   })
 
   handle(IPC.LOGS2_CLEAR_ALL, async () => {
@@ -164,7 +188,7 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   // (buffered in the supervisor); no-op when logging is disabled.
   handle(IPC.LOGS2_RENAME_SESSION, async (_e, args: unknown) => {
     const { sessionId, configLabel, customName } = renameSessionSchema.parse(args)
-    getLogSupervisor()?.renameRun(sessionId, configLabel)
+    getLogSupervisor()?.renameRun(sessionId, configLabel, customName)
     // #536: carry the user's OWN work name (customName, NOT the generic config
     // label) onto the transcript so it survives outside CCC and identifies the
     // conversation on resume. An empty customName is a real "cleared" signal and
@@ -210,11 +234,6 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     return rows[0] ?? null
   })
 
-  handle(IPC.LOGS2_SESSION_CONFIG, async (_e, args: unknown) => {
-    const { sessionId } = sessionConfigSchema.parse(args)
-    const rows = await q('session-config', { sessionId })
-    return rows[0] ?? null     // { configId: string | null } | null
-  })
 
   // 2.1.3-beta.39 (LG1): a Logs view is on screen, or none is. The renderer counts
   // its views and says so on the edges (lib/logs-follow.ts), so this is one hold

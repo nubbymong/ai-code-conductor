@@ -62,6 +62,8 @@ import type {
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 import type { AgentToolsInUse } from '../../shared/agent-tools'
+import type { ConversationBy, ConversationGroups, ConversationPageBefore, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
+export type { ConversationBy, ConversationGroup, ConversationGroups, ConversationPageBefore, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -502,17 +504,16 @@ export interface ElectronAPI {
   }
   /** Logs v2 — the transcript-chat read surface (routes through the transcripts worker). */
   logs2: {
-    listSlots: () => Promise<Array<{
-      slotKey: string
-      configId: string | null
-      configLabel: string
-      accountEmail: string | null
-      lastActive: number
-      runCount: number
-      messageCount: number
-    }>>
+    /** The groups of the list (Recent, Projects, Machines, Accounts, Dates); `building` while the one-time build of the conversations runs. */
+    conversationGroups: (args: { by: ConversationBy }) => Promise<ConversationGroups>
+    /** One page of a group, newest first; `before` is the last row of the page before. */
+    conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
+    /** The ticks of one conversation's outline, in reading order. */
+    outline: (args: { conversationId: number }) => Promise<OutlineItem[]>
+    /** The conversation of a session's latest run, or null. */
+    conversationForSession: (args: { sessionId: string }) => Promise<number | null>
     readMessages: (args: {
-      scope: { configId: string } | { sessionId: string }
+      scope: { conversationId: number } | { sessionId: string }
       anchor?: 'tail' | { runId: number; idx: number }
       dir?: 'older' | 'newer'
       limit?: number
@@ -525,38 +526,26 @@ export interface ElectronAPI {
       content: string
       toolName: string | null
       toolMeta: string | null
+      provider?: string
     }>>
-    turnSummary: (args: { scope: { configId: string } | { sessionId: string } }) => Promise<Array<{
-      runId: number
-      idx: number
-      role: string
-      kind: string
-      ts: number
-      toolName: string | null
-    }>>
-    search: (args: { query: string; limit?: number }) => Promise<Array<{
-      runId: number
-      idx: number
-      configId: string | null
-      sessionId: string
-      snippet: string
-    }>>
-    deleteSlot: (args: { scope: { configId: string } | { sessionId: string } }) =>
-      Promise<{ deletedRuns: number; deletedMessages: number }>
+    /** Hits placed in their conversation; rejects when the search fails. */
+    search: (args: { query: string; limit?: number }) => Promise<PlacedHit[]>
+    /** Refused (deleted false) while the conversation is being written. */
+    deleteConversation: (args: { conversationId: number }) => Promise<DeleteConversationResult>
     renameSession: (args: { sessionId: string; configLabel: string; customName?: string }) => Promise<{ ok: boolean }>
     clearAll: () => Promise<{ deletedRuns: number; deletedMessages: number }>
     ingestStatus: (args: { sessionId: string }) => Promise<{
       transcripts: { path: string; status: string; ord: number }[]
       messageCount: number
     } | null>
-    sessionConfig: (args: { sessionId: string }) => Promise<{ configId: string | null } | null>
     /** LG1: a Logs view is on screen (true) or none is (false): while one is, the
      *  log worker reads live transcripts every second, else once a minute.
      *  lib/logs-follow.ts counts the views; nothing else calls this. */
     setFollow: (on: boolean) => Promise<void>
-    /** Live push from the worker when a tailed transcript appends messages, and when
-     *  a session's transcript is bound with nothing stored yet (count 0). */
-    onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) => () => void
+    /** Live push from the worker when a tailed transcript appends messages (with the
+     *  conversation they went into), when a session's transcript is bound with nothing
+     *  stored yet (count 0), and once when the one-time build ends (built). */
+    onNewMessages: (cb: (e: LogsNewMessages) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */
   accountWeb: {

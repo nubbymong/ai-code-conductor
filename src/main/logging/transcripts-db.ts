@@ -32,6 +32,8 @@
 import Database from 'better-sqlite3'
 import { createHash } from 'crypto'
 import { normaliseClaudeFolder } from './claude-folder-key'
+import { CONVERSATIONS_PAGE_MAX } from '../../shared/logs-conversations'
+import type { ConversationBy, ConversationGroup, ConversationRow, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
 import {
   JOIN_SCAN_ROWS, SUMMARY_MAX_CHARS, chooseTitle, decideJoin, isNamingPrompt, isRotationDivider, labelText, leadingCopies, pairParts, rowKey, splitParts,
 } from './conversations'
@@ -76,69 +78,14 @@ export interface ResumableTranscript {
   readDigest: string | null
 }
 
-/** The most conversations a page of the list holds, and hits a search answers. */
-export const CONVERSATIONS_PAGE_MAX = 200
+// LOGS40: the shapes the page and the worker share live in shared/logs-conversations.ts.
+export { CONVERSATIONS_PAGE_MAX }
+export type { ConversationBy, ConversationGroup, ConversationRow, OutlineItem }
 
-/**
- * Shape returned by searchMessages(): a hit placed in the conversation it is
- * read in. A row that was only read again (a copy) is never a hit.
- */
-export interface TranscriptSearchHit {
-  runId: number
-  idx: number
-  conversationId: number
-  ts: number
-  role: string
-  provider: string
-  projectCwd: string | null
-  machineId: string | null
-  snippet: string
-}
+/** Shape returned by searchMessages(): a hit placed in the conversation it is read in. */
+export type TranscriptSearchHit = PlacedHit
 
-/** How the list is grouped. */
-export type ConversationBy = 'recent' | 'projects' | 'machines' | 'accounts' | 'dates'
-
-/**
- * One group of the list. key: 'live' or a day (YYYY-MM-DD, local time) for recent
- * and dates, the project folder's key, the machine id ('' is this computer), the
- * account ('' is none). name: the project folder, the machine id or the account;
- * null where the key says it all. count: conversations in it (those with a reply
- * only); live: how many of them are being written.
- */
-export interface ConversationGroup {
-  key: string
-  name: string | null
-  count: number
-  live: number
-  lastTs: number
-}
-
-/** One row of the list. */
-export interface ConversationRow {
-  conversationId: number
-  title: string
-  provider: string
-  projectCwd: string | null
-  machineId: string | null
-  accountEmail: string | null
-  sessionId: string | null
-  nPrompt: number
-  nReply: number
-  nTool: number
-  firstTs: number
-  lastTs: number
-  live: boolean
-}
-
-/** A place in a conversation the outline marks: a prompt, or where a run took it up again. */
-export interface OutlineItem {
-  kind: 'prompt' | 'resume'
-  runId: number
-  idx: number
-  ts: number
-}
-
-/** One message passed to appendMessages(). *//** One message passed to appendMessages(). */
+/** One message passed to appendMessages(). */
 export interface NewMessage {
   idx: number
   ts: number

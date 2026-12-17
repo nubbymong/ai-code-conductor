@@ -17,6 +17,7 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
+import type { ConversationBy, ConversationGroups, ConversationPageBefore, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../shared/logs-conversations'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -479,26 +480,26 @@ export interface ElectronAPI {
     confirm: () => Promise<{ deletedPaths: string[]; clearedKeys: string[]; freedBytes: number }>
   }
   logs2: {
-    listSlots: () => Promise<unknown[]>
+    conversationGroups: (args: { by: ConversationBy }) => Promise<ConversationGroups>
+    conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
+    outline: (args: { conversationId: number }) => Promise<OutlineItem[]>
+    conversationForSession: (args: { sessionId: string }) => Promise<number | null>
     readMessages: (args: {
-      scope: { configId: string } | { sessionId: string }
+      scope: { conversationId: number } | { sessionId: string }
       anchor?: 'tail' | { runId: number; idx: number }
       dir?: 'older' | 'newer'
       limit?: number
     }) => Promise<unknown[]>
-    turnSummary: (args: { scope: { configId: string } | { sessionId: string } }) => Promise<unknown[]>
-    search: (args: { query: string; limit?: number }) => Promise<unknown[]>
-    deleteSlot: (args: { scope: { configId: string } | { sessionId: string } }) =>
-      Promise<{ deletedRuns: number; deletedMessages: number }>
+    search: (args: { query: string; limit?: number }) => Promise<PlacedHit[]>
+    deleteConversation: (args: { conversationId: number }) => Promise<DeleteConversationResult>
     renameSession: (args: { sessionId: string; configLabel: string; customName?: string }) => Promise<{ ok: boolean }>
     clearAll: () => Promise<{ deletedRuns: number; deletedMessages: number }>
     ingestStatus: (args: { sessionId: string }) => Promise<{
       transcripts: { path: string; status: string; ord: number }[]
       messageCount: number
     } | null>
-    sessionConfig: (args: { sessionId: string }) => Promise<{ configId: string | null } | null>
     setFollow: (on: boolean) => Promise<void>
-    onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) => () => void
+    onNewMessages: (cb: (e: LogsNewMessages) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */
   accountWeb: {
@@ -1415,29 +1416,28 @@ const electronAPI: ElectronAPI = {
     detect: () => ipcRenderer.invoke(IPC.LOGS2_WIPE_DETECT),
     confirm: () => ipcRenderer.invoke(IPC.LOGS2_WIPE_CONFIRM),
   },
-  // Logs v2 — the transcript-chat read surface (slots, paged messages, search,
-  // turn summary, deletes, ingest status) + a live new-messages push.
+  // Logs v2 — the transcript-chat read surface (the conversation list, paged messages,
+  // search, deletes, ingest status) + a live new-messages push.
   logs2: {
-    listSlots: () => ipcRenderer.invoke(IPC.LOGS2_LIST_SLOTS),
+    conversationGroups: (args: { by: ConversationBy }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_GROUPS, args),
+    conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) =>
+      ipcRenderer.invoke(IPC.LOGS2_CONVERSATIONS, args),
+    outline: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_OUTLINE, args),
+    conversationForSession: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, args),
     readMessages: (args: {
-      scope: { configId: string } | { sessionId: string }
+      scope: { conversationId: number } | { sessionId: string }
       anchor?: 'tail' | { runId: number; idx: number }
       dir?: 'older' | 'newer'
       limit?: number
     }) => ipcRenderer.invoke(IPC.LOGS2_READ_MESSAGES, args),
-    turnSummary: (args: { scope: { configId: string } | { sessionId: string } }) =>
-      ipcRenderer.invoke(IPC.LOGS2_TURN_SUMMARY, args),
     search: (args: { query: string; limit?: number }) => ipcRenderer.invoke(IPC.LOGS2_SEARCH, args),
-    deleteSlot: (args: { scope: { configId: string } | { sessionId: string } }) =>
-      ipcRenderer.invoke(IPC.LOGS2_DELETE_SLOT, args),
+    deleteConversation: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_DELETE_CONVERSATION, args),
     renameSession: (args: { sessionId: string; configLabel: string; customName?: string }) =>
       ipcRenderer.invoke(IPC.LOGS2_RENAME_SESSION, args),
     clearAll: () => ipcRenderer.invoke(IPC.LOGS2_CLEAR_ALL),
     ingestStatus: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_INGEST_STATUS, args),
-    sessionConfig: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_SESSION_CONFIG, args),
     setFollow: (on: boolean) => ipcRenderer.invoke(IPC.LOGS2_FOLLOW, { on }),
-    onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) =>
-      onChannel(IPC.LOGS2_NEW_MESSAGES, cb),
+    onNewMessages: (cb: (e: LogsNewMessages) => void) => onChannel(IPC.LOGS2_NEW_MESSAGES, cb),
   },
   accountWeb: {
     status: (profileId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_STATUS, profileId),
