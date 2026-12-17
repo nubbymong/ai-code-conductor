@@ -39,6 +39,16 @@
  *   rows (a week of two causes, one raised; a freeze of 24 s) answer the
  *   panel, as main answers them; the view the user chose is not saved by the
  *   press (the settings file is read back).
+ * - statuses-lost-disconnected-, -reconnecting-, -not-reporting- and -two-machines-
+ *   (dark and light, each at 1600 and at 1280; 2.1.3-beta.40, lane STAT40): the
+ *   lost-session part of the AICC group in every state it shows. A tab on another
+ *   machine needs a real machine, which this job does not have; so the states are
+ *   those a tab on this computer is in, said as main says them (a held link, then
+ *   the retry words, with a terminal number no real terminal has reached) and a
+ *   helper that stopped reporting. The "two machines" shot is stand-in nodes: the
+ *   real part, cloned with long names and twice, put in the real capsule, so the
+ *   width is measured with the real stylesheet. Services, Sentinel, the state word
+ *   and Reconnect must stay whole and inside the capsule (measured, at both sizes).
  *
  * This computer's helper, its report and its read are answered as main
  * answers them (the session helper's service row in serviceHealth:get,
@@ -534,5 +544,159 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-light.png') })
     await theme('dark')
     await slowRows(null)
+  })
+
+  // 2.1.3-beta.40 (lane STAT40): the lost-session part. A terminal number no real terminal reaches, so the
+  // words below are the tab's own as far as the window can tell (an earlier terminal's word never overrides
+  // a later one's), and the part is cleared at the end.
+  const STAND_IN_TERMINAL = 9001
+  const part = (): Locator => bar().locator('[data-testid="status-out-machine"]')
+  const heldLink = (id: string, link: 'up' | 'none'): Promise<void> => send('pty:heldLink', { sessionId: id, terminal: STAND_IN_TERMINAL, link })
+  const retry = (word: 'retrying' | 'back' | 'gaveup', id: string = TABS[0].id): Promise<void> => send('pty:linkRetry', { sessionId: id, terminal: STAND_IN_TERMINAL, word })
+  /** The helper's report as main holds it when it has stopped answering: sessions held, none answering, the last event a no-report. */
+  function silentHelpers(): Record<string, unknown> {
+    const h = helpers() as { machines: Array<Record<string, unknown>> }
+    return { ...h, machines: [{ ...h.machines[0], answered: 0, readAt: Date.now() - 600_000 }], events: [{ ts: Date.now() - 60_000, machine: 'this-computer', kind: 'no-report', held: 2 }] }
+  }
+  /** Where every part of the capsule is, from its own right edge, and whether it draws all it has (nothing cut by the capsule or its own box). */
+  async function fits(): Promise<{ cap: number; items: Array<{ id: string; fromRight: number; whole: boolean }> }> {
+    return page().evaluate(() => {
+      const cap = document.querySelector('[data-testid="status-group-aicc"]') as HTMLElement
+      const c = cap.getBoundingClientRect()
+      // Whole: it has width, shows all it holds, and lies inside the part that holds it (a part that gives way
+      // clips what it holds with overflow hidden, which the capsule's own edge would not show).
+      const one = (id: string, el: Element | null) => {
+        if (!el) return { id, fromRight: Number.NaN, whole: false }
+        const r = el.getBoundingClientRect()
+        const e = el as HTMLElement
+        const p = el.closest('.cap-lost')?.getBoundingClientRect() ?? c
+        const inside = r.right <= p.right + 0.5 && r.left >= p.left - 0.5
+        return { id, fromRight: Math.round((c.right - r.right) * 10) / 10, whole: r.width > 0 && e.scrollWidth <= e.clientWidth + 1 && inside }
+      }
+      const shown = (sel: string): Element[] => Array.from(cap.querySelectorAll(sel)).filter((el) => (el as HTMLElement).offsetParent !== null)
+      const items = [one('services', cap.querySelector('[data-conductor-pill]')), one('sentinel', cap.querySelector('[data-testid="sentinel-cap"]'))]
+      shown('[data-testid="status-out-machine-state"]').forEach((el, i) => items.push(one(`state-${i}`, el)))
+      shown('[data-testid="status-out-reconnect"]').forEach((el, i) => items.push(one(`reconnect-${i}`, el)))
+      return { cap: Math.round(c.width), items }
+    })
+  }
+  /** One state, dark and light, at 1600 and at 1280: the capsule shot, and the measure that nothing in it is cut. */
+  async function lostShots(name: string): Promise<void> {
+    for (const width of [1600, 1280]) {
+      await size(width, width === 1600 ? 1000 : 720)
+      await away()
+      await page().waitForTimeout(400)
+      const f = await fits()
+      record(`lost-${name}-${width}`, f)
+      for (const it of f.items) {
+        expect(Number.isFinite(it.fromRight), `${name} at ${width}: ${it.id} is in the capsule`).toBe(true)
+        expect(it.fromRight, `${name} at ${width}: ${it.id} is not pushed out of the capsule`).toBeGreaterThanOrEqual(-0.5)
+        expect(it.whole, `${name} at ${width}: ${it.id} is whole`).toBe(true)
+      }
+      for (const t of ['dark', 'light'] as const) {
+        await theme(t)
+        await bar().screenshot({ path: path.join(OUT, `statuses-lost-${name}-${t}-${width}.png`) })
+      }
+      await theme('dark')
+    }
+  }
+
+  test('The lost-session part, in each state it shows, dark and light at 1600 and 1280, with Services and Sentinel whole beside it', async () => {
+    test.setTimeout(90_000)
+    await shut()
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
+    await slowRows(null)
+    // The helper's row is listening again (the helper-off test left it stopped), so This computer's card is healthy.
+    await serviceRows('listening')
+    // Nothing lost: nothing said, and a held tab on a machine that is well is not news.
+    await expect(part()).toHaveCount(0)
+    await heldLink(TABS[0].id, 'up')
+    await page().waitForTimeout(500)
+    await expect(part()).toHaveCount(0)
+
+    // Gave up: This computer says Disconnected (the word its own status line uses), with the session and Reconnect.
+    await retry('gaveup')
+    await expect(part()).toBeVisible({ timeout: 15_000 })
+    await expect(part().locator('[data-testid="status-out-machine-name"]')).toHaveText('This computer')
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Disconnected')
+    await expect(bar().locator('[data-testid="status-out-session-name"]')).toHaveText(TABS[0].label)
+    await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveAttribute('aria-label', 'Reconnect This computer')
+    await lostShots('disconnected')
+
+    // On its way back: Reconnecting, and no button to press.
+    await retry('retrying')
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Reconnecting')
+    await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveCount(0)
+    await lostShots('reconnecting')
+
+    // Back: gone.
+    await retry('back')
+    await expect(part()).toHaveCount(0)
+
+    // The helper stopped reporting: Not reporting, with its session and no Reconnect. The cards are read
+    // again when Services opens and when it shuts, so open it once.
+    await answer({ 'serviceHealth:helpers': silentHelpers() })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Not reporting', { timeout: 30_000 })
+    await shut()
+    await expect(part().locator('[data-testid="status-out-machine-state"]')).toHaveText('Not reporting')
+    await expect(bar().locator('[data-testid="status-out-reconnect"]')).toHaveCount(0)
+    await lostShots('not-reporting')
+    await answer({ 'serviceHealth:helpers': helpers() })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(part()).toHaveCount(0, { timeout: 30_000 })
+    await shut()
+
+    // The worst the bar was given before it folded: two machines, each with a long machine name and a long session
+    // name, then the one part the app folds them into. Stand-in nodes, cloned from the real part and put in the
+    // real capsule (the real part is the first of the two, or is hidden for the fold); React puts nothing there,
+    // and they are taken out again.
+    await retry('gaveup')
+    await expect(part()).toBeVisible({ timeout: 15_000 })
+    const stand = async (what: 'two' | 'folded'): Promise<void> => {
+      await page().evaluate((mode) => {
+        const cap = document.querySelector('[data-testid="status-group-aicc"]') as HTMLElement
+        const machine = cap.querySelector('[data-testid="status-out-machine"]') as HTMLElement
+        const session = cap.querySelector('[data-testid="status-out-session"]') as HTMLElement
+        const pill = cap.querySelector('[data-conductor-pill]') as HTMLElement
+        cap.querySelectorAll('[data-stand-in]').forEach((n) => n.remove())
+        const make = (name: string, word: string, sess: string, mark: boolean): void => {
+          const m = machine.cloneNode(true) as HTMLElement
+          const s = session.cloneNode(true) as HTMLElement
+          m.setAttribute('data-stand-in', ''); s.setAttribute('data-stand-in', '')
+          m.querySelector('[data-testid="status-out-machine-name"]')!.textContent = name
+          m.querySelector('[data-testid="status-out-machine-state"]')!.textContent = word
+          if (!mark) m.querySelector('[data-testid="status-out-machine-mark"]')?.remove()
+          s.querySelector('[data-testid="status-out-session-name"]')!.textContent = sess
+          cap.insertBefore(m, pill); cap.insertBefore(s, pill)
+        }
+        const real = [machine, session]
+        if (mode === 'two') {
+          real.forEach((n) => { n.style.display = '' })
+          make('build-server-with-a-long-name', 'Unreachable', 'a session with a very long name indeed', true)
+        } else {
+          real.forEach((n) => { n.style.display = 'none' })
+          make('2 machines', 'Unreachable', '3 sessions', false)
+        }
+      }, what)
+      await page().waitForTimeout(300)
+    }
+    for (const what of ['two', 'folded'] as const) {
+      await stand(what)
+      await lostShots(what === 'two' ? 'two-machines' : 'two-machines-folded')
+    }
+    await page().evaluate(() => {
+      document.querySelectorAll('[data-stand-in]').forEach((n) => n.remove())
+      document.querySelectorAll('[data-testid="status-out-machine"], [data-testid="status-out-session"]').forEach((n) => { (n as HTMLElement).style.display = '' })
+    })
+
+    // Clean up: the tab says back, the held tab is let go, Services is as it was.
+    await retry('back')
+    await heldLink(TABS[0].id, 'none')
+    await expect(part()).toHaveCount(0)
+    await size(1600, 1000)
+    record('lost-session-part', { states: ['disconnected', 'reconnecting', 'not-reporting', 'two-machines', 'two-machines-folded'], sizes: [1600, 1280] })
   })
 })
