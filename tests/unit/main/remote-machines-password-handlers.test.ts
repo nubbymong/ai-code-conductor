@@ -51,6 +51,8 @@ const h = vi.hoisted(() => {
     /** What the owner-only rule answers for a folder. */
     secureAnswer: 'ok' as 'ok' | 'refused' | 'throws',
     secured: [] as string[][],
+    /** What the folders' own rights rule (secureOwnerOnlyFolders) was asked: never the copy's folder (it reads what is inside as well). */
+    foldersOnly: [] as string[][],
   }
 })
 
@@ -115,10 +117,16 @@ vi.mock('../../../src/main/remote-helper/askpass-copy', async (importOriginal) =
 })
 vi.mock('../../../src/main/owner-only-folders', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/owner-only-folders')>()),
-  secureOwnerOnlyFolders: async (dirs: readonly string[]) => {
+  // The rule the copy's folder is made owner-only by reads what is directly inside it too (secureScriptFoldersRule, inside: true): an entry
+  // another account made there before the rights were written is taken over or refuses the folder. The folders' own rights rule is not it.
+  secureScriptFoldersRule: async (dirs: readonly string[]) => {
     h.secured.push([...dirs])
     if (h.secureAnswer === 'throws') throw new Error('the rule broke')
     return dirs.map((dir) => ({ dir, ok: h.secureAnswer === 'ok', detail: '' }))
+  },
+  secureOwnerOnlyFolders: async (dirs: readonly string[]) => {
+    h.foldersOnly.push([...dirs])
+    return dirs.map((dir) => ({ dir, ok: true, detail: '' }))
   },
 }))
 // A file that is there, with a plain ASCII path: this test's own Node.
@@ -163,6 +171,7 @@ beforeEach(() => {
   h.copy = null
   h.secureAnswer = 'ok'
   h.secured = []
+  h.foldersOnly = []
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   h.ssh = ssh
 })
@@ -371,6 +380,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     }
     expect(await deps.secure('C:\\ProgramData\\aicc-askpass-0123456789ab')).toBe(true)
     expect(h.secured).toEqual([['C:\\ProgramData\\aicc-askpass-0123456789ab']])
+    expect(h.foldersOnly).toEqual([])
     h.secureAnswer = 'refused'
     expect(await deps.secure('C:\\ProgramData\\aicc-askpass-0123456789ab')).toBe(false)
     h.secureAnswer = 'throws'
