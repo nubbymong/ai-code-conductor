@@ -30,6 +30,11 @@
 // node_modules is held, because tunnel-rat keeps its own zustand 4 and
 // chrome-remote-interface its own ws 7 on purpose.
 //
+// Beta.39 (the Orchestration preview) holds three 0.187.0, top-level copy only.
+// It is a runtime dependency the preview's WebGL renderer is written against;
+// the renderer build bundles it into one lazy chunk, so the installer leaves
+// its own copy out (three-packaging.test.ts).
+//
 // The checker is a pure function of the two parsed files, and each way it can
 // fail is run below on a copy put back to the old value, so the checks are
 // shown able to go red, not only to pass.
@@ -67,6 +72,7 @@ const FLOORS: Floor[] = [
   { name: 'vitest', floor: '5.1.2', was: '4.1.12', sites: ['devDependencies'], allCopies: false },
   { name: 'jsdom', floor: '31.0.1', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
   { name: 'marked', floor: '18.4.0', was: '18.0.11', sites: ['dependencies'], allCopies: false },
+  { name: 'three', floor: '0.187.0', was: '0.186.0', sites: ['dependencies'], allCopies: false },
 ]
 
 const triple = (text: string): [number, number, number] | null => {

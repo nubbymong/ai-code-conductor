@@ -136,7 +136,8 @@
       "scripts/ccc-codex-hook.cmd",
       "scripts/vision-cli.js",
       "scripts/vision-prompt.txt",
-      "NOTICE"
+      "NOTICE",
+      "!node_modules/three"
     ],
     "win": {
       "executableName": "AI Code Conductor",
