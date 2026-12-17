@@ -22,16 +22,17 @@
 // wall clock) run on while the PC sleeps, so a wake looks like a stall as
 // long as the sleep. A stall or a window span with the PC's own suspend or
 // resume (powerMonitor, noteSystemSleep) within SLEEP_SLACK_MS of it is not
-// recorded: nothing listed, nothing to toast, nothing for the perf count. A record is bounded at
+// recorded: nothing listed, nothing said, nothing for the perf count. A record is bounded at
 // MAX_RECORD_CHARS. It holds no more than app.log already does: operation
 // labels (a channel name, a program's or a file's base name), frame names
 // with their script's base name, figures, and the app's version.
 //
-// Every build writes the record: a stable build appends each line too
-// (finish appends always). Today's freezes are kept in memory (the file's
-// tail is read back at start) only on betas, for the Services panel and the
-// "Froze N s" toast (DiagnosticsSnapshot.freezes): a stable build lists and
-// toasts none.
+// Every build writes the record, and every build lists today's freezes
+// (2.1.3-beta.40; they were betas only): they are kept in memory (the file's
+// tail is read back at start) for the Services panel and for Slow
+// (DiagnosticsSnapshot.freezes; the title bar's Services part says Slow for a
+// freeze of 20 s, or three of 5 s in 10 min; renderer/lib/services-slow.ts).
+// There is no toast of a freeze any more.
 //
 // 2.1.3-beta.37 (crash recovery phase 1): this record is written once the
 // loop runs again, so a hang ended from Task Manager leaves none of it; the
@@ -159,8 +160,6 @@ export interface FreezeRecordDeps {
   version: string
   /** The folder app.log is in. */
   logDir: () => string
-  /** Whether the app is a beta: today's freezes are kept for the panel only then. */
-  showFreezes: boolean
   takeStack: (fromMs: number, toMs: number) => StackCapture | null
   watchdogState: () => WatchdogState
   windowState: (fromMs: number, toMs: number) => { unresponsive: boolean; unresponsiveMs: number }
@@ -168,7 +167,7 @@ export interface FreezeRecordDeps {
   readPoolWatch: (fromMs: number, toMs: number) => Promise<PoolWatchReading | null>
   /** The watchdog's worker's word on a span: its worst late look and the PC's load (freeze-watchdog.ts readPcLoad). */
   readPcLoad?: (fromMs: number, toMs: number) => Promise<PcLoad | null>
-  /** A new freeze (betas: its entry is in freezesToday() now). */
+  /** A new freeze (its entry is in freezesToday() now). */
   onRecord?: (entry: FreezeEntry, record: FreezeRecord) => void
   log?: (m: string) => void
   /** The freeze watchdog's writer (freeze-watchdog.ts appendLine): true when
@@ -298,9 +297,9 @@ const sameDay = (a: number, b: number) => {
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
 }
 
-/** Today's freezes, oldest first: empty unless the app is a beta. */
+/** Today's freezes, oldest first (every build). */
 export function freezesToday(now: number = wall()): FreezeEntry[] {
-  if (!deps?.showFreezes) return []
+  if (!deps) return []
   return today.filter((e) => sameDay(e.at, now))
 }
 
@@ -348,7 +347,7 @@ async function finish(rec: FreezeRecord): Promise<void> {
   const bounded = boundRecord(rec)
   await append(JSON.stringify(bounded))
   const entry = entryOf(bounded)
-  if (d.showFreezes) keep(entry)
+  keep(entry)
   try { d.onRecord?.(entry, bounded) } catch { /* a listener never stops the record */ }
 }
 
@@ -496,10 +495,10 @@ export function readRecordLine(line: string): FreezeRecord | null {
   return r as FreezeRecord
 }
 
-/** Read back today's freezes from the file's tail (betas, at start). */
+/** Read back today's freezes from the file's tail (at start). */
 async function loadToday(): Promise<void> {
   const d = deps
-  if (!d?.showFreezes) return
+  if (!d) return
   const fs = fsOf()
   const file = path.join(d.logDir(), FREEZES_FILE)
   let size: number
@@ -524,7 +523,7 @@ async function loadToday(): Promise<void> {
 }
 
 /** Start recording freezes. Returns a promise that settles once today's
- *  freezes have been read back (betas). */
+ *  freezes have been read back. */
 export function startFreezeRecord(d: FreezeRecordDeps): Promise<void> {
   stopFreezeRecord()
   deps = d

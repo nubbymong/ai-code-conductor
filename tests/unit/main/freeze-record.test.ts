@@ -28,7 +28,6 @@ function deps(over: Partial<Parameters<typeof R.startFreezeRecord>[0]> = {}) {
   return {
     version: '2.1.3-beta.34',
     logDir: () => dir,
-    showFreezes: true,
     takeStack: (from: number, to: number) => (WALL0 + 3_000 >= from && WALL0 + 3_000 <= to ? { capturedAt: WALL0 + 3_000, blockedMs: 2_050, frames: ['fsyncSync (fs:1500)', 'saveSessionState (index.js:4101)'] } : null),
     watchdogState: () => 'on' as const,
     windowState: () => ({ unresponsive: false, unresponsiveMs: 0 }),
@@ -113,20 +112,20 @@ describe('one line per freeze', () => {
     expect(existsSync(join(dir, R.FREEZES_FILE))).toBe(false)
   })
 
-  it('a stable build records it and keeps nothing to show; no capture says why', async () => {
-    await R.startFreezeRecord(deps({ showFreezes: false, takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
+  // Moved (STAT40): was "a stable build records it and keeps nothing to show"; it lists it now.
+  it('a stable build records it, and no capture says why', async () => {
+    await R.startFreezeRecord(deps({ takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
     J.startJankDetector(() => perf)
     await stall('fs.readFileSync of state.json', 3_000)
     await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
     await R._freezeRecordIdleForTest()
     expect(JSON.parse(lines()[0]).stack).toBe('off (a stable build)')
-    expect(R.freezesToday()).toEqual([])
   })
 
   // 2.1.3-beta.40 (STAT40): Services says Slow on every build, so a stable version lists
   // today's freezes too: the list is not told to by the app's version.
   it('a stable version lists freezesToday', async () => {
-    await R.startFreezeRecord(deps({ version: '2.1.3', showFreezes: undefined as never, takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
+    await R.startFreezeRecord(deps({ version: '2.1.3', takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
     J.startJankDetector(() => perf)
     await stall('fs.readFileSync of state.json', 3_000)
     await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)

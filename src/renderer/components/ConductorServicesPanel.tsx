@@ -24,7 +24,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
-import { takeWeekFocus } from '../lib/week-raise'
+import { takeFreezesFocus, takeWeekFocus } from '../lib/week-raise'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -257,22 +257,26 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     void updateSettings({ servicesView: v })
   }
 
-  // 2.1.3-beta.40 (FRZ40 PR 4): opened from a raise (the title bar says Slow), it
-  // opens in Advanced at This week. The view is not kept: it is the user's to choose.
-  const [weekFocus, setWeekFocus] = useState(false)
+  // 2.1.3-beta.40: opened from Slow (the title bar), it opens in Advanced at This week (a cause the
+  // week raised, FRZ40 PR 4) or at Freezes today (a freeze that is slow now, STAT40). The view is
+  // not kept: it is the user's to choose.
+  const [focusAt, setFocusAt] = useState<'week' | 'freezes' | null>(null)
   useEffect(() => {
-    if (!open || !takeWeekFocus()) return
+    if (!open) return
+    const freezes = takeFreezesFocus()
+    const week = takeWeekFocus()
+    if (!freezes && !week) return
     setViewState('advanced')
-    setWeekFocus(true)
+    setFocusAt(freezes ? 'freezes' : 'week')
   }, [open])
-  const weekShown = (snap?.week?.length ?? 0) > 0
+  const focusShown = focusAt === 'week' ? (snap?.week?.length ?? 0) > 0 : focusAt === 'freezes' ? (snap?.freezes?.length ?? 0) > 0 : false
   useEffect(() => {
-    if (!weekFocus || !weekShown) return
-    const el = ref.current?.querySelector('[data-testid="services-week"]')
+    if (!focusAt || !focusShown) return
+    const el = ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
     if (!el) return
     el.scrollIntoView?.({ block: 'nearest' })
-    setWeekFocus(false)
-  }, [weekFocus, weekShown, view])
+    setFocusAt(null)
+  }, [focusAt, focusShown, view])
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {

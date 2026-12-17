@@ -102,14 +102,14 @@ export interface ServiceRegistrySources {
   /** PTY integrity is not a service row: it is a block of its own in the
    *  snapshot, plus lines in the shared log. */
   pty?: () => { snapshot: PtyIntegritySnapshot; logs: ServiceLogEntry[] } | null
-  /** Today's freezes (2.1.3-beta.34 freeze tracking): betas only; a stable
-   *  build gives none, and the snapshot then has no list. */
+  /** Today's freezes (2.1.3-beta.34 freeze tracking): every build from
+   *  2.1.3-beta.40; the snapshot has no list while there are none. */
   freezes?: () => FreezeEntry[] | null
   /** The last run's hang (2.1.3-beta.37, crash recovery phase 1): on every
    *  build; null (or absent) when it left none. */
   hang?: () => HangNotice | null
-  /** The week's causes (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): betas only,
-   *  as `freezes`; null when there are none to say or this is a stable build. */
+  /** The week's causes (2.1.3-beta.40, FRZ40 PR 4; freeze-week.ts): betas only;
+   *  null when there are none to say or this is a stable build. */
   week?: () => { week: WeekRow[]; raise: string[]; read?: boolean } | null
   /** Injectable clock for tests. */
   now?: () => number

@@ -53,15 +53,31 @@ export function unseenRaise(snap: DiagnosticsSnapshot | null | undefined, seen: 
 }
 
 let weekFocus = false
+let freezesFocus = false
 
 /** The press that opens Services from a raise asks for it to open at This week. */
 export function requestWeekFocus(): void {
   weekFocus = true
+  freezesFocus = false
 }
 
 /** The overlay, as it opens: whether it was asked to open at This week (once). */
 export function takeWeekFocus(): boolean {
   const asked = weekFocus
   weekFocus = false
+  return asked
+}
+
+/** The press that opens Services from a slow freeze (lib/services-slow.ts) asks for it to open at
+ *  Freezes today; the one ask at a time. */
+export function requestFreezesFocus(): void {
+  freezesFocus = true
+  weekFocus = false
+}
+
+/** The overlay, as it opens: whether it was asked to open at Freezes today (once). */
+export function takeFreezesFocus(): boolean {
+  const asked = freezesFocus
+  freezesFocus = false
   return asked
 }

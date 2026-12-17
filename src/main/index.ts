@@ -1162,11 +1162,11 @@ if (!gotTheLock) {
       pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
       // The session helper (2.1.3-beta.6): its state and how many terminals it holds.
       helper: () => sessionHelperServiceState(),
-      // Today's freezes (2.1.3-beta.34): betas only (freeze-record.ts).
+      // Today's freezes (2.1.3-beta.34): every build from 2.1.3-beta.40 (freeze-record.ts).
       freezes: () => freezesToday(),
       // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
       hang: () => lastHang(),
-      // The week's causes (2.1.3-beta.40): betas only, as Freezes today (freeze-week.ts).
+      // The week's causes (2.1.3-beta.40): betas only (freeze-week.ts).
       week: () => freezeWeekNow(),
     })
     const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
@@ -1464,7 +1464,7 @@ if (!gotTheLock) {
     // whether or not the watchdog started: no second watcher of the window.
     setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
-    // listed in Services and toasted (5 s or more) on betas only.
+    // listed in Services, on every build, and say Slow in the title bar.
     try {
       // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
       // thread (betas); the panel is told when they are in.
@@ -1476,7 +1476,6 @@ if (!gotTheLock) {
       void startFreezeRecord({
         version: app.getVersion(),
         logDir: () => getLogDir(),
-        showFreezes: isPrereleaseVersion(app.getVersion()),
         takeStack: takeStackCapture,
         watchdogState,
         windowState: windowStateDuring,

@@ -138,6 +138,11 @@ describe('slowReason: one word, two reasons', () => {
   it('no snapshot: none', () => {
     expect(slowReason(null, new Set(), T0)).toBeNull()
   })
+
+  it('before the settings are loaded a raised cause is not said, and slow now is', () => {
+    expect(slowReason(snap({ raise: ['a'] }), null, T0)).toBeNull()
+    expect(slowReason(snap({ freezes: [frz(T0, 20_000)], raise: ['a'] }), null, T0 + 1)).toEqual({ why: 'now', until: T0 + 10 * MIN })
+  })
 })
 
 const row = (state: ServiceHealth['state'], host?: ServiceHealth['host']): ServiceHealth => ({ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state, ...(host ? { host } : {}) })
