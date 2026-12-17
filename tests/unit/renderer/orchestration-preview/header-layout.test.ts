@@ -65,8 +65,10 @@ describe('the one-row header of a short pane', () => {
     expect(tsx).toMatch(/<span className="nc-guide-label">\{ui\.guide\}<\/span>/)
   })
 
-  it('has no margin pushing the actions off the strip', () => {
+  it('has no margin pushing the actions off the strip, and keeps its hairline (tightened) so Earlier agents is not a ninth chapter', () => {
     expect(prop(rule('.nc .nc-bar-end'), 'margin-left')).toBe('0')
+    expect(prop(rule('.nc .nc-bar-end::before'), 'display')).not.toBe('none')
+    expect(parseFloat(prop(rule('.nc .nc-bar-end::before'), 'margin-right')!)).toBeLessThanOrEqual(2)
   })
 })
 

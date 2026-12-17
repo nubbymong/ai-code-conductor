@@ -45,12 +45,13 @@ export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) 
           {overlay && (
             <button
               className="nc-guide"
+              aria-label={ui.guide}
               onClick={() => (selection === 'guide' ? close() : select('guide'))}
               aria-controls={inspectorId}
               aria-expanded={selection === 'guide'}
             >
               <Icon name="info" size={14} />
-              {ui.guide}
+              <span className="nc-guide-label">{ui.guide}</span>
             </button>
           )}
           {actions && <div className="nc-bar-end">{actions}</div>}

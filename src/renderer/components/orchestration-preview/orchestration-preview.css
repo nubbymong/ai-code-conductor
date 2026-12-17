@@ -104,6 +104,7 @@
 
 .nc .nc-bar>span {margin-left:auto;color:var(--text-secondary);font-size:12px}
 .nc .nc-bar-end {display:flex;align-items:center;gap:2px;margin-left:6px;flex:none}
+.nc .nc-bar-end::before {content:"";flex:none;width:1px;height:16px;margin-right:6px;background:var(--rule)}
 .nc .nc-bar-end button {height:26px;min-width:26px;padding:0 9px;justify-content:center;font-size:12px;font-weight:500;color:var(--text-secondary)}
 .nc .nc-bar-end button:hover {background:var(--surface-overlay);color:var(--text-primary)}
 .nc .nc-bar-end [aria-label=Close] {padding:0;color:var(--text-muted)}
@@ -413,12 +414,17 @@
  .nc .nc-machine small {font-size:11.5px}
 }
 @container preview (height < 710px) and (width >= 790px) {
- .nc .nc-header {display:flex;flex:none;background:var(--surface-chrome)}
- .nc .nc-bar {height:auto;gap:7px;padding-inline:12px}
- .nc .nc-bar h1 {font-size:12px;line-height:1.25;max-width:120px}
+ .nc .nc-header {display:flex;align-items:center;flex:none;gap:6px;padding-inline:12px;background:var(--surface-chrome);border-bottom:1px solid var(--rule)}
+ .nc .nc-bar {display:contents}
+ .nc .nc-bar h1 {font-size:12px;line-height:1.25;max-width:134px}
  .nc .nc-bar>span {display:none}
- .nc .nc-chapters {flex:1;min-width:0;gap:1px;padding-inline:2px}
- .nc .nc-chapters button {min-height:42px;font-size:12px;gap:4px;padding-inline:4px}
+ .nc .nc-guide {padding-inline:7px}
+ .nc .nc-guide-label {display:none}
+ .nc .nc-chapters {flex:1;min-width:0;order:1;gap:1px;padding-inline:0;border-bottom:0}
+ .nc .nc-bar-end {order:2;margin-left:0;gap:0}
+ .nc .nc-bar-end::before {margin-right:2px}
+ .nc .nc-bar-end button {padding:0 6px}
+ .nc .nc-chapters button {min-height:42px;font-size:12px;gap:3px;padding-inline:2px}
  .nc .nc-chapters button span {width:18px;height:18px;font-size:10px}
  .nc .nc-project {min-height:42px}
  .nc .nc-project>button b {font-size:16px}
