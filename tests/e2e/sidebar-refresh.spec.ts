@@ -34,12 +34,15 @@
  *   grey dots. Their stand-ins' first output is the attach: every lamp is
  *   solid again, which is read, not shot. Shot in the tab headers' test,
  *   after its own shot.
- * - page-tabs-dark.png, page-tabs-light.png and page-tabs-narrow.png
- *   (2.1.3-beta.40, One page tab, PAGE39 PR 2): the strip with two pinned
- *   pages and the page tab at its right end, and More tabs counting the session
- *   tabs that do not fit, in the built app with its real stylesheet, dark and
- *   light, then squeezed until the page tabs give up their names. Shot in the
- *   tab headers' test, after its own shots, and every page is closed again.
+ * - page-tabs-dark.png, page-tabs-light.png, page-tabs-session-dark.png,
+ *   page-tabs-session-light.png and page-tabs-narrow.png (2.1.3-beta.40, One
+ *   page tab, PAGE39 PR 2): the strip with two pinned pages and the page tab at
+ *   its right end, and More tabs counting the session tabs that do not fit, in
+ *   the built app with its real stylesheet, dark and light; the same strip
+ *   with a session tab on screen beside them (the pins upright, the page tab
+ *   italic, none of them lit), dark and light; then squeezed until the pinned
+ *   tabs are down to their icons. Shot in the tab headers' test, after its own
+ *   shots, and every page is closed again.
  * - sidebar-saved.png, sidebar-search.png, sidebar-compact-saved.png and
  *   sidebar-compact.png (2.1.3-beta.33, lane SB): the approved "Sidebar and
  *   title bar" mockup v8 (canvas 5b62f2d2c19a90a247b94b0e). Saved as one-line
@@ -616,8 +619,14 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(wide.names).toEqual(['Insights, pinned', 'Logs, pinned', 'Tokenomics'])
     // The page tab, the one the next page replaces, is italic; a pinned tab is upright.
     expect(wide.fontStyle).toEqual(['normal', 'normal', 'italic'])
-    // One width for every page tab, whole names, ending at the strip's edge; More tabs counts the rest.
-    expect(new Set(wide.widths).size, JSON.stringify(wide)).toBe(1)
+    // The page tab alone has the fixed width (136px); a pinned tab is as wide as its name, so
+    // a short name is a short tab. Whole names, ending at the strip's edge; More tabs counts the rest.
+    expect(wide.widths[2], JSON.stringify(wide)).toBeGreaterThanOrEqual(135)
+    expect(wide.widths[2], JSON.stringify(wide)).toBeLessThanOrEqual(136)
+    for (const w of wide.widths.slice(0, 2)) {
+      expect(w, JSON.stringify(wide)).toBeGreaterThanOrEqual(56)
+      expect(w, JSON.stringify(wide)).toBeLessThan(wide.widths[2])
+    }
     expect(wide.nameShown).toEqual([true, true, true])
     expect(wide.lastRight, JSON.stringify(wide)).toBeLessThanOrEqual(wide.stripRight)
     expect(wide.moreOff, JSON.stringify(wide)).toBe(false)
@@ -629,14 +638,30 @@ test.describe('The sidebar, beside mockup v8', () => {
     await theme('light')
     await shoot('page-tabs-light.png')
     await theme('dark')
+    // A session tab on screen beside the pins and the page tab (review round 2,
+    // finding 6): which of them is the page tab, and that none of them is the
+    // open one, read from the strip alone.
+    await card(SHOWN).click()
+    await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
+    await expect(pageTab('tokenomics')).not.toHaveAttribute('aria-current', 'page')
+    const session = await readPages()
+    record('page-tabs-session', session)
+    expect(session.fontStyle, JSON.stringify(session)).toEqual(['normal', 'normal', 'italic'])
+    expect(session.widths, 'opening a session moves nothing').toEqual(wide.widths)
+    await shoot('page-tabs-session-dark.png')
+    await theme('light')
+    await shoot('page-tabs-session-light.png')
+    await theme('dark')
     await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '540px' })
     await page().waitForTimeout(400)
     const narrow = await readPages()
     record('page-tabs-narrow', narrow)
-    // Half the strip at most, the tabs shrunk together to their icons, the page tab whole and last.
-    expect(new Set(narrow.widths).size, JSON.stringify(narrow)).toBe(1)
-    expect(narrow.widths[0], JSON.stringify(narrow)).toBeLessThan(100)
-    expect(narrow.nameShown).toEqual([false, false, false])
+    // Half the strip at most: the pinned tabs shrank first (they were wide enough to hold their names
+    // a moment ago, and none is under its icon), the page tab is whole and last.
+    expect(Math.min(...narrow.widths.slice(0, 2)), JSON.stringify(narrow)).toBeGreaterThanOrEqual(56)
+    expect(narrow.widths[0] + narrow.widths[1], JSON.stringify(narrow)).toBeLessThan(wide.widths[0] + wide.widths[1])
+    expect(narrow.widths[2], JSON.stringify(narrow)).toBeGreaterThanOrEqual(130)
+    expect(narrow.nameShown[2], JSON.stringify(narrow)).toBe(true)
     expect(narrow.lastRight, JSON.stringify(narrow)).toBeLessThanOrEqual(narrow.stripRight)
     await shoot('page-tabs-narrow.png')
     await theme(was)

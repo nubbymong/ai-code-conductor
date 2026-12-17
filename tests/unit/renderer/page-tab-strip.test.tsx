@@ -564,14 +564,25 @@ describe('the stylesheet', () => {
     expect(rule).not.toMatch(/max-width: 60%/)
   })
 
-  it('every page tab has one width, shrinks together, and gives its name up before it is a sliver', () => {
+  // Review round 2, finding 5: one width for every page tab (136px) made a pinned
+  // "Logs" as wide as "Orchestration preview". Measured in headless Chrome against
+  // this stylesheet (a strip of 1100px, two pins and the page tab): Logs 83px,
+  // Insights 97px, the page tab 136px; at 540px the pins shrink (65.5 and 56) and
+  // the page tab stays 136.
+  it('the page tab alone has a fixed width; a pinned tab is as wide as its name and shrinks to its icon first', () => {
     const tab = /\n\.tab-pages > \.tab \{([^}]*)\}/.exec(CSS)![1]
-    expect(tab).toMatch(/width: 136px/)
-    expect(tab).toMatch(/min-width: 56px/)
+    expect(tab, 'a pinned tab: its name decides its width').not.toMatch(/width: 136px/)
     expect(tab).toMatch(/flex: 0 1 auto/)
-    expect(tab).toMatch(/container-type: inline-size/)
-    expect(CSS).toMatch(/@container \(max-width: 99px\) \{ \.tab-pages \.tab-tx \{ display: none; \} \}/)
-    expect(tab).not.toMatch(/min-width: 64px/)
+    expect(tab, 'down to the icon').toMatch(/min-width: 56px/)
+    expect(tab, 'a size container takes the size of its content away').not.toMatch(/container/)
+    const page = /\n\.tab-pages > \.tab:not\(\[data-pinned\]\) \{([^}]*)\}/.exec(CSS)![1]
+    expect(page).toMatch(/width: 136px/)
+    // It gives way last: a shrink factor of almost nothing, so the pinned tabs go first.
+    expect(page).toMatch(/flex: 0 0\.001 auto/)
+    // Named, and ONLY the page tab: a size container on a pinned tab would make it zero wide.
+    expect(page).toMatch(/container: pagetab \/ inline-size/)
+    expect(CSS).toMatch(/@container pagetab \(max-width: 99px\) \{ \.tab-pages \.tab-tx \{ display: none; \} \}/)
+    expect(CSS).not.toMatch(/\.tab-pages > \.tab \{[^}]*container-type/)
   })
 
   it('the page tab is told from a pinned one by its name in italic (an unpinned tab is the one the next page replaces)', () => {
