@@ -457,7 +457,7 @@ export function keptNames(sessions: readonly HeldSession[] | null | undefined): 
   return keptSessions(sessions).names
 }
 
-/** What machinesWithTabs reads of a tab in the session store. */
+/** What tabMachineKey reads of a tab in the session store. */
 export interface MachineTabSession {
   id: string
   remoteDid?: string
@@ -474,18 +474,6 @@ export function tabMachineKey(session: MachineTabSession, machines: readonly Rem
   const m = sessionMachine(session, machines)
   if (m) return m.did
   return heldLinks[session.id] !== undefined ? HELPER_HEALTH_THIS_COMPUTER : null
-}
-
-/** The machines a session of the user's is open on (2.1.3-beta.40, the title
- *  bar's session rule): a machine or helper that stops answering is news on
- *  the bar only while one of these. Its card in the overlay says it either way. */
-export function machinesWithTabs(sessions: readonly MachineTabSession[], machines: readonly RemoteMachineView[], heldLinks: Readonly<Record<string, unknown>>): Set<string> {
-  const out = new Set<string>()
-  for (const s of sessions) {
-    const key = tabMachineKey(s, machines, heldLinks)
-    if (key !== null) out.add(key)
-  }
-  return out
 }
 
 /** The machines whose helper stopped reporting (2.1.3-beta.40): it holds

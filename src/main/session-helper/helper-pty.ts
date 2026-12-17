@@ -1680,8 +1680,8 @@ export class HelperPty implements IPty {
    *  only, never a partner's. `retrying` and `gaveup` are not said once it is
    *  closing, let go of or over; `back` is said once, by the first attach after
    *  a `retrying` or `gaveup` of this tab, this terminal's or an earlier one's.
-   *  `says` remembers that this terminal's own `retrying` has no word after it
-   *  yet (finish closes such a retry, which no attach will). */
+   *  `retryUnanswered` remembers that this terminal's own `retrying` has no word
+   *  after it yet (finish closes such a retry, which no attach will). */
   private sayRetry(word: LinkRetryState): void {
     if (isPartnerPtyId(this.label)) return
     if (word === 'back') {
