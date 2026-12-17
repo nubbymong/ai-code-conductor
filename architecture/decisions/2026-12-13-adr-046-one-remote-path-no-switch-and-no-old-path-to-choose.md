@@ -151,6 +151,14 @@ whole text on a Ctrl-C and on any builtin of the shell that fails in the command
 message, a limit its known issue names. A fish, csh or tcsh launch carries no sudo answer, so no token is made and no
 secret is kept for that start (`sudoAnswerFor`).
 
+Note of 2026-12-17 (2.1.3-beta.39, lane LEG39, PR 5; the decision above is not rewritten): the list is empty and is no longer
+"pinned at 12", and the last two reasons are lifted. `postCommandOpens` (PR 4) now starts nothing and says its state (Opens a shell)
+where it used to take the usual path, and `password` signs in through the helper's askpass (an owner-only copy of the
+program where the app's folder has a letter outside plain ASCII; Update ssh, with Check, where a Windows ssh is older than
+8.4). `REMOTE_NOT_YET` is empty and `saved-shape-map.test.ts` pins it empty (`toHaveLength(0)`): no remote tab takes the usual
+SSH path. The table above and the row counts in Consequences are as built in beta.38. The old path's code and its tests go
+with PR 6.
+
 ## Consequences
 
 - Every saved SSH shape is mapped in one table and tested

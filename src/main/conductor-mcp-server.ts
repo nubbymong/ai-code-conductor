@@ -1223,7 +1223,7 @@ export async function startMcpServer(
     // since 2.1.3-beta.39).
     if (toolOn('hostTransfer')) server.tool(
       'fetch_host_screenshot',
-      'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. For a session on the usual SSH path the Conductor app saves an image paste or a Snap here for a short time, then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
+      'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. The Conductor app saves an image paste or a Snap here, for a short time, only for a session that has to fetch it (the old SSH path, which no tab takes in this release), then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
       {
         filename: z.string().describe('Bare filename (no path separators) of an image in the Conductor screenshots directory')
       },

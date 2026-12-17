@@ -522,7 +522,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   allow-list above lands with the security round before any default.
 - **As built in 2.1.3-beta.38 (ADR-046, the remote cutover): the list, and a
   name gate.** Every remote tab now goes through the session helper (no
-  switch; a NOT-YET shape still takes the usual SSH path), so this list is no
+  switch; in beta.38 a NOT-YET shape still took the usual SSH path, and from
+  2.1.3-beta.39, PR 5, the list is empty: no tab takes it), so this list is no
   longer behind a default. `src/main/remote-helper/remote-tools.ts` has one
   row for each tool the Conductor's server registers, with the two review
   tools' rows beside their registrations (`codex-review-mcp-tool.ts`
