@@ -108,7 +108,7 @@ vi.mock('../../../../src/main/provider-launch-gate', () => ({ providerProbeRefus
 const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, resolveClaudeBinary } = await import('../../../../src/main/providers/claude/spawn')
 const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
 const { registerCliHandlers } = await import('../../../../src/main/ipc/cli-handlers')
-const { probeClaudeCli, claudeInLoginShellPathAsync, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest, CLAUDE_LOOKUP_REUSE_MS } = await import('../../../../src/main/claude-cli-probe')
+const { probeClaudeCli, claudeInLoginShellPathAsync, recentClaudeInLoginShellPath, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest, CLAUDE_LOOKUP_REUSE_MS } = await import('../../../../src/main/claude-cli-probe')
 const { LOGIN_SHELL_PATH_COMMAND } = await import('../../../../src/main/login-shell')
 const { IPC } = await import('../../../../src/shared/ipc-channels')
 
@@ -231,6 +231,40 @@ describe('a Claude session of a user whose login shell is not of the sh family',
     expect(buildClaudeLocalSpawn({ ...BASE_OPTS }, source)).toEqual({ cmd: '/bin/zsh', args: ['-l'], env: { ...source, ...APP_OWNED } })
     expect(resolveClaudeBinary(undefined, source)).toEqual({ cmd: 'claude', args: [] })
     expect(h.sync).toEqual([])
+  })
+
+  // 2.1.3-beta.40, merge check: the result tells a shell that gave no answer (it
+  // timed out or did not start: null) from one that answered with no PATH in it
+  // (an exit status, or markers with nothing between them: path null). The CLI
+  // check reads the first as no answer to go by and the second as an answer; the
+  // launch reads both as none (below).
+  it('the result tells no answer (null) from an answer with no PATH in it', async () => {
+    const source = { SHELL: FISH, PATH: APP_PATH }
+    const ask = async (out: string | Error) => {
+      _resetClaudeLoginShellLookupForTest()
+      h.loginShellOut = out
+      return claudeInLoginShellPathAsync(source, 'darwin')
+    }
+    // No answer: stopped at its limit, did not start.
+    expect(await ask(Object.assign(new Error('timed out'), { killed: true, code: null, signal: 'SIGTERM' }))).toBeNull()
+    expect(await ask(Object.assign(new Error('spawn fish ENOENT'), { code: 'ENOENT', killed: false, signal: null }))).toBeNull()
+    expect(await ask(new Error('no status at all'))).toBeNull()
+    // An answer with no PATH: it exited with a status, or printed nothing the app can read.
+    expect(await ask(Object.assign(new Error('exit 2'), { code: 2, killed: false, signal: null }))).toEqual({ path: null, claude: null })
+    expect(await ask('nothing the app can read')).toEqual({ path: null, claude: null })
+    expect(await ask('__CCC_LOGIN_PATH_BEGIN____CCC_LOGIN_PATH_END__')).toEqual({ path: null, claude: null })
+    // An answer with a PATH, with Claude Code in it or not.
+    expect(await ask(answered(OWN_PATH))).toEqual({ path: OWN_PATH_ABSOLUTE, claude: '/Users/u/.local/bin/claude' })
+    h.runnable = new Set()
+    expect(await ask(answered(OWN_PATH))).toEqual({ path: OWN_PATH_ABSOLUTE, claude: null })
+  })
+
+  it('a launch reads an answer with no PATH as it reads none: the launcher builds its own', async () => {
+    const source = { SHELL: FISH, PATH: APP_PATH }
+    h.loginShellOut = 'nothing the app can read'
+    await claudeInLoginShellPathAsync(source, 'darwin')
+    expect(recentClaudeInLoginShellPath(source, 'darwin')).toBeNull()
+    expect(buildClaudeLocalSpawn({ ...BASE_OPTS }, source)).toEqual({ cmd: '/bin/zsh', args: ['-l'], env: { ...source, ...APP_OWNED } })
   })
 
   it('a Claude Code only in a relative entry of that PATH is never named', async () => {
@@ -358,6 +392,30 @@ describe('the CLI checks ask what the launch will run', () => {
     expect(buildClaudeLocalSpawn({ ...BASE_OPTS }, source)).toMatchObject({ cmd: '/bin/zsh', args: [], env: { PATH: OWN_PATH_ABSOLUTE } })
     expect(resolveClaudeBinary(undefined, source).cmd).toBe('/Users/u/.local/bin/claude')
     expect(h.sync).toEqual([])
+  })
+
+  // The real probe and handler, with the shells' answers as the stand-ins give them:
+  // the user's own shell that gave no answer leaves a `which` that misses as no
+  // answer too; one that answered leaves it a real not-found.
+  it('the user\'s own shell timed out or did not start, and which misses: null; it answered, and which misses: false', async () => {
+    h.runnable = new Set()
+    registerCliHandlers()
+    await new Promise((r) => setTimeout(r, 0))
+    const check = h.handlers.get(IPC.CLI_CHECK)!
+    const noAnswer: Array<[string, Error]> = [
+      ['timed out', Object.assign(new Error('timed out'), { killed: true, code: null, signal: 'SIGTERM' })],
+      ['did not start', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT', killed: false, signal: null })],
+    ]
+    for (const [why, err] of noAnswer) {
+      _resetClaudeLoginShellLookupForTest()
+      h.loginShellOut = err
+      expect(await check(), why).toBe(null)
+    }
+    for (const out of [answered('/usr/bin:/bin'), 'nothing the app can read', Object.assign(new Error('exit 3'), { code: 3, killed: false, signal: null })]) {
+      _resetClaudeLoginShellLookupForTest()
+      h.loginShellOut = out
+      expect(await check(), String(out)).toBe(false)
+    }
   })
 
   it('another login shell outside the sh family that reports no PATH: the CLI check and the launch both stay on the launcher\'s own login shell', async () => {

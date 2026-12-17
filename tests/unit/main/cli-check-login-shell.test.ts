@@ -20,8 +20,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
   /** What `which claude` does in the sh-family login shell. */
   which: 'found' as 'found' | 'exit1' | 'timeout' | 'missing-shell',
-  /** What a login shell outside the sh family names, when the case has one. */
-  ownPath: null as { claude: string } | null,
+  /** What a login shell outside the sh family answered, when the case has one: null is no answer (it timed out or did not start); a path of null is an answer with no PATH in it. */
+  ownPath: null as { path: string | null; claude: string | null } | null,
   ownPathShell: false,
   asked: [] as string[][],
 }))
@@ -88,7 +88,7 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
 
   it('a login shell outside the sh family names claude in its PATH: true, and the sh-family shell is not asked', async () => {
     h.ownPathShell = true
-    h.ownPath = { claude: '/home/u/.local/bin/claude' }
+    h.ownPath = { path: '/home/u/.local/bin:/usr/bin', claude: '/home/u/.local/bin/claude' }
     expect(await cliCheck()).toBe(true)
     expect(h.asked).toEqual([])
   })
@@ -96,6 +96,48 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
   it('the shell answered and claude is not there (which exits with a status): false, a real not found', async () => {
     h.which = 'exit1'
     expect(await cliCheck()).toBe(false)
+  })
+
+  // 2.1.3-beta.40, merge check: the user's own shell (fish, nu, tcsh) is asked
+  // first. One that gave no answer (timed out, did not start) leaves the question
+  // to the sh-family shell's `which`, and a `which` that misses is then no
+  // answer to go by either: null. One that answered, with a PATH that has no
+  // Claude Code or with no PATH, is an answer, and a `which` that misses is a
+  // real not-found. Mutant: the own shell's no-answer read as an answer (the
+  // first case answers false).
+  it('the user\'s own shell gave no answer and the sh-family shell\'s which then misses: null, could not tell', async () => {
+    h.ownPathShell = true
+    h.ownPath = null
+    h.which = 'exit1'
+    expect(await cliCheck()).toBe(null)
+    expect(h.asked).toEqual([['-l', '-c', 'which claude']])
+  })
+
+  it('the user\'s own shell gave no answer and the sh-family shell\'s which finds it: true', async () => {
+    h.ownPathShell = true
+    h.ownPath = null
+    expect(await cliCheck()).toBe(true)
+  })
+
+  it('the user\'s own shell answered, claude is not in its PATH, and which misses: false, a real not found', async () => {
+    h.ownPathShell = true
+    h.ownPath = { path: '/usr/bin:/bin', claude: null }
+    h.which = 'exit1'
+    expect(await cliCheck()).toBe(false)
+  })
+
+  it('the user\'s own shell answered with no PATH, and which misses: false, a real not found', async () => {
+    h.ownPathShell = true
+    h.ownPath = { path: null, claude: null }
+    h.which = 'exit1'
+    expect(await cliCheck()).toBe(false)
+  })
+
+  it('the user\'s own shell gave no answer and which was stopped too: null still', async () => {
+    h.ownPathShell = true
+    h.ownPath = null
+    h.which = 'timeout'
+    expect(await cliCheck()).toBe(null)
   })
 
   it('the shell was stopped at its limit with no answer: null, could not tell', async () => {
