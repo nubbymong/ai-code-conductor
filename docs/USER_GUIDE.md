@@ -1521,10 +1521,9 @@ until the system clears it.
 
 ## Troubleshooting
 
-- **CLI not found:** the CLI indicator at the foot of the window is a small ring
-  while the app checks (at a start, until it has read your PATH), green when
-  Claude Code is found, and red only when a second check, about two seconds
-  after the first, finds none. Click the red indicator to install
+- **CLI not found:** the CLI indicator at the foot of the window is grey while
+  the app checks, green when Claude Code is found, and red when it is not.
+  Click the red indicator to install
   Claude Code (see [Installing from setup](#installing-from-setup)), ensure
   `claude` is on your PATH (Onboarding → *Find Claude*), or choose
   **Use Codex only** if you do not use Claude Code. For Codex, see
