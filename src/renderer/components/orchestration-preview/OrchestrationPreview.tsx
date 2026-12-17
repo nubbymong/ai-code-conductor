@@ -28,6 +28,9 @@ export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) 
       ref={root}
       className="nc"
       onKeyDown={(e) => {
+        // Only a key sent from inside the pane. A dialog the page draws on the body (Earlier agents) is outside
+        // this box, but React still bubbles its keys here: they are the dialog's, not the detail's.
+        if (!e.currentTarget.contains(e.target as Node)) return
         if (e.key === 'Escape' && selection !== 'project') {
           e.stopPropagation()
           close()
