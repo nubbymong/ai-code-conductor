@@ -55,6 +55,8 @@ beforeEach(() => {
   rig.failNext = false
   seen = { resize: new Set(), intersection: new Set(), mutation: new Set() }
   const targets: Array<{ cb: IntersectionObserverCallback; el: Element; self: IntersectionObserver }> = []
+  // What the browser would say of the box now: a new observer's first report is this, as in the browser.
+  let inView = true
   vi.stubGlobal('WebGL2RenderingContext', class {})
   vi.stubGlobal('ResizeObserver', class {
     constructor() { seen.resize.add(this) }
@@ -65,10 +67,10 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class {
     cb: IntersectionObserverCallback
     constructor(cb: IntersectionObserverCallback) { this.cb = cb; seen.intersection.add(this) }
-    // Like the browser: the first report comes after observe, and says the box is in view.
+    // Like the browser: the first report comes after observe, and says whether the box is in view now.
     observe(el: Element) {
       targets.push({ cb: this.cb, el, self: this as unknown as IntersectionObserver })
-      queueMicrotask(() => this.cb([{ isIntersecting: true, target: el } as IntersectionObserverEntry], this as unknown as IntersectionObserver))
+      queueMicrotask(() => this.cb([{ isIntersecting: inView, target: el } as IntersectionObserverEntry], this as unknown as IntersectionObserver))
     }
     unobserve() {}
     disconnect() { seen.intersection.delete(this) }
@@ -78,7 +80,11 @@ beforeEach(() => {
     constructor(cb: MutationCallback) { super(cb); seen.mutation.add(this) }
     disconnect() { seen.mutation.delete(this); super.disconnect() }
   })
-  intersecting = (on) => { for (const t of targets) t.cb([{ isIntersecting: on, target: t.el } as IntersectionObserverEntry], t.self) }
+  // The box comes into view or leaves it: every observer still watching is told, and one made later starts from it.
+  intersecting = (on) => {
+    inView = on
+    for (const t of targets) if (seen.intersection.has(t.self)) t.cb([{ isIntersecting: on, target: t.el } as IntersectionObserverEntry], t.self)
+  }
   media = { reduced: false, dark: new Set() }
   vi.stubGlobal('matchMedia', (query: string) => ({
     media: query,
@@ -234,12 +240,18 @@ describe('the page host hides and shows the pane', () => {
   it('makes none at a show when the pane is not in view then, and one when it comes into view', async () => {
     const pane = mount(host(true))
     await flush()
-    await turn(pane, false)
-    await turn(pane, true)
-    expect(rig.stages).toHaveLength(2)
+    expect(rig.stages).toHaveLength(1)
+    // Out of view first, then the page is hidden, then shown with the box still out of view: the new
+    // observer's first report says so, and no stage is built for it (not even one that is thrown away).
     await settle(() => intersecting(false))
     expect(live()).toHaveLength(0)
+    await turn(pane, false)
+    await turn(pane, true)
+    expect(rig.stages, 'a stage made at a show for a pane that is out of view').toHaveLength(1)
+    expect(live()).toHaveLength(0)
+    expect(canvas()).toBeNull()
     await settle(() => intersecting(true))
+    expect(rig.stages).toHaveLength(2)
     expect(live()).toHaveLength(1)
   })
 
