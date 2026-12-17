@@ -8,12 +8,14 @@
  *
  * jsdom lays nothing out, so the strip is laid out as tab-overflow.test.tsx lays
  * it out: each tab 150px wide in a 400px row. The harness below wires TabBar and
- * the page panes to the page-tabs reducer exactly as App.tsx does (App is too
- * large to mount in jsdom; machines-focus.test.tsx and page-hidden-idle.test.tsx
- * pin its text, and tests/e2e/views.spec.ts drives the real one).
+ * the page panes through usePageTabs, the one hook App.tsx uses for the page
+ * tabs (App is too large to mount in jsdom; machines-focus.test.tsx and
+ * page-hidden-idle.test.tsx pin its text, and tests/e2e/views.spec.ts drives the
+ * real one). The widths the stylesheet gives the block are measured in a browser
+ * by tests/e2e/sidebar-refresh.spec.ts; here the rule is pinned as text.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
-import React, { act, useReducer, useState } from 'react'
+import React, { act } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
@@ -30,11 +32,12 @@ const { PageHost } = await import('../../../src/renderer/components/PageHost')
 const { usePageCloseEffect } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
-const { NO_PAGE_TABS, pageTabsReducer, tabs, viewAfterClose } = await import('../../../src/renderer/page-tabs')
+const { NO_PAGE_TABS } = await import('../../../src/renderer/page-tabs')
+const { usePageTabs } = await import('../../../src/renderer/hooks/usePageTabs')
 const { PAGE_TAB_META } = await import('../../../src/renderer/page-tab-meta')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 import type { ViewType } from '../../../src/renderer/types/views'
-import type { PageTabs, PageView } from '../../../src/renderer/page-tabs'
+import type { PageTabs } from '../../../src/renderer/page-tabs'
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 
@@ -90,28 +93,27 @@ function PageProbe({ name }: { name: string }) {
 }
 
 function Harness() {
-  const [view, setViewRaw] = useState<ViewType>('sessions')
-  const [pages, dispatchPages] = useReducer(pageTabsReducer, NO_PAGE_TABS)
-  const openPageTabs = tabs(pages)
+  const { view, pages, openPageTabs, panes, show, close, pin, unpin } = usePageTabs()
   probe.view = view
   probe.pages = pages
-  probe.setView = (v) => { setViewRaw(v); if (v !== 'sessions') dispatchPages({ type: 'open', page: v }) }
-  const closePageTab = (v: PageView) => { dispatchPages({ type: 'close', page: v }); setViewRaw((cur) => viewAfterClose(cur, v)) }
+  probe.setView = show
   return (
     <>
       <TabBar
         activeView={view}
         openPageTabs={openPageTabs}
         pinnedPages={pages.pinned}
-        onActivateSession={(id) => { useSessionStore.getState().setActiveSession(id); setViewRaw('sessions') }}
-        onActivatePage={(v) => probe.setView(v)}
-        onClosePage={closePageTab}
-        onPinPage={(v) => dispatchPages({ type: 'pin', page: v })}
-        onUnpinPage={(v) => dispatchPages({ type: 'unpin', page: v, shown: view === v })}
+        onActivateSession={(id) => { useSessionStore.getState().setActiveSession(id); show('sessions') }}
+        onActivatePage={show}
+        onClosePage={close}
+        onPinPage={pin}
+        onUnpinPage={unpin}
       />
-      {openPageTabs.map((v) => (
-        <PageHost key={`page-pane:${v}`} shown={view === v}><PageProbe name={v} /></PageHost>
-      ))}
+      <div data-testid="panes">
+        {panes.map((v) => (
+          <PageHost key={`page-pane:${v}`} shown={view === v}><PageProbe name={v} /></PageHost>
+        ))}
+      </div>
     </>
   )
 }
@@ -326,6 +328,9 @@ describe('menu 43, Page tab', () => {
     expect(probe.closed).toEqual(['insights', 'logs'])
   })
 
+  // One result for the word: the page goes into the page tab and is shown, and
+  // the page that tab held closes, whether or not the pinned page was on screen
+  // (a right-click chooses nothing, so it usually was not).
   it('Unpin tab on the page on screen: it moves into the page tab, and the page that tab held closes', async () => {
     mount(2)
     open('tokenomics')
@@ -342,7 +347,7 @@ describe('menu 43, Page tab', () => {
     expect(probe.closed).toEqual(['logs'])
   })
 
-  it('Unpin tab on a pinned page that is not on screen: it closes, and the page tab is left as it was', async () => {
+  it('Unpin tab on a pinned page that is not on screen: the same, and it is shown', async () => {
     mount(2)
     open('tokenomics')
     await rightClick(pageTabs()[0]); await press('page-tab-menu-pin')
@@ -351,9 +356,10 @@ describe('menu 43, Page tab', () => {
     expect(probe.view).toBe('logs')
     await rightClick(pageTabs()[0]); await press('page-tab-menu-unpin')
     await settle()
-    expect(pageNames()).toEqual(['logs'])
-    expect(probe.view).toBe('logs')
-    expect(probe.closed).toEqual(['tokenomics'])
+    expect(pageNames()).toEqual(['tokenomics'])
+    expect(pageTabs()[0].parentElement!.hasAttribute('data-pinned')).toBe(false)
+    expect(probe.view).toBe('tokenomics')
+    expect(probe.closed).toEqual(['logs'])
   })
 
   it('Close closes the page, and the sessions show when it was on screen', async () => {
@@ -374,6 +380,66 @@ describe('menu 43, Page tab', () => {
     await settle()
     expect(pageNames()).toEqual(['logs'])
     expect(probe.view).toBe('logs')
+  })
+})
+
+describe('a pinned tab says so, and the block has a name', () => {
+  it('a pinned tab reads "<page>, pinned" to a screen reader and in its tooltip; the page tab reads the page\'s name', async () => {
+    mount(2)
+    open('tokenomics')
+    expect(pageTabs()[0].getAttribute('aria-label')).toBe('Tokenomics')
+    expect(pageTabs()[0].getAttribute('title')).toBe('Tokenomics')
+    await rightClick(pageTabs()[0]); await press('page-tab-menu-pin')
+    open('logs')
+    const [pinned, page] = pageTabs()
+    expect(pinned.getAttribute('aria-label')).toBe('Tokenomics, pinned')
+    expect(pinned.getAttribute('title')).toBe('Tokenomics, pinned')
+    expect(page.getAttribute('aria-label')).toBe('Logs')
+    // The close buttons name the page alone, as before.
+    expect((pinned.nextElementSibling as HTMLElement).getAttribute('aria-label')).toBe('Close Tokenomics')
+  })
+
+  it('the block is a group with a name', () => {
+    mount(2)
+    open('tokenomics')
+    expect($('tab-pages')!.getAttribute('role')).toBe('group')
+    expect($('tab-pages')!.getAttribute('aria-label')).toBe('Pages')
+  })
+})
+
+describe('the panes of the pages stay where they are in the page', () => {
+  // A pane taken out of the DOM and put back has its scroll set to the top by the browser.
+  it('an unpin with two pins does not move the pane on screen', async () => {
+    mount(2)
+    open('tokenomics')
+    await rightClick(pageTabs()[0]); await press('page-tab-menu-pin')
+    open('logs')
+    await rightClick(pageTabs()[1]); await press('page-tab-menu-pin')
+    open('tokenomics')
+    await settle()
+    const panes = () => Array.from($('panes')!.children)
+    const probeOf = (name: string) => $(`probe-${name}`)!.parentElement!
+    const pane = probeOf('tokenomics')
+    const order = panes().map((p) => p.querySelector('[data-testid^="probe-"]')?.getAttribute('data-testid'))
+    // A mark on the node, and a record of every time it is taken out of the document.
+    const removed: Node[] = []
+    const watch = new MutationObserver((records) => { for (const r of records) r.removedNodes.forEach((n) => removed.push(n)) })
+    watch.observe($('panes')!, { childList: true })
+    await rightClick(pageTabs()[0]); await press('page-tab-menu-unpin')
+    await settle()
+    watch.disconnect()
+    // The strip's order changed (Logs is pinned first now); the panes' did not.
+    expect(pageNames()).toEqual(['logs', 'tokenomics'])
+    expect(panes().map((p) => p.querySelector('[data-testid^="probe-"]')?.getAttribute('data-testid'))).toEqual(order)
+    expect(probeOf('tokenomics')).toBe(pane)
+    expect(removed).toEqual([])
+  })
+
+  it('App draws the panes from the hook\'s fixed order, not the strip\'s', () => {
+    const app = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(app).toMatch(/\{panes\.map\(\(v\) => \{/)
+    expect(app).not.toMatch(/openPageTabs\.map\(\(v\) => \{/)
+    expect(app).toMatch(/const \{ view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, unpin: unpinPageTab \} = usePageTabs\(\)/)
   })
 })
 
@@ -410,5 +476,30 @@ describe('the stylesheet', () => {
     const rule = /\n\.tab-pages \{([^}]*)\}/.exec(CSS)![1]
     expect(rule).toContain('display: flex')
     expect(rule).not.toMatch(/overflow-x: auto|overflow: auto|scrollbar/)
+  })
+
+  // Measured in headless Chrome against this stylesheet (the review's cases): a
+  // strip of 940px with ten page tabs ended 103px past its edge, and a page tab
+  // of 64px showed three pixels of its name.
+  it('the block takes half the strip at most, and ends at the strip\'s edge: its left side gives way, never the page tab', () => {
+    const rule = /\n\.tab-pages \{([^}]*)\}/.exec(CSS)![1]
+    expect(rule).toMatch(/max-width: 50%/)
+    expect(rule).toMatch(/justify-content: flex-end/)
+    expect(rule).toMatch(/overflow-x: clip/)
+    expect(rule).not.toMatch(/max-width: 60%/)
+  })
+
+  it('every page tab has one width, shrinks together, and gives its name up before it is a sliver', () => {
+    const tab = /\n\.tab-pages > \.tab \{([^}]*)\}/.exec(CSS)![1]
+    expect(tab).toMatch(/width: 136px/)
+    expect(tab).toMatch(/min-width: 56px/)
+    expect(tab).toMatch(/flex: 0 1 auto/)
+    expect(tab).toMatch(/container-type: inline-size/)
+    expect(CSS).toMatch(/@container \(max-width: 99px\) \{ \.tab-pages \.tab-tx \{ display: none; \} \}/)
+    expect(tab).not.toMatch(/min-width: 64px/)
+  })
+
+  it('the page tab is told from a pinned one by its name in italic (an unpinned tab is the one the next page replaces)', () => {
+    expect(CSS).toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\) \.tab-nm \{ font-style: italic; \}/)
   })
 })

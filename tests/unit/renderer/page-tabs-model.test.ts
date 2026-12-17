@@ -5,7 +5,8 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { NO_PAGE_TABS, pageTabsReducer, tabs, viewAfterClose, type PageTabs, type PageTabsAction, type PageView } from '../../../src/renderer/page-tabs'
+import { NO_PAGE_TABS, PAGE_ORDER, pageTabsReducer, paneOrder, tabs, viewAfterClose, type PageTabs, type PageTabsAction, type PageView } from '../../../src/renderer/page-tabs'
+import { PAGE_TAB_META } from '../../../src/renderer/page-tab-meta'
 
 /** Apply actions in order, from nothing open. */
 const run = (...actions: PageTabsAction[]): PageTabs => actions.reduce(pageTabsReducer, NO_PAGE_TABS)
@@ -70,20 +71,23 @@ describe('pin', () => {
 describe('unpin', () => {
   const base = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' }, open('logs'))
 
-  it('a pinned page on screen moves into the page tab; the page that tab held closes', () => {
-    const s = pageTabsReducer(base, { type: 'unpin', page: 'tokenomics', shown: true })
+  // One result for the word, wherever the pinned tab was pressed: the page goes
+  // into the page tab, and the page that tab held closes. (An unpin that closed
+  // a page not on screen did what Close does, under another name.)
+  it('a pinned page moves into the page tab; the page that tab held closes', () => {
+    const s = pageTabsReducer(base, { type: 'unpin', page: 'tokenomics' })
     expect(s).toEqual({ page: 'tokenomics', pinned: [] })
     expect(tabs(s)).toEqual(['tokenomics'])
   })
 
-  it('a pinned page not on screen closes, and the page tab is left as it was', () => {
-    const s = pageTabsReducer(base, { type: 'unpin', page: 'tokenomics', shown: false })
-    expect(s).toEqual({ page: 'logs', pinned: [] })
+  it('the same when the page tab is empty: the page moves into it', () => {
+    const only = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' })
+    expect(pageTabsReducer(only, { type: 'unpin', page: 'tokenomics' })).toEqual({ page: 'tokenomics', pinned: [] })
   })
 
   it('a page that is not pinned is not unpinned', () => {
-    expect(pageTabsReducer(base, { type: 'unpin', page: 'logs', shown: true })).toBe(base)
-    expect(pageTabsReducer(base, { type: 'unpin', page: 'memory', shown: false })).toBe(base)
+    expect(pageTabsReducer(base, { type: 'unpin', page: 'logs' })).toBe(base)
+    expect(pageTabsReducer(base, { type: 'unpin', page: 'memory' })).toBe(base)
   })
 
   it('the other pins keep their order', () => {
@@ -92,7 +96,7 @@ describe('unpin', () => {
       open('memory'), { type: 'pin', page: 'memory' },
       open('insights'), { type: 'pin', page: 'insights' },
     )
-    expect(pageTabsReducer(three, { type: 'unpin', page: 'memory', shown: false }).pinned).toEqual(['tokenomics', 'insights'])
+    expect(pageTabsReducer(three, { type: 'unpin', page: 'memory' }).pinned).toEqual(['tokenomics', 'insights'])
   })
 })
 
@@ -121,6 +125,36 @@ describe('close', () => {
   })
 })
 
+describe('the panes are drawn in one fixed order', () => {
+  // The page pane draws one pane per open page. A pane that moved in the DOM
+  // would be taken out and put back, and the browser puts its scroll back to
+  // the top: so the order the panes are drawn in is the pages' own, whatever
+  // the pins and the page tab do (the strip and the keys use tabs()).
+  const VIEWS = [...readFileSync(resolve(__dirname, '../../../src/renderer/types/views.ts'), 'utf8').matchAll(/'([a-z-]+)'/g)].map((m) => m[1])
+
+  it('PAGE_ORDER lists every page once: the views but the sessions, and the pages with a tab meta', () => {
+    expect([...PAGE_ORDER].sort()).toEqual(VIEWS.filter((v) => v !== 'sessions').sort())
+    expect([...PAGE_ORDER].sort()).toEqual(Object.keys(PAGE_TAB_META).sort())
+    expect(new Set(PAGE_ORDER).size).toBe(PAGE_ORDER.length)
+  })
+
+  it('the panes of the open pages, in PAGE_ORDER, whichever tab holds each', () => {
+    const s: PageTabs = { page: 'memory', pinned: ['logs', 'insights'] }
+    expect(paneOrder(s)).toEqual(PAGE_ORDER.filter((p) => ['memory', 'logs', 'insights'].includes(p)))
+    expect(tabs(s)).toEqual(['logs', 'insights', 'memory'])
+  })
+
+  it('a pin, an unpin and a swap of the page tab never change the order of the panes that stay', () => {
+    const two = run(open('tokenomics'), { type: 'pin', page: 'tokenomics' }, open('logs'), { type: 'pin', page: 'logs' })
+    const before = paneOrder(two)
+    // Unpin the first of the two pins: the strip's order changes, the panes' does not.
+    const after = pageTabsReducer(two, { type: 'unpin', page: 'tokenomics' })
+    expect(tabs(after)).toEqual(['logs', 'tokenomics'])
+    expect(paneOrder(after)).toEqual(before)
+    expect(paneOrder(NO_PAGE_TABS)).toEqual([])
+  })
+})
+
 describe('sessions are not a page', () => {
   it('opening, pinning or closing the sessions view changes nothing', () => {
     const s = run(open('logs'))
@@ -134,14 +168,17 @@ describe('Machines leaving', () => {
   // App forgets the Machines request when the tab leaves (the effect keyed on
   // whether Machines is among the tabs): each way it can leave is one of these.
   const holdsMachines = (s: PageTabs) => tabs(s).includes('machines')
-  it('by replacement, by close, and by an unpin that closes it: no tab holds it any more', () => {
+  it('by replacement and by close: no tab holds it any more', () => {
     const shown = run(open('machines'))
     expect(holdsMachines(shown)).toBe(true)
     expect(holdsMachines(pageTabsReducer(shown, open('logs')))).toBe(false)
     expect(holdsMachines(pageTabsReducer(shown, { type: 'close', page: 'machines' }))).toBe(false)
     const pinned = run(open('machines'), { type: 'pin', page: 'machines' }, open('logs'))
     expect(holdsMachines(pinned)).toBe(true)
-    expect(holdsMachines(pageTabsReducer(pinned, { type: 'unpin', page: 'machines', shown: false }))).toBe(false)
+    // An unpin moves it into the page tab, so it stays; opening a page then replaces it.
+    const unpinned = pageTabsReducer(pinned, { type: 'unpin', page: 'machines' })
+    expect(holdsMachines(unpinned)).toBe(true)
+    expect(holdsMachines(pageTabsReducer(unpinned, open('logs')))).toBe(false)
     // A pin keeps it: its request is kept too.
     expect(holdsMachines(run(open('machines'), { type: 'pin', page: 'machines' }, open('logs'), open('memory')))).toBe(true)
   })
@@ -153,16 +190,16 @@ describe('nothing closes by itself', () => {
     expect(src).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|Date\.|performance\.|useEffect/)
   })
 
-  it('App closes a page tab on a press of its close, its menu or the close chord, and on nothing else', () => {
-    // The page tab state in App is plain state through the one reducer; a timer
-    // or an idle rule there would close a page the reader left open.
+  it('the page tabs close on a press of their close, their menu or the close chord, and on nothing else', () => {
+    // The page tab state is plain state through the one reducer, in one hook
+    // that App uses; a timer or an idle rule there would close a page the
+    // reader left open.
+    const hook = readFileSync(resolve(__dirname, '../../../src/renderer/hooks/usePageTabs.ts'), 'utf8').replace(/\r\n/g, '\n')
+    expect(hook).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|Date\.now|performance\.now/)
+    expect(hook.match(/useReducer\(pageTabsReducer/g)).toHaveLength(1)
     const app = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    const from = app.indexOf('useReducer(pageTabsReducer')
-    const to = app.indexOf('const [setupComplete')
-    expect(from, 'the page tab state in App.tsx').toBeGreaterThan(0)
-    expect(to).toBeGreaterThan(from)
-    expect(app.slice(from, to)).not.toMatch(/setTimeout|setInterval|requestAnimationFrame|Date\.now|performance\.now/)
-    // The one reducer is the only place App turns the page tabs into something else.
-    expect(app.match(/useReducer\(pageTabsReducer/g)).toHaveLength(1)
+    // App takes them from the hook and turns them into nothing else.
+    expect(app.match(/usePageTabs\(\)/g)).toHaveLength(1)
+    expect(app).not.toMatch(/useReducer\(pageTabsReducer|dispatchPages/)
   })
 })
