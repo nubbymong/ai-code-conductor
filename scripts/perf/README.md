@@ -274,25 +274,37 @@ nothing):
 ```
 gh workflow run ci.yml --ref <branch> -f perf_measure=true                       # 2.1.2 and 2.1.3-beta.39
 gh workflow run ci.yml --ref <branch> -f perf_measure=true -f windows_installer=true -f perf_builds=2.1.2,2.1.3-beta.39,candidate
-gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true    # see that it runs, about 20 minutes a leg
+gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true    # see that it runs: about 20 minutes a day leg, about 70 for the probes leg of three builds
 ```
 
 | Input | Does |
 | --- | --- |
 | `perf_measure` | Starts `perf-plan`, `perf-measure` and `perf-report`. |
 | `perf_builds` | The builds, in the order of the table: `2.1.2`, `2.1.3-beta.39` (both pinned) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
-| `perf_parts` | `probes` (1, 10 and 25 tabs, run twice, about 41 minutes a run) and `day` (once, about 2 h 45). Default both. |
+| `perf_parts` | `probes` (1, 10 and 25 tabs, every build twice on one runner, about 29 minutes a run, so about 3 hours for three builds) and `day` (once for each build, about 2 h 15 on the runner). Default both. |
 | `perf_quick` | Both parts shortened to see the harness run. The table says it is not to be quoted. |
 
-`perf-measure` runs one leg per build and part, each on its own `windows-2025` runner
-(`scripts/perf/ci-measure.cjs`). A published build's installer is downloaded from this repository's
+`perf-measure` runs **one probes leg for every build** and one day leg for each build, each leg on its own
+`windows-2025` runner (`scripts/perf/ci-measure.cjs`). The probes leg installs, measures and uninstalls each
+build in turn on the SAME runner, in the order given, and then does the whole round a second time
+(A B C A B C, not A A B B C C): a processor cell moved by up to a fifth with the runner a build was
+drawn (below), and the spread beside a cell is the two rounds on the one runner. Each run gets the
+installer, a clean profile of its own (a staging root taken away once its readings are kept) and a clean
+uninstall (the processes under the install folder ended, the folder's own uninstaller run silently and
+waiting, the folder taken away and the app checked gone). A turn that fails is recorded and the others
+go on; an uninstall that fails stops the leg, since the next install would find two builds. Its time
+limit is its runs at 40 minutes each (a run took 28 min 41 s and 28 min 37 s on the runner) and 15
+minutes of set-up: 255 minutes for three builds. The plan refuses a leg of more than 300, so a fourth
+build needs its own dispatch. The day stays one leg a build, limited to 210 minutes (it took about 2 h 13).
+A published build's installer is downloaded from this repository's
 own releases and **refused, and deleted, unless its SHA-256 is the one in `builds.json`**; the sum is
 checked again as the last thing before the installer runs, silently, for the runner's user. Nothing is
 run from a file whose sum is not the pinned one. The harness opens its own
-debug ports on the runner (9333 and 9229, loopback) for the app it started. `ci-measure.cjs install` and
-`measure`, the two steps that change a machine (an installer run silently, for the user), ask the guard
-first and refuse any machine but a GitHub-hosted Windows runner before anything is hashed, run or
-restored; and `lib/guard.cjs` lets the harness itself
+debug ports on the runner (9333 and 9229, loopback) for the app it started. `ci-measure.cjs install`,
+`measure` and `probes`, the steps that change a machine (an installer run silently, for the user; a build's
+folder taken away), ask the guard first and refuse any machine but a GitHub-hosted Windows runner before
+anything is hashed, run, restored or removed; the uninstall acts only on a folder directly in the user's
+`Programs` that holds the app; and `lib/guard.cjs` lets the harness itself
 run only where `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted` and `CCC_PERF_TEST_VM=1` are
 all set (a desktop that sets `GITHUB_ACTIONS` alone, or the opt-in alone, is still refused; a
 self-hosted runner is refused). Each run's report says which kind of machine it was.
@@ -337,35 +349,50 @@ check; a day that stopped before its last working reading has no end figure.
 One table, `stable-notes.md`, one column per build in the order given: the app's processor at rest
 (10 tabs open) and with 10 and with 25 working tabs; its memory after the start and after the day; the
 MB an hour from minute 30 to the end; the log lines an hour; the file calls an hour. Each build folder
-holds its results folders (`probes-1`, `probes-2`, `day`). A processor cell is the mean of the two
-probes runs with the spread between them; a day cell is one run and says so. A cell a build cannot give
+holds its results folders (`probes-1`, `probes-2`, `day`). A processor cell is the mean of the build's two
+probes runs with the spread between them, both on the one runner the probes leg ran on; a day cell is one run
+and says so. The table names the processor of each build's probes and of each build's day ("Processors of the
+probes", "Processors of the days"), and when the probes did not all run on one processor it stars the processor
+cells (!) and says they do not compare. Under the plan above they run on one runner, so the star shows only when
+a table is made from folders measured otherwise (the two dispatches before it, one runner a build, are the case
+it was written for). The processor cells carry no hook events (the probes' load is status updates and output
+only) and no cost of the short helper processes (they are counted, under "Processes started an hour", and not
+costed): the sampler counts a process only when two of its readings 5 s apart hold it. A cell a build cannot give
 reads **not measured**, never 0; a spread of a quarter of the mean or more is starred as not a figure to
 quote. The runner draws terminals without a graphics card, so the window's figures compare builds and
 are not those of a desktop; Windows only.
 
 ### What the CI measure does not tell
 
-- It is a GitHub-hosted runner: a shared VM that varies from one dispatch to the next. Two runs of one
-  build give the spread a cell is read against; a difference inside it is no difference. A table from
-  `perf_quick` is a check that the harness runs, not a figure.
+- It is a GitHub-hosted runner: a shared VM that varies from one dispatch to the next, and from one runner to
+  another within one (the same build under the same load read 99 and 79 % of a core with 10 working tabs on a
+  2,445 and a 2,596 MHz processor, 178 and 147 at 25 tabs; beta.39 on 2,596 MHz twice read 134 and 132, 214
+  and 198: the two dispatches of runs 50041312030 (full) and 50060708450 (quick, windows of 20 s against 60 s), each
+  build's probes on a runner of its own; the evidence is two dispatches, not a measured law).
+  Two runs of one build on one runner give the spread a cell is read against; a difference inside it is no
+  difference. A table from `perf_quick` is a check that the harness runs, not a figure.
+- The day of run 50041312030 is not to be quoted: that run's own day report gives 2.1.3-beta.39 0.0 hook events a
+  second against 20.0 for 2.1.2, so the two days did not carry the same load (run 50060708450 gives 19.6 and 20.0).
+  A report made from that run's readings today reads its hook and message cells as not measured.
 - File calls are main's thread only: a call made in a worker thread or a utility process is not in the
   count (the sampler's per-process I/O operations cover the whole process). A function taken from
   `fs` before the probe was put in (a destructured import at start-up) is not seen.
 - The day is one run: its figures have no spread. The probes' processor cells have two.
 - Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, 2.1.3-beta.39
   and the candidate, which hold a session through the session helper, as one start of the helper's hook
-  command each. The same 20 events a second at 10 tabs reach both, but the second route costs a process
-  start for each (counted under "Processes started an hour"), as it does for Claude Code, which also goes
-  through Git Bash there: the stand-in starts the helper directly, so its processor cost is a little lower
-  than the real one. The table says how many reached the window (the "Hook events that reached the window a
-  second" row) and, when a build got under half of what the busiest did, that its day's log, file and
-  memory figures are not like for like.
+  command each. The same 20 events a second at 10 tabs should reach both, but the second route costs a process
+  start for each, and no processor cell holds that cost (above): the probes send no hook events, and the day
+  reads the app's processor only through the sampler's 5 s readings. What is counted is the number of
+  processes started and the commonest names ("Processes started an hour under the app", and the commonest
+  list under the table). The table says how many events reached the window (the "Hook events that reached
+  the window a second" row) and, when a build got under half of what the busiest did, that its day's log,
+  file and memory figures are not like for like.
 - A window with fewer CLIs running than tabs, or with no CLI row to count, gives no processor cell; a day in
   which any reading lost a tab gives no day figure; the table names which. A holder is started detached,
   so what it runs is found by its own tree, under the staging root's holders only.
-- The candidate leg (this run's own installer, `windows_installer` and `perf_builds` with `candidate` in
-  one dispatch) is built and tested against stand-ins but has not been dispatched; its first use is the
-  measure PRs 4 to 6 are judged by.
+- The candidate (this run's own installer, `windows_installer` and `perf_builds` with `candidate` in one
+  dispatch) is measured in the same legs as the other builds: it is the third build of the probes leg and has a day
+  leg of its own. Its first dispatch is the one this PR is judged by; what that run showed is in the PR, not here.
 - The measure installs the build for the runner's user and starts it on a staging root; it does not
   measure a first start after an install, an update, or the app on a real account's data.
 
