@@ -124,6 +124,9 @@ describe('the closed table: the CLI becomes the opened shell\'s own command', ()
     ['builtin cd is the step cd', 'builtin cd app && bash', "builtin cd app && bash -lc 'exec claude'"],
     ['sudo before a step is no test', 'sudo make install && nix develop', "sudo make install && nix develop -c sh -c 'exec claude'"],
     ['an arithmetic expansion with brackets is no test', 'echo $(( (1 + 2) * 3 )) && bash', "echo $(( (1 + 2) * 3 )) && bash -lc 'exec claude'"],
+    // Round 3 (the LEG39 PR 4 merge check, NIT): an expansion whose first bracket after the two is written against them is an expansion too.
+    ['an arithmetic expansion that opens with a bracket is no test', 'echo $(((1+2)*3)) && bash', "echo $(((1+2)*3)) && bash -lc 'exec claude'"],
+    ['an arithmetic expansion in an assignment is no test', 'n=$(((1+2)*3)) && bash', "n=$(((1+2)*3)) && bash -lc 'exec claude'"],
     ['a continued step line', 'cd /srv &&\n nix develop', "cd /srv &&\n nix develop -c sh -c 'exec claude'"],
   ])('%s: %s', (_why, command, want) => {
     expect(read(command)).toBe(want)
@@ -221,6 +224,13 @@ describe('any other command that opens a shell is refused', () => {
     ['a [ test, || and a [ test in a brace group with 2>', '{ [ -f a ] || [ -f b ]; } 2>/dev/null && bash'],
     ['a test in a brace group with a redirection and a space', '{ test -f x; } > /dev/null && bash'],
     ['a test in a group after a step', 'cd /srv && { [ -f x ]; } 2>/dev/null && bash'],
+    // Round 3 (the LEG39 PR 4 merge check, MINOR): the closing brace with its redirection written right against it, and a redirection written
+    // BEFORE the test (it is a word of its own, then its target, then the program). Each was read as no test, so the CLI would not have started.
+    ['a [ test in a brace group, the redirection against the brace', '{ [ -f x ]; }>/dev/null && bash'],
+    ['a command -v in a brace group, two redirections against the brace', '{ command -v nix; }>/dev/null 2>&1 && nix develop'],
+    ['a redirection before command -v', '>/dev/null 2>&1 command -v nix && nix develop'],
+    ['a redirection before a [ test', '2>/dev/null [ -f x ] && bash'],
+    ['a redirection and its target apart, before grep -q', '2> /dev/null grep -q a b && bash'],
     // A test behind a program that runs another (the reader looks past them for a shell): time, env, builtin, sudo, nice, nohup, doas.
     ['time before a test', 'time [ -f x ] && bash'],
     ['env before a test', 'env test -f x && bash'],
@@ -278,6 +288,16 @@ describe('the reading takes time in proportion to the command (no backtracking o
     expect(read('(bash ' + '#'.repeat(28) + '\n)')).toBe('refused')
     expect(read('bash ' + '#'.repeat(28) + '\n)')).toBe('refused')
     expect(performance.now() - t0).toBeLessThan(200)
+  })
+
+  // Round 3 (the merge check, NIT): the arithmetic-test pattern was tried at every `((` of a run of brackets and read to the end of the run each time.
+  it('a long run of opening brackets before a step of the list is read at once', () => {
+    const t0 = performance.now()
+    // The text before the step ends in a long run of brackets and then something that is not a bracket or a blank: the old pattern began at
+    // every `((` of the run and read to its end each time (8000 brackets: 36 ms, 80000: 3.5 s); the new one begins at the first only.
+    read('('.repeat(40000) + ' z; y && bash')
+    read('$' + '('.repeat(40000) + ' z && y && bash')
+    expect(performance.now() - t0).toBeLessThan(300)
   })
 
   it('a comment that runs to the end of the text after the shell is still blank', () => {

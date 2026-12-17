@@ -56,6 +56,7 @@ export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> =
   postCommandOpens: 'postConnect',
   sudoNotByName: 'sudoPassword',
   password: 'passwordSignIn',
+  oldSsh: 'passwordSignIn',
   passwordSaved: 'passwordSignIn',
   windowsSudo: 'sudoPassword',
   windowsShell: 'windowsShell',

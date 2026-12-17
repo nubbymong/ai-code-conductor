@@ -71,7 +71,7 @@ import { Duplex } from 'stream'
 import type { ScriptName } from './scripts'
 import { hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
 import { statusLineOf, type StatusCarrier } from './scripts-windows'
-import type { LeaseOptions, SignInLease, SshSignIn } from './askpass'
+import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } from './askpass'
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
 
@@ -461,6 +461,43 @@ export const EXEC_TIMEOUT_MS = 60_000
 
 export type SpawnFn = (file: string, args: readonly string[], opts: SpawnOptions) => ChildProcess
 
+/**
+ * How ssh is started with a lease's askpass variables (every ssh the app
+ * starts for a sign-in: an exec, a bridge, the update flow's ender). 2.1.3-beta.39
+ * (lane LEG39, PR 5): an ssh older than 8.4 runs its askpass only when no
+ * terminal is attached to it (askpass.ts: the older rule), and Node's
+ * `detached: true` gives the child a session of its own, with no controlling
+ * terminal even when the app was started from one. Any other lease, and no
+ * lease, starts ssh as before.
+ */
+export function signInSpawnOptions(env: Record<string, string>, lease?: Pick<SignInLease, 'env' | 'noTerminal'> | null): SpawnOptions {
+  const own: SpawnOptions = { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...env, ...(lease?.env ?? {}) } }
+  return lease?.noTerminal ? { ...own, detached: true } : own
+}
+
+/**
+ * The local ssh's version, read once and kept for the run, except a version
+ * the app cannot sign in with by itself (older than 8.4 where the older
+ * askpass rule is not used, a Windows ssh, not probed, `signsInOld` false:
+ * Update ssh on its tab, mended by Check): that one, and a version not read (null, or a read that failed), is
+ * read again at the next ask, so an ssh the user has just updated is seen
+ * without restarting the app (2.1.3-beta.39, lane LEG39, PR 5). Where the older
+ * rule signs in with an ssh older than 8.4 (macOS and Linux, `signsInOld`
+ * true) its version is no problem and is kept like any other, so no ask starts
+ * with an extra `ssh -V`. Two asks at once share one read.
+ */
+export function keptSshVersion(read: () => Promise<[number, number] | null>, signsInOld: () => boolean = () => false): () => Promise<[number, number] | null> {
+  let kept: Promise<[number, number] | null> | null = null
+  return () => {
+    if (kept) return kept
+    const p = read()
+    kept = p
+    const forget = () => { if (kept === p) kept = null }
+    p.then((v) => { if (v === null || (!atLeast(v, ASKPASS_MIN_SSH[0], ASKPASS_MIN_SSH[1]) && !signsInOld())) forget() }, forget)
+    return p
+  }
+}
+
 /** How the remote module starts ssh: tests hand fakes. */
 export interface SshRunner {
   /** ssh's absolute path (Windows: the system OpenSSH, found as a plain SSH tab finds it). */
@@ -492,31 +529,26 @@ export function keyFileOf(runner: SshRunner, target: SshTarget): string | undefi
 
 /** The runner of the real ssh. `keyFile`: each machine's own key file (SshRunner.keyFile). */
 export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEnv = () => process.env, signIn?: SshSignIn, keyFile?: (target: SshTarget) => string | null): SshRunner {
-  let version: Promise<[number, number] | null> | null = null
+  // sshPath() throws when no ssh is found (sshProgram), and an `ssh -V`
+  // that fails after it started (a kept path gone, its time out) reads no
+  // version. Either reads as unknown and is not kept, so the next call
+  // reads again (an ssh installed later is found), and an exec meets its
+  // own failure at its spawn. A version read is kept for the run, but for
+  // one older than 8.4 where the sign-in cannot run with it (keptSshVersion).
+  const readVersion = (): Promise<[number, number] | null> => new Promise((resolve) => {
+    try {
+      execFile(sshPath(), ['-V'], { windowsHide: true, timeout: 10_000, env: sshEnv(env()) }, (_err, stdout, stderr) => {
+        resolve(parseSshVersion(`${stderr ?? ''}${stdout ?? ''}`))
+      })
+    } catch {
+      resolve(null)
+    }
+  })
   return {
     ...(signIn ? { signIn } : {}),
     ...(keyFile ? { keyFile } : {}),
     sshPath,
-    version: () => {
-      if (version) return version
-      // sshPath() throws when no ssh is found (sshProgram), and an `ssh -V`
-      // that fails after it started (a kept path gone, its time out) reads no
-      // version. Either reads as unknown and is not kept, so the next call
-      // reads again (an ssh installed later is found), and an exec meets its
-      // own failure at its spawn. A version read is kept for the run.
-      let settle: (v: [number, number] | null) => void = () => {}
-      const read = new Promise<[number, number] | null>((resolve) => { settle = resolve })
-      try {
-        execFile(sshPath(), ['-V'], { windowsHide: true, timeout: 10_000, env: sshEnv(env()) }, (_err, stdout, stderr) => {
-          settle(parseSshVersion(`${stderr ?? ''}${stdout ?? ''}`))
-        })
-      } catch {
-        return Promise.resolve(null)
-      }
-      version = read
-      void read.then((v) => { if (v === null && version === read) version = null })
-      return version
-    },
+    version: keptSshVersion(readVersion, () => signIn?.olderRule?.() === true),
     spawn: (file, args, opts) => nodeSpawn(file, args, opts),
     env: () => sshEnv(env()),
   }
@@ -743,7 +775,7 @@ export async function runScript(
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
     try {
-      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
+      child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
     } catch (err) {
       lease?.end({ code: null, stderr: '' })
       resolve({ code: null, stdout: '', stderr: (err as Error).message.slice(0, STDERR_MAX), timedOut: false, notStarted: true })
@@ -1060,7 +1092,7 @@ export async function openScriptStream(
   const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   let child: ChildProcess
   try {
-    child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(lease?.env ?? {}) } })
+    child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
     // 2.1.3-beta.39: a container exec behind the engine's sudo reads its password line first (runScript's).
     const first = stdinHead ?? (host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined)
     if (first) child.stdin?.write(first)

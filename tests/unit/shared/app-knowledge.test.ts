@@ -1315,12 +1315,11 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
       /Constrained Language Mode/,
       /A restored tab of a Codex session that ran on the Codex sign-in already on this computer/,
       /choose Start in that confirmation instead, then use Switch account on the running session/,
-      // 2.1.3-beta.30 (plan section 7, L9): a Claude Code tab through the session helper on a
-      // Windows machine raises it through its hooks, so the issue is the usual SSH path's alone.
-      /A Windows host on the usual SSH path \(one that does not run through the session helper\) does not raise the attention indicator in this release; .*Workaround: .*keep the session visible/,
       /when node is only a shell alias \(for example alias node=nodejs\)/,
       /PowerShell profile that takes more than about 10 seconds to load/,
     ]) expect(k).toMatch(said)
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the attention issue that was the usual SSH path's alone is gone.
+    expect(k).not.toContain('A Windows host on the usual SSH path')
     expect(body('troubleshooting')).toMatch(/Without Node\.js a new session starts Claude Code or Codex directly, with no resume list\./)
   })
 
@@ -1361,8 +1360,9 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
   it('the remote attention tip names the host classes it covers, as the changelog and the known issues do', () => {
     const b = tip('tip.remote-attention').body
     expect(b).toMatch(/An SSH session to a Linux or macOS host lights the attention indicator when Claude is waiting on you, just like a local one\./)
-    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine through the session helper gets its hooks; the usual path to one still does not.
-    expect(b).toMatch(/On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added \(a preview\) does, through its hooks\./)
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about it is gone.
+    expect(b).toMatch(/On a Windows host, a Claude Code tab through the session helper on a Windows machine you added \(a preview\) lights it, through its hooks\./)
+    expect(b).not.toContain('the usual SSH path')
     expect(b).not.toMatch(/Windows hosts are not covered yet\./)
   })
   it('the partner, SSH and Node.js tips say what the code does', () => {
@@ -1642,8 +1642,8 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(body('settings-scope')).toContain("In every case Claude Code still reads the project's own settings files itself")
     const k = body('known-issues')
     expect(k).toContain("the app does not add a project's hooks to the session's settings file when its .claude folder or settings file")
-    // 2.1.3-beta.30 (plan section 7, L9): on the usual SSH path; through the session helper a Windows machine carries them (see Known issues).
-    expect(k).toContain('An SSH session to a Windows host on the usual SSH path (one that does not run through the session helper) does not get the project\'s hooks added to its settings file by the app')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the entry about a Windows host on it is gone.
+    expect(k).not.toContain('An SSH session to a Windows host on the usual SSH path')
     expect(k).toContain('on an SSH host where git is not installed, a session started in a subfolder of a git checkout')
     for (const s of APP_KNOWLEDGE_SECTIONS) {
       expect(s.body, s.id).not.toMatch(/project's hooks are skipped when/i)
@@ -3194,7 +3194,6 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   const issue = (start: string) => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
   const NEW_ISSUES = [
     'Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab',
-    'Code review (preview): a tab on the usual SSH path',
     'Code review (preview): a review on a machine uses that machine',
     'Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper',
     'Image paste (preview): an SSH Persistent tab that came back to a session its machine kept',
@@ -3216,7 +3215,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const snap = body('draw')
     expect(snap).toContain("Snap puts its picture on this computer's clipboard and presses the assistant's own paste key, so the picture arrives as that assistant's own pasted image ([Image #1]); the app then sends a short sentence about it and presses Enter. No file path is typed.")
     expect(snap).toContain('The picture stays on your clipboard afterwards, as a Snipping Tool picture does, so you can paste it elsewhere. It is an ordinary clipboard item, so Windows clipboard history and sync follow your own Windows settings.')
-    expect(snap).toContain('A Snap into a tab on the usual SSH path asks Claude to fetch the picture over the connection, as before.')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about a Snap into one is gone.
+    expect(snap).not.toContain('a tab on the usual SSH path')
   })
 
   it('the new known issues are in Known issues and workarounds, and the ones with a fix give a workaround', () => {
@@ -3259,7 +3259,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.33 (the surface sweep): a Mac's own entry, after this one, has its workaround.
     // 2.1.3-beta.38 (the remote cutover, ADR-046; its recheck, NIT 1): the usual SSH path is no path to choose, so the workaround is Check, and the usual path only for the shapes that still take it.
     expect(k).not.toContain('a tab on the usual SSH path (one that does not run through the session helper) still takes a picture')
-    expect(k).toContain('Workaround: press Check on the Machines page after an update, so the machine has the new session helper. On a Linux machine, a tab that still starts on the usual SSH path (one of the shapes under Remote sessions on the usual SSH path) takes a picture too: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection. For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
+    expect(k).toContain('Workaround: press Check on the Machines page after an update, so the machine has the new session helper. For a Mac, see the next entry for its workaround.')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so no entry says what it does with a picture.
+    expect(k).not.toContain('the usual SSH path')
   })
 
   it('the Agent tools card no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
@@ -3272,9 +3274,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const k = issue('Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab')!
     expect(k).toContain("runs on that tab's machine, but only on a Linux x86-64 machine so far")
     expect(k).toContain('On a Linux arm64 machine, such as a Raspberry Pi, the review is refused, the reply says that reviews there have not been proven yet, and nothing runs there or on this computer.')
-    const ssh = issue('Code review (preview): a tab on the usual SSH path')!
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn on; the workaround is the config's shape.
-    expect(ssh).toContain('so it runs through the session helper on a Linux machine you added on the Machines page')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so there is no entry for a review refused on it.
+    expect(issue('Code review (preview): a tab on the usual SSH path')).toBeUndefined()
     const own = issue('Code review (preview): a review on a machine uses that machine')!
     expect(own).toContain("uses that machine's own Codex sign-in, not one of your Codex accounts")
     expect(own).toContain('press Check for it on the Machines page')
@@ -4365,7 +4366,8 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     expect(tried).toContain('a channel loaded with --dangerously-load-development-channels on an x86-64 and an arm64 machine, and each of the seven other options on an x86-64 machine.')
     expect(tried).toContain('--channels itself, which loads only a channel on the approved list, was not started.')
     expect(tried).toContain('Not tried yet with the real Claude Code: a session on this computer, on any system')
-    expect(tried).toContain('a tab on the usual SSH path (the line it types is checked by the app\'s tests only), and a Mac or a Windows machine through the session helper.')
+    expect(tried).toContain('and a Mac or a Windows machine through the session helper.')
+    expect(tried).not.toContain('the usual SSH path')
     expect(tried).toContain('so that the app types nothing into that warning is shown by the app\'s unit tests only.')
     expect(CLAUDE_ALLOWED.size).toBe(7)
     const warning = issue('Arguments (Claude Code): a session started with --dangerously-load-development-channels can stop')
@@ -4654,7 +4656,8 @@ describe('a Codex account held because its sign-in is already another account he
 // Mutation to prove this can fail: the guide's sentences as they were.
 describe('a Terminal only tab on another machine opens in its config\'s remote folder', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
-  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Folder empty, or set it to ~, on such a config. With an After connecting command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
+  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the known issue for a Terminal only tab on it is gone.
+  const GONE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder"
 
   it('the Feature Guide says so on the usual SSH path and through the session helper', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
@@ -4668,9 +4671,8 @@ describe('a Terminal only tab on another machine opens in its config\'s remote f
 
   it('Known issues: the partner\'s rules, a host whose first prompt is not a shell, and an After connecting command, each with its workaround', () => {
     const k = body('known-issues')
-    expect(k.split('\n')).toContain(ISSUE)
-    expect(k.indexOf(ISSUE)).toBeGreaterThan(k.indexOf("An SSH session's partner shell opens in your home folder there, not in the config's remote folder"))
-    expect(ISSUE).toMatch(/^[\x20-\x7E]+$/)
+    expect(k).not.toContain(GONE)
+    expect(k).toContain("An SSH session's partner shell opens in your home folder there, not in the config's remote folder")
   })
 })
 

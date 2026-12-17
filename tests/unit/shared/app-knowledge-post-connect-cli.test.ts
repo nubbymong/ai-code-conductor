@@ -46,12 +46,13 @@ describe('a post-connect command on fish, csh or tcsh: what is not as the sh fam
 })
 
 describe('a post-connect command that fails for a harmless reason', () => {
-  it('a known issue says the assistant does not start, that Restart fails the same way, what the usual path does, and the workaround', () => {
+  it('a known issue says the assistant does not start, that Restart fails the same way, and the workaround', () => {
     const text = issue('Remote sessions through the session helper (preview): in a Claude Code or Codex session through the helper, an After connecting command whose last step fails')
     expect(text, 'the known issue').toBeTruthy()
     expect(text).toContain('starts no assistant')
     expect(text).toContain('Restart runs the command again, so it fails the same way')
-    expect(text).toContain('The usual SSH path asks instead whether to start Claude Code anyway')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about what it asked is gone.
+    expect(text).not.toContain('The usual SSH path asks instead')
     expect(text).toContain('Workaround: end the command with ; true in the config')
   })
 

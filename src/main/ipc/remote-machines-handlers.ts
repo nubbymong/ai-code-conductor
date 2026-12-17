@@ -2,6 +2,7 @@ import { app, dialog, ipcMain, nativeTheme } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { execFile } from 'child_process'
 import { readFileSync } from 'fs'
+import * as os from 'os'
 import { IPC } from '../../shared/ipc-channels'
 import { MACHINES_NO_ANSWER } from '../../shared/machines'
 import {
@@ -41,6 +42,8 @@ import { reasonDataText, type MachineReasonCode } from '../../shared/machine-rea
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
+import { askpassCopyFolder, askpassCopyMaker } from '../remote-helper/askpass-copy'
+import { secureScriptFoldersRule } from '../owner-only-folders'
 import { SignInDialogs } from '../remote-helper/sign-in-dialog'
 import * as path from 'path'
 import { deleteMachineCredential, machineCredentialStoreAvailable, readCredential, readMachineCredential, saveMachineCredential } from '../credential-store'
@@ -291,6 +294,21 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
               const root = process.env.SystemRoot
               return root && /^[A-Za-z]:\\/.test(root) ? path.win32.join(root, 'System32', 'cmd.exe') : null
             }),
+            // 2.1.3-beta.39 (lane LEG39, PR 5): where Windows keeps no plain short name for that folder, an owner-only copy of the program
+            // in this account's folder under ProgramData (askpass-copy.ts), made owner-only by the app's own rule for folders of programs, which
+            // reads its rights back and also what is directly inside it (an entry another account made there first is taken over, or refuses the folder).
+            copyProgram: askpassCopyMaker({
+              folder: () => askpassCopyFolder({ env: process.env, user: os.userInfo().username, home: os.homedir() }),
+              secure: async (dir) => {
+                try {
+                  const r = await secureScriptFoldersRule([dir])
+                  return r.length === 1 && r[0].ok
+                } catch {
+                  return false
+                }
+              },
+              log: logInfo,
+            }),
           }
         : {}),
       ask: (q) => signInDialogs.ask(q),
@@ -412,6 +430,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       }
       const configs = readConfig('configs')
       const bundledCode = b.ok ? undefined : bundledCodeOf(b.why)
+      // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): an ssh updated since the Add list last said Update ssh is seen when the page opens it.
+      await m.refreshSshVersion()
       return {
         available: true,
         bundled: b.ok

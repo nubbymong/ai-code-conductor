@@ -274,22 +274,26 @@ describe('pass 2: a key file and a password in Add a machine', () => {
     expect(machines()).not.toContain('With Saved password, the app asks for the password in ssh\'s own question the first time it connects')
   })
 
-  it('the known issues say the usual SSH path does not use the key file, with the workaround', () => {
-    expect(knowledge).toContain('but not by a tab on the usual SSH path (one that does not run through the session helper), which builds its own ssh line from your saved config.')
-    expect(knowledge).toContain('Workaround: name the key as that host\'s IdentityFile in your SSH configuration (~/.ssh/config), or load it into your ssh agent.')
+  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the known issue about it is gone.
+  it('the known issues no longer say a tab on the usual SSH path ignores the key file', () => {
+    expect(knowledge).not.toContain('but not by a tab on the usual SSH path')
+    expect(knowledge).not.toContain('Workaround: name the key as that host\'s IdentityFile in your SSH configuration (~/.ssh/config), or load it into your ssh agent.')
   })
 
   it('the tip and the Machines card say Browse and the usual SSH path', () => {
     const tip = tipText('tip.remote-sessions-helper')
     expect(tip).toContain('With **Key file**, type a key\'s path or **Browse** for it; left empty, your own SSH keys are used.')
-    expect(tip).toContain('**IdentityFile**')
+    expect(tip).not.toContain('**IdentityFile**')
+    expect(tip).not.toContain('the usual SSH path does not use')
     expect(tip).not.toContain('the app asks for the password the first time it connects and keeps it in its credential store')
-    expect(card('machines')).toContain('With **Key file**, type a key\'s path or **Browse** for it (empty: your own SSH keys); a tab on the usual SSH path does not use it.')
+    expect(card('machines')).toContain('With **Key file**, type a key\'s path or **Browse** for it (empty: your own SSH keys).')
+    expect(card('machines')).not.toContain('a tab on the usual SSH path')
   })
 
   it('the user guide and the README say the key file and the password', () => {
     const g = read('docs/USER_GUIDE.md')
-    expect(g).toContain('type a key\'s path or press **Browse**; left empty, the app uses your own SSH keys. A tab on the usual SSH path does not use that key file: name it as the host\'s `IdentityFile` in `~/.ssh/config`, or load it into your ssh agent.')
+    expect(g).toContain('type a key\'s path or press **Browse**; left empty, the app uses your own SSH keys. With **Saved password**')
+    expect(g).not.toContain('A tab on the usual SSH path does not use that key file')
     expect(g).not.toContain('the app asks for the password the first time it connects and')
     expect(read('README.md')).toContain('(a key file of its own, typed or picked with Browse, or the password typed when you add it)')
   })

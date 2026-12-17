@@ -21,7 +21,7 @@
  * any provider.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput, type RouteReason } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import { persistentTab } from '../../../src/shared/ssh-persistent'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, plainTerminalOf } from '../../../src/main/remote-helper'
@@ -32,7 +32,6 @@ import type { SSHOptions } from '../../../src/main/ssh-options'
 
 /** 2.1.3-beta.38 (the remote cutover): the key of a reason's words (with any
  *  detail after a colon), as the route now carries it beside them. */
-const keyOf = (why: string): RouteReason => (Object.keys(ROUTE_WHY) as RouteReason[]).find((k) => why === ROUTE_WHY[k] || why.startsWith(`${ROUTE_WHY[k]}: `))!
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -180,17 +179,12 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '   ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
   })
 
-  const usual: Array<[string, Partial<RouteInput>, string]> = [
-    // 2.1.3-beta.30: the app on macOS or Linux is no reason any
-    // more (route-app-systems.test.ts).
-    // 2.1.3-beta.26: with no password sign-in plugged in (route-password.test.ts: with one).
-    ['a password sign-in', { ssh: { ...PERSISTENT, password: 'pw' } }, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
-  ]
-  for (const [name, over, why] of usual) {
-    it(`${name}: the usual path, saying why`, () => {
-      expect(shellTab(over)).toEqual({ via: 'today', reason: keyOf(why), why })
-    })
-  }
+  // 2.1.3-beta.30: the app on macOS or Linux is no reason any more (route-app-systems.test.ts). 2.1.3-beta.26: with no password sign-in
+  // plugged in (route-password.test.ts: with one). 2.1.3-beta.39 (lane LEG39, PR 5): it took the usual path until then; no plain terminal does.
+  const passwordTab = { ssh: { ...PERSISTENT, password: 'pw' } }
+  it('a password sign-in the app cannot run: nothing starts, saying why and the step', () => {
+    expect(shellTab(passwordTab)).toEqual({ via: 'nothing', reason: 'password', why: `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`, step: HELPER_ONLY_STEP.password })
+  })
 
   // 2.1.3-beta.38 (the remote cutover): each took the usual path, saying why, until then.
   const nothing: Array<[string, Partial<RouteInput>, keyof typeof ROUTE_WHY]> = [
@@ -208,7 +202,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   }
 
   it('the reasons a plain terminal is not taken for never call it a Claude Code tab', () => {
-    for (const [, over] of [...usual, ...nothing]) {
+    for (const [, over] of [['a password sign-in', passwordTab], ...nothing] as Array<[string, Partial<RouteInput>]>) {
       const r = shellTab(over)
       expect(r.via).not.toBe('helper')
       expect(r.via !== 'helper' ? r.why : '').not.toMatch(/Claude Code/)
@@ -221,8 +215,8 @@ describe('route: a Claude Code tab', () => {
   // 2.1.3-beta.26 (ADR-030 D8): its post-connect command runs
   // through the helper too, before its CLI, on a Terminal only tab's two
   // conditions, and one of its own: the attach a Terminal only tab takes
-  // through the helper (D20) keeps a Claude Code tab on the usual path, which
-  // starts Claude Code inside it (route-post-connect-cli.test.ts has the rest).
+  // through the helper (D20) starts nothing on a Claude Code tab from LEG39 PR 4
+  // (Opens a shell; route-post-connect-cli.test.ts has the rest).
   it('its post-connect command goes through the helper (D8), a saved sudo password for it included; a command that opens a shell starts nothing on any login shell, an attach included, and says Opens a shell', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source .venv/bin/activate' } })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' } })).toEqual(AWAY)

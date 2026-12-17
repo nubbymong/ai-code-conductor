@@ -166,6 +166,21 @@ describe('who may ask', () => {
     expect(own.addMachines).toEqual([{ target: 'pi@pi.lan:22', host: 'pi.lan', user: 'pi', port: 22, configs: [{ configId: 'cfg-key', label: 'Pi' }] }])
   })
 
+  // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the Add list is built from the sign-in's reading of the ssh's version, which only an ssh the app
+  // runs for a machine updates. Where that version is what stops a password config, the state reads the ssh again first.
+  it('the state reads the local ssh again before it builds the Add list where its version is what stops a password sign-in, and not otherwise', async () => {
+    register()
+    const noted: Array<[number, number] | null> = []
+    let tooOld = true
+    ssh.signIn = { problem: () => null, sshTooOld: () => tooOld, noteVersion: (v: [number, number] | null) => { noted.push(v) }, lease: async () => null, retry: () => {}, close: async () => {} }
+    ssh.version = async () => [9, 5]
+    await call(IPC.MACHINES_REMOTE_STATE)
+    expect(noted).toEqual([[9, 5]])
+    tooOld = false
+    await call(IPC.MACHINES_REMOTE_STATE)
+    expect(noted).toEqual([[9, 5]])
+  })
+
   it('prepare, add, check and remove, asked by anything else, answer that only the app window can ask, and start no ssh', async () => {
     register()
     const w = watch()

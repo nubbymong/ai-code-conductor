@@ -191,7 +191,7 @@ an apostrophe, a backtick, `&`, `(`, `)`, `{` or `}` under OpenSSH 9.6 and
 later and the earlier builds with the same fix (the 9.5p2 Windows ships among
 them), and a backslash or a `$` under 10.6 and later (a domain account is
 then written `user@domain`). Add and Check say so before connecting, and a
-tab keeps the usual SSH path with the reason. The target (name, address or
+tab starts nothing and says the reason. The target (name, address or
 config alias) `^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`,
 the port 1 to 65535; a value that breaks its pattern stops before ssh starts.
 
@@ -254,7 +254,7 @@ refused as named.
 ## 3 askpass
 
 ssh asks for passwords, codes and host-key answers through the app's askpass
-program (per app OS; OpenSSH 8.4+, else only passphrase-free keys; it says why).
+program (per app OS; OpenSSH 8.4+, or off Windows the older rule below, else only passphrase-free keys; it says why).
 
 - **How it is reached.** Each ssh gets `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=force`
   and `AICC_ASKPASS_TOKEN`, random, bound to that connection and device, for
@@ -336,11 +336,25 @@ configuration names (GSSAPI, host-based); every other ssh signs in by key exactl
 before. A machine reached through a jump host signs in by key as before. On Windows the
 program's path goes to ssh in ASCII letters only (P2's one failure, the Windows ssh
 client's): an app folder whose name has a letter outside ASCII is given by its 8.3 short
-name, looked up once through cmd.exe. On macOS and Linux the program goes to ssh as it
-is, whatever its folder's name. Where the app cannot run this (no helper program, on
-Windows no plain short name, an ssh before 8.4), a tab whose config keeps a password
-keeps the usual SSH path and says why, and every ssh signs in by key as before and asks
-nothing, at a press of Check or Add too. A `Permission denied` of such an ssh says why:
+name, looked up once through cmd.exe, else (2.1.3-beta.39) by an owner-only copy of the
+program in this account's folder of plain ASCII under ProgramData
+(`aicc-askpass-<12 hex of a hash of the account>`), made owner-only before anything is put
+in it, named by its SHA-256 (`aicc-helper-<12 hex>.exe`), written whole and then moved into
+place, and checked against that SHA-256 before each lease (made again once when it
+changed; not run when it still does not match: key sign-in, with a note). On macOS and
+Linux the program goes to ssh as it is, whatever its folder's name. An ssh before 8.4
+ignores `SSH_ASKPASS_REQUIRE`; off Windows it runs the askpass by its older rule, with no
+terminal attached and `DISPLAY` set: the lease of such an ssh adds `DISPLAY` and the app
+starts that ssh detached (a session of its own), which the probe job
+(`scripts/ci/askpass-older-ssh-probe.sh`, OpenSSH 8.2) holds. A Windows ssh before 8.4 was
+not probed (neither with `DISPLAY` set nor with no console at all; P2 ran a 9.5 ssh with a
+hidden console, no `DISPLAY` and no `SSH_ASKPASS_REQUIRE`, which waited on the console), so
+there the ssh's version is the app's problem, until a probe holds the rule there; the app
+runs the first `ssh.exe` that `PATH` names. Where the
+app cannot run this (no helper program, on Windows no plain short name and no copy, a
+Windows ssh before 8.4), a tab whose config keeps a password starts nothing and says
+its state (No password sign-in, or Update ssh), and every ssh signs in by key as before
+and asks nothing, at a press of Check or Add too. A `Permission denied` of such an ssh says why:
 its saved password was not sent, or, for a machine whose configs keep no password, that
 the app cannot ask for a key's passphrase or a password here (`ASKPASS_TEXT.cannotAsk`),
 never to press Check.
@@ -1172,15 +1186,18 @@ skip: after a `||`, or after a test (`[`, `[[`, `test`, `command`, `type`, `whic
 `hash`, `false`, the programs whose status says "not found" and nothing else, `grep`,
 `egrep`, `fgrep`, `pgrep`, `pidof`, `getent` and `cmp`, read past `time`, `builtin`, `nohup`,
 `nice`, `env`, `ssh-agent`, `sudo` and `doas`, so `time [ -f x ]` and `sudo test -f /x`
-are tests, or `((`, an arithmetic test, whatever opening brackets follow it)
-with `&&`, anywhere back along its list,
+are tests, past a redirection written before the program too, so `2>/dev/null [ -f x ]`
+and `>/dev/null 2>&1 command -v nix` are tests, or `((`, an arithmetic test, whatever
+opening brackets follow it, but not the `$((` of an expansion, whatever bracket follows
+its two: `echo $(((1+2)*3)) && bash` is rewritten) with `&&`, anywhere back along its list,
 where the shell would not open, the CLI would not start, and nothing would say why.
 That check fails closed: the list is read right to left with the brackets of a
 substitution, a `( )` and a `{ }` group counted, so a `;` or a newline INSIDE one
 does not end it (`[ $(uname) = Linux ] && bash`, ``test `hostname` = a && nix develop``,
 `[[ ( -f x ) ]] && bash` are refused; a group's closing brace counts whether or not a
-redirection follows it, so `{ command -v nix; } >/dev/null 2>&1 && nix develop` is
-refused too), a `&>` or `&>>` is a redirection and `|&` a pipe
+redirection follows it, written apart or against the brace, so
+`{ command -v nix; } >/dev/null 2>&1 && nix develop` and `{ [ -f x ]; }>/dev/null && bash`
+are refused too), a `&>` or `&>>` is a redirection and `|&` a pipe
 (`command -v nix &>/dev/null && nix develop` is refused), a newline right after `&&`
 or `||` (blanks and comments between) or after a backslash goes on with the same
 list, and only a `;`, a newline that ends a line or a lone `&` at the list's own
@@ -1358,12 +1375,11 @@ the engine's folders, never from the system the record saved.
 
 A config that saves a sudo password, whose own post-connect command calls no
 sudo by that name (`callsSudoByName`, `src/shared/post-connect-shape.ts`: a simple command
-whose first word, past assignments and reserved words, is `sudo`), keeps the
-usual SSH path, which types the saved password at the first sudo prompt
-whatever ran it, sudo-rs's `[sudo: authenticate] Password:` included
-(`ROUTE_WHY.sudoNotByName`). A Codex tab, and a
-tab whose session the helper keeps, have no usual path and go through the
-helper all the same; their sudo asks in the terminal. A Terminal only tab
+whose first word, past assignments and reserved words, is `sudo`), goes through the
+helper all the same (from 2.1.3-beta.38, `ROUTE_WHY.sudoNotByName`), and its sudo asks in the terminal;
+until then it kept the usual SSH path, which typed the saved password at the first sudo prompt
+whatever ran it, sudo-rs's `[sudo: authenticate] Password:` included. A Codex tab, and a
+tab whose session the helper keeps, always went through the helper; their sudo asks in the terminal. A Terminal only tab
 with no command of its own types nothing and goes through the helper either
 way. A sign-in tab never runs the config's
 command, so its route does not read it.

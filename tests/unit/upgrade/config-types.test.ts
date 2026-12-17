@@ -62,8 +62,8 @@ type Kind = 'cli' | 'terminal' | 'second'
 /** `containerStep` (2.1.3-beta.39, lane CPC39): through the helper placed in a container, after the config's own command ran on the machine as a step of its own. */
 type Outcome = 'helper' | 'readShell' | 'containerStep' | RemoteRouteReason
 
-interface Row { shape: SavedName; kind: Kind; where: Where; want: Outcome; standing?: Standing; oldSsh?: true }
-const r = (shape: SavedName, kind: Kind, where: Where, want: Outcome, more: { standing?: Standing; oldSsh?: true } = {}): Row => ({ shape, kind, where, want, ...more })
+interface Row { shape: SavedName; kind: Kind; where: Where; want: Outcome; standing?: Standing; oldSsh?: true; noProgram?: true }
+const r = (shape: SavedName, kind: Kind, where: Where, want: Outcome, more: { standing?: Standing; oldSsh?: true; noProgram?: true } = {}): Row => ({ shape, kind, where, want, ...more })
 
 /** By hand. */
 const ROWS: Row[] = [
@@ -99,7 +99,9 @@ const ROWS: Row[] = [
   // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell of another user is refused (Opens a shell, Edit config); one that ends in a shell of the same user (nix develop) has the CLI start inside it.
   r('opens', 'cli', 'linux', 'postCommandOpens'), r('opens', 'terminal', 'linux', 'helper'),
   r('nixDevelop', 'cli', 'linux', 'helper'), r('nixDevelop', 'terminal', 'linux', 'helper'), r('nixDevelop', 'second', 'linux', 'helper'),
-  r('password', 'cli', 'linux', 'password', { oldSsh: true }),
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run starts nothing and says its state: Update ssh (the ssh is older than 8.4 where the older askpass rule is not used: a Windows ssh, not probed), or No password sign-in.
+  r('password', 'cli', 'linux', 'oldSsh', { oldSsh: true }), r('password', 'terminal', 'linux', 'oldSsh', { oldSsh: true }), r('password', 'second', 'linux', 'oldSsh', { oldSsh: true }),
+  r('password', 'cli', 'linux', 'password', { noProgram: true }), r('password', 'terminal', 'linux', 'password', { noProgram: true }), r('password', 'second', 'linux', 'password', { noProgram: true }),
   // A runtime the app does not compose: refused, its config to edit.
   r('runtimeBad', 'cli', 'linux', 'containerUnread'),
   // Skipped, not reached, refused on the page: Needs helper with Install.
@@ -127,14 +129,15 @@ function outcome(row: Row): Outcome {
     shellOnly: row.kind === 'terminal',
     ...(standing ? { standing } : {}),
     ...(row.kind === 'second' ? { helperOnly: true } : {}),
-    passwordSignIn: row.oldSsh ? ASKPASS_TEXT.oldSsh([8, 1]) : null,
+    passwordSignIn: row.oldSsh ? ASKPASS_TEXT.oldSsh([8, 1]) : row.noProgram ? ASKPASS_TEXT.noProgram : null,
+    ...(row.oldSsh ? { oldSsh: true as const } : {}),
   }
   const route = routeSshTab(input)
   return route.via === 'helper' ? (route.tmux?.reason ?? (route.readShell ? 'readShell' : route.step ? 'containerStep' : 'helper')) : route.reason
 }
 
 describe('every config type after the page, by hand', () => {
-  it.each(ROWS.map((row) => [`${row.shape} ${row.kind} on ${row.where}${row.standing ? ` (${row.standing})` : ''}${row.oldSsh ? ' (ssh older than 8.4)' : ''}`, row] as const))('%s', (_label, row) => {
+  it.each(ROWS.map((row) => [`${row.shape} ${row.kind} on ${row.where}${row.standing ? ` (${row.standing})` : ''}${row.oldSsh ? ' (ssh older than 8.4)' : row.noProgram ? ' (no helper program)' : ''}`, row] as const))('%s', (_label, row) => {
     expect(outcome(row)).toBe(row.want)
   })
 
@@ -148,6 +151,7 @@ describe('every config type after the page, by hand', () => {
     expect(Object.entries(SEED_SSH).filter(([, s]) => !shown.has(s.shape)).map(([id]) => id)).toEqual([])
   })
 
+  // The list is empty (LEG39, PR 4 and PR 5): this holds for any key that is put on it again.
   it('every NOT-YET reason is some row\'s outcome, and says the usual path', () => {
     const got = new Set(ROWS.map((row) => row.want))
     expect(REMOTE_NOT_YET.filter((k) => !got.has(k))).toEqual([])
@@ -155,10 +159,18 @@ describe('every config type after the page, by hand', () => {
   })
 
   it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
-    // 2.1.3-beta.39 (lane LEG39, PR 4): postCommandOpens is refused (it starts nothing), not NOT YET; PR 2 lifted postCommandShell.
-    const notYet = ['password']
+    // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): postCommandOpens is refused (it starts nothing) and password starts nothing or goes through the helper, so the list is empty.
+    const notYet: string[] = []
     expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
     for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5): lifted. Nothing starts: the state and its one action are the tab's.
+  it('a password sign-in the app cannot run is lifted: of the machine class, with No password sign-in and Edit config, or Update ssh and Check', () => {
+    expect(REMOTE_ROUTE_REASONS.password).toEqual({ class: 'machine' })
+    expect(REMOTE_ROUTE_REASONS.oldSsh).toEqual({ class: 'machine' })
+    expect(REMOTE_ROUTE_STATES.password).toEqual({ state: 'No password sign-in', action: 'editConfig' })
+    expect(REMOTE_ROUTE_STATES.oldSsh).toEqual({ state: 'Update ssh', action: 'check' })
   })
 
   it('the three tmux keys are lifted: of the helper class with no lift, their tab says Under tmux with End (the page\'s End ends such a session too)', () => {

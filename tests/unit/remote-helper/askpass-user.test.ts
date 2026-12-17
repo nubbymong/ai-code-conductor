@@ -416,8 +416,9 @@ describe('a key config\'s ssh, and what the user types', () => {
     expect(execArgv(T, { version: [9, 5], password: true, acceptNew: true }, 'true')).toContain('StrictHostKeyChecking=yes')
   })
 
-  it('where the app cannot run its askpass (an ssh older than 8.4), nothing is asked: key sign-in as before, with a note that says the app cannot ask', async () => {
-    const { b, asked } = broker()
+  // 2.1.3-beta.39 (lane LEG39, PR 5): the Windows rule (olderRule off); elsewhere an ssh older than 8.4 runs the askpass (askpass.test.ts).
+  it('where the app cannot run its askpass (an ssh older than 8.4 on Windows), nothing is asked: key sign-in as before, with a note that says the app cannot ask', async () => {
+    const { b, asked } = broker(undefined, { olderRule: false })
     b.retry(T)
     // The recheck at the lane merge, F2: not null (a Permission denied would
     // then send the user to a Check that cannot ask), and not notSent (no
@@ -452,10 +453,10 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
   const LONG = `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\AppData\\Local\\Programs\\AI Code Conductor\\resources\\helper\\aicc-helper.exe`
   const SHORT = 'C:\\Users\\JRGEN~1\\AppData\\Local\\Programs\\AICODE~1\\RESOUR~1\\helper\\AICC-H~1.EXE'
 
-  it('is given to ssh by its short name, looked up once; until then, and where there is none, password sign-in is off and says why', async () => {
+  it('is given to ssh by its short name, looked up once (nothing is said while it runs); where there is none, password sign-in is off and says why', async () => {
     const looked: string[] = []
     const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: async (f) => { looked.push(f); return SHORT } })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(b.problem()).toBeNull()
     await b.warm()
     expect(b.problem()).toBeNull()
     b.retry(T)
@@ -477,7 +478,7 @@ describe('an askpass program in a folder whose name has a letter outside ASCII (
   it('a lease waits for the lookup the start-up began', async () => {
     let done: (s: string) => void = () => {}
     const { b } = broker(undefined, { program: () => LONG, needsAsciiProgram: true, shortPath: () => new Promise<string>((r) => { done = r }) })
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    expect(b.problem()).toBeNull()
     b.retry(T)
     const p = b.lease(T, [9, 5])
     done(SHORT)

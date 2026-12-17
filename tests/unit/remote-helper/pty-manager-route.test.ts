@@ -2,10 +2,11 @@
  * Remote step 1's one entry in the PTY manager (plan 2.1.3-beta.17, section
  * A2): the real spawnPty SSH branch, with node-pty's spawn
  * captured (it throws once it has the argv, as ssh-spawn-callsite.test.ts
- * does). Every SSH tab whose route is on the NOT-YET list (from 2.1.3-beta.39
- * the one shape left: a password sign-in the app cannot run; a container, a post-connect
- * command on a login shell outside the sh family and a command that opens a shell
- * have all left it) reaches node-pty with exactly
+ * does). Every SSH tab whose route is on the NOT-YET list (from 2.1.3-beta.39,
+ * lane LEG39, PR 5, that list is empty: a container, a post-connect command on a
+ * login shell outside the sh family, a command that opens a shell and a password
+ * sign-in the app cannot run have all left it, so the tests that need the old path
+ * take it for one start, old-path-seam.ts, until the deletion lane) reaches node-pty with exactly
  * the file, argv and options it gets with no remote helper at all, and one
  * log line says why; a tab that goes through the helper starts no node-pty
  * and asks its machine for a holder; any other tab starts nothing
@@ -59,11 +60,12 @@ import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, POST_CONNECT_WRAPPER } from
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { HelperUpdateWait, resetHelperUpdates } from '../../../src/main/remote-helper/helper-update'
 import type { SSHOptions } from '../../../src/main/ssh-options'
+import { restoreUsualPaths, takeTheUsualPath } from './old-path-seam'
 import { FakeSsh } from './fake-ssh'
 import { hostHelperRow } from '../../../src/main/remote-helper/manifest'
 import { containerDidOf } from '../../../src/main/remote-helper/container'
 import { partnerSshOf } from '../../../src/shared/multi-spawn-rule'
-import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
+import { AskpassBroker, type SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { USER_SSH_REFUSED, type SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 // Plain ESM with main() behind an argv[1] check: importing it runs nothing.
 import { PTY_MANAGER_LINE_CAP, countLines } from '../../../scripts/ci/pr-numbers.mjs'
@@ -175,8 +177,6 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // 2.1.3-beta.26 (ADR-030 D8): a post-connect command goes
     // through the helper (below), and so does one with a sudo
     // password saved for it too; from 2.1.3-beta.39 (lane LEG39, PR 2) on a login shell outside the sh family too (route-login-shells.test.ts).
-    // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has).
-    ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
 
   // 2.1.3-beta.38 (the remote cutover): each reached node-pty as with no
@@ -192,7 +192,10 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     // 2.1.3-beta.39 (containers under machines): a config that names a container under its machine never
     // runs on the host on the usual path: nothing starts, where the helper does not enter it yet.
     ['a config that names a container its machine keeps no entry for', { ...SSH_TAB, containerRef: 'maps-dev' }, MACHINE, ROUTE_WHY.containerNotFound],
-    ['a config that names a container its machine keeps, with a saved password the app cannot sign in with', { ...SSH_TAB, containerRef: 'maps-dev', password: 'pw' }, { ...MACHINE, containers: [{ name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1 }] }, CONTAINER_REF_WHY],
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the password shape started on the usual path until now, so this one said its container's words; it starts nothing and says its own.
+    ['a config that names a container its machine keeps, with a saved password the app cannot sign in with', { ...SSH_TAB, containerRef: 'maps-dev', password: 'pw' }, { ...MACHINE, containers: [{ name: 'maps-dev', engine: 'docker', sudo: false, mode: 'join', shell: 'bash', addedAt: 1 }] }, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
+    // 2.1.3-beta.26: here the runner has no password sign-in (below: one that has). 2.1.3-beta.39 (lane LEG39, PR 5): it started on the usual path until now.
+    ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
     ['a config that names a container whose name does not read', { ...SSH_TAB, containerRef: 'bad name' }, MACHINE, ROUTE_WHY.containerUnread],
     ['a machine not added', SSH_TAB, null, ROUTE_WHY.notAdded],
     // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take (another user, another machine) is refused: nothing starts, and the tab says Opens a shell.
@@ -272,22 +275,19 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   // compose start nothing now (above), and a saved sudo password goes
   // through the helper whatever calls it (route tests), so their rows here
   // are gone.
-  const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
-    ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
-  ]
-  for (const [name, tab, machine, why] of shellCases) {
-    it(`a Terminal only tab ${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {
-      forgetRemoteHelperTab('route-shell')
-      setRemoteHelperDeps(null)
-      const before = spawnSsh('route-shell', tab, { shellOnly: true })
-      expect(before, 'the usual path reached node-pty').not.toBeNull()
-      plugIn(true, machine)
-      expect(spawnSsh('route-shell', tab, { shellOnly: true })).toEqual(before)
-      expect(ssh.calls).toHaveLength(0)
-      expect(logs).toContain(`[remote-helper] route-shell: the usual SSH path, because ${why}`)
-      expect(isRemoteHelperTab('route-shell')).toBe(false)
-    })
-  }
+  // 2.1.3-beta.39 (lane LEG39, PR 2 and PR 5): the two shapes a Terminal only tab kept on the usual path (a post-connect command on a login shell
+  // outside the sh family, and a password the app could not sign in with) are lifted, so no Terminal only tab takes the usual path for its own
+  // shape now (a post-connect command that opens a shell does not apply to a Terminal only tab). The password row is below.
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a Terminal only tab that signs in with a password the app cannot run started on the usual path until now.
+  it('a Terminal only tab that signs in with a password, with no password sign-in plugged in: nothing starts, and the log says why', () => {
+    forgetRemoteHelperTab('route-shell-password')
+    plugIn(true, MACHINE)
+    expect(spawnSsh('route-shell-password', { ...SSH_TAB, password: 'pw' }, { shellOnly: true })).toBeNull()
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] route-shell-password: nothing started, because ${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`)
+    expect(logs.some((l) => l.includes('route-shell-password: the usual SSH path'))).toBe(false)
+  })
 
   // 2.1.3-beta.38 (the remote cutover): the usual path until then (node-pty as with no helper); now nothing starts.
   it('the switch on and records that cannot be read: nothing starts, the log says why, and the records are not written over', () => {
@@ -311,9 +311,14 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
 // from a timer). A tab whose folder is outside them (one the spawn's door would
 // refuse, reaching the route another way) never reaches that path: node-pty is
 // not started, and the tab says why, naming the character, with the next step,
-// in a container (on the NOT-YET list), and before the session helper's deps
-// are plugged in.
+// for a shape that takes the usual path and before the session helper's deps
+// are plugged in. (The shape these tests take it with is a saved password: old-path-seam.ts.)
+// 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): nothing the route gives takes the usual path now, so
+// these tests take it for one start with a saved password (old-path-seam.ts) until the deletion lane
+// removes the path and them.
 describe('a folder or a login name the usual SSH path cannot take (lane L7 parts 2f and 2g)', () => {
+  beforeEach(() => takeTheUsualPath('password'))
+  afterEach(() => restoreUsualPaths())
   /** A window that keeps what each tab was sent. */
   function recordingWin(): { win: never; sent: Array<[string, unknown]> } {
     const sent: Array<[string, unknown]> = []
@@ -329,9 +334,10 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
   ]
   // 2.1.3-beta.38 (the remote cutover): a machine not added took the tab to
   // the usual path until then; now it starts nothing whatever the folder
-  // (Needs helper), so the usual path is reached by a shape on the NOT-YET
+  // (Needs helper), so the usual path was reached by a shape on the NOT-YET
   // list (an expected value of these cases is unchanged; 2.1.3-beta.39: a container went to the helper, so it is no longer the shape that
-  // reaches it, and a command that opens a shell is refused, LEG39 PR 4), here a password sign-in the app cannot answer (the last on the list).
+  // reaches it, a command that opens a shell is refused, LEG39 PR 4, and a password sign-in the app cannot answer, the last on the list,
+  // starts nothing, LEG39 PR 5): here a password sign-in, with the usual path taken for the start (old-path-seam.ts).
   const PASSWORD_SIGN_IN: Partial<SSHOptions> = { password: 'pw' }
   const cases: Array<[string, () => void, string, Partial<SSHOptions>?]> = [
     ['a config with a saved password the app cannot sign in with', () => plugIn(true), `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`, PASSWORD_SIGN_IN],
@@ -544,20 +550,51 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     ['why it cannot run its sign-in now', () => 'the reason', 'the reason'],
     ['the message of a sign-in that throws', () => { throw new Error('it broke') }, 'it broke'],
   ]
+  // 2.1.3-beta.39 (lane LEG39, PR 5): a password sign-in the app cannot run started on the usual path until now; it starts nothing, and the tab says its state.
   for (const [name, problem, words] of cannot) {
-    it(`where it cannot: node-pty gets the same file, argv and options as with no remote helper, and the log names ${name}`, () => {
+    it(`where it cannot: nothing starts, node-pty is not reached, and the log names ${name}`, () => {
       forgetRemoteHelperTab('route-password-not')
-      setRemoteHelperDeps(null)
-      const before = spawnSsh('route-password-not', PASSWORD_TAB)
-      expect(before, 'the usual path reached node-pty').not.toBeNull()
       plugIn(true)
       ssh.signIn = signInOf(problem)
-      expect(spawnSsh('route-password-not', PASSWORD_TAB)).toEqual(before)
+      expect(spawnSsh('route-password-not', PASSWORD_TAB)).toBeNull()
       expect(ssh.calls).toHaveLength(0)
-      expect(logs).toContain(`[remote-helper] route-password-not: the usual SSH path, because ${ROUTE_WHY.password}: ${words}`)
-      expect(isRemoteHelperTab('route-password-not')).toBe(false)
+      expect(logs).toContain(`[remote-helper] route-password-not: nothing started, because ${ROUTE_WHY.password}: ${words}`)
+      expect(logs.some((l) => l.includes('route-password-not: the usual SSH path'))).toBe(false)
     })
   }
+
+  it('where only its ssh is too old (the broker says so): nothing starts, and the log names the ssh\'s version, not the program', () => {
+    forgetRemoteHelperTab('route-password-old')
+    plugIn(true)
+    ssh.signIn = { ...signInOf(() => 'the ssh is older than 8.4'), sshTooOld: () => true }
+    expect(spawnSsh('route-password-old', PASSWORD_TAB)).toBeNull()
+    expect(ssh.calls).toHaveLength(0)
+    expect(logs).toContain(`[remote-helper] route-password-old: nothing started, because ${ROUTE_WHY.oldSsh}: the ssh is older than 8.4`)
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the program's lookup (its short name, its owner-only copy) takes seconds at each start of the
+  // app, and a tab restored or opened in that window is not "No password sign-in": it starts, and its sign-in waits for the lookup.
+  it('a tab started while the askpass program\'s lookup still runs goes through the helper, and is not told it has no password sign-in', async () => {
+    forgetRemoteHelperTab('route-password-looking')
+    plugIn(true)
+    const look: { end?: (c: { path: string; check: () => Promise<boolean> } | null) => void } = {}
+    const broker = new AskpassBroker({
+      platform: 'win32', program: () => `C:\\Users\\J${String.fromCodePoint(0xfc)}rgen\\resources\\helper\\aicc-helper.exe`, exists: () => true, needsAsciiProgram: true,
+      password: () => ({ password: 'pw' }), shortPath: async () => null, copyProgram: () => new Promise((resolve) => { look.end = resolve }), log: () => {},
+    })
+    ssh.signIn = broker
+    void broker.warm()
+    expect(spawnSsh('route-password-looking', PASSWORD_TAB)).toBeNull()
+    expect(logs.some((l) => l.includes('route-password-looking: nothing started'))).toBe(false)
+    expect(isRemoteHelperTab('route-password-looking')).toBe(true)
+    expect(logs.some((l) => l.startsWith('[remote-helper] route-password-looking: through the session helper on ops@rocky.lan:22'))).toBe(true)
+    // The lookup ends with none: the start that waited for it goes on, and its sign-in judges again.
+    await until(() => look.end !== undefined)
+    look.end?.(null)
+    await until(() => ssh.calls.length > 0)
+    killPty('route-password-looking')
+    await broker.close()
+  })
 
   it('a key tab is not asked about it', () => {
     forgetRemoteHelperTab('route-password-key')
@@ -617,9 +654,14 @@ describe('pty-manager SSH branch: a tab that goes through the session helper', (
     // Over, and still no SSH flow: the overlay's catch-up reads 'through-helper', not 'connecting'.
     expect(getSshFlow(id)).toBeUndefined()
     expect(isRemoteHelperTab(id)).toBe(true)
-    // Started again on the usual path (a password sign-in the app cannot answer, on the NOT-YET list;
-    // the switch off until 2.1.3-beta.38): forgotten.
-    expect(spawnSsh(id, { ...SSH_TAB, password: 'pw' })).not.toBeNull()
+    // Started again on the usual path (a password sign-in the app cannot answer, taken for this one start: old-path-seam.ts, as nothing
+    // the route gives takes that path since LEG39 PR 5; the NOT-YET list, and the switch off until 2.1.3-beta.38, did): forgotten.
+    takeTheUsualPath('password')
+    try {
+      expect(spawnSsh(id, { ...SSH_TAB, password: 'pw' })).not.toBeNull()
+    } finally {
+      restoreUsualPaths()
+    }
     expect(isRemoteHelperTab(id)).toBe(false)
     // Closed (the kill door forgets it; killPty does not reach a terminal that is over).
     plugIn(true)
@@ -1212,14 +1254,14 @@ describe('2.1.3-beta.26: a plain terminal holds no config under tmux', () => {
     return { nodePty, underTmux }
   }
 
-  // 2.1.3-beta.38 (the remote cutover): on the usual path through a shape on the
-  // NOT-YET list, as the switch off put it there until then (2.1.3-beta.39, lane LEG39 PR 2: a saved password the
-  // app's askpass cannot run, no longer a post-connect command on fish).
-  it('a Terminal only tab of an SSH Persistent config on the usual path (a saved password the app cannot sign in with) puts its config under tmux for no other tab', () => {
+  // 2.1.3-beta.38 (the remote cutover): this was a Terminal only tab on the usual path through a shape on the NOT-YET list, as the switch off put it there until then.
+  // 2.1.3-beta.39 (lane LEG39, PR 2 and PR 5): no Terminal only tab takes the usual path for its own shape now (a post-connect command on fish and a password the app's
+  // askpass cannot run are lifted), so the tab that is not started (a saved password with no sign-in the app can run) is what is checked: it still puts its config under tmux for no other tab.
+  it('a Terminal only tab of an SSH Persistent config that starts nothing (a saved password the app cannot sign in with) puts its config under tmux for no other tab', () => {
     const id = 'route-plain-usual'
     forgetRemoteHelperTab(id)
     plugIn(true, KEEPS)
-    expect(spawnSsh(id, { ...PERSISTENT, password: 'pw' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
+    expect(spawnSsh(id, { ...PERSISTENT, password: 'pw' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'nothing reached node-pty').toBeNull()
     expect(claudeTabOf('cfg-plain-usual', 'route-plain-usual-cc')).toEqual({ nodePty: null, underTmux: false })
     forgetRemoteHelperTab(id)
   })

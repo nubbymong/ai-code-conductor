@@ -16,8 +16,8 @@
 // and Check, as machines.ts remove() opens the asking window too (the recheck
 // at the lane merge, F5). The guide, the Settings text and How remote tabs
 // work say that in the two cases the app cannot run a password sign-in
-// (a folder name outside ASCII with no short name, an ssh before 8.4)
-// nothing is asked, a key's passphrase included (the lane-merge recheck, L3).
+// (a folder name outside ASCII with no short name and no owner-only copy, a
+// Windows ssh before 8.4) nothing is asked, a key's passphrase included (the lane-merge recheck, L3).
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -41,14 +41,16 @@ describe('password sign-in on the surfaces a user reads', () => {
       // 2.1.3-beta.39 (containers under machines, PR 4): a container on a Windows machine goes through the helper, so it leaves the list.
       expect(text.startsWith('Not through the helper yet: an account of its own and a code review run on the machine for a tab in a container (it runs on the container\'s own sign-in), and a code review on any machine but a Linux x86-64 one (')).toBe(true)
       expect(text).toContain("A config that keeps a password signs in with it through the helper too: the app answers ssh's own password prompt for that machine, once for each connection, and only on a host key this computer already knows")
-      expect(text).toContain("the app's folder has a letter outside plain ASCII in its name and Windows keeps no plain short name for it, or this computer's ssh is older than OpenSSH 8.4")
+      // 2.1.3-beta.39 (lane LEG39, PR 5): where the app cannot run it nothing starts and the tab says its state (No password sign-in, Update ssh), not the usual path.
+      expect(text).toContain("Where the app cannot do that, nothing starts and the tab says its state: No password sign-in, with Edit config (the app's folder has a letter outside plain ASCII in its name, Windows keeps no plain short name for it, and the app could not make its owner-only copy of the program in a folder of plain ASCII), or Update ssh, with Check (this computer's Windows ssh is older than OpenSSH 8.4; off Windows an older ssh signs in too)")
+      expect(text).not.toContain('It keeps the usual SSH path (a Codex config starts nothing) where the app cannot do that')
       expect(text).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep to have the app hold it in memory for the rest of the run')
       expect(text).not.toContain('works only while the ssh agent holds it')
       // The second recheck, F1: a machine whose configs keep a password the app cannot use is asked for the passphrase and a typed password too.
       expect(text).not.toContain('a password no config of that machine keeps')
       expect(text).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
       // The lane-merge recheck, L3: in the two cases the app cannot run a password sign-in, it asks for no passphrase either (machines.ts lease).
-      expect(text).toContain('or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused')
+      expect(text).toContain('an older ssh signs in too). In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused')
     }
     expect(REMOTE_ROUTE_POINTS[0]).toContain('A Claude Code or Codex config that signs in by key or with its saved password runs its tabs')
     expect([...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
@@ -82,8 +84,11 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect(ALL_KNOWLEDGE).toContain('A step the app takes by itself (a reconnect after a dropped connection, a tab brought back at start-up) asks nothing: it uses what you ticked Keep for, and otherwise it says sign-in is needed. Workaround: tick Keep when the app asks, or press Check on the Machines page and then Re-attach the tab;')
     expect(ALL_KNOWLEDGE).toContain('a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for only when you press Add, Check or Remove on the Machines page or open or re-attach a tab there.')
     expect(ALL_KNOWLEDGE).not.toContain('a password no config of that machine keeps')
-    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, says so on its tab (Usual SSH path), and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example) and Windows keeps no plain short name for that folder')
-    expect(ALL_KNOWLEDGE).toContain('or when this computer\'s ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1). In those two cases the app asks for no key passphrase either. The tab\'s log line and the Machines page\'s Add list say which. Workaround: sign in to that machine with a key instead')
+    // 2.1.3-beta.39 (lane LEG39, PR 5): the two cases no longer keep the usual path; each says its state, and an older ssh signs in off Windows.
+    expect(ALL_KNOWLEDGE).not.toContain('a config that keeps a password keeps the usual SSH path')
+    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password starts nothing, and its tab says why, when this computer\'s Windows ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1): the tab says Update ssh, with Check. It does the same, saying No password sign-in with Edit config, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example), Windows keeps no plain short name for that folder, and the app could not make its owner-only copy of the program in a folder of plain ASCII. In both cases the app asks for no key passphrase either. The tab\'s log line and the Machines page\'s Add list say which. The app runs the first ssh.exe in the folders that PATH names, so a newer OpenSSH installed beside the one Windows comes with is seen only when its folder comes before the OpenSSH folder inside the Windows System32 folder in PATH. Workaround: for Update ssh, update the OpenSSH client on this computer, press Check on the Machines page, then Restart the tab; for No password sign-in, sign in to that machine with a key instead')
+    // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): the ssh that is read is the first ssh.exe PATH names, so a newer one installed beside Windows' own is not seen unless its folder comes first.
+    expect(ALL_KNOWLEDGE).toContain('The app runs the first ssh.exe in the folders that PATH names, so a newer OpenSSH installed beside the one Windows comes with is seen only when its folder comes before the OpenSSH folder inside the Windows System32 folder in PATH.')
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn off; Add accepts the key at a first connection.
     expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password is sent that password only on a host key this computer already knows, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
     expect(ALL_KNOWLEDGE).toContain('Workaround: for the first, add it on the Machines page, whose first connection accepts its key (ssh asks, or takes the password typed in the form); for the other two, sign in to that machine with a key.')
@@ -104,7 +109,10 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect(guide).toContain('The password is never put on a command line, in a variable or in a file.')
     expect(guide).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
     // The lane-merge recheck, L3: the two cases with no password sign-in ask for no passphrase either; elsewhere the dialog asks.
-    expect(guide).toContain('or when this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. Elsewhere, a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
+    expect(guide).toContain('Such a config starts nothing, and its tab says why, when the app is installed in a folder whose name has a letter outside plain ASCII, Windows keeps no plain short (8.3) name for it, and the app could not put an owner-only copy of its program in a folder of plain ASCII (No password sign-in, with Edit config), or when this computer\'s Windows ssh is older than OpenSSH 8.4 (Update ssh, with Check: the one Windows 10 comes with is 8.1, and the app runs the first ssh.exe in the folders that PATH names, so a newer one installed beside it is seen only when its folder comes first; on macOS and Linux an older ssh signs in too). In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. Elsewhere, a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open (or re-attach) a tab there. Tick **Keep**')
+    expect(guide).toContain('the app runs the first ssh.exe in the folders that PATH names')
+    // 2.1.3-beta.39 (lane LEG39, PR 5, round 2): How remote tabs work no longer lists a password sign-in among the shapes that start on the usual SSH path.
+    expect(guide).not.toContain('a password sign-in the app cannot answer here')
     expect(guide).not.toContain('passphrase works only while the ssh agent holds it')
     expect(guide).not.toContain('a password no config of that machine keeps')
     expect(guide).toContain('Without Keep, one answer still serves every step of what you started (an Add, a Check, or a tab\'s start, each a connection of its own) for up to three minutes, so you are asked once.')

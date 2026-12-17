@@ -375,8 +375,8 @@ describe('close() while a lease is under way: nothing it makes or hands out outl
     const SHORT = 'C:\\Users\\JRGEN~1\\AppData\\Local\\Programs\\AICODE~1\\RESOUR~1\\helper\\AICC-H~1.EXE'
     let found: (s: string) => void = () => {}
     const b = broker({ tmpdir: () => MAC_TMP, program: () => LONG, needsAsciiProgram: true, shortPath: () => new Promise<string>((resolve) => { found = resolve }) })
-    // The lookup the start-up began; the lease waits for it.
-    expect(b.problem()).toBe(ASKPASS_TEXT.nonAscii)
+    // The lookup the start-up began; the lease waits for it, and nothing is said while it runs.
+    expect(b.problem()).toBeNull()
     const waiting = b.lease(T, [9, 5])
     await b.close()
     found(SHORT)

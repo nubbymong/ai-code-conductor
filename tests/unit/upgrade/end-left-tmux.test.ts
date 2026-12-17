@@ -13,7 +13,7 @@ import type { LeaseOptions, SshSignIn } from '../../../src/main/remote-helper/as
 import { readOldData, type OldConfig, type OldLeftRunning } from '../../../src/shared/upgrade/old-data'
 import { FakeChild } from '../remote-helper/fake-ssh'
 
-interface Exec { args: string[]; env: Record<string, string> }
+interface Exec { args: string[]; env: Record<string, string>; detached?: true }
 
 function runner(answer: (command: string) => { stdout?: string; stderr?: string; code: number }, signIn?: SshSignIn): SshRunner & { execs: Exec[] } {
   const execs: Exec[] = []
@@ -24,8 +24,8 @@ function runner(answer: (command: string) => { stdout?: string; stderr?: string;
     env: () => ({ PATH: '/usr/bin' }),
     version: async () => [9, 5],
     ...(signIn ? { signIn } : {}),
-    spawn: ((_f: string, args: readonly string[], o?: { env?: Record<string, string> }) => {
-      execs.push({ args: [...args], env: { ...(o?.env ?? {}) } })
+    spawn: ((_f: string, args: readonly string[], o?: { env?: Record<string, string>; detached?: boolean }) => {
+      execs.push({ args: [...args], env: { ...(o?.env ?? {}) }, ...(o?.detached ? { detached: true as const } : {}) })
       const child = new FakeChild(pid++)
       child.stdin.on('finish', () => setImmediate(() => {
         const a = answer(args[args.length - 1])
@@ -110,6 +110,19 @@ describe('the ender', () => {
     expect(s.asked).toEqual([[{ host: 'linux1.example', port: 22, user: 'dev' }, { ownPassword: true }]])
     expect(r.execs[0].env).toMatchObject({ AICC_ASKPASS: '1' })
     expect(r.execs[0].args.join(' ')).not.toMatch(/password=|sshpass/i)
+  })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 reads its askpass only with no terminal, so its lease says so and the ssh is started detached here too.
+  it('a lease that needs no terminal (an ssh older than 8.4): the ender\'s ssh is started detached, with the lease\'s variables; any other is not', async () => {
+    const older: SshSignIn = { ...signInRecording(), lease: async () => ({ env: { AICC_ASKPASS: '1', DISPLAY: 'aicc-askpass:0' }, noTerminal: true, end: () => null }) }
+    const r = runner(() => ({ code: 0 }), older)
+    const { config, left } = oldOf({ hasPassword: true })
+    expect(await endLeftTmux(deps(r), left, config, false)).toEqual({ kind: 'ended' })
+    expect(r.execs[0].detached).toBe(true)
+    expect(r.execs[0].env).toMatchObject({ AICC_ASKPASS: '1', DISPLAY: 'aicc-askpass:0' })
+    const newer = runner(() => ({ code: 0 }), signInRecording())
+    expect(await endLeftTmux(deps(newer), left, config, false)).toEqual({ kind: 'ended' })
+    expect(newer.execs[0].detached).toBeUndefined()
   })
 
   it('End is the user\'s press for the sign-in, as Add\'s is: retry for its machine before the lease, so a passphrase or a refused saved password can be asked', async () => {

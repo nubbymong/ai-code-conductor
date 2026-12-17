@@ -1847,8 +1847,23 @@ export class RemoteMachines {
     return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}) }
   }
 
+  /**
+   * 2.1.3-beta.39 (lane LEG39, PR 5, fix round): where the app's only problem with a password sign-in is this computer's ssh being too
+   * old (a Windows ssh older than 8.4), the ssh is read again and its version handed to the sign-in before an Add list is built or
+   * a question asked: the version is otherwise read again only by an ssh the app runs for a machine, and a config not added yet has no
+   * machine to press Check on. Nothing is read where the ssh is not the problem; a read that fails keeps the old reading.
+   */
+  async refreshSshVersion(): Promise<void> {
+    try {
+      const signIn = this.deps.runner.signIn
+      if (!signIn || signIn.sshTooOld?.() !== true) return
+      signIn.noteVersion?.(await this.deps.runner.version())
+    } catch { /* the next ask reads it again */ }
+  }
+
   /** Step 1: the question, with a one-time token. Nothing reaches the machine. */
   async prepare(configs: unknown, configId: string): Promise<RemoteConsent> {
+    await this.refreshSshVersion()
     const cand = this.candidates(configs).find((c) => c.configId === configId)
     if (!cand) return { ok: false, message: MACHINE_TEXT.configNotFound, messageCode: 'config-not-found' }
     // 2.1.3-beta.32 (plan D57): the Add list's own code and data beside its reason.
@@ -2333,6 +2348,8 @@ export class RemoteMachines {
     const userProblem = sshUserProblem(user, await this.deps.runner.version())
     if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: reasonDataText(userProblem) }
     if (signIn === 'password') {
+      // 2.1.3-beta.39 (lane LEG39, PR 5, round 2): an ssh updated since the sign-in last noted its version is seen by this press too.
+      await this.refreshSshVersion()
       const sign = this.deps.runner.signIn
       let why: string | null = sign ? null : PASSWORD_SIGN_IN_ABSENT
       if (sign) { try { why = sign.problem() } catch (err) { why = (err as Error).message } }

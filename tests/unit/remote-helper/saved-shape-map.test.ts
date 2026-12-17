@@ -151,10 +151,11 @@ const STANDINGS = {
 type StandingName = keyof typeof STANDINGS
 
 /** How the app can sign in with a saved password now: `ok` (it can),
- *  `app` (its own problem: an ssh older than 8.4), `config` (the saved
+ *  `app` (its own problem: no helper program), `oldSsh` (its ssh is older than
+ *  8.4 where the older askpass rule is not used: a Windows ssh, not probed), `config` (the saved
  *  password's own: none saved on this computer), `absent` (no password
  *  sign-in plugged in at all). */
-type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
+type PasswordCase = 'ok' | 'app' | 'oldSsh' | 'config' | 'absent'
 
 // ── The outcomes ────────────────────────────────────────────────────────────
 
@@ -168,7 +169,6 @@ const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: t
 const STEP = (name: string, shell: string, more: { otherHelper?: true } = {}): Want => H('away', { container: name, step: shell, ...more })
 /** 2.1.3-beta.39 (lane LEG39, PR 1): a session under tmux, attached to through the helper, not kept. */
 const TMUX = (tmux: Key, more: { anchored?: true; otherHelper?: true } = {}): Want => H('away', { noReattach: true, tmux, ...more })
-const OLD = (reason: Key): Want => ({ via: 'today', reason })
 const NONE = (reason: Key): Want => ({ via: 'nothing', reason })
 
 interface Row {
@@ -260,15 +260,20 @@ const ROWS: Row[] = [
 
   // Password sign-in.
   r('password', 'cli', 'linuxOff', H('away'), { password: 'ok' }),
-  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'app' }),
+  // 2.1.3-beta.39 (lane LEG39, PR 5): lifted. The app's own problem starts nothing (No password sign-in), and the ssh's version has its own state (Update ssh).
+  r('password', 'cli', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'cli', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'cli', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
-  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'absent' }),
+  r('password', 'cli', 'linuxOff', NONE('password'), { password: 'absent' }),
   r('password', 'cli', 'none', NONE('notAdded'), { password: 'ok' }),
   r('password', 'second', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'second', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'second', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
-  r('password', 'terminal', 'linuxOff', OLD('password'), { password: 'app' }),
+  r('password', 'terminal', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'terminal', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
   r('password', 'terminal', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
   r('password', 'signIn', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'signIn', 'linuxOff', NONE('oldSsh'), { password: 'oldSsh' }),
 
   // A post-connect command.
   r('cd', 'cli', 'linuxOff', H('away')),
@@ -309,7 +314,7 @@ const ROWS: Row[] = [
   r('opens', 'second', 'linuxOff', NONE('postCommandOpens')),
   r('opens', 'terminal', 'linuxOff', H('away')),
   r('opens', 'signIn', 'linuxOff', H('away')),
-  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that ends in a shell of the same user has the CLI start inside it, for each assistant; a login shell outside the sh family is still the first reason.
+  // 2.1.3-beta.39 (lane LEG39, PR 4): a command that ends in a shell of the same user has the CLI start inside it, for each assistant.
   r('nixDevelop', 'cli', 'linuxOff', H('away')),
   r('nixDevelop', 'second', 'linuxOff', H('away')),
   r('nixDevelop', 'terminal', 'linuxOff', H('away')),
@@ -415,10 +420,10 @@ const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)
 if (!SECOND) throw new Error('no second provider id')
 
 /** What the app's askpass answers for a target (askpass.ts SshSignIn.problem). */
-function signInOf(p: PasswordCase): { problem: (target?: unknown) => string | null } | undefined {
+function signInOf(p: PasswordCase): { problem: (target?: unknown) => string | null; sshTooOld: () => boolean } | undefined {
   if (p === 'absent') return undefined
-  const app = p === 'app' ? ASKPASS_TEXT.oldSsh([8, 1]) : null
-  return { problem: (target) => app ?? (target !== undefined && p === 'config' ? ASKPASS_TEXT.notSaved : null) }
+  const app = p === 'oldSsh' ? ASKPASS_TEXT.oldSsh([8, 1]) : p === 'app' ? ASKPASS_TEXT.noProgram : null
+  return { problem: (target) => app ?? (target !== undefined && p === 'config' ? ASKPASS_TEXT.notSaved : null), sshTooOld: () => p === 'oldSsh' }
 }
 
 /** The route input for a row, as remoteHelperPty (and, for a sign-in tab, signInPty) builds it. */
@@ -432,7 +437,7 @@ function inputOf(row: Row): RouteInput {
   // As index.ts passwordSignInOf asks it: the app's own problem (no target), then the saved password's (its target).
   const app = signIn?.problem() ?? null
   const saved = signIn && app === null ? signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) : null
-  const password = signIn ? { passwordSignIn: app, ...(saved !== null ? { savedPassword: saved } : {}) } : {}
+  const password = signIn ? { passwordSignIn: app, ...(app !== null && signIn.sshTooOld() ? { oldSsh: true as const } : {}), ...(saved !== null ? { savedPassword: saved } : {}) } : {}
   const common = { platform: 'win32' as const, machine: m.record, bundledSha256: () => (m.bundled === false ? null : SHA), ...password }
   if (row.kind === 'signIn') {
     // signInPty: as a plain SSH tab, never its post-connect command, and on the machine itself: a sign-in is the machine's account, never a container's.
@@ -494,7 +499,7 @@ const GIVEN_BY_NO_RULE: readonly Key[] = ['launch', 'sudoNotByName', 'windowsSud
 /** The NOT-YET list, by hand, with the shape that hits each key: it can only
  *  shrink (a lane that lifts a key takes it off here and off the map). */
 const NOT_YET_BY_HAND: Record<string, string> = {
-  password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
+  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): the last two keys left, so nothing is on the list: no saved shape starts on the old path from the route.
 }
 
 describe('the closed lists', () => {
@@ -510,16 +515,15 @@ describe('the closed lists', () => {
     for (const k of keys) expect(outcomes.has(k) !== GIVEN_BY_NO_RULE.includes(k), k).toBe(true)
   })
 
-  it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
+  it('the NOT-YET list is the one by hand, which is empty: no row starts on the old path, and no key ever does', () => {
     expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
-    // 1 (2.1.3-beta.39, lane LEG39, PR 4: `postCommandOpens` left the list: a shell of the closed table has the CLI start inside it, any other starts nothing). Before it: 2 (2.1.3-beta.39, lane LEG39 PR 2: `postCommandShell` left the list: a post-connect command on a login shell outside the sh family runs through the helper, in fish and the csh family by wrappers of their own, in any other through the machine's sh). Earlier: 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
-    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(1)
-    expect(REMOTE_NOT_YET).toHaveLength(1)
-    for (const k of REMOTE_NOT_YET) {
-      expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
-      expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)
-    }
-    for (const row of ROWS) if (row.want.via === 'today') expect(REMOTE_NOT_YET, label(row)).toContain(row.want.reason)
+    // Neither of the last two is on the list: a command that opens a shell and a password sign-in the app cannot run start through the helper or start nothing.
+    expect(REMOTE_NOT_YET).not.toContain('postCommandOpens')
+    expect(REMOTE_NOT_YET).not.toContain('password')
+    // 0 (2.1.3-beta.39, lane LEG39, PR 4 and PR 5: the last two keys left the list: `postCommandOpens` (a shell of the closed table has the CLI start inside it, any other starts nothing) and `password` (a password sign-in the app cannot run starts nothing, and says No password sign-in or Update ssh)). Before it: 1 (2.1.3-beta.39, lane LEG39, PR 4: `postCommandOpens` left the list: a shell of the closed table has the CLI start inside it, any other starts nothing). Before it: 2 (2.1.3-beta.39, lane LEG39 PR 2: `postCommandShell` left the list: a post-connect command on a login shell outside the sh family runs through the helper, in fish and the csh family by wrappers of their own, in any other through the machine's sh). Earlier: 3 (2.1.3-beta.39, lane CPC39: `containerPostCommand` left the list, a container config's own command runs on the machine as a step of its own before the container). Earlier: 4: the tmux lane took the list from 12 to 9 (its three standings left it); `container` then left it (CON39 PR 2 lifts a container tab onto the helper) and `containerPostCommand` entered it (a container config's own command keeps the usual path until its lift), so it stayed 9; `windowsContainer` then left it (CON39 PR 4 lifts a container on a Windows machine onto the helper), so it is 8; LEG39 PR 3 lifted the four Windows post-connect shapes (`windowsPostCommandShell`, `windowsGitBashCli`, `windowsCmdLine`, `windowsCmdPercent`), so it is 4.
+    expect(REMOTE_NOT_YET).toHaveLength(0)
+    // No row starts on the old path: nothing in the route gives that answer now (the `today` class stays in route.ts until the deletion lane).
+    for (const row of ROWS) expect(row.want.via, label(row)).not.toBe('today')
   })
 
   // The old path's deletion waits for the NOT-YET list to be empty, so each key names the PR that lifts it ("a later step" gives it no owner).

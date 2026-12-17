@@ -252,9 +252,9 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(known).not.toContain('does not run in a container on a Windows machine yet')
     expect(known).not.toContain('Remote sessions on the usual SSH path (from 2.1.3-beta.38): a Claude Code tab whose config runs in a container')
     expect(ALL).not.toContain('which a container config takes only on a Windows machine')
-    // A container config takes the usual path only where the helper cannot take its tab at all, no longer for its command.
+    // A container config takes the usual path nowhere now (2.1.3-beta.39, lane LEG39, PR 5): the three entries that named the one place it did are gone.
     expect(known).not.toContain('which a container config takes only with a command of its own from 2.1.3-beta.39')
-    expect(known.split('which a container config takes only where the session helper cannot take its tab (see Remote sessions through the session helper)').length - 1).toBe(3)
+    expect(known).not.toContain('which a container config takes only where the session helper cannot take its tab')
   })
 
   it('says what a Windows machine\'s post-connect command that opens a shell does (Opens a shell, from LEG39 PR 4), and a container config with a command is not on it', () => {

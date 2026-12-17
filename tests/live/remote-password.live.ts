@@ -91,9 +91,12 @@
  * released at ssh's own prompt, which names that user.
  *
  * What it cannot reach (each named in the job's comment): an app folder whose name has a letter outside
- * ASCII (given to ssh by its 8.3 short name; unit tested with cmd.exe's
- * answer stood in), an OpenSSH older than 8.4 (the runner has a newer one;
- * key sign-in as before, unit tested), a host that offers
+ * ASCII (given to ssh by its 8.3 short name, else by an owner-only copy of the
+ * program; unit tested with cmd.exe's answer and the copy stood in), an OpenSSH
+ * older than 8.4 (the runner has a newer one; off Windows the older askpass rule
+ * is held on OpenSSH 8.2 by the askpass-older-ssh job, scripts/ci/askpass-older-ssh-probe.sh,
+ * and unit tested; a Windows ssh older than 8.4 is the app's problem, Update ssh),
+ * a host that offers
  * keyboard-interactive sign-in only (refused by the argv: password and key
  * only), and the app's dialog itself (the check answers in its place). Not
  * run over this sshd: an SSH Persistent tab's detach and re-attach, and a

@@ -238,6 +238,7 @@ const { noteProfileRefreshInFlight } = await import('../../../src/main/profile-c
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { remoteHelperWatchdog } = await import('../../../src/main/watchdog/remote-helper-tab')
 const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
+const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
 const { FakeHelper, FakeHolder } = await import('../main/session-helper-fake-holder')
 type Holder = InstanceType<typeof FakeHolder>
 
@@ -599,9 +600,10 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
   setRemoteHelperDeps({
     platform: process.platform,
     settings: () => ({}),
-    // A declined start (h.declineRemote): the respawn has a saved password the app's own askpass cannot run (on the NOT-YET list: the
-    // usual way; this harness wires no sign-in check, so the route reads it as absent), as the switch off declined it until 2.1.3-beta.38.
-    // (Until 2.1.3-beta.39, lane LEG39 PR 2, it was a post-connect command on a fish login shell.)
+    // A declined start (h.declineRemote): the respawn has a saved password the app's own askpass cannot run, which takes the usual way for that one
+    // start (old-path-seam.ts: the NOT-YET list is empty since LEG39 PR 4 and PR 5, so nothing the route gives takes that way now; this harness wires no
+    // sign-in check, so the route reads it as absent), as the switch off declined it until 2.1.3-beta.38. (Until 2.1.3-beta.39, lane LEG39 PR 2, it was a
+    // post-connect command on a fish login shell.)
     machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -913,7 +915,9 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       else { h.declineRemote = true; h.failSpawn = true }
       let threw = false
       const opts = kind.options() as { ssh?: Record<string, unknown> }
+      if (kind.family === 'remote') takeTheUsualPath('password')
       try { spawnPty(win, id, (kind.family === 'remote' ? { ...opts, ssh: { ...opts.ssh, password: 'pw' } } : opts) as never) } catch { threw = true }
+      restoreUsualPaths()
       h.failLaunch = false; h.failSpawn = false; h.declineRemote = false
       expect(threw, `${kind.name} P6: the respawn's spawn failed`).toBe(true)
       const minted = before.gatewayTokens === true

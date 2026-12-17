@@ -11,8 +11,10 @@
  *   machine whose logind gave the Check no answer go through the helper;
  * - no switch: a start with the remote sessions switch saved false, saved
  *   true, absent, or settings that do not read gives the same route (a
- *   ready machine: through the helper; a command that opens a shell: the old
- *   path, on the NOT-YET list; a machine not added: nothing).
+ *   ready machine: through the helper; a command that opens a shell the
+ *   table does not take, and a saved password the app cannot sign in with:
+ *   nothing, as no shape is on the NOT-YET list since LEG39 PR 4 and PR 5;
+ *   a machine not added: nothing).
  * - its fix round: a run with no remote machines starts no SSH tab (never the
  *   old path's null with no deps), and a sign-in tab that starts nothing says
  *   the one map's state and action.
@@ -153,7 +155,8 @@ describe('no switch: the remote sessions switch an earlier build saved changes n
   }
   const shapes: Array<[string, SSHOptions, RemoteMachineRecord | undefined, string]> = [
     ['a ready machine', PLAIN, MACHINE, 'helper'],
-    ['a config with a saved password the app cannot sign in with (NOT YET)', { ...PLAIN, password: 'pw' }, MACHINE, 'old path'],
+    // 2.1.3-beta.39 (lane LEG39, PR 5): a saved password the app cannot sign in with was the last NOT-YET shape (the old path); it starts nothing now.
+    ['a config with a saved password the app cannot sign in with', { ...PLAIN, password: 'pw' }, MACHINE, 'nothing'],
     // 2.1.3-beta.39 (lane LEG39, PR 4): a command that opens a shell the table does not take starts nothing; one the table takes goes through the helper.
     ['a config whose command opens a shell the table does not take', { ...PLAIN, postCommand: 'su -' }, MACHINE, 'nothing'],
     ['a config whose command opens a shell of the table', { ...PLAIN, postCommand: 'nix develop' }, MACHINE, 'helper'],

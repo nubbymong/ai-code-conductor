@@ -6937,6 +6937,38 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # 2.1.3-beta.39 (lane LEG39, PR 5): the older askpass rule, probed on a real
+  # OpenSSH older than 8.4 (Ubuntu 20.04's 8.2p1, in a container) against a
+  # password sshd on this runner: with no terminal attached and DISPLAY set, an
+  # ssh older than 8.4 (which ignores SSH_ASKPASS_REQUIRE) runs the program
+  # SSH_ASKPASS names, and with either missing it does not. The app's
+  # password sign-in on such an ssh (macOS and Linux) leans on exactly that
+  # (src/main/remote-helper/askpass.ts, ssh-exec.ts); the script's header lists
+  # its cases. It runs ONLY on a dispatch that names `remote_helper_e2e`, as
+  # that job does: section evidence, not a check a PR waits for. A throwaway
+  # account and a password of the run's (masked, in a file, in no argument or
+  # variable); it only reads the repository; the actions are pinned by commit.
+  # tests/unit/scripts/askpass-older-ssh-job.test.ts evaluates its condition.
+  askpass-older-ssh:
+    name: Askpass on an older ssh (probe)
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      - name: Probe the older askpass rule on OpenSSH 8.2
+        shell: bash
+        run: bash scripts/ci/askpass-older-ssh-probe.sh
+
   # PR numbers (ADR-030, SDLC table): on every pull request, a short table in the
   # job summary - how long is src/main/pty-manager.ts against its cap (the live
   # SSH matrix it also reported is retired, owner 2026-11-22). It FAILS only

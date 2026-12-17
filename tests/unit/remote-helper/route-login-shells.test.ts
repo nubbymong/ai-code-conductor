@@ -126,7 +126,8 @@ describe('LEG39 PR 2: the reason postCommandShell is gone from every map', () =>
     }
   })
 
-  it('the NOT-YET list is the one that remains: a password sign-in the app\'s askpass cannot run (a command that opens a shell left it with LEG39 PR 4)', () => {
-    expect([...REMOTE_NOT_YET].sort()).toEqual(['password'])
+  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): `postCommandOpens` and `password` are the last two shapes that left the list, so it is empty.
+  it('the NOT-YET list is empty: no remote tab takes the usual SSH path any more', () => {
+    expect([...REMOTE_NOT_YET]).toEqual([])
   })
 })

@@ -67,10 +67,12 @@ instance of it. You can run many sessions from the same config.
   *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
   helper build*; *Saved password not usable* or *Runtime not valid*, with
   *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. One saved shape the helper cannot run yet (a
-  password sign-in the app cannot answer here) starts on the usual SSH path as
-  before, and says *Usual SSH path* every time; the Feature Guide's Known issues
-  lists it, with what to change. A tab whose session an older version left
+  the whole reason. From 2.1.3-beta.39 no tab takes the usual SSH path any more:
+  a saved shape the helper cannot run starts nothing and says why (a post-connect
+  command that opens a shell as another user or on another machine says *Opens a
+  shell*, with *Edit config*; a password sign-in the app cannot run says *No
+  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); the
+  Feature Guide's Known issues lists each, with what to change. A tab whose session an older version left
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
   no app tools, no image paste) until it is ended and started again, and a tab
@@ -252,12 +254,17 @@ instance of it. You can run many sessions from the same config.
   (ssh asks, or takes the password typed in the form). The password is never put on a command line, in
   a variable or in a file. A password the machine refused is not sent again,
   and nothing is asked for that machine, until you correct it in the config
-  or press Check. Such a config keeps the usual SSH path (a Codex config
-  starts nothing) when the app is installed in a folder whose name has a
-  letter outside plain ASCII and Windows keeps no plain short (8.3) name for
-  it, or when this computer's ssh is older than OpenSSH 8.4. In those two
-  cases nothing is asked, a key's passphrase included: use a key with no
-  passphrase, or one the ssh agent holds. Elsewhere, a key with a
+  or press Check. Such a config starts nothing, and its tab says why, when
+  the app is installed in a folder whose name has a letter outside plain ASCII,
+  Windows keeps no plain short (8.3) name for it, and the app could not put an
+  owner-only copy of its program in a folder of plain ASCII (No password
+  sign-in, with Edit config), or when this computer's Windows ssh is older than
+  OpenSSH 8.4 (Update ssh, with Check: the one Windows 10 comes with is 8.1, and
+  the app runs the first ssh.exe in the folders that PATH names, so a newer one
+  installed beside it is seen only when its folder comes first; on macOS and
+  Linux an older ssh signs in too). In those two cases nothing is asked, a key's passphrase
+  included: use a key with no passphrase, or one the ssh agent holds.
+  Elsewhere, a key with a
   passphrase, or a password for a machine none of whose configs keeps a saved
   password the app can use, is asked for in a dialog when you press Add,
   Check or Remove on the Machines page or open (or re-attach) a tab there.
@@ -381,9 +388,7 @@ are listed.
   already reads **Already added as** its name, with **Open**; otherwise it
   asks **Install helper on** the machine, with **Details**. With **Key
   file**, type a key's path or press **Browse**; left empty, the app uses
-  your own SSH keys. A tab on the usual SSH path does not use that key file:
-  name it as the host's `IdentityFile` in `~/.ssh/config`, or load it into
-  your ssh agent. With **Saved password**, type the password, or leave it
+  your own SSH keys. With **Saved password**, type the password, or leave it
   empty and ssh asks the first time the app connects; either way the app
   keeps it in its credential store. A form filled from a config that keeps
   a password uses that config's password when you type none. Where this
@@ -528,7 +533,7 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 - **Notices.** A tab's notices rise as a toast out of the top-left of its
   status line, so the terminal never moves: a paste hint, a prompt that was
   not sent, a start's notes (**CLI arguments left out**, **Plan mode not
-  on**, **Conversation not carried**, **Usual SSH path**), **Disconnected**,
+  on**, **Conversation not carried**), **Disconnected**,
   and a canvas decision that did not reach the agent. Point at one for the
   whole sentence. One that needs you stays with its action (**Send again**,
   **Reconnect**); the others go after a few seconds, and stay while the
@@ -1178,7 +1183,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   be installed and signed in on the machine, and its last Check must have found
   it. The reply's last line names the machine, the model and the effort. An
   arm64 machine, a Mac or a Windows machine refuses with a reason until it is
-  proven there, and a tab on the usual SSH path is refused. A Codex session through the session helper on such
+  proven there. A Codex session through the session helper on such
   a machine can ask for a Claude review the same way: it runs there, on the
   machine's own Claude Code sign-in, when its last Check found Claude Code.
 
