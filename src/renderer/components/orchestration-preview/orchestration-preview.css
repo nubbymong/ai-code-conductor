@@ -1,0 +1,477 @@
+/* The preview consumes the Electron palette from its parent. */
+.nc {
+  --rule:color-mix(in srgb,var(--border-strong) 62%,var(--surface-panel));
+  --canvas:color-mix(in srgb,var(--surface-stage) 40%,var(--surface-base));
+  --blue:color-mix(in srgb,var(--brand) 65%,var(--text-primary));
+  --blue-fill:color-mix(in srgb,var(--brand) 9%,var(--surface-panel));
+  --mono:var(--font-mono,ui-monospace,monospace);
+  container:preview / size;
+  isolation:isolate; display:flex;flex-direction:column;width:100%;height:100%;min-height:0;min-width:0;
+  font:inherit;font-size:14px;line-height:1.4;
+  color:var(--text-primary);background:var(--surface-panel);font-variant-numeric:tabular-nums;
+  user-select:none; overflow:hidden; -webkit-font-smoothing:antialiased
+}
+.nc *,.nc *::before,.nc *::after {box-sizing:border-box}
+.nc :is(h1,h2,h3,h4,p,button) {margin:0}
+.nc button {display:flex;align-items:center;gap:8px;padding:0;appearance:none;border:0;background:transparent;
+  color:inherit;font:inherit;text-align:left;cursor:pointer;line-height:1.35;border-radius:6px}
+.nc button:disabled {opacity:.52;cursor:default}
+.nc button:focus-visible,.nc [tabindex="-1"]:focus-visible {outline:2px solid var(--brand);outline-offset:2px}
+.nc svg {flex:none;vertical-align:middle}
+.nc em,.nc i {display:inline-flex;align-items:center;justify-content:center;font-style:normal}
+.nc :is(h1,h2,h3,h4,b,strong) {font-weight:600}
+.nc :is(code,time) {font:12px/1.45 var(--mono)}
+.nc code {overflow-wrap:anywhere}
+.nc [hidden] {display:none}
+.nc .nc-bar,.nc .nc-main,.nc .nc-project,.nc nav,.nc footer,.nc aside header,.nc .nc-pair,.nc .nc-actions,.nc .nc-usage,.nc .nc-progress {display:flex;align-items:center}
+.nc .nc-bar {height:43px;flex:none;padding:0 19px;gap:10px;border-bottom:1px solid var(--rule)}
+.nc .nc-bar>svg {color:var(--accent)}
+.nc .nc-bar h1 {font-size:14px;letter-spacing:-.012em}
+.nc .nc-main {align-items:stretch;min-height:0;flex:1;position:relative}
+.nc .nc-centre {display:flex;flex-direction:column;flex:1;min-width:0}
+.nc .nc-project {padding:0 24px;min-height:66px;gap:12px}
+.nc .nc-project>button {gap:11px}
+.nc .nc-emblem {display:grid;place-items:center;width:42px;height:42px;border-radius:11px;color:var(--blue);background:var(--blue-fill);border:1px solid color-mix(in srgb,var(--brand) 29%,var(--surface-panel))}
+.nc .nc-project small,.nc .nc-overline,.nc .nc-detail h3 {display:block;color:var(--text-secondary);font-size:10.5px;letter-spacing:.105em;font-weight:560;text-transform:uppercase}
+.nc .nc-project>button b {font-size:21px;letter-spacing:-.035em;display:block}
+.nc .nc-key {border-radius:11px;background:var(--surface-base);border:1px solid var(--border-strong);padding:3px;width:42px;height:42px;position:relative;display:grid;place-items:center;box-shadow:inset 0 -3px 0 var(--border-strong);color:var(--blue)}
+.nc .nc-key svg {padding:1px;border:1px solid var(--brand);border-radius:7px;position:relative;top:-1px}
+.nc .nc-avatar {flex:none;width:30px;height:30px;display:grid;place-items:center;font-size:11.5px;font-weight:600;line-height:1;
+  border-radius:50%;color:var(--text-secondary);background:var(--surface-raised);border:1px solid var(--border-strong)}
+.nc .nc-stages {gap:9px;font-size:12px;white-space:nowrap}
+.nc .nc-stages>span {gap:4px}
+.nc .nc-stages i {border-radius:50%;height:7px;width:7px;background:var(--border-strong)}
+.nc .nc-stages i.complete,.nc .nc-stages[data-stage=Merged] i.current {background:var(--status-success)}
+.nc .nc-stages i.current {background:var(--brand)}
+.nc .nc-stages b {font-weight:550;color:var(--blue)}
+.nc .nc-stages[data-stage=Merged] b {color:var(--status-success)}
+.nc .nc-stages[data-stage="Not started"] b {color:var(--text-secondary)}
+.nc .nc-harness {font-size:12px;gap:5px}
+.nc aside {width:clamp(310px,23.8cqw,390px);min-width:0;flex:none;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--rule);background:var(--surface-panel)}
+.nc aside header {min-height:52px;padding:0 18px;gap:10px;color:var(--text-secondary);border-bottom:1px solid var(--rule)}
+.nc aside header button {width:28px;height:28px;justify-content:center}
+.nc aside header button:last-child {margin-left:auto}
+.nc h2 {font-size:14px;letter-spacing:-.01em;color:var(--text-primary)}
+.nc .nc-detail {flex:1;padding:18px 20px}
+.nc h4 {display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.025em;margin-bottom:5px}
+.nc .nc-detail p {font-size:13px;line-height:1.55;color:var(--text-secondary)}
+.nc .nc-detail section {margin:16px 0 0;padding-top:14px;border-top:1px solid var(--rule)}
+.nc .nc-detail section h3 {margin-bottom:9px;font-size:11px}
+.nc .nc-pair,.nc .nc-progress,.nc .nc-usage {justify-content:space-between;gap:9px;font-size:13px;line-height:1.4;color:var(--text-secondary);margin:13px 0}
+.nc .nc-pair b {color:var(--text-primary);font-weight:525;text-align:right}
+.nc .nc-progress {gap:7px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.nc .nc-decision {flex-direction:column;align-items:stretch;background:var(--blue-fill);border:1px solid color-mix(in srgb,var(--brand) 24%,var(--surface-panel));color:var(--text-secondary);border-radius:9px;padding:13px 14px;line-height:1.5;gap:7px;font-size:13px}
+.nc .nc-decision strong {display:flex;align-items:center;gap:8px;color:var(--text-primary)}
+.nc .nc-decision svg:first-child {color:var(--blue)}
+.nc .nc-decision svg:last-child,.nc .nc-usage b,.nc .nc-msg time {margin-left:auto}
+.nc .nc-decision:hover {border-color:var(--blue)}
+.nc .nc-jump {margin:0 -7px;width:calc(100% + 14px);gap:10px;padding:8px 7px;font-size:13px;line-height:1.45;font-weight:540}
+.nc .nc-jump>svg:first-child {color:var(--text-secondary);margin:0 5px}
+.nc .nc-jump>svg:last-child {margin-left:auto;color:var(--text-muted)}
+.nc .nc-jump em {margin-left:auto}
+.nc .nc-jump em+svg {margin-left:0}
+.nc .nc-run-mark {width:29px;height:29px;border:1px solid var(--rule);color:var(--text-secondary);border-radius:7px;background:var(--surface-raised)}
+.nc em {gap:5px;font-size:11.5px;font-weight:490;color:var(--text-secondary)}
+.nc em::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--text-muted)}
+.nc em[data-status=Working] {color:var(--blue)}
+.nc em[data-status=Working]::before {background:var(--brand)}
+.nc em[data-status=Connected]::before {background:var(--status-success)}
+.nc aside small {display:block;color:var(--text-muted);font-weight:425;font-size:12px;margin-top:2px}
+.nc .nc-actions {flex:none;gap:8px;padding:14px 19px;border-top:1px solid var(--rule)}
+.nc .nc-usage {color:var(--text-secondary);font-size:12px;border-radius:7px;background:var(--surface-raised);border:1px solid var(--rule);margin:0;padding:5px 8px;gap:7px;justify-content:flex-start}
+.nc .nc-usage b {font-variant-numeric:tabular-nums;font-weight:650;color:var(--status-success)}
+.nc .nc-usage[data-band=warning] b {color:var(--status-warning)}
+.nc .nc-usage i {border-radius:50%;height:16px;width:16px}
+.nc .nc-reset {white-space:nowrap}
+.nc aside .nc-usage {margin:7px 0;padding:8px 10px}
+.nc .nc-header,.nc .nc-bottom {display:contents}
+.nc .nc-runner {position:relative;padding:7px 10px;gap:6px;font-size:12px;color:var(--text-secondary);background:var(--surface-panel);border:1px solid var(--border-strong);border-radius:8px}
+.nc .nc-runner b {color:var(--text-primary)}
+.nc .nc-runner span {margin-left:auto}
+.nc .nc-harness {font-weight:580}
+.nc .nc-board .nc-runner {margin-top:-6px}
+.nc .nc-board .nc-accounts {gap:6px;padding-inline:0}
+.nc .nc-board .nc-accounts:hover {background:var(--blue-fill)}
+.nc .nc-board .nc-accounts:focus-visible {outline-offset:1px}
+.nc em[data-status=Waiting]::before {background:var(--status-warning)}
+.nc .nc-tool {font-size:13px}
+.nc .nc-msg {width:100%;flex-direction:column;align-items:stretch;gap:5px;padding:9px;font-size:12.5px;line-height:1.5;color:var(--text-secondary)}
+.nc .nc-msg>span:first-child {display:flex;align-items:center;gap:6px;color:var(--text-primary);font-weight:530}
+.nc .nc-msg time {font-size:11px}
+.nc .nc-jump:hover,.nc .nc-msg:hover,.nc aside header button:hover {background:var(--surface-overlay)}
+@media (prefers-reduced-motion:reduce){.nc .nc-packet{display:none}}
+
+.nc .nc-bar>span {margin-left:auto;color:var(--text-secondary);font-size:12px}
+.nc .nc-chapters {display:flex;position:relative;gap:8px;flex-shrink:0;padding:0 18px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--rule)}
+.nc .nc-chapters button {min-height:51px;flex:1;gap:9px;justify-content:center;white-space:nowrap;font-size:13px;font-weight:540;position:relative;color:var(--text-secondary);padding:5px 9px;border-radius:0}
+.nc .nc-chapters button span {font:11.5px var(--mono);border:1px solid var(--border-strong);border-radius:50%;width:23px;height:23px;display:grid;place-items:center}
+.nc .nc-chapters button:hover,.nc .nc-controls button:first-child:enabled:hover,.nc .nc-project button:hover {background:var(--surface-overlay);color:var(--text-primary)}
+.nc .nc-chapters [aria-current] {color:var(--text-primary);box-shadow:inset 0 -2px 0 var(--brand);background:linear-gradient(transparent,var(--blue-fill))}
+.nc .nc-chapters [aria-current] span {color:var(--text-on-brand);border-color:var(--brand);background:var(--brand);font-weight:700}
+.nc .nc-chapters button:focus-visible {outline-offset:-3px}
+.nc .nc-project {border-bottom:1px solid var(--rule)}
+.nc .nc-project .nc-plan-name {padding-left:18px;margin-left:5px;border-left:1px solid var(--border-strong);border-radius:0}
+.nc .nc-project .nc-plan-name b {font-size:16px;letter-spacing:-.02em}
+.nc .nc-project nav {margin-left:auto;gap:4px}
+.nc .nc-project nav button {color:var(--text-secondary);padding:8px 9px;font-size:13px}
+.nc .nc-project nav [aria-expanded=true] {color:var(--blue);background:var(--blue-fill)}
+.nc .nc-scroll,.nc .nc-detail {overflow:auto;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;overscroll-behavior:contain}
+.nc .nc-scroll {flex:1;min-height:0;container:canvas / size;display:flex;flex-direction:column;
+  background:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--border-strong) 46%,transparent) .78px,transparent .89px) 0 0/21px 21px,var(--canvas)}
+.nc .nc-intro {padding:clamp(13px,3cqh,30px) 3cqw 6px;width:100%;max-width:1420px;align-self:center}
+.nc .nc-intro h2 {font-size:clamp(19px,2.15cqw,27px);letter-spacing:-.034em;line-height:1.23}
+.nc .nc-intro p {margin-top:6px;color:var(--text-secondary);line-height:1.5;max-width:90ch;font-size:clamp(13px,1.3cqw,15px)}
+.nc .nc-controls {flex:none;display:flex;align-items:center;padding:10px 20px;gap:17px;border-top:1px solid var(--rule)}
+.nc .nc-controls button,.nc .nc-actions button {font-size:13px;background:var(--surface-raised);border:1px solid var(--border-strong);padding:8px 13px;justify-content:center}
+.nc .nc-controls>span {font:12px var(--mono);color:var(--text-secondary)}
+.nc .nc-controls .nc-next {margin-left:auto;justify-content:space-between;min-width:192px;color:var(--text-on-brand);background:var(--brand);border-color:var(--brand);font-weight:600;gap:16px}
+.nc .nc-controls .nc-next:hover {background:color-mix(in srgb,var(--brand) 82%,var(--text-primary))}
+.nc footer {flex:none;justify-content:space-between;gap:12px;font-size:11px;color:var(--text-muted);background:var(--surface-chrome);min-height:26px;padding:0 17px;border-top:1px solid var(--rule)}
+.nc .nc-main .nc-overline {display:flex;align-items:center;gap:7px;color:var(--text-secondary);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;font-weight:560}
+.nc aside .nc-overline {margin-bottom:7px;color:var(--blue)!important}
+.nc .nc-detail h4 {font-size:18px}
+.nc .nc-detail p {font-size:13.5px}
+.nc .nc-actions button {padding:5px 8px;font-size:12px}
+.nc .nc-actions {flex-wrap:wrap}
+.nc .nc-actions small {margin-right:auto}
+.nc .nc-detail .nc-msg>span {flex-wrap:wrap}
+.nc .nc-stages,.nc .nc-stages>span,.nc .nc-harness,.nc .nc-tool {display:flex;align-items:center}
+.nc .nc-stages {gap:6px}
+.nc .nc-stages i {width:5px;height:5px}
+.nc .nc-key {flex:none}
+.nc .nc-key svg {box-sizing:border-box}
+.nc .nc-detail .nc-decision {width:100%}
+.nc .nc-msg code {font-size:11px}
+.nc .nc-tool {gap:6px}
+.nc .nc-usage i {flex:none}
+.nc .nc-intro,.nc .nc-workspace {flex-shrink:0}
+
+/* Stable columns. The coordinator routes work across the three people. */
+.nc .nc-workspace {width:100%;max-width:1410px;align-self:center;display:flex;flex-direction:column;padding:0 3cqw;flex-grow:1}
+.nc .nc-board {--gap:clamp(22px,4.4cqh,46px);--inner:clamp(9px,1.68cqh,18px);--pad:clamp(11px,1.55cqw,20px);
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:clamp(14px,3.15cqw,55px);row-gap:var(--gap);
+  position:relative;align-content:center;margin:auto 0;padding:clamp(6px,1.25cqh,25px) 0 23px}
+.nc .nc-graphics {display:contents}
+.nc .nc-wires,.nc .nc-packet {pointer-events:none;position:absolute;inset:0;width:100%;height:100%;z-index:0}
+.nc .nc-packet {opacity:0;inset:-4px auto auto -4px;width:8px;height:8px;background:var(--blue);outline:2px solid var(--surface-panel);border-radius:50%}
+.nc .nc-source,.nc .nc-human,.nc .nc-unit,.nc .nc-record,.nc .nc-devices,.nc .nc-duty {border:1px solid var(--border-strong);border-radius:11px;position:relative;
+  background:var(--surface-raised);box-shadow:0 2px 5px color-mix(in srgb,var(--surface-chrome) 20%,transparent)}
+.nc .nc-source {grid-column:1/-1;justify-self:center;justify-content:center;padding:8px 14px 8px 10px;gap:11px;min-width:275px;background:var(--surface-panel)}
+.nc .nc-source b,.nc .nc-human b {display:flex;align-items:center;gap:8px;font-size:15px;font-weight:590;letter-spacing:-.014em}
+.nc .nc-source small,.nc .nc-human span>span,.nc .nc-machine small {display:block;font-size:12px;color:var(--text-secondary);margin-top:2px}
+.nc .nc-source .nc-harness {margin-left:12px;padding-left:15px;border-left:1px solid var(--border-strong)}
+.nc .nc-lane {display:flex;flex-direction:column;min-width:0;gap:calc(var(--gap)*.71)}
+.nc .nc-human {padding:var(--inner) var(--pad);gap:12px;background:var(--surface-panel);width:100%}
+.nc .nc-human .nc-avatar {width:36px;height:36px;font-size:13px}
+.nc .nc-human small {font-size:11.5px;color:var(--blue)}
+.nc :is(.nc-human,.nc-source,.nc-machine)>svg:last-child {margin-left:auto;color:var(--text-muted);flex:none}
+.nc .nc-unit,.nc .nc-record {flex-direction:column;align-items:stretch;gap:3px;padding:var(--inner) var(--pad);width:100%;flex:1;min-height:0}
+.nc .nc-unit[data-busy=true] {border-color:color-mix(in srgb,var(--brand) 48%,var(--border-strong))}
+.nc .nc-unit>b,.nc .nc-record>b {font-size:clamp(14px,1.55cqw,18px);letter-spacing:-.022em;margin-top:3px}
+.nc .nc-role-key {width:20px;height:19px;border-radius:5px;border:1px solid color-mix(in srgb,currentColor 50%,transparent);box-shadow:0 1px 0 var(--border-strong);color:var(--text-secondary)}
+.nc .nc-row,.nc .nc-platform,.nc .nc-dep,.nc .nc-result,.nc .nc-model {display:flex;align-items:center;gap:6px}
+.nc .nc-row,.nc .nc-platform {justify-content:space-between}
+.nc .nc-platform {border-top:1px solid var(--border-strong);padding-top:7px;margin-top:5px;gap:4px}
+.nc .nc-platform>span,.nc .nc-model {color:var(--text-secondary);font-size:12px;display:flex;gap:5px;align-items:center}
+.nc .nc-model {margin-top:1px;font:11.5px var(--mono)}
+.nc .nc-work,.nc .nc-dep {font-size:13px;color:var(--text-secondary)}
+.nc .nc-record {background:var(--surface-panel);justify-content:center;gap:7px}
+.nc .nc-record .nc-overline {margin-bottom:1px}
+.nc .nc-dep {gap:7px}
+.nc .nc-dep small {margin-left:auto;font-size:12px}
+.nc .nc-result {color:var(--blue);font-size:13px}
+.nc .nc-result[data-done=true] {color:var(--status-success)}
+/* Project roles and the change approval path, before any work starts. */
+.nc .nc-duty {display:flex;flex-direction:column;flex:1;padding:clamp(14px,2.3cqh,24px) var(--pad) var(--inner)}
+.nc .nc-duty .nc-overline svg,.nc .nc-duty button :is(code,svg):first-child {color:var(--blue)}
+.nc .nc-duty>b {font-size:clamp(15px,1.65cqw,19px);margin-top:8px;letter-spacing:-.02em}
+.nc .nc-duty p {font-size:clamp(13px,1.25cqw,15px);line-height:1.5;color:var(--text-secondary);margin:5px 0 16px}
+.nc .nc-duty>div {margin-top:auto;padding-top:5px;border-top:1px solid var(--border-strong)}
+.nc .nc-duty button {width:100%;padding:9px 3px;gap:9px;font-size:13px}
+.nc .nc-duty button svg:last-child {margin-left:auto;color:var(--text-muted)}
+.nc .nc-route {border-top:1px solid var(--rule);justify-content:center;gap:10px;flex-wrap:wrap;min-height:48px;padding:6px 0}
+.nc .nc-route span {display:flex;align-items:center;gap:10px}
+.nc .nc-route span>svg {color:var(--text-muted)}
+.nc .nc-route button {font-size:13px;padding:5px 8px}
+.nc .nc-route button svg {color:var(--blue)}
+.nc .nc-route button:is(:hover,[aria-expanded=true]) {background:var(--blue-fill);color:var(--blue)}
+.nc .nc-controls .nc-phase {border-left:1px solid var(--border-strong);padding-left:16px}
+.nc .nc-devices {flex:1;align-items:stretch;display:flex;flex-direction:column;padding:0 var(--pad) var(--inner)}
+.nc .nc-devices .nc-pair {display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.nc .nc-machine {width:calc(100% + 8px);margin:0 -4px 4px;padding:8px 4px;gap:10px}
+.nc .nc-machine svg:first-child {color:var(--text-secondary)}
+.nc .nc-accounts {align-items:stretch;flex-direction:column;gap:9px;padding:12px 3px 4px;border-top:1px solid var(--border-strong);border-radius:0;margin-top:auto;min-height:101px;font-size:12.5px}
+.nc .nc-board button:hover,.nc .nc-board button[aria-expanded=true] {background:var(--surface-overlay);border-color:var(--brand)}
+.nc .nc-board button[aria-expanded=true] {box-shadow:inset 0 0 0 1px var(--brand)}
+.nc .nc-strip,.nc .nc-event {display:flex;gap:4px;border-top:1px solid var(--rule);border-radius:0;min-height:42px;align-items:center}
+.nc .nc-strip {justify-content:space-between;padding:4px 0}
+.nc .nc-strip button,.nc .nc-event {font-size:12px;color:var(--text-secondary);padding:6px;gap:8px}
+.nc .nc-strip button:hover,.nc .nc-event:hover {background:var(--surface-overlay);color:var(--text-primary)}
+.nc .nc-strip code,.nc .nc-event svg:first-child {color:var(--blue)}
+.nc .nc-strip .nc-stages>span {display:none}
+.nc .nc-event {padding:8px 6px;gap:14px}
+.nc .nc-event b {font-weight:480;color:var(--text-primary)}
+.nc .nc-event small {margin-left:auto;color:var(--blue);font-size:12px}
+
+@container preview (width < 1200px) {
+ .nc .nc-project {padding:0 14px;gap:7px}
+ .nc .nc-project nav button {padding:8px 5px;font-size:12px}
+ .nc .nc-project .nc-plan-name {padding-left:12px}
+ .nc .nc-project .nc-plan-name b {font-size:13px}
+ .nc .nc-chapters {padding:0 5px;gap:3px}
+ .nc .nc-chapters button {padding:4px 7px;font-size:12px;gap:5px}
+}
+@container preview (width < 1060px) {
+ .nc aside {position:absolute;inset:0 0 0 auto;z-index:5;width:min(368px,100%);box-shadow:-22px 0 44px color-mix(in srgb,var(--surface-chrome) 42%,transparent)}
+ .nc aside[data-open=false]{display:none}
+}
+@container preview (width < 790px) {
+ .nc .nc-project .nc-plan-name {display:none}
+ .nc .nc-chapters button {min-height:45px}
+ .nc .nc-project {min-height:58px}
+ .nc footer span:first-child {display:none}
+ .nc footer {justify-content:center}
+}
+@container preview (width < 570px) {
+ .nc .nc-controls .nc-phase {display:none}
+ .nc .nc-project {flex-wrap:wrap;padding:8px 12px 4px;gap:3px}
+ .nc .nc-project nav {flex:1 0 100%;justify-content:space-between}
+ .nc .nc-project .nc-plan-name {display:flex}
+ .nc .nc-project>button b {font-size:16px}.nc .nc-project .nc-plan-name b {font-size:12px}
+ .nc .nc-bar {padding:0 11px;min-height:38px;height:auto}
+ .nc .nc-bar h1 {font-size:12px}
+ .nc .nc-bar>span {font-size:10px;text-align:right}
+ .nc .nc-controls {gap:9px;padding:9px 10px}
+ .nc .nc-controls button {font-size:12px;padding:7px;gap:3px}
+ .nc .nc-controls .nc-next {min-width:0;gap:8px}
+ .nc .nc-controls>span {white-space:nowrap;font-size:11px}
+ .nc footer {font-size:10px;padding:0 5px}
+}
+@container preview (height < 790px) {
+ .nc .nc-bar {height:35px}
+ .nc .nc-project {min-height:54px}
+ .nc .nc-chapters button {min-height:41px}
+ .nc .nc-controls {padding-block:7px}
+ .nc footer {min-height:22px}
+ .nc .nc-detail {padding:13px 17px}
+ .nc .nc-detail section {margin-top:12px;padding-top:12px}
+ .nc aside header {min-height:44px}
+ .nc .nc-jump {padding-block:6px}
+}
+@container canvas (width < 1080px){
+ .nc .nc-strip button {gap:5px;padding-inline:2px}
+ .nc .nc-strip button:first-child {display:none}
+}
+@container canvas (width < 900px) {
+ .nc .nc-workspace {padding-inline:2cqw}
+ .nc .nc-board {column-gap:13px}
+ .nc .nc-strip button>span:not(.nc-stages) {display:none}
+ .nc .nc-strip button .nc-stages>span {display:flex}
+ .nc .nc-unit b {font-size:14px}
+ .nc .nc-work,.nc .nc-platform>span,.nc .nc-model {font-size:11.5px}
+ .nc .nc-platform>span {gap:3px}
+ .nc .nc-row {gap:2px}
+}
+@container canvas (height < 830px) and (width >= 750px) {
+ .nc .nc-intro {padding:12px 2.7cqw 5px}
+ .nc .nc-intro h2 {font-size:19px}
+ .nc .nc-intro p {font-size:13px;max-width:108ch;margin-top:4px}
+ .nc .nc-board {--gap:23px;--inner:8px;--pad:13px}
+ .nc .nc-human {padding-block:7px}
+ .nc .nc-unit,.nc .nc-record {gap:2px}
+ .nc .nc-unit b,.nc .nc-record b {font-size:15px;margin-top:0}
+ .nc .nc-unit .nc-platform {margin-top:3px;padding-top:4px}
+ .nc .nc-source {padding-block:4px}
+ .nc .nc-event,.nc .nc-strip {min-height:34px;padding-block:3px}
+
+}
+@container canvas (height < 630px) and (width >= 750px) {
+ .nc .nc-duty {padding-block:9px 5px}
+ .nc .nc-duty p {font-size:12.5px;margin:4px 0 8px}
+ .nc .nc-duty>b {margin-top:4px}
+ .nc .nc-duty button {padding-block:6px;font-size:12.5px}
+ .nc .nc-route {min-height:36px;padding-block:2px}
+ .nc .nc-board {--gap:18px;--inner:6px;padding-block:3px 22px}
+ .nc .nc-workspace:is([data-chapter=Plan],[data-chapter=Machines],[data-chapter=Assignments]) .nc-board {padding-bottom:8px}
+ .nc .nc-role-key {height:16px;width:18px}
+ .nc .nc-intro {padding-block:8px 3px}
+ .nc .nc-human {padding-block:5px}
+ .nc .nc-human .nc-avatar {width:31px;height:31px;font-size:11px}
+ .nc .nc-source .nc-key {width:36px;height:36px;padding:0}
+ .nc .nc-unit .nc-model {display:none}
+ .nc .nc-unit .nc-row .nc-overline {font-size:10px}
+ .nc .nc-unit .nc-work {font-size:12px}
+ .nc .nc-event {min-height:27px;padding-block:2px}
+ .nc .nc-strip {min-height:31px;padding-block:0}
+}
+@container canvas (height >= 525px) and (height < 630px) and (width >= 750px) {
+ .nc .nc-unit .nc-model {display:flex}
+ .nc .nc-board {margin-block-end:auto}
+}
+@container canvas (width < 750px) {
+ .nc .nc-route {gap:4px;max-width:480px;align-self:center;justify-content:flex-start;flex-direction:column;align-items:stretch;width:94%;padding:10px 6px}
+ .nc .nc-route span>svg {display:none}
+ .nc .nc-route>span {counter-increment:approval}
+ .nc .nc-route {counter-reset:approval -1}
+ .nc .nc-route>span:not(:first-child)::before {content:counter(approval);font:12px var(--mono);color:var(--text-secondary)}
+ .nc .nc-route button {flex:1}
+ .nc .nc-board {display:flex;flex-direction:column;gap:16px;margin:6px auto;padding-bottom:8px;width:min(94%,480px)}
+ .nc .nc-lane {gap:7px}
+ .nc .nc-source {width:100%;min-width:0}
+ .nc .nc-human {background:var(--blue-fill)}
+ .nc .nc-strip {flex-wrap:wrap;gap:3px;justify-content:space-evenly}
+ .nc .nc-event {gap:5px;flex-wrap:wrap}
+ .nc .nc-event b {flex-basis:100%;order:2}
+ .nc .nc-intro {padding-inline:5cqw}
+
+}
+@container preview (width < 375px) {
+ .nc .nc-controls>span,.nc .nc-project .nc-plan-name {display:none}
+ .nc .nc-project nav button {gap:4px;padding-inline:3px;font-size:11px}
+ .nc .nc-source .nc-harness {display:none}
+}
+
+.nc .nc-guide {padding:4px 7px;background:var(--blue-fill);color:var(--blue);font-size:12px}
+.nc .nc-lane {gap:clamp(18px,calc(var(--gap)*.78),40px)}
+.nc .nc-source .nc-harness {white-space:nowrap}
+.nc .nc-row em {white-space:nowrap}
+.nc .nc-strip button[aria-expanded=true],.nc .nc-event[aria-expanded=true] {background:var(--blue-fill);color:var(--blue)}
+.nc .nc-record .nc-work {margin-top:2px}
+@container preview (width < 570px){
+ .nc .nc-bar>span {display:none}
+ .nc .nc-guide {margin-left:auto}
+}
+@container canvas (width < 750px){
+ .nc .nc-lane {gap:7px}
+ .nc .nc-source {padding-inline:7px;gap:8px}
+ .nc .nc-source .nc-harness {padding-left:8px;margin-left:0;font-size:11.5px}
+ .nc .nc-source small {font-size:11px}
+}
+@container canvas (height < 630px) and (width >= 750px) {
+ .nc .nc-lane {gap:15px}
+}
+
+@container canvas (height < 630px) and (width >= 750px) {
+ .nc .nc-devices .nc-pair {margin-block:7px}
+ .nc .nc-devices .nc-machine {padding-block:5px;margin-block:0}
+ .nc .nc-devices .nc-accounts {min-height:76px;padding-top:7px;gap:5px;margin-top:3px}
+ .nc .nc-devices {padding-bottom:7px}
+ .nc .nc-devices>div:nth-child(2) {flex-grow:1}
+}
+
+/* Keep the current location and navigation accessible in a short split pane. */
+@container preview (height < 414px) {
+ .nc .nc-bar {height:26px;min-height:26px}
+ .nc .nc-chapters button {min-height:31px;padding-block:3px}
+ .nc .nc-chapters button span {height:20px;width:20px}
+ .nc .nc-project {min-height:33px;flex-wrap:nowrap;padding:0 9px}
+ .nc .nc-project .nc-plan-name,.nc .nc-project small,.nc .nc-project .nc-emblem {display:none}
+ .nc .nc-project>button b {font-size:13px}
+ .nc .nc-project nav {flex:0 1 auto;gap:7px}
+ .nc .nc-project nav button {padding:4px 2px}
+ .nc .nc-controls {padding-block:5px}
+ .nc .nc-controls button {padding-block:5px}
+ .nc footer {min-height:17px}
+ .nc aside header {min-height:33px}
+ .nc .nc-actions {display:none}
+ .nc .nc-detail,.nc .nc-scroll {scroll-padding:5px}
+}
+@container preview (height < 414px) and (width < 465px) {
+ .nc .nc-project>button {display:none}
+ .nc .nc-project nav {margin:0 auto}
+}
+
+/* Keep the entire group aligned when changing chapters. Leave a return path under the lanes. */
+@container canvas (width >= 750px) {
+ .nc .nc-board {margin:clamp(0px,calc(20cqh - 151px),80px) 0 auto}
+ .nc .nc-board {padding-inline:14px}
+ .nc .nc-unit,.nc .nc-record {min-height:min-content}
+ .nc .nc-runner {flex-wrap:wrap}
+ .nc .nc-devices .nc-machine {padding-block:5px}
+ .nc .nc-devices .nc-pair {margin-block:9px}
+ .nc .nc-devices .nc-accounts {min-height:0}
+ .nc .nc-accounts .nc-usage {max-width:100%}
+}
+@container canvas (width >= 750px) and (height < 830px) {
+ .nc .nc-source .nc-emblem {width:36px;height:36px}
+ .nc .nc-board .nc-runner {padding:5px 8px}
+ .nc .nc-devices .nc-machine {padding-block:4px;margin-bottom:0}
+ .nc .nc-devices .nc-accounts {padding-block:6px 0}
+ .nc .nc-accounts .nc-usage {padding:3px 6px}
+}
+@container canvas (width >= 750px) and (width < 955px){
+ .nc .nc-board {padding-inline:10px}
+ .nc .nc-board .nc-runner {font-size:11.5px;gap:3px;padding-inline:5px}
+ .nc .nc-board .nc-runner svg {width:13px}
+ .nc .nc-accounts .nc-usage {font-size:11.5px;gap:4px}
+ .nc .nc-machine {gap:5px}
+ .nc .nc-devices .nc-pair {font-size:12px}
+ .nc .nc-machine small {font-size:11.5px}
+}
+@container preview (height < 710px) and (width >= 790px) {
+ .nc .nc-header {display:flex;flex:none;background:var(--surface-chrome)}
+ .nc .nc-bar {height:auto;gap:7px;padding-inline:12px}
+ .nc .nc-bar h1 {font-size:12px;line-height:1.25;max-width:120px}
+ .nc .nc-bar>span {display:none}
+ .nc .nc-chapters {flex:1;min-width:0;gap:1px;padding-inline:2px}
+ .nc .nc-chapters button {min-height:42px;font-size:12px;gap:4px;padding-inline:4px}
+ .nc .nc-chapters button span {width:18px;height:18px;font-size:10px}
+ .nc .nc-project {min-height:42px}
+ .nc .nc-project>button b {font-size:16px}
+ .nc .nc-project>button small {font-size:9px}
+ .nc .nc-project .nc-emblem {width:30px;height:30px;border-radius:8px}
+ .nc .nc-project .nc-emblem svg {width:18px}
+ .nc .nc-bottom {flex:none;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:13px;padding:6px 12px;border-top:1px solid var(--rule);background:var(--surface-chrome)}
+ .nc .nc-controls {display:contents}
+ .nc .nc-controls .nc-phase {display:none}
+ .nc .nc-controls button {padding:6px 10px;font-size:12px;gap:6px}
+ .nc .nc-controls .nc-next {grid-column:4;min-width:155px}
+ .nc footer {grid-area:1/3;flex-wrap:wrap;justify-content:center;gap:1px 14px;padding:0;border:0;font-size:10.5px}
+}
+@container canvas (width >= 750px) and (height < 550px) {
+ .nc .nc-intro {padding-block:6px 2px}
+ .nc .nc-intro h2 {font-size:17px}
+ .nc .nc-intro p {margin-top:2px;font-size:12.5px}
+ .nc .nc-board {--inner:5px;--gap:14px;--pad:11px;padding-top:2px}
+ .nc .nc-lane {gap:12px}
+ .nc .nc-human {padding-block:4px;gap:8px}
+ .nc .nc-human b,.nc .nc-source b {font-size:14px}
+ .nc .nc-human span>span,.nc .nc-source small {margin-top:0;font-size:11.5px}
+ .nc .nc-unit .nc-platform {margin-top:1px;padding-top:2px}
+ .nc .nc-source {padding-block:2px}
+ .nc .nc-board .nc-runner {margin-top:-3px;padding-block:4px}
+ .nc .nc-strip button {padding-block:3px}
+ .nc .nc-devices .nc-pair {margin-block:4px}
+ .nc .nc-devices .nc-machine {padding-block:3px}
+ .nc .nc-machine small {margin-top:0}
+ .nc .nc-devices .nc-accounts {gap:4px}
+ .nc .nc-event {display:flex;min-height:27px;padding-block:2px;font-size:11.5px;gap:8px}
+}
+@container canvas (width >= 750px) and (height < 486px) {
+ .nc .nc-unit,.nc .nc-record {gap:1px}
+ .nc .nc-unit .nc-row .nc-overline {font-size:9px}
+ .nc .nc-row em {font-size:11px}
+ .nc .nc-unit>b {font-size:14px}
+ .nc .nc-unit .nc-work {font-size:11.5px}
+ .nc .nc-accounts .nc-usage {padding-block:2px}
+}
+
+@container canvas (width >= 750px) and (height < 520px) {
+ .nc .nc-board .nc-unit {display:grid;grid-template-columns:auto 1fr;align-items:center;align-content:center;row-gap:2px}
+ .nc .nc-unit>b {grid-area:1/1}
+ .nc .nc-unit .nc-row {grid-area:1/2;justify-content:flex-end;gap:8px}
+ .nc .nc-unit .nc-row .nc-overline {font-size:0;gap:0}
+ .nc .nc-unit .nc-role-key {border:0;box-shadow:none}
+ .nc .nc-unit :is(.nc-work,.nc-platform) {grid-column:1/-1}
+ .nc .nc-board .nc-record {gap:3px}
+}
+@container canvas (width >= 750px) and (height < 630px) {
+ .nc .nc-source .nc-emblem {width:34px;height:34px}
+}
+
+.nc .nc-sr-only {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+@container canvas (width >= 750px) and (height >= 555px) {
+ .nc [data-chapter=Plan] .nc-board {--gap:clamp(30px,5.6cqh,60px);margin-top:clamp(10px,calc(20cqh - 91px),100px)}
+ .nc [data-chapter=Plan] .nc-duty {padding-block:clamp(13px,2.5cqh,26px)}
+ .nc [data-chapter=Plan] .nc-duty button {padding-block:clamp(8px,1.55cqh,15px);font-size:13.5px}
+}
