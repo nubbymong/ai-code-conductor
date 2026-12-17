@@ -64,6 +64,8 @@ function Surface({ drawing }: { drawing: Layout }) {
       if (lost || document.hidden) return
       try {
         stage!.draw(latest.current)
+        // The theme this draw read from the document root: the one hook the tests and the page check watch.
+        el.dataset.drawnTheme = document.documentElement.dataset.theme ?? ''
         el.hidden = false
         setReady(true)
       } catch {
