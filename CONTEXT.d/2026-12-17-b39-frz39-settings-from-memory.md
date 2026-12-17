@@ -208,6 +208,19 @@ the settings fix, the dark window and the 20 s wait (`src/renderer/changelog.ts`
   this lane's file, so it is NOT changed here. RECOMMENDATION to the orchestrator: raise that
   step's `timeout-minutes` (the job's own limit is 30; 20 for the step) when this lane is
   merged. Any other helper test, or a slow runner, turns the aggregate red at the present limit.
+- The first CI run of this round (49972864520, head d36afb162) failed on windows-11-arm
+  in the closed notice's colour check, and nowhere else (every other job green): the
+  window's surface read in the dark set, but its band and the middle of its sentence read
+  what the desktop shows there (the runner's setup page, which the screen shows over the
+  whole window), for all ten seconds the check polled. Nothing of this round touched the
+  Rust but a comment; the check had passed on the three earlier green runs. The cause is
+  inferred from the log, not seen: a part of the notice was not painted over, or was painted
+  while something covered it, on that runner's desktop. The check now invalidates the whole
+  notice at each poll (`paint_again`, nothing waited for), and where the surface is drawn
+  right, the screen does not show the notice's surface and the band reads exactly what the
+  screen shows at that place, it says so in `notice-colours.txt` and does not fail. A
+  notice drawn in the wrong colours still fails wherever the screen shows it (windows-2025).
+  The Rust is not compiled or run on the author's PC; the Helper job proves it.
 - NIT, the comment lines of `write_mark` that had landed above `struct AppsTheme` in
   `helper/tests/notice_window.rs` are back above `fn write_mark` (comment only).
 - NIT, the ratchet fails when a count FALLS or a listed file has none left or is gone, and
