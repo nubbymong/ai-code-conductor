@@ -341,6 +341,77 @@ describe('a claim that ends before its first answer loses none of the conversati
     expect(nextRunDuration(sessions)).toBe(2 * HALF + 2_000)
   })
 
+  it('two tabs on one conversation: the first stops before its answer, and the second\'s answer takes the keeping over without losing them', async () => {
+    // Tab A keeps the time; tab B reads the same rollout beside it (a shared claim, whose read state
+    // is built with no windows). A ends before its first answer, so its windows are kept as gaps.
+    // B's answer then takes the keeping over (emit): B's state has counted none of those turns, so it
+    // must not store the time as "all counted". It marks its state as not counted and reads again
+    // from the start with the run's windows at its next tick.
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    const sessions = realm()
+    twoTurns(sessions)
+    const heldA = new Held()
+    const a = watch(sessions, ID, heldA)
+    await vi.advanceTimersByTimeAsync(300)
+    const heldB = new Held()
+    const shared: string[] = []
+    const b = watch(sessions, ID, heldB, { onShared: (s: { id: string }) => shared.push(s.id) })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(a.claims).toEqual([ID])
+    expect(shared).toEqual([ID]) // B reads it beside A: a shared claim
+    expect(heldA.gains()).toHaveLength(1)
+    expect(heldB.gains()).toHaveLength(1)
+    a.src.stop()
+    expect(conversationRunningTime(ID)).toEqual({ ms: 600, until: T0 + 600, gaps: [{ from: 0, to: T0 }] })
+
+    // B's first answer: it takes the keeping over, and the span before the launch is still a gap.
+    heldB.answer(heldB.gains()[0])
+    expect(conversationRunningTime(ID)).toEqual({ ms: 600, until: T0 + 600, gaps: [{ from: 0, to: T0 }] })
+
+    // Its next tick reads again from the start, with the run's windows: the two turns are counted,
+    // and nothing is left over.
+    await vi.advanceTimersByTimeAsync(500)
+    expect(heldB.gains()).toHaveLength(2)
+    expect(heldB.gains()[1].job).toMatchObject({ kind: 'gain', offset: 0 })
+    heldB.answer(heldB.gains()[1])
+    expect(b.updates.at(-1)?.totalDurationMs).toBe(2 * HALF + 1_100)
+    b.src.stop()
+    expect(conversationRunningTime(ID)).toEqual({ ms: 2 * HALF + 1_100, until: T0 + 1_100, gaps: [] })
+    // The next run shows the two turns (an hour) and the time the app ran it.
+    expect(nextRunDuration(sessions)).toBe(2 * HALF + 1_100)
+  })
+
+  it('a shared claim whose keeper left nothing to count reads on as before: no read from the start', async () => {
+    // The control: A's time was kept whole (its read was answered and counted), so B's take-over has
+    // no gaps to count and asks no read from the start.
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+    const sessions = realm()
+    const file = twoTurns(sessions)
+    const heldA = new Held()
+    const a = watch(sessions, ID, heldA)
+    await vi.advanceTimersByTimeAsync(300)
+    heldA.answer(heldA.gains()[0])
+    const heldB = new Held()
+    const b = watch(sessions, ID, heldB)
+    await vi.advanceTimersByTimeAsync(300)
+    heldB.answer(heldB.gains()[0])
+    a.src.stop()
+    expect(conversationRunningTime(ID)).toMatchObject({ gaps: [] })
+    // The rollout grows: B's answer to that takes the keeping over, on a read that goes on from where it was.
+    appendFileSync(file, tokenLine(7) + '\n')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(heldB.gains()).toHaveLength(2)
+    expect((heldB.gains()[1].job as { offset: number }).offset).toBeGreaterThan(0)
+    heldB.answer(heldB.gains()[1])
+    await vi.advanceTimersByTimeAsync(500)
+    expect(heldB.gains()).toHaveLength(3)
+    expect((heldB.gains()[2].job as { offset: number }).offset).toBeGreaterThan(0)
+    b.src.stop()
+    expect(conversationRunningTime(ID)).toMatchObject({ gaps: [] })
+  })
+
   it('a conversation that already had gaps and a counted part of them keeps both', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(T0)

@@ -1403,7 +1403,19 @@ export function watchAndClaimRollout(
       keepers.set(claimedPath, self)
       const id = sharedRunId
       sharedRunId = null
-      beginRun(id, conversationRunningTime(id)?.until ?? Date.now())
+      const kept = conversationRunningTime(id)
+      beginRun(id, kept?.until ?? Date.now())
+      // The tab that kept it let go with spans whose turns it had not counted (it
+      // ended before its first answer, or in a large rollout's count). This read
+      // state was built beside it, with no windows, so it holds none of those
+      // turns: it must not store the time as all counted. It is marked as not
+      // counted, and the next tick reads the rollout again from its start with
+      // this run's windows. A keeper that left no gaps leaves nothing to count,
+      // and this read goes on as it was.
+      if (kept && kept.gaps.length > 0) {
+        turnsIncomplete.add(readState)
+        offset = 0
+      }
     }
     if (run) {
       const now = Date.now()
