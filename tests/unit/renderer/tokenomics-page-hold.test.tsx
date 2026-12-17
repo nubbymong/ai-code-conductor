@@ -218,6 +218,77 @@ describe('the Tokenomics page tells main when it is on screen (TK1)', () => {
     })
   })
 
+  // A list read in turn (past 200 rows is more than one answer) is one read
+  // that takes time: a newer read must not be overwritten by it, and a page
+  // that left must not go on asking.
+  describe('a list read in turn: the newest read wins, and a hidden page asks for nothing more', () => {
+    type Q = { from?: number; cursor?: { lastTs: number } | null; limit?: number }
+    /** 300 rows for "all", and 300 rows for the last 7 days (the filter says which by its `from`). */
+    const rowsOf = (tag: string) => Array.from({ length: 300 }, (_, i) => ({ sessionId: `${tag}${String(i).padStart(3, '0')}`, costUsd: i }))
+    const ALL_ROWS = rowsOf('all-')
+    const WEEK_ROWS = rowsOf('wk-')
+    /** Main answers one question at a time, first in, first out, each after a short wait. */
+    let chain: Promise<unknown> = Promise.resolve()
+    const fifo = <T,>(fn: () => T): Promise<T> => {
+      const p = chain.then(() => new Promise<void>((r) => setTimeout(r, 15))).then(fn)
+      chain = p.catch(() => {})
+      return p
+    }
+    const answer = async (q: Q) => {
+      const src = q.from !== undefined ? WEEK_ROWS : ALL_ROWS
+      const from = q.cursor ? q.cursor.lastTs : 0
+      const rows = src.slice(from, from + (q.limit ?? 50))
+      const next = from + rows.length
+      return { rows, nextCursor: next < src.length ? { lastTs: next, sessionId: src[next - 1].sessionId } : null }
+    }
+    const rows = () => useTokenomicsStore.getState().sessions as unknown as Array<{ sessionId: string }>
+    const wait = async (ms: number): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+
+    beforeEach(() => {
+      chain = Promise.resolve()
+      api.sessions.mockImplementation(((q: Q) => fifo(() => answer(q))) as never)
+      api.summary.mockImplementation(((f: { from?: number }) => fifo(() => ({ ...SUMMARY, tag: f.from !== undefined ? '7d' : 'all' }))) as never)
+    })
+
+    afterEach(() => {
+      api.sessions.mockImplementation((async () => ({ rows: [], nextCursor: null })) as never)
+      api.summary.mockImplementation((async () => SUMMARY) as never)
+    })
+
+    /** The page open with 300 rows loaded, then hidden: the next show reads them back in turn (200, then 100). */
+    const openWith300Hidden = async (): Promise<void> => {
+      await show(true)
+      await wait(60)
+      for (let i = 0; i < 5; i++) { await act(async () => { await useTokenomicsStore.getState().loadMore() }); await wait(20) }
+      expect(rows()).toHaveLength(300)
+      await show(false)
+    }
+
+    it('a filter changed while the rows are read back shows the new filter, not the older answer', async () => {
+      await openWith300Hidden()
+      await show(true)
+      await act(async () => { useTokenomicsStore.getState().setRange('7d') })
+      await wait(600)
+      const s = useTokenomicsStore.getState()
+      expect(s.filter.range).toBe('7d')
+      expect((s.summary as unknown as { tag: string }).tag).toBe('7d')
+      expect(rows()[0].sessionId).toBe('wk-000')
+      expect(rows()).toHaveLength(50)
+    })
+
+    it('a page hidden while the rows are read back sends no more reads after it said it is off screen', async () => {
+      await openWith300Hidden()
+      await show(true)
+      const atHide = api.sessions.mock.calls.length
+      await show(false)
+      await wait(600)
+      // The read that was already asked for answers; nothing is asked after the hide.
+      expect(atHide).toBeGreaterThan(0)
+      expect(api.sessions.mock.calls.length).toBe(atHide)
+      expect(said().at(-1)).toBe(false)
+    })
+  })
+
   it('switched off in Settings says nothing, and asks main for nothing', async () => {
     setSettings({ tokenomicsEnabled: false })
     await show(true)
