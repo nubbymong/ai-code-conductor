@@ -1375,7 +1375,7 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
   it('the partner card says an SSH session\'s partner runs on the host, and the What\'s New marks line names SSH by its kind', () => {
     const card = JSON.stringify(trainingSteps.find((s) => s.id === 'combined-mode')!)
     expect(card).not.toMatch(/at home over SSH/)
-    expect(card).toMatch(/on an SSH session it runs on the host, in the config's remote folder/)
+    expect(card).toContain("on an SSH session it runs on the host, in the config's folder there")
     const src = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'onboarding', 'WhatsNewV2Step.tsx'), 'utf8')
     expect(src).not.toMatch(/Plain SSH, persistent and container sessions/)
   })
@@ -1669,12 +1669,12 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(rows().find((d) => d.startsWith('An SSH session now reads your ~/.claude/settings.json'))).toContain("noted in conductor-shim.log in the host's Claude folder (~/.claude; inside the container for a container session).")
   })
 
-  it("the partner tip and the Combined Mode card say an SSH partner opens in the remote folder once it recognises the host's prompt", () => {
+  it("the partner tip and the Combined Mode card say an SSH partner opens in the config's folder there, with no prompt to recognise", () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.partner-terminal')!.variants.primary.body
     expect(tip).toContain("in the config's folder there (your home folder if that folder is not there)")
     expect(tip).not.toMatch(/recognise|password typed by hand/)
     const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
-    expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt")
+    expect(card).not.toMatch(/recognises the host's shell prompt/)
   })
 
   // 2.1.3-beta.31 (plan D9): a decision is never dropped.
@@ -1961,9 +1961,10 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
     expect(cr).not.toMatch(/gpt/i)
   })
 
-  it("the Combined Mode card says the partner opens in the remote folder only if you have not typed in it first", () => {
+  it("the Combined Mode card no longer says typing first keeps the partner at home: nothing is typed into it", () => {
     const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
-    expect(card).toContain("in the config's remote folder once it recognises the host's shell prompt, if you have not typed in it first")
+    expect(card).toContain("Opens in the working directory locally; on an SSH session it runs on the host, in the config's folder there")
+    expect(card).not.toContain('if you have not typed in it first')
   })
 })
 

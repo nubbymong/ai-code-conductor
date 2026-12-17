@@ -694,9 +694,13 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / A compact command bar.': '2.1.3-beta.37',
     'Across the app / Agent tools.': '2.1.3-beta.38',
     'Across the app / One menu.': '2.1.3-beta.38',
+    'Across the app / Orchestration preview.': '2.1.3-beta.39',
+    'Across the app / Logs open at once.': '2.1.3-beta.39',
     'Accounts & usage / Codex credits.': '2.1.3-beta.38',
     'Sessions / Sessions through the helper.': '2.1.3-beta.38',
     'Sessions / Model and Effort menus.': '2.1.3-beta.38',
+    'Sessions / One config editor.': '2.1.3-beta.39',
+    'Sessions / Containers on the helper.': '2.1.3-beta.39',
     'Accounts & usage / Codex accounts.': '2.1.1-beta.2',
     'Accounts & usage / Switch mid-session.': '2.1.0-beta.16',
     'Accounts & usage / claude.ai in the app.': '2.1.0-beta.16',
@@ -898,6 +902,29 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     const lines = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).filter((i) => i.since === '2.1.3-beta.38')
     expect(lines.map((i) => i.title)).toEqual(B38)
     for (const l of lines) expect(l.needsClaude, l.title).toBeUndefined()
+  })
+
+  // 2.1.3-beta.39 (the release sweep before the cut): its headline features,
+  // the Orchestration preview, Logs, the one config editor and containers
+  // through the helper, each told to an upgrader, and by no build before it.
+  it('beta.39 tells its headline features to someone coming from beta.38, and no build before it does', () => {
+    const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.38', currentVersion: '2.1.3-beta.39', releases: changelog })
+    expect(anchor).toBeDefined()
+    const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B39 = ['Orchestration preview.', 'Logs open at once.', 'One config editor.', 'Containers on the helper.']
+    const at39 = titlesAt(view, '2.1.3-beta.39')
+    const at38 = titlesAt(view, '2.1.3-beta.38')
+    for (const x of B39) {
+      expect(at39, x).toContain(x)
+      expect(at38, x).not.toContain(x)
+    }
+    // Someone who has the beta.38 page already seen is told only these four, with Claude Code off too.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.38' }, '2.1.3-beta.39')).toEqual(B39)
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.38', withClaude: false }, '2.1.3-beta.39')).toEqual(B39)
+    for (const x of B39) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.39'), x).not.toContain(x)
+    expect(W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).filter((i) => i.since === '2.1.3-beta.39').map((i) => i.title)).toEqual(B39)
   })
 
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {
