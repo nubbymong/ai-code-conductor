@@ -47,12 +47,26 @@
 //      answer must be the table's (CLAUDE_SIGN_IN_BROWSER_PROVEN in
 //      claude-conformance-lib.mjs). The CLI's link is never logged. Nothing
 //      is signed in: nobody completes the sign-in, and the folder is removed.
+//   7. 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1): a command hook that names
+//      a program and a list of arguments (`command` and `args`), as the app
+//      writes the helper's hook mode for a Claude Code of 2.1.139 or later
+//      (helper-hook-commands.ts helperHookEntry), is started by the CLI itself
+//      with no shell: the nine entries the app writes, the program a copy of
+//      this process's node in a folder whose name holds a space, an accent, an
+//      apostrophe, $ and %, one tool call against the stand-in model
+//      (helper/probes/p20-model-stand-in.cjs, no sign-in, no network), and a
+//      recorder (hook-program-lib.ts) that writes the arguments it was given,
+//      its input, its program and its parent. The arguments must be exactly
+//      the ones written, the tool call's two events must arrive, and the parent
+//      must be the CLI and no shell. At the floor and at the newest the leg
+//      runs (both are 2.1.139 or later).
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
 // with each check named (check 6: the table's answer turned over).
 import { describe, it, expect, beforeAll } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -68,6 +82,9 @@ import {
 } from './claude-conformance-lib.mjs'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
 import { endSpawned } from '../helpers/started-processes'
+import { claudeStartsHookWithArgs, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
+import { HELPER_HOOK_KINDS } from '../../src/main/session-helper/protocol'
+import { hookProgramProblems, hookRecorderSource, readHookRecords } from './hook-program-lib'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -128,6 +145,16 @@ function run(args: readonly string[], timeoutMs: number = RUN_MS): { exit: numbe
     if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(OUT_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
   }
 }
+
+const HOOK_PREFIX = 'ccc-claude-conformance-hook-'
+/** The stand-in model of probe P20: a loopback endpoint that answers a prompt "p20 tool <run> <turn>: read <file>" with a Read tool call. */
+const standIn = createRequire(path.join(__dirname, 'x.cjs'))('../../helper/probes/p20-model-stand-in.cjs') as {
+  createModelStandIn(o: { onEvent: (e: Record<string, unknown>) => void }): { listen(): Promise<number>; close(): Promise<void> }
+  FILE_MARKER: string
+  FILE_NAME: string
+}
+/** The API key P20 gives the CLI: made up, never a real one; the stand-in takes any. */
+const STAND_IN_API_KEY = 'sk-ant-p20-probe-made-up-not-a-real-key-0000'
 
 const BROWSER_PREFIX = 'ccc-claude-conformance-browser-'
 /** How long the sign-in may take to reach its browser launch. */
@@ -246,6 +273,98 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(MOD_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
     }
   }, CASE_MS + PLUGIN_TEST_MS)
+
+  it('2.1.139 and later: a hook entry of a program and its arguments is started by the CLI itself, with the arguments as written and no shell between', async () => {
+    const version = parseClaudeVersion(printed.version.stdout)
+    if (!claudeStartsHookWithArgs(version)) {
+      console.log(`[claude-conformance] hook program form: ${version} is before 2.1.139, so the app writes it the command string and this case has nothing to start`)
+      expect(PROVE_RED ? 'prove red' : '', 'the hook program form (prove red)').toBe('')
+      return
+    }
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), HOOK_PREFIX))
+    const events: Array<Record<string, unknown>> = []
+    const model = standIn.createModelStandIn({ onEvent: (e) => { events.push(e) } })
+    try {
+      expect(/\s/.test(root), 'the stand-in model reads the file name out of the prompt up to a space, so the run folder must have none').toBe(false)
+      const work = path.join(root, 'work')
+      const records = path.join(root, 'records')
+      const claudeHome = path.join(root, 'claude-home')
+      for (const d of [work, records, claudeHome]) fs.mkdirSync(d)
+      const file = path.join(work, standIn.FILE_NAME)
+      fs.writeFileSync(file, `${standIn.FILE_MARKER}\n`)
+      // The program: a copy of this node in a folder named as the hardest user folder is, standing for the helper.
+      const programDir = path.join(root, "Zo\u00eb O'Brien $x %y%")
+      fs.mkdirSync(programDir)
+      const program = path.join(programDir, process.platform === 'win32' ? 'aicc-helper.exe' : 'aicc-helper')
+      fs.copyFileSync(process.execPath, program)
+      if (process.platform !== 'win32') fs.chmodSync(program, 0o755)
+      const script = path.join(root, 'rec.cjs')
+      fs.writeFileSync(script, hookRecorderSource(records))
+      // The entries as the app writes them for this version; then the recorder's script goes first among the
+      // arguments (a node copy takes its script first), and the arguments the helper would get follow it as written.
+      const sid = 'agconf0123456789abcdef0123456789'
+      const target = { helperPath: program, store: path.join(programDir, 'store'), sid, launcher: process.platform === 'win32' ? ('git-bash' as const) : ('sh' as const) }
+      const block = helperHooksBlockFor(target, HELPER_HOOK_KINDS, version)
+      expect(block, 'the app gives the program form for this version and path').not.toBeNull()
+      const written = ((block as Record<string, unknown[]>).PreToolUse[0] as { hooks: Array<{ command: string; args: string[] }> }).hooks[0]
+      expect(written.command).toBe(program)
+      expect(written.args).toEqual(['hook', '--store', target.store, '--session', sid])
+      const hooks: Record<string, unknown[]> = {}
+      for (const [kind, entries] of Object.entries(block as Record<string, Array<{ matcher: string; hooks: Array<Record<string, unknown>> }>>)) {
+        hooks[kind] = entries.map((e) => ({ ...e, hooks: e.hooks.map((h) => ({ ...h, args: [script, ...(h.args as string[])] })) }))
+      }
+      const settingsFile = path.join(root, 'settings.json')
+      fs.writeFileSync(settingsFile, JSON.stringify({ hooks }, null, 2))
+      const proj = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] as string[] }
+      fs.writeFileSync(path.join(claudeHome, '.claude.json'), JSON.stringify({
+        hasCompletedOnboarding: true, lastOnboardingVersion: version, theme: 'dark', numStartups: 1, autoUpdates: false, hasAcknowledgedCostThreshold: true,
+        customApiKeyResponses: { approved: [STAND_IN_API_KEY.slice(-20)], rejected: [] },
+        projects: { [work]: proj, [work.replace(/\\/g, '/')]: proj },
+      }, null, 2))
+      const port = await model.listen()
+      // Claude Code on Windows needs Git's bash for its own tools; the runner's Git is where Git for Windows puts it.
+      const gitBash = process.platform === 'win32' ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe'].find((p) => fs.existsSync(p)) : undefined
+      const env = {
+        ...probeEnv(), CLAUDE_CONFIG_DIR: claudeHome, ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: STAND_IN_API_KEY,
+        DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', ...(gitBash ? { CLAUDE_CODE_GIT_BASH_PATH: gitBash } : {}),
+      }
+      const outFile = path.join(root, 'stdout.txt')
+      const errFile = path.join(root, 'stderr.txt')
+      const fdOut = fs.openSync(outFile, 'w')
+      const fdErr = fs.openSync(errFile, 'w')
+      let exit: number | null = null
+      let cliPid: number | undefined
+      try {
+        const child = spawn(BIN, ['-p', `p20 tool conf1 t1: read ${file}`, '--settings', settingsFile], { cwd: work, stdio: ['ignore', fdOut, fdErr], env, windowsHide: true, shell: false })
+        cliPid = child.pid
+        const ended = new Promise<void>((resolve) => { child.once('exit', (code) => { exit = code; resolve() }); child.once('error', () => resolve()) })
+        const finished = await Promise.race([ended.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), CASE_MS - 20_000))])
+        if (!finished && !(await endSpawned(child, 5_000))) { try { child.kill('SIGKILL') } catch { /* already ended */ } }
+        await Promise.race([ended, new Promise((r) => setTimeout(r, 10_000))])
+      } finally {
+        for (const fd of [fdOut, fdErr]) { try { fs.closeSync(fd) } catch { /* already closed */ } }
+      }
+      // The hooks end before the CLI does; a moment for a slow runner's last record to land.
+      for (let i = 0; i < 40; i++) {
+        const seen = readHookRecords(records).map((r) => r.event)
+        if (seen.includes('PreToolUse') && seen.includes('PostToolUse')) break
+        await new Promise((r) => setTimeout(r, 250))
+      }
+      const read = (f: string): string => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
+      const got = readHookRecords(records)
+      const problems = hookProgramProblems(got, { args: written.args, program, cliPid })
+      const result = events.find((e) => e.ev === 'request' && e.kind === 'result')
+      console.log(`[claude-conformance] hook program form (${version}, ${process.platform}): CLI exit ${exit}, tool call sent ${events.some((e) => e.ev === 'tool-call-sent')}, tool ran ${result?.ran === true}; the program started for ${got.map((r) => r.event).join(', ') || 'no event'}; parents ${[...new Set(got.map((r) => `${r.parent} (${r.ppid === cliPid ? 'the CLI\'s pid' : 'another pid'})`))].join(', ') || 'none'}; problems ${JSON.stringify(problems)}`)
+      if (problems.length > 0 || result?.ran !== true) console.log(`[claude-conformance] hook program form, what the CLI printed: ${JSON.stringify((read(outFile) + read(errFile)).slice(0, 800))}`)
+      expect(events.some((e) => e.ev === 'tool-call-sent'), 'the stand-in model never sent the tool call: the CLI did not reach a turn').toBe(true)
+      expect(result?.ran, 'the Read tool did not run, so no hook event for it was to be had').toBe(true)
+      expect(problems).toEqual([])
+      expect(PROVE_RED ? 'prove red' : '', 'the hook program form (prove red)').toBe('')
+    } finally {
+      await model.close().catch(() => { /* already closed */ })
+      if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith(HOOK_PREFIX)) { try { fs.rmSync(root, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }
+  }, CASE_MS + 60_000)
 
   it("the sign-in guard: Claude Code's own browser launch runs the app's BROWSER form (a program, one switch, the link last) where the table says", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), BROWSER_PREFIX))
