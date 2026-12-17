@@ -214,6 +214,10 @@ describe('app knowledge after P3.12', () => {
     expect(issues).toMatch(/listed as a conversation of its own, not joined to the older one/)
     expect(issues).not.toMatch(/the timeline beside an older conversation can be empty/)
   })
+  it('says a conversation on another machine is not in Logs yet, as a known limit and not only in the pages entry', () => {
+    expect(body('known-issues')).toMatch(/A conversation on another machine is not in Logs yet\./)
+    expect(body('pages')).toMatch(/another machine/)
+  })
   it('says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
     expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)
     expect(body('known-issues')).toMatch(/A Codex conversation's name can drop out of Pick a conversation after its tab is closed/)
