@@ -56,12 +56,13 @@ let scrolled: Fn
 const answer = (rows: unknown) => api.list.mockImplementation(() => Promise.resolve(rows))
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() }) }
 const mount = async () => { await act(async () => { root.render(<EarlierAgents />) }); await flush() }
-const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
-const all = (id: string) => [...container.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
+// The dialog is drawn on the page itself (PagePortal), outside the box the entry stands in: read the whole page.
+const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const all = (id: string) => [...document.body.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
 const click = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click() }); await flush() }
 const openDialog = async () => { await click(q('earlier-agents-open')) }
 const openRow = async (n: number) => { await click(all('earlier-agent-row')[n]) }
-const buttonNamed = (name: string) => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === name) as HTMLElement | undefined
+const buttonNamed = (name: string) => [...document.body.querySelectorAll('button')].find((b) => b.textContent?.trim() === name) as HTMLElement | undefined
 /** Every text node under the dialog, trimmed, empty ones left out. */
 const texts = (el: Element): string[] => {
   const out: string[] = []
@@ -153,6 +154,15 @@ describe('the dialog', () => {
     expect(dialog.getAttribute('aria-labelledby')).toBe(dialog.querySelector('h2')!.id)
     await click(buttonNamed('Close')!)
     expect(q('earlier-agents-dialog')).toBeNull()
+  })
+
+  it('is drawn on the page itself, outside the box the entry stands in: a size container would place it and clip it', async () => {
+    await mount()
+    await openDialog()
+    const overlay = q('earlier-agents-overlay')!
+    expect(container.contains(overlay)).toBe(false)
+    expect(overlay.parentElement).toBe(document.body)
+    expect(container.textContent).toBe('Earlier agents2')
   })
 
   it('closes with Escape', async () => {
