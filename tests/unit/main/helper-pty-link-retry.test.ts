@@ -59,8 +59,8 @@ interface Rig {
   exits: number[]
   clock: { now: number }
   /** The connect fails with this while it is set; the attach again is refused with `attach`
-   *  (a holder that answered). */
-  fail: { with: Error | null; attach: Error | null }
+   *  (a holder that answered), the launch with `launch`. */
+  fail: { with: Error | null; attach: Error | null; launch: Error | null }
   /** The connect waits at this gate while it is set. */
   gate: { wait: Promise<void> | null }
 }
@@ -83,13 +83,13 @@ afterEach(async () => {
 
 /** A terminal through one fake holder. `local`: a tab's own terminal on this
  *  computer (the driver restarts it when lost); not `local`: a tab's on another machine. */
-function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; startsNothing?: boolean } = {}): Rig {
+function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; startsNothing?: boolean } = {}): Rig {
   const store = mkdtempSync(join(tmpdir(), 'aicc-link-retry-'))
   folders.push(store)
   const app = `abcdef0123456789abcdef${String(n++ % 100).padStart(2, '0')}`
   const h = new FakeHolder(heldSessionId(app), app, store)
   const clock = { now: 1_000_000 }
-  const fail: Rig['fail'] = { with: null, attach: null }
+  const fail: Rig['fail'] = { with: null, attach: null, launch: o.launchThrows ?? null }
   const gate: Rig['gate'] = { wait: null }
   const open = (record: HolderRecord) => HolderConnection.open({
     record,
@@ -112,10 +112,12 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows
       if (o.connectThrows) throw o.connectThrows
       if (fail.with) throw fail.with
       const conn = await open(record)
-      // A holder that answers the attach again with a refusal (its own code).
+      // A holder that answers the attach again, or the launch, with a refusal (its own code).
       const request = conn.request.bind(conn) as (msg: { t: string }, ...rest: unknown[]) => Promise<Record<string, unknown>>
       ;(conn as unknown as { request: typeof request }).request = (msg, ...rest) => (
-        fail.attach && msg.t === 'term.attach' ? Promise.reject(fail.attach) : request(msg, ...rest)
+        fail.attach && msg.t === 'term.attach' ? Promise.reject(fail.attach)
+          : fail.launch && msg.t === 'term.launch' ? Promise.reject(fail.launch)
+            : request(msg, ...rest)
       )
       return conn
     },
@@ -444,7 +446,7 @@ describe('a tab started again while its machine is down', () => {
   // still down. The old terminal is ending (it says nothing), and the new start starts nothing. Its retry is
   // still open for the tab: the new terminal says gaveup, so the bar reads Unreachable with Reconnect instead of
   // Reconnecting with no button until the tab is closed.
-  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; startsNothing?: boolean }): Promise<{ said: Said[] }> {
+  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; startsNothing?: boolean }): Promise<{ said: Said[] }> {
     const said = listen()
     const first = rig({ local: false })
     await attached(first)
@@ -493,6 +495,19 @@ describe('a tab started again while its machine is down', () => {
   it('a connect to the holder the machine answered with a final no closes the retry with back', async () => {
     const { said } = await restarted({ holdThrows: undefined, connectThrows: answered('the launcher refused it'), startsNothing: true })
     expect(words(said)).toEqual(['retrying', 'back'])
+  })
+
+  // Third review round: a launch the HOLDER refused (its own code, on a connection that is up) is an answer too: the
+  // machine is there, so the retry closes with back. A launch that failed on the connection itself is not one.
+  it('a launch the holder refused with a code of its own closes the retry with back, not gaveup', async () => {
+    const { said } = await restarted({ launchThrows: new HolderError('denied', 'the holder refused the launch: its program is not allowed'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'back'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+  })
+
+  it('control: a launch that failed on the connection itself (no answer of a holder) still says gaveup', async () => {
+    const { said } = await restarted({ launchThrows: new HolderError('io', 'the connection closed'), startsNothing: true })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
   })
 
   it('control: a failed hold the machine did NOT answer (no route to it) still says gaveup', async () => {
