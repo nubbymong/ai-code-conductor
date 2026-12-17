@@ -192,8 +192,12 @@ export interface AccountsPageActions {
   /** The bar's add mode: a new account of `providerId` with its name, colour
    *  and throwaway mark, then its sign-in. Null, or why it was not added:
    *  the reason the system gave, which the panel draws as data after its
-   *  own "Not added". */
-  addWith(providerId: ProviderId, choice: AddChoice): Promise<string | null>
+   *  own "Not added". `onAdded` runs once, where the account the add made is
+   *  there: for a Claude Code profile as it is made (before this answers);
+   *  for a provider whose own sign-in adds it, when that account is found,
+   *  which is after this answers null, and never for a sign-in left without
+   *  one. */
+  addWith(providerId: ProviderId, choice: AddChoice, onAdded?: () => void): Promise<string | null>
   /** A profile: a new profile and its sign-in tab (useAddAccount). A registry
    *  provider: AddProviderAccountDialog. */
   addAccount(providerId: ProviderId): void

@@ -218,7 +218,7 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     expect(lines().length).toBeGreaterThan(0)
     // Let go, that assistant is switched on and holds nothing: no chip for it,
     // so no chip for either, and no group. An assistant needs an account to
-    // have a chip (the rule's own case: the first-seed case below has the
+    // have a chip (the rule's own case: the first-seed case above has the
     // other assistant switched off, which this does not).
     expect(one('accounts-harness-filter-codex')).toBeNull()
     expect(one('accounts-harness-filter-claude')).toBeNull()
@@ -248,7 +248,8 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
   })
 
   it('an account added for the other assistant while a chip is pressed is listed: the chip is let go; one added for the pressed assistant keeps it', async () => {
-    const actions = fakeActions()
+    // As the real actions answer a Claude Code profile: the account is made (onAdded) as the add answers.
+    const actions = fakeActions({ addWith: vi.fn(async (_p, _c, onAdded) => { onAdded?.(); return null }) })
     await draw(seed(), actions)
     await click(one('accounts-harness-filter-claude'))
     expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
@@ -256,14 +257,14 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     // Add account for the pressed assistant: the filter stays.
     await click(one('accounts-add'))
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenLastCalledWith('claude', expect.anything())
+    expect(actions.addWith).toHaveBeenLastCalledWith('claude', expect.anything(), expect.any(Function))
     expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
     expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
     // For the other assistant: the chip is let go before the bar closes, so the new card is not hidden by it.
     await click(one('accounts-add'))
     await click(one('accounts-add-provider-codex'))
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenLastCalledWith('codex', expect.anything())
+    expect(actions.addWith).toHaveBeenLastCalledWith('codex', expect.anything(), expect.any(Function))
     expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
     expect(one('accounts-bar-host')).toBeNull()
     expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
@@ -278,9 +279,39 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     await click(one('accounts-add'))
     await click(one('accounts-add-provider-codex'))
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything())
+    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function))
     expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
     expect(one('accounts-bar-host')).not.toBeNull()
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('an add that answers before its account is there (a sign-in opened) keeps the chip and closes the bar; the chip goes when the account is found', async () => {
+    const actions = fakeActions()
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    const calls = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    await click(one('accounts-add'))
+    await click(one('accounts-add-provider-codex'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function))
+    // The bar is closed (the add answered null) and nothing was added yet: the chip is as it was.
+    expect(one('accounts-bar-host')).toBeNull()
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    // The account is found: the step the page handed over lets the chip go.
+    const added = (actions.addWith as ReturnType<typeof vi.fn>).mock.calls.at(-1)![2] as () => void
+    await act(async () => { added() })
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
+    // An add for the pressed assistant never lets it go.
+    await click(one('accounts-harness-filter-claude'))
+    const again = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    await click(one('accounts-add'))
+    await click(one('accounts-add-sign-in'))
+    const own = (actions.addWith as ReturnType<typeof vi.fn>).mock.calls.at(-1)!
+    expect(own[0]).toBe('claude')
+    await act(async () => { (own[2] as () => void)() })
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(again)
     expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
   })
 })
@@ -415,7 +446,7 @@ describe('the right bar: three modes in one bar', () => {
     await click(one('accounts-add-throwaway'))
     expect(one('accounts-add-throwaway-date')).not.toBeNull()
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: 'Spare', throwaway: true }))
+    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: 'Spare', throwaway: true }), expect.any(Function))
     expect((actions.addWith as ReturnType<typeof vi.fn>).mock.calls[0][1].nameIsDefault).toBeUndefined()
     expect(one('accounts-bar-host')).toBeNull()
   })
@@ -426,7 +457,7 @@ describe('the right bar: three modes in one bar', () => {
     await click(one('accounts-add'))
     const suggested = (one('accounts-add-name') as HTMLInputElement).value
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }))
+    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }), expect.any(Function))
   })
 
   it('another provider re-suggests the name only while the field still holds the last suggestion; a typed name stays', async () => {

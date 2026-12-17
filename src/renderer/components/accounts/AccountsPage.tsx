@@ -415,13 +415,15 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
       ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onMenuItems={onMenuItems} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
       : bar.mode === 'add'
         ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => {
-          const why = await actions.addWith(p, choice)
-          if (!why) {
-            // The new card must be on the list: a chip for another assistant is let go with the bar.
+          // The new card must be on the list: a chip for another assistant is let go where the
+          // account is there (addWith's third argument: a Claude Code profile as it is made, a
+          // provider's own sign-in when its account is found), so a refused add and a sign-in
+          // left without an account keep the chip.
+          const why = await actions.addWith(p, choice, () => {
             const now = contextNow.current
             if (now.providerId && now.providerId !== p) setContext({ ...now, providerId: undefined })
-            closeBar()
-          }
+          })
+          if (!why) closeBar()
           return why
         }} onAccent={setAddAccent} />
         : <ViewEditor view={bar.view} saved={bar.saved} providers={providersOn} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
