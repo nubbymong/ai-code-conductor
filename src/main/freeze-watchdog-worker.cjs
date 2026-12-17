@@ -64,11 +64,13 @@
 // 2.1.3-beta.40 (FRZ40 PR 4): this thread also answers, for the freeze
 // record, how the PC was in a stall: how late its own looks were inside it
 // (a look this thread made late is a thread the PC did not run: lateMs) and
-// the PC's load (every TICK_LOOKS looks it reads the processors' busy share
-// since the last: pcPct). The main thread asks { kind: 'load', id, fromMs,
-// toMs } and gets { kind: 'load', id, lateMs, pcPct } back, figures only. A
-// stall of the main thread alone leaves this thread's looks on time and the PC
-// quiet; a starved PC delays this thread's too.
+// the PC's load (it reads the processors' busy share since the last read: every
+// LOAD_EVERY looks, at every look while the beat stands still, and once more
+// when asked; pcPct is the average of the reads over the span, each weighted by
+// how much of it lies inside the span). The main thread asks { kind: 'load',
+// id, fromMs, toMs } and gets { kind: 'load', id, lateMs, pcPct } back, figures
+// only. A stall of the main thread alone leaves this thread's looks on time and
+// the PC quiet; a starved PC delays this thread's too.
 //
 // Not a worker (a test requires this file): nothing runs, and the helpers
 // below are exported.
@@ -234,8 +236,16 @@ const MAX_APPEND_CHARS = 16384
  *  cpu.lateMs; at most LATE_KEEP of them (the oldest go). */
 const LATE_NOTE_MS = 20
 const LATE_KEEP = 256
-/** The PC's load, one figure per tick of TICK_LOOKS looks; ten minutes. */
-const LOAD_KEEP = 120
+/** The PC's load is read every this many looks (one second): a read is the processors' times
+ *  of every logical processor, a few hundred microseconds on a PC with many of them. */
+const LOAD_EVERY = 4
+/** ...and at every look while the beat has stood still for a look or more (a stall may be on:
+ *  the span's own figure is wanted fine, and costs nothing on a day with none). */
+const LOAD_STILL_MS = 250
+/** A read this soon after the last says nothing (the times move in steps of 15 ms or more). */
+const LOAD_MIN_GAP_MS = 50
+/** The reads kept: ten minutes at one a second, and a stall's finer ones on top. */
+const LOAD_KEEP = 1200
 /** A look this far past a span's end still belongs to it: the look that ends a
  *  starvation comes just after the main thread's own. */
 const SPAN_SLACK_MS = 500
@@ -592,13 +602,21 @@ function createCoordinator(deps) {
     enqueue(drives.get(deps.heartbeatDrive), { op: 'put', file: deps.heartbeatPath, text: JSON.stringify(hb) })
   }
 
-  /** What this thread saw in the span: its worst late look, and the PC's highest load of the ticks that overlap it. */
+  /** What this thread saw in the span: its worst late look, and the PC's load in it. The load is the
+   *  average of the reads that overlap the span, each weighted by the part of it inside the span (a
+   *  read that began before the stall or ended after it counts only for what was inside), after one
+   *  read now: the main thread asks as soon as it runs again, before the next one is due. */
   function loadFor(fromMs, toMs) {
     let late = 0
-    let pct = null
     for (const l of lates) if (l.at >= fromMs && l.at <= toMs + SPAN_SLACK_MS && l.late > late) late = l.late
-    for (const s of loads) if (s.at >= fromMs && s.from <= toMs && (pct === null || s.pct > pct)) pct = s.pct
-    return { lateMs: Math.round(late), pcPct: pct }
+    sampleLoad(now())
+    let weight = 0
+    let sum = 0
+    for (const s of loads) {
+      const inside = Math.min(s.at, toMs) - Math.max(s.from, fromMs)
+      if (inside > 0) { weight += inside; sum += s.pct * inside }
+    }
+    return { lateMs: Math.round(late), pcPct: weight > 0 ? Math.round(sum / weight) : null }
   }
 
   function start() {
@@ -689,16 +707,17 @@ function createCoordinator(deps) {
     }
     storeStuck()
     looks++
+    if (looks % LOAD_EVERY === 0 || t - beatAt >= LOAD_STILL_MS) sampleLoad(t)
     if (looks % TICK_LOOKS === 0) {
-      sampleLoad(t)
       probeAll()
       heartbeat()
     }
   }
 
-  /** The PC's load since the last tick, kept with the time it covers. */
+  /** The PC's load since the last read, kept with the time it covers. */
   function sampleLoad(t) {
     const from = lastSampleAt
+    if (t - from < LOAD_MIN_GAP_MS) return
     lastSampleAt = t
     if (typeof deps.pcLoad !== 'function') return
     let pct = null

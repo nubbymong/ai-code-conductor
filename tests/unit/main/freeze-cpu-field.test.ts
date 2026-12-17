@@ -7,7 +7,7 @@
 //   mainMs  the main thread's own CPU time inside the stall (the detector reads
 //           process.threadCpuUsage() at each tick);
 //   lateMs  the watchdog thread's worst late look inside it;
-//   pcPct   the PC's load in it (the watchdog's own tick reads it).
+//   pcPct   the PC's load in it (the watchdog's reads of the processors' times in it, averaged).
 // mainMs near the length: the app's own work. mainMs low with lateMs or pcPct
 // high: a starved PC. Both low: a wait inside Windows. shortWhat says App,
 // PC busy or Not tracked from them, only when nothing was in flight.
@@ -275,14 +275,14 @@ describe('the watchdog\'s worker keeps how late its looks were and the PC\'s loa
   let posted: Array<Record<string, unknown>> = []
   let load = 0
   let i32: Int32Array
-  function coordinator(): Coordinator {
+  function coordinator(pcLoad: () => number | null = () => load): Coordinator {
     const sab = new SharedArrayBuffer(O.HANG_LABEL_BYTES)
     i32 = new Int32Array(sab, 0, O.HANG_LABEL.ints)
     return W.createCoordinator({
       shared: i32, calls: [], now: () => t, post: (m: Record<string, unknown>) => { posted.push(m) }, platform: 'win32',
       logDir: '', logDrive: '', heartbeatPath: null, heartbeatDrive: null, watched: [],
       app: '2.1.3-beta.40', pid: 7, startedAt: 0, stackOff: 'a stable build',
-      pcLoad: () => load,
+      pcLoad,
       makeIo: () => ({ send: () => {}, terminate: () => {} }),
     })
   }
@@ -315,24 +315,93 @@ describe('the watchdog\'s worker keeps how late its looks were and the PC\'s loa
     co.stop()
   })
 
-  it('the PC load is the 5 s tick\'s, of the ticks that overlap the span', () => {
+  it('the PC load of a span is the average of its reads, each weighted by the part of it inside the span', () => {
     const co = coordinator()
     co.start()
-    const marks: Array<{ at: number; pct: number }> = []
-    for (const pct of [10, 20, 95, 30]) {
-      load = pct
-      quiet(co, W.TICK_LOOKS)
-      marks.push({ at: t, pct })
+    const t0 = t
+    // 4 s at 10 %, 4 s at 90 %, 4 s at 10 %: reads fall on the look grid, so each 4 s block is its own.
+    for (const pct of [10, 90, 10]) { load = pct; quiet(co, 16) }
+    expect(ask(co, 1, t0 + 4_000, t0 + 8_000)?.pcPct).toBe(90)
+    expect(ask(co, 2, t0, t0 + 4_000)?.pcPct).toBe(10)
+    // A span of two seconds on each side of the edge reads half of each: the average, not the higher.
+    expect(ask(co, 3, t0 + 2_000, t0 + 6_000)?.pcPct).toBe(50)
+    expect(ask(co, 4, t0 + 3_000, t0 + 5_000)?.pcPct).toBe(50)
+    // A span after every read (nothing sampled in it): no figure.
+    expect(ask(co, 5, t + 60_000, t + 62_000)?.pcPct).toBeNull()
+    co.stop()
+  })
+
+  // A PC whose busy share is `profile(at)`, read the way the processors' times are: the average since the last read.
+  const pcModel = (profile: (at: number) => number) => {
+    let last = t
+    return () => {
+      const from = last
+      last = t
+      if (t <= from) return null
+      let sum = 0
+      for (let a = from; a < t; a += 5) sum += profile(a + 2.5) * Math.min(5, t - a)
+      return sum / (t - from)
     }
-    // A span inside the third tick (95 %): its own tick, and not the 10, 20 or 30.
-    const third = marks[2]
-    expect(ask(co, 1, third.at - 4_000, third.at - 1_000)?.pcPct).toBe(95)
-    // A span inside the first tick only.
-    expect(ask(co, 2, marks[0].at - 4_000, marks[0].at - 1_000)?.pcPct).toBe(10)
-    // A span across two ticks reads the higher.
-    expect(ask(co, 3, marks[1].at - 1_000, marks[2].at - 1_000)?.pcPct).toBe(95)
-    // A span after every tick we kept (nothing sampled): no figure.
-    expect(ask(co, 4, t + 60_000, t + 62_000)?.pcPct).toBeNull()
+  }
+  /** One stall of `ms`, `phase` ms into the look grid: the main thread held and the watchdog's looks on time, the PC at
+   *  `inside` percent in the stall and `outside` before and after it. The main thread asks `after` ms after it ends. */
+  const stallAsk = (o: { phase: number; ms: number; inside: number; outside: number; after?: number }) => {
+    const base = 1_000_000 + o.phase
+    const from = base + 10_100
+    const to = from + o.ms
+    t = base
+    const co = coordinator(pcModel((at) => (at >= from && at < to ? o.inside : o.outside)))
+    co.start()
+    const end = to + (o.after ?? 250)
+    while (t < end) { t += W.LOOK_MS; if (t < from || t >= to) Atomics.add(i32, O.HANG_LABEL.beat, 1); co.look() }
+    const r = ask(co, 1, from, to)
+    co.stop()
+    return r
+  }
+  const PHASES = Array.from({ length: 20 }, (_, k) => k * 50)
+
+  it('a PC 97 % busy in the whole stall reads loaded, asked right after it, at every phase of the reads', () => {
+    for (const ms of [2_000, 2_250, 3_500, 6_800]) {
+      for (const phase of PHASES) {
+        const r = stallAsk({ phase, ms, inside: 97, outside: 4 })
+        expect(r?.pcPct, `a stall of ${ms} ms at phase ${phase}`).not.toBeNull()
+        expect(r!.pcPct!, `a stall of ${ms} ms at phase ${phase}`).toBeGreaterThanOrEqual(85)
+        expect(r!.pcPct!).toBeLessThanOrEqual(100)
+      }
+    }
+  })
+
+  it('load before or after a stall does not make a quiet stall read busy', () => {
+    for (const ms of [2_000, 3_500]) {
+      for (const phase of PHASES) {
+        const r = stallAsk({ phase, ms, inside: 4, outside: 97 })
+        expect(r?.pcPct, `a stall of ${ms} ms at phase ${phase}`).not.toBeNull()
+        expect(r!.pcPct!, `a stall of ${ms} ms at phase ${phase}`).toBeLessThanOrEqual(30)
+      }
+    }
+  })
+
+  it('on a quiet day the PC is read once a second; while the beat stands still, at every look', () => {
+    let reads = 0
+    const co = coordinator(() => { reads++; return 10 })
+    co.start()
+    quiet(co, 40)
+    expect(reads).toBe(10)
+    reads = 0
+    for (let i = 0; i < 8; i++) { t += W.LOOK_MS; co.look() }
+    expect(reads).toBeGreaterThanOrEqual(7)
+    expect(reads).toBeLessThanOrEqual(8)
+    co.stop()
+  })
+
+  it('a span that began after the last read is answered from a read made when it is asked', () => {
+    load = 90
+    const co = coordinator()
+    co.start()
+    quiet(co, 16)
+    quiet(co, 3)
+    // 750 ms past the last regular read: the span's 500 ms are all after it.
+    expect(ask(co, 1, t - 500, t)?.pcPct).toBe(90)
     co.stop()
   })
 
