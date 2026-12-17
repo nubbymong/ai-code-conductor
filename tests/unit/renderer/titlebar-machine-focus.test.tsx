@@ -4,12 +4,16 @@
  * opens Services, so it is a button that opens and closes it like the Services part is:
  *  - Escape, pressed while Services is open, gives focus back to the button that opened it
  *    (the machine part, or the Services part), not always to the Services part;
+ *  - and to the Services part, which is always there, when the button that opened it has gone
+ *    (the link came back, or a second machine was lost and the part became the folded one):
+ *    focus on a removed element does nothing, and the keyboard user would land on the page body;
  *  - a press on the machine part while Services is open closes it (a press outside closes
  *    a panel on mouse down, and this part is one it must leave to its own click);
  *  - the machine part says it is expanded while Services is open.
  *
  * Mutants this must catch: focus handed to the Services part when the machine part opened it;
- * the machine part left out of the panel's keep list (close then reopen); aria-expanded dropped.
+ * focus handed to a removed machine part; the machine part left out of the panel's keep list
+ * (close then reopen); aria-expanded dropped.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
@@ -27,7 +31,7 @@ vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ defaul
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
-const { useLinkRetryStore, _resetLinkRetryForTest } = await import('../../../src/renderer/lib/linkRetry')
+const { useLinkRetryStore, linkRetryWord, _resetLinkRetryForTest } = await import('../../../src/renderer/lib/linkRetry')
 
 const NOW = 1_765_200_000_000
 const DIAG: DiagnosticsSnapshot = {
@@ -84,6 +88,8 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+/** Escape as a keyboard user presses it: Services took focus when it opened, so the key lands in the panel. */
+const escapeInPanel = async () => { await act(async () => { panel()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) }); await settle() }
 const escape = async () => { await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) }); await settle() }
 
 describe('the machine part opens Services as the Services part does', () => {
@@ -106,6 +112,47 @@ describe('the machine part opens Services as the Services part does', () => {
     expect(panel()?.getAttribute('data-open')).toBe('true')
     pill().focus()
     await escape()
+    expect(document.activeElement).toBe(pill())
+  })
+
+  it('Escape gives focus to the Services part when the machine part that opened it is gone, the link having come back', async () => {
+    machine().focus()
+    await act(async () => { machine().click() })
+    await settle()
+    expect(panel()?.getAttribute('data-open')).toBe('true')
+    const opener = machine()
+    // The tab's link is back: its incident ends, and the machine part is removed from the bar.
+    await act(async () => { linkRetryWord({ sessionId: 't1', terminal: 1, word: 'back' }) })
+    await settle()
+    expect(machine()).toBeNull()
+    expect(opener.isConnected).toBe(false)
+    expect(panel()?.getAttribute('data-open')).toBe('true')
+    await escapeInPanel()
+    expect(panel()?.getAttribute('data-open')).toBe('false')
+    expect(document.activeElement).toBe(pill())
+  })
+
+  it('Escape gives focus to the Services part when a second machine is lost and the part that opened it becomes the folded one', async () => {
+    machine().focus()
+    await act(async () => { machine().click() })
+    await settle()
+    expect(panel()?.getAttribute('data-open')).toBe('true')
+    const opener = machine()
+    const other = { ...BUILD_BOX, did: 'did-other', label: 'other-box', name: 'dev@other-box:22', target: 'dev@other-box:22' } as unknown as RemoteMachineView
+    const tab2 = { ...TAB, id: 't2', label: 'other-session', sshConfig: { host: 'other-box', port: 22, username: 'dev' }, remoteDid: 'did-other' }
+    await act(async () => {
+      useHostAccountsStore.setState({ machines: [BUILD_BOX, other] } as never)
+      useSessionStore.setState({ sessions: [TAB, tab2], activeSessionId: null })
+      useLinkRetryStore.setState({ incidents: {
+        t1: { word: 'gaveup', terminal: 1, since: NOW, shown: true },
+        t2: { word: 'gaveup', terminal: 1, since: NOW, shown: true },
+      } })
+    })
+    await settle()
+    expect(machine().textContent).toContain('2 machines')
+    expect(opener.isConnected).toBe(false)
+    await escapeInPanel()
+    expect(panel()?.getAttribute('data-open')).toBe('false')
     expect(document.activeElement).toBe(pill())
   })
 
