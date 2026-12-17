@@ -542,11 +542,15 @@ describe('an ssh older than 8.4: the older askpass rule (macOS and Linux)', () =
     const win = broker({ platform: 'win32' })
     win.b.noteVersion(OLD)
     expect(win.b.sshTooOld()).toBe(true)
+    // The runner asks it, so it keeps an old ssh's version only where that is no problem (ssh-exec.ts keptSshVersion).
+    expect(win.b.olderRule()).toBe(false)
     for (const platform of ['linux', 'darwin'] as const) {
       const other = broker({ platform })
       other.b.noteVersion(OLD)
       expect(other.b.sshTooOld(), platform).toBe(false)
+      expect(other.b.olderRule(), platform).toBe(true)
     }
+    expect(broker({ platform: 'win32', olderRule: true }).b.olderRule()).toBe(true)
   })
 })
 

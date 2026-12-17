@@ -247,6 +247,11 @@ export interface SshSignIn {
    *  target) is this computer's ssh being too old for the askpass here, not the
    *  program or its folder: the route says Update ssh, with Check. */
   sshTooOld?(): boolean
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): an ssh older than 8.4 signs in here by the older askpass rule (macOS and Linux), so such a version is
+   *  no problem and the runner keeps it like any other (ssh-exec.ts keptSshVersion). */
+  olderRule?(): boolean
+  /** 2.1.3-beta.39 (lane LEG39, PR 5): the local ssh's version as last read, for problem() before the next lease; null (not read) changes nothing. */
+  noteVersion?(version: [number, number] | null): void
   /** For one ssh to `target`, with the local ssh's version. */
   lease(target: SshTarget, version: [number, number] | null, o?: LeaseOptions): Promise<SignInAnswer>
   /** The user pressed Check or Add for `target`: a password it refused may be
@@ -527,7 +532,7 @@ export class AskpassBroker implements SshSignIn {
   }
 
   /** Whether an ssh older than 8.4 runs the askpass by its older rule here (deps.olderRule). */
-  private olderRule(): boolean {
+  olderRule(): boolean {
     return this.d.olderRule ?? this.d.platform !== 'win32'
   }
 

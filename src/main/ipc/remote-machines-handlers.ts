@@ -430,6 +430,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       }
       const configs = readConfig('configs')
       const bundledCode = b.ok ? undefined : bundledCodeOf(b.why)
+      // 2.1.3-beta.39 (lane LEG39, PR 5, fix round): an ssh updated since the Add list last said Update ssh is seen when the page opens it.
+      await m.refreshSshVersion()
       return {
         available: true,
         bundled: b.ok

@@ -477,20 +477,23 @@ export function signInSpawnOptions(env: Record<string, string>, lease?: Pick<Sig
 
 /**
  * The local ssh's version, read once and kept for the run, except a version
- * the app cannot sign in with by itself (older than 8.4: Update ssh on its
- * tab, mended by Check): that one, and a version not read (null, or a read
- * that failed), is read again at the next ask, so an ssh the user has just
- * updated is seen without restarting the app (2.1.3-beta.39, lane LEG39, PR 5).
- * Two asks at once share one read.
+ * the app cannot sign in with by itself (older than 8.4 where the older
+ * askpass rule does not run, `signsInOld` false: Update ssh on its tab, mended
+ * by Check): that one, and a version not read (null, or a read that failed), is
+ * read again at the next ask, so an ssh the user has just updated is seen
+ * without restarting the app (2.1.3-beta.39, lane LEG39, PR 5). Where the older
+ * rule signs in with an ssh older than 8.4 (macOS and Linux, `signsInOld`
+ * true) its version is no problem and is kept like any other, so no ask starts
+ * with an extra `ssh -V`. Two asks at once share one read.
  */
-export function keptSshVersion(read: () => Promise<[number, number] | null>): () => Promise<[number, number] | null> {
+export function keptSshVersion(read: () => Promise<[number, number] | null>, signsInOld: () => boolean = () => false): () => Promise<[number, number] | null> {
   let kept: Promise<[number, number] | null> | null = null
   return () => {
     if (kept) return kept
     const p = read()
     kept = p
     const forget = () => { if (kept === p) kept = null }
-    p.then((v) => { if (v === null || !atLeast(v, ASKPASS_MIN_SSH[0], ASKPASS_MIN_SSH[1])) forget() }, forget)
+    p.then((v) => { if (v === null || (!atLeast(v, ASKPASS_MIN_SSH[0], ASKPASS_MIN_SSH[1]) && !signsInOld())) forget() }, forget)
     return p
   }
 }
@@ -531,7 +534,7 @@ export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEn
   // version. Either reads as unknown and is not kept, so the next call
   // reads again (an ssh installed later is found), and an exec meets its
   // own failure at its spawn. A version read is kept for the run, but for
-  // one older than 8.4 (keptSshVersion).
+  // one older than 8.4 where the sign-in cannot run with it (keptSshVersion).
   const readVersion = (): Promise<[number, number] | null> => new Promise((resolve) => {
     try {
       execFile(sshPath(), ['-V'], { windowsHide: true, timeout: 10_000, env: sshEnv(env()) }, (_err, stdout, stderr) => {
@@ -545,7 +548,7 @@ export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEn
     ...(signIn ? { signIn } : {}),
     ...(keyFile ? { keyFile } : {}),
     sshPath,
-    version: keptSshVersion(readVersion),
+    version: keptSshVersion(readVersion, () => signIn?.olderRule?.() === true),
     spawn: (file, args, opts) => nodeSpawn(file, args, opts),
     env: () => sshEnv(env()),
   }
