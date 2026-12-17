@@ -233,9 +233,10 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
           expect(r.out, command).toContain('so Claude Code was not started')
           expect(r.out, command).toContain('NU:-i:')
         } else {
-          // The shell's own message, and nothing after it: no line, no login shell.
+          // The shell's own message, and nothing after it: no line, no login shell, and the launch's own status is 1.
           expect(r.out, command).not.toContain('was not started')
           expect(r.out, command).not.toContain('NU:')
+          expect(r.code, `${command}: ${r.out}`).toBe(1)
         }
       }
     }, 120_000)
@@ -281,6 +282,10 @@ for (const [name, syntax] of [['fish', FISH_SYNTAX], ['tcsh', CSH_SYNTAX], ['csh
       expect((await run(step('true'))).code).toBe(0)
       expect((await run(step('false'))).code).toBe(1)
       expect((await run(step('sh -c "exit 3"'))).code).toBe(3)
+      // A builtin of the shell failing is the step's status 1 too, so the container is not entered. On Debian's csh the whole text
+      // unwinds by another path than `false` takes: this row shows the status that path leaves.
+      const missing = await run(step('cd /aicc-no-such-folder'))
+      expect(missing.code, missing.out).toBe(1)
       const seven = await run(step('echo seven\nexit 7'))
       expect(seven.code, seven.out).toBe(7)
       expect(seven.out).toContain('seven')

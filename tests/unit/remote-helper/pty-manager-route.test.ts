@@ -862,6 +862,43 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
       await until(() => again.holder.ended)
     }
   })
+
+  // 2.1.3-beta.39 (lane LEG39, PR 2, recheck): the same row on a fish login shell. Its command does not run in sh text, so sudo asks in the
+  // terminal: no token is made and no secret is kept for the start (sudoAnswerFor, at the Claude Code and Codex call site).
+  it('a saved sudo password on a fish machine: the CLI tab\'s launch carries no sudo variable and its connection does not ack sudo; sudo asks in the terminal', async () => {
+    const secret = 'correct horse battery'
+    const FISH: RemoteMachineRecord = { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }
+    store = mkdtempSync(join(tmpdir(), 'rh-d8-fish-'))
+    const id = 'route-d8-sudo-fish'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.caps = [...holder.caps, 'sudo']
+    plugIn(true, FISH)
+    ssh.host = {
+      answer: (c) => {
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        return { code: 1 }
+      },
+      bridge: () => holder.connect(),
+    }
+    spawnPty(win, id, { ssh: { ...SSH_TAB, postCommand: 'sudo -v && cd /srv', sudoPassword: secret }, cols: 100, rows: 30 })
+    try {
+      await until(() => holder.attached !== null && holder.launch !== null)
+      const launch = holder.launch as { argv: string[]; env: Record<string, string> }
+      // The launch is fish's own (the command runs in fish), not the sh family's wrapper.
+      expect(launch.argv.slice(0, 3)).toEqual(['/usr/bin/fish', '-il', '-c'])
+      expect(launch.argv[3]).not.toBe(POST_CONNECT_CLI_WRAPPER)
+      expect(Object.keys(launch.env).filter((k) => k.startsWith('AICC_SUDO_'))).toEqual([])
+      expect(holder.attached?.ackedCaps).not.toContain('sudo')
+      expect(holder.sudoAsk('c'.repeat(64), '[sudo] password for ops: ')).toBeNull()
+      expect(JSON.stringify(launch)).not.toContain(secret)
+      expect(logs.join('\n')).not.toContain(secret)
+    } finally {
+      // A failed assertion above must not leave the tab running into the next test.
+      killPty(id)
+      await until(() => holder.ended)
+    }
+  })
 })
 
 describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
