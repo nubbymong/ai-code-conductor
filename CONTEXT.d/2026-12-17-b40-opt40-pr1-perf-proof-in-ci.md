@@ -67,8 +67,17 @@ branch chore/b40-perf-proof-in-ci; none quotes the app, they are the check that 
 - 50060708450 (head 13f6d15ae, quick, after the first round's fixes): all green. Both probes
   on 2,596 MHz, the days on 2,445 and 2,793 MHz; hook events 20.0 and 19.6 a second. A quick
   run's table is a check that the harness runs, not a figure.
-- The candidate (this run's own installer) has not been in any of these. Round 2 below makes
-  it the third build; the dispatches that did are named in the PR, not here.
+- 50076018327 (head 34f6dc16b, quick, builds 2.1.2, 2.1.3-beta.39 and the candidate): the
+  first run with the one-runner probes leg and the first with the candidate. The three day legs
+  and the table were green; the probes leg took five of its six turns in 55 minutes (about
+  10.4 minutes a turn with install and uninstall, none of the five installs found a second
+  app, so the uninstall worked) and FAILED on a download: the first fetch of the pinned
+  2.1.3-beta.39 installer ended with "fetch failed", so that build has one probes run, not
+  two. All three builds' probes ran on one processor (a Xeon 8573C at 2,300 MHz) and the table
+  carried no (!); the candidate's day ran on another (an EPYC 7763 at 2,445 MHz), which the
+  table names. Fixed: a download is tried three times with a wait, and says why when it gives
+  up. A quick run's table is a check, not a figure.
+- The runs after it are named in the PR, not here: this file is committed before them.
 
 The second review round, 17 Dec (an Opus recheck and an escalated review of 13f6d15ae; where
 they differed the escalated ruling won; each point has a red test first and a fix):
