@@ -57,21 +57,35 @@ function processorOf(record, headers, rate) {
   const named = (headers || []).map((h) => squeeze(h && h.cpuName)).find(Boolean)
   return { name: named || squeeze(record && record.machine && record.machine.processor) || null, mhz: (rate && rate.mhz) || null }
 }
-/** What tells two processors apart: the name when it has one, else the MHz; null when neither was recorded. */
-const processorKey = (p) => squeeze(p && p.name) || (p && p.mhz ? `${p.mhz} MHz` : null)
-/** A processor as the table names it. */
-const processorLabel = (p) => { const n = squeeze(p && p.name); return n && p.mhz ? `${n} (${p.mhz} MHz)` : n || (p && p.mhz ? `${p.mhz} MHz` : null) }
-/** The distinct processors of a list of folders' processors (by processorKey), in the order met; none recorded are left out. */
+/** What tells two processors apart: the name, and only the name (null when it was not recorded). A clock does not name a
+ *  processor: an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz, so equal clocks are no proof of one processor. */
+const processorKey = (p) => squeeze(p && p.name) || null
+/** A processor as the table names it; one known by its clock only says so ("2596 MHz (name not recorded)"). */
+const processorLabel = (p) => { const n = squeeze(p && p.name); return n && p.mhz ? `${n} (${p.mhz} MHz)` : n || (p && p.mhz ? `${p.mhz} MHz (name not recorded)` : null) }
+/** The processors of a list of folders' processors, in the order met: one for each name, and one for each folder whose
+ *  processor has no name (its clock is not a name, so two such folders are not taken as one); none recorded are left out. */
 function distinctProcessors(list) {
-  const seen = new Map()
-  for (const p of list || []) { const k = processorKey(p); if (k !== null && !seen.has(k)) seen.set(k, p) }
-  return [...seen.values()]
+  const seen = new Set()
+  const out = []
+  for (const p of list || []) {
+    const k = processorKey(p)
+    if (k !== null) { if (!seen.has(k)) { seen.add(k); out.push(p) } } else if (p && p.mhz) out.push(p)
+  }
+  return out
 }
-/** The processors a build's probes (or day) ran on, as one phrase: "2445 MHz", or "a and b" for two, or "not recorded". */
-const processorPhrase = (list) => (list && list.length ? list.map(processorLabel).join(' and ') : 'not recorded')
-/** Whether the builds' probes did not all run on the same processor: more than one processor among them all
- *  (a build whose own two runs were on two counts too). A build with none recorded is not compared. */
-const probesProcessorsDiffer = (builds) => distinctProcessors(builds.flatMap((b) => (b.processors && b.processors.probes) || [])).length > 1
+/** The processors a build's probes (or day) ran on, as one phrase: "Name (2445 MHz)", or "a and b" for two, or "not recorded".
+ *  The same label said twice (two folders known by the same clock) is said once. */
+const processorPhrase = (list) => (list && list.length ? [...new Set(list.map(processorLabel))].join(' and ') : 'not recorded')
+/** Whether the builds' probes can be shown to have run on one processor: 'differ' when they ran on more than one named
+ *  processor (a build whose own two runs were on two counts too); 'unproven' when a processor with no name stands among two or
+ *  more (its clock may be another processor's); null when they did, or when there is nothing to compare. A build with none
+ *  recorded is not compared. */
+function probesProcessorsState(builds) {
+  const all = distinctProcessors(builds.flatMap((b) => (b.processors && b.processors.probes) || []))
+  const named = new Set(all.map(processorKey).filter((k) => k !== null))
+  if (named.size > 1) return 'differ'
+  return all.length > named.size && all.length > 1 ? 'unproven' : null
+}
 
 /** What kind of run a run.json is: the day (--day), the probes grid (--probes) or the B1 grid. */
 function runKind(record) {
@@ -990,10 +1004,11 @@ function stableCell(build, row) {
 
 /** The table as data: the builds in the order given, then each row's cell per build. */
 function stableTable(builds) {
-  const unlike = probesProcessorsDiffer(builds)
+  const processorState = probesProcessorsState(builds)
+  const unlike = processorState !== null
   const mark = (row, c) => (unlike && row.from === 'probes' && c ? { ...c, unlike: true } : c)
   const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
-  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
+  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
 }
 
 /** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
@@ -1030,7 +1045,8 @@ function renderStable(builds, { quick = false } = {}) {
     { label: 'Figure', align: 'left', get: (r) => r.label },
     ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
   ], t.rows))
-  if (t.processorsDiffer) md.push('', `(!) The builds' probes did not all run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}), so their processor cells do not compare: the same build under the same load has read up to a fifth apart on two processors (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
+  if (t.processorState === 'differ') md.push('', `(!) The builds' probes did not all run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
+  if (t.processorState === 'unproven') md.push('', `(!) The builds' probes cannot be shown to have run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}): a processor whose name was not recorded is known by its clock only, and two processors can report the same clock (an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
   if (noisy.length) md.push('', '* The spread of the runs is a quarter of the mean or more: not a figure to quote. ' + noisy.join('; ') + '.')
   // Windows and days in which fewer CLIs ran than the tabs they should have had are not quoted: a tab that died would make the build look cheaper.
@@ -1052,6 +1068,7 @@ function renderStable(builds, { quick = false } = {}) {
   if (hookMost > 0 && hookLight.length) md.push('', `The day's figures are not like for like: ${hookLight.join(', ')} got fewer than half the hook events a second that the busiest build did ("Hook events that reached the window a second" below), so its log, file and memory figures carry a lighter load. The stand-in sends its hook events as the settings file the build gives it says (a POST to an http hook, or one start of the helper's hook command for a held session), so a build that got fewer was given a file that names neither, or the events did not arrive.`)
   md.push('', 'Each processor cell is the mean of the build\'s two probe runs (10 tabs at rest, 10 and 25 tabs working), with the spread between them (largest minus smallest), in % of one core. "The app" in a row is the Electron processes (main, the window, graphics, network and utility), the session helper and its holders, and the vision browser it starts; the shells, console hosts and CLIs of the sessions are not in it. Memory and the hourly counts come from the day: one run of 10 tabs working for two hours, each at 30 pieces of output, 2 status updates and 2 hook events a second. Memory is the private memory of those processes in a one-minute reading; the MB an hour and the hourly counts are from the end of the reading at minute 30 to the end of the last reading, counted from outside the app, the same way for every build. The stand-in CLI sends its hook events as its own settings file says (a POST to an http hook, or one start of the helper\'s hook command for a held session, as Claude Code starts a command hook but without the shell), so a build whose file names neither gets none.')
   md.push('', 'The processor cells come from the probes, which send no hook events (their load is status updates and output only), so no processor cell holds what a hook event costs. The day\'s sampler reads every 5 s and counts a process only when two readings hold it, so the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed. A build whose hook route starts a process for each event (2.1.3-beta.39 and the candidate, which hold a session through the session helper) is therefore not charged for it in the processor rows.')
+  md.push('', 'A processor figure compares only with the other builds of the same probes leg (one runner, one dispatch), never with a table from another dispatch: the same build has read up to 30 % apart between dispatches, even at the same clock.')
   md.push('', 'The runner draws terminals without a graphics card, so the window\'s figures compare builds and are not those of a desktop; Windows only.')
   md.push('', '## Also counted by the day', '')
   md.push(A.markdownTable([
@@ -1059,11 +1076,11 @@ function renderStable(builds, { quick = false } = {}) {
     ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
   ], t.extras))
   const tops = builds.map((b) => ({ label: b.label || b.version, tops: ((b.day || []).find((j) => dayOf(j)) || {}).day }))
-  const top = (list, name, unit) => (list && list.length ? list.slice(0, 5).map((x) => `${x[name]} ${A.fixed(x[unit], unit === 'perSec' ? 1 : 0)}${unit === 'perSec' ? ' a second' : ' an hour'}`).join('; ') : 'not measured')
+  const top = (list, name, unit, none) => (list && list.length ? list.slice(0, 5).map((x) => `${x[name]} ${A.fixed(x[unit], unit === 'perSec' ? 1 : 0)}${unit === 'perSec' ? ' a second' : ' an hour'}`).join('; ') : none ? 'none' : 'not measured')
   md.push('', '## Commonest, minute 30 to the end of the day', '')
   for (const b of tops) {
     const tp = (b.tops && b.tops.tops) || null
-    md.push(`- ${b.label}: file names ${top(tp && tp.files, 'name', 'perHour')}. Log lines ${b.tops && b.tops.logLinesPerHour === 0 ? 'none' : top(tp && tp.logShapes, 'shape', 'perHour')}. Messages to the window ${top(tp && tp.messages, 'kind', 'perSec')}. Processes started ${top(tp && tp.started, 'name', 'perHour')}.`)
+    md.push(`- ${b.label}: file names ${top(tp && tp.files, 'name', 'perHour')}. Log lines ${b.tops && b.tops.logLinesPerHour === 0 ? 'none' : top(tp && tp.logShapes, 'shape', 'perHour')}. Messages to the window ${top(tp && tp.messages, 'kind', 'perSec')}. Processes started ${top(tp && tp.started, 'name', 'perHour', !!(b.tops && b.tops.processesStarted && b.tops.processesStarted.total === 0))}.`)
   }
   return md
 }

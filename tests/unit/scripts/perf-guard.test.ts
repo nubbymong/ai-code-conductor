@@ -98,7 +98,7 @@ describe('a GitHub-hosted Windows runner may run it, beside the test VM', () => 
   })
 
   // The processor is named in the run record, so a table can say when two builds were measured on different ones (the processor
-  // moves a processor cell by up to a fifth, and a runner is drawn for each leg).
+  // moves a processor cell by up to 30 % between dispatches, even at the same clock, and a runner is drawn for each leg).
   it("names the processor beside the kind of machine, when it was read, and leaves the field out when it was not", () => {
     expect(G.machineKind({ env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation', processor: 'AMD EPYC 7763 64-Core Processor' })).toEqual({ kind: 'GitHub-hosted runner', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation', processor: 'AMD EPYC 7763 64-Core Processor' })
     expect(G.machineKind({ env: RUNNER, processor: null })).not.toHaveProperty('processor')

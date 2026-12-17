@@ -58,7 +58,7 @@ function testVmRefusal({ platform, env, model, manufacturer }) {
  * 'Hyper-V test VM' (the opt-in set and a Hyper-V guest by its model), or
  * 'unknown'. The model and manufacturer are kept as read (null when they were
  * not), and the processor's name when it was read (the field is left out when it was not):
- * the same build under the same load reads up to a fifth apart on two processors.
+ * the same build under the same load has read up to 30 % apart between dispatches, even at the same clock.
  */
 function machineKind({ env, model, manufacturer, processor }) {
   const m = { model: model || null, manufacturer: manufacturer || null, ...(processor ? { processor } : {}) }

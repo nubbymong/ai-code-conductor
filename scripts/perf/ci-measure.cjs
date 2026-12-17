@@ -64,10 +64,11 @@ const list = (text) => String(text).split(',').map((s) => s.trim()).filter(Boole
 
 /**
  * The legs a dispatch plans, from its inputs (as environment variables; unset means the default), in the
- * order the parts are given. The probes are ONE leg for every build: a processor cell moved by up to a
- * fifth with the runner a build was drawn, and the spread beside a cell is two runs on one runner, so
- * the builds are measured in turn on the same runner and the whole round is run again (A B C A B C): the
- * spread is the two rounds. The day is one leg for each build, run once. The candidate is the installer
+ * order the parts are given. The probes are ONE leg for every build: the same build has read up to 30 %
+ * apart between dispatches, even at the same clock, so a processor figure compares only with the other
+ * builds of the same probes leg, and the spread beside a cell is two runs on one runner, so the builds are
+ * measured in turn on the same runner and the whole round is run again (A B C A B C): the spread is the
+ * two rounds. The day is one leg for each build, run once. The candidate is the installer
  * the same dispatch builds (`windows_installer`): without it there is nothing to measure. Each leg's time
  * limit is its runs at what one took on the runner, with room; a limit over five hours is refused here,
  * before any runner starts (three builds are 255 minutes). Throws, naming the input.
@@ -95,8 +96,9 @@ function planLegs(env, pins = loadPins()) {
   const q = env.PERF_QUICK === undefined || env.PERF_QUICK === '' ? 'false' : env.PERF_QUICK
   if (q !== 'true' && q !== 'false') throw new Error(`PERF_QUICK must be true or false, not ${q}`)
   const quick = q === 'true'
-  // The probes grid is about 41 minutes a run and the day about 2 h 45, each with the install, the
-  // checkout and the dependencies in front; a quick check is under an hour.
+  // The probes grid took 28.6 minutes a run on the runner (the limit gives each 40) and the day about
+  // 2 h 13 (its limit is 3 h 30), each with the install, the checkout and the dependencies in front; a
+  // quick check is under an hour.
   const kind = quick ? 'quick' : 'full'
   const legs = []
   for (const part of parts) {

@@ -287,8 +287,9 @@ gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true   
 `perf-measure` runs **one probes leg for every build** and one day leg for each build, each leg on its own
 `windows-2025` runner (`scripts/perf/ci-measure.cjs`). The probes leg installs, measures and uninstalls each
 build in turn on the SAME runner, in the order given, and then does the whole round a second time
-(A B C A B C, not A A B B C C): a processor cell moved by up to a fifth with the runner a build was
-drawn (below), and the spread beside a cell is the two rounds on the one runner. Each run gets the
+(A B C A B C, not A A B B C C): the same build has read up to 30 % apart between dispatches, even at the
+same clock (below), so a processor figure compares only with the other builds of the same probes leg, and the
+spread beside a cell is the two rounds on the one runner. Each run gets the
 installer, a clean profile of its own (a staging root taken away once its readings are kept) and a clean
 uninstall (the processes under the install folder ended, the folder's own uninstaller run silently and
 waiting, the folder taken away and the app checked gone). A turn that fails is recorded and the others
@@ -352,10 +353,17 @@ MB an hour from minute 30 to the end; the log lines an hour; the file calls an h
 holds its results folders (`probes-1`, `probes-2`, `day`). A processor cell is the mean of the build's two
 probes runs with the spread between them, both on the one runner the probes leg ran on; a day cell is one run
 and says so. The table names the processor of each build's probes and of each build's day ("Processors of the
-probes", "Processors of the days"), and when the probes did not all run on one processor it stars the processor
-cells (!) and says they do not compare. Under the plan above they run on one runner, so the star shows only when
-a table is made from folders measured otherwise (the two dispatches before it, one runner a build, are the case
-it was written for). The processor cells carry no hook events (the probes' load is status updates and output
+probes", "Processors of the days"), and when the probes did not all run on one named processor it stars the
+processor cells (!) and says they do not compare. Only a name tells two processors apart: a clock does not (an
+EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz), so a folder that holds only the clock is printed with "name
+not recorded" beside it, and two folders with the same clock and no name are starred too, with the line that says
+the builds cannot be shown to have shared a processor. Under the plan above the probes run on one runner, so a
+named table shows no star; the star shows for a table made from folders measured otherwise (the two dispatches
+before it, one runner a build, are the case it was written for) or from folders that hold no name. A processor
+figure compares only with the other builds of the same probes leg (one runner, one dispatch): never with a table
+from another dispatch. A line under the table lists the commonest processes started; a build whose process-start
+watcher was heard to the end of the day and saw none reads "none" there (its row says 0.0 an hour), and a build
+whose watcher was not heard reads "not measured". The processor cells carry no hook events (the probes' load is status updates and output
 only) and no cost of the short helper processes (they are counted, under "Processes started an hour", and not
 costed): the sampler counts a process only when two of its readings 5 s apart hold it. A cell a build cannot give
 reads **not measured**, never 0; a spread of a quarter of the mean or more is starred as not a figure to
@@ -365,10 +373,16 @@ are not those of a desktop; Windows only.
 ### What the CI measure does not tell
 
 - It is a GitHub-hosted runner: a shared VM that varies from one dispatch to the next, and from one runner to
-  another within one (the same build under the same load read 99 and 79 % of a core with 10 working tabs on a
-  2,445 and a 2,596 MHz processor, 178 and 147 at 25 tabs; beta.39 on 2,596 MHz twice read 134 and 132, 214
-  and 198: the two dispatches of runs 50041312030 (full) and 50060708450 (quick, windows of 20 s against 60 s), each
-  build's probes on a runner of its own; the evidence is two dispatches, not a measured law).
+  another within one. The same build under the same load has read up to 30 % apart between dispatches, even at the
+  same clock: with 10 working tabs, both at 2,596 MHz, beta.39 read 132.0 in run 50060708450 and 171.1 in run
+  50091864029, and 2.1.2 read 79.0 and 97.6 (both quick runs). Earlier, with each build's probes on a runner of its
+  own, 2.1.2 read 99 and 79 % of a core with 10 working tabs on a 2,445 and a 2,596 MHz processor, 178 and 147 at 25
+  tabs (runs 50041312030, full, and 50060708450, quick, windows of 20 s against 60 s). A processor figure therefore
+  compares only with the other builds of the SAME probes leg (one runner, one dispatch): the later optimisations
+  (PR 4, 5 and 6) are judged against the beta.39 column of their own dispatch, never against an earlier table. A clock
+  does not name a processor: in run 50091864029 an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz, so where only
+  the clock is known (the folders of run 50060708450 are such a case) the table prints "name not recorded" beside it,
+  and equal clocks are not taken as one processor. The evidence is three dispatches, not a measured law.
   Two runs of one build on one runner give the spread a cell is read against; a difference inside it is no
   difference. A table from `perf_quick` is a check that the harness runs, not a figure.
 - The day of run 50041312030 is not to be quoted: that run's own day report gives 2.1.3-beta.39 0.0 hook events a

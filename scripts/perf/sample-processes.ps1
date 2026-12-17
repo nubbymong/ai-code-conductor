@@ -73,7 +73,7 @@ $mhz = $null
 try { $mhz = [int](Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -Name '~MHz').'~MHz' } catch { $mhz = $null }
 $cyclesPerSec = [CccPerfCycles]::PerSecond(5, 100)
 # The processor's name, so a results folder says what it ran on (a runner is drawn for each leg, and the same build under the
-# same load reads up to a fifth apart on two processors).
+# same load has read up to 30 % apart between dispatches, even at the same clock; the clock alone does not name a processor).
 $cpuName = $null
 try { $cpuName = ("$((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)" -replace '\s+', ' ').Trim() } catch { $cpuName = $null }
 Emit @((@{

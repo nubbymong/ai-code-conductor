@@ -2623,8 +2623,9 @@ jobs:
   #     refused, with nothing run, unless their SHA-256 is the one pinned in
   #     scripts/perf/builds.json (checked after the download and again just
   #     before the installer runs). The probes leg runs every build in turn on
-  #     the SAME runner (a processor cell moved by up to a fifth with the
-  #     runner a build was drawn), 1, 10 and 25 tabs, and the whole round twice
+  #     the SAME runner (the same build has read up to 30 % apart between
+  #     dispatches, so a processor figure compares only with the other builds
+  #     of the same probes leg), 1, 10 and 25 tabs, and the whole round twice
   #     (A B C A B C): each run installs the build, measures it on a staging
   #     root of its own and uninstalls it (about 30 minutes a run, about 3
   #     hours for three builds, limited to 255 minutes); the day legs run ten

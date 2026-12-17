@@ -1,6 +1,6 @@
 /**
  * The perf measure's CI half (scripts/perf/ci-measure.cjs and scripts/perf/builds.json; 2.1.3-beta.40,
- * OPT40 PR 1): which legs a dispatch plans (one per build and part, the candidate only with its installer),
+ * OPT40 PR 1): which legs a dispatch plans (one probes leg for every build and one day leg for each, the candidate only with its installer),
  * the published installers pinned by SHA-256 and refused, before anything is run, when the sum is wrong,
  * and the arguments each leg gives the harness (every one of them accepted by run-matrix.cjs).
  *
@@ -190,7 +190,7 @@ describe('the legs a dispatch plans', () => {
   const plan = (env: Record<string, string | undefined>) => M.planLegs(env)
   const THREE = { PERF_BUILDS: '2.1.2,2.1.3-beta.39,candidate', WINDOWS_INSTALLER: 'true' }
 
-  // Review decision: a processor cell moved by up to a fifth with the runner a build was drawn, and the spread beside it is two
+  // Review decision: the same build has read up to 30 % apart between dispatches, even at the same clock, and the spread beside it is two
   // runs on one runner. So the probes of every build run on ONE runner, in turn, A B C A B C, and the day stays one leg a build.
   it('plans ONE probes leg for all the builds and one day leg for each, by default and in the order given', () => {
     const p = plan({})
