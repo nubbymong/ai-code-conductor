@@ -511,6 +511,24 @@ describe('copying', () => {
     expect(buttonNamed('Copy prompt')).toBeDefined()
   })
 
+  it('a list that comes back shorter than the open row\'s place at a show leaves the dialog standing, with no row open', async () => {
+    const page = (mode: 'visible' | 'hidden') => act(async () => { root.render(<Activity mode={mode}><EarlierAgents /></Activity>) })
+    await page('visible'); await flush()
+    await openDialog()
+    await openRow(1)
+    expect(q('earlier-agent-detail')).not.toBeNull()
+    // The saved folder changed while the page was away (a backup restored): one agent is left.
+    answer([DOCS])
+    await page('hidden')
+    await page('visible'); await flush()
+    expect(q('earlier-agents-dialog')).not.toBeNull()
+    expect(all('earlier-agent-row')).toHaveLength(1)
+    expect(q('earlier-agent-detail')).toBeNull()
+    // And the dialog still works: the one row opens.
+    await openRow(0)
+    expect(q('earlier-agent-detail')).not.toBeNull()
+  })
+
   it('a clipboard that refuses leaves the dialog as it was, and no Copied', async () => {
     writeText.mockImplementation(() => Promise.reject(new Error('blocked')))
     await mount()
