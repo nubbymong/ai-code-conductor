@@ -42,7 +42,7 @@ PR 3.
 - **Measured** (`title-bar-statuses-idle.test.tsx`, the same fixture on the unfolded bar
   and on this one, folded and pinned alike): timers after mount 2, after thirty minutes 1
   (unchanged); reads helper 31, machine status 31, machines list 11, provider status 1,
-  Sentinel state 1 (unchanged); commits diagnostics 40 to 21, provider 5, Sentinel 5.
+  Sentinel state 1 (unchanged); commits for twenty diagnostics pushes 40 to 20, for five provider pushes 5, for five Sentinel pushes 5.
 - **Guided tour** stops at the button, after Settings and before Help
   (`GuidedTour.tsx`, `data-tour="statuses"`).
 - **The built-app check** is `tests/e2e/title-bar-statuses.spec.ts`, a step of the

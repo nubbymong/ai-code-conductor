@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { StatusPin } from './StatusPin'
+import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 /** One row of the fly-out: a group, drawn as its cap (its logo and its parts, those that are on the bar shut) and its pin. */
 export interface FlyRow {
@@ -31,6 +32,8 @@ export function StatusFlyout({ id, open, rows, onTogglePin, onClose, buttonRef }
   const ref = useRef<HTMLDivElement | null>(null)
   const close = useRef(onClose)
   close.current = onClose
+  // It stands over the session area: a native pane (the browser, an account view) steps aside for it while it is open.
+  useMenuOccludesNativePanes(open)
 
   // Focus goes in as it opens: the first control that is not shut.
   useEffect(() => {
@@ -41,23 +44,14 @@ export function StatusFlyout({ id, open, rows, onTogglePin, onClose, buttonRef }
 
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.stopPropagation()
-      close.current(true)
-    }
     // A press outside closes it on the way down; the button's own press is left to its click (it toggles).
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node | null
       if (t && (ref.current?.contains(t) || buttonRef.current?.contains(t))) return
       close.current(false)
     }
-    document.addEventListener('keydown', onKey)
     document.addEventListener('mousedown', onDown)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.removeEventListener('mousedown', onDown)
-    }
+    return () => document.removeEventListener('mousedown', onDown)
   }, [open, buttonRef])
 
   return (
@@ -73,6 +67,14 @@ export function StatusFlyout({ id, open, rows, onTogglePin, onClose, buttonRef }
       inert={open ? undefined : true}
       data-testid="status-flyout"
       data-ux-id="status-flyout"
+      // Escape is heard where the focus is, in the fly-out: focus goes in as it opens and leaving closes it, so a key meant
+      // for the terminal in front of a hidden tab is never taken (no listener on the document).
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return
+        e.stopPropagation()
+        e.preventDefault()
+        close.current(true)
+      }}
       onBlur={(e) => {
         // Focus moving inside it, or to the button (whose own click toggles it), is not leaving.
         const next = e.relatedTarget as Node | null

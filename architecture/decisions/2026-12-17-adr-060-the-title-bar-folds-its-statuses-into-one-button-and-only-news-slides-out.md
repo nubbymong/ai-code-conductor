@@ -67,8 +67,8 @@ drawn.
 - **Measured, not claimed** (tests/unit/renderer/title-bar-statuses-idle.test.tsx, the
   same fixture on the bar before and after): timers after mount 2 and after thirty
   minutes 1, unchanged; reads of the helper 31, machine status 31, machines list 11,
-  provider status 1, Sentinel state 1, unchanged; React commits for the diagnostics
-  updates 40 before and 21 after, provider 5 and 5, Sentinel 5 and 5. Pinned or folded
+  provider status 1, Sentinel state 1, unchanged; React commits for twenty diagnostics
+  pushes 40 before and 20 after, provider 5 and 5, Sentinel 5 and 5. Pinned or folded
   gives the same figures.
 - PR 3 (not this one): the setup step (`statuses`, `sinceVersion` 2.1.3-beta.40)
   that asks a new install, and the Settings row that says the same, both reading and
