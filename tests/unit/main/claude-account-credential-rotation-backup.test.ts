@@ -19,7 +19,9 @@
 // before it backs up (tests/unit/claude-account-rotation-hardening.test.ts holds
 // that to its rules). Here the proof answers true at once, so this file stays a
 // file about WHEN a backup is made, and no folder's access list is read or
-// written (the real proof would run the access-list tool on a temp folder).
+// written (the real proof would run the access-list tool on a temp folder). The
+// proof having just been made, it has not lapsed either (the follower looks once
+// more, just before the backup, and holds back one that has).
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -42,6 +44,7 @@ vi.mock('../../../src/main/account-profiles', async (orig) => ({
   readProfileAccountEmail: () => 'same@account.test',
   backupProfileHomeToCanonical: (id: string) => backup(id),
   proveAccountIdentityFolder: async () => true,
+  credentialDirHardeningStartsIcacls: () => false,
 }))
 
 import * as identity from '../../../src/main/claude-account-identity'

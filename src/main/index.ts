@@ -753,9 +753,10 @@ if (!gotTheLock) {
     // throughout the session). One snapshot per UTC day, last 7 retained
     // under CONFIG/_backups/YYYY-MM-DD/. Non-fatal if it fails.
     try { snapshotConfig() } catch (err) { console.warn('[main] snapshotConfig failed:', err) }
-    // Then CONFIG itself is proved owner-only off the main thread, not waited
-    // for (2.1.3-beta.40), so the first config write once the window is up
-    // finds it proven. No start step waits or moves for it.
+    // Then CONFIG itself is proved owner-only beside the start, not waited for
+    // (2.1.3-beta.40; the wait for icacls is off the main thread, its start is
+    // not), so the first config write once the window is up finds it proven.
+    // No start step waits or moves for it.
     proveConfigDirOffThread()
 
     // U2: heal installs that carry a legacy GLOBAL statusLine stanza + planted

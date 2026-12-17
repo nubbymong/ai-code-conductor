@@ -5,7 +5,7 @@
 // v1.5.9 chip removal (whose source was the GLOBAL last-login at tick time).
 import fs, { promises as fsp } from 'node:fs'; import path from 'node:path'
 import { BrowserWindow } from 'electron'
-import { readProfileAccountEmail, getProfileConfigDir, sharedRoot, listProfiles, isValidProfileId, backupProfileHomeToCanonical, proveAccountIdentityFolder } from './account-profiles'
+import { readProfileAccountEmail, getProfileConfigDir, sharedRoot, listProfiles, isValidProfileId, backupProfileHomeToCanonical, proveAccountIdentityFolder, credentialDirHardeningStartsIcacls, getAccountIdentityDir } from './account-profiles'
 import { logWarn } from './debug-logger'
 import { hasTransientProfileConsumer } from './profile-consumers'
 import { IPC } from '../shared/ipc-channels'
@@ -431,12 +431,15 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   if (stamp !== seen.last) { seen.last = stamp; seen.armed = true; return } // still moving: look again next poll
   if (!seen.armed) return
   // The backup writes into the account's identity folder, which Windows must
-  // have shown owner-only first. That proof is asked off the main thread, HERE,
-  // so the backup's own check finds the folder proven and starts no icacls: it
-  // used to start one from this 5 s poll while the drive did not answer
-  // (15 Dec 2026, 22.9 s). Nothing is written into a folder that was not
-  // proven: the poll after this one asks again, three times, then once in
-  // ten minutes.
+  // have shown owner-only first. That proof is asked HERE, ahead of the backup,
+  // so the backup's own check finds the folder proven and WAITS for no icacls:
+  // it used to start one and wait from this 5 s poll while the drive did not
+  // answer (15 Dec 2026, 22.9 s). What leaves the main thread is the wait for
+  // the program to end; its start does not (execFile makes the process on the
+  // calling thread), and the backup's own file reads and writes are still
+  // here: a later change of the same lane moves the starts to a worker.
+  // Nothing is written into a folder that was not proven: the poll after this
+  // one asks again, three times, then once in ten minutes.
   if (seen.holdUntil !== null && performance.now() < seen.holdUntil) return
   const proven = await proveIdentityFolder(profileId)
   if (rotationStampByProfile.get(profileId) !== seen) return // the watch ended while the proof ran
@@ -449,6 +452,11 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   const after = await credentialRotationStamp(profileId)
   if (after === null || rotationStampByProfile.get(profileId) !== seen) return
   if (after !== seen.last) { seen.last = after; seen.armed = true; return }
+  // The proof is good for ten minutes, and the stat above can last as long as a
+  // stall does: a proof that lapsed meanwhile would make the backup's own check
+  // start icacls and wait for it, from this timer. Nothing awaits between this
+  // look and the backup. Lapsed: stay armed, the next poll proves again.
+  if (credentialDirHardeningStartsIcacls(getAccountIdentityDir(profileId))) return
   seen.armed = false
   try { backupProfileHomeToCanonical(profileId) } catch { /* best-effort, like the exit-time backup */ }
 }

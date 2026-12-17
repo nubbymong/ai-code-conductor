@@ -15,7 +15,7 @@
     },
     {
       "path": "tests/unit/architecture/access-list-starts.test.ts",
-      "reason": "Names icacls only in the messages and comments of a check that READS source files (git's tracked list, then each file's text) and counts the places that name hardenCredentialDir. It runs no program, reads or changes no access list, makes no link and writes nothing."
+      "reason": "Names icacls only in the messages and comments of a check that READS source files (it walks src/main with readdirSync and reads each .ts file's text) and counts the places that name hardenCredentialDir and hardenDirAclWindows. It runs no program, reads or changes no access list, makes no link and writes nothing."
     },
     {
       "path": "tests/unit/claude-account-rotation-hardening.test.ts",

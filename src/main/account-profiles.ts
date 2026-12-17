@@ -797,7 +797,9 @@ function runAclStepsHere<T>(steps: AclSteps<T>): T {
 }
 
 /** Run `steps` with each run started by execFile and awaited: the main
- *  thread is free while one runs. Rejects only if the sequence itself
+ *  thread does not WAIT while one runs. Its start is still made on this
+ *  thread (Windows creates the process inside the execFile call; see
+ *  hardenCredentialDirOffThread). Rejects only if the sequence itself
  *  throws, which it does not. */
 async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
   let r = steps.next()
@@ -1054,6 +1056,10 @@ const HARDENED_DIR_TTL_MS = 10 * 60 * 1000
  *  thread, by the next write that asks (hardenCredentialDirForWrite): 8 of the
  *  10 minutes, so that write meets a proof that has not lapsed yet. */
 const HARDENED_DIR_REPROVE_MS = 8 * 60 * 1000
+/** How many proofs made again may get NO list back (the drive did not answer)
+ *  before a write stops leaving the folder to a proof beside it and hardens it
+ *  as it always did: the folder's `failed` count in the memo. */
+const REPROOF_TRIES = 3
 /** Past this many folders the one remembered longest ago goes: a long run
  *  hardens a few folders per session, and none of them needs to stay. */
 const HARDENED_DIR_MEMO_MAX = 512
@@ -1100,11 +1106,18 @@ const HARDENED_DIR_MEMO_MAX = 512
  *     unchanged) it lets the write go on and proves it beside the write. That
  *     is the only way an entry is read after its ten minutes; every other
  *     call treats a lapsed entry as none.
+ *   * A proof made again that gets NO list back (the read did not end: the
+ *     drive did not answer, or the time limit came) says nothing about the
+ *     folder's rights. The entry stays, with its `failed` count up by one, so
+ *     the next write asks again beside itself, REPROOF_TRIES times in all;
+ *     after that the next write hardens the folder on the main thread as it
+ *     always did (inside the ten minutes the entry still answers, as it always
+ *     did). A read that DOES show another list ends the entry at once.
  *   * `forgetHardenedDir` drops one folder at once. `atomicWriteSecure` calls
  *     it for a write that failed, as do the two config writers that do not go
  *     through it (the session state and the saved price lists).
  */
-const provenOwnerOnlyDirs = new Map<string, { id: string; at: number }>()
+const provenOwnerOnlyDirs = new Map<string, { id: string; at: number; failed: number }>()
 
 /** How many times forgetHardenedDir has run: a read that began before the
  *  last one is not remembered (readAndProve). */
@@ -1136,7 +1149,7 @@ function noteProvenOwnerOnly(dir: string, idBefore: string | null): void {
     const oldest = provenOwnerOnlyDirs.keys().next()
     if (!oldest.done) provenOwnerOnlyDirs.delete(oldest.value)
   }
-  provenOwnerOnlyDirs.set(key, { id: idBefore, at: performance.now() })
+  provenOwnerOnlyDirs.set(key, { id: idBefore, at: performance.now(), failed: 0 })
 }
 
 /**
@@ -1152,6 +1165,16 @@ export function forgetHardenedDir(dir: string): void {
   try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
 }
 
+/** A read of `dir` that gave no list, counted against the proof still remembered
+ *  for it, if any (proofOfFolderForWrite stops leaving the folder to a proof
+ *  beside the write after REPROOF_TRIES of them). Never throws. */
+function noteProofReadFailed(dir: string): void {
+  try {
+    const known = provenOwnerOnlyDirs.get(folderKey(dir))
+    if (known) known.failed++
+  } catch { /* not a path: nothing was remembered for it */ }
+}
+
 /**
  * The read that begins every hardening of `dir`: its entries, and whether
  * they are the owner-only list. When they are, the folder is remembered
@@ -1165,11 +1188,20 @@ function* readAndProve(dir: string): AclSteps<{ entries: string[]; ownerOnly: bo
   const forgetsBefore = forgetsSoFar
   const entries = yield* readAclStep(dir)
   if (!windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) {
-    // A read that shows another list ends any proof still remembered for the
-    // folder (a proof made again before its ten minutes, hardenCredentialDirForWrite,
-    // reads one that is): it holds again only after the read that shows the
-    // owner-only list, as a folder that needed writing always did.
-    try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
+    if (entries.length === 0) {
+      // No list came back at all: the run did not end on its own with success
+      // (the drive did not answer, the time limit). That is not a list that
+      // shows other rights, and it says nothing against a proof remembered for
+      // the folder: it is counted against it (noteProofReadFailed) and the
+      // folder stays remembered as due.
+      noteProofReadFailed(dir)
+    } else {
+      // A read that shows another list ends any proof still remembered for the
+      // folder (a proof made again before its ten minutes, hardenCredentialDirForWrite,
+      // reads one that is): it holds again only after the read that shows the
+      // owner-only list, as a folder that needed writing always did.
+      try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
+    }
     return { entries, ownerOnly: false }
   }
   if (forgetsSoFar === forgetsBefore) noteProvenOwnerOnly(dir, idBefore)
@@ -1444,10 +1476,18 @@ export function hardenCredentialDir(dir: string): boolean {
 const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: boolean }>()
 
 /**
- * hardenCredentialDir without holding the main thread: on
+ * hardenCredentialDir without WAITING on the main thread: on
  * Windows the same sequence hardenDirAclWindows runs, with every icacls run
  * started by execFile and awaited (runAclStepsOffThread), the same answer and
  * the same memo; on POSIX the same chmod, which starts nothing.
+ *
+ * What leaves the main thread is the wait for each run to END. The START of
+ * each run does not: execFile makes the process on the calling thread, a few
+ * milliseconds on an ordinary day (measured on one PC at 2.4 to 10.6 ms for a
+ * small program) and not shown to be free of a stall when the drive does not
+ * answer. Starting the programs from a worker thread is a later change (FRZ40
+ * PR 2, on the file thread of PR 1); until then this is a shorter hold, not
+ * no hold.
  *
  * For the work a caller does AHEAD of a step that asks the memo, so that the
  * step finds the folder proven: the config folder's last writes at an exit
@@ -1478,9 +1518,12 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  *
  * With `again` a folder the memo still holds is proved once more rather than
  * answered true at once (hardenCredentialDirForWrite, from the 8th minute of
- * its ten): the sequence starts with the read, and if it does not end proven
- * the memo no longer holds the folder and a line says so, so the next write
- * hardens it as it always did. Without it, a remembered folder is answered true.
+ * its ten): the sequence starts with the read, and if it does not end proven a
+ * line says so (once per process). A read that showed another list has ended
+ * the memo's entry, so the next write hardens the folder as it always did; a
+ * read that got no list back leaves the entry, counted, and the next write
+ * asks again (REPROOF_TRIES in all). Without it, a remembered folder is
+ * answered true.
  *
  * Never rejects.
  */
@@ -1499,7 +1542,9 @@ export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterW
     try {
       const hardened = running ? await running.run : await runAclStepsOffThread(readThenHardenDirAcl(dir, spellings))
       if (readBack && hardened && !isProvenOwnerOnly(dir)) await runAclStepsOffThread(readAndProve(dir))
-      if (again && !hardened) noteReproofFailed()
+      // Said when the proof did not end proven: the sequence answered false, or
+      // it wrote and the read after the write could not show the owner-only list.
+      if (again && !(hardened && isProvenOwnerOnly(dir))) noteReproofFailed()
       return hardened
     } catch {
       if (again) noteReproofFailed()
@@ -1518,12 +1563,14 @@ let reproofFailedLogged = false
  *  again off the main thread: fixed words, never a path. Once per process: a
  *  folder that fails so fails at every write. */
 export const REPROOF_FAILED_LOG =
-  "[acl] a folder that was owner-only earlier could not be shown to be so again; the next write to it checks it first"
+  "[acl] a folder that was owner-only earlier could not be shown to be so again; the writes that follow ask again, and a folder that keeps failing is checked before its write"
 
 /** A proof made again (hardenCredentialDirOffThread with `again`) that did not
- *  end true: the line is written once. The folder is no longer remembered, so
- *  the next write hardens it as it always did: the read that did not show the
- *  owner-only list (a read that failed shows none) forgot it (readAndProve). */
+ *  end proven: the line is written once. What the next write does depends on
+ *  why (readAndProve): a read that showed another list ended the memo's entry,
+ *  so it hardens the folder as it always did; a read that got no list back
+ *  left the entry, counted, so it asks again beside itself until the count
+ *  reaches REPROOF_TRIES. */
 function noteReproofFailed(): void {
   if (reproofFailedLogged) return
   reproofFailedLogged = true
@@ -1546,9 +1593,20 @@ function noteReproofFailed(): void {
  *   - never proven in this run, or another folder at the path now (removed
  *     and made again, a link): hardenCredentialDir, exactly as before, on
  *     this thread, before the write.
- * A proof that does not end true is said once and the memo drops the folder
- * (noteReproofFailed), so the next write falls into the last case. Elsewhere
- * (POSIX), hardenCredentialDir: a chmod starts nothing. Never throws.
+ * A proof that does not end proven is said once (noteReproofFailed). If a read
+ * showed another list the memo has dropped the folder, so the next write falls
+ * into the last case. If the read got NO list back (the drive did not answer)
+ * the folder stays, counted, and the next write is in the second case again:
+ * it asks again beside itself, REPROOF_TRIES times in all, and only then
+ * falls into the last case, so a stall does not turn each write into a wait
+ * on this thread while it lasts. Elsewhere (POSIX), hardenCredentialDir: a
+ * chmod starts nothing. Never throws.
+ *
+ * The folder's proof is not limited in age by this: a write after a long quiet
+ * goes on and proves beside itself, and a list loosened from outside in that
+ * time is seen just after the write. That covers every file written to CONFIG,
+ * the two secret ones among them (the Conductor's secret and the saved SSH
+ * credentials).
  */
 export function hardenCredentialDirForWrite(dir: string): boolean {
   const proof = IS_POSIX ? 'none' : proofOfFolderForWrite(dir)
@@ -1563,8 +1621,9 @@ export function hardenCredentialDirForWrite(dir: string): boolean {
 /** What the memo holds for `dir`, as a write that goes on beside the proof
  *  needs it (hardenCredentialDirForWrite): 'fresh', proven in this run and
  *  less than 8 minutes ago; 'again', proven in this run, the same folder
- *  still, 8 minutes ago or more, inside the ten or past them; else 'none'. A
- *  folder is the same one by its file identity (one lstat). Starts nothing. */
+ *  still, 8 minutes ago or more, inside the ten or past them, and fewer than
+ *  REPROOF_TRIES proofs made again got no list back; else 'none'. A folder is
+ *  the same one by its file identity (one lstat). Starts nothing. */
 function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
   if (windowsAclPrincipals().length === 0) return 'none'
   let key: string
@@ -1572,7 +1631,8 @@ function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
   const known = provenOwnerOnlyDirs.get(key)
   if (!known || realFolderId(dir) !== known.id) return 'none'
   const age = performance.now() - known.at
-  return age >= 0 && age < HARDENED_DIR_REPROVE_MS ? 'fresh' : 'again'
+  if (age >= 0 && age < HARDENED_DIR_REPROVE_MS) return 'fresh'
+  return known.failed >= REPROOF_TRIES ? 'none' : 'again'
 }
 
 /**
@@ -1584,12 +1644,23 @@ function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
  * (hardenCredentialDirOffThread), elsewhere the chmod having taken. Nothing is
  * written INTO the folder here, and a folder that cannot be made (a link
  * where it should be) is not proven. Never rejects.
+ *
+ * The one other true: on Windows, for an account name icacls cannot take
+ * (windowsAclPrincipals is empty: a parenthesis in the name, for one), the
+ * folder's rights are never set or read by this app, and hardenCredentialDir
+ * answers false for it with no program started. The backup that follows
+ * writes only if the separate owner-only check every write into a sign-in
+ * folder passes (guardCredentialFolder) allows it, exactly as it did before
+ * the proof was asked ahead; the answer here says "go on to that check", not
+ * "proven". Holding the backup back for such a name would have stopped it
+ * for good.
  */
 export async function proveAccountIdentityFolder(id: string): Promise<boolean> {
   try {
     if (!isValidProfileId(id)) return false
     const dir = getAccountIdentityDir(id)
     mkdirSecure(dir)
+    if (!IS_POSIX && windowsAclPrincipals().length === 0) return true
     const hardened = await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
     return hardened && (IS_POSIX || isProvenOwnerOnly(dir))
   } catch {

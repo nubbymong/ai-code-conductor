@@ -14,7 +14,9 @@
 // WHAT IS COUNTED, per file under src/main: the code that names the function
 // hardenCredentialDir, as a call or as a value (comments, import lines and its
 // own declaration are left out). The off-thread and write-side variants have
-// names of their own and are not counted.
+// names of their own and are not counted. hardenDirAclWindows, which
+// hardenCredentialDir calls on Windows and which starts the same runs, is
+// counted the same way, so a new caller of it cannot go round the list.
 //
 // WHAT FAILS: a file that is not in the list, or whose count is over its number
 // (a new place that can start icacls on the main thread: use one of the off-thread
@@ -55,6 +57,14 @@ const FROZEN: Readonly<Record<string, { count: number; reason: string }>> = {
   },
 }
 
+/** The one place that may name hardenDirAclWindows (the Windows half of hardenCredentialDir), and why. */
+const FROZEN_DIRECT: Readonly<Record<string, { count: number; reason: string }>> = {
+  'src/main/account-profiles.ts': {
+    count: 1,
+    reason: 'hardenCredentialDir\'s Windows branch, which is the only caller: every other place reaches the sequence through hardenCredentialDir (counted above) or through the off-thread and write-side variants.',
+  },
+}
+
 /** Every .ts file under src/main, as paths from the repository root with forward slashes. */
 function mainFiles(): string[] {
   const out: string[] = []
@@ -69,24 +79,27 @@ function mainFiles(): string[] {
   return out.sort()
 }
 
-/** The lines of code in `text` that name hardenCredentialDir (not a longer name), counted by occurrence. */
-function namesOf(text: string): number {
+/** The lines of code in `text` that name `name` (not a longer name), counted by
+ *  occurrence; comments, import lines and the function's own declaration are left out. */
+function namesOf(text: string, name = 'hardenCredentialDir'): number {
   let n = 0
+  const declaration = new RegExp(`^export function ${name}\\(`)
+  const word = new RegExp(`\\b${name}\\b`, 'g')
   for (const raw of text.split(/\r?\n/)) {
     const t = raw.trim()
     if (t === '' || t.startsWith('*') || t.startsWith('//') || t.startsWith('/*')) continue
     if (/^(?:import|export)\s.*\bfrom\b/.test(t) || /^import\s/.test(t)) continue
-    if (/^export function hardenCredentialDir\(/.test(t)) continue
+    if (declaration.test(t)) continue
     const code = t.replace(/\/\*.*?\*\//g, '').replace(/\/\/.*$/, '')
-    n += (code.match(/\bhardenCredentialDir\b/g) ?? []).length
+    n += (code.match(word) ?? []).length
   }
   return n
 }
 
-function counts(): Map<string, number> {
+function counts(name = 'hardenCredentialDir'): Map<string, number> {
   const found = new Map<string, number>()
   for (const rel of mainFiles()) {
-    const n = namesOf(readFileSync(join(ROOT, rel), 'utf8'))
+    const n = namesOf(readFileSync(join(ROOT, rel), 'utf8'), name)
     if (n > 0) found.set(rel, n)
   }
   return found
@@ -108,8 +121,23 @@ describe('the places that can still start icacls on the main thread', () => {
     expect(problems).toEqual([])
   })
 
+  it('hardenDirAclWindows, the Windows half it calls, is named by hardenCredentialDir alone', () => {
+    const found = counts('hardenDirAclWindows')
+    const problems: string[] = []
+    for (const [file, n] of found) {
+      const frozen = FROZEN_DIRECT[file]
+      if (!frozen) problems.push(`${file}: ${n} place(s) name hardenDirAclWindows, which starts icacls and waits for it on the main thread. Go through hardenCredentialDirOffThread or hardenCredentialDirForWrite, or add the file with the reason.`)
+      else if (n > frozen.count) problems.push(`${file}: ${n} places name hardenDirAclWindows, the list holds ${frozen.count}.`)
+      else if (n < frozen.count) problems.push(`${file}: ${n} places name hardenDirAclWindows, the list holds ${frozen.count}: lower the number (the list only shrinks).`)
+    }
+    for (const file of Object.keys(FROZEN_DIRECT)) {
+      if (!found.has(file)) problems.push(`${file}: it names hardenDirAclWindows nowhere now; remove it from the list.`)
+    }
+    expect(problems).toEqual([])
+  })
+
   it('every entry says why, in a sentence', () => {
-    for (const [file, { reason }] of Object.entries(FROZEN)) {
+    for (const [file, { reason }] of [...Object.entries(FROZEN), ...Object.entries(FROZEN_DIRECT)]) {
       expect(reason.length, file).toBeGreaterThan(60)
     }
   })

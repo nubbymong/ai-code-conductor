@@ -16,7 +16,14 @@
 //   - two sessions on one profile make one proof per poll;
 //   - a watch that ended while the proof ran writes nothing; a proof that
 //     never answers does not hold the poll past 30 s;
-//   - the e-mail guard still refuses another account's sign-in.
+//   - the e-mail guard still refuses another account's sign-in;
+//   - a proof that lapses between the proof and the backup (the stamp is read
+//     again in between, and a stall can make that last as long as the proof's
+//     ten minutes) gives no backup that poll, and the backup's own check never
+//     starts icacls from the timer;
+//   - an account name icacls cannot take has nothing to prove the folder with:
+//     the follower goes on to the backup's own owner-only check, as it did
+//     before the proof was asked ahead, and no icacls starts.
 //
 // Host-safe: icacls and whoami are a fake in memory (`node:child_process` is
 // mocked, and every other program start throws); no access list on this
@@ -34,6 +41,8 @@ const h = vi.hoisted(() => ({
   home: '' as string,
   prove: null as null | ((id: string) => Promise<boolean>),
   backup: null as null | ((id: string) => void),
+  /** Set: the answer credentialDirHardeningStartsIcacls gives the follower (the proof lapsed, true). Null: false while the proof is the test's own, else the real memo's. */
+  lapsed: null as null | boolean,
   warns: [] as string[],
   /** The fake icacls: the folders it knows, by lower-cased resolved path, and every run, in order. */
   folders: new Map<string, { entries: string[] }>(),
@@ -105,11 +114,13 @@ vi.mock('../../src/main/account-profiles', async (orig) => {
     readProfileAccountEmail: (id: string) => (h.home ? 'same@account.test' : real.readProfileAccountEmail(id)),
     backupProfileHomeToCanonical: (id: string) => (h.backup ? h.backup(id) : real.backupProfileHomeToCanonical(id)),
     proveAccountIdentityFolder: (id: string) => (h.prove ? h.prove(id) : real.proveAccountIdentityFolder(id)),
+    credentialDirHardeningStartsIcacls: (dir: string) => (h.lapsed !== null ? h.lapsed : h.prove ? false : real.credentialDirHardeningStartsIcacls(dir)),
   }
 })
 
 import {
   _setRootsForTest, _resetAclStateForTest, createProfile, upsertProfile, getProfileConfigDir, getAccountIdentityDir, backupProfileHomeToCanonical,
+  proveAccountIdentityFolder, windowsAclPrincipals,
 } from '../../src/main/account-profiles'
 import * as identity from '../../src/main/claude-account-identity'
 
@@ -123,6 +134,7 @@ beforeEach(() => {
   h.home = ''
   h.prove = null
   h.backup = null
+  h.lapsed = null
   h.warns.length = 0
   h.calls.length = 0
   h.folders.clear()
@@ -248,6 +260,26 @@ describe('the rotation follower proves the identity folder before it backs up', 
     expect(backedUp, 'one rotation, one backup').toBe(1)
   })
 
+  it('a proof that lapsed while the credential was looked at again: no backup that poll and it stays armed; the next poll proves again and backs up', async () => {
+    let asked = 0
+    let backedUp = 0
+    h.prove = async () => { asked++; return true }
+    h.backup = () => { backedUp++ }
+    await armed()
+
+    h.lapsed = true // the ten minutes ran out between the proof and the backup
+    await poll()
+    expect(asked).toBe(1)
+    expect(backedUp, 'the backup\'s own check would have started icacls from this timer').toBe(0)
+
+    h.lapsed = false
+    await poll()
+    expect(asked, 'proved again at the next poll').toBe(2)
+    expect(backedUp, 'and the backup the credential was waiting for').toBe(1)
+    await poll()
+    expect(backedUp, 'one rotation, one backup').toBe(1)
+  })
+
   it('two sessions on one profile make one proof and one backup', async () => {
     let asked = 0
     let backedUp = 0
@@ -354,6 +386,53 @@ describe('the real backup after a rotation', () => {
     expect(canonicalAtFirstProof, 'nothing was written before the proof began').toBe('synthetic-a-old')
     expect(canonical(id), 'the rotation was backed up').toBe('synthetic-a-new')
     identity.stopWatchingAccountIdentity('real-1')
+  })
+
+  it.runIf(process.platform === 'win32')('a proof that lapses while the follower reads the credential again: no backup that poll and no icacls on the main thread; the next poll proves again and backs up', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] })
+    const id = account()
+    identity.startWatchingAccountIdentity('real-4', id)
+    await poll()
+    writeCredentials(id, 'synthetic-a-new')
+    await poll() // seen moving
+    _resetAclStateForTest()
+    h.calls.length = 0
+
+    // The follower looks at the credential's stamp twice in the settled poll: before the
+    // proof and after it. A stall makes the second look last as long as the proof's ten
+    // minutes, so the proof made a moment ago is 10 minutes old when it returns.
+    const realStat = fs.promises.stat.bind(fs.promises)
+    let slowLooks = true
+    let looks = 0
+    vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: fs.PathLike, ...rest: unknown[]) => {
+      if (slowLooks && String(p).endsWith('.credentials.json') && ++looks === 2) vi.advanceTimersByTime(TEN_MINUTES)
+      return (realStat as (...a: unknown[]) => Promise<fs.Stats>)(p, ...rest)
+    }) as unknown as typeof fs.promises.stat)
+
+    await poll()
+    expect(looks, 'the follower looked twice').toBe(2)
+    expect(h.calls.filter((c) => c.kind === 'async' && c.program === 'icacls.exe').length, 'the folder was proven off the thread').toBeGreaterThan(0)
+    expect(h.calls.filter((c) => c.kind === 'sync'), 'no icacls on the main thread').toEqual([])
+    expect(canonical(id), 'no backup on the poll whose proof had lapsed').toBe('synthetic-a-old')
+
+    slowLooks = false
+    h.calls.length = 0
+    await poll()
+    expect(h.calls.filter((c) => c.kind === 'sync'), 'no icacls on the main thread at the next poll either').toEqual([])
+    expect(h.calls.filter((c) => c.kind === 'async' && c.program === 'icacls.exe').length, 'proved again').toBeGreaterThan(0)
+    expect(canonical(id), 'the rotation was backed up').toBe('synthetic-a-new')
+    identity.stopWatchingAccountIdentity('real-4')
+  })
+
+  it.runIf(process.platform === 'win32')('an account name icacls cannot take has no name to prove the folder with: the folder is let on to the backup\'s own check and no icacls starts', async () => {
+    const id = account()
+    // A parenthesis in the name: windowsAclPrincipals refuses it, so there is no name to give icacls.
+    vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: 'dev (x)', uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
+    _resetAclStateForTest()
+    expect(windowsAclPrincipals(), 'no name to prove with').toEqual([])
+    h.calls.length = 0
+    await expect(proveAccountIdentityFolder(id)).resolves.toBe(true)
+    expect(h.calls, 'nothing is read or written, on either thread').toEqual([])
   })
 
   it('the e-mail guard still refuses another account: the proof is made, nothing is written', async () => {

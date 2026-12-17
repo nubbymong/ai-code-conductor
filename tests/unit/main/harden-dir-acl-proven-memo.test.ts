@@ -719,50 +719,120 @@ describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof ma
     expect(h.calls).toEqual([])
   })
 
-  it('a proof made again inside the ten minutes that fails leaves nothing remembered: the next write, still inside them, hardens as today', async () => {
+  // The drive that does not answer gives no list at all (the read does not end
+  // on its own with success). That says nothing against a proof the folder had:
+  // a list that shows OTHER rights is a different thing and ends it at once.
+  const stalled = (f: Folder) => { f.unreadable = true; f.refuseWrites = true }
+  const answering = (f: Folder) => { f.unreadable = false; f.refuseWrites = false }
+
+  it('a proof made again that gets no list back leaves the folder due: once it answers again, the next write proves it beside itself and nothing runs on this thread', async () => {
     const { f } = provenConfig()
-    f.unreadable = true
-    f.refuseWrites = true
+    stalled(f)
     vi.advanceTimersByTime(EIGHT_MINUTES + 60_000)
     ensureConfigDir()
     expect(onMainThread(), 'the write is not held').toBe(0)
     await settle()
     expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
 
-    f.unreadable = false
-    f.refuseWrites = false
+    answering(f)
     resetCounts()
-    // Nine minutes in: the first proof would still have been good for another one.
-    expect(started(() => ensureConfigDir()), 'the next write reads the folder here').toBeGreaterThanOrEqual(1)
-    expect(h.asyncCalls, 'and does not leave it to a proof made beside it').toBe(0)
+    // Nine minutes in: the folder is still remembered, as due, and the write is not held for it.
+    ensureConfigDir()
+    expect(onMainThread(), 'the next write does not read the folder here').toBe(0)
+    await settle()
+    expect(h.asyncReads, 'it asks again beside the write').toBe(1)
+    expect(onMainThread()).toBe(0)
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'proven again: remembered').toBe(0)
+    expect(h.asyncCalls).toBe(0)
   })
 
-  it('a proof that fails is said once and the next write hardens as today', async () => {
+  it('three proofs in a row that get no list back are asked beside the writes, said once, and the fourth write hardens the folder as it did before', async () => {
     const { f } = provenConfig()
-    f.unreadable = true
-    f.refuseWrites = true
+    stalled(f)
     vi.advanceTimersByTime(ELEVEN_MINUTES)
+    for (let i = 1; i <= 3; i++) {
+      resetCounts()
+      ensureConfigDir()
+      expect(onMainThread(), `write ${i}: not held`).toBe(0)
+      await settle()
+      expect(h.asyncReads, `write ${i}: a proof asked beside it`).toBe(1)
+      expect(onMainThread(), `write ${i}`).toBe(0)
+    }
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG), 'said once, not three times').toHaveLength(1)
+
+    // Three misses: the folder answers again, and the next write meets no proof it may lean on.
+    answering(f)
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'the fourth write reads it on this thread').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls).toBe(0)
+    expect(started(() => ensureConfigDir()), 'then remembered again').toBe(0)
+
+    // Failing again is not said again.
+    stalled(f)
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    ensureConfigDir()
+    await settle()
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
+  })
+
+  it('a proof that holds clears the count: after two misses and a good proof, three more misses are asked beside the writes again', async () => {
+    const { f } = provenConfig()
+    stalled(f)
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    for (let i = 0; i < 2; i++) { ensureConfigDir(); await settle() }
+    answering(f)
+    ensureConfigDir() // the third ask finds the folder owner-only: remembered, count cleared
+    await settle()
+    resetCounts()
+    expect(started(() => ensureConfigDir())).toBe(0)
+
+    stalled(f)
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    for (let i = 1; i <= 3; i++) {
+      resetCounts()
+      ensureConfigDir()
+      expect(onMainThread(), `write ${i} after the good proof`).toBe(0)
+      await settle()
+      expect(h.asyncReads, `write ${i} after the good proof`).toBe(1)
+    }
+  })
+
+  it('a read that shows ANOTHER list ends the proof at once, repaired or not: the next write hardens on this thread, with no proof asked beside it', async () => {
+    const { f } = provenConfig()
+    f.entries = [...ownerOnly(), '(A;OICI;FA;;;AU)'] // loosened from outside
+    f.refuseWrites = true // and it cannot be repaired
+    vi.advanceTimersByTime(EIGHT_MINUTES + 60_000)
     ensureConfigDir()
     expect(onMainThread(), 'the write is not held').toBe(0)
     await settle()
     expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
 
-    // The folder answers again: the next write meets no memo and reads it on this thread.
-    f.unreadable = false
-    f.refuseWrites = false
     resetCounts()
-    expect(started(() => ensureConfigDir()), 'the next write').toBeGreaterThanOrEqual(1)
+    expect(started(() => ensureConfigDir()), 'a list that shows other rights is not a stall').toBeGreaterThanOrEqual(1)
     expect(h.asyncCalls).toBe(0)
-    expect(started(() => ensureConfigDir()), 'then remembered again').toBe(0)
-
-    // Failing again is not said again.
-    f.unreadable = true
-    f.refuseWrites = true
-    vi.advanceTimersByTime(ELEVEN_MINUTES)
-    ensureConfigDir()
-    await settle()
-    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
   })
+
+  it('a loosened list that is repaired but whose read after the write cannot be read: said once, and the next write hardens on this thread', async () => {
+    const { f } = provenConfig()
+    f.entries = [...ownerOnly(), '(A;OICI;FA;;;AU)']
+    vi.advanceTimersByTime(EIGHT_MINUTES)
+    // Only the proof's second read (the one after its write) gets no list.
+    h.onCall = () => { if (h.asyncReads === 2) f.unreadable = true }
+    ensureConfigDir()
+    expect(onMainThread()).toBe(0)
+    await settle()
+    expect(f.writes, 'the loosened list was repaired').toBe(1)
+    expect(h.asyncReads, 'the read that showed it, then the read after the write').toBe(2)
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG), 'a proof that did not end proven is said').toHaveLength(1)
+
+    h.onCall = null
+    f.unreadable = false
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'nothing is remembered: the next write reads here').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls).toBe(0)
+  })
+
 })
 
 describe.runIf(process.platform === 'win32')('a call that starts icacls is named to the jank detector', () => {
