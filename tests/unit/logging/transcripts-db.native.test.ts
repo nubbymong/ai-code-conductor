@@ -11,6 +11,7 @@ import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
+import { normaliseClaudeFolder } from '../../../src/main/logging/claude-folder-key'
 import type { TranscriptsDb } from '../../../src/main/logging/transcripts-db'
 
 type Msg = {
@@ -72,6 +73,12 @@ describe('transcripts-db', () => {
     ...over,
   })
 
+  // The conversation model of what the tests stored: bind a file to a run first (a run with no file has no conversation).
+  const buildModel = (): void => {
+    const deps = { classify: () => 'message', fileKey: (p: string) => p.split('/').pop() ?? p }
+    for (let i = 0; i < 20 && db.buildStep(5, deps).state !== 'done'; i++) { /* step */ }
+  }
+
   // -------------------------------------------------------------------------
   // 1. schema + reopen
   // -------------------------------------------------------------------------
@@ -96,7 +103,8 @@ describe('transcripts-db', () => {
       }
     })()
     expect(metaValue).toBe('1')
-    expect(tables).toEqual(expect.arrayContaining(['runs', 'transcripts', 'messages', 'meta', 'rail_buckets']))
+    expect(tables).toEqual(expect.arrayContaining(['runs', 'transcripts', 'messages', 'meta', 'conversations', 'conversation_files', 'conversation_spans']))
+    expect(tables).not.toContain('rail_buckets')
     // LOG1: a file made by this build gives space back (INCREMENTAL = 2) from the start.
     expect(autoVacuum).toBe(2)
 
@@ -275,10 +283,11 @@ describe('transcripts-db', () => {
     expect(db.nextIdx(r2)).toBe(0)
   })
 
-  it('appendMessages throws FOREIGN KEY constraint when the run has been deleted by deleteSlot', () => {
+  it('appendMessages throws FOREIGN KEY constraint when the run has been deleted by clear all', () => {
     const r1 = db.insertRun(runMeta({ configId: 'cfgFK', startedAt: 100 }))
     db.appendMessages(r1, [msg(0)])
-    db.deleteSlot({ configId: 'cfgFK' })
+    db.closeRun('s1', 150, 'exited')
+    db.clearAll()
     // The run no longer exists — FOREIGN KEY constraint must fire
     expect(() => db.appendMessages(r1, [msg(1)])).toThrow()
   })
@@ -293,7 +302,7 @@ describe('transcripts-db', () => {
     const r2 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 200 }))
     db.appendMessages(r2, [msg(0)])
 
-    const page = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 10 })
+    const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })
     expect(page.map((p) => p.kind)).toEqual(['message', 'relaunch', 'message'])
     expect(page[0]).toMatchObject({ runId: r1, idx: 0 })
     // synthesized relaunch row: idx -1, ts = next run's startedAt, system/empty
@@ -308,14 +317,14 @@ describe('transcripts-db', () => {
     db.appendMessages(r2, [msg(0), msg(1), msg(2)])
 
     // last 2 — both inside r2, no boundary spanned, no relaunch row
-    const last2 = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 2 })
+    const last2 = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 2 })
     expect(last2.map((p) => [p.runId, p.idx])).toEqual([
       [r2, 1],
       [r2, 2],
     ])
 
     // last 4 — spans the boundary: 4 stored + 1 relaunch = 5 rows
-    const last4 = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 4 })
+    const last4 = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 4 })
     expect(last4.length).toBe(5)
     expect(last4.filter((p) => p.kind !== 'relaunch').length).toBe(4)
     expect(last4.map((p) => [p.runId, p.idx])).toEqual([
@@ -327,7 +336,7 @@ describe('transcripts-db', () => {
     ])
 
     // limit larger than total — everything, one relaunch row
-    const all = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 100 })
+    const all = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 100 })
     expect(all.filter((p) => p.kind !== 'relaunch').length).toBe(6)
     expect(all.filter((p) => p.kind === 'relaunch').length).toBe(1)
   })
@@ -340,7 +349,7 @@ describe('transcripts-db', () => {
 
     // strictly BEFORE (r2, 1): nearest 3 = r1m1, r1m2, r2m0 — ascending, boundary stitched
     const older = db.readMessagesPage(
-      { configId: 'cfg1' },
+      { sessionId: 's1' },
       { anchor: { runId: r2, idx: 1 }, dir: 'older', limit: 3 },
     )
     expect(older.map((p) => [p.runId, p.idx])).toEqual([
@@ -352,7 +361,7 @@ describe('transcripts-db', () => {
 
     // strictly AFTER (r1, 1): first 2 = r1m2, r2m0 — boundary stitched
     const newer = db.readMessagesPage(
-      { configId: 'cfg1' },
+      { sessionId: 's1' },
       { anchor: { runId: r1, idx: 1 }, dir: 'newer', limit: 2 },
     )
     expect(newer.map((p) => [p.runId, p.idx])).toEqual([
@@ -363,11 +372,11 @@ describe('transcripts-db', () => {
 
     // older from the very first message — nothing before it
     expect(
-      db.readMessagesPage({ configId: 'cfg1' }, { anchor: { runId: r1, idx: 0 }, dir: 'older', limit: 5 }),
+      db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 0 }, dir: 'older', limit: 5 }),
     ).toEqual([])
 
     // newer from the tail anchor — nothing after the tail
-    expect(db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'newer', limit: 5 })).toEqual([])
+    expect(db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'newer', limit: 5 })).toEqual([])
   })
 
   it('scopes by sessionId (configId-null runs) and isolates scopes; ties on startedAt break by runId', () => {
@@ -388,12 +397,12 @@ describe('transcripts-db', () => {
       [r2, 0],
     ])
 
-    // configId scope isolation
-    const otherPage = db.readMessagesPage({ configId: 'cfgOther' }, { anchor: 'tail', dir: 'older', limit: 10 })
+    // another session is not in the scope
+    const otherPage = db.readMessagesPage({ sessionId: 'sy' }, { anchor: 'tail', dir: 'older', limit: 10 })
     expect(otherPage.map((p) => [p.runId, p.idx])).toEqual([[other, 0]])
 
     // unknown scope → empty
-    expect(db.readMessagesPage({ configId: 'nope' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+    expect(db.readMessagesPage({ sessionId: 'nope' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
   })
 
   it('page-seam divider: older page ending exactly at a run boundary appends a trailing divider', () => {
@@ -407,7 +416,7 @@ describe('transcripts-db', () => {
 
     // tail page = exactly r2
     const tailPage = db.readMessagesPage(
-      { configId: 'cfgSeam' },
+      { sessionId: 's1' },
       { anchor: 'tail', dir: 'older', limit: 3 },
     )
     expect(tailPage.map((p) => [p.runId, p.idx])).toEqual([
@@ -418,7 +427,7 @@ describe('transcripts-db', () => {
 
     // older page anchored at r2,m0 — returns r1m0..r1m2, ends at r1 while anchor is in r2 → trailing divider
     const olderPage = db.readMessagesPage(
-      { configId: 'cfgSeam' },
+      { sessionId: 's1' },
       { anchor: { runId: r2, idx: 0 }, dir: 'older', limit: 3 },
     )
     expect(olderPage.map((p) => [p.runId, p.idx])).toEqual([
@@ -439,7 +448,7 @@ describe('transcripts-db', () => {
     db.appendMessages(r2, [msg(0), msg(1), msg(2)])
 
     const newerPage = db.readMessagesPage(
-      { configId: 'cfgSeam2' },
+      { sessionId: 's1' },
       { anchor: { runId: r1, idx: 2 }, dir: 'newer', limit: 3 },
     )
     expect(newerPage.map((p) => [p.runId, p.idx])).toEqual([
@@ -460,7 +469,7 @@ describe('transcripts-db', () => {
     // Anchor on the divider row (idx=-1) that lives at r2; dir=older
     // → page is all of r1; anchor.idx === -1, so NO trailing divider appended
     const olderFromDivider = db.readMessagesPage(
-      { configId: 'cfgSeam3' },
+      { sessionId: 's1' },
       { anchor: { runId: r2, idx: -1 }, dir: 'older', limit: 10 },
     )
     expect(olderFromDivider.filter((p) => p.kind === 'relaunch').length).toBe(0)
@@ -478,7 +487,7 @@ describe('transcripts-db', () => {
     const rC = db.insertRun(runMeta({ configId: 'cfgABC', startedAt: 300 }))
     db.appendMessages(rC, [msg(0), msg(1)])
 
-    const page = db.readMessagesPage({ configId: 'cfgABC' }, { anchor: 'tail', dir: 'older', limit: 100 })
+    const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 100 })
     // rB contributes nothing → one divider between A and C
     expect(page.filter((p) => p.kind === 'relaunch').length).toBe(1)
     const kinds = page.map((p) => p.kind)
@@ -487,80 +496,30 @@ describe('transcripts-db', () => {
   })
 
   // -------------------------------------------------------------------------
-  // 7. turnSummary
-  // -------------------------------------------------------------------------
-
-  it('turnSummary returns one item a bucket of 32 rows from the rail summary, in stitched order, without content (LOG1)', () => {
-    const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
-    db.appendMessages(r1, Array.from({ length: 70 }, (_, i) => {
-      if (i >= 32 && i < 52) return msg(i, { role: 'assistant', kind: 'tool_call', toolName: 'Bash', content: '' })
-      if (i >= 64 && i % 2 === 1) return msg(i, { role: 'system', kind: 'clear', content: '' })
-      return msg(i)
-    }))
-    const r2 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 200 }))
-    db.appendMessages(r2, [msg(0)])
-
-    const summ = db.turnSummary({ configId: 'cfg1' })
-    // Run 1's idx 0..31 are one bucket, 32..63 the next, 64..69 the third; run 2 has one.
-    expect(summ.map((s) => [s.runId, s.idx, s.kind])).toEqual([
-      [r1, 0, 'message'],
-      [r1, 32, 'tool_call'],
-      [r1, 64, 'message'], // 3 messages and 3 clears tie: message first
-      [r2, 0, 'message'],
-    ])
-    expect(summ[1]).toEqual({ runId: r1, idx: 32, role: '', kind: 'tool_call', ts: 1032, toolName: null })
-    expect(Object.keys(summ[1]).sort()).toEqual(['idx', 'kind', 'role', 'runId', 'toolName', 'ts'])
-    // Each idx is a stored row's (a click on a rail cell can jump to it).
-    for (const s of summ) {
-      const n = inspect((raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM messages WHERE runId = ? AND idx = ?`).get(s.runId, s.idx) as { c: number }).c)
-      expect(n).toBe(1)
-    }
-
-    // sessionId scope works too
-    expect(db.turnSummary({ sessionId: 's1' }).length).toBe(4)
-  })
-
-  it('the rail never reads messages: a scope of 100,000 rows in 3 runs gives at most 2000 items, and the same items once its messages are gone (LOG1)', () => {
-    const runs = [1, 2, 3].map((n) => db.insertRun(runMeta({ configId: 'big', sessionId: `big${n}`, startedAt: 100 * n })))
-    inspect((raw) => {
-      const ins = raw.prepare(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-        INSERT INTO messages (runId, idx, ts, role, kind, content) SELECT ?, i, 1000 + i, 'user', 'message', 'row ' || i FROM n`)
-      ins.run(33_332, runs[0])
-      ins.run(33_332, runs[1])
-      ins.run(33_333, runs[2])
-    })
-    const items = db.turnSummary({ configId: 'big' })
-    expect(items.length).toBeGreaterThan(1000)
-    expect(items.length).toBeLessThanOrEqual(2000)
-    expect(new Set(items.map((i) => i.runId))).toEqual(new Set(runs))
-    // The messages of the scope go (the summary's foreign key is to runs, so it stays).
-    inspect((raw) => raw.prepare(`DELETE FROM messages WHERE runId IN (?, ?, ?)`).run(...runs))
-    expect(inspect((raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM messages`).get() as { c: number }).c)).toBe(0)
-    expect(db.turnSummary({ configId: 'big' })).toEqual(items)
-  }, 120_000)
-
-  // -------------------------------------------------------------------------
   // 8. searchMessages (FTS)
   // -------------------------------------------------------------------------
 
-  it('searchMessages finds content via FTS and returns (runId, idx) + snippet + scope ids', () => {
+  it('searchMessages finds content via FTS and returns (runId, idx) + snippet + the conversation it is placed in', () => {
     const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
+    db.bindTranscript(r1, 'C:/t/one.jsonl', { confidence: 'exact', parserVersion: 3 })
     db.appendMessages(r1, [msg(0, { content: 'deploy AND release uniqueneedle done' })])
+    const r2 = db.insertRun(runMeta({ sessionId: 's2', configId: 'cfg1', startedAt: 200 }))
+    db.bindTranscript(r2, 'C:/t/two.jsonl', { confidence: 'exact', parserVersion: 3 })
+    db.appendMessages(
+      r2,
+      Array.from({ length: 5 }, (_, i) => msg(i, { content: `sharedterm ${i}` })),
+    )
+    buildModel()
 
     const hits = db.searchMessages('uniqueneedle')
     expect(hits.length).toBe(1)
-    expect(hits[0]).toMatchObject({ runId: r1, idx: 0, configId: 'cfg1', sessionId: 's1' })
+    expect(hits[0]).toMatchObject({ runId: r1, idx: 0, conversationId: db.conversationForSession('s1')?.conversationId, role: 'user' })
     expect(hits[0].snippet).toContain('uniqueneedle')
 
     // bare FTS operator word matches literally (token double-quoting)
     expect(db.searchMessages('AND').length).toBe(1)
 
     // limit respected
-    const r2 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 200 }))
-    db.appendMessages(
-      r2,
-      Array.from({ length: 5 }, (_, i) => msg(i, { content: `sharedterm ${i}` })),
-    )
     expect(db.searchMessages('sharedterm', 3).length).toBe(3)
   })
 
@@ -572,96 +531,6 @@ describe('transcripts-db', () => {
     expect(() => db.searchMessages('foo(bar')).not.toThrow()
     expect(() => db.searchMessages('"unbalanced')).not.toThrow()
     expect(() => db.searchMessages('  ')).not.toThrow()
-  })
-
-  // -------------------------------------------------------------------------
-  // 9. listSlots + deleteSlot
-  // -------------------------------------------------------------------------
-
-  it('listSlots groups per configId with orphan:<sessionId> rows for configId-null runs', () => {
-    // cfgA: two runs of sessionId s1; identity fields come from the LATEST run
-    const a1 = db.insertRun(runMeta({ configId: 'cfgA', configLabel: 'Slot A', startedAt: 100 }))
-    db.appendMessages(a1, [msg(0)])
-    db.closeRun('s1', 150, 'exited')
-    const a2 = db.insertRun(
-      runMeta({ configId: 'cfgA', configLabel: 'Slot A v2', accountEmail: 'a@example.com', startedAt: 200 }),
-    )
-    db.appendMessages(a2, [msg(0), msg(1)])
-    db.closeRun('s1', 250, 'exited')
-
-    // orphan: configId-null run of sessionId s2
-    const o1 = db.insertRun(runMeta({ sessionId: 's2', startedAt: 300 }))
-    db.appendMessages(o1, [msg(0)])
-
-    const slots = db.listSlots()
-    expect(slots.length).toBe(2)
-
-    const slotA = slots.find((s) => s.slotKey === 'cfgA')!
-    expect(slotA).toMatchObject({
-      configId: 'cfgA',
-      configLabel: 'Slot A v2',
-      accountEmail: 'a@example.com',
-      lastActive: 250,
-      runCount: 2,
-      messageCount: 3,
-    })
-
-    const orphan = slots.find((s) => s.slotKey === 'orphan:s2')!
-    expect(orphan).toMatchObject({
-      configId: null,
-      lastActive: 300,
-      runCount: 1,
-      messageCount: 1,
-    })
-  })
-
-  it('deleteSlot by configId cascades messages + transcripts (and their FTS rows)', () => {
-    const a1 = db.insertRun(runMeta({ configId: 'cfgA', startedAt: 100 }))
-    db.appendMessages(a1, [msg(0, { content: 'cascadetoken alpha' })])
-    db.bindTranscript(a1, 'C:/t/a1.jsonl', { confidence: 'exact', parserVersion: 1 })
-    db.closeRun('s1', 150, 'exited')
-    const a2 = db.insertRun(runMeta({ configId: 'cfgA', startedAt: 200 }))
-    db.appendMessages(a2, [msg(0), msg(1)])
-    db.closeRun('s1', 250, 'exited')
-
-    const o1 = db.insertRun(runMeta({ sessionId: 's2', startedAt: 300 }))
-    db.appendMessages(o1, [msg(0)])
-
-    expect(db.searchMessages('cascadetoken').length).toBe(1)
-
-    const res = db.deleteSlot({ configId: 'cfgA' })
-    expect(res).toEqual({ deletedRuns: 2, deletedMessages: 3 })
-
-    // FTS rows gone (delete triggers fired through the FK cascade).
-    // Verify via direct FTS table query so a JOIN bug can't mask orphan rows.
-    const ftsDirect = inspect(
-      (raw) =>
-        (
-          raw
-            .prepare(`SELECT count(*) AS c FROM messages_fts WHERE messages_fts MATCH ?`)
-            .get('"cascadetoken"') as { c: number }
-        ).c,
-    )
-    expect(ftsDirect).toBe(0)
-    expect(db.searchMessages('cascadetoken')).toEqual([])
-    // transcripts cascaded
-    const tCount = inspect(
-      (raw) => (raw.prepare(`SELECT COUNT(*) AS c FROM transcripts`).get() as { c: number }).c,
-    )
-    expect(tCount).toBe(0)
-    // the orphan slot is untouched
-    expect(db.listSlots().map((s) => s.slotKey)).toEqual(['orphan:s2'])
-  })
-
-  it('deleteSlot by sessionId removes that slot instance only', () => {
-    const r1 = db.insertRun(runMeta({ sessionId: 'sx', startedAt: 100 }))
-    db.appendMessages(r1, [msg(0)])
-    const keep = db.insertRun(runMeta({ sessionId: 'sy', startedAt: 200 }))
-    db.appendMessages(keep, [msg(0)])
-
-    const res = db.deleteSlot({ sessionId: 'sx' })
-    expect(res).toEqual({ deletedRuns: 1, deletedMessages: 1 })
-    expect(db.listSlots().map((s) => s.slotKey)).toEqual(['orphan:sy'])
   })
 
   // -------------------------------------------------------------------------
@@ -743,7 +612,8 @@ describe('transcripts-db', () => {
   it('checkpoint() runs without throwing and the db remains usable', () => {
     const r1 = db.insertRun(runMeta())
     db.appendMessages(r1, [msg(0)])
-    db.deleteSlot({ sessionId: 's1' })
+    db.closeRun('s1', 150, 'exited')
+    db.clearAll()
     expect(() => db.checkpoint()).not.toThrow()
     // db is still functional after checkpoint
     expect(() => db.insertRun(runMeta())).not.toThrow()
@@ -867,10 +737,10 @@ describe('transcripts-db', () => {
   })
 
   // -------------------------------------------------------------------------
-  // sessionActivity + sessionConfig
+  // sessionActivity
   // -------------------------------------------------------------------------
 
-  describe('sessionActivity + sessionConfig', () => {
+  describe('sessionActivity', () => {
     it('sessionActivity groups by sessionId with lastActive = MAX(COALESCE(endedAt, startedAt)) and latest-run projectCwd', () => {
       // s1: two runs — first closed (endedAt=1500), second open (startedAt=2000, no endedAt)
       // lastActive for s1 = MAX(COALESCE(1500,1000), COALESCE(null,2000)) = MAX(1500, 2000) = 2000
@@ -898,17 +768,6 @@ describe('transcripts-db', () => {
       // s1 appears before s2 (DESC lastActive)
       expect(rows[0].sessionId).toBe('s1')
       expect(rows[1].sessionId).toBe('s2')
-    })
-
-    it('sessionConfig returns latest configId, null configId for orphans, null for unknown session', () => {
-      // s1 with configId 'cfg-a'
-      db.insertRun(runMeta({ sessionId: 's1', configId: 'cfg-a', startedAt: 100 }))
-      // s2 with configId null (orphan)
-      db.insertRun(runMeta({ sessionId: 's2', startedAt: 200 }))
-
-      expect(db.sessionConfig('s1')).toEqual({ configId: 'cfg-a' })
-      expect(db.sessionConfig('s2')).toEqual({ configId: null })
-      expect(db.sessionConfig('nope')).toBeNull()
     })
   })
 
@@ -1007,11 +866,11 @@ describe('transcripts-db', () => {
       db.appendMessages(r1, [{ idx: 0, ts: 110, role: 'assistant', kind: 'message', content: 'from claude' }])
       const r2 = db.insertRun(runMeta({ sessionId: 's1', configId: 'cfg1', provider: 'codex', startedAt: 200 }))
       db.appendMessages(r2, [{ idx: 0, ts: 210, role: 'assistant', kind: 'message', content: 'from codex' }])
-      const page = db.readMessagesPage({ configId: 'cfg1' }, { anchor: 'tail', dir: 'older', limit: 10 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })
       expect(page.map((m) => [m.kind, m.provider])).toEqual([['message', 'claude'], ['relaunch', 'codex'], ['message', 'codex']])
-      const older = db.readMessagesPage({ configId: 'cfg1' }, { anchor: { runId: r2, idx: 0 }, dir: 'older', limit: 10 })
+      const older = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r2, idx: 0 }, dir: 'older', limit: 10 })
       expect(older.map((m) => [m.kind, m.provider])).toEqual([['message', 'claude'], ['relaunch', 'codex']])
-      const newer = db.readMessagesPage({ configId: 'cfg1' }, { anchor: { runId: r1, idx: 0 }, dir: 'newer', limit: 10 })
+      const newer = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 0 }, dir: 'newer', limit: 10 })
       expect(newer.map((m) => [m.kind, m.provider])).toEqual([['relaunch', 'codex'], ['message', 'codex']])
     })
 
@@ -1037,7 +896,7 @@ describe('transcripts-db', () => {
       expect(db.listResumableTranscripts()[0]).toMatchObject({ sourceIdentity: '1:11' })
     })
 
-    it('P3.12: search lists a turn of a Codex conversation indexed by two sessions once', () => {
+    it('P3.12: search lists a turn of a Codex conversation indexed by two sessions once (the second run\'s replay is a copy)', () => {
       const r1 = db.insertRun(runMeta({ provider: 'codex', startedAt: 1 }))
       const r2 = db.insertRun(runMeta({ sessionId: 's2', provider: 'codex', startedAt: 2 }))
       // Both runs read the same conversation (the same rollout id, one in another account's folder).
@@ -1045,8 +904,9 @@ describe('transcripts-db', () => {
       db.bindTranscript(r2, 'C:/b/sessions/2026/09/29/rollout-2026-09-29T10-00-00-019dd000-0001-7000-8000-0000000000c1.jsonl', { confidence: 'exact', parserVersion: 1, sourceFormat: 'codex-rollout', sourceIdentity: '2:2' })
       for (const r of [r1, r2]) db.appendMessages(r, [{ idx: 0, ts: 500, role: 'user', kind: 'message', content: 'twicefoundneedle here' }])
       db.appendMessages(r2, [{ idx: 1, ts: 600, role: 'user', kind: 'message', content: 'twicefoundneedle again' }])
+      buildModel()
       expect(db.searchMessages('twicefoundneedle').map((h) => [h.runId, h.idx]).sort()).toEqual([[r1, 0], [r2, 1]].sort())
-      expect(Object.keys(db.searchMessages('twicefoundneedle')[0]).sort()).toEqual(['configId', 'idx', 'runId', 'sessionId', 'snippet'])
+      expect(new Set(db.searchMessages('twicefoundneedle').map((h) => h.conversationId)).size).toBe(1)
     })
 
     it('P3.12: the digest of what a Codex tail read is stored with its cursor, and returned where a continuation reads it', () => {
@@ -1111,6 +971,7 @@ describe('transcripts-db', () => {
       db.bindTranscript(r2, p, { confidence: 'exact', parserVersion: 1 })
       for (const r of [r1, r2]) db.appendMessages(r, [{ idx: 0, ts: 500, role: 'user', kind: 'message', content: 'claudetwiceneedle here' }])
       db.appendMessages(r2, [{ idx: 1, ts: 600, role: 'user', kind: 'message', content: 'claudetwiceneedle again' }])
+      buildModel()
       expect(db.searchMessages('claudetwiceneedle').map((h) => [h.runId, h.idx]).sort()).toEqual([[r1, 0], [r2, 1]].sort())
     })
 
@@ -1143,7 +1004,7 @@ describe('transcripts-db', () => {
     /** Run 1: 150 real rows at even idx with an unknown row at each odd idx; run 2: 20 of each. */
     const fill = () => {
       const r1 = db.insertRun(runMeta({ configId: 'cfg', startedAt: 100 }))
-      const r2 = db.insertRun(runMeta({ configId: 'cfg', sessionId: 's2', startedAt: 200 }))
+      const r2 = db.insertRun(runMeta({ configId: 'cfg', startedAt: 200 }))
       for (const [run, n] of [[r1, 150], [r2, 20]] as const) {
         for (let k = 0; k < n; k++) {
           db.appendMessages(run, [msg(2 * k, { content: `real ${run}:${2 * k}`, ts: 1000 + 2 * k })])
@@ -1156,7 +1017,7 @@ describe('transcripts-db', () => {
 
     it('the tail page holds the last 100 real rows, none unknown, in order, with the relaunch row at the run seam', () => {
       const { r1, r2 } = fill()
-      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: 'tail', dir: 'older', limit: 100 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 100 })
       expect(page.some((m) => m.kind === 'unknown')).toBe(false)
       const expected = [
         ...Array.from({ length: 20 }, (_, k) => [r2, 2 * k]),
@@ -1173,14 +1034,14 @@ describe('transcripts-db', () => {
 
     it('an older page holds the real rows just before its anchor, none unknown', () => {
       const { r1 } = fill()
-      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 140 }, dir: 'older', limit: 30 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 140 }, dir: 'older', limit: 30 })
       expect(page.some((m) => m.kind === 'unknown')).toBe(false)
       expect(keys(page)).toEqual(Array.from({ length: 30 }, (_, k) => [r1, 80 + 2 * k]))
     })
 
     it('a newer page holds the real rows just after its anchor, none unknown, with the relaunch row between runs', () => {
       const { r1, r2 } = fill()
-      const page = db.readMessagesPage({ configId: 'cfg' }, { anchor: { runId: r1, idx: 296 }, dir: 'newer', limit: 5 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: { runId: r1, idx: 296 }, dir: 'newer', limit: 5 })
       expect(page.some((m) => m.kind === 'unknown')).toBe(false)
       expect(keys(page)).toEqual([[r1, 298], [r2, 0], [r2, 2], [r2, 4], [r2, 6]])
       expect(page.map((m) => m.kind === 'relaunch')).toEqual([false, true, false, false, false, false])
@@ -1189,75 +1050,375 @@ describe('transcripts-db', () => {
     it('control: a scope of only unknown rows reads as empty, and a real row is still found among them', () => {
       const r1 = db.insertRun(runMeta({ configId: 'only', startedAt: 100 }))
       for (let k = 0; k < 5; k++) addUnknown(r1, k, 1000 + k)
-      expect(db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+      expect(db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
       db.appendMessages(r1, [msg(9, { content: 'the one real row' })])
-      const page = db.readMessagesPage({ configId: 'only' }, { anchor: 'tail', dir: 'older', limit: 10 })
+      const page = db.readMessagesPage({ sessionId: 's1' }, { anchor: 'tail', dir: 'older', limit: 10 })
       expect(page.map((m) => m.content)).toEqual(['the one real row'])
     })
   })
-  // LOG1: the rail summary (rail_buckets) the timeline rail reads instead of
-  // every row of a slot; one trigger keeps it for every insert path.
-  describe('the rail summary (LOG1)', () => {
-    const RECOUNT = `
-      SELECT runId, idx >> 5 AS bucket, MIN(idx) AS firstIdx, MIN(ts) AS firstTs,
-             SUM(kind = 'message') AS nMessage, SUM(kind = 'tool_call') AS nTool,
-             SUM(kind = 'sidechain') AS nSidechain, SUM(kind = 'clear') AS nClear
-      FROM messages WHERE kind <> 'unknown' GROUP BY runId, idx >> 5 ORDER BY runId, bucket`
-    const STORED = `SELECT runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear FROM rail_buckets ORDER BY runId, bucket`
-    const railRows = () => inspect((raw) => raw.prepare(STORED).all())
-    const recount = () => inspect((raw) => raw.prepare(RECOUNT).all())
 
-    it('rows added through appendBatch and appendMessages give rail rows equal to a recount over messages', () => {
-      const r1 = db.insertRun(runMeta({ configId: 'cfg1', startedAt: 100 }))
-      const { transcriptId } = db.bindTranscript(r1, 'C:/t/r1.jsonl', { confidence: 'exact', parserVersion: 2 })
-      const kinds = ['message', 'tool_call', 'sidechain', 'clear']
-      const batch = Array.from({ length: 100 }, (_, i) => msg(i, { kind: kinds[i % 4], role: 'assistant' }))
-      db.appendBatch(r1, transcriptId, batch.slice(0, 60), 111)
-      db.appendMessages(r1, batch.slice(60))
-      const r2 = db.insertRun(runMeta({ configId: 'cfg1', sessionId: 's2', startedAt: 200 }))
-      db.appendMessages(r2, [msg(0), msg(5, { kind: 'tool_call' }), msg(40)])
+  // -------------------------------------------------------------------------
+  // LOGS40: the conversation reads (groups, list, outline, page, search, delete)
+  // -------------------------------------------------------------------------
 
-      const stored = railRows()
-      expect(stored).toEqual(recount())
-      // 100 rows of run 1 (idx 0..99) are 4 buckets; run 2 holds idx 0..5 and 40: 2 buckets.
-      expect(stored).toHaveLength(6)
-      expect(stored[0]).toEqual({ runId: r1, bucket: 0, firstIdx: 0, firstTs: 1000, nMessage: 8, nTool: 8, nSidechain: 8, nClear: 8 })
+  describe('LOGS40: the conversation reads', () => {
+    const D0 = Date.UTC(2026, 5, 6, 12, 0, 0)
+    const DAY = 86_400_000
+    /** The clock the days are read by: the last of the runs below is five days after the first, so all are within a week. */
+    const NOW = D0 + 5 * DAY + 3_600_000
+    const fileOf = (n: number): string => `/home/dev/.claude/projects/x/00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}.jsonl`
+    const keyOf = (path: string): string => path.split('/').pop()!.replace(/\.jsonl$/, '')
+    const deps = { classify: (_p: string, t: string): string => (t.startsWith('<command-name>') ? 'command' : 'message'), fileKey: keyOf }
+    const dayKey = (ts: number): string => {
+      const d = new Date(ts)
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    type Row = [number, string, string, string]
+    const rowsOf = (list: Row[]): Msg[] => list.map(([t, role, kind, content], i) => ({ idx: i, ts: D0 + t, role, kind, content }))
+
+    const PROMPT0 = 'Please add a login form to the settings page now'
+    const runIds: Record<string, number> = {}
+    /** One run as an older build stored it (user rows all kind 'message'); `live` leaves it running. */
+    function seedRun(name: string, o: { sessionId: string; at: number; cwd: string; account: string; provider?: string; files: number[]; rows: Row[]; live?: boolean }): void {
+      const runId = db.insertRun({ sessionId: o.sessionId, configLabel: `CFG_${name}`, projectCwd: o.cwd, accountEmail: o.account, provider: o.provider ?? 'claude', startedAt: D0 + o.at })
+      for (const f of o.files) db.bindTranscript(runId, fileOf(f), { confidence: 'exact', parserVersion: 3 })
+      db.appendMessages(runId, rowsOf(o.rows))
+      if (!o.live) db.closeRun(o.sessionId, D0 + o.at + 900_000, 'exited')
+      runIds[name] = runId
+    }
+    const A_ROWS: Row[] = [
+      [100_010, 'user', 'message', PROMPT0],
+      [100_020, 'assistant', 'message', 'Sure, I will add it'],
+      [100_021, 'assistant', 'tool_call', ''],
+      [100_030, 'user', 'message', '<command-name>/clear</command-name>'],
+      [100_040, 'user', 'message', 'ok thanks for that'],
+      [100_050, 'assistant', 'message', 'welcome'],
+    ]
+    const conv = (name: string): number => {
+      const row = inspect((raw) => raw.prepare('SELECT s.convId AS convId FROM conversation_spans s WHERE s.runId = ? ORDER BY s.fromIdx LIMIT 1').get(runIds[name])) as { convId: number }
+      return row.convId
+    }
+    const buildAll = (): void => {
+      for (let i = 0; i < 40 && db.buildStep(3, deps).state !== 'done'; i++) { /* step */ }
+      expect(db.conversationsBuilt()).toBe(true)
+    }
+
+    beforeEach(() => {
+      seedRun('r1', { sessionId: 's1', at: 100_000, cwd: '/work/alpha', account: 'a@example.test', files: [1], rows: A_ROWS })
+      // run 2 reads file A again from its start (the replay: copies) and adds two rows
+      seedRun('r2', { sessionId: 's2', at: 2_000_000, cwd: '/work/alpha', account: 'b@example.test', files: [1], rows: [
+        ...A_ROWS,
+        [2_000_010, 'user', 'message', 'now add tests for it please thanks'],
+        [2_000_020, 'assistant', 'message', 'added the tests'],
+      ] })
+      seedRun('r3', { sessionId: 's3', at: 2 * DAY, cwd: '/work/beta', account: 'c@example.test', files: [3], rows: [
+        [2 * DAY + 10, 'user', 'message', 'the zebra crossing needs a new sign'],
+        [2 * DAY + 20, 'assistant', 'message', 'zebra noted'],
+      ] })
+      seedRun('r0', { sessionId: 's4', at: 3 * DAY, cwd: '/work/alpha', account: 'a@example.test', files: [4], rows: [
+        [3 * DAY + 10, 'user', 'message', 'start the database migration plan please'],
+        [3 * DAY + 20, 'assistant', 'message', 'ok migration'],
+      ] })
+      seedRun('r4', { sessionId: 's4', at: 3 * DAY + 1_000_000, cwd: '/work/alpha', account: 'a@example.test', files: [4], live: true, rows: [
+        [3 * DAY + 1_002_010, 'user', 'message', 'also add a rollback step to it'],
+        [3 * DAY + 1_002_020, 'assistant', 'message', 'ok rollback'],
+      ] })
+      seedRun('r5', { sessionId: 's5', at: 4 * DAY, cwd: '/work/gamma', account: 'd@example.test', provider: 'other', files: [5], rows: [
+        [4 * DAY + 10, 'user', 'message', 'summarise the open questions in the notes'],
+        [4 * DAY + 20, 'assistant', 'message', 'two remain'],
+      ] })
+      seedRun('r6', { sessionId: 's6', at: 4 * DAY, cwd: '/work/gamma', account: 'd@example.test', provider: 'other', files: [6], rows: [
+        [4 * DAY + 10, 'user', 'message', 'plan the release notes for friday please'],
+        [4 * DAY + 20, 'assistant', 'message', 'drafted'],
+      ] })
+      // run 7 rotates from file E to file H: a conversation with a reply and one without
+      seedRun('r7', { sessionId: 's7', at: 5 * DAY, cwd: '/work/alpha', account: 'a@example.test', files: [7, 8], rows: [
+        [5 * DAY + 10, 'user', 'message', 'refactor the settings store for clarity'],
+        [5 * DAY + 20, 'assistant', 'message', 'done'],
+        [5 * DAY + 25, 'system', 'clear', ''],
+        [5 * DAY + 30, 'user', 'message', 'one prompt and no reply yet'],
+      ] })
+      buildAll()
     })
 
-    it('an insert out of order keeps the earliest first idx and time', () => {
-      const r1 = db.insertRun(runMeta({ startedAt: 100 }))
-      db.appendMessages(r1, [msg(7, { ts: 700 }), msg(3, { ts: 300 }), msg(9, { ts: 900 })])
-      expect(railRows()).toEqual([{ runId: r1, bucket: 0, firstIdx: 3, firstTs: 300, nMessage: 3, nTool: 0, nSidechain: 0, nClear: 0 }])
-      expect(railRows()).toEqual(recount())
-    })
+    const lastOf = (name: string): number => (inspect((raw) => raw.prepare('SELECT lastTs FROM conversations WHERE convId = ?').get(conv(name))) as { lastTs: number }).lastTs
 
-    it('a row of kind unknown adds nothing to the summary, not even a bucket', () => {
-      const r1 = db.insertRun(runMeta({ startedAt: 100 }))
-      db.appendMessages(r1, [msg(0)])
-      inspect((raw) => {
-        raw.prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', 'x')`).run(r1, 1, 1001)
-        raw.prepare(`INSERT INTO messages (runId, idx, ts, role, kind, content, raw) VALUES (?, ?, ?, 'system', 'unknown', '', 'x')`).run(r1, 500, 1500)
+    describe('the groups', () => {
+      it('a file that is not built answers nothing, and the build is said to be unfinished', () => {
+        const fresh = join(dir, 'fresh.db')
+        const f = openTranscriptsDb(fresh)
+        try {
+          expect(f.conversationsBuilt()).toBe(false)
+          expect(f.conversationGroups('recent')).toEqual([])
+        } finally {
+          f.close()
+        }
       })
-      expect(railRows()).toEqual([{ runId: r1, bucket: 0, firstIdx: 0, firstTs: 1000, nMessage: 1, nTool: 0, nSidechain: 0, nClear: 0 }])
-      expect(railRows()).toEqual(recount())
+
+      it('recent: the live ones first as one group, then a group a day, newest first, each conversation once', () => {
+        const g = db.conversationGroups('recent', NOW)
+        expect(g.map((x) => x.key)).toEqual(['live', dayKey(lastOf('r7')), dayKey(lastOf('r5')), dayKey(lastOf('r3')), dayKey(lastOf('r1'))])
+        expect(g[0]).toMatchObject({ key: 'live', name: null, count: 1, live: 1 })
+        expect(g.slice(1).map((x) => x.count)).toEqual([1, 2, 1, 1])
+        // the live conversation is not counted in its day
+        expect(g.slice(1).some((x) => x.key === dayKey(lastOf('r4')))).toBe(false)
+      })
+
+      it('dates: a group a day with the live one in its own day, and how many of it are live', () => {
+        const g = db.conversationGroups('dates', NOW)
+        expect(g.map((x) => [x.key, x.count, x.live])).toEqual([
+          [dayKey(lastOf('r7')), 1, 0],
+          [dayKey(lastOf('r5')), 2, 0],
+          [dayKey(lastOf('r4')), 1, 1],
+          [dayKey(lastOf('r3')), 1, 0],
+          [dayKey(lastOf('r1')), 1, 0],
+        ])
+      })
+
+      it('projects: by project folder, named by the folder, newest first, a conversation with no reply not counted', () => {
+        const g = db.conversationGroups('projects')
+        expect(g.map((x) => [x.name, x.count])).toEqual([['/work/alpha', 3], ['/work/gamma', 2], ['/work/beta', 1]])
+        expect(g[0].key).toBe(normaliseClaudeFolder('/work/alpha'))
+        expect(g[0].lastTs).toBe(lastOf('r7'))
+      })
+
+      it('machines: one group for this computer, with no name', () => {
+        expect(db.conversationGroups('machines')).toMatchObject([{ key: '', name: null, count: 6 }])
+      })
+
+      it('accounts: by the account of the conversation\'s last run', () => {
+        const g = db.conversationGroups('accounts')
+        expect(g.map((x) => [x.key, x.count])).toEqual([['a@example.test', 2], ['d@example.test', 2], ['c@example.test', 1], ['b@example.test', 1]])
+      })
     })
 
-    it('Delete slot and Clear all remove the scope\'s rail rows; a running run keeps its own', () => {
-      const a = db.insertRun(runMeta({ configId: 'cfgA', sessionId: 'sa', startedAt: 100 }))
-      db.appendMessages(a, [msg(0), msg(40)])
-      db.closeRun('sa', 150, 'exited')
-      const b = db.insertRun(runMeta({ configId: 'cfgB', sessionId: 'sb', startedAt: 200 }))
-      db.appendMessages(b, [msg(0)])
-      db.closeRun('sb', 250, 'exited')
-      const live = db.insertRun(runMeta({ configId: 'cfgL', sessionId: 'sl', startedAt: 300 }))
-      db.appendMessages(live, [msg(0), msg(1)])
-      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([a, a, b, live])
+    describe('the list', () => {
+      const list = (by: string, key: string, extra: Record<string, unknown> = {}) => db.conversations({ by: by as 'recent', key, limit: 10, now: NOW, ...extra })
 
-      db.deleteSlot({ configId: 'cfgA' })
-      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([b, live])
-      db.clearAll()
-      expect(railRows().map((r) => (r as { runId: number }).runId)).toEqual([live])
-      expect(railRows()).toEqual(recount())
+      it('a project\'s conversations, newest first, with what a row shows', () => {
+        const rows = list('projects', normaliseClaudeFolder('/work/alpha'))
+        expect(rows.map((r) => r.conversationId)).toEqual([conv('r7'), conv('r4'), conv('r1')])
+        expect(rows[2]).toEqual({
+          conversationId: conv('r1'), title: PROMPT0, provider: 'claude', projectCwd: '/work/alpha', machineId: null, accountEmail: 'b@example.test', sessionId: 's2',
+          nPrompt: 3, nReply: 3, nTool: 1, firstTs: D0 + 100_010, lastTs: D0 + 2_000_020, live: false,
+        })
+        expect(rows[1]).toMatchObject({ live: true, nPrompt: 2, nReply: 2 })
+      })
+
+      it('the live group and a day: the live conversation is in one only', () => {
+        expect(list('recent', 'live').map((r) => r.conversationId)).toEqual([conv('r4')])
+        expect(list('recent', dayKey(lastOf('r4')))).toEqual([])
+        expect(list('dates', dayKey(lastOf('r4'))).map((r) => r.conversationId)).toEqual([conv('r4')])
+      })
+
+      it('the account and the machine groups', () => {
+        expect(list('accounts', 'd@example.test').map((r) => r.conversationId).sort()).toEqual([conv('r5'), conv('r6')].sort())
+        expect(list('machines', '')).toHaveLength(6)
+      })
+
+      it('a conversation with no reply is in no list', () => {
+        const all = list('machines', '')
+        expect(all.map((r) => r.conversationId)).not.toContain(inspect((raw) => (raw.prepare("SELECT convId FROM conversations WHERE nReply = 0").get() as { convId: number }).convId))
+      })
+
+      it('the title is the name, else the harness title, else the first prompt, else the last run\'s label', () => {
+        const id = conv('r5')
+        const titleOf = (): string => list('projects', normaliseClaudeFolder('/work/gamma')).find((r) => r.conversationId === id)!.title
+        expect(titleOf()).toBe('summarise the open questions in the notes')
+        // no prompt of six words: the first prompt of any length, then the label of the last run, then the folder, then a word
+        inspect((raw) => raw.prepare("UPDATE conversations SET firstPrompt = NULL, anyPrompt = 'hi' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('hi')
+        inspect((raw) => raw.prepare('UPDATE conversations SET anyPrompt = NULL WHERE convId = ?').run(id))
+        expect(titleOf()).toBe('CFG_r5')
+        inspect((raw) => raw.prepare("UPDATE runs SET configLabel = '' WHERE runId = ?").run(runIds.r5))
+        expect(titleOf()).toBe('gamma')
+        inspect((raw) => raw.prepare("UPDATE conversations SET projectCwd = NULL WHERE convId = ?").run(id))
+        expect(list('machines', '').find((r) => r.conversationId === id)!.title).toBe('Conversation')
+        inspect((raw) => raw.prepare("UPDATE conversations SET projectCwd = '/work/gamma' WHERE convId = ?").run(id))
+        inspect((raw) => raw.prepare("UPDATE runs SET configLabel = 'CFG_r5' WHERE runId = ?").run(runIds.r5))
+        inspect((raw) => raw.prepare("UPDATE conversations SET harnessTitle = 'Auto title' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('Auto title')
+        inspect((raw) => raw.prepare("UPDATE conversations SET name = 'My name' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('My name')
+        inspect((raw) => raw.prepare("UPDATE conversations SET name = '' WHERE convId = ?").run(id))
+        expect(titleOf()).toBe('Auto title')
+      })
+
+      it('pages by (last time, id): no repeat and no gap, ties on the time break by id', () => {
+        const key = normaliseClaudeFolder('/work/gamma')
+        const first = list('projects', key, { limit: 1 })
+        expect(first).toHaveLength(1)
+        // the two conversations of that project have the same last time
+        expect(lastOf('r5')).toBe(lastOf('r6'))
+        const second = list('projects', key, { limit: 1, before: { lastTs: first[0].lastTs, conversationId: first[0].conversationId } })
+        expect(second).toHaveLength(1)
+        expect(new Set([first[0].conversationId, second[0].conversationId])).toEqual(new Set([conv('r5'), conv('r6')]))
+        expect(first[0].conversationId).toBeGreaterThan(second[0].conversationId)
+        expect(list('projects', key, { limit: 1, before: { lastTs: second[0].lastTs, conversationId: second[0].conversationId } })).toEqual([])
+      })
+
+      it('an unknown key is empty, and the most a page holds is 200', () => {
+        expect(list('projects', 'nowhere')).toEqual([])
+        expect(db.conversations({ by: 'machines', key: '', limit: 0 })).toEqual([])
+        expect(db.conversations({ by: 'machines', key: '', limit: 100_000 }).length).toBe(6)
+      })
+    })
+
+    describe('the outline', () => {
+      it('a tick for each of the user\'s own prompts, one for each resume, in reading order', () => {
+        const o = db.outline(conv('r1'))
+        expect(Object.keys(o).sort()).toEqual(['prompts', 'resumes'])
+        expect(o.prompts.map((i) => [i.runId, i.idx])).toEqual([
+          [runIds.r1, 0],
+          [runIds.r1, 4],
+          [runIds.r2, 6],
+        ])
+        expect(o.resumes.map((i) => [i.runId, i.idx])).toEqual([[runIds.r2, 6]])
+        expect(o.prompts[0].ts).toBe(D0 + 100_010)
+        expect(o.resumes[0].ts).toBe(D0 + 2_000_010)
+      })
+
+      it('a conversation of one span has no resume, and an unknown one has no item', () => {
+        expect(db.outline(conv('r3')).resumes).toEqual([])
+        expect(db.outline(conv('r3')).prompts).toHaveLength(1)
+        expect(db.outline(999_999)).toEqual({ prompts: [], resumes: [] })
+      })
+    })
+
+    describe('reading a conversation', () => {
+      const page = (a: number, p: { anchor: 'tail' | { runId: number; idx: number }; dir: 'older' | 'newer'; limit: number }) => db.readMessagesPage({ conversationId: a }, p)
+
+      it('its rows through the spans that are shown, in order, with a relaunch where the run changes and no copy', () => {
+        const rows = page(conv('r1'), { anchor: 'tail', dir: 'older', limit: 50 })
+        expect(rows.map((r) => [r.runId, r.idx, r.kind])).toEqual([
+          [runIds.r1, 0, 'message'], [runIds.r1, 1, 'message'], [runIds.r1, 2, 'tool_call'], [runIds.r1, 3, 'command'], [runIds.r1, 4, 'message'], [runIds.r1, 5, 'message'],
+          [runIds.r2, -1, 'relaunch'],
+          [runIds.r2, 6, 'message'], [runIds.r2, 7, 'message'],
+        ])
+      })
+
+      it('the tail is the last rows; older and newer pages continue from an anchor without a repeat or a gap', () => {
+        const a = conv('r1')
+        const tail = page(a, { anchor: 'tail', dir: 'older', limit: 3 })
+        expect(tail.map((r) => [r.runId, r.idx])).toEqual([[runIds.r1, 5], [runIds.r2, -1], [runIds.r2, 6], [runIds.r2, 7]])
+        const older = page(a, { anchor: { runId: runIds.r2, idx: 6 }, dir: 'older', limit: 2 })
+        expect(older.map((r) => [r.runId, r.idx])).toEqual([[runIds.r1, 4], [runIds.r1, 5], [runIds.r2, -1]])
+        const newer = page(a, { anchor: { runId: runIds.r1, idx: 4 }, dir: 'newer', limit: 3 })
+        expect(newer.filter((r) => r.kind !== 'relaunch').map((r) => [r.runId, r.idx])).toEqual([[runIds.r1, 5], [runIds.r2, 6], [runIds.r2, 7]])
+        expect(page(a, { anchor: 'tail', dir: 'newer', limit: 5 })).toEqual([])
+        expect(page(a, { anchor: { runId: runIds.r1, idx: 0 }, dir: 'older', limit: 5 })).toEqual([])
+      })
+
+      it('a run that holds two conversations gives each its own part', () => {
+        expect(page(conv('r7'), { anchor: 'tail', dir: 'older', limit: 10 }).map((r) => [r.idx, r.kind])).toEqual([[0, 'message'], [1, 'message'], [2, 'clear']])
+      })
+
+      it('a conversation that is live reads through its open span', () => {
+        expect(page(conv('r4'), { anchor: 'tail', dir: 'older', limit: 10 }).map((r) => [r.runId, r.idx, r.kind])).toEqual([
+          [runIds.r0, 0, 'message'], [runIds.r0, 1, 'message'], [runIds.r4, -1, 'relaunch'], [runIds.r4, 0, 'message'], [runIds.r4, 1, 'message'],
+        ])
+      })
+
+      it('an unknown conversation is empty, and a session is still read by its session', () => {
+        expect(page(999_999, { anchor: 'tail', dir: 'older', limit: 10 })).toEqual([])
+        expect(db.readMessagesPage({ sessionId: 's2' }, { anchor: 'tail', dir: 'older', limit: 50 }).map((r) => r.idx)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+      })
+    })
+
+    describe('searching', () => {
+      it('a hit is placed: where it is, in which conversation, with no copy of a row that was read again', () => {
+        const hits = db.searchMessages('login')
+        expect(hits).toHaveLength(1) // the replay of the prompt in run 2 is a copy
+        expect(hits[0]).toMatchObject({ runId: runIds.r1, idx: 0, conversationId: conv('r1'), ts: D0 + 100_010, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null })
+        // the matched words sit between two control characters, never between brackets
+        expect(hits[0].snippet).toContain('\u0001login\u0002')
+        expect(Object.keys(hits[0]).sort()).toEqual(['conversationId', 'idx', 'live', 'machineId', 'projectCwd', 'provider', 'role', 'runId', 'snippet', 'title', 'ts'])
+      })
+
+      it('the limit counts hits that are placed, not the copies the index also holds', () => {
+        expect(db.searchMessages('login', 1)).toHaveLength(1)
+        expect(db.searchMessages('zebra').map((h) => h.conversationId)).toEqual([conv('r3'), conv('r3')])
+      })
+
+      it('a blank query is empty, and a failure is thrown, not an empty answer', () => {
+        expect(db.searchMessages('   ')).toEqual([])
+        expect(() => db.searchMessages('AND OR NOT (')).not.toThrow()
+        db.close()
+        expect(() => db.searchMessages('login')).toThrow()
+      })
+    })
+
+    describe('deleting', () => {
+      const count = (sql: string, ...a: unknown[]): number => (inspect((raw) => raw.prepare(sql).get(...a)) as { c: number }).c
+
+      it('a conversation takes every row of its spans, copies too, and the runs they leave empty', () => {
+        const a = conv('r1')
+        const res = db.deleteConversation(a)
+        expect(res).toEqual({ deleted: true, deletedRuns: 2, deletedMessages: 6 + 8 })
+        expect(count('SELECT COUNT(*) AS c FROM messages WHERE runId IN (?, ?)', runIds.r1, runIds.r2)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM runs WHERE runId IN (?, ?)', runIds.r1, runIds.r2)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', a)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM conversation_files WHERE convId = ?', a)).toBe(0)
+        expect(count('SELECT COUNT(*) AS c FROM conversation_spans WHERE convId = ?', a)).toBe(0)
+        expect(db.searchMessages('login')).toEqual([])
+        // the others are as they were
+        expect(db.conversations({ by: 'machines', key: '', limit: 10 })).toHaveLength(5)
+      })
+
+      it('a run that holds another conversation stays, with that one\'s rows', () => {
+        const e = conv('r7')
+        expect(db.deleteConversation(e)).toMatchObject({ deleted: true, deletedRuns: 0, deletedMessages: 3 })
+        expect(count('SELECT COUNT(*) AS c FROM messages WHERE runId = ?', runIds.r7)).toBe(1)
+        expect(count('SELECT COUNT(*) AS c FROM runs WHERE runId = ?', runIds.r7)).toBe(1)
+      })
+
+      it('a conversation that is live is not deleted, and an unknown one is not either', () => {
+        const d = conv('r4')
+        const before = count('SELECT COUNT(*) AS c FROM messages')
+        expect(db.deleteConversation(d)).toEqual({ deleted: false, live: true })
+        expect(db.deleteConversation(999_999)).toEqual({ deleted: false })
+        expect(count('SELECT COUNT(*) AS c FROM messages')).toBe(before)
+        expect(count('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', d)).toBe(1)
+      })
+
+      it('clear all removes what is not running, the conversations left with no span, and counts the rest again', () => {
+        const res = db.clearAll()
+        expect(res.deletedRuns).toBe(7)
+        expect(count('SELECT COUNT(*) AS c FROM conversations')).toBe(1)
+        const d = conv('r4')
+        expect(inspect((raw) => raw.prepare('SELECT nPrompt, nReply, firstPrompt, lastRunId FROM conversations WHERE convId = ?').get(d))).toEqual({
+          nPrompt: 1, nReply: 1, firstPrompt: 'also add a rollback step to it', lastRunId: runIds.r4,
+        })
+        expect(db.conversations({ by: 'machines', key: '', limit: 10 }).map((r) => r.conversationId)).toEqual([d])
+      })
+    })
+
+    describe('a conversation for a session', () => {
+      it('is the conversation of the session\'s latest run, and none for a session that has none', () => {
+        expect(db.conversationForSession('s2')).toEqual({ conversationId: conv('r1'), title: PROMPT0, live: false })
+        expect(db.conversationForSession('s1')?.conversationId).toBe(conv('r1'))
+        // a live conversation says so, and carries its title
+        expect(db.conversationForSession('s4')).toEqual({ conversationId: conv('r4'), title: 'start the database migration plan please', live: true })
+        expect(db.conversationForSession('nope')).toBeNull()
+      })
+    })
+
+    describe('the facts a live batch brings', () => {
+      it('a custom title is kept against an automatic one from a later batch, even a later tail', () => {
+        const runId = db.insertRun({ sessionId: 'live1', configLabel: 'L', projectCwd: '/work/alpha', provider: 'claude', startedAt: D0 + 9 * DAY })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(40), { confidence: 'exact', parserVersion: 3 })
+        const put = (facts: { harnessTitle?: string; titleIsCustom?: boolean }) => db.appendBatch(runId, transcriptId, [], 1, undefined, { fileKey: keyOf(fileOf(40)), facts })
+        put({ harnessTitle: 'Auto one', titleIsCustom: false })
+        const id = db.conversationForSession('live1')
+        const row = () => inspect((raw) => raw.prepare("SELECT harnessTitle, titleIsCustom FROM conversations WHERE convId = (SELECT convId FROM conversation_files WHERE fileKey = ?)").get(keyOf(fileOf(40))))
+        expect(id).toBeNull() // no row yet: no span, but the facts have a conversation to live in
+        expect(row()).toEqual({ harnessTitle: 'Auto one', titleIsCustom: 0 })
+        put({ harnessTitle: 'Mine', titleIsCustom: true })
+        put({ harnessTitle: 'Auto two', titleIsCustom: false })
+        expect(row()).toEqual({ harnessTitle: 'Mine', titleIsCustom: 1 })
+        put({ harnessTitle: 'Mine again', titleIsCustom: true })
+        expect(row()).toEqual({ harnessTitle: 'Mine again', titleIsCustom: 1 })
+      })
     })
   })
 })

@@ -20,7 +20,6 @@ const cases: { reason: LogEmptyReason; match: RegExp }[] = [
   { reason: 'ssh', match: /not read/i },
   { reason: 'logging-off', match: /indexing is off/i },
   { reason: 'no-transcript', match: /no conversation detected/i },
-  { reason: 'select', match: /select a slot/i },
 ]
 
 describe('LogEmptyState', () => {

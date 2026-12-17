@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "b21d24fefd2a138e3e0caaed1eebbb29719023012b0c3430956a35e46def04d1",
-  "manifestHead": "132310833b8f78d9d3d19bb33653e04e9f30077e",
+  "manifestPathDigest": "0dcb2bc4cbf044c6f4f197110182bac3f1ecc1443f0f27552cc27ed54d5b4275",
+  "manifestHead": "405780ceaa6552785b77ccc4d073abc1bccfa2f0",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -316,6 +316,16 @@
       "path": "tests/unit/renderer/conductor-services-panel.test.tsx",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch made the MCP server a row read from the snapshot, so the fixed-text case was replaced and the watchdog card case renamed (it runs in-process), and cases were added for the MCP row, stopped rows, a Tokenomics restart, the counters each card shows, a row's measured cost, a hooks row that fell back to the main process, a row with no child up showing a dash for PID and Uptime, and the panel scrolling inside the window; the other cases are kept; tests/unit/renderer/conductor-services-panel.test.tsx; 2.1.3-beta.4 PR 5: the Tokenomics card now shows its worker's PID, so three cases changed in their bodies (the counters each card shows, the Tokenomics card, a row with no child up) and their names are kept; tests/unit/renderer/conductor-services-panel.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/logs-slot-key.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with src/renderer/components/logs/slot-key.ts, the key of a session's slot in the Logs tree; the page lists conversations by their own id, held by tests/unit/renderer/global-logs-view.test.tsx, and the conversation a session is in is answered by the index, held by tests/unit/main/logs2-ipc-handlers.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/logs/timeline-rail.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the timeline rail of every turn (src/renderer/components/logs/TimelineRail.tsx); in its place the outline has a mark for each prompt and each resume, their places, the match marks, the band of what is on screen and the jumps held by tests/unit/renderer/logs/outline.test.tsx"
     },
     {
       "path": "tests/unit/renderer/session-dialog-multi-spawn.test.tsx",
@@ -3156,16 +3166,6 @@
       "note": "newly names Codex in WP2 PR 3 P3.12"
     },
     {
-      "path": "src/main/logging/search-dedupe.ts",
-      "predicates": [
-        "P14"
-      ],
-      "category": "TELEMETRY",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.12 (rows 31, 32, 65; the fixes from the reviews and the VM checks) module (src/main/logging/search-dedupe.ts): search lists each turn of a Codex conversation once, whichever sessions indexed it (a provider conditional); Claude hits as before (WP1.68); tests/unit/logging/search-dedupe.test.ts; WP2 PR 3 P3.16a main track, M1 (WP1.68): re-dispositioned for P14 only (no provider conditional now): search lists each turn of a conversation once, a Claude turn as a Codex one, by the run's transcript paths of either format; tests/unit/logging/search-dedupe.test.ts",
-      "note": "created by WP2 PR 3 P3.12 (fixes); pure"
-    },
-    {
       "path": "src/main/logging/session-name-sidecar.ts",
       "predicates": [
         "P14"
@@ -4647,7 +4647,9 @@
       "category": "UI-ONLY",
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the delete confirms name where Codex keeps a conversation; tests/unit/renderer/global-logs-view.test.tsx",
-      "note": "newly names Codex in WP2 PR 3 P3.12"
+      "note": "newly names Codex in WP2 PR 3 P3.12",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.40 rewrote the Logs page as a list of conversations: its Delete and Delete all ask in the app's own dialog, which names the conversation and no harness's folder, so the page names no harness (WP1.68); tests/unit/renderer/global-logs-view.test.tsx (\"Delete is in the open conversation's menu and asks in the app's own dialog, never the browser's\")"
     },
     {
       "path": "src/renderer/components/GuidedTour.tsx",
@@ -6406,7 +6408,7 @@
       ],
       "category": "TELEMETRY",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.12 (rows 31, 32, 65; the fixes from the reviews and the VM checks) module (src/shared/codex-conversation-key.ts): a Codex conversation key from its rollout file name (the rollout id), shared by the not-indexed record, the transcripts worker and search (WP1.68); tests/unit/logging/indexing-gaps.test.ts, tests/unit/logging/search-dedupe.test.ts; WP2 PR 3 P3.16a main track, M1 (WP1.68): the key of a Claude transcript too, its file name being the conversation's id (comment only); tests/unit/logging/codex-logs-worker.test.ts",
+      "evidence": "new WP2 PR 3 P3.12 (rows 31, 32, 65; the fixes from the reviews and the VM checks) module (src/shared/codex-conversation-key.ts): a Codex conversation key from its rollout file name (the rollout id), shared by the not-indexed record, the transcripts worker and search (WP1.68); tests/unit/logging/indexing-gaps.test.ts, search-dedupe.test.ts (deleted in 2.1.3-beta.40 with the search module it tested); WP2 PR 3 P3.16a main track, M1 (WP1.68): the key of a Claude transcript too, its file name being the conversation's id (comment only); tests/unit/logging/codex-logs-worker.test.ts; 2.1.3-beta.40: the stored conversations are known by this key, and search reads the rows they show, so a turn two sessions indexed is found once by the conversation it is in; tests/unit/logging/transcripts-db.native.test.ts",
       "note": "created by WP2 PR 3 P3.12 (fixes); pure"
     },
     {
@@ -8358,16 +8360,6 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.23 test: the app's transcript binder tells main of each conversation move, so the session state is saved at once; the Codex log binder is an empty stand-in (WP1.68); tests/unit/logging/logging-service-conversation-move.test.ts",
       "note": "created by 2.1.3-beta.23; the P13 hit is the codex-log-binder stand-in; nothing started"
-    },
-    {
-      "path": "tests/unit/logging/search-dedupe.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.12 (rows 31, 32, 65; the fixes from the reviews and the VM checks) test (tests/unit/logging/search-dedupe.test.ts): a Codex turn indexed by two sessions is listed once, two turns alike in words but not in role or time stay two, Claude hits all kept (WP1.68); WP2 PR 3 P3.16a main track, M1 (WP1.68): a Claude turn indexed in two sessions listed once, a run rotated to another conversation, two conversations are two; tests/unit/logging/search-dedupe.test.ts",
-      "note": "created by WP2 PR 3 P3.12 (fixes)"
     },
     {
       "path": "tests/unit/logging/should-register-run.test.ts",
@@ -12922,7 +12914,9 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the delete confirm names a Codex account's sessions folder; tests/unit/renderer/global-logs-view.test.tsx",
-      "note": "newly names Codex in WP2 PR 3 P3.12"
+      "note": "newly names Codex in WP2 PR 3 P3.12",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.40 rewrote this test with the Logs page: the case on the words that named a Codex account's sessions folder went with the browser's own question they were in (WP1.68); tests/unit/renderer/global-logs-view.test.tsx"
     },
     {
       "path": "tests/unit/renderer/guided-tour-provider-copy.test.tsx",

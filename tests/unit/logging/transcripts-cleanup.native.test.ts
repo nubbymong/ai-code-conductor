@@ -1,8 +1,7 @@
 /**
  * Native test for the one-time clean-up of the logs index (LOG1): the rows an
  * earlier build stored for records the app does not read are removed in small
- * resumable steps, the rail summary is filled for every row kept, and the file
- * is compacted once and set to give space back from then on.
+ * resumable steps, and the file is compacted once and set to give space back from then on.
  *
  * Must run under Electron-as-Node (npm run test:unit:native) because
  * better-sqlite3 is built for Electron's ABI. The earlier build's file is made
@@ -19,13 +18,6 @@ import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
 import type { TranscriptsDb } from '../../../src/main/logging/transcripts-db'
 
 type Raw = InstanceType<typeof Database>
-
-const RECOUNT = `
-  SELECT runId, idx >> 5 AS bucket, MIN(idx) AS firstIdx, MIN(ts) AS firstTs,
-         SUM(kind = 'message') AS nMessage, SUM(kind = 'tool_call') AS nTool,
-         SUM(kind = 'sidechain') AS nSidechain, SUM(kind = 'clear') AS nClear
-  FROM messages WHERE kind <> 'unknown' GROUP BY runId, idx >> 5 ORDER BY runId, bucket`
-const STORED = `SELECT runId, bucket, firstIdx, firstTs, nMessage, nTool, nSidechain, nClear FROM rail_buckets ORDER BY runId, bucket`
 
 describe('the one-time clean-up of the logs index (LOG1)', () => {
   let oldDir: string
@@ -101,8 +93,16 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     return ids
   }
 
+  /** A file for each run, and the conversations built from them: a search places a hit through a span. */
+  const buildModel = (d: TranscriptsDb): void => {
+    runs.forEach((runId, i) => d.bindTranscript(runId, `C:/t/f${i}.jsonl`, { confidence: 'exact', parserVersion: 3 }))
+    const deps = { classify: () => 'message', fileKey: (path: string) => path }
+    for (let i = 0; i < 100 && d.buildStep(2, deps).state !== 'done'; i++) { /* step */ }
+    expect(d.conversationsBuilt()).toBe(true)
+  }
+
   /** Every page of a scope, tail first then each older page, flattened oldest first. */
-  const allPages = (d: TranscriptsDb, scope: { configId: string }): string[] => {
+  const allPages = (d: TranscriptsDb, scope: { sessionId: string }): string[] => {
     const out: string[] = []
     let page = d.readMessagesPage(scope, { anchor: 'tail', dir: 'older', limit: 100 })
     for (let guard = 0; guard < 200 && page.length > 0; guard++) {
@@ -149,14 +149,17 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     db = undefined
   })
 
+  // The folder holds a copy of an old index file: on a slow runner (the arm64 Windows one took 36 s for this file when it usually
+  // takes 9) its removal can pass the default 10 s of a hook, and Windows can hold a file a moment after it closes. A longer hook,
+  // and the removal tried again where Windows says the file is busy, are the whole change; the clean-up code is not involved.
   afterEach(() => {
     try {
       db?.close()
     } catch {
       // already closed by the test
     }
-    rmSync(dir, { recursive: true, force: true })
-  })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }, 60_000)
 
   it('the first open of an old file marks the clean-up pending with the cursor just above the newest id, and runs nothing else', () => {
     const top = maxId()
@@ -168,10 +171,11 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     // Nothing was removed at open, and the file is still not compacted.
     expect(unknownCount()).toBe(unknownBefore)
     expect(inspect((raw) => raw.pragma('auto_vacuum', { simple: true }))).toBe(0)
-    expect(count(`SELECT COUNT(*) AS c FROM rail_buckets`)).toBe(0)
+    // The rail summary of beta.39 is gone: no table, no trigger.
+    expect(count(`SELECT COUNT(*) AS c FROM sqlite_master WHERE name IN ('rail_buckets', 'messages_rail')`)).toBe(0)
   })
 
-  it('a second open, once the table exists, does not mark it pending again or move the cursor', () => {
+  it('a second open, once the marker exists, does not mark it pending again or move the cursor', () => {
     const top = maxId()
     db = openTranscriptsDb(dbPath)
     db.cleanupStep(256)
@@ -210,7 +214,7 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(meta('cleanupCursor')).toBe('0')
   })
 
-  it('stepping to the end gives the same rows and rail rows as one pass with a large maxIds on a copy', () => {
+  it('stepping to the end gives the same rows as one pass with a large maxIds on a copy', () => {
     const copy = join(dir, 'copy.db')
     copyFileSync(dbPath, copy)
     db = openTranscriptsDb(dbPath)
@@ -223,7 +227,6 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     const dump = (path: string) =>
       inspect((raw) => raw.prepare(`SELECT id, runId, idx, ts, role, kind, content, toolName, toolMeta FROM messages ORDER BY id`).all(), path)
     expect(dump(dbPath)).toEqual(dump(copy))
-    expect(inspect((raw) => raw.prepare(STORED).all())).toEqual(inspect((raw) => raw.prepare(STORED).all(), copy))
   })
 
   it('the control row (kind unknown, with content) is kept; every empty unknown row is gone', () => {
@@ -244,49 +247,27 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(count(`SELECT COUNT(*) AS c FROM messages WHERE kind = 'unknown'`)).toBe(3)
   })
 
-  it('nothing readable is lost: every page of both scopes and every search are the same before and after, and the search index is intact', () => {
+  it('nothing readable is lost: every page of each session and every search are the same before and after, and the search index is intact', () => {
     db = openTranscriptsDb(dbPath)
+    buildModel(db)
     const words = ['word0', 'word1', 'word2', 'word3', 'word4', 'word5', 'word6', 'msg']
-    const pagesBefore = { cfgA: allPages(db, { configId: 'cfgA' }), cfgB: allPages(db, { configId: 'cfgB' }) }
+    const pagesBefore = { sA1: allPages(db, { sessionId: 'sA1' }), sA2: allPages(db, { sessionId: 'sA2' }), sB1: allPages(db, { sessionId: 'sB1' }) }
     const hitsBefore = words.map((w) => hits(db!, w))
-    expect(pagesBefore.cfgA.length).toBeGreaterThan(400)
-    expect(pagesBefore.cfgA.some((p) => p.includes(':unknown:'))).toBe(false)
+    expect(pagesBefore.sA1.length + pagesBefore.sA2.length).toBeGreaterThan(400)
+    expect([...pagesBefore.sA1, ...pagesBefore.sA2].some((p) => p.includes(':unknown:'))).toBe(false)
     expect(hitsBefore.every((h) => h.length > 0)).toBe(true)
 
     stepToVacuum(db, 300)
     const reclaimed = db.reclaimSpace(() => true)
     expect(reclaimed.state).toBe('done')
 
-    expect({ cfgA: allPages(db, { configId: 'cfgA' }), cfgB: allPages(db, { configId: 'cfgB' }) }).toEqual(pagesBefore)
+    expect({ sA1: allPages(db, { sessionId: 'sA1' }), sA2: allPages(db, { sessionId: 'sA2' }), sB1: allPages(db, { sessionId: 'sB1' }) }).toEqual(pagesBefore)
     expect(words.map((w) => hits(db!, w))).toEqual(hitsBefore)
     // INSERT INTO messages_fts(messages_fts) VALUES('integrity-check') throws when the index is inconsistent.
     expect(() => inspect((raw) => raw.prepare(`INSERT INTO messages_fts(messages_fts) VALUES('integrity-check')`).run())).not.toThrow()
   })
 
-  it('rail_buckets equals a GROUP BY recount after the clean-up', () => {
-    db = openTranscriptsDb(dbPath)
-    stepToVacuum(db, 300)
-    const stored = inspect((raw) => raw.prepare(STORED).all())
-    expect(stored.length).toBeGreaterThan(0)
-    expect(stored).toEqual(inspect((raw) => raw.prepare(RECOUNT).all()))
-  })
-
-  it('a row appended before its bucket is reached is counted once (the recount replaces, it does not add)', () => {
-    db = openTranscriptsDb(dbPath)
-    // The trigger counts the new row at once, in a bucket the steps have not reached yet.
-    const run = runs[0]
-    const idx = db.nextIdx(run)
-    db.appendMessages(run, [{ idx, ts: 5000, role: 'user', kind: 'message', content: 'a late row word3' }])
-    const bucket = idx >> 5
-    const bucketRows = `SELECT COUNT(*) AS c FROM messages WHERE runId = ${run} AND idx >= ${bucket * 32} AND idx < ${bucket * 32 + 32} AND kind <> 'unknown'`
-    expect(count(bucketRows)).toBeGreaterThan(1) // the late row shares its bucket with older rows
-    stepToVacuum(db, 256)
-    expect(inspect((raw) => raw.prepare(STORED).all())).toEqual(inspect((raw) => raw.prepare(RECOUNT).all()))
-    const row = inspect((raw) => raw.prepare(`SELECT nMessage + nTool + nSidechain + nClear AS n FROM rail_buckets WHERE runId = ? AND bucket = ?`).get(run, bucket)) as { n: number }
-    expect(row.n).toBe(count(bucketRows))
-  })
-
-  it('a row inserted once the top range is clean takes an id below the old top, and is counted once', () => {
+  it('a row inserted once the top range is clean takes an id below the old top, and is kept', () => {
     const top = maxId()
     db = openTranscriptsDb(dbPath)
     db.cleanupStep(256) // the top 256 ids are rows the app does not read: gone
@@ -296,35 +277,33 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     db.appendMessages(run, [{ idx, ts: 5000, role: 'user', kind: 'message', content: 'a late row word3' }])
     expect(count(`SELECT id AS c FROM messages WHERE content = 'a late row word3'`)).toBeLessThan(top)
     stepToVacuum(db, 256)
-    expect(inspect((raw) => raw.prepare(STORED).all())).toEqual(inspect((raw) => raw.prepare(RECOUNT).all()))
+    expect(count(`SELECT COUNT(*) AS c FROM messages WHERE content = 'a late row word3'`)).toBe(1)
   })
 
   it('a step repeated after a crash (the cursor not saved, the deletes made) changes nothing', () => {
     db = openTranscriptsDb(dbPath)
     const top = maxId()
     db.cleanupStep(256)
-    const after = inspect((raw) => raw.prepare(STORED).all())
+    const after = inspect((raw) => raw.prepare(`SELECT id FROM messages ORDER BY id`).all())
     // As if the cursor write was lost: put it back and run the same step again.
     inspect((raw) => raw.prepare(`UPDATE meta SET value = ? WHERE key = 'cleanupCursor'`).run(String(top + 1)))
     expect(db.cleanupStep(256)).toEqual({ state: 'pending', removed: 0 })
-    expect(inspect((raw) => raw.prepare(STORED).all())).toEqual(after)
+    expect(inspect((raw) => raw.prepare(`SELECT id FROM messages ORDER BY id`).all())).toEqual(after)
     stepToVacuum(db, 256)
-    expect(inspect((raw) => raw.prepare(STORED).all())).toEqual(inspect((raw) => raw.prepare(RECOUNT).all()))
+    expect(unknownCount()).toBe(1) // the control
   })
 
-  it('a step that fails changes nothing: its deletes, its recount and its cursor roll back together, and the next step goes through', () => {
+  it('a step that fails changes nothing: its deletes and its cursor roll back together, and the next step goes through', () => {
     db = openTranscriptsDb(dbPath)
     const top = maxId()
-    inspect((raw) => raw.exec(`CREATE TRIGGER boom BEFORE INSERT ON rail_buckets BEGIN SELECT RAISE(ABORT, 'boom'); END`))
+    inspect((raw) => raw.exec(`CREATE TRIGGER boom BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT, 'boom'); END`))
     const unknownBefore = unknownCount()
     expect(() => db!.cleanupStep(1_000_000)).toThrow(/boom/)
     expect(unknownCount()).toBe(unknownBefore)
     expect(meta('cleanup')).toBe('pending')
     expect(meta('cleanupCursor')).toBe(String(top + 1))
-    expect(count(`SELECT COUNT(*) AS c FROM rail_buckets`)).toBe(0)
     inspect((raw) => raw.exec(`DROP TRIGGER boom`))
     expect(stepToVacuum(db, 1_000_000)).toBeGreaterThan(2000)
-    expect(inspect((raw) => raw.prepare(STORED).all())).toEqual(inspect((raw) => raw.prepare(RECOUNT).all()))
   })
 
   it('reclaimSpace with no room says so, stays in the vacuum state, and changes nothing; with room it compacts once', () => {
@@ -372,7 +351,7 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(db.reclaimSpace(() => true).state).toBe('idle')
     expect(count(`SELECT COUNT(*) AS c FROM messages WHERE idx = 9000`)).toBe(1)
     // Pages still leave it out.
-    expect(allPages(db, { configId: 'cfgA' }).some((p) => p.includes(':9000:'))).toBe(false)
+    expect(allPages(db, { sessionId: 'sA1' }).some((p) => p.includes(':9000:'))).toBe(false)
   })
 
   it('a file this build made reaches done with incremental_vacuum alone: hasRoom is never asked', () => {
@@ -381,7 +360,8 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     try {
       const run = f.insertRun({ sessionId: 'n1', configId: 'cfgN', configLabel: 'APP', provider: 'claude', startedAt: 1 })
       f.appendMessages(run, Array.from({ length: 2000 }, (_, i) => ({ idx: i, ts: i, role: 'user', kind: 'message', content: `fresh row ${i} ${'y'.repeat(200)}` })))
-      f.deleteSlot({ configId: 'cfgN' })
+      f.closeRun('n1', 2, 'exited')
+      f.clearAll()
       expect(inspect((raw) => raw.pragma('freelist_count', { simple: true }), fresh) as number).toBeGreaterThan(0)
       expect(inspect((raw) => raw.pragma('auto_vacuum', { simple: true }), fresh)).toBe(2)
       expect(meta('cleanup', fresh)).toBe('pending')
@@ -399,7 +379,7 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     }
   })
 
-  it('on a done file, Delete slot then checkpoint() gives the space back', () => {
+  it('on a done file, clear all then checkpoint() gives the space back', () => {
     db = openTranscriptsDb(dbPath)
     stepToVacuum(db, 1_000_000)
     db.reclaimSpace(() => true)
@@ -410,11 +390,10 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     })
     db.checkpoint()
     const grown = statSync(dbPath).size
-    db.deleteSlot({ configId: 'cfgBig' })
+    db.closeRun('big', 9001, 'exited')
+    db.clearAll()
     db.checkpoint()
     expect(inspect((raw) => raw.pragma('freelist_count', { simple: true }))).toBe(0)
     expect(statSync(dbPath).size).toBeLessThan(grown)
-    // The rail rows of the deleted run went with it.
-    expect(count(`SELECT COUNT(*) AS c FROM rail_buckets WHERE runId = ${run}`)).toBe(0)
   }, 120_000)
 })

@@ -1,0 +1,344 @@
+/**
+ * 2.1.3-beta.40 (lane LOGS40, PR 1): the Logs page, shot in the built app with its
+ * real stylesheet, dark, at 1440 by 900, beside the approved Logs page v2
+ * mockup. Each shot is asserted on what it must show before it is taken:
+ *
+ * - logs-list.png: Recent, the live conversation in its tray, then a day with
+ *   its rows (a harness mark, the title, the project, the prompts, the time),
+ *   one Earlier fold for everything older than the last seven days (a name and
+ *   a count, as the store answers it: it never answers a day that old), the
+ *   latest finished conversation open on the right with its outline beside it.
+ * - logs-dates.png: the Dates grouping, reached by pressing the Earlier fold:
+ *   the days of the last week, then a month as a name and a count; the month
+ *   opened, its row saying its day (not a time, a month holds many days) while a
+ *   day's rows say their time.
+ * - logs-search.png: the search field with a word in it, the matches in place of
+ *   the groups (the line with the word marked, the time, the project) and the
+ *   open conversation kept on the right.
+ * - logs-outline.png: the open conversation with its outline: a tick for each
+ *   prompt, a longer one where it was resumed, a line for a new day, and a mark
+ *   where the search matched.
+ *
+ * Every shot is at rest: the pointer is moved off everything and the focus is
+ * off the rows, so no hover or focus fill is in it.
+ *
+ * The conversations are made up here (stand-in titles, folders and text). The
+ * Logs channels are answered in the main process by this spec, as the page asks
+ * them (groups, a group's rows, the outline, the messages, the search), so each
+ * shot shows the data it names; the app's own log worker is not asked.
+ *
+ * The shots and logs-readings.json go to LOGS_E2E_OUT (default
+ * test-results/logs-page); each reading is printed as one `[logs-page]` line.
+ *
+ * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows
+ * runner); no pull request or push runs it.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+
+const OUT = process.env.LOGS_E2E_OUT ?? path.resolve(__dirname, '../../test-results/logs-page')
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+
+let ctx: IsolatedApp | undefined
+const readings: Record<string, unknown> = {}
+
+function record(key: string, value: unknown): void {
+  readings[key] = value
+  console.log(`[logs-page] ${key} ${JSON.stringify(value)}`)
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'logs-readings.json'), JSON.stringify(readings, null, 2))
+}
+
+const page = (): Page => {
+  if (!ctx) throw new Error('the app did not start')
+  return ctx.page
+}
+const count = (): Locator => page().locator('[data-testid="logs-count"]')
+const list = (): Locator => page().locator('[data-testid="logs-list"]')
+const open = (): Locator => page().locator('[data-testid="logs-conversation"]')
+const searchBox = (): Locator => page().locator('[role="searchbox"]')
+
+/** The local day's key, as the page's groups are named. */
+const dayKey = (ts: number): string => {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+/** Noon of a day, so a time of day is stable whatever the hour the run starts. */
+const noon = (daysAgo: number, hour = 12, minute = 0): number => {
+  const d = new Date()
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - daysAgo, hour, minute, 0).getTime()
+}
+
+const now = Date.now()
+/** Stand-in conversations: titles, folders and machines are made up. */
+const row = (id: number, title: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  conversationId: id, title, provider: 'claude', projectCwd: '/work/alpha', machineId: null, accountEmail: 'dev@example.test',
+  sessionId: `s${id}`, nPrompt: 6, nReply: 9, nTool: 14, firstTs: noon(0, 9), lastTs: noon(0, 10), live: false, ...over,
+})
+const ROWS = {
+  live: [row(1, 'Plan the cache migration', { live: true, nPrompt: 3, lastTs: now - 40_000, firstTs: now - 2 * HOUR })],
+  today: [
+    row(2, 'Fix the flaky retry test', { nPrompt: 7, lastTs: noon(0, 11, 20), firstTs: noon(0, 9, 5) }),
+    row(3, 'Explain the build error', { projectCwd: '/work/beta', nPrompt: 4, lastTs: noon(0, 9, 40), firstTs: noon(0, 9, 10) }),
+  ],
+  yesterday: [
+    row(4, 'Draft the release notes', { nPrompt: 9, lastTs: noon(1, 16, 5), firstTs: noon(1, 13) }),
+    row(5, 'Review the parser change', { machineId: 'pi', nPrompt: 5, lastTs: noon(1, 10, 30), firstTs: noon(1, 9, 50) }),
+  ],
+  // 45 days ago is always in an earlier month than today's, and past the last seven days
+  old: [row(6, 'Tidy the settings page', { projectCwd: '/work/beta', lastTs: noon(45, 15), firstTs: noon(45, 14) })],
+}
+/** A month's key (YYYY-MM), as Dates names the months before this one. */
+const monthKey = (ts: number): string => dayKey(ts).slice(0, 7)
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** What the page calls that month: its name, with the year when it is not this one. */
+const monthLabel = (ts: number): string => {
+  const d = new Date(ts)
+  return d.getFullYear() === new Date().getFullYear() ? MONTH_NAMES[d.getMonth()] : `${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`
+}
+// What the store answers: Recent is Live, the days of the last seven, then ONE 'earlier' group for all the rest
+// (the page never gets a day that old by name); Dates is days for the last seven and a month for each before.
+const GROUPS = {
+  recent: {
+    building: false,
+    groups: [
+      { key: 'live', name: null, count: 1, live: 1, lastTs: ROWS.live[0].lastTs },
+      { key: dayKey(noon(0)), name: null, count: 2, live: 0, lastTs: noon(0, 11, 20) },
+      { key: dayKey(noon(1)), name: null, count: 2, live: 0, lastTs: noon(1, 16, 5) },
+      { key: 'earlier', name: null, count: 1, live: 0, lastTs: noon(45, 15) },
+    ],
+  },
+  dates: {
+    building: false,
+    groups: [
+      { key: dayKey(noon(0)), name: null, count: 2, live: 0, lastTs: noon(0, 11, 20) },
+      { key: dayKey(noon(1)), name: null, count: 2, live: 0, lastTs: noon(1, 16, 5) },
+      { key: monthKey(noon(45)), name: null, count: 1, live: 0, lastTs: noon(45, 15) },
+    ],
+  },
+}
+/** The open conversation: the latest finished one (id 2), over two runs and two days. */
+const MESSAGES = [
+  { runId: 7, idx: 0, ts: noon(1, 17, 40), role: 'user', kind: 'message', content: 'The retry test fails one run in five. Can you find out why?', toolName: null, toolMeta: null },
+  { runId: 7, idx: 1, ts: noon(1, 17, 41), role: 'assistant', kind: 'message', content: 'It waits a fixed 200 ms for the server. I will read the helper that starts it first.', toolName: null, toolMeta: null },
+  { runId: 7, idx: 2, ts: noon(1, 17, 41), role: 'assistant', kind: 'tool_call', content: '', toolName: 'Read', toolMeta: '{"file_path":"tests/helpers/server.ts"}' },
+  { runId: 7, idx: 3, ts: noon(1, 17, 46), role: 'assistant', kind: 'message', content: 'The server is ready when it prints its port, not after a delay. I will wait for that line.', toolName: null, toolMeta: null },
+  { runId: 8, idx: 0, ts: noon(0, 9, 5), role: 'user', kind: 'command', content: '/clear', toolName: null, toolMeta: null },
+  { runId: 8, idx: 1, ts: noon(0, 9, 6), role: 'user', kind: 'message', content: 'Run the retry test fifty times and tell me how many fail.', toolName: null, toolMeta: null },
+  { runId: 8, idx: 2, ts: noon(0, 9, 8), role: 'assistant', kind: 'tool_call', content: '', toolName: 'Bash', toolMeta: '{"command":"npx vitest run retry --repeat 50"}' },
+  { runId: 8, idx: 3, ts: noon(0, 9, 12), role: 'assistant', kind: 'message', content: 'Fifty of fifty pass with the port wait in place. The delay was the cause.', toolName: null, toolMeta: null },
+  { runId: 8, idx: 4, ts: noon(0, 11, 18), role: 'user', kind: 'message', content: 'Good. Add a note to the changelog.', toolName: null, toolMeta: null },
+  { runId: 8, idx: 5, ts: noon(0, 11, 20), role: 'assistant', kind: 'message', content: 'Added: "Fixed the flaky retry test by waiting for the server to say it is ready."', toolName: null, toolMeta: null },
+]
+// what the worker answers: the reader's prompts, and where a run took the conversation up again
+const OUTLINE = {
+  prompts: [
+    { runId: 7, idx: 0, ts: noon(1, 17, 40) },
+    { runId: 8, idx: 1, ts: noon(0, 9, 6) },
+    { runId: 8, idx: 4, ts: noon(0, 11, 18) },
+  ],
+  resumes: [{ runId: 8, idx: 0, ts: noon(0, 9, 5) }],
+}
+// the matched words sit between two control characters (SNIPPET_MARK_OPEN, SNIPPET_MARK_CLOSE of the shared types)
+const M = (word: string): string => `\u0001${word}\u0002`
+const HITS = [
+  { runId: 8, idx: 3, conversationId: 2, ts: noon(0, 9, 12), role: 'assistant', provider: 'claude', projectCwd: '/work/alpha', machineId: null, title: 'Fix the flaky retry test', live: false, snippet: `Fifty of fifty pass with the port wait in place. The delay was the ${M('cause')}.` },
+  { runId: 4, idx: 6, conversationId: 4, ts: noon(1, 15, 2), role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null, title: 'Draft the release notes', live: false, snippet: `Say what the ${M('cause')} of the retry change was, in one line.` },
+  { runId: 5, idx: 2, conversationId: 5, ts: noon(1, 10, 41), role: 'assistant', provider: 'claude', projectCwd: '/work/alpha', machineId: 'pi', title: 'Review the parser change', live: false, snippet: `The parser change is the ${M('cause')} of the extra allocation.` },
+]
+
+/** The window on the primary display at this size, shown; what was drawn is recorded. */
+async function size(width: number, height: number): Promise<void> {
+  const app = ctx!.app
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const win = await app.browserWindow(page())
+  await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(width, area.width), height: Math.min(height, area.height) })
+  let emulated = true
+  try { await page().setViewportSize({ width, height }) } catch { emulated = false }
+  await page().waitForTimeout(600)
+  const drawn = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  record(`size-${width}x${height}`, { asked: { width, height }, workArea: { width: area.width, height: area.height }, emulated, drawn })
+}
+
+/** From now on the Logs channels the page reads answer what this spec says. */
+async function takeOver(): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }, data) => {
+    const answers: Record<string, (args: Record<string, any>) => unknown> = {
+      'logs2:conversationGroups': (a) => (a.by === 'dates' ? data.groups.dates : data.groups.recent),
+      'logs2:conversations': (a) => {
+        const byKey: Record<string, unknown[]> = { live: data.rows.live, [data.keys.today]: data.rows.today, [data.keys.yesterday]: data.rows.yesterday, [data.keys.month]: data.rows.old }
+        return (byKey[a.key] ?? []).slice(0, a.limit)
+      },
+      'logs2:outline': () => data.outline,
+      'logs2:readMessages': () => data.messages,
+      'logs2:search': () => data.hits,
+      'logs2:conversationForSession': () => null,
+    }
+    for (const [channel, answer] of Object.entries(answers)) {
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, (_e, args) => answer(args ?? {}))
+    }
+  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
+}
+
+/** The pointer off everything and the focus off the rows, so a shot shows no hover or focus fill. */
+async function atRest(): Promise<void> {
+  await page().mouse.move(2, 2)
+  await page().evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
+  await page().waitForTimeout(500)
+}
+
+test.describe('The Logs page: the list, the search and the outline (beta.40 lane LOGS40)', () => {
+  test.describe.configure({ mode: 'serial' })
+  test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner')
+
+  test.beforeAll(async () => {
+    test.setTimeout(150_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    ctx = await launchIsolatedApp()
+    // Whatever the boot left open (a notice, a tour step), closed.
+    for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
+    await takeOver()
+    await size(1440, 900)
+    await page().locator('aside [data-tour="nav-logs"]').click()
+    await expect(page().locator('[data-testid="page-tab"][data-page="logs"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
+    await expect(open()).toBeVisible({ timeout: 15_000 })
+  })
+
+  test.afterAll(async () => {
+    await closeIsolatedApp(ctx)
+  })
+
+  test('the list: Recent, a live tray, days, one Earlier fold; the latest finished conversation open', async () => {
+    await expect(count()).toHaveText('6 conversations')
+    // The chips, Recent pressed.
+    const chips = page().locator('[role="group"][aria-label="Group by"] button')
+    expect(await chips.evaluateAll((els) => els.map((e) => [e.textContent, e.getAttribute('aria-pressed')]))).toEqual([
+      ['Recent', 'true'], ['Projects', 'false'], ['Machines', 'false'], ['Accounts', 'false'], ['Dates', 'false'],
+    ])
+    // Live in its tray, then two days with their rows, then everything older as ONE Earlier fold (a name and a count).
+    const groups = page().locator('[data-testid="log-group"]')
+    await expect(groups).toHaveCount(4)
+    expect(await groups.locator('[data-testid="log-group-name"]').allTextContents()).toEqual(['Live', 'Today', 'Yesterday', 'Earlier'])
+    await expect(list().locator('[data-testid="log-conversation"]')).toHaveCount(5)
+    const earlier = groups.nth(3).locator('[data-testid="log-group-earlier"]')
+    await expect(earlier).toContainText('Earlier')
+    await expect(earlier).toContainText('1')
+    await expect(groups.nth(3).locator('[data-testid="log-conversation"]')).toHaveCount(0) // it reads no rows: it leads to Dates
+    // The live row: a green dot with its label, and its age.
+    const live = list().locator('[data-testid="log-conversation"]', { hasText: 'Plan the cache migration' })
+    await expect(live.locator('[role="img"][aria-label="Live"]')).toBeVisible()
+    await expect(live).toContainText(/now|\d+ min/)
+    // A row is a button; the open one is the current one, and its title heads the right side.
+    await expect(list().locator('button[data-testid="log-conversation"]')).toHaveCount(5)
+    await expect(list().locator('[data-testid="log-conversation"][aria-current="true"]')).toContainText('Fix the flaky retry test')
+    await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
+    // The transcript is drawn, the command as one quiet line, and the outline beside it.
+    await expect(page().locator('[data-testid="chat-transcript"]')).toBeVisible()
+    await expect(open().locator('[data-quiet="command"]')).toHaveCount(1)
+    await expect(page().locator('.lg-rail')).toHaveAttribute('aria-hidden', 'true')
+    // The page's own CSS must not take the padding off a row, the border off a chip, or the padding off the transcript's
+    // own buttons: a rule over every button of the page once did (an unlayered rule beats the utilities of a chip).
+    const row = await list().locator('[data-testid="log-conversation"]').first().evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { top: parseFloat(s.paddingTop), left: parseFloat(s.paddingLeft), right: parseFloat(s.paddingRight), cursor: s.cursor }
+    })
+    expect(row.left).toBeGreaterThanOrEqual(8)
+    expect(row.right).toBeGreaterThanOrEqual(8)
+    expect(row.top).toBeGreaterThanOrEqual(4)
+    expect(row.cursor).toBe('pointer')
+    const chip = await page().locator('[data-testid="logs-by-recent"]').evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { border: parseFloat(s.borderTopWidth), left: parseFloat(s.paddingLeft), height: el.getBoundingClientRect().height }
+    })
+    expect(chip.border).toBeGreaterThanOrEqual(1)
+    expect(chip.left).toBeGreaterThanOrEqual(8)
+    expect(chip.height).toBeGreaterThanOrEqual(26)
+    const tool = await page().locator('[data-testid="chat-transcript"] button[aria-expanded]').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
+    expect(tool.left).toBeGreaterThanOrEqual(8)
+    const fold = await list().locator('[data-testid="log-group-earlier"]').evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
+    expect(fold.left).toBeGreaterThanOrEqual(8)
+    await atRest()
+    record('list', { padding: { row, chip, tool, fold }, rows: await list().locator('[data-testid="log-conversation"]').count(), head: await page().locator('[data-testid="logs-count"]').textContent() })
+    await page().screenshot({ path: path.join(OUT, 'logs-list.png') })
+
+    // A step and not a test of its own: the Snap e2e job's timeout is summed from the specs' tests.
+    await test.step('Dates: the Earlier fold leads to it; days, then a month that opens to rows saying their day', async () => {
+      await list().locator('[data-testid="log-group-earlier"]').click()
+      await expect(page().locator('[data-testid="logs-by-dates"]')).toHaveAttribute('aria-pressed', 'true')
+      const dateGroups = page().locator('[data-testid="log-group"]')
+      await expect(dateGroups).toHaveCount(3)
+      expect(await dateGroups.locator('[data-testid="log-group-name"]').allTextContents()).toEqual(['Today', 'Yesterday', monthLabel(noon(45))])
+      // A month is a name and a count until it is pressed.
+      const month = dateGroups.nth(2).locator('[data-testid="log-group-fold"]')
+      await expect(month).toHaveAttribute('aria-expanded', 'false')
+      await expect(dateGroups.nth(2).locator('[data-testid="log-conversation"]')).toHaveCount(0)
+      await month.click()
+      await expect(month).toHaveAttribute('aria-expanded', 'true')
+      const monthRow = dateGroups.nth(2).locator('[data-testid="log-conversation"]')
+      await expect(monthRow).toHaveCount(1)
+      // A month holds many days, so its row says its day; a day's rows say their time.
+      const d = new Date(noon(45, 15))
+      const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+      const monthAge = (await monthRow.locator('.lg-age').textContent())?.trim()
+      expect(monthAge).toBe(`${d.getDate()} ${MON[d.getMonth()]}`)
+      const dayAge = (await dateGroups.nth(0).locator('[data-conversation="2"] .lg-age').textContent())?.trim()
+      expect(dayAge).toBe('11:20')
+      await atRest()
+      record('dates', { groups: await dateGroups.locator('[data-testid="log-group-name"]').allTextContents(), monthRowAge: monthAge, dayRowAge: dayAge })
+      await page().screenshot({ path: path.join(OUT, 'logs-dates.png') })
+      // Back to Recent for the shots that follow.
+      await page().locator('[data-testid="logs-by-recent"]').click()
+      await expect(page().locator('[data-testid="logs-by-recent"]')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page().locator('[data-testid="log-group"]')).toHaveCount(4)
+    })
+  })
+
+  test('the search: matches in place of the groups, the open conversation kept', async () => {
+    await searchBox().click()
+    await page().keyboard.type('cause')
+    await expect(page().locator('[data-testid="log-hit"]')).toHaveCount(3, { timeout: 10_000 })
+    // Each match: the line with the word marked, its time and its project; one names its machine.
+    const hits = page().locator('[data-testid="log-hit"]')
+    await expect(hits.locator('mark')).toHaveCount(3)
+    expect(await hits.locator('mark').allTextContents()).toEqual(['cause', 'cause', 'cause'])
+    await expect(hits.nth(2)).toContainText('pi')
+    await expect(hits.nth(0)).toContainText('alpha')
+    // The groups are gone while the matches stand, and the open conversation is still open.
+    await expect(page().locator('[data-testid="log-group"]')).toHaveCount(0)
+    await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
+    // The clear button is there, with the field's own label.
+    await expect(page().locator('[aria-label="Clear search"]')).toBeVisible()
+    await expect(searchBox()).toHaveAttribute('aria-label', 'Search conversations')
+    const box = await searchBox().evaluate((el) => (el.parentElement as HTMLElement).getBoundingClientRect().width)
+    expect(Math.abs(box - 300)).toBeLessThanOrEqual(2)
+    await atRest()
+    record('search', { hits: await hits.count(), fieldWidth: box })
+    await page().screenshot({ path: path.join(OUT, 'logs-search.png') })
+  })
+
+  test('the outline: a tick for each prompt, a longer one for the resume, a line for the new day, the match marked', async () => {
+    const rail = page().locator('.lg-rail')
+    await expect(rail.locator('i[data-k="prompt"]')).toHaveCount(3)
+    await expect(rail.locator('i[data-k="resume"]')).toHaveCount(1)
+    await expect(rail.locator('i[data-k="day"]')).toHaveCount(1)
+    // The match in this conversation is marked on the strip; the others are not.
+    await expect(rail.locator('i[data-k="hit"]')).toHaveCount(1)
+    const widths = await rail.evaluate((el) => {
+      const w = (k: string) => (el.querySelector(`i[data-k="${k}"]`) as HTMLElement).getBoundingClientRect().width
+      return { prompt: w('prompt'), resume: w('resume'), day: w('day') }
+    })
+    record('outline', widths)
+    expect(widths.resume).toBeGreaterThan(widths.prompt)
+    expect(widths.day).toBeGreaterThan(widths.resume)
+    // Picking a match stays on the matches and takes the reader to its line.
+    await page().locator('[data-testid="log-hit"]').nth(0).click()
+    await expect(page().locator('[data-testid="log-hit"]')).toHaveCount(3)
+    await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
+    await atRest()
+    await page().screenshot({ path: path.join(OUT, 'logs-outline.png') })
+  })
+})

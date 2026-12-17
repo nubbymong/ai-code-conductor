@@ -143,7 +143,10 @@ const TK_SUMMARY = {
   dailySeries: [{ day: '2026-12-01', costUsd: 10, byProvider: { claude: 10 }, tokens: T0, tokensByProvider: { claude: 0 } }, { day: '2026-12-02', costUsd: 10, byProvider: { claude: 10 }, tokens: T0, tokensByProvider: { claude: 0 } }],
   modelSplit: [], unpriced: [], cacheSplit: { inputUsd: 1, outputUsd: 1, cacheReadUsd: 1, cacheCreateUsd: 1 }, costByConfig: [], heatmap: [],
 }
-const SLOTS = [{ slotKey: 'c1', configId: 'c1', configLabel: 'APP', accountEmail: null, lastActive: 300, runCount: 2, messageCount: 12 }]
+// One finished conversation in one day group (the Logs page opens it, as it opens the latest).
+const DAY = (() => { const d = new Date(NOW); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+const GROUPS = { building: false, groups: [{ key: DAY, name: null, count: 1, live: 0, lastTs: NOW }] }
+const ROWS = [{ conversationId: 2, title: 'APP', provider: 'claude', projectCwd: '/work/api', machineId: null, accountEmail: null, sessionId: 's1', nPrompt: 1, nReply: 1, nTool: 0, firstTs: NOW - 1000, lastTs: NOW, live: false }]
 
 interface PageCase {
   page: Exclude<ViewType, 'sessions'>
@@ -205,9 +208,8 @@ async function buildCases(): Promise<PageCase[]> {
     settingsOn('hooks'),
     settingsOn('accounts'),
     {
-      page: 'logs', label: 'logs, a transcript open', reads: 'logs2.listSlots', seed: seedCommon,
-      answers: { 'logs2.listSlots': SLOTS, 'logs2.readMessages': [], 'logs2.turnSummary': [] },
-      drive: async (c) => { await click(Array.from(c.querySelectorAll('button')).find((b) => /APP/.test(b.textContent || ''))) },
+      page: 'logs', label: 'logs, a transcript open', reads: 'logs2.conversationGroups', seed: seedCommon,
+      answers: { 'logs2.conversationGroups': GROUPS, 'logs2.conversations': ROWS, 'logs2.readMessages': [], 'logs2.outline': [] },
     },
     { page: 'insights', label: 'insights', reads: 'insights.getCatalogue', seed: seedCommon, answers: { 'insights.getCatalogue': [], 'insights.isRunning': false } },
     {
@@ -459,7 +461,7 @@ describe('a page shown again keeps what the user had open', () => {
   const msg = (runId: number, idx: number, content: string) => ({ runId, idx, ts: NOW, role: 'user', kind: 'message', content, toolName: null, toolMeta: null })
   const logsWith = (readMessages: (a: any) => unknown, extra: Record<string, unknown> = {}): PageCase => ({
     ...CASES.find((c) => c.page === 'logs')!,
-    answers: { 'logs2.listSlots': SLOTS, 'logs2.turnSummary': [], 'logs2.readMessages': readMessages, ...extra },
+    answers: { 'logs2.conversationGroups': GROUPS, 'logs2.conversations': ROWS, 'logs2.outline': [], 'logs2.readMessages': readMessages, ...extra },
   })
   const msgKeys = () => Array.from(container.querySelectorAll('[data-msgkey]')).map((n) => n.getAttribute('data-msgkey'))
 
@@ -481,13 +483,13 @@ describe('a page shown again keeps what the user had open', () => {
 
   it('Logs: a search hit the reader jumped to is not jumped to again, nor the window read again, when the page is shown', async () => {
     const reads: string[] = []
-    const HIT = { runId: 1, idx: 3, configId: 'c1', sessionId: 's1', snippet: 'three' }
+    const HIT = { runId: 1, idx: 3, conversationId: 2, ts: NOW, role: 'user', provider: 'claude', projectCwd: '/work/api', machineId: null, snippet: '[three]' }
     const c = logsWith((a) => { reads.push(typeof a.anchor === 'string' ? a.anchor : a.dir ?? 'window'); return [msg(1, 3, 'three')] }, { 'logs2.search': [HIT] })
     // A jump scrolls the hit into view; jsdom has no such call: counted, so a scroll made again at a show is seen.
     const scrolled = vi.fn()
     ;(HTMLElement.prototype as any).scrollIntoView = scrolled
     await mountShown(c)
-    await type(container.querySelector('input[placeholder="Search all conversations"]') as HTMLInputElement, 'three')
+    await type(container.querySelector('[role="searchbox"]') as HTMLInputElement, 'three')
     await settle(400)
     await click(Array.from(container.querySelectorAll('button')).find((b) => /three/.test(b.textContent || '')))
     await settle()

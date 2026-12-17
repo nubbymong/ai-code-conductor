@@ -147,16 +147,20 @@ export const IPC = {
   // worker). Args are Zod-validated in logs2-handlers.ts before the supervisor is
   // ever called. LOGS2_NEW_MESSAGES is a PUSH (main -> renderer) forwarding the
   // worker's new-messages fan-out so the open chat view can live-tail.
-  LOGS2_LIST_SLOTS: 'logs2:listSlots',
+  // LOGS40: the page lists conversations. Groups (by: recent | projects | machines |
+  // accounts | dates), a page of one group, the outline of one conversation, the
+  // conversation a session is in, and the delete of one.
+  LOGS2_CONVERSATION_GROUPS: 'logs2:conversationGroups',
+  LOGS2_CONVERSATIONS: 'logs2:conversations',
+  LOGS2_OUTLINE: 'logs2:outline',
+  LOGS2_CONVERSATION_FOR_SESSION: 'logs2:conversationForSession',
+  LOGS2_DELETE_CONVERSATION: 'logs2:deleteConversation',
   LOGS2_READ_MESSAGES: 'logs2:readMessages',
-  LOGS2_TURN_SUMMARY: 'logs2:turnSummary',
   LOGS2_SEARCH: 'logs2:search',
-  LOGS2_DELETE_SLOT: 'logs2:deleteSlot',
   LOGS2_RENAME_SESSION: 'logs2:renameSession',
   LOGS2_CLEAR_ALL: 'logs2:clearAll',
   LOGS2_INGEST_STATUS: 'logs2:ingestStatus',
   LOGS2_NEW_MESSAGES: 'logs2:newMessages',   // push: main -> renderer
-  LOGS2_SESSION_CONFIG: 'logs2:sessionConfig',
   // 2.1.3-beta.39 (LG1): a Logs view is on screen (the Logs page, or a session's
   // Logs pane) or none is. main: { on: boolean } (strict), only from the app
   // window's main frame; true makes the log worker read live transcripts every

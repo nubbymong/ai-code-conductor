@@ -83,9 +83,10 @@ export const Dialog = ({ open }: { open: () => void }) => <button type="button" 
 /** The menus moved onto the part (PR 1, then PR 2, 41: the Start session
  *  dialog's Account menu, 42: the status strip's Effort menu, lane PICKM38,
  *  then PR 3: the command bar's and Snap's; 43: a page tab's, One page tab,
- *  2.1.3-beta.40), by their number in the lane's inventory: every live menu,
+ *  2.1.3-beta.40; 44 and 45: the Logs page's More and the open conversation's,
+ *  lane LOGS40), by their number in the lane's inventory: every live menu,
  *  nothing is owed. */
-const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45]
 
 /** The menus of the inventory that are gone, with why. 14, the tab header's
  *  conversation caret (CXF38 part 2, 2.1.3-beta.38): Pick a conversation is
@@ -122,6 +123,8 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string; ag
   'src/renderer/components/config-editor/AccountField.tsx': { mounts: 1, menus: [41], again: true, what: "the config editor's Account menu: the Start session dialog's menu, drawn again in the editor" },
   'src/renderer/components/AccountLaunchGate.tsx': { mounts: 1, menus: [41], what: "the Start session dialog's Account menu" },
   'src/renderer/components/ScreenshotButton.tsx': { mounts: 1, menus: [23], what: "Snap's Rectangle and Window…" },
+  'src/renderer/components/GlobalLogsView.tsx': { mounts: 1, menus: [44], what: "the Logs page's More (Delete all)" },
+  'src/renderer/components/logs/OpenConversation.tsx': { mounts: 1, menus: [45], what: "the open conversation's More (Delete, off while it is live)" },
   'src/renderer/components/CommandBar.tsx': { mounts: 7, menus: [16, 17, 18, 19, 20, 21, 22], what: "a command button's (its chip's, and its row's in a band's N more), a core tool's, the Partner tool's two places, a section label's, the bar's own, a band's, and the Add caret's" },
 }
 
@@ -420,10 +423,10 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     expect(respelledWords(app), 'use MENU_WORDS (asks() for the ellipsis) rather than spelling the word again').toEqual([])
   })
 
-  it('every menu of the inventory, 1 to 43 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu), is on the part or retired, each once: nothing is owed', () => {
+  it('every menu of the inventory, 1 to 45 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu, 44 and 45 the Logs page\'s More and the open conversation\'s), is on the part or retired, each once: nothing is owed', () => {
     const retired = Object.keys(RETIRED).map(Number)
     const all = [...MOVED, ...retired].sort((a, b) => a - b)
-    expect(all, 'a menu missing, listed twice, or both on the part and retired').toEqual(Array.from({ length: 43 }, (_, i) => i + 1))
+    expect(all, 'a menu missing, listed twice, or both on the part and retired').toEqual(Array.from({ length: 45 }, (_, i) => i + 1))
     for (const [n, why] of Object.entries(RETIRED)) expect(why.length, `retired ${n}`).toBeGreaterThan(10)
   })
 })

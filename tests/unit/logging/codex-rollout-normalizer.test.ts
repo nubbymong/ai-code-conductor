@@ -17,6 +17,7 @@ import { resolve } from 'node:path'
 import {
   makeCodexRolloutNormalizer,
   readCodexRolloutLine,
+  classifyCodexUserText,
   CODEX_PARSER_VERSION,
 } from '../../../src/main/logging/codex-rollout-normalizer'
 import type { NewMessage } from '../../../src/main/logging/transcripts-db'
@@ -37,7 +38,7 @@ const completed = (it: object, ts = T) => event({ type: 'item_completed', thread
 
 describe('the Codex rollout normalizer (P3.12, row 31)', () => {
   it('has its own parser version', () => {
-    expect(CODEX_PARSER_VERSION).toBe(2)
+    expect(CODEX_PARSER_VERSION).toBe(3)
   })
 
   it('0.155.1 edit rollout: the user turn, the assistant turns and the edit as a tool call, in order; nothing injected, no reasoning, no tool output', () => {
@@ -324,5 +325,41 @@ describe('the Codex rollout normalizer: a record\'s time (P3.12 round 6, Z3)', (
     const rows = [stamped('2026-09-30T10:00:00.000Z'), stamped('2026-09-30T11:30:00'), stamped('2026-09-30T10:00:05.000Z')].flatMap((l) => n.push(l))
     expect(seen).toEqual([Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 5)])
     expect(rows.map((r) => r.ts)).toEqual([Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 0), Date.UTC(2026, 8, 30, 10, 0, 5)])
+  })
+})
+
+describe('the kind of a user row in a rollout (LOGS40)', () => {
+  const CASES: Array<[string, string, string]> = [
+    ['interrupt', 'a turn the user stopped', '<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>'],
+    ['context', 'the environment the harness added', '<environment_context>\n  <cwd>/work/alpha</cwd>\n</environment_context>'],
+    ['context', 'the user instructions it added', '<user_instructions>Be brief.</user_instructions>'],
+    ['context', 'the project instructions it added', '# AGENTS.md instructions for /work/alpha\n\n<INSTRUCTIONS>\nUse tabs.\n</INSTRUCTIONS>'],
+    ['command', 'a shell line the user ran', '<user_shell_command>\n<command>ls</command>\n</user_shell_command>'],
+    ['message', 'the user\'s own words', 'summarise the open questions in the notes'],
+    ['message', 'a pasted block that quotes a tag in the middle', 'what does this mean?\n<turn_aborted>\nx\n</turn_aborted>'],
+  ]
+
+  it.each(CASES)('reads %s as the kind it is: %s', (kind, _what, text) => {
+    expect(classifyCodexUserText(text)).toBe(kind)
+  })
+
+  it('the normalizer makes the kind from a completed user item, and an assistant item keeps its own', () => {
+    for (const [kind, , text] of CASES) {
+      const rows = run([completed({ type: 'UserMessage', content: [{ type: 'input_text', text }] })]).rows
+      expect(rows.map((r) => [r.role, r.kind])).toEqual([['user', kind]])
+    }
+    const a = run([completed({ type: 'AgentMessage', content: [{ type: 'output_text', text: '<turn_aborted>x</turn_aborted>' }] })]).rows
+    expect(a.map((r) => [r.role, r.kind])).toEqual([['assistant', 'message']])
+  })
+
+  it('a plain user_message event is read the same way', () => {
+    const rows = run([event({ type: 'user_message', kind: 'plain', message: '<turn_aborted>\nstopped\n</turn_aborted>' })]).rows
+    expect(rows.map((r) => r.kind)).toEqual(['interrupt'])
+  })
+
+  it('it has no title to report: its facts are empty', () => {
+    const n = makeCodexRolloutNormalizer()
+    n.push(event({ type: 'user_message', kind: 'plain', message: 'hello there friend' }))
+    expect(n.takeFacts()).toEqual({})
   })
 })

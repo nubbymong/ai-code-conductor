@@ -29,6 +29,12 @@ const fake = vi.hoisted(() => ({
   step: ((_maxIds: number) => ({ state: 'done', removed: 0 })) as (maxIds: number) => unknown,
   /** The hasRoom check each reclaimSpace was handed, and what it answers. */
   reclaimCalls: [] as Array<(needBytes: number) => boolean>,
+  /** The conversation build (LOGS40): the maxRuns each buildStep was called with, the time each was given, and what it answers. */
+  buildCalls: [] as number[],
+  buildBudgets: [] as Array<number | undefined>,
+  build: ((_maxRuns: number) => ({ state: 'done', runs: 0 })) as (maxRuns: number) => unknown,
+  /** Whether the file says the build is done (what the groups answer reads). */
+  built: true as boolean,
   reclaim: ((_hasRoom: (needBytes: number) => boolean) => ({ state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })) as (hasRoom: (needBytes: number) => boolean) => unknown,
 }))
 
@@ -58,11 +64,20 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
       for (const m of msgs) fake.msgs.push({ ...m, runId })
       const t = fake.trs.find((x) => x.id === id)
       if (t) t.cursor = cursor
+      return { conversationId: null }
     },
     nextIdx: (runId: number) => { const own = fake.msgs.filter((m) => m.runId === runId); return own.length ? Math.max(...own.map((m) => m.idx)) + 1 : 0 },
     lastMessageTs: () => null,
     cleanupStep: (maxIds: number) => { fake.stepCalls.push(maxIds); return fake.step(maxIds) },
     reclaimSpace: (hasRoom: (needBytes: number) => boolean) => { fake.reclaimCalls.push(hasRoom); return fake.reclaim(hasRoom) },
+    // LOGS40: the conversation upkeep the worker asks of the file; nothing here answers a conversation.
+    buildStep: (maxRuns: number, _deps: unknown, pace?: { budgetMs: number }) => { fake.buildCalls.push(maxRuns); fake.buildBudgets.push(pace?.budgetMs); return fake.build(maxRuns) },
+    conversationsBuilt: () => fake.built,
+    conversationGroups: () => [],
+    closeEndedSpans: () => {},
+    closeRunSpans: () => {},
+    findTranscript: () => null,
+    nameLiveConversation: () => false,
     checkpoint: () => {},
     close: () => {},
   }),
@@ -120,7 +135,9 @@ const append = (path: string, ...lines: string[]): void => {
 
 beforeEach(() => {
   fake.runs = []; fake.trs = []; fake.msgs = []; fake.next = 1
-  fake.stepCalls = []; fake.reclaimCalls = []
+  fake.stepCalls = []; fake.reclaimCalls = []; fake.buildCalls = []; fake.buildBudgets = []
+  fake.build = () => ({ state: 'done', runs: 0 })
+  fake.built = true
   fake.step = () => ({ state: 'done', removed: 0 })
   fake.reclaim = () => ({ state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })
   files = new Map()
@@ -397,6 +414,220 @@ describe('the one-time clean-up, paced by the worker (LOG1)', () => {
     it('a statfs that throws answers no, and so does a port with none', () => {
       expect(run((tmp) => ({ '/data': 'throw', [tmp]: 500 * MiB })).answer).toBe(false)
       expect(run((tmp) => ({ '/data': 500 * MiB, [tmp]: 500 * MiB }), false).answer).toBe(false)
+    })
+  })
+})
+
+// LOGS40 PR 1: the one-time build of the conversations is paced by the worker: it starts at once after
+// ready (the page waits on it), a step of a few runs at a time, a pause between, nothing armed once it is
+// done. LOG1's clean-up is armed only when the build has ended, so a clean-up step or a VACUUM never
+// runs beside the build or before it.
+describe('the one-time conversation build, paced by the worker (LOGS40)', () => {
+  const DB = '/data/transcripts.db'
+  const built = (out: Out[]) => out.filter((m) => m.type === 'new-messages' && (m as { built?: boolean }).built === true)
+  const said = (out: Out[]) => logs(out).filter((m) => m.startsWith('[conversations]'))
+  const ask = (send: (m: In) => void, out: Out[], id: number, kind: string, args: Record<string, unknown>): Record<string, unknown> => {
+    send({ type: 'query', id, kind, args })
+    return (out.find((m) => m.type === 'query-result' && m.id === id) as { rows: Array<Record<string, unknown>> }).rows[0]
+  }
+
+  it('the first step is at ready, not seconds after it, and is sized by time: up to 64 runs in 40 ms', () => {
+    vi.useFakeTimers()
+    fake.build = () => ({ state: 'pending', runs: 4 })
+    const { out } = boot({ dbPath: DB })
+    expect(out.some((m) => m.type === 'ready')).toBe(true)
+    expect(fake.buildCalls).toEqual([])
+    vi.advanceTimersByTime(0)
+    expect(fake.buildCalls).toEqual([64])
+    expect(fake.buildBudgets).toEqual([40])
+  })
+
+  // On Windows a timer of 0 ms is 15.6 ms (200 chained setTimeout(0) took 3 s), so the pause between
+  // two steps is a setImmediate: the loop's next poll answers a posted query, and the build does not idle.
+  it('while it is not done the next step follows at once, as an immediate and not a timer; never in the same turn', () => {
+    vi.useFakeTimers()
+    fake.build = () => ({ state: 'pending', runs: 4 })
+    boot({ dbPath: DB })
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const immediates = vi.spyOn(globalThis, 'setImmediate')
+    vi.advanceTimersByTime(0)
+    expect(fake.buildCalls).toHaveLength(1) // one step a turn: the next waits for the loop to come round
+    vi.advanceTimersByTime(0)
+    expect(fake.buildCalls).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    expect(fake.buildCalls).toHaveLength(2)
+    vi.advanceTimersByTime(1)
+    expect(fake.buildCalls).toHaveLength(3)
+    expect(immediates.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(timers.mock.calls.filter(([, ms]) => (ms ?? 0) < 1_000)).toEqual([]) // no pause of milliseconds on a timer
+    timers.mockRestore(); immediates.mockRestore()
+  })
+
+  it('the step that ends it says so once and tells the page once; nothing is armed after it', () => {
+    vi.useFakeTimers()
+    const answers: unknown[] = [
+      { state: 'pending', runs: 4 },
+      { state: 'index', runs: 1 },
+      { state: 'done', runs: 0, totals: { conversations: 7, runs: 9, defaulted: 1, failed: 0 } },
+    ]
+    fake.build = () => answers.shift() ?? { state: 'done', runs: 0 }
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(30)
+    expect(fake.buildCalls).toEqual([64, 64, 64])
+    expect(said(out)).toEqual(['[conversations] built 7 conversations from 9 runs; 1 parts paired by default'])
+    expect(built(out)).toHaveLength(1)
+    vi.advanceTimersByTime(60_000)
+    expect(fake.buildCalls).toHaveLength(3)
+    expect(built(out)).toHaveLength(1)
+  })
+
+  it('a run the build left out is named in the log, once, with the reason', () => {
+    vi.useFakeTimers()
+    const answers: unknown[] = [
+      { state: 'pending', runs: 4, failedRuns: [{ runId: 12, message: 'classifier broke' }] },
+      { state: 'done', runs: 0, totals: { conversations: 7, runs: 9, defaulted: 0, failed: 1 } },
+    ]
+    fake.build = () => answers.shift() ?? { state: 'done', runs: 0 }
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(30)
+    expect(said(out)).toEqual([
+      '[conversations] run 12 left out: classifier broke',
+      '[conversations] built 7 conversations from 9 runs; 0 parts paired by default; 1 runs left out',
+    ])
+  })
+
+  it('a file that was built before answers once, says nothing and tells nobody', () => {
+    vi.useFakeTimers()
+    const { out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(60_000)
+    expect(fake.buildCalls).toHaveLength(1)
+    expect(said(out)).toEqual([])
+    expect(built(out)).toEqual([])
+  })
+
+  it('once it is done a step asked for by hand asks the file nothing more', () => {
+    vi.useFakeTimers()
+    fake.build = () => ({ state: 'done', runs: 0, totals: { conversations: 1, runs: 1, defaulted: 0, failed: 0 } })
+    const { w, out } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(1_000)
+    expect(fake.buildCalls).toHaveLength(1)
+    w.buildStepNow()
+    w.buildStepNow()
+    expect(fake.buildCalls).toHaveLength(1)
+    expect(said(out)).toHaveLength(1)
+    expect(built(out)).toHaveLength(1)
+  })
+
+  it('stop() clears the timer: no step comes after it', () => {
+    vi.useFakeTimers()
+    fake.build = () => ({ state: 'pending', runs: 4 })
+    const { w } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(0)
+    expect(fake.buildCalls).toHaveLength(1)
+    w.stop()
+    vi.advanceTimersByTime(60_000)
+    expect(fake.buildCalls).toHaveLength(1)
+  })
+
+  describe('the order of the build and the clean-up', () => {
+    /** One log of everything the file is asked, in order, with the fake time of each. */
+    const trail: string[] = []
+    beforeEach(() => { trail.length = 0 })
+    const record = (): void => {
+      fake.build = () => { trail.push('build'); return trail.filter((x) => x === 'build').length < 4 ? { state: 'pending', runs: 4 } : { state: 'done', runs: 0, totals: { conversations: 1, runs: 1, defaulted: 0, failed: 0 } } }
+      fake.step = () => { trail.push('cleanup'); return { state: 'vacuum', removed: 5 } }
+      fake.reclaim = () => { trail.push('vacuum'); return { state: 'done', bytesBefore: 10, bytesAfter: 5, needBytes: 5 } }
+    }
+
+    it('no clean-up step and no VACUUM runs before the build has ended, and the clean-up starts 10 s after it', () => {
+      vi.useFakeTimers()
+      record()
+      boot({ dbPath: DB })
+      vi.advanceTimersByTime(3) // the four steps, a turn of the loop apart (1 ms on the fake clock): the build ends at 3 ms
+      expect(trail).toEqual(['build', 'build', 'build', 'build'])
+      vi.advanceTimersByTime(9_999)
+      expect(trail).toEqual(['build', 'build', 'build', 'build'])
+      vi.advanceTimersByTime(1)
+      expect(trail).toEqual(['build', 'build', 'build', 'build', 'cleanup', 'vacuum'])
+    })
+
+    it('a build that is still going when the old clean-up time has passed holds the clean-up back', () => {
+      vi.useFakeTimers()
+      fake.build = () => { trail.push('build'); return { state: 'pending', runs: 4 } }
+      fake.step = () => { trail.push('cleanup'); return { state: 'done', removed: 0 } }
+      boot({ dbPath: DB })
+      vi.advanceTimersByTime(60_000)
+      expect(trail.includes('cleanup')).toBe(false)
+      expect(trail.length).toBeGreaterThan(100)
+    })
+
+    it('a build that stopped on an error also lets the clean-up start, 10 s later', () => {
+      vi.useFakeTimers()
+      fake.build = () => { trail.push('build'); throw new Error('disk I/O error') }
+      fake.step = () => { trail.push('cleanup'); return { state: 'done', removed: 0 } }
+      boot({ dbPath: DB })
+      vi.advanceTimersByTime(9_999)
+      expect(trail).toEqual(['build'])
+      vi.advanceTimersByTime(1)
+      expect(trail).toEqual(['build', 'cleanup'])
+    })
+  })
+
+  describe('a build that stopped on an error', () => {
+    const boom = (): void => { fake.build = () => { throw new Error('disk I/O error') } }
+
+    it('is logged once, tells the page so it lists again, and the groups say failed (not an empty list)', () => {
+      vi.useFakeTimers()
+      boom()
+      fake.built = false
+      const { out, send } = boot({ dbPath: DB })
+      vi.advanceTimersByTime(10 * 60_000)
+      expect(fake.buildCalls).toHaveLength(1)
+      expect(said(out)).toHaveLength(1)
+      expect(said(out)[0]).toContain('disk I/O error')
+      expect(built(out)).toHaveLength(1)
+      expect(ask(send, out, 1, 'conversation-groups', { by: 'recent' })).toEqual({ building: true, failed: true, groups: [] })
+    })
+
+    it('a step asked for by hand after it asks the file nothing more', () => {
+      vi.useFakeTimers()
+      boom()
+      const { w } = boot({ dbPath: DB })
+      vi.advanceTimersByTime(1_000)
+      w.buildStepNow()
+      expect(fake.buildCalls).toHaveLength(1)
+    })
+
+    it('Retry arms the build again from where it stopped, and the groups stop saying failed once it is built', () => {
+      vi.useFakeTimers()
+      boom()
+      fake.built = false
+      const { out, send } = boot({ dbPath: DB })
+      vi.advanceTimersByTime(1_000)
+      expect(fake.buildCalls).toHaveLength(1)
+      // the file recovers
+      fake.build = () => { fake.built = true; return { state: 'done', runs: 0, totals: { conversations: 2, runs: 2, defaulted: 0, failed: 0 } } }
+      // a plain read of the list does not retry (the built notice would loop)
+      expect(ask(send, out, 1, 'conversation-groups', { by: 'recent' })).toMatchObject({ building: true, failed: true })
+      vi.advanceTimersByTime(1_000)
+      expect(fake.buildCalls).toHaveLength(1)
+      // the Retry does
+      ask(send, out, 2, 'conversation-groups', { by: 'recent', retry: true })
+      vi.advanceTimersByTime(0)
+      expect(fake.buildCalls).toHaveLength(2)
+      expect(ask(send, out, 3, 'conversation-groups', { by: 'recent' })).toEqual({ building: false, groups: [] })
+      expect(built(out)).toHaveLength(2)
+    })
+
+    it('a Retry on a build that did not fail changes nothing', () => {
+      vi.useFakeTimers()
+      fake.build = () => ({ state: 'pending', runs: 4 })
+      fake.built = false
+      const { out, send } = boot({ dbPath: DB })
+      vi.advanceTimersByTime(0)
+      ask(send, out, 1, 'conversation-groups', { by: 'recent', retry: true })
+      vi.advanceTimersByTime(0)
+      expect(fake.buildCalls).toHaveLength(1)
     })
   })
 })

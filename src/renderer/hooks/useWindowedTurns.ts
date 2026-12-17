@@ -1,6 +1,6 @@
 // src/renderer/hooks/useWindowedTurns.ts
 //
-// GB-safe windowed pager for a transcript slot. The real store has held a
+// GB-safe windowed pager for a conversation (or one session). The real store has held a
 // 1.25 GB transcript — we must NEVER mount the whole thing. This hook keeps at
 // most `MAX_PAGES` pages (each `PAGE_SIZE` messages) in memory at once: the
 // visible page plus one above and one below. Scrolling past a boundary loads
@@ -19,6 +19,7 @@
 // (runId, idx) dedup so a boundary message is never double-rendered.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import type { LogsNewMessages } from '../../shared/logs-conversations'
 
 /** One stitched transcript message (shape mirrors `logs2:readMessages`). */
 export interface Logs2Message {
@@ -34,8 +35,8 @@ export interface Logs2Message {
   provider?: string
 }
 
-/** Read-scope for a slot: a whole config, or a single session instance. */
-export type Logs2Scope = { configId: string } | { sessionId: string }
+/** Read-scope: a conversation (the Logs page), or a single session instance (a tab's Logs pane). */
+export type Logs2Scope = { conversationId: number } | { sessionId: string }
 
 /** Messages per page; ≤3 pages mounted at any time. */
 export const PAGE_SIZE = 100
@@ -57,6 +58,8 @@ export interface WindowedTurns {
   error: Error | null
   /** Set the follow flag (component reports at-bottom from scroll position). */
   setFollow: (v: boolean) => void
+  /** Read the first page again after it failed. */
+  retry: () => void
   /** Load the next OLDER page (anchor = oldest mounted cursor, dir 'older'). */
   loadOlder: () => Promise<void>
   /** Reload a window centered on a target turn; turns follow OFF. */
@@ -80,16 +83,13 @@ export interface WindowedTurns {
 type ReadAnchor = 'tail' | { runId: number; idx: number }
 
 function scopeKey(scope: Logs2Scope): string {
-  return 'configId' in scope ? `c:${scope.configId}` : `s:${scope.sessionId}`
+  return 'conversationId' in scope ? `v:${scope.conversationId}` : `s:${scope.sessionId}`
 }
 
-/** Does a live push (by sessionId/configId) belong to this scope? */
-function pushMatchesScope(
-  scope: Logs2Scope,
-  e: { sessionId: string; configId: string | null },
-): boolean {
+/** Does a live push belong to this scope? A conversation is named by the push (the rows went into it); a session by its id. */
+function pushMatchesScope(scope: Logs2Scope, e: LogsNewMessages): boolean {
   if ('sessionId' in scope) return e.sessionId === scope.sessionId
-  return e.configId === scope.configId
+  return e.conversationId === scope.conversationId
 }
 
 function msgKey(m: Logs2Message): string {
@@ -108,6 +108,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [prependToken, setPrependToken] = useState(0)
+  // Retry after a failed first read: the first-read effect asks again.
+  const [attempt, setAttempt] = useState(0)
   // The target a search-hit / rail jump last landed on, surfaced to the view so
   // it can scroll the row into view + flash it (null until the first jump).
   const [jumpTarget, setJumpTarget] = useState<{ runId: number; idx: number; nonce: number } | null>(null)
@@ -223,8 +225,9 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       cancelled = true
     }
     // `read` is identity-stable per scope key (`sk`), so this re-runs exactly
-    // when the scope changes — the intended re-init trigger.
-  }, [read]) // eslint-disable-line react-hooks/exhaustive-deps
+    // when the scope changes — the intended re-init trigger — or when a failed
+    // first read is asked for again (`attempt`; loadedKey is still null then).
+  }, [read, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Live follow: subscribe to LOGS2_NEW_MESSAGES ------------------------
   // Only while on screen (LG1): a Logs pane in a tab that is not shown hears
@@ -329,6 +332,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     followRef.current = v
   }, [])
 
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+
   // ---- Flatten mounted pages in global order, deduped ----------------------
   const messages = useMemo(() => {
     // Pages arrive PRE-ORDERED from the DB (stitched order = runs by
@@ -364,6 +369,7 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     loadingOlder,
     error,
     setFollow,
+    retry,
     loadOlder,
     jumpTo,
     prependToken,

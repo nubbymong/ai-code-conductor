@@ -194,8 +194,25 @@ describe('app knowledge after P3.12', () => {
     expect(body('codex')).toMatch(/read from that session's own Codex account folder, never another account's/)
     expect(body('codex')).toMatch(/the Index logs switch in a Codex config's Session behaviour group turns it off for that config/)
     expect(body('codex')).toMatch(/A Codex session's GitHub Session Context reads its own conversation too/)
-    expect(body('pages')).toMatch(/Logs is a full chat-transcript viewer over your Claude and Codex sessions/)
+    expect(body('pages')).toMatch(/Logs is a list of your Claude and Codex conversations, with one open beside it and full-text search/)
     expect(body('privacy')).toMatch(/reads Claude's and Codex's own transcript files locally/)
+  })
+  // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs page lists conversations; what it says is what is built.
+  it('says the Logs page lists conversations five ways, with the outline, the search matches in the list and Delete', () => {
+    const pages = body('pages')
+    expect(pages).toMatch(/five ways \(Recent, Projects, Machines, Accounts, Dates\)/)
+    expect(pages).toMatch(/A conversation that was resumed into a new file is one conversation, and the copy is hidden/)
+    expect(pages).toMatch(/outline beside it: a tick for each of your prompts, a longer one where it was resumed and a line for each new day/)
+    expect(pages).toMatch(/Search shows its matches in the list, with the word marked/)
+    expect(pages).toMatch(/Delete is off while a conversation is live/)
+    expect(pages).not.toMatch(/timeline rail/)
+  })
+  it('says the first start builds the conversations once, in the background, and the known limits of it', () => {
+    const issues = body('known-issues')
+    expect(issues).toMatch(/Logs, right after the update \(from 2.1.3-beta.40\): the first start builds the list of conversations once, in the background/)
+    expect(issues).toMatch(/Nothing is lost and nothing is asked/)
+    expect(issues).toMatch(/listed as a conversation of its own, not joined to the older one/)
+    expect(issues).not.toMatch(/the timeline beside an older conversation can be empty/)
   })
   it('says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
     expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)

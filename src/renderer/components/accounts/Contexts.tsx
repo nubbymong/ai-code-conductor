@@ -18,7 +18,7 @@ import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import { harnessName } from '../sidebar/Badges'
 import { AccountsHarnessMark } from './AccountCard'
 
-function Chip({ pressed, onClick, children, testId, title }: { pressed: boolean; onClick: () => void; children: React.ReactNode; testId: string; title?: string }) {
+export function Chip({ pressed, onClick, children, testId, title }: { pressed: boolean; onClick: () => void; children: React.ReactNode; testId: string; title?: string }) {
   return (
     <button
       type="button"

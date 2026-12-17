@@ -57,7 +57,7 @@ Tokenomics is a service you can switch off (**Settings → General → Tokenomic
 
 ## Logs — your conversations, readable
 
-The Conductor indexes Claude's own transcripts, and a local Codex session's own conversation, and renders them back as a readable chat — messages and tool calls. A **timeline rail** beside the transcript scrubs the whole conversation; click to jump. **Full-text search** spans every conversation and lands you on the matching turn. A per-session **Conversation** tab live-follows the running session while it is on screen. Deleting the index never touches your conversations, which stay in `~/.claude/projects` (and, for Codex, in each Codex account's sessions folder).
+The Conductor indexes Claude's own transcripts, and a local Codex session's own conversation, and renders them back as a readable chat — messages and tool calls. A list of conversations, grouped five ways (**Recent**, **Projects**, **Machines**, **Accounts**, **Dates**), has the open one beside it, with an **outline** that has a tick for each of your prompts; click one to jump. **Full-text search** spans every conversation, shows its matches in the list and lands you on the matching turn. A per-session **Conversation** tab live-follows the running session while it is on screen. Deleting the index never touches your conversations, which stay in `~/.claude/projects` (and, for Codex, in each Codex account's sessions folder).
 
 ## Memory — catch the drift before it costs you context
 

@@ -11,7 +11,7 @@
  * Mirrors the sentinel-handlers.test.ts idiom: vi.mock('electron') captures
  * ipcMain.handle registrations; vi.mock the logging-service (logging off).
  *
- * Also covers logs2:sessionConfig registration as a channel-registration check.
+ * Also covers logs2:conversationForSession registration as a channel-registration check (the Memory deep link).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -48,7 +48,7 @@ describe('memory:recentSessions and memory:writeFrontmatter are gone', () => {
     vi.resetModules()
   })
 
-  it('neither is registered; the memory channels the page uses are, and logs2:sessionConfig still is', async () => {
+  it('neither is registered; the memory channels the page uses are, and logs2:conversationForSession still is', async () => {
     const { registerMemoryHandlers, registerLogs2Handlers } = await importHandlers()
     registerMemoryHandlers()
     // registerLogs2Handlers needs a getWindow fn
@@ -56,7 +56,7 @@ describe('memory:recentSessions and memory:writeFrontmatter are gone', () => {
     const registered = handleCalls.map(([c]) => c)
     for (const ch of GONE) expect(registered, ch).not.toContain(ch)
     for (const ch of ['memory:map', 'memory:open', 'memory:reveal', 'memory:delete']) expect(registered, ch).toContain(ch)
-    expect(registered).toContain('logs2:sessionConfig')
+    expect(registered).toContain('logs2:conversationForSession')
   })
 
   it('no channel constant, preload entry, renderer type or store action names either', () => {
