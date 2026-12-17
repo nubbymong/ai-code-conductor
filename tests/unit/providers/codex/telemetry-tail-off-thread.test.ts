@@ -672,7 +672,8 @@ describe('a picker launch\'s claim search is bounded (FRZ40 pull request 2, 2.1.
   // job on the file thread, a tab left on the picker overnight included). Now: full pace for the
   // first 5 minutes (the time a person takes to choose; the claim follows a choice within a quarter
   // of a second), then every 2 seconds (8 times slower; an hour is 1,200 + 1,650 looks, 80 percent
-  // fewer than 14,400). A choice made late is still claimed, at most 2 seconds after it is made.
+  // fewer than 14,400). A choice made late is still claimed, at most 2 seconds after it is made (the next look) and as the
+  // thread answers it.
   // The search ends with the program: stop() clears it, whichever pace it is at.
   const FAST_MS = 5 * 60_000
   function pickFolder(): { dir: string; file: string; made: NonNullable<ReturnType<typeof codexFolderIdentity>> } {
@@ -728,6 +729,31 @@ describe('a picker launch\'s claim search is bounded (FRZ40 pull request 2, 2.1.
     await vi.advanceTimersByTimeAsync(2_100)
     expect(claims).toEqual([ID])
     src.stop()
+  })
+
+  it('a choice whose look comes back in a later turn is claimed when it comes back, not a pace later (a real thread answers on its own clock)', async () => {
+    vi.useFakeTimers()
+    const sessions = realm()
+    mkdirSync(sessions, { recursive: true })
+    for (const idle of [60_000, FAST_MS + 20 * 60_000]) {
+      const { file, made } = pickFolder()
+      const held = new Held()
+      const { claims, src } = watch(sessions, undefined, held, { pickFile: file, pickFolder: made })
+      await vi.advanceTimersByTimeAsync(idle)
+      for (const j of held.peeks()) held.answer(j) // looks found nothing there
+      rollout(sessions, ID, metaLine(ID, '/p/demo'), tokenLine(7))
+      writeFileSync(file, JSON.stringify({ id: ID }))
+      await vi.advanceTimersByTimeAsync(2_100) // a tick has asked: one look is out
+      const out = held.peeks().filter((j) => j.answer === null)
+      expect(out).toHaveLength(1)
+      expect(claims).toEqual([])
+      held.answer(out[0]) // the thread answers: exists
+      expect(claims, 'claimed as the answer arrives').toEqual([ID])
+      src.stop()
+      claims.length = 0
+      rmSync(sessions, { recursive: true, force: true })
+      mkdirSync(sessions, { recursive: true })
+    }
   })
 
   it('stop() ends the search at either pace: nothing is asked afterwards', async () => {

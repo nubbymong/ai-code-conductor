@@ -74,9 +74,12 @@ E. **Four small points**, each in its own commit.
      memory. Any answer it cannot give runs the old synchronous backup whole; the email guard is
      unchanged. A file thread that does not take a `run` job answers null at once and the old
      `execFile` runs in the same turn.
-   - (b) The picker's claim search is asked at 250 ms for 5 minutes, then every 2 s (a late pick is still
-     claimed within 2 s): 1200 + 1650 looks an hour against 14,400, about 80 percent fewer. Only a
-     launch that waits for the user.
+   - (b) The picker's claim search is asked at 250 ms for 5 minutes, then every 2 s. A late pick is claimed
+     at the next look (2 s at most). A look the thread answers in a later turn starts the claim as the
+     answer arrives, not at the look after it (a real thread answers on its own clock; without this a late
+     pick would wait up to 4 s). An older test asserted a claim within 600 ms after 20 minutes at the
+     picker: it waits 2.1 s now (it runs in the CI-only group). 1200 + 1650 looks an hour against 14,400,
+     about 80 percent fewer. Only a launch that waits for the user.
    - (c) `takeAclSaveFile` is exported, and a save file that cannot be read is a failed read, not an
      empty access list.
    - (d) One exported `windowsAclEntries` read answers the entries, or null when the run did not end on its

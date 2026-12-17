@@ -1523,17 +1523,24 @@ export function watchAndClaimRollout(
    *  when the thread says the path is there does readPick run, as it always did,
    *  with its folder checks and its no-follow open. Returns the decision an
    *  earlier look found, or the one this look found when the reader answers in
-   *  the same turn; null when there is none. */
+   *  the same turn; null when there is none. An answer that comes later starts the claim itself. */
   function pollPick(): PickDecision | null {
     if (!pickFile || !pickFolder || stopped) return null
     if (!pickPeekOut) {
       pickPeekOut = true
+      let asking = true
       const accepted = threads.submit({ kind: 'peek', file: pickFile }, (answer) => {
         pickPeekOut = false
         if (stopped || answer.kind !== 'peek' || !answer.exists) return
         const found = readPick()
-        if (found) pickFound = found
+        if (!found) return
+        pickFound = found
+        // An answer that comes in a later turn (a thread answers on its own clock) is taken up as it
+        // comes, not at the next tick, which is up to a whole pace away (2 s once a launch has waited
+        // five minutes). An answer in the turn that asked is returned below.
+        if (!asking) tryClaim()
       })
+      asking = false
       if (!accepted) pickPeekOut = false
     }
     const found = pickFound
