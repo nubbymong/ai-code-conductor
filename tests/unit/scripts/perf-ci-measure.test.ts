@@ -281,7 +281,7 @@ describe('the probes leg: every build in turn on one runner, each from a clean p
     const s = stand({ measureRun: (o) => { s.calls.push(`measure ${o.build}`); if (o.build === 'A' && o.out.endsWith('probes-1')) throw new Error('run-matrix.cjs exited 1') } })
     const r = await M.runProbesLeg(leg(), s.deps)
     expect(r.failures).toEqual(['A, round 1: run-matrix.cjs exited 1'])
-    expect(s.calls.slice(0, 4)).toEqual(['get A', 'install A C:\\dl\\A.exe', 'measure A', 'uninstall A'])
+    expect(s.calls.filter((c) => !c.startsWith('remove-root')).slice(0, 4)).toEqual(['get A', 'install A C:\\dl\\A.exe', 'measure A', 'uninstall A'])
     expect(s.calls.filter((c) => c.startsWith('measure')).length).toBe(6)
   })
 
