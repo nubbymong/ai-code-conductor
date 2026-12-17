@@ -443,11 +443,23 @@ export interface HelperInboxDeps {
   noReply(appPtyId: string, why: NoReplyWhy | null): void
 }
 
+/** A hook mode's `spent`, or an event's `held` in the holder's queue, at or over
+ *  this many ms is worth a line (FRZ39): half the hook mode's own 2 s deadline
+ *  (helper/src/hook.rs DEADLINE). Under it, with nothing refused, a minute's
+ *  numbers are not logged. */
+export const HOOK_FEED_NOTABLE_MS = 1_000
+/** How often at most a session's hook feed is summed up in one line. */
+export const HOOK_FEED_SUMMARY_EVERY_MS = 3_600_000
+
 /** 2.1.3-beta.31 (fact F12): the hook feed's log for one
  *  session, numbers only. A gap in `seq` is split into the events the app
  *  dropped on its own side while the tab's hook route was off, the holder's
- *  `lost`, and the rest; at most once a minute the largest `spent` and `held`
- *  and the `refused` count are logged. */
+ *  `lost`, and the rest. The largest `spent` and `held` and the `refused`
+ *  count are judged at most once a minute, and logged only when something was
+ *  refused at the holder's door or a `spent` or `held` reached
+ *  HOOK_FEED_NOTABLE_MS; besides, one summary of the hour at most once an hour
+ *  (FRZ39: the line every minute was two thirds of one owner's app.log, 10,502
+ *  of 15,364 lines in three days, and buried the rest). Nothing reads these lines. */
 export class HookFeedLog {
   /** The `seq` of each event dropped here while the route was off, not yet
    *  inside a gap that was logged. */
@@ -457,8 +469,20 @@ export class HookFeedLog {
   private refused = 0
   private counted = false
   private lastAt = Number.NEGATIVE_INFINITY
+  /** The same three numbers over the hour, whatever the minutes logged. */
+  private hourSpentMax = 0
+  private hourHeldMax = 0
+  private hourRefused = 0
+  /** When the hour's first counted event came; null until one does, and again after each summary. */
+  private hourFrom: number | null = null
 
-  constructor(private readonly label: string, private readonly log: (m: string) => void, private readonly now: () => number, private readonly everyMs = 60_000) {}
+  constructor(
+    private readonly label: string,
+    private readonly log: (m: string) => void,
+    private readonly now: () => number,
+    private readonly everyMs = 60_000,
+    private readonly summaryEveryMs = HOOK_FEED_SUMMARY_EVERY_MS,
+  ) {}
 
   /** An event the app dropped while the tab's hook route was off (its `seq`
    *  is not counted as seen). */
@@ -476,20 +500,34 @@ export class HookFeedLog {
       this.log(`[session-helper] ${this.label}: ${gap} hook event(s) missing before ${e.kind} #${e.seq}: ${here} dropped here while its hook route was off, ${lost} lost by its holder, ${rest} not accounted for`)
     }
     this.droppedHere = this.droppedHere.filter((s) => s > e.seq)
+    const t = this.now()
     if (e.spent !== undefined || e.held !== undefined || e.refused !== undefined) {
       this.counted = true
       this.spentMax = Math.max(this.spentMax, e.spent ?? 0)
       this.heldMax = Math.max(this.heldMax, e.held ?? 0)
       this.refused += e.refused ?? 0
+      this.hourSpentMax = Math.max(this.hourSpentMax, e.spent ?? 0)
+      this.hourHeldMax = Math.max(this.hourHeldMax, e.held ?? 0)
+      this.hourRefused += e.refused ?? 0
+      if (this.hourFrom === null) this.hourFrom = t
     }
-    const t = this.now()
     if (this.counted && t - this.lastAt >= this.everyMs) {
-      this.log(`[session-helper] ${this.label}: hook feed, largest spent ${this.spentMax} ms, largest held ${this.heldMax} ms, ${this.refused} refused at its holder's door`)
+      // The minute ends: a line only when something was refused or a time reached the limit.
+      if (this.refused > 0 || this.spentMax >= HOOK_FEED_NOTABLE_MS || this.heldMax >= HOOK_FEED_NOTABLE_MS) {
+        this.log(`[session-helper] ${this.label}: hook feed, largest spent ${this.spentMax} ms, largest held ${this.heldMax} ms, ${this.refused} refused at its holder's door`)
+      }
       this.lastAt = t
       this.counted = false
       this.spentMax = 0
       this.heldMax = 0
       this.refused = 0
+    }
+    if (this.hourFrom !== null && t - this.hourFrom >= this.summaryEveryMs) {
+      this.log(`[session-helper] ${this.label}: hook feed over the last hour, largest spent ${this.hourSpentMax} ms, largest held ${this.hourHeldMax} ms, ${this.hourRefused} refused at its holder's door`)
+      this.hourFrom = null
+      this.hourSpentMax = 0
+      this.hourHeldMax = 0
+      this.hourRefused = 0
     }
   }
 }
