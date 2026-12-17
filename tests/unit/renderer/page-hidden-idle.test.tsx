@@ -695,7 +695,7 @@ describe('App hands the page body props that do not change between App renders',
   it('every page is drawn inside the PageHost: the one place a page is on screen or not', () => {
     // A page drawn beside it would be hidden with a display toggle only, and run.
     expect(app.match(/<PageBody\b/g) ?? []).toHaveLength(1)
-    expect(app).toMatch(/<PageHost key=\{`page-pane:\$\{v\}`\} shown=\{pageShown\} onKept=\{\(on\) => keepPage\(v, on\)\}>\s*<PageBody\b[\s\S]*?\/>\s*<\/PageHost>/)
+    expect(app).toMatch(/<PageHost key=\{`page-pane:\$\{v\}`\} shown=\{pageShown\} onKept=\{\(on\) => keepPage\(v, on\)\} onKeptReader=\{\(read\) => keepPageReader\(v, read\)\}>\s*<PageBody\b[\s\S]*?\/>\s*<\/PageHost>/)
     // And no page component is mounted by App itself.
     for (const name of ['SettingsPage', 'GlobalLogsView', 'InsightsPage', 'CloudAgentsPage', 'TokenomicsPage', 'MachinesPage', 'AgentToolsPage', 'MemoryPage', 'AccountsRoute', 'FeatureGuidePage']) {
       expect(app, `${name} is mounted by PageBody, not by App`).not.toMatch(new RegExp(`<${name}\\b`))

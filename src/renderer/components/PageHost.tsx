@@ -40,8 +40,10 @@ import type { GuideCardRequest } from '../utils/openGuide'
  *    sign-in the user started) is not a plain cleanup: it uses
  *    usePageCloseEffect (stores/paneOcclusionStore.ts), which does not run at a
  *    hide. And what such a page HOLDS (a part-filled form, a running sign-in) is
- *    said with usePageKeep: `onKept` hears it, and opening another page pins a
- *    page that holds work instead of closing it (page-tabs.ts).
+ *    said with usePageKeep: `onKept` hears it, `onKeptReader` lets App ask what
+ *    it holds now (work that ends while the page is hidden is never heard), and
+ *    opening another page pins a page that holds work instead of closing it
+ *    (page-tabs.ts).
  *  - What a page portals onto document.body is not hidden with it by React (it
  *    hides the page's own boxes), though its effects are let go. So a page's
  *    body portals are drawn in a box that goes with the page (PortalOnScreen's
@@ -53,8 +55,11 @@ import type { GuideCardRequest } from '../utils/openGuide'
  * two steps, so those rules run before the effects are let go: the tab leaves the
  * screen first (a menu open on the page closes, its hold on the native panes is
  * released), and the Activity is hidden in the step after. A show is one step.
+ * The page's close scope is told it is hidden only in that second step, when
+ * React really hides the page: work that ends in the first step (a question
+ * sent, an account added) has ended, it is not work the hide interrupted.
  */
-export function PageHost({ shown, onKept, children }: { shown: boolean; onKept?: (holds: boolean) => void; children?: ReactNode }): ReactElement {
+export function PageHost({ shown, onKept, onKeptReader, children }: { shown: boolean; onKept?: (holds: boolean) => void; onKeptReader?: (read: (() => boolean) | null) => void; children?: ReactNode }): ReactElement {
   // False for the one render that follows a hide: the page is off screen and its
   // layers have heard it, but its effects are still set up.
   const [settled, setSettled] = useState(!shown)
@@ -63,7 +68,7 @@ export function PageHost({ shown, onKept, children }: { shown: boolean; onKept?:
     // display: none here as well as in the Activity, so a hidden page takes no
     // room in the column (the Activity hides the page's own boxes only).
     <div className="flex-1 flex flex-col min-h-0" style={{ display: shown ? 'flex' : 'none' }}>
-      <PageCloseScope shown={shown} onKept={onKept}>
+      <PageCloseScope shown={shown || !settled} onKept={onKept} onKeptReader={onKeptReader}>
         <Activity mode={shown || !settled ? 'visible' : 'hidden'}>
           <TabOnScreen shown={shown}>{children}</TabOnScreen>
         </Activity>

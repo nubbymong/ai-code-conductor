@@ -13,6 +13,9 @@ import { NO_PAGE_TABS, pageTabsReducer, paneOrder, tabs, viewAfterClose, type Pa
  * through `keep`, from the page pane (PageHost's onKept), and the hook sends
  * the pages that hold work with the open action, so the reducer stays pure.
  * The hold lives in a ref: it changes no drawing, only what the next open does.
+ * A hidden page runs no effect and tells nothing, so work that ends (or begins)
+ * while it is hidden is not heard: each pane also hands over, through
+ * `keepReader`, a way to ask what the page holds NOW, and an open asks it.
  *
  * Every function is made once for the life of the window: App hands them to
  * the page body, which must not be given new ones on every render.
@@ -33,6 +36,8 @@ export interface UsePageTabs {
   pin: (v: PageView) => void
   /** Say whether a page holds unfinished work now (a part-filled form, a running sign-in): the page pane tells it, as it changes. */
   keep: (v: PageView, holds: boolean) => void
+  /** Hand over a way to ask whether a page holds unfinished work right now (null: the page is gone). It is asked when another page opens, and its answer is the page's: a page that says nothing is trusted as `keep` said. */
+  keepReader: (v: PageView, read: (() => boolean) | null) => void
 }
 
 export function usePageTabs(): UsePageTabs {
@@ -46,9 +51,23 @@ export function usePageTabs(): UsePageTabs {
     if (holds) holding.current.add(v)
     else holding.current.delete(v)
   }, [])
+  // What each page pane lets the hook ask: does the page hold work right now.
+  const readers = useRef(new Map<PageView, () => boolean>())
+  const keepReader = useCallback((v: PageView, read: (() => boolean) | null) => {
+    if (read) readers.current.set(v, read)
+    else readers.current.delete(v)
+  }, [])
   const show = useCallback((v: ViewType) => {
     setView(v)
-    if (v !== 'sessions') dispatch({ type: 'open', page: v, kept: [...holding.current] })
+    if (v === 'sessions') return
+    // The pages that hold unfinished work now: a page that can be asked answers for itself, any other is as `keep` last said.
+    const kept: PageView[] = []
+    for (const p of new Set<PageView>([...holding.current, ...readers.current.keys()])) {
+      const holds = readers.current.get(p)?.() ?? holding.current.has(p)
+      if (holds) kept.push(p)
+      else holding.current.delete(p)
+    }
+    dispatch({ type: 'open', page: v, kept })
   }, [])
   const close = useCallback((v: PageView) => {
     // A page closed by its tab is closed: what it held goes with it.
@@ -57,5 +76,5 @@ export function usePageTabs(): UsePageTabs {
     setView((cur) => viewAfterClose(cur, v))
   }, [])
   const pin = useCallback((v: PageView) => dispatch({ type: 'pin', page: v }), [])
-  return { view, pages, openPageTabs, panes, show, close, pin, keep }
+  return { view, pages, openPageTabs, panes, show, close, pin, keep, keepReader }
 }

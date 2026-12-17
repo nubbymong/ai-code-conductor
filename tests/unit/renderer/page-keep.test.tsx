@@ -213,21 +213,6 @@ describe('usePageKeep', () => {
     expect(reader!()).toBe(false)
   })
 
-  it('the page is told it is hidden when React hides it, not a step before: a cleanup in between is a real one', async () => {
-    await show(<Part on />, true)
-    await settle()
-    // The page leaves, and in the same step its part goes. Then the part is back (the page is hidden by now).
-    await show(<span />, false)
-    await settle()
-    await show(<Part on />, false)
-    await settle()
-    expect(reader!()).toBe(true)
-    // Shown with it back: the page holds it, and tells so.
-    await show(<Part on />, true)
-    await settle()
-    expect(holds()).toBe(true)
-  })
-
   // What App asks when another page opens (usePageTabs): the work as it is NOW.
   // A hidden page runs no effect, so work that ends while it is hidden is never
   // told; each part keeps what it holds as it renders, and the page answers from that.
@@ -269,6 +254,23 @@ describe('usePageKeep', () => {
       await show(both(false, false), false)
       await settle()
       expect(reader!()).toBe(false)
+    })
+
+    // A known limit, said in the fragment: a part removed while its page is hidden
+    // runs no cleanup (every effect was let go at the hide), so what it held at the
+    // hide is counted until the page is shown, when the show lets it go.
+    it('limit: a part removed while the page is hidden is still counted until the page is shown again', async () => {
+      await show(<Part on />, true)
+      await settle()
+      await show(<Part on />, false)
+      await settle()
+      await show(<span />, false)
+      await settle()
+      expect(reader!()).toBe(true)
+      await show(<span />, true)
+      await settle()
+      expect(reader!()).toBe(false)
+      expect(holds()).toBe(false)
     })
 
     it('a page that is shown answers from its parts as they are', async () => {

@@ -131,10 +131,11 @@ export default function App() {
   // end of the strip, and a pin keeps a page as a tab of its own (page-tabs.ts,
   // through the one hook). A page that holds unfinished work (a part-filled
   // form, a running sign-in) is pinned, not closed, when another page opens: the
-  // pane tells the hook (PageHost's onKept). `view` is what is on screen:
+  // pane tells the hook (PageHost's onKept) and hands it a way to ask what the
+  // page holds now (onKeptReader). `view` is what is on screen:
   // 'sessions' means a session tab is active, any other value means that
   // page's tab is. In memory only, never saved.
-  const { view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, keep: keepPage } = usePageTabs()
+  const { view, pages, openPageTabs, panes, show, close: closePageTab, pin: pinPageTab, keep: keepPage, keepReader: keepPageReader } = usePageTabs()
   // The native panes (browser, claude.ai account) are painted by main above all
   // HTML, so they have to be TOLD when a page tab is on top of the session
   // area; this is the one publication of the active tab they read. A LAYOUT
@@ -1816,7 +1817,7 @@ export default function App() {
                 {panes.map((v) => {
                   const pageShown = view === v
                   return (
-                    <PageHost key={`page-pane:${v}`} shown={pageShown} onKept={(on) => keepPage(v, on)}>
+                    <PageHost key={`page-pane:${v}`} shown={pageShown} onKept={(on) => keepPage(v, on)} onKeptReader={(read) => keepPageReader(v, read)}>
                       <PageBody
                         page={v}
                         shown={pageShown}

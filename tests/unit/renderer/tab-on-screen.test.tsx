@@ -813,7 +813,7 @@ describe('App.tsx marks every kept-mounted tab with the condition that shows it'
     // App names the condition once and hands it to the pane, which uses it for the display, the Activity and TabOnScreen.
     const host = readFileSync(resolve(__dirname, '../../../src/renderer/components/PageHost.tsx'), 'utf8').replace(/\r\n/g, '\n')
     expect(app).toContain('const pageShown = view === v')
-    expect(app).toContain('<PageHost key={`page-pane:${v}`} shown={pageShown} onKept={(on) => keepPage(v, on)}>')
+    expect(app).toContain('<PageHost key={`page-pane:${v}`} shown={pageShown} onKept={(on) => keepPage(v, on)} onKeptReader={(read) => keepPageReader(v, read)}>')
     expect(host).toContain("style={{ display: shown ? 'flex' : 'none' }}>")
     // The Activity is hidden one step after the tab leaves the screen (a menu closes by its own rule first).
     expect(host).toContain("<Activity mode={shown || !settled ? 'visible' : 'hidden'}>")

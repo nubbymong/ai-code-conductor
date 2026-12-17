@@ -130,19 +130,30 @@ export function TabOnScreen({ shown, children }: { shown: boolean; children?: Re
 }
 
 /**
+ * One part's say-so for usePageKeep: what it holds as it was last drawn. A render
+ * writes it, hidden or not, so it is the part's own current answer.
+ */
+interface PartHold {
+  holds: boolean
+}
+
+/**
  * What a page host (components/PageHost.tsx) keeps for the page it holds: whether
  * the page is hidden right now, what its hidden parts owe the page's close, and
  * which parts hold unfinished work (usePageKeep).
  */
 interface PageCloseHost {
+  /** True from the commit in which React hides the page, not before (see PageCloseScope). */
   hidden: boolean
   owed: Set<{ current: () => void }>
-  /** The parts that hold unfinished work (a part-filled form, a running sign-in): one entry per part. */
-  kept: Set<object>
-  /** The parts that held work when the page was hidden: still unfinished, but their effects are let go until the show. */
-  parked: Set<object>
+  /** The parts whose effect is set up and say they hold unfinished work (a part-filled form, a running sign-in). */
+  kept: Set<PartHold>
+  /** The parts that were there when the page was hidden: their effects are let go until the show, so what they hold is read from them as they were last drawn. */
+  parked: Set<PartHold>
   /** What was last told through onKept: the page holds work, or not. */
   told: boolean
+  /** Does the page hold unfinished work right now? A hidden page runs no effect, so this reads each parked part as it was last drawn. */
+  holdsNow: () => boolean
   /** Tell onKept when the page started or stopped holding work, once per change. */
   report: () => void
 }
@@ -154,18 +165,30 @@ const PageCloseContext = createContext<PageCloseHost | null>(null)
  * it can say "hidden" while the cleanups of a hide run (its layout effect is set
  * before them) and settle what a hidden part owes when the page really closes.
  *
+ * `shown` is whether the page is on the screen as React sees it: the host passes
+ * it false only in the commit that hides the page, one step after the tab left the
+ * screen. Until then a part that ends its work, or goes, is a part that ended its
+ * work (it is let go, not parked), however it came to end in the very step the
+ * page left: a question sent, an account added.
+ *
  * `onKept` hears whether the page holds unfinished work (usePageKeep): App opens
  * another page by PINNING a page that does, not by closing it. Said when it
- * changes, and false when the page really closes.
+ * changes, and false when the page really closes. A hidden page runs no effect, so
+ * it tells nothing while hidden; `onKeptReader` gives App a way to ask what the
+ * page holds NOW (null when the page is gone), which App asks when another page
+ * opens: work that ended while the page was hidden lets the page go.
  */
-export function PageCloseScope({ shown, onKept, children }: { shown: boolean; onKept?: (holds: boolean) => void; children?: ReactNode }): ReactElement {
+export function PageCloseScope({ shown, onKept, onKeptReader, children }: { shown: boolean; onKept?: (holds: boolean) => void; onKeptReader?: (read: (() => boolean) | null) => void; children?: ReactNode }): ReactElement {
   const latestOnKept = useRef(onKept)
   latestOnKept.current = onKept
+  const latestReader = useRef(onKeptReader)
+  latestReader.current = onKeptReader
   const [host] = useState<PageCloseHost>(() => {
     const h: PageCloseHost = {
       hidden: !shown, owed: new Set(), kept: new Set(), parked: new Set(), told: false,
+      holdsNow: () => h.kept.size > 0 || [...h.parked].some((part) => part.holds),
       report: () => {
-        const now = h.kept.size + h.parked.size > 0
+        const now = h.holdsNow()
         if (now === h.told) return
         h.told = now
         latestOnKept.current?.(now)
@@ -173,6 +196,11 @@ export function PageCloseScope({ shown, onKept, children }: { shown: boolean; on
     }
     return h
   })
+  // Outside the Activity, so these run while the page is hidden too: App can ask at any time.
+  useEffect(() => {
+    latestReader.current?.(host.holdsNow)
+    return () => { latestReader.current?.(null) }
+  }, [host])
   // At a show every part sets up again, so what the hide parked goes first
   // (silently: the parts that remain say so in their own set-up, and a part that
   // went while the page was hidden is not among them); the report comes after them.
@@ -230,21 +258,30 @@ export function usePageCloseEffect(fn: () => void): void {
  * a page it does nothing. Say `holds` only for work that would be lost: a field
  * that saves on change, a name that is committed on blur, a search, a filter and
  * a menu hold nothing.
+ *
+ * A hidden page runs no effect, so work that ends (or begins) while it is hidden
+ * is not heard as it happens. The part keeps what it holds as it is drawn, and
+ * the page reads that when another page opens (PageCloseScope's onKeptReader),
+ * not the value it had when the page was hidden. Limit: a part that is removed
+ * while its page is hidden runs no cleanup either, so what it held when the page
+ * was hidden is still counted until the page is shown again.
  */
 export function usePageKeep(holds: boolean): void {
   const host = useContext(PageCloseContext)
-  const token = useRef({}).current
+  const part = useRef<PartHold>({ holds }).current
+  part.holds = holds
   useEffect(() => {
     if (!host) return
-    if (holds) host.kept.add(token)
-    else host.kept.delete(token)
+    if (holds) host.kept.add(part)
+    else host.kept.delete(part)
     host.report()
     return () => {
-      host.kept.delete(token)
-      // A hide cleans every effect up: the work is still there, so it is parked, not let go.
-      if (host.hidden) { if (holds) host.parked.add(token) } else host.report()
+      host.kept.delete(part)
+      // A hide cleans every effect up, but the part is still there, still drawn: it is parked, and read as it is drawn.
+      if (host.hidden) host.parked.add(part)
+      else host.report()
     }
-  }, [host, holds, token])
+  }, [host, holds, part])
 }
 
 /** Are two lists of keys the same, member by member? */
