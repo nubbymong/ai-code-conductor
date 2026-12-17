@@ -96,6 +96,12 @@ text nodes only; Chat keeps the sanitised Markdown it had. No adversarial pass w
 - Tests written after the code, not red first: the line kept across a trim (two tests, checked by a mutant), the
   pane's rejected read and the answer that loses to a push (two tests, each checked by a mutant), and the
   spec's shot names in `snap-e2e-job.test.ts`.
+- The first dispatched Snap e2e run (50138802483, on 2a8bd7407) failed the Logs shots at one line of the FIRST test:
+  PR 1's spec still expected the command between the two days as a quiet line of its own in the open conversation,
+  and Chat now folds it ("1 command"). The spec finds the fold, opens it and closes it again (312ddd6d6). The same
+  run's other failures were the two Test part 4 jobs, both only the legacy Codex gate above. The steps this pull
+  request added to the third test were skipped by that first failure (serial tests), so their first run is the
+  next dispatch.
 - Mutants run on this pull request, each turning a named test red: no `loadNewer` (5 hook tests); a jump
   anchored at the line (3); pages of 100 (4); Plain drawing Markdown (1); the switch not saved (2); a switch that
   resets the scroll (1); background results counted as tools (1); cost shown as 0 (2); tools counted over copies
