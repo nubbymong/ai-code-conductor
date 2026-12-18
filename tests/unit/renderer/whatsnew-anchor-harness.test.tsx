@@ -45,6 +45,7 @@ vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', () => ({
 }))
 vi.mock('../../../src/renderer/onboarding/WelcomeStep', async () => ({ WelcomeStep: (await import('./onboarding-flow-stubs')).stub('welcome') }))
 vi.mock('../../../src/renderer/onboarding/CommandBarStep', async () => ({ CommandBarStep: (await import('./onboarding-flow-stubs')).stub('commandBar') }))
+vi.mock('../../../src/renderer/onboarding/StatusesStep', async () => ({ StatusesStep: (await import('./onboarding-flow-stubs')).stub('statuses') }))
 vi.mock('../../../src/renderer/onboarding/FindClaudeStep', async () => ({ FindClaudeStep: (await import('./onboarding-flow-stubs')).stub('findClaude') }))
 vi.mock('../../../src/renderer/onboarding/CompatibilityStep', async () => ({ CompatibilityStep: (await import('./onboarding-flow-stubs')).stub('compatibility') }))
 vi.mock('../../../src/renderer/onboarding/AccountsStep', async () => ({ AccountsStep: (await import('./onboarding-flow-stubs')).stub('accounts') }))
@@ -185,22 +186,32 @@ describe('the notes run diffs from the boot snapshot', () => {
     // The command bar page shipped in 2.1.0-beta.17: new to someone whose
     // boot snapshot says beta.16, though the live meta says this build.
     await mountNotes('2.1.0-beta.16')
-    expect(await pageIds()).toEqual(['whatsNewV2', 'commandBar'])
+    // 2.1.3-beta.40: the Title bar statuses page is new since every build before it, so it follows.
+    expect(await pageIds()).toEqual(['whatsNewV2', 'commandBar', 'statuses'])
   })
 })
 
 describe('O3: the last page promises only what is true', () => {
+  // 2.1.3-beta.40: the Title bar statuses page follows the notes of every build before it, so these two start from a build that has
+  // it (nothing is new since), which leaves the notes the last page, as they were when no page followed them.
+  const LAST = '2.1.3-beta.40'
+
   it('names the Codex question when it follows the notes', async () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexAnswered: false }, isLoaded: true })
-    await mountNotes('2.1.0')
+    await mountNotes(LAST)
     expect(notes().getAttribute('data-hint')).toBe('Your settings carried over. Next: one question about Codex.')
   })
 
   it('says only that the settings carried over when Codex is answered', async () => {
-    await mountNotes('2.1.0')
+    await mountNotes(LAST)
     const hint = notes().getAttribute('data-hint')!
     expect(hint).toBe('Your settings carried over.')
     expect(hint).not.toMatch(/Nothing to set up/)
+  })
+
+  it('2.1.3-beta.40: names the settings this release added when the Title bar statuses page follows the notes', async () => {
+    await mountNotes('2.1.3-beta.39')
+    expect(notes().getAttribute('data-hint')).toBe('Next: the settings this release added, and nothing else.')
   })
 
   it('2.1.3-beta.38: names the update\'s Machines page when it follows the notes, never the settings', async () => {

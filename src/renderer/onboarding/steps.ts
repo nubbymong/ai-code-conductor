@@ -97,6 +97,11 @@ export const STEPS: OnboardingStep[] = [
   // in, so every existing user gets this page once on the first launch after
   // the upgrade (stepsNewSince), and fresh installs meet it in the full flow.
   { id: 'commandBar',    sinceVersion: '2.1.0-beta.17', requiresSetup: false },
+  // Title bar statuses (2.1.3-beta.40, STAT40 PR 3): the one place the bar's choice is asked. The migration asks nothing
+  // (an upgrader's pins become the bar they know, a new install's the fold), so this page is for BOTH: new since 2.1.3-beta.40
+  // for every upgrader (not freshInstallOnly, or stepsNewSince would leave out exactly the people it is for), and in the full
+  // setup for a new install. It asks for no setup, so it makes nobody due.
+  { id: 'statuses',      sinceVersion: '2.1.3-beta.40', requiresSetup: false },
   // Claude Code's own pages follow the assistants choice.
   { id: 'findClaude',    sinceVersion: '2.0.0', requiresSetup: false, when: usesClaude },
   { id: 'compatibility', sinceVersion: '2.0.0', requiresSetup: false, when: usesClaude },

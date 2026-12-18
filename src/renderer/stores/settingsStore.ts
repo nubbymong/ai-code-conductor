@@ -7,6 +7,7 @@ import { isProviderId } from '../../shared/providers/ids'
 import type { AccountContext, AccountView } from '../../shared/account-views'
 import type { AskConductorProvider } from '../../shared/ask-conductor-provider'
 import { effectiveUpdateChannel } from '../../shared/build-identity'
+import { pinsOfChoice, type PinsChoice } from '../lib/titleStatus'
 
 // Baked at build time by electron-vite's `define`; absent under vitest unless a
 // test sets it, hence the typeof guard.
@@ -805,6 +806,12 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     return savePromise
   }
 }))
+
+/** The title bar statuses choice (2.1.3-beta.40, PR 3): the setup page and the Settings row both write it through this one
+ *  call, the default alone, so the pin of every group is replaced and none is left over (lib/titleStatus.ts pinsOfChoice). */
+export function writePinsChoice(choice: PinsChoice): Promise<unknown> {
+  return useSettingsStore.getState().updateSettings({ statusPins: pinsOfChoice(choice) })
+}
 
 /** One built-in tool's switch, written over the defaults from the store's
  *  settings as they are now, never as a page last drew them (2.1.3-beta.38):

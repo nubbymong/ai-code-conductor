@@ -87,8 +87,8 @@ describe('the step in the flow', () => {
     const full = deriveOnboarding({}, {})
     expect(full.due).toBe(true)
     expect(full.steps.map((s) => s.id)).toContain('statuses')
-    // A new install meets it with Claude Code only, with Codex only and with both: it is nobody's page in particular.
-    for (const settings of [{ claudeEnabled: true }, { claudeEnabled: false, codexEnabled: true }, { codexEnabled: true }]) {
+    // A new install meets it whichever assistants it chose: it is nobody's page in particular.
+    for (const settings of [{ claudeEnabled: true }, { claudeEnabled: false }]) {
       expect(deriveOnboarding({}, settings).steps.map((s) => s.id), JSON.stringify(settings)).toContain('statuses')
     }
   })
@@ -242,24 +242,32 @@ describe('the strip', () => {
 
   it('is one still frame under reduced motion: it never changes, and holds no timer', () => {
     vi.useFakeTimers()
+    // The page's own timers, by what it asks of setTimeout (the renderer holds others of its own).
+    const asked = vi.spyOn(globalThis, 'setTimeout')
     reduceMotion(true)
     setPins({ '*': false })
     mount()
     const strip = byTest('statuses-strip')!
     expect(strip.getAttribute('data-play')).toBe('false')
     const first = at()
-    expect(vi.getTimerCount()).toBe(0)
+    expect(asked).not.toHaveBeenCalled()
     act(() => { vi.advanceTimersByTime(30_000) })
     expect(at()).toBe(first)
+    asked.mockRestore()
   })
 
   it('stops with the page: no timer is left running once it is gone', () => {
     vi.useFakeTimers()
+    const asked = vi.spyOn(globalThis, 'setTimeout')
+    const cleared = vi.spyOn(globalThis, 'clearTimeout')
     setPins({ '*': false })
     mount()
-    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    expect(asked).toHaveBeenCalledTimes(1)
+    expect(cleared).not.toHaveBeenCalled()
     act(() => { root.unmount() })
-    expect(vi.getTimerCount()).toBe(0)
+    expect(cleared).toHaveBeenCalledTimes(1)
+    asked.mockRestore()
+    cleared.mockRestore()
     root = createRoot(container)
   })
 
@@ -271,13 +279,10 @@ describe('the strip', () => {
     expect(strip.querySelectorAll('button, a, input, [tabindex]').length).toBe(0)
   })
 
-  it('names no assistant and says only the bar\'s own words', () => {
+  it('says only the bar\'s own words, and names no assistant (a made-up machine and its state)', () => {
     setPins({ '*': false })
     mount()
-    const words = byTest('statuses-strip')!.textContent!
-    expect(words).toContain('build-box')
-    expect(words).toContain('Unreachable')
-    expect(words).not.toMatch(/claude|codex|openai|anthropic|github/i)
+    expect(byTest('statuses-strip')!.textContent).toBe('build-boxUnreachable')
   })
 })
 

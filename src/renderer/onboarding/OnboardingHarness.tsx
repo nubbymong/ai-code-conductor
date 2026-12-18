@@ -8,6 +8,7 @@ import { upgradeMoveDue } from '../stores/upgradeMoveStore'
 import { WhatsNewV2Step } from './WhatsNewV2Step'
 import { WelcomeStep } from './WelcomeStep'
 import { CommandBarStep } from './CommandBarStep'
+import { StatusesStep } from './StatusesStep'
 import { FindClaudeStep } from './FindClaudeStep'
 import { CompatibilityStep } from './CompatibilityStep'
 import { AccountsStep } from './AccountsStep'
@@ -215,6 +216,14 @@ const PAGES: BuiltStep[] = [
     id: 'commandBar',
     phase: 0,
     render: (nav, _ctx, _done, run) => <CommandBarStep onNext={nav.onNext} onBack={run.whatsNewOnly ? undefined : nav.onBack} />,
+  },
+  // Title bar statuses (2.1.3-beta.40, STAT40 PR 3): the bar's one choice, asked once, here. New since 2.1.3-beta.40, so an
+  // upgrader's notes run shows it right after the notes (and the command bar page, for one from before that); a new
+  // install meets it in the full flow. Back as the command bar page's: not in a notes run.
+  {
+    id: 'statuses',
+    phase: 0,
+    render: (nav, _ctx, _done, run) => <StatusesStep onNext={nav.onNext} onBack={run.whatsNewOnly ? undefined : nav.onBack} />,
   },
   // Claude Code's own pages (find it, check its version, its accounts, its
   // status line) follow the assistants choice: a Codex-only run skips them.

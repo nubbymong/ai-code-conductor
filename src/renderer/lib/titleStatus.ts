@@ -53,6 +53,31 @@ export function isPinned(pins: Pins, id: string): boolean {
   return typeof rest === 'boolean' ? rest : false
 }
 
+/**
+ * The two answers the setup page and the Settings row give (2.1.3-beta.40, PR 3): every group on the bar, or every group
+ * folded into the Statuses button. Each is one default and no pin of a group (`pinsOfChoice`), so the pair names no group.
+ */
+export type PinsChoice = 'hidden' | 'shown'
+
+/** What a choice writes: the default alone, which replaces any pin of a group. */
+export function pinsOfChoice(choice: PinsChoice): Record<string, boolean> {
+  return { '*': choice === 'shown' }
+}
+
+/**
+ * The choice these pins are, or null for a user's own mix. Every group reads the same (the default, which reads hidden
+ * while it is not saved, and each pin of a group that is saved as a boolean): all on the bar is shown, none is hidden, and
+ * anything else is neither.
+ */
+export function choiceOfPins(pins: Pins): PinsChoice | null {
+  const own = typeof pins === 'object' && pins !== null ? Object.entries(pins).filter(([id, v]) => id !== '*' && typeof v === 'boolean').map(([, v]) => v) : []
+  const rest = typeof pins === 'object' && pins !== null && typeof pins['*'] === 'boolean' ? pins['*'] : false
+  const all = [rest, ...own]
+  if (all.every((v) => v)) return 'shown'
+  if (all.every((v) => !v)) return 'hidden'
+  return null
+}
+
 /** Whether `part` of `group` is on the bar. A group that is off draws nothing anywhere. */
 export function partOnBar(group: StatusGroup, part: StatusPart, pins: Pins): boolean {
   return group.on && (isPinned(pins, group.id) || part.news)

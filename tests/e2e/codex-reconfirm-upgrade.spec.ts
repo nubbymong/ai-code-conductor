@@ -115,8 +115,10 @@ async function finishNotes(page: Page): Promise<void> {
     await cta.click()
     await expect(dots.nth(i + 1)).toHaveClass(/(^|\s)on(\s|$)/)
   }
-  await expect(cta).toHaveText('Continue')
+  // 2.1.3-beta.40: the Title bar statuses page follows the notes (new since it, for PREV_VERSION), and its Continue ends the run.
+  await expect(cta).toHaveText('Set it up →')
   await cta.click()
+  await page.getByTestId('statuses-continue').click()
 }
 
 const savedSettings = (dataDir: string): Record<string, unknown> =>

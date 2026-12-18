@@ -301,6 +301,8 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await rowOf(target('localhost')).locator('[data-testid="machines-move-skip"]').click()
     expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('skipped')
     await page.locator('[data-testid="machines-move-continue"]').click()
+    // 2.1.3-beta.40: the Title bar statuses page follows the machines page (new since 2.1.2); its Continue ends the run.
+    await page.locator('[data-testid="statuses-continue"]').click()
     await expect(page.locator('.ob-root')).toHaveCount(0, { timeout: 15_000 })
     await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 20_000 })
     const marks = mainLines.filter((l) => l.startsWith('[upgrade]'))
