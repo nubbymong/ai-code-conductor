@@ -152,7 +152,7 @@ describe('startFromText: what a new tab opens with when the harness file is gone
       { summary: 'x'.repeat(20_000), firstPrompt: null, lines: [] as PlainLine[] },
       { summary: null, firstPrompt: 'y'.repeat(20_000), lines: talk(2) },
       { summary: null, firstPrompt: null, lines: talk(1, () => 'z'.repeat(20_000)) },
-      { summary: `${'x'.repeat(START_FROM_MAX - 70)}${'\u{1F600}'.repeat(40)}`, firstPrompt: null, lines: [] as PlainLine[] },
+      { summary: `${'x'.repeat(START_FROM_MAX - 71)}${'\u{1F600}'.repeat(40)}`, firstPrompt: null, lines: [] as PlainLine[] },
     ]) {
       const text = startFromText(src)
       expect(text.length).toBeLessThanOrEqual(START_FROM_MAX)
