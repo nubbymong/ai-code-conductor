@@ -517,6 +517,19 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
   return { record, json }
 }
 
+/** The figures a drawing reading is judged by (lib/drawing.cjs FIGURES): the window's and the GPU process's processor, which
+ *  together are the one a switch is judged on (draw), the window's counters, and the counts of its short trace. A window some
+ *  of whose tabs had no live terminal gives no processor figure, as in the table for stable. */
+function drawingFigures(c, counts) {
+  const cpu = (role) => (tabsAllLive(c) ? cpuOf(c, role).value : null)
+  const [renderer, gpu] = [cpu('renderer'), cpu('gpu')]
+  return {
+    draw: Number.isFinite(renderer) && Number.isFinite(gpu) ? renderer + gpu : null, renderer, gpu, main: cpu('main'), app: appCpuValue(c),
+    layouts: c.renderer ? c.renderer.layoutsPerSec : null, styles: c.renderer ? c.renderer.recalcStylesPerSec : null,
+    commits: counts && counts.kinds ? counts.kinds.commit.perSec : null, frames: counts && counts.kinds ? counts.kinds.frames.perSec : null,
+  }
+}
+
 /** A drawing run's readings (lib/drawing.cjs), one entry for each count of tabs. A window some of whose tabs had
  *  no live terminal gives no processor figure, as in the table for stable. */
 function analyseDrawing(record, json, raw) {
@@ -526,19 +539,7 @@ function analyseDrawing(record, json, raw) {
     const first = cells.length ? drawOf(cells[0]) : {}
     return {
       build: json.label || json.appVersion || 'this build', n: runRec.n,
-      readings: cells.map((c) => {
-        const cpu = (role) => (tabsAllLive(c) ? cpuOf(c, role).value : null)
-        const [renderer, gpu] = [cpu('renderer'), cpu('gpu')]
-        const counts = drawOf(c).counts
-        return {
-          tag: c.tag, switch: drawOf(c).switch || null,
-          figures: {
-            draw: Number.isFinite(renderer) && Number.isFinite(gpu) ? renderer + gpu : null, renderer, gpu, main: cpu('main'), app: appCpuValue(c),
-            layouts: c.renderer ? c.renderer.layoutsPerSec : null, styles: c.renderer ? c.renderer.recalcStylesPerSec : null,
-            commits: counts && counts.kinds ? counts.kinds.commit.perSec : null, frames: counts && counts.kinds ? counts.kinds.frames.perSec : null,
-          },
-        }
-      }),
+      readings: cells.map((c) => ({ tag: c.tag, switch: drawOf(c).switch || null, figures: drawingFigures(c, drawOf(c).counts) })),
       notApplied: runRec.notApplied || [], trace: first.trace || null, causes: first.causes || null, layers: first.layers || null,
       errors: [...(runRec.errors || []), ...cells.map((c) => drawOf(c).error).filter(Boolean)],
     }
@@ -1247,7 +1248,7 @@ function main() {
   })
 }
 
-module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, drawGuard, renderStable }
+module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, drawGuard, drawingFigures, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }
