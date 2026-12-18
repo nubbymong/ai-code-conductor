@@ -15,7 +15,7 @@ import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
 import { askToStop, endSpawned, stopWhen } from '../helpers/started-processes'
-import { readAppEnd, watchClose } from '../e2e/helpers/app-end'
+import { listRunning, readAppEnd, watchClose } from '../e2e/helpers/app-end'
 
 const IMAGE = basename(process.execPath)
 
@@ -49,7 +49,9 @@ describe('with real processes', () => {
     app.stderr!.resume()
     app.kill('SIGKILL')
     const said: string[] = []
-    expect(await readAppEnd({ child: app, watch, since, ended: [], scrub: (s) => s, say: (l) => said.push(l), waitMs: 1_000 })).toBe(false)
+    // The list gets a limit of its own: the end's (END_LIST_LIMIT_MS) is a share of the hook's 30 s, and among 600 test workers the list took longer than it
+    // (CI run 50190705036, windows-2025). This test pins what the reading names, not how fast the list answers.
+    expect(await readAppEnd({ child: app, watch, since, ended: [], scrub: (s) => s, say: (l) => said.push(l), waitMs: 1_000, list: () => listRunning(30_000) })).toBe(false)
     expect(said[0]).toContain('has exited')
     // Windows keeps the ended parent's id (under the app); Linux and macOS hand the orphan to init, or to a nearer keeper of orphans.
     const line = said.find((l) => new RegExp(`\\b${held}\\b`).test(l))
