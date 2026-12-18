@@ -100,8 +100,10 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
   branch to guard), so the change is made here: the Claude branch keeps `askPrompt` when `options?.isAsk === true ||
   options?.startFrom === true` (the same fixed sentence still drops it from any other launch), `startFrom?: boolean` is on
   that file's spawn options type, and `CLAUDE_LOCAL_LAUNCH` (`providers/claude/local-launch.ts`) declares
-  `carriesStartFrom: true`. The words reach Claude by the session's environment (`CCC_ASK_PROMPT`), named by reference
-  after the config's own extra arguments, as an Ask question is. Pinned by `codex-ask-carrier.test.ts` (the builder is
+  `carriesStartFrom: true`. The words reach Claude by the session's environment (`CCC_ASK_PROMPT`), as an Ask question's do, and from there by
+  one of three routes (listed in the ADR-009 note below): one argument after `--` on a Windows native claude.exe, a
+  reference named after the config's own extra arguments on PowerShell and POSIX, and the same reference through
+  cmd.exe for an npm `claude.cmd`. Pinned by `codex-ask-carrier.test.ts` (the builder is
   given the text for `startFrom` and for no other launch), `claude-launch-seams.test.ts` (the declaration) and
   `pty-extra-args-order.test.ts` (the launch line keeps the extra arguments and ends on the reference). The known-issues
   paragraph, and "on a Claude Code config it is off and says File gone", are gone from the changelog line, the README,
@@ -137,16 +139,36 @@ restored tab; it is the one place a folder the renderer holds reaches a spawn. N
 `otherMachine` (Open project folder), `canStartFrom` (resume target); none carries a path.
 
 **The opening text of Start from this is transcript-derived, so untrusted, and it does reach a process command line on
-one route.** It is built in main (`startFromText`, `shared/logs-export.ts`) from the summary the harness kept, else the
-first prompt and the last 20 prompts and replies, flattened to ONE line (no line break or control character, no lone
-surrogate, at most 8,000 characters) and travels as the existing `askPrompt`. Where it goes: on the second harness's
-direct route it rides argv as ONE argument after `--` (`askPromptOnArgv`, `providers/codex/spawn.ts`: the existing Ask
-route, where `askQuestionForArgv` refuses what cannot ride and `askArgvSurvives` checks the quoting survives); on its
-`.cmd` route it is typed through the submit primitive, never in a command line; on Claude it goes by environment
-(`CCC_ASK_PROMPT`, the launch line names it by reference, with the config's own arguments before it). The line is why the
-text now passes `askQuestionForArgv` and reaches argv on the direct route: before the one-line rule it always held line
-breaks and was only ever typed. The guards are the existing Ask ones. This is the item for the pre-stable adversarial
-round: untrusted transcript text reaching a process command line.
+two routes, and a cmd.exe line on a third.** It is built in main (`startFromText`, `shared/logs-export.ts`) from the summary the
+harness kept, else the first prompt and the last 20 prompts and replies, flattened to ONE line (no line break or control
+character, no lone surrogate, at most 8,000 characters) and travels as the existing `askPrompt`. Where it goes:
+
+- The second harness, direct route: ONE argument after `--` (`askPromptOnArgv`, `providers/codex/spawn.ts`: the existing
+  Ask route, where `askQuestionForArgv` refuses what cannot ride and `askArgvSurvives` checks the quoting survives). Its
+  `.cmd` route: typed through the submit primitive, never in a command line.
+- Claude on Windows with a native claude.exe (`claudeStartWay` says direct: Start in PowerShell off, Claude named by a full
+  path to an .exe, the profile in hand), which is Claude's default Windows route: `claudeDirectStart` reads `CCC_ASK_PROMPT`
+  from the spawn's environment (`claude-direct-launch.ts:283`) and `buildClaudeDirectLaunch` appends `--` and the text as ONE
+  argument of claude.exe's command line (`:237`; not on a resume, and not with the resume list). `windowsArgument` writes it
+  for the C runtime's rule, no shell reads that line, and a line over `DIRECT_COMMAND_LINE_LIMIT` (32,766 characters) is
+  refused with a sentence before anything starts.
+- Claude through PowerShell (Start in PowerShell on, a Claude Code that is not a native .exe, or the profile not in hand) and
+  on POSIX: by environment reference only. The line names `$env:CCC_ASK_PROMPT` (PowerShell) or `"$CCC_ASK_PROMPT"` (POSIX)
+  after the config's own arguments (`askPromptRef`); the text is never in the command string, and
+  `askPromptEnvValue` makes the PowerShell value one quoted argument.
+- Claude's npm `claude.cmd` shim, which is the PowerShell route: cmd.exe re-reads the line and still expands `%NAME%` inside
+  the quoted value. `askPromptEnvValue`'s comment (`terminal-launch-line.ts`) leaves that on purpose because the value was
+  the user's own question, which can only NAME a variable. That premise does not hold for transcript text: a `%NAME%` in it
+  puts the session's environment value into the new conversation's first prompt, and so before the model and into the new
+  transcript.
+
+The text reached argv on the second harness's direct route only after the one-line rule (before it, it always held line
+breaks and was only ever typed). The guards on every route are the existing Ask ones. Tests: `claude-direct-launch.test.ts`
+pins an opening question as one argument after `--` for the direct builder, and `codex-ask-carrier.test.ts` and
+`pty-extra-args-order.test.ts` pin the builder's input and the PowerShell line; no test runs a Start from this launch through
+pty-manager's direct route. This is the item for the pre-stable adversarial round, in two parts: untrusted transcript text as
+claude.exe's argument on the Windows direct route (and the second harness's), and cmd.exe expanding `%NAME%` in it on the
+`claude.cmd` route.
 
 ### The user-facing surfaces
 
