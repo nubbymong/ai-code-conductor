@@ -1453,8 +1453,10 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
   const spawnedPid = child.pid
   // The pid it was started with, as the helper's start says its own: a reading
   // of the programs left after the app (an e2e app that crashed) ties a
-  // browser, or the one it handed over to, to this start.
-  if (spawnedPid) logInfo(`[vision] The vision browser was started directly (pid ${spawnedPid})`)
+  // browser, or the one it handed over to, to this start. Worded apart from the
+  // helper's start and end decisions ("started directly", "session helper"),
+  // which a reader of those decisions counts.
+  if (spawnedPid) logInfo(`[vision] The app spawned the vision browser (pid ${spawnedPid})`)
   // Say when the browser ends and how: a browser that ends at once (another
   // one holds its profile) reads differently from one that keeps running.
   child.once('exit', (code, signal) => {

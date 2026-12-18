@@ -16,7 +16,7 @@
  *     its `[vision] Launching browser:` line (the port and the profile folder,
  *     chrome-debug-<port> or edge-debug-<port> under the TEMP the app was
  *     given) and the pid it then says it started the browser with (`[vision]
- *     The vision browser was started directly (pid N)`, or the session
+ *     The app spawned the vision browser (pid N)`, or the session
  *     helper's `... started the vision browser (pid N)`);
  *   - a browser is that start's when it is a main browser process (no
  *     `--type=`), its command line names that port and that profile folder,
@@ -50,7 +50,7 @@ export interface LeftoverDeps {
 }
 
 const LAUNCH = /\[vision\] Launching browser: (.*)$/
-const STARTED = /\[vision\] (?:The vision browser was started directly|The session helper started the vision browser) \(pid (\d+)\)/
+const STARTED = /\[vision\] (?:The app spawned the vision browser|The session helper started the vision browser) \(pid (\d+)\)/
 
 /** An argument's value in a command line, quoted or not (`--name=value`). */
 function argValue(commandLine: string, name: string): string | null {

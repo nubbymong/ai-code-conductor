@@ -18,7 +18,7 @@ const CHROME = '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"'
 const PROFILE = `${TMP}\\chrome-debug-9322`
 /** The launch line as the app logs it (vision-manager.ts launchBrowser). */
 const LAUNCH = `[vision] Launching browser: ${CHROME} --remote-debugging-port=9322 --remote-debugging-address=127.0.0.1 --user-data-dir=${PROFILE} --no-first-run --no-default-browser-check --headless=new --disable-gpu --window-position=-32000,-32000`
-const STARTED = (pid: number) => `[vision] The vision browser was started directly (pid ${pid})`
+const STARTED = (pid: number) => `[vision] The app spawned the vision browser (pid ${pid})`
 
 /** A main browser process as the OS lists it (Node's spawn quotes nothing here: no spaces). */
 const main = (pid: number, ppid: number, port = 9322, profile = PROFILE): BrowserProcess => ({

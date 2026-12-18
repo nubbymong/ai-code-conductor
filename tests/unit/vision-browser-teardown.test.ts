@@ -674,8 +674,8 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
   it('logs the pid it started the browser with, once, after the launch line', async () => {
     await launchBrowser('chrome', 9222, undefined, true)
     const lines = log.info.mock.calls.map(([m]) => String(m))
-    const started = lines.filter((m) => /started directly \(pid/.test(m))
-    expect(started).toEqual(['[vision] The vision browser was started directly (pid 1000)'])
+    const started = lines.filter((m) => /spawned the vision browser \(pid/.test(m))
+    expect(started).toEqual(['[vision] The app spawned the vision browser (pid 1000)'])
     expect(lines.findIndex((m) => m.startsWith('[vision] Launching browser:'))).toBeLessThan(lines.indexOf(started[0]))
   })
 
