@@ -478,6 +478,32 @@ describe('Windows: an end that cannot tell, for the browser of a start that was 
     expect(browsersRunning(), 'the quit ends the tracked one').toEqual([firstPid])
     expect(recordText()).toBeNull()
   })
+
+  it('leaves the record of an older browser that is still tracked when the overtaken start\'s own end answers', async () => {
+    // The older browser T's end could not tell, so it is tracked and recorded. The overtaken start's browser O is recorded over it
+    // before O's end runs (T is not newer), and O's definite answer removes that record: T is then tracked with no record, and a quit
+    // whose own end cannot tell, or an exit, leaves nothing for the next start-up to end it by. T's record has to be written again.
+    const first = await begin()
+    expect(first.ok).toBe(true)
+    const firstPid = (first as { pid: number }).pid
+    sys.failRun = true
+    await stopGlobalVision() // T's end cannot tell: it stays tracked and recorded
+    expect(recordText()).toBe(recordOf(firstPid))
+    const gate = holdHelper()
+    const start = begin() // cannot end T either, then asks the helper
+    await until(() => sys.execFiles.length === 2)
+    const startedPid = browsersRunning().find((pid) => pid !== firstPid)!
+    await stopGlobalVision() // overtakes it; T's end cannot tell again
+    gate.release()
+    sys.failRun = false // the overtaken start's own end now answers
+    expect(await start).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(browsersRunning(), 'the overtaken start\'s browser is ended, the older one may still run').toEqual([firstPid])
+    expect(recordText(), 'the older browser is still tracked, so its record stands').toBe(recordOf(firstPid))
+    killSpawnedBrowser()
+    expect(browsersRunning(), 'the quit ends the tracked one').toEqual([])
+    expect(recordText()).toBeNull()
+    expect(startedPid).not.toBe(firstPid)
+  })
 })
 
 describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a start that begins after the quit began', (platform, chrome) => {
