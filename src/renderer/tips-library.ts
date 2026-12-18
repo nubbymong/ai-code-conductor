@@ -1825,7 +1825,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'One button holds the title bar\'s statuses',
         title: 'The Statuses Button',
-        body: 'The **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: the app\'s own, and each assistant you use. Open it for a row and a **pin** on each; **Escape** closes it.\n\nA pinned group stays on the bar. A group that is not pinned is folded away, and one of its parts **slides out** beside the button only when it has news, and goes back when the news clears, never as a toast. The button\'s dot is the worst state that is not already on the bar. An update keeps every group pinned; a new install starts with none.',
+        body: 'The **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: the app\'s own, and each assistant you use. Open it for a row and a **pin** on each; **Escape** closes it.\n\nA pinned group stays on the bar. A group that is not pinned is folded away, and one of its parts **slides out** beside the button only when it has news, and goes back when the news clears, never as a toast. The button\'s dot is the worst state that is not already on the bar. An update keeps every group pinned and a new install starts with none; the **Title bar statuses** setup page asks once, and **Settings**, **General**, **Defaults** has the same choice under **Theme**.',
         focusHint: 'Title bar -- the Statuses button, left of the theme toggle',
       },
     },

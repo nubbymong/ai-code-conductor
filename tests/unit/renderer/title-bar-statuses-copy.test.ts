@@ -1,7 +1,7 @@
-// 2.1.3-beta.40 (lane STAT40, PR 2): the user-facing surfaces say what the fold does. The changelog guard checks only that
-// CHANGELOG.md is in sync with changelog.ts; the others have no guard, so this pins what each must say about the Statuses
-// button, its fly-out, the pins and the news that slides out, and what each must NOT promise (the setup step and the
-// Settings row are PR 3, not here).
+// 2.1.3-beta.40 (lane STAT40, PR 2 and PR 3): the user-facing surfaces say what the fold does. The changelog guard checks only
+// that CHANGELOG.md is in sync with changelog.ts; the others have no guard, so this pins what each must say about the Statuses
+// button, its fly-out, the pins and the news that slides out, and (PR 3) the setup page that asks the choice once and the
+// Settings row that changes it.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -28,14 +28,23 @@ describe('the changelog entry', () => {
     expect(text).toContain('a pin on each')
     expect(text).toContain('slides out beside the button only when it has news')
     expect(text).toContain('never as a toast')
-    expect(text).toContain('A new install starts folded; an install that is updated keeps every group on the bar until you unpin one')
+    expect(text).toContain('A pin is kept in your settings')
   })
 
-  it('says Sentinel remembers what it has shown, and promises no setup step or Settings row yet', () => {
+  it('names the setup page, what it opens on for an update and for a new install, and the Settings row under Theme', () => {
+    const text = descriptions()
+    expect(text).toContain('A setup page, Title bar statuses, asks once whether they are Hidden (every group folded) or Always shown (every group on the bar)')
+    expect(text).toContain('so an install that is updated, which keeps every group on the bar, opens on Always shown and a new install on Hidden')
+    expect(text).toContain('Settings, General, Defaults has the same two choices under Theme, and with a mix of pins you set in the list neither is pressed')
+    // The old sentence is replaced, not left beside the new one.
+    expect(text).not.toContain('A new install starts folded; an install that is updated keeps every group on the bar until you unpin one')
+    expect(read('CHANGELOG.md')).toContain('A setup page, Title bar statuses, asks once whether they are Hidden')
+  })
+
+  it('says Sentinel remembers what it has shown', () => {
     const text = descriptions()
     expect(text).toContain('Sentinel remembers which findings you have opened it on')
     expect(text).toContain('the newest 200')
-    expect(text).not.toMatch(/setup (page|step)|Settings row|in Settings, General, under Status/i)
   })
 })
 
@@ -45,6 +54,12 @@ describe('the Feature Guide and Ask Conductor', () => {
     expect(services).toContain('a Statuses button, just left of the theme toggle, holds them')
     expect(services).toContain('only for Down, Degraded, Fallback or Slow, never for Starting or Restarting')
     expect(services).toContain('An update keeps every group pinned; a new install starts with none pinned')
+    expect(services).toContain('A setup page, Title bar statuses, asks once whether the groups are Hidden or Always shown, and Settings, General, Defaults has the same two choices under Theme')
+  })
+
+  it('the pages new after an update include Title bar statuses (the one-time pages are listed with it)', () => {
+    expect(section('shortcuts')).toContain('from 2.1.3-beta.40 one of them is Title bar statuses, which asks once whether the title bar\'s statuses are Hidden or Always shown (the same choice is in Settings, General, Defaults, under Theme)')
+    expect(section('troubleshooting')).toContain('the Multi Spawn page, the Title bar statuses page and the Codex introduction')
   })
 
   it('Sentinel says its part slides out for a new breaking finding or a check that could not run, and goes back when opened', () => {
@@ -65,6 +80,12 @@ describe('the tips', () => {
     expect(text).toContain('pin')
     expect(text).toContain('slides out')
     expect(t!.variants.primary.focusHint).toContain('Title bar')
+  })
+
+  it('the Statuses tip names the setup page and the Settings row, where the choice is changed', () => {
+    const text = tipText('tip.title-bar-statuses')
+    expect(text).toContain('the **Title bar statuses** setup page asks once')
+    expect(text).toContain('**Settings**, **General**, **Defaults** has the same choice under **Theme**')
   })
 
   it('has one tip with that id, and the Services and Sentinel tips say where the parts are when folded', () => {
@@ -101,9 +122,23 @@ describe('the training cards', () => {
     expect(card('sentinel')).toContain('slides out of a folded bar')
   })
 
+  it('the Settings card names the General row (Title bar statuses: Hidden or Always shown, under Theme)', () => {
+    expect(card('settings')).toContain('theme, **Title bar statuses** (Hidden or Always shown, under Theme), security toggles')
+  })
+
   it('no card carries a version above the 2.1.1 the others are pinned at (a higher one would raise the training version)', () => {
     const versions = trainingSteps.map((s) => s.sinceVersion)
     expect(versions.some((v) => v.includes('beta.40'))).toBe(false)
+  })
+})
+
+describe('the user guide', () => {
+  it('has a Statuses button section that says the choice, where it is asked and where it is changed', () => {
+    const guide = read('docs/USER_GUIDE.md')
+    expect(guide).toContain('### The Statuses button')
+    expect(guide).toContain('You choose the starting point once, on the **Title bar statuses** page of setup: **Hidden** (every group folded) or **Always shown** (every group on the bar)')
+    expect(guide).toContain('The same two choices are in **Settings**, **General**, **Defaults**, under **Theme**')
+    expect(guide).toContain('the **Multi Spawn** page, the **Title bar statuses** page and the Codex introduction')
   })
 })
 
