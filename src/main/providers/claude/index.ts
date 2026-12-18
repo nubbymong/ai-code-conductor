@@ -97,15 +97,17 @@ export interface ClaudePackageDeps {
  *  Code: it asks "Background work is running" (1. Exit and stop tasks, 2. Move
  *  to background and exit, 3. Stay) and waits, so the quit waited out its 5 s
  *  cap and killed the tab. Enter is the fourth key, its own write at 800 ms
- *  (a Claude Code that is going to end on its own has ended by 400 ms on a
- *  runner and by 1.3 s on a slow machine) and again at 1,600, 2,400, 3,200 and
- *  4,000 ms (a Claude Code that ends by itself on a loaded quit took up to 4.5 s,
- *  so the question can be drawn late), typed at most once, and only while the tab's held screen shows that
- *  question with choice 1 marked (readClaudeExitQuestion): choice 1 is the
- *  one that leaves nothing running (choice 2 hands the session to a
- *  background worker that outlives the app), and Enter into anything else
- *  would answer whatever it asks. It also ends the session's scheduled tasks,
- *  so they do not run again on resume; the conversation still resumes. */
+ *  and again at 1,600, 2,400, 3,200 and 4,000 ms, typed at most once, and only
+ *  while the tab's held screen shows that question with choice 1 marked
+ *  (readClaudeExitQuestion). The time does not tell the cases apart: a Claude
+ *  Code still up at 800 ms is at the question or still ending on its own
+ *  (about 0.4 s on a runner, 1.2 to 4.5 s on the owner's PC), and only the
+ *  screen read decides; the later tries are for a question drawn late or a
+ *  slow machine, and none of them can lengthen the quit. Choice 1 is the one
+ *  that leaves nothing running (choice 2 hands the session to a background
+ *  worker that outlives the app), and Enter into anything else would answer
+ *  whatever it asks. It also ends the session's scheduled tasks, so they do
+ *  not run again on resume; the conversation still resumes. */
 const CLAUDE_EXIT_KEYS: readonly ExitKey[] = [
   { data: '\x1b', atMs: 0 },
   { data: '\x03', atMs: 100 },
