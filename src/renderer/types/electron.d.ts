@@ -514,7 +514,7 @@ export interface ElectronAPI {
     /** One page of a group, newest first; `before` is the last row of the page before. */
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
     /** What a new tab needs to resume the conversation (never a path of a file); null when there is no such conversation. */
-    resumeTarget: (args: { conversationId: number }) => Promise<ResumeTarget | null>
+    resumeTarget: (args: { conversationId: number; text?: boolean }) => Promise<ResumeTarget | null>
     /** Markdown or JSON through main's save dialog, Copy text on the clipboard, or every conversation as Markdown into a folder main asks for. */
     exportConversation: (args: ExportRequest) => Promise<ExportResult>
     /** The reader's own name for the conversation (empty clears it); the title it has now, or null when there is none. */

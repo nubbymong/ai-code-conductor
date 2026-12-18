@@ -42,6 +42,8 @@ const exportSchema = z.union([
   z.object({ conversationId: z.number().int().positive(), format: z.enum(['markdown', 'json', 'text']), names: namesSchema.optional() }).strict(),
   z.object({ all: z.literal(true), format: z.literal('markdown'), names: namesSchema.optional() }).strict(),
 ])
+/** The resume target of a conversation: its id, and whether the text a new tab opens with is wanted (the press asks for it, the head does not). */
+const targetSchema = z.object({ conversationId: z.number().int().positive(), text: z.boolean().optional() }).strict()
 const renameSchema = z.object({ conversationId: z.number().int().positive(), name: z.string().max(200) }).strict()
 
 /** The canonical form of an id a harness resumes a conversation by (the spawn schema's own). */
@@ -180,7 +182,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     return { written }
   }
 
-  async function resumeTarget(conversationId: number): Promise<ResumeTarget | null> {
+  async function resumeTarget(conversationId: number, wantText: boolean): Promise<ResumeTarget | null> {
     const place = await placeOf(conversationId)
     if (!place) return null
     const newest = place.files[0]
@@ -192,8 +194,8 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     if (uuid && newest) {
       try { fileThere = statSync(newest.path).isFile() } catch { /* gone */ }
     }
-    if (fileThere) return { ...base, fileThere }
-    // the file is gone: the words a new tab opens with (the summary the harness kept, else its first prompt and the last messages)
+    if (fileThere || !wantText) return { ...base, fileThere }
+    // the file is gone and the press asked: the words a new tab opens with (the summary the harness kept, else its first prompt and the last messages)
     let lines: PlainLine[] = []
     if ((place.summary?.trim() ?? '') === '') {
       const tail = (await query('read-messages', { conversationId, anchor: 'tail', dir: 'older', limit: EXPORT_STEP_ROWS })) as LogRow[]
@@ -216,7 +218,10 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     return (await shell.openPath(cwd)) === '' ? { opened: true } : { missing: true }
   }
 
-  handle(IPC.LOGS2_RESUME_TARGET, async (_e, args: unknown) => resumeTarget(idSchema.parse(args).conversationId))
+  handle(IPC.LOGS2_RESUME_TARGET, async (_e, args: unknown) => {
+    const { conversationId, text } = targetSchema.parse(args)
+    return resumeTarget(conversationId, text === true)
+  })
 
   handle(IPC.LOGS2_EXPORT, async (_e, args: unknown) => {
     const req = exportSchema.parse(args)
