@@ -32,6 +32,7 @@
 import Database from 'better-sqlite3'
 import { createHash } from 'crypto'
 import { normaliseFolder } from './folder-key'
+import { isToolRow } from '../../shared/logs-plain'
 import { CONVERSATIONS_PAGE_MAX, CONVERSATION_FILES_MAX, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '../../shared/logs-conversations'
 import type {
   ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationRef, ConversationRow, DeleteConversationResult, OutlineItem, PlacedHit,
@@ -641,6 +642,10 @@ CREATE INDEX IF NOT EXISTS idx_spans_conversation ON conversation_spans(convId, 
 /** The index the outline reads its prompts through; a few thousand entries, made when the one-time build ends. */
 const PROMPT_INDEX_SQL = `CREATE INDEX IF NOT EXISTS idx_messages_prompt ON messages(runId, idx, ts) WHERE role = 'user' AND kind = 'message'`
 
+/** A stored row that is a tool call: the call itself, or a step of a subagent that names a tool (the same rule as isToolRow in
+ *  shared/logs-plain.ts, which Chat's folds count by; a subagent's words are not a tool). */
+const TOOL_ROW_SQL = `(m.kind = 'tool_call' OR (m.kind = 'sidechain' AND COALESCE(m.toolName, '') <> ''))`
+
 /** The most runs a build step names when building them threw. */
 const FAILED_RUNS_REPORTED = 5
 
@@ -1240,7 +1245,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   /** The span a run is writing now. */
   interface SpanState { runId: number; fromIdx: number; shown: number; startTs: number }
   /** A stored row as the placement reads it; `content` only for a user row. */
-  interface PlaceRow { idx: number; ts: number; role: string; kind: string; content?: string | null }
+  interface PlaceRow { idx: number; ts: number; role: string; kind: string; content?: string | null; toolName?: string | null }
 
   const stmtConvGet: Statement = sqlite.prepare('SELECT * FROM conversations WHERE convId = ?')
   const stmtConvInsert: Statement = sqlite.prepare(
@@ -1337,7 +1342,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
           if (firstPrompt === null && isNamingPrompt(r.content)) firstPrompt = labelText(r.content)
         }
       } else if (r.role === 'assistant' && r.kind === 'message') nReply++
-      else if (r.kind === 'tool_call') nTool++
+      else if (isToolRow({ kind: r.kind, toolName: r.toolName ?? null })) nTool++
     }
     stmtConvStats.run({ convId, firstTs, lastTs, nPrompt, nReply, nTool, firstPrompt, anyPrompt, lastRunId: owner })
     return cur
@@ -1346,7 +1351,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const stmtRecount: Statement = sqlite.prepare(`
     SELECT COALESCE(SUM(m.role = 'user' AND m.kind = 'message'), 0) AS nPrompt,
            COALESCE(SUM(m.role = 'assistant' AND m.kind = 'message'), 0) AS nReply,
-           COALESCE(SUM(m.kind = 'tool_call'), 0) AS nTool,
+           COALESCE(SUM(${TOOL_ROW_SQL}), 0) AS nTool,
            MIN(CASE WHEN m.role = 'system' AND m.kind = 'clear' THEN NULL ELSE m.ts END) AS firstTs,
            MAX(CASE WHEN m.role = 'system' AND m.kind = 'clear' THEN NULL ELSE m.ts END) AS lastTs
     FROM conversation_spans s
@@ -1713,7 +1718,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // ---- an open conversation: its facts and lists, over the shown spans only ----
   const toolRows = `FROM conversation_spans s
     JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
-    WHERE s.convId = ? AND s.shown = 1 AND m.kind = 'tool_call'`
+    WHERE s.convId = ? AND s.shown = 1 AND ${TOOL_ROW_SQL}`
   const stmtDetailHead: Statement = sqlite.prepare(`
     SELECT c.convId AS conversationId, c.provider AS provider, c.projectCwd AS projectCwd, c.machineId AS machineId,
            r.sessionId AS sessionId, c.firstTs AS firstTs, c.lastTs AS lastTs, c.nPrompt AS nPrompt, c.nReply AS nReply, c.nTool AS nTool,
@@ -1813,7 +1818,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const stmtRunHasSpans: Statement = sqlite.prepare('SELECT 1 AS x FROM conversation_spans WHERE runId = ? LIMIT 1')
   const stmtRunFiles: Statement = sqlite.prepare('SELECT path FROM transcripts WHERE runId = ? ORDER BY ord')
   const stmtRunRows: Statement = sqlite.prepare(`
-    SELECT idx, ts, role, kind,
+    SELECT idx, ts, role, kind, toolName,
            CASE WHEN (role = 'user' AND kind = 'message') OR kind = 'clear' THEN content ELSE NULL END AS content
     FROM messages WHERE runId = ? AND kind <> 'unknown' ORDER BY idx
   `)
@@ -2153,11 +2158,13 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const tools = [...byTool].sort((a, b) => b[1] - a[1] || byBytes(a[0] ?? '', b[0] ?? '')).map(([name, count]) => ({ name: name ?? 'tool', count }))
       const files = [...byPath].sort((a, b) => b[1] - a[1] || byBytes(a[0], b[0])).slice(0, CONVERSATION_FILES_MAX).map(([path, count]) => ({ path, count }))
       const nFile = byPath.size
+      // the chip's count is the list's own total, so the two (and Chat's folds) never disagree; a count an older build stored is not read
+      const nTool = tools.reduce((n, t) => n + t.count, 0)
       const fileKeys = (stmtDetailKeys.all(conversationId) as Array<{ fileKey: string }>).map((k) => k.fileKey)
       return {
         facts: {
           conversationId: head.conversationId, provider: head.provider, projectCwd: head.projectCwd, machineId: head.machineId, sessionId: head.sessionId,
-          live: head.isLive === 1, firstTs: head.firstTs, lastTs: head.lastTs, nPrompt: head.nPrompt, nReply: head.nReply, nTool: head.nTool,
+          live: head.isLive === 1, firstTs: head.firstTs, lastTs: head.lastTs, nPrompt: head.nPrompt, nReply: head.nReply, nTool,
           nFile, activeMs, runs: runs.size, accounts, fileKeys,
         },
         tools,
