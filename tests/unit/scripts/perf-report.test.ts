@@ -52,6 +52,13 @@ const R = req('./report.cjs') as {
   sessionsLiveWord: (cell: { sessionsLive: { min: number; max: number } | null }) => string
   tabsAllLive: (cell: Record<string, unknown> | undefined) => boolean
 }
+const MATRIX = createRequire(join(PERF, 'run-matrix.cjs'))('./run-matrix.cjs') as {
+  parseOptions: (argv: string[]) => Record<string, unknown>
+  planMatrix: (o: Record<string, unknown>) => Array<{ id: string; kind: string; n: number; off: string; hooks?: number }>
+  newRunRec: (run: unknown) => Record<string, unknown>
+}
+/** The hooks run of the probes plan as run-matrix.cjs plans it (extra arguments: --hooks-rate 0.31, --hooks-at 8). */
+const plannedHooksRun = (argv: string[] = []) => MATRIX.planMatrix(MATRIX.parseOptions(['--probes', ...argv])).find((r) => r.kind === 'hooks')!
 const C = req('./lib/classify-process.cjs') as { contextFrom: (o: Record<string, unknown>) => Record<string, unknown> }
 const A = req('./lib/aggregate.cjs') as { normalizeRow: (raw: Record<string, unknown>) => Record<string, unknown> }
 
@@ -627,11 +634,24 @@ describe('the stable-notes table: three builds side by side', () => {
   // Review finding (the recheck's, the escalated review's): the table's words said the stand-in's processor cost was "a little lower than
   // the real one", but no processor cell holds a hook event's cost at all: the probes send none, and the day's sampler counts a process
   // only when two readings of 5 s hold it, so the short processes a hook event starts (about 39 a second in a held session) read 0.01 %.
-  it('says that no processor cell holds the cost of a hook event or of the short processes it starts, only their number', () => {
+  it('says that no probes or day processor cell holds the cost of a hook event or of the short processes it starts, only their number, and where it is costed', () => {
     const md = table(three())
     expect(md).toContain('The processor cells come from the probes, which send no hook events')
-    expect(md).toContain('the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed')
+    expect(md).toContain('no probes or day processor cell holds what a hook event costs')
+    expect(md).toContain('the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed there')
     expect(md).not.toMatch(/a little lower/)
+    // Review finding (HOOK40 PR 1): the notes said, beside the two hook rows that cost them, that no cell holds the cost and that a build is "not charged for it".
+    expect(md).not.toContain('no processor cell holds what a hook event costs')
+    expect(md).not.toContain('not charged for it in the processor rows')
+    expect(md).toContain('their cost is in the two hook rows')
+  })
+
+  // Review finding (HOOK40 PR 1): the sentence still said the stand-in starts the helper's hook command "without the shell", which is now only
+  // the program form's: the shell form goes through the shell, four processes an event on Windows.
+  it('says the stand-in starts the shell form through the shell and the program form directly, not "without the shell" of both', () => {
+    const md = table(three())
+    expect(md).not.toContain('but without the shell')
+    expect(md).toContain("one start of the helper's hook command for a held session: the shell form through the shell as Claude Code starts it, the program form directly")
   })
 
   // Review finding (the recheck's): for 2.1.2 the table said "Processes started not measured." beside its own row, "0.0 an hour". The
@@ -1139,6 +1159,31 @@ describe('the hooks off/on rows', () => {
     expect(text).toContain('every process in it, the short ones a hook event starts too')
   })
 
+  it('names the tabs of the hooks run in the row, not a fixed ten: a run at 8 tabs reads 8 working tabs, two runs at 4 and 10 read both', () => {
+    const at = (n: number) => build('b' + n, [hooks([pair(40, 2)], { n })])
+    expect(rowOf(md([at(8)]), 'Processor seconds an hour for hook events')).toMatch(/^\| Processor seconds an hour for hook events \(the whole machine, 8 working tabs\) \|/)
+    expect(rowOf(md([at(4), at(10)]), 'Processor seconds an hour for hook events')).toContain('(the whole machine, 4 or 10 working tabs)')
+    expect(md([at(8)])).toContain('(kind hooks): 8 working tabs, each sending 0.54 hook events a second')
+    // No hooks run in any build: the plan's own ten.
+    expect(rowOf(md([build('x')]), 'Processor seconds an hour for hook events')).toContain('(the whole machine, 10 working tabs)')
+  })
+
+  it('does not make up the rate when the run did not record it: it says not read (never the 0.54 of the plan)', () => {
+    const text = md([build('candidate', [hooks([pair(40, 2)], { rate: null })])])
+    expect(text).not.toContain('0.54')
+    expect(text).toContain('each sending hook events at a rate that was not read in a hooks on window and none in a hooks off window')
+    // And with no hooks run at all there is no rate to name either.
+    expect(md([build('x')])).not.toContain('0.54')
+  })
+
+  it("adds each build's wait of an event at the CLI (middle and 95th percentile) to its line, where its run has one, and says nothing where it has none", () => {
+    const waits = { shell: { n: 80, p50: 38, p95: 61 }, program: { n: 50, p50: 14, p95: 30 } }
+    const text = md([build('beta', [hooks([pair(100, 5)], { waits })]), build('old')])
+    expect(text).toContain("- beta: Defender's live check was on; the machine has 4 logical CPUs. Wait of an event at the CLI, middle and 95th percentile: shell 38 and 61 ms (80 events); program 14 and 30 ms (50 events).")
+    expect(text).toContain('- old: no hooks off/on run.')
+    expect(md([build('c', [hooks([pair(40, 2)], { waits: {} })])])).toContain("- c: Defender's live check was on; the machine has 4 logical CPUs.\n")
+  })
+
   it("says the rate the day's processes-started row was read at", () => {
     const text = md([build('candidate')])
     expect(rowOf(text, 'Processes started an hour under the app')).toContain("at the day's load of 2 hook events a second a tab")
@@ -1162,13 +1207,14 @@ describe('a hooks run in a results folder', () => {
     machineCpu: cpu(cores * 112, over), hookRecord: { start: sum(500), end: sum(500 + events), spanMs: 120_000 },
   })
 
-  const hooksFolder = (root: string, windows: Array<ReturnType<typeof win>>) => {
+  const hooksFolder = (root: string, windows: Array<ReturnType<typeof win>>, argv: string[] = []) => {
     const dir = join(root, 'hooks')
     mkdirSync(dir, { recursive: true })
     for (const w of windows) writeFileSync(join(dir, `window-${w.tag}.json`), JSON.stringify(w))
     writeFileSync(join(dir, 'run.json'), JSON.stringify({
       started: 1, options: { probes: true }, label: 'candidate', stageRoot: 'C:\\stage', machine: { kind: 'GitHub-hosted runner' }, plan: [],
-      runs: [{ id: 'hooks-n10', kind: 'hooks', n: 10, hooks: 0.54, appPid: 100, windows: windows.map((w) => ({ tag: w.tag, mode: w.mode, file: `window-${w.tag}.json` })), profiles: [], ab: [], errors: [] }],
+      // The run record as run-matrix.cjs writes it (newRunRec), not as a test would type it: the rate is in it only if the matrix puts it there.
+      runs: [{ ...MATRIX.newRunRec(plannedHooksRun(argv)), appPid: 100, windows: windows.map((w) => ({ tag: w.tag, mode: w.mode, file: `window-${w.tag}.json` })) }],
     }))
     return dir
   }
@@ -1211,6 +1257,21 @@ describe('a hooks run in a results folder', () => {
       expect(md).toMatch(/\| off then on \| 1\.00 \| 1\.20 \| 0\.54 \| 720 \| 369\.2 \|/)
       expect(md).toMatch(/\| on then off \(turned round\) \| not measured \| not measured \| not measured \| not measured \| not measured \|/)
       expect(md).toContain("Windows Defender's live check was off")
+      // The wait of an event at the CLI (plan 7.5), from the on windows' own records: 65 events of 20 ms in each of the two.
+      expect(md).toContain('Wait of an event at the stand-in CLI, from the start of its hook process to its end, middle and 95th percentile (the hooks on windows): program 20 and 20 ms (130 events).')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('reads the rate from the run record the matrix writes: --hooks-rate 0.31 is 0.31 in the json and in the report, not a guess', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-hooks-'))
+    try {
+      const dir = hooksFolder(root, four(), ['--hooks-rate', '0.31'])
+      const { json } = F.analyseFolder(dir, { services: [] })
+      expect(json.hooks.rate).toBe(0.31)
+      expect(spawnSync(process.execPath, [join(PERF, 'report.cjs'), dir], { encoding: 'utf8' }).status).toBe(0)
+      const md = readFileSync(join(dir, 'report.md'), 'utf8')
+      expect(md).toContain('### Hook events (N=10 working tabs, 0.31 hook events a second each in the hooks on windows)')
+      expect(md).not.toMatch(/\? hook events a second/)
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 

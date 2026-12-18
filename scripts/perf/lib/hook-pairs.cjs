@@ -56,7 +56,7 @@ function waitsOf(windows) {
     }
   }
   const out = {}
-  for (const [route, h] of Object.entries(hist)) {
+  for (const [route, h] of Object.entries(hist).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
     const steps = Object.entries(h).map(([ms, c]) => [Number(ms), c]).sort((a, b) => a[0] - b[0])
     const n = steps.reduce((a, [, c]) => a + c, 0)
     if (!n) continue

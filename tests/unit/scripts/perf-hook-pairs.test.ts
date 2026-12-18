@@ -68,6 +68,11 @@ describe('the wait of a hook event at the CLI (plan 7.5), from the records of th
     expect(H.waitsOf([a, b])).toEqual({ program: { n: 30, p50: 10, p95: 20 } })
   })
 
+  it('lists the routes in name order, whatever order the records held them in, so a report reads the same each time', () => {
+    const w = rec({ shell: { 5: 0 }, http: { 5: 0 }, program: { 5: 0 } }, { shell: { 5: 1 }, program: { 5: 1 }, http: { 5: 1 } })
+    expect(Object.keys(H.waitsOf([w]))).toEqual(['http', 'program', 'shell'])
+  })
+
   it('is empty for no window, a window with no record, a record that went back, and a record that is no record', () => {
     expect(H.waitsOf([])).toEqual({})
     expect(H.waitsOf([null, {}, { machineCpu: cpu(1) }])).toEqual({})

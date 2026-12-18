@@ -405,8 +405,13 @@ carry them, as the mean of the pairs with the spread between them; "Processes st
 says the rate it was read at (the day's 2 hook events a second a tab). A window that gave no reading, or a
 hooks off window that was not off (more than 0.05 events a second came to it), leaves its pair out; with no
 pair left the cell reads **not measured**, never 0. A line per build says whether Windows Defender's live check
-was on (it makes a short process dearer, and the figure is read with that stated) and the machine's logical
-CPUs. A single folder's `report.md` has the pairs in a section of its own.
+was on (it makes a short process dearer, and the figure is read with that stated; read from Defender's own live
+state, `RealTimeProtectionEnabled`, and from the setting only where that cannot be read), the machine's logical
+CPUs, and the **wait of an event at the CLI**: the time from the start of the stand-in's hook process to its end,
+on its own clock, the middle and the 95th percentile of the events sent in the two hooks on windows, by route
+(`shell`, `program`, `http`). The rows' label names the working tabs of the hooks run (`--hooks-at`), and the
+notes name its rate (`--hooks-rate`) as the run record holds it, or say it was not read. A single folder's
+`report.md` has the pairs and the waits in a section of its own.
 
 What it does not tell: the machine's times are the system's own accounting (charged by the kernel, not the cycle
 counter the per-process sampler uses), so a single process too short to be charged is counted statistically
