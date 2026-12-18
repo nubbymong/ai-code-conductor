@@ -120,6 +120,16 @@ export interface AppQuit {
   say: (line: string) => void
 }
 
+/**
+ * Whether the tree kill may end the app's root pid. Not once the app has exited (a graceful quit does it in 15 of 17 closes in CI run 50226136044):
+ * Windows may give the pid to another process once Node has closed the handle, and taskkill /pid /T /F on it would end that process's tree. What an exited
+ * app leaves is named by the reading after (readAppEnd, from the process list) and not ended here, except the vision browser the group kill's sweep reads
+ * by its own profile and start time. No child held: the pid that was read is all there is, and it is ended as before.
+ */
+export function treeKillMayEndRoot(child: Pick<EndedChild, 'exitCode' | 'signalCode'> | undefined): boolean {
+  return !(child && hasExited(child))
+}
+
 /** A promise's end, of either kind, or the limit: whichever comes first. Leaves no timer. */
 function settled(p: Promise<unknown>, limitMs: number): Promise<void> {
   return new Promise((resolve) => {

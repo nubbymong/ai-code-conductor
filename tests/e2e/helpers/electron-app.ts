@@ -24,7 +24,7 @@ import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunning, listRunningNow, noEndLines, quitApp, readAppEnd, taskkillPids, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
+import { listRunning, listRunningNow, noEndLines, quitApp, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
 import { appLogFromQuit } from './quit-reading'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
@@ -86,13 +86,14 @@ export function rearmStaleSweepForTest(): void {
  *  rmSync below fail silently and leak multi-GB temp dirs (#487 audit).
  *  Answers the ids taskkill named, ended or not, for readAppEnd (app-end.ts):
  *  a process left under one of them is the app's. */
-function killProcessTree(pid: number | undefined, since: number): number[] {
+function killProcessTree(pid: number | undefined, since: number, mayEndRoot: boolean): number[] {
   if (!pid) return []
   // Linux and macOS: the group kill below reaches only the app's own process group. The vision browser is started
   // `detached: true` (vision-manager.ts), a session and group of its own, and is handed to init once the app is gone,
   // so the ones under the app are read first, by their parent chain, and ended after the group (app-end.ts).
   const browsers = process.platform === 'win32' ? [] : visionBrowsersUnder(listRunningNow(), { appPid: pid, since, self: process.pid, orphans: 1 })
-  const ended = killTree(pid)
+  // An app that exited by its own quit has no root to end: its pid may be another process's by now (app-end.ts treeKillMayEndRoot).
+  const ended = mayEndRoot ? killTree(pid) : []
   for (const b of browsers) {
     try {
       process.kill(-b.pid, 'SIGKILL') // its own group: the browser and its renderer, GPU and utility processes
@@ -456,7 +457,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   }
   // Tree-kill: a plain root-process kill leaves node-pty's shell (+ conhost on
   // Windows) alive, still holding handles inside dataDir (#487 audit).
-  const ended = killProcessTree(pid, startedAbout(a.dataDir))
+  const ended = killProcessTree(pid, startedAbout(a.dataDir), treeKillMayEndRoot(child))
   try {
     a.app.process().kill()
   } catch {
