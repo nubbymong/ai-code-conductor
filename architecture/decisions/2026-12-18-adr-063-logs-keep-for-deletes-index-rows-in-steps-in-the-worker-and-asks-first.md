@@ -42,7 +42,7 @@ Three things make the obvious answer wrong:
    conversation with `deleteConversation` (the same rows, the same refusal of a live one), oldest first,
    a few at a time. It never deletes a harness's file.
 4. **The worker runs it in steps, never on a timer.** A `retention` message (sent at the worker's
-   start and whenever the setting is saved, kept by the supervisor and sent again at every ready) starts
+   start and whenever the age CHANGES, kept by the supervisor and sent again at every ready; saving any other setting does not restart the chain) starts
    a chain: four conversations a step, `setImmediate` between steps so a query posted meanwhile is
    answered between two of them, the cutoff fixed when the chain starts, and the chain waits for the
    one-time conversation build. At its end, if anything went, one checkpoint, one log line, one health
@@ -51,8 +51,13 @@ Three things make the obvious answer wrong:
 5. **A shorter choice asks first and a longer one does not.** The dialog (ui/Dialog) names how many
    conversations, read at the moment of the choice, with Export first (the same Export all, narrowed to
    exactly those, Markdown), Delete (saves the setting) and Cancel (the select stays where it was).
-   A longer choice, Forever, or a shorter one with nothing older saves at once. A count that cannot be
-   read still asks. Delete is off while an export runs, so the files are written before their rows go.
+   A longer choice or Forever saves at once. A shorter one ALWAYS asks, even when the count is 0. A count
+   that is not known is never asked on and never saved on: the index says `ready: false` until the one-time
+   conversation build is done (its zeros are no count), and a failed read has no count; Keep for is off in the
+   group until it is known, because a count of 0 from a build that has not run would let a shorter age save
+   with no dialog and the worker delete everything older the moment the build ended. Delete, Cancel and
+   Escape are off while an export runs, so the files are written before their rows go; the dialog is modal
+   (focus on Cancel, Tab inside, focus back).
 6. **Reclaim space is the clean-up the app already has, asked for.** `reclaimSpace` runs in any state
    (the one-time clean-up's `idle` result is gone; only a call made while the clean-up is pending marks
    it done). It never runs when the drive has not the room (twice the kept data plus a margin, asked of
@@ -93,3 +98,6 @@ Three things make the obvious answer wrong:
 - New channels: `LOGS2_STORAGE` and `LOGS2_RECLAIM`, strict, no argument, no path from the renderer; and
   the Export request gains one optional field, `olderThanDays`, one of 365, 90, 30. They are the
   ADR-009 surface of this pull request (the fragment lists them).
+- Review round (same pull request): Delete all is also in the Settings group's Size row (shared dialog, asks
+  first), because Clear index left Security and the Logs page cannot be opened with Logging off; the group draws
+  only Logging and Size then. The `LOGS2_STORAGE` answer gains one boolean, `ready` (no new channel or argument).
