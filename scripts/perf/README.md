@@ -329,10 +329,10 @@ passed (`--settings`) says. A session the app holds through its http gateway has
 each, to the address and with the headers of that hook, loopback addresses only. A session the session
 helper holds has the helper's hook command in its place (`switchHooksToHelper`), in one of two forms, and
 the stand-in starts each as Claude Code does: the shell form (`<helper> hook --store <store> --session <id>`
-in one string, written for a Claude Code that is unknown or older than 2.1.139) through the shell, Git
+in one string, written for a Claude Code that is unknown or older than `HOOK_ARGS_MIN_CLAUDE`, 2.1.278) through the shell, Git
 for Windows' `bash -c` on Windows (four processes an event: launcher, bash, helper, console host) and
 `/bin/sh -c` elsewhere, with the event as JSON on its stdin; and the program form (a `command` and its
-`args`, written for 2.1.139 and later) directly, with no shell (two processes an event). Only the app's own
+`args`, written for `HOOK_ARGS_MIN_CLAUDE` (2.1.278) and later) directly, with no shell (two processes an event). Only the app's own
 helper is started, whichever the form: the program called `aicc-helper` inside the staging root, in `hook`
 mode, with a store inside the root and a session id of the helper's pattern, the program form's
 arguments exactly `hook --store <store> --session <id>` (a path with a space, an apostrophe, `$` or `%` is

@@ -276,7 +276,7 @@ const isHelperProgram = (program) => /^aicc-helper(\.exe)?$/i.test(program.slice
  * The helper's hook command, as the app writes it for a session the session helper holds, in either form:
  *  - the shell form (hooks/helper-hook-commands.ts helperHookCommand: '<helper>' hook --store '<store>'
  *    --session <id>), as the program and arguments Claude Code's shell would end up starting: { form: 'shell' };
- *  - the program form, for a Claude Code of 2.1.139 or later (helperHookEntry: `command` is the helper's path and
+ *  - the program form, for a Claude Code of HOOK_ARGS_MIN_CLAUDE (2.1.278) or later (helperHookEntry: `command` is the helper's path and
  *    `args` are hook --store <store> --session <id>, no shell reads them): { form: 'program' }.
  * Only that shape, only a program called aicc-helper (.exe) inside the staging root, a store inside it and a
  * session id of the helper's own pattern. Null for anything else, so the stand-in never starts a program a
