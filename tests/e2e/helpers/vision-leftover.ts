@@ -15,8 +15,9 @@
  * that one:
  *   - from the process list that reading already made: one list, read once,
  *     and no list of its own here. The end has what that list left of its
- *     limit (END_LIST_LIMIT_MS), so the close stays inside its hook's 30 s
- *     (tests/unit/e2e-app-end.test.ts);
+ *     limit (END_LIST_LIMIT_MS), as one deadline for every end of it (two
+ *     browsers of one start share it), so the close stays inside its hook's
+ *     30 s (tests/unit/e2e-app-end.test.ts);
  *   - the start is read from that app's OWN output, kept from its launch: its
  *     `[vision] Launching browser:` line (the port and the profile folder,
  *     chrome-debug-<port> or edge-debug-<port>, which the app builds from the
@@ -176,12 +177,21 @@ const runTaskkill = (file: string, args: string[], timeoutMs: number): void => {
 
 /**
  * An end of a process and its children by its pid, in `limitMs` (what the list
- * left of its own limit). Throws, without starting anything, when that is less
- * than END_FLOOR_MS; throws when taskkill could not end it.
+ * left of its own limit). That limit is one deadline, set when this is called
+ * (when the end begins): each end is given what is left of it, so two browsers
+ * of one start end inside the limit, not in twice it. Throws, without starting
+ * anything, when what is left is less than END_FLOOR_MS; throws when taskkill
+ * could not end it. `now` is the clock, for the test.
  */
-export function taskkillTree(limitMs: number, run: (file: string, args: string[], timeoutMs: number) => void = runTaskkill): (pid: number) => void {
+export function taskkillTree(
+  limitMs: number,
+  run: (file: string, args: string[], timeoutMs: number) => void = runTaskkill,
+  now: () => number = Date.now,
+): (pid: number) => void {
+  const deadline = now() + limitMs
   return (pid) => {
-    if (!(limitMs >= END_FLOOR_MS)) throw new Error("no time was left of the list's limit")
-    run(TASKKILL, ['/PID', String(pid), '/T', '/F'], limitMs)
+    const left = Math.floor(deadline - now())
+    if (!(left >= END_FLOOR_MS)) throw new Error("no time was left of the list's limit")
+    run(TASKKILL, ['/PID', String(pid), '/T', '/F'], left)
   }
 }
