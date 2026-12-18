@@ -242,7 +242,7 @@ describe('stepsNewSince — the pages an upgrader is shown after the notes', () 
     expect(stepsNewSince(undefined, {}, REGISTRY)).toEqual([])
   })
 
-  it('today\'s real registry yields exactly the command-bar page and the machines page for a within-line upgrade, and nothing for the same build', () => {
+  it('today\'s real registry yields exactly the command-bar page, the machines page and the Title bar statuses page for a within-line upgrade, and nothing for the same build', () => {
     // Every shipped step is sinceVersion 2.0.0 EXCEPT commandBar (2.1.0-beta.17,
     // #382): a beta-to-beta upgrader sees the notes plus that one page -- the
     // owner asked for the one-row bar to be introduced to existing users too.
@@ -250,12 +250,17 @@ describe('stepsNewSince — the pages an upgrader is shown after the notes', () 
     // added without thinking about which cohort it is for.
     // 2.1.3-beta.38 (the upgrade migration): machinesMove is new to every
     // upgrader from before it; the harness shows it only while main says it is due.
-    expect(stepsNewSince('2.1.0-beta.15', {}).map((s) => s.id)).toEqual(['machinesMove', 'commandBar'])
-    expect(stepsNewSince('2.1.0-beta.16', {}).map((s) => s.id)).toEqual(['machinesMove', 'commandBar'])
-    expect(stepsNewSince('2.1.0-beta.17', {}).map((s) => s.id)).toEqual(['machinesMove'])
-    expect(stepsNewSince('2.1.2', {}).map((s) => s.id)).toEqual(['machinesMove'])
-    expect(stepsNewSince('2.1.3-beta.37', {}).map((s) => s.id)).toEqual(['machinesMove'])
-    expect(stepsNewSince('2.1.3-beta.38', {})).toEqual([])
+    // 2.1.3-beta.40 (STAT40, PR 3): the Title bar statuses page (statuses) is new to every upgrader from before it, the
+    // one place the bar's choice is asked, since the migration asks nothing.
+    expect(stepsNewSince('2.1.0-beta.15', {}).map((s) => s.id)).toEqual(['machinesMove', 'commandBar', 'statuses'])
+    expect(stepsNewSince('2.1.0-beta.16', {}).map((s) => s.id)).toEqual(['machinesMove', 'commandBar', 'statuses'])
+    expect(stepsNewSince('2.1.0-beta.17', {}).map((s) => s.id)).toEqual(['machinesMove', 'statuses'])
+    expect(stepsNewSince('2.1.2', {}).map((s) => s.id)).toEqual(['machinesMove', 'statuses'])
+    expect(stepsNewSince('2.1.3-beta.37', {}).map((s) => s.id)).toEqual(['machinesMove', 'statuses'])
+    expect(stepsNewSince('2.1.3-beta.38', {}).map((s) => s.id)).toEqual(['statuses'])
+    expect(stepsNewSince('2.1.3-beta.39', {}).map((s) => s.id)).toEqual(['statuses'])
+    expect(stepsNewSince('2.1.3-beta.40', {})).toEqual([])
+    expect(stepsNewSince('2.1.3', {})).toEqual([])
   })
 
   it('WP2: never shows an upgrader the assistants choice, Codex setup or the Codex introduction, though all are new in 2.1.1', () => {
