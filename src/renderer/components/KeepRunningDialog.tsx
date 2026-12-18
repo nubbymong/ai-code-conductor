@@ -240,8 +240,12 @@ function SessionRow({ tab, machine, kept, sign, theme, tellRef, autoFocusTell, o
       }}
     >
       <HarnessPill harness={harness} />
-      <span className="flex-1 truncate text-xs font-semibold" style={{ minWidth: 96, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
-      <span className="truncate text-[10.5px]" style={{ flex: '0 1 auto', minWidth: 0, maxWidth: 84, color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
+      {/* Round 2 (the check's MINOR 3): the name keeps 96 px while the machine can give way (its shrink weighs 1000
+          times the name's), then shrinks below it; the parts after it never shrink, so Go to tab stays whole in the
+          widest row (Not told, idle + N background tasks, Tell session, an SSH machine's name, a scroll bar). The row's
+          title and label say the name and machine whole. */}
+      <span className="truncate text-xs font-semibold" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
+      <span className="truncate text-[10.5px]" style={{ flexGrow: 0, flexShrink: 1000, flexBasis: 'auto', minWidth: 0, maxWidth: 84, color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
       <span className="restart-chip shrink-0" data-kind="state" {...(chip.working ? { 'data-tone': 'working' } : {})} data-testid="keep-running-row-state">{chip.text}</span>
       {(told || notTold) && (
         <span
