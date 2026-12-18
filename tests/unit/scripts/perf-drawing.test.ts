@@ -68,6 +68,21 @@ describe('a trace of the window, in counts and milliseconds a second', () => {
     expect(s.kinds.raster).toEqual({ perSec: 0.5, msPerSec: 1.5 })
   })
 
+  it('counts frames made from the commits of the main thread only, and frames drawn from DrawFrame, the way the focus windows count them', () => {
+    const events = [
+      ...meta,
+      x('Commit', 0, 500), x('Commit', 1000, 500), x('Commit', 2000, 500, { tid: 2 }), x('Layerize', 100, 10),
+      ...[0, 1, 2].map((i) => ({ ph: 'I', name: 'DrawFrame', ts: i * 1000, pid: WIN, tid: 9, args: {} })), { ph: 'I', name: 'DrawFrame', ts: 5, pid: 99, tid: 1, args: {} },
+    ]
+    const s = D.summariseTrace(events, { pid: WIN, seconds: 2 })
+    expect(s.kinds.commit.perSec).toBe(1)
+    expect(s.kinds.frames.perSec).toBe(1.5)
+    // lib/probes.cjs countFrames is the other counter (the focus windows'): the same trace gives it the same frames drawn, and commits
+    // from any thread of the window, which is why the guard takes its own from the main thread.
+    const c = (req('./lib/probes.cjs') as { countFrames: (t: Rec[], pid: number) => Rec }).countFrames(events, WIN)
+    expect([c.drawn, c.committed]).toEqual([3, 3])
+  })
+
   it('tells a layout a script forced from one the frame made, and names the script', () => {
     const s = D.summariseTrace([
       ...meta, x('FunctionCall', 1000, 5000),
@@ -134,6 +149,15 @@ describe('a trace of the window, in counts and milliseconds a second', () => {
     expect(JSON.stringify(D.describeNode.call(span))).not.toContain('secret')
     span.remove()
     expect(D.describeNode.call(span)).toBeNull()
+  })
+
+  it('groups the nodes naming did not find as the terminal once naming ran, and only then', () => {
+    const inv = (ts: number, nodeId: number, nodeName: string, reason: string) => ({ ph: 'I', name: 'LayoutInvalidationTracking', ts, pid: WIN, tid: MAIN, args: { data: { nodeId, nodeName, reason } } })
+    const events = [...meta, inv(10, 60, '#text "a"', 'Removed from layout'), inv(11, 61, "SPAN class='x'", 'Added to layout'), x('Layout', 20, 1)]
+    // Naming ran and every node was already replaced: they are the terminal's, not a list of five causes with nothing alone.
+    expect(D.summariseTrace(events, { pid: WIN, seconds: 1, nodes: {}, named: true }).causes).toEqual([{ cause: 'the terminal (or a node since replaced)', part: 'terminal', perSec: 1, alonePerSec: 1 }])
+    // Naming did not run (or failed): the trace's own names stand.
+    expect(D.summariseTrace(events, { pid: WIN, seconds: 1, nodes: {}, named: false }).causes.map((c: Rec) => c.cause).sort()).toEqual(['#text: Removed from layout', 'span.x: Added to layout'])
   })
 
   it('refuses a trace that does not hold the window, or has no length', () => {
@@ -241,6 +265,9 @@ describe('whether a switch moved the figure', () => {
     expect(md).toContain('| frames made/s | 60.0 (60.0 to 60.0) | 60.0 (60.0 to 60.0) |')
     expect(md).toContain('| frames drawn/s | 18.0 (18.0 to 18.0) | 18.0 (18.0 to 18.0) |')
     expect(md).toContain("| the cards' context meters do not move | 91.0 | 50.0 | 41.0 | 2.0 | yes |")
+    // Frames made and frames drawn without the switch are two columns: taking the card effects away halved the frames drawn and left the frames made.
+    expect(md).toContain('| Layouts/s without it | Frames made/s without it | Frames drawn/s without it |')
+    expect(md).toContain("| the cards' context meters do not move | 91.0 | 50.0 | 41.0 | 2.0 | yes | 41.0 | 0.0 | 30.0 | 60.0 | 18.0 |")
     expect(md).toContain('Not read, this build has nothing for it to take away: tab row hidden.')
     expect(md).toContain('### As it is, 10 busy tabs')
   })
@@ -286,6 +313,32 @@ describe('the trace and the switch, over CDP', () => {
     await expect(Cs.traceWindow(0.01, WIN, 'full', 0, { openBrowser: async () => b.cdp })).rejects.toThrow(/already started/)
     expect(b.sent.at(-1)![0]).toBe('close')
     await expect(Cs.traceWindow(1, WIN, 'everything', 0, {})).rejects.toThrow(/everything is not one of counts, full, causes/)
+  })
+
+  it('says naming ran when it did, even if it found nothing, and says why when it failed', async () => {
+    const inv = (ts: number, nodeId: number, nodeName: string, reason: string) => ({ ph: 'I', name: 'LayoutInvalidationTracking', ts, pid: WIN, tid: MAIN, args: { data: { nodeId, nodeName, reason } } })
+    const trace = { traceEvents: [...meta, inv(10, 60, '#text "a"', 'Removed from layout'), inv(11, 61, "SPAN class='x'", 'Added to layout'), x('Layout', 20, 1)] }
+    const gone = { on: () => {}, close: () => {}, send: async (method: string) => { if (method === 'DOM.resolveNode') throw new Error('No node with given id'); return {} } }
+    const ran = await Cs.traceWindow(0.01, WIN, 'causes', 0, { openBrowser: async () => browser(trace).cdp, open: async () => gone })
+    expect(ran.causes.map((c: Rec) => c.cause)).toEqual(['the terminal (or a node since replaced)'])
+    expect(ran.namingError).toBeUndefined()
+    const failed = await Cs.traceWindow(0.01, WIN, 'causes', 0, { openBrowser: async () => browser(trace).cdp, open: async () => { throw new Error('the page is closed') } })
+    expect(failed.namingError).toBe('the page is closed')
+    expect(failed.causes.map((c: Rec) => c.cause).sort()).toEqual(['#text: Removed from layout', 'span.x: Added to layout'])
+  })
+
+  it('does not wait for ever for a trace the browser never finishes, nor for one whose port closed', async () => {
+    const silent = (b: ReturnType<typeof browser>) => { const send = b.cdp.send; b.cdp.send = async (method: string, params: Rec = {}) => (method === 'Tracing.end' ? (b.sent.push([method, params]), {}) : send(method, params)); return b }
+    const a = silent(browser({ traceEvents: meta }))
+    await expect(Cs.traceWindow(0.01, WIN, 'counts', 0, { openBrowser: async () => a.cdp, completeMs: 30 })).rejects.toThrow(/the browser did not finish the trace within 0\.03 s/)
+    expect(a.sent.at(-1)![0]).toBe('close')
+    const handlers = new Map<string, () => void>()
+    const b = silent(browser({ traceEvents: meta }))
+    b.cdp.on = (m: string, fn: () => void) => { handlers.set(m, fn) }
+    const pending = Cs.traceWindow(0.01, WIN, 'counts', 0, { openBrowser: async () => b.cdp, completeMs: 60_000 })
+    await new Promise((r) => setTimeout(r, 40))
+    handlers.get('closed')!()
+    await expect(pending).rejects.toThrow(/closed the debug port during the trace/)
   })
 
   function page(nodes: number) {
