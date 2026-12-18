@@ -13,7 +13,9 @@
  * - cmd.exe (windowsCmdStepLine): the one-line form, status 0 and 3; the file form (a command that holds %), `set X=1%` then
  *   `exit /b 3` ends with 3, and the file is emptied.
  * - Windows PowerShell and PowerShell 7 (POWERSHELL_STEP_SCRIPT): a failing cmdlet ends with 1, `exit 4` with 4, a clean
- *   command with 0.
+ *   command with 0, and each start takes under 10 s (STEP_START_MS in tests/helpers/step-start-env.ts; with the machine's
+ *   PSModuleAnalysisCachePath and PSModulePath kept in the environment a start reads the cache the runner image ships,
+ *   without them each start took 17 to 35 s on the windows-2025 and windows-11-arm runners, #802).
  * - Git Bash (GIT_BASH_STEP_WRAPPER), where present: status 0 and 3.
  *
  * Each system's block is registered on that system only, so a run on one has no skipped row (scripts/ci/vitest-ran.mjs
@@ -24,7 +26,9 @@
  * MUTANTS (each turns the row named): the wrapper without postConnectStopGuard (the SIGINT row reads another status than 130 on
  * bash); the status not kept (`exit $aicc_status` as `exit 0`: the status rows); the command in argv (the variable rows); the
  * cmd.exe line under /k (the line never ends: its rows time out); the cmd file keeping the environment dump (the emptied-file
- * row, and the status); POWERSHELL_STEP_SCRIPT exiting 0 after a failed command (the failing cmdlet row).
+ * row, and the status); POWERSHELL_STEP_SCRIPT exiting 0 after a failed command (the failing cmdlet row); the environment
+ * without PSModuleAnalysisCachePath or PSModulePath (the Windows PowerShell row's time on the runner, and step-start-env.test.ts); a start
+ * not passed through timedStart (step-start-env.test.ts reads the row's source).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
@@ -33,6 +37,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { MACHINE_STEP_WRAPPER, POST_CONNECT_ENV, SUDO_ENV, machineStepLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { STEP_START_MS, stepStartEnv, timedStart } from '../../helpers/step-start-env'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -144,15 +149,8 @@ if (POSIX) describe('the machine step on the real sh family (CPC39: MACHINE_STEP
   }
 })
 
-/** The few variables a Windows logon has that the shells need, then the launch's own. */
-const envOf = (own: Record<string, string>): Record<string, string> => {
-  const keep: Record<string, string> = {}
-  for (const k of ['SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles', 'ProgramData', 'PATHEXT', 'ComSpec']) {
-    const v = process.env[k]
-    if (v !== undefined) keep[k] = v
-  }
-  return { ...keep, Path: `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)}`, ...own }
-}
+/** The few variables a Windows logon has that the shells need, then the launch's own (tests/helpers/step-start-env.ts). */
+const envOf = (own: Record<string, string>): Record<string, string> => stepStartEnv(process.env, own, SYSTEM_ROOT, path.dirname(process.execPath))
 
 if (WIN) describe('the machine step on the real Windows shells (CPC39)', () => {
   const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh' | 'git-bash'): RemoteMachineRecord => ({
@@ -208,13 +206,15 @@ if (WIN) describe('the machine step on the real Windows shells (CPC39)', () => {
   for (const [outer, present] of [['powershell', true], ['pwsh', HAS_PWSH]] as const) {
     if (!present) continue
     describe(outer === 'powershell' ? 'Windows PowerShell' : 'PowerShell 7', () => {
-      it('a clean command ends with 0, a failing cmdlet with 1, a thrown error with 1, exit 4 with 4; the command is no argument', () => {
-        expect(start(outer, 'Get-Date | Out-Null').r.status).toBe(0)
-        const failing = start(outer, `Get-Item -LiteralPath '${path.join(base, 'no such file')}'`)
+      it('a clean command ends with 0, a failing cmdlet with 1, a thrown error with 1, exit 4 with 4; the command is no argument; each start takes under 10 s', () => {
+        // Each start is timed: a Windows PowerShell with no module analysis cache analyses the machine's module folders at its first cmdlet, 17 to 35 s a start.
+        const quick = (what: string, command: string) => timedStart(`${outer}: ${what}`, STEP_START_MS, () => start(outer, command))
+        expect(quick('a clean command', 'Get-Date | Out-Null').r.status).toBe(0)
+        const failing = quick('a failing cmdlet', `Get-Item -LiteralPath '${path.join(base, 'no such file')}'`)
         expect(failing.r.status, `${failing.r.stdout}${failing.r.stderr}`).toBe(1)
         expect(JSON.stringify(failing.spec.argv)).not.toContain('no such file')
-        expect(start(outer, "throw 'x'").r.status).toBe(1)
-        expect(start(outer, 'exit 4').r.status).toBe(4)
+        expect(quick('a thrown error', "throw 'x'").r.status).toBe(1)
+        expect(quick('exit 4', 'exit 4').r.status).toBe(4)
       }, 180_000)
     })
   }
