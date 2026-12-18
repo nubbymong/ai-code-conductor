@@ -7,7 +7,7 @@ import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type Held
 import { readLinkRetryWord, type LinkRetryWord } from '../shared/link-retry'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
-import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
+import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
 import { REMOTE_PLAN_MODE_WHYS, type RemotePlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
@@ -1140,11 +1140,9 @@ export interface ElectronAPI {
 
 interface HooksBridge {
   toggle: (enabled: boolean) => Promise<HooksGatewayStatus>
-  getBuffer: (sessionId: string) => Promise<HookEvent[]>
+  heard: (sessionId: string) => Promise<boolean>
   getStatus: () => Promise<HooksGatewayStatus>
-  onEvent: (cb: (e: HookEvent) => void) => () => void
-  onSessionEnded: (cb: (sid: string) => void) => () => void
-  onDropped: (cb: (p: { sessionId: string }) => void) => () => void
+  onEvent: (cb: (e: HookEventSignal) => void) => () => void
   onStatus: (cb: (s: HooksGatewayStatus) => void) => () => void
 }
 
@@ -1948,11 +1946,9 @@ const electronAPI: ElectronAPI = {
   },
   hooks: {
     toggle: (enabled) => ipcRenderer.invoke(IPC.HOOKS_TOGGLE, { enabled }),
-    getBuffer: (sessionId) => ipcRenderer.invoke(IPC.HOOKS_GET_BUFFER, { sessionId }),
+    heard: (sessionId) => ipcRenderer.invoke(IPC.HOOKS_HEARD, { sessionId }),
     getStatus: () => ipcRenderer.invoke(IPC.HOOKS_GET_STATUS),
-    onEvent: (cb) => onChannel<HookEvent>(IPC.HOOKS_EVENT, cb),
-    onSessionEnded: (cb) => onChannel<string>(IPC.HOOKS_SESSION_ENDED, cb),
-    onDropped: (cb) => onChannel<{ sessionId: string }>(IPC.HOOKS_DROPPED, cb),
+    onEvent: (cb) => onChannel<HookEventSignal>(IPC.HOOKS_EVENT, cb),
     onStatus: (cb) => onChannel<HooksGatewayStatus>(IPC.HOOKS_STATUS, cb),
   },
   codexReview: {

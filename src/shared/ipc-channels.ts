@@ -563,11 +563,9 @@ export const IPC = {
 
   // Hooks gateway
   HOOKS_TOGGLE: 'hooks:toggle',
-  HOOKS_GET_BUFFER: 'hooks:getBuffer',
+  HOOKS_HEARD: 'hooks:heard',
   HOOKS_GET_STATUS: 'hooks:getStatus',
   HOOKS_EVENT: 'hooks:event',
-  HOOKS_SESSION_ENDED: 'hooks:sessionEnded',
-  HOOKS_DROPPED: 'hooks:dropped',
   HOOKS_STATUS: 'hooks:status',
 
   // Codex review MCP (P6)

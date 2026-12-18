@@ -13,7 +13,6 @@ export type FromChildMessage =
   | { type: 'bound'; port: number; pid: number }
   | { type: 'bind-failed'; error: string }
   | { type: 'event'; entry: HookEvent }
-  | { type: 'dropped'; sessionId: string }
   | { type: 'health'; inFlight: number; eventsTotal: number; dropsTotal: number; stallsLastMin: number }
   | { type: 'log'; entry: ServiceLogEntry }
   // Logs v2 (Task 8): the child gateway lifts Claude Code's `transcript_path`

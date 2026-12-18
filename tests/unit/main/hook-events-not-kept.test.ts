@@ -21,6 +21,7 @@ import vm from 'node:vm'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { HookEvent } from '../../../src/shared/hook-types'
 import { IPC } from '../../../src/shared/ipc-channels'
+import { logTrace, logWarn, logInfo } from '../../../src/main/debug-logger'
 
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
 // The hooks master switch's handler reads the live sessions; none here.
@@ -89,6 +90,7 @@ function windowSink() {
 let sink: ReturnType<typeof windowSink>
 let gw: InstanceType<typeof HooksGateway>
 let secret: string
+let statusSpy: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
   signals._resetHookSignalsForTest()
@@ -99,7 +101,7 @@ beforeEach(() => {
   secret = gw.registerSession(SID)
   // On and listening, as the gateway is whenever a session's hooks were switched
   // to the helper (no port is bound here).
-  vi.spyOn(gw, 'status').mockReturnValue({ enabled: true, listening: true, port: 19334 })
+  statusSpy = vi.spyOn(gw, 'status').mockReturnValue({ enabled: true, listening: true, port: 19334 })
   setGateway(gw)
   startSessionSignals({ onTranscriptPath: () => {}, emit: sink.emit })
 })
@@ -122,11 +124,21 @@ describe('the fixture is the size the plan reasons about', () => {
 })
 
 describe('memory: 25 sessions x 2,000 events of ~8 KB leave main holding under 2 MB more', () => {
-  const measure = async (drive: () => Promise<void> | void): Promise<number> => {
+  /** The suite's logger is a mock that records the arguments of every call (the
+   *  gateway traces each event), and so does the status spy (the helper path reads
+   *  it at each event) with each result it gave: that is the test's memory, not main's. */
+  const forgetLogCalls = () => { vi.mocked(logTrace).mockClear(); vi.mocked(logWarn).mockClear(); vi.mocked(logInfo).mockClear(); statusSpy.mockClear() }
+  /** `drive(n)` takes n events for each session. A short run goes first, so what
+   *  a first event costs once (compiled code, a regular expression's tables) is
+   *  not read as what each event keeps. */
+  const measure = async (drive: (eventsEach: number) => Promise<void> | void): Promise<number> => {
     const gc = forceGc()
+    await drive(100)
+    forgetLogCalls()
     gc()
     const before = process.memoryUsage().heapUsed
-    await drive()
+    await drive(EVENTS_EACH)
+    forgetLogCalls()
     gc()
     gc()
     return (process.memoryUsage().heapUsed - before) / MB
@@ -134,15 +146,16 @@ describe('memory: 25 sessions x 2,000 events of ~8 KB leave main holding under 2
 
   it("through the gateway's own ingest (the code the hooks process runs, and main's own after a fall-back)", async () => {
     const tokens = Array.from({ length: SESSIONS }, (_, n) => ({ sid: idOf(n + 10), token: gw.registerSession(idOf(n + 10)) }))
-    const grown = await measure(async () => {
-      for (let i = 0; i < EVENTS_EACH; i++) {
+    const grown = await measure(async (each) => {
+      for (let i = 0; i < each; i++) {
         for (const { sid, token } of tokens) {
           const r = await viaGateway(sid, token, bigBody(sid, i))
           if (r.status !== 200) throw new Error(`the gateway refused an event: ${r.status}`)
         }
+        if (i % 200 === 0) forgetLogCalls()
       }
     })
-    expect(sink.seen.events).toBe(SESSIONS * EVENTS_EACH)
+    expect(sink.seen.events).toBe(SESSIONS * (EVENTS_EACH + 100))
     expect(grown, `main holds ${grown.toFixed(1)} MB more after ${SESSIONS * EVENTS_EACH} events`).toBeLessThan(2)
     for (const { sid } of tokens) expect(heard(sid)).toBe(true)
   }, 120_000)
@@ -151,24 +164,25 @@ describe('memory: 25 sessions x 2,000 events of ~8 KB leave main holding under 2
     const proxy = new HooksGatewayProxy({ transport: quietTransport(), defaultPort: 19334, emit: sink.emit })
     setGateway(proxy)
     const ids = Array.from({ length: SESSIONS }, (_, n) => { const sid = idOf(n + 10); proxy.registerSession(sid); return sid })
-    const grown = await measure(() => {
-      for (let i = 0; i < EVENTS_EACH; i++) {
+    const grown = await measure((each) => {
+      for (let i = 0; i < each; i++) {
         for (const sid of ids) proxy.handleChildMessage({ type: 'event', entry: feedEntryOf(sid, 'PostToolUse', bigBody(sid, i)) })
       }
     })
-    expect(sink.seen.events).toBe(SESSIONS * EVENTS_EACH)
+    expect(sink.seen.events).toBe(SESSIONS * (EVENTS_EACH + 100))
     expect(grown, `main holds ${grown.toFixed(1)} MB more after ${SESSIONS * EVENTS_EACH} events`).toBeLessThan(2)
     for (const sid of ids) expect(heard(sid)).toBe(true)
   }, 120_000)
 
   it("through the session helper's path (the third place)", async () => {
     const ids = Array.from({ length: SESSIONS }, (_, n) => idOf(n + 10))
-    const grown = await measure(() => {
-      for (let i = 0; i < EVENTS_EACH; i++) {
+    const grown = await measure((each) => {
+      for (let i = 0; i < each; i++) {
         for (const sid of ids) helperHookEvent(sid, { kind: 'PostToolUse', payload: bigBody(sid, i) })
+        if (i % 200 === 0) forgetLogCalls()
       }
     })
-    expect(sink.seen.events).toBe(SESSIONS * EVENTS_EACH)
+    expect(sink.seen.events).toBe(SESSIONS * (EVENTS_EACH + 100))
     expect(grown, `main holds ${grown.toFixed(1)} MB more after ${SESSIONS * EVENTS_EACH} events`).toBeLessThan(2)
     for (const sid of ids) expect(heard(sid)).toBe(true)
   }, 120_000)
@@ -274,6 +288,15 @@ describe('has this session sent any event: the one question (hooksHeard)', () =>
     vi.spyOn(gw, 'status').mockReturnValue({ enabled: false, listening: false, port: null })
     helperHookEvent(SID, { kind: 'Notification', payload: { hook_event_name: 'Notification' } })
     expect(heard(SID)).toBe(false)
+  })
+
+  it("a tab the gateway holds no token for (a tab on another machine) is ended by its holder's end, not by the gateway's sweep", () => {
+    helperHookEvent(OTHER, { kind: 'Notification', payload: { hook_event_name: 'Notification' } }, { remote: true })
+    expect(heard(OTHER)).toBe(true)
+    gw.unregisterSession(OTHER) // the sweep of any ending calls it for every tab id
+    expect(heard(OTHER), 'the sweep').toBe(true)
+    endHelperHooks(OTHER)
+    expect(heard(OTHER), "the holder's end").toBe(false)
   })
 
   const handlersOf = (gateway: Parameters<typeof registerHooksHandlers>[0]) => {

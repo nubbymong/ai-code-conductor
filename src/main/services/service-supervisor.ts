@@ -181,7 +181,7 @@ export class ServiceSupervisor {
     // Forward `bound` to the proxy too so its status/HOOKS_STATUS broadcast and
     // start()-await-bound resolve in the production (supervisor-driven) path, not
     // just when the proxy self-subscribes.
-    if (m.type === 'bound' || m.type === 'event' || m.type === 'dropped') {
+    if (m.type === 'bound' || m.type === 'event') {
       this.proxy?.handleChildMessage(m)
     }
   }

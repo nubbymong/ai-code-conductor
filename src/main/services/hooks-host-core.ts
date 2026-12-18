@@ -1,6 +1,5 @@
 import { HooksGateway } from '../hooks/hooks-gateway'
 import { LoopStallMonitor } from './loop-stall-monitor'
-import { IPC } from '../../shared/ipc-channels'
 import { SERVICE_ID } from '../../shared/service-health'
 import type { HooksGatewayOptions } from '../hooks/hooks-gateway'
 import type { HostTransport } from './service-transport'
@@ -24,6 +23,8 @@ export interface HooksGatewayHostFace {
   stop(): Promise<void>
   metrics(): { inFlight: number; eventsTotal: number; dropsTotal: number }
   hasSecret(sid: string): boolean
+  /** Every event the gateway takes, whole and redacted, in the order taken. */
+  subscribe(cb: (e: HookEvent) => void): () => void
   _handleRequestForTest(args: Parameters<HooksGateway['_handleRequestForTest']>[0]): Promise<{ status: number; body: string }>
 }
 
@@ -35,7 +36,9 @@ export interface CreateHooksHostOptions {
 
 /**
  * Run the HooksGateway inside a child process, bridged to `transport`.
- * - gateway emit (HOOKS_EVENT/HOOKS_DROPPED) -> post digested message to parent
+ * - every event the gateway takes (its subscribers) -> post the digested entry to
+ *   the parent. The child has no window and keeps no event: the entry (bounded to
+ *   ~8 KB) is in flight to the parent, which hands it to its consumers.
  * - control messages from parent drive register/unregister/start/stop.
  * The gateway answers every hook request at once; nothing is held open here
  * for a decision (2.1.3-beta.14 deleted the dormant permission hold and its
@@ -44,13 +47,6 @@ export interface CreateHooksHostOptions {
 export function createHooksHost(transport: HostTransport, opts?: CreateHooksHostOptions): HooksHost {
   const createGateway = opts?.createGateway ?? ((o: HooksGatewayOptions) => new HooksGateway(o))
   const gateway = createGateway({
-    emit: (channel, payload) => {
-      if (channel === IPC.HOOKS_EVENT) {
-        transport.post({ type: 'event', entry: payload as HookEvent })
-      } else if (channel === IPC.HOOKS_DROPPED) {
-        transport.post({ type: 'dropped', sessionId: (payload as { sessionId: string }).sessionId })
-      }
-    },
     // Logs v2 (Task 8): forward the lifted transcript path to main's binder. The
     // gateway lives in this child process, so the path travels over the transport
     // (like events) rather than calling the binder directly.
@@ -58,6 +54,7 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
       transport.post({ type: 'transcript-path', sid, path })
     },
   })
+  gateway.subscribe((entry) => { transport.post({ type: 'event', entry }) })
 
   // Forward a small set of operationally-useful child events to the diagnostics
   // ring. Metadata-only (never hook bodies). `Date.now()` is fine here -- this is

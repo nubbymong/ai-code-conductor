@@ -1,11 +1,11 @@
 /**
- * bound-feed-payload.ts — keep the activity-feed RING buffer's per-entry memory
- * bounded.
+ * bound-feed-payload.ts — keep each hook event's payload bounded.
  *
  * Claude Code hook POSTs can carry large tool inputs/outputs (a PostToolUse for a
- * big-file Edit includes the whole file). The feed history holds RING_BUFFER_CAP
- * entries per session; without a per-entry bound, a few huge payloads make that
- * history unbounded. This pure helper bounds ONE payload to ~maxBytes:
+ * big-file Edit includes the whole file). An event goes whole to the consumers in
+ * main and across the hooks process's pipe (nothing keeps it, 2.1.3-beta.40);
+ * without a per-entry bound, one huge payload makes each of those hand-offs
+ * as large as the hook POST itself. This pure helper bounds ONE payload to ~maxBytes:
  *
  *  1. Deep-truncate every long string in the payload (slice + the truncation
  *     marker) so common cases (one big field) shrink in place yet stay readable.
