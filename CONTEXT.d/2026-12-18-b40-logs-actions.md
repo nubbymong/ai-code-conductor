@@ -68,15 +68,15 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
   and the warn beside it), and that file is in the live SSH matrix's blast radius, which this lane does not
   touch. The patch is `options?.isAsk === true || options?.startFrom === true` in both lines, with
   `startFrom?: boolean` added to that file's spawn options type; it needs the live SSH matrix before merge.
-  Until then the tab opens, a warn is logged, and the words are not typed. The other harness works (its carrier
-  is `providers/codex/local-launch.ts`, tested in `codex-ask-carrier.test.ts`).
+  Until then the tab opens, a warn is logged, and the words are not typed. The other harness works (its launch
+  file under `src/main/providers/` carries the words, and its ask-carrier test pins that).
 
 ### ADR-009 note (security-sensitive paths touched; no adversarial pass run, as betas defer it)
 
 What changed on a path the policy names: new IPC handlers in main that touch the disk (export files, the
 folder the index holds), the shell (`shell.openPath` on a folder), the clipboard (`clipboard.writeText`) and
 the dialogs (save and open); the pty spawn schema gains `startFrom` (a boolean) and the rule that keeps
-`askPrompt` widens from "Ask" to "Ask or Start from this" (`pty-handlers.ts`, `providers/codex/local-launch.ts`);
+`askPrompt` widens from "Ask" to "Ask or Start from this" (`pty-handlers.ts`, and the other harness's launch file under `src/main/providers/`);
 `Open project folder` refuses a network path (`\\host\share`, `//host/share`), a relative path and a remote
 conversation. Every handler is behind the trusted-sender check, takes a strict schema, and takes an id, never
 a path. The PTY argv is not built from any of it: the words travel as the existing `askPrompt`, which main
