@@ -8,6 +8,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import indexSource from '../../../src/main/index.ts?raw'
+import ptyManagerSource from '../../../src/main/pty-manager.ts?raw'
+import launchBindingsSource from '../../../src/main/sessions/launch-bindings.ts?raw'
 import loggingServiceSource from '../../../src/main/logging/logging-service.ts?raw'
 import settingsPageSource from '../../../src/renderer/components/SettingsPage.tsx?raw'
 import editorGroupsSource from '../../../src/renderer/components/config-editor/groups.tsx?raw'
@@ -60,6 +62,18 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     expect(configsAt).toBeGreaterThan(-1)
     const configsBody = indexSource.slice(configsAt, indexSource.indexOf('}', indexSource.indexOf('catch', configsAt) + 20) + 1)
     expect(configsBody).toMatch(/try \{ applyLoggingSwitches\(\) \} catch \(err\) \{ logError\(/)
+  })
+
+  // LOGS40 PR 4: a harness turned off in Settings reaches a running session and a launch by the SAME rule.
+  // (The behaviour of applyLoggingSwitches is pinned in pty-codex-logs.test.ts, which only CI runs.)
+  it('LOGS40: a harness turned off stops its running sessions (applyLoggingSwitches) and is left out of a launch (bindLoggingRun), both by providerIndexingOff and the list in settings', () => {
+    const at = ptyManagerSource.indexOf('export function applyLoggingSwitches()')
+    expect(at).toBeGreaterThan(-1)
+    const body = ptyManagerSource.slice(at).split(/\r?\n\}\r?\n/)[0]
+    expect(body).toMatch(/providerIndexingOff\(settings, run\.provider\)/)
+    expect(body).toMatch(/loggingOffProviders\?: unknown/)
+    expect(launchBindingsSource).toMatch(/loggingOffProviders\?: unknown/)
+    expect(launchBindingsSource).toMatch(/shouldRegisterRun\(registerOptions, settings\)/)
   })
 
   it('P3.12 (W4, X1, X3): main keeps the conversations written while not indexed from start-up, before (and whether or not) logging starts; the worker starts with them and is told of each change; they are written at quit', () => {

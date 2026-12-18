@@ -40,7 +40,7 @@ const h = vi.hoisted(() => ({
   claimAtStart: null as null | { path: string; sessionsDir: string; exact: boolean; shared: boolean; identity?: string },
   // Run inside ingestSessionTelemetry, before that claim: time passing during a launch.
   duringStart: null as null | (() => void),
-  settings: {} as { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number },
+  settings: {} as { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: string[] },
   configs: [] as unknown[],
   // What reached the log supervisor and Claude's binder, in order.
   sup: [] as unknown[][],
@@ -357,6 +357,25 @@ describe('P3.12 round 1: the logging switches stop indexing running sessions (V1
     // Nothing more to stop.
     applyLoggingSwitches()
     expect(ends()).toHaveLength(2)
+  })
+
+  // LOGS40 PR 4: a harness turned off in Settings (loggingOffProviders) stops its running sessions, the other harness's run on.
+  it('a harness turned off in Settings: only that harness\'s running session stops (the other keeps its run)', () => {
+    start(SID)
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), provider: 'claude' } as never)
+    h.settings = { ...CONSENT, loggingOffProviders: ['codex'] }
+    applyLoggingSwitches()
+    expect(ends()).toEqual([[SID, 'stopped']])
+    h.settings = { ...CONSENT, loggingOffProviders: ['codex', 'claude'] }
+    applyLoggingSwitches()
+    expect(ends()).toEqual([[SID, 'stopped'], [CLAUDE_SID, 'stopped']])
+  })
+
+  it('a harness turned off in Settings: its next launch records nothing; the other harness still does', () => {
+    h.settings = { ...CONSENT, loggingOffProviders: ['codex'] }
+    start(SID)
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), provider: 'claude' } as never)
+    expect(h.sup.filter((c) => c[0] === 'runStart').map((c) => (c[1] as { sessionId: string }).sessionId)).toEqual([CLAUDE_SID])
   })
 
   it('a config\'s own switch turned off: only that config\'s running session stops, by its provider\'s field', () => {
