@@ -819,6 +819,35 @@ describe('LogSupervisor: retention (LOGS40 PR 4)', () => {
     expect(words(h)).toEqual([{ type: 'retention', days: 30 }])
   })
 
+  // The settings are saved for any reason (the Logs page's own Chat/Plain switch saves logsView), and main gives the saved age to the
+  // supervisor at every save. An age the worker already has is not a new word: the worker starts the delete again from now at each one.
+  it('an age that has not changed is not sent again: only a changed age is a word', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setRetention(90)
+    h.sup.setRetention(90)
+    h.sup.setRetention(90)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+    h.sup.setRetention(30)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }, { type: 'retention', days: 30 }])
+    h.sup.setRetention(null)
+    h.sup.setRetention(null)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }, { type: 'retention', days: 30 }, { type: 'retention', days: null }])
+  })
+
+  it('an age said again while the worker is down is still sent once at ready, and not again by a later save', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.setRetention(null)
+    h.sup.setRetention(90)
+    h.sup.setRetention(90)
+    h.current().emit({ type: 'ready' })
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+    h.sup.setRetention(90)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+  })
+
   it('Forever at ready sends nothing: a worker starts with none', () => {
     const h = makeHarness()
     h.sup.start()
