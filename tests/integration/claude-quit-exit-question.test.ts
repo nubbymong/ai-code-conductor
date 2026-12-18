@@ -19,11 +19,14 @@
 // whose screen read is the headless pane the CLI's output feeds (what a held tab
 // gets from its holder), and the real reader (readClaudeExitQuestion):
 //   idle        no background work: it ends by itself at about 400 ms, before the
-//               Enter key's time, so Enter is not typed and the screen is not read;
-//   bg          a background shell running: the question is on the screen before
-//               the Enter key's time and the reader reads it; Enter is typed once
-//               and Claude Code ends with code 0 inside 2 s, the transcript whole,
-//               no `/exit` sent to the model, and the shell's process gone;
+//               Enter key's time, so Enter is not typed (the reading counts the
+//               screen reads the quit made: `screenReads`);
+//   bg          a background shell running, with the app's own status line stanza
+//               and its per-session hook set in the settings, as a local tab has
+//               them: the question is on the screen before the Enter key's time
+//               and the reader reads it; Enter is typed once and Claude Code ends
+//               with code 0 inside 2 s, the transcript whole, no `/exit` sent to
+//               the model, and the shell's process gone;
 //   hooks-bg    the same with a SessionEnd hook of 1.2 s: it runs to its end;
 //   control     today's three keys alone (Enter left out): the question stays up
 //               and nothing ends within the cap (the red of run 50233665447), so
@@ -51,6 +54,10 @@ vi.mock('../../src/main/debug-logger', () => ({
 
 const { sendExitKeys, setSessionInputPorts } = await import('../../src/main/session-input')
 const { createClaudePackage } = await import('../../src/main/providers/claude')
+// The app's own per-session settings pieces, for the background shell case: the hooks it injects (the gateway form) and its status line.
+const { buildHooksBlock } = await import('../../src/main/hooks/session-hooks-writer')
+const { buildStatuslineSetting } = await import('../../src/main/providers/claude/statusline-command')
+const { deployClaudeStatuslineScript } = await import('../../src/main/providers/claude/statusline')
 
 const BIN = process.env.CCC_QUIT_EXIT_CLAUDE_BIN ?? ''
 const LIVE = BIN.length > 0 && process.platform === 'win32'
@@ -64,6 +71,8 @@ const CAP_MS = 8000
 const API_KEY = 'sk-ant-qx-quit-placeholder-not-a-key-000000000000'
 const SLEEP_SECONDS = 297
 const SID = 'quit-real-claude'
+/** The per-session hook token the hook block carries; the stand-in checks none. */
+const HOOK_SECRET = 'qx-hook-token-not-a-secret'
 const CASE_MS = 240_000
 
 const now = (): number => Date.now()
@@ -112,6 +121,8 @@ const server = http.createServer((req, res) => {
     const route = (req.url ?? '').split('?')[0]
     let body: Record<string, unknown> = {}
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown> } catch { body = {} }
+    // The app's hooks gateway answers an event with an empty object and nothing else; so does this.
+    if (route.startsWith('/hook/')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return }
     if (route === '/v1/messages/count_tokens') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"input_tokens":1}'); return }
     if (req.method !== 'POST' || route !== '/v1/messages') { res.writeHead(404); res.end('{}'); return }
     const tools = Array.isArray(body.tools) ? (body.tools as Array<{ name?: string }>).map((t) => t?.name).filter(Boolean) : []
@@ -207,6 +218,10 @@ interface QuitRun {
   transcriptWhole: boolean | null
   sessionEnd: { started: boolean; ended: boolean } | null
   leftovers: string[]
+  /** How many times the quit read the run's screen (the keys that wait for it, at their tries). */
+  screenReads: number
+  /** The run's settings held the app's status line stanza and its per-session hook set (the background shell case). */
+  appSettings: boolean
   couldNot?: string
 }
 const spawnedTerms: PtyHandle[] = []
@@ -237,6 +252,20 @@ async function quitFrom(state: Case): Promise<QuitRun> {
   ].join('\n'))
   const settings: Record<string, unknown> = {}
   if (state !== 'idle') settings.permissions = { allow: ['Bash'] }
+  let appSettings = false
+  // Every local tab of the app has its status line and its per-session hooks (the Claude package's status line, the
+  // hook block the app injects), so the background shell case has them too: a status row under the question's hint,
+  // or a hook's output on the screen, would show here. The status line is the app's own deployed script; the hooks go
+  // to the stand-in, which answers them as the app's gateway does. (The helper's own command hooks need the helper,
+  // which this job does not build.)
+  if (state === 'bg') {
+    const resources = path.join(d.base, 'resources')
+    await deployClaudeStatuslineScript(resources)
+    settings.statusLine = buildStatuslineSetting(resources, SID)
+    settings.hooks = buildHooksBlock(SID, port, HOOK_SECRET)
+    // null when the folder's path is one a shell reads as more than a path: the case then fails on this reading.
+    if (settings.statusLine !== null) appSettings = true
+  }
   if (state === 'hooks-bg') settings.hooks = { SessionEnd: [{ matcher: '', hooks: [{ type: 'command', command: node, args: [hookScript.replace(/\\/g, '/'), '1200', mark] }] }] }
   const settingsFile = path.join(d.claude, 'qx-settings.json')
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2))
@@ -250,7 +279,7 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   })
 
-  const out: QuitRun = { goneMs: null, exitCode: null, questionAt700: false, endedBefore700: false, enterLogged: 0, strayExit: false, transcriptWhole: null, sessionEnd: null, leftovers: [] }
+  const out: QuitRun = { goneMs: null, exitCode: null, questionAt700: false, endedBefore700: false, enterLogged: 0, strayExit: false, transcriptWhole: null, sessionEnd: null, leftovers: [], screenReads: 0, appSettings }
   const pane = new Terminal({ cols: COLS, rows: ROWS, scrollback: 500, allowProposedApi: true })
   const term = spawnPty(BIN, ['--settings', settingsFile], d.work, env)
   spawnedTerms.push(term)
@@ -296,7 +325,8 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     const eventsBefore = events.length
 
     // The quit: the app's own keys through the app's own module, over a run whose screen read is this pane.
-    const proc = { write: (data: string) => term.write(data), screenRead: () => heldRows(pane) } as unknown as IPty
+    let screenReads = 0
+    const proc = { write: (data: string) => term.write(data), screenRead: () => { screenReads++; return heldRows(pane) } } as unknown as IPty
     let current: IPty | undefined = proc
     portsRun = (id) => (id === SID ? current : undefined)
     const keys = createClaudePackage().session.exitKeys
@@ -309,6 +339,7 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     current = undefined
     out.goneMs = exitedAt !== null ? exitedAt - t0 : null
     out.exitCode = exitCode
+    out.screenReads = screenReads
     if (exitedAt === null) { try { term.kill() } catch { /* gone */ } }
     out.enterLogged = h.logs.filter((l) => /background work/.test(l) && l.includes(SID)).length
     await sleep(2000)
@@ -380,6 +411,7 @@ describe.skipIf(!LIVE)('the quit answers Claude Code\'s background work question
     const r = await quitFrom('bg')
     report('bg', r)
     expect(r.couldNot, 'the state was reached').toBeUndefined()
+    expect(r.appSettings, 'run with the app\'s status line and hook set').toBe(true)
     expect(r.endedBefore700, 'still up, asking, 700 ms into the quit').toBe(false)
     expect(r.questionAt700, 'the reader reads the real question').toBe(true)
     expect(r.goneMs, 'ended within the cap').not.toBeNull()
