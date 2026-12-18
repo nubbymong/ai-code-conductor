@@ -70,8 +70,8 @@
  * kind, D13, D19) has a holder that runs until it is ended (`hold
  * --until-ended`, ./kept.ts): closing the tab, a quit and an app update let go
  * of it (HelperPty.release: a term.detach, never a term.end, and no exit keys);
- * so does a link that stays down past the tries above (a Restart attaches
- * again; an attach again that finds no holder means the session is over
+ * so does a link that stays down past the tries above (its Reconnect
+ * attaches again; an attach again that finds no holder means the session is over
  * there, and the tab says so). Only End ends it (endKept: term.end over a
  * link of its own, then its folder). A start whose hold finds a holder for its
  * session (exit 3) asks list mode: one that runs until it is ended is
@@ -3409,8 +3409,8 @@ export class RemoteDriver implements HelperPtyDriver {
     // An anchored hold's exec closes last, once the holder
     // ended and its folder went (closed sooner, the machine's logind could
     // end the holder before it dropped its record).
-    // A kept session only let go of runs on, and a Restart attaches to it
-    // again: the app is told so (the account its launch was on stays kept).
+    // A kept session only let go of runs on, and the tab's Reconnect attaches
+    // to it again: the app is told so (the account its launch was on stays kept).
     const whole = done.catch(() => { /* ended either way */ })
       .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
@@ -3605,7 +3605,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     inner.onData((d) => this.data.fire(d))
     inner.onExit((e) => {
       // A link that stayed down past every try: a kept session is let go of,
-      // never ended (the Restart attaches again), and the tab says so. One
+      // never ended (the Reconnect attaches again), and the tab says so. One
       // whose attach again found no holder is over on the machine: the tab
       // says that instead (its Restart starts a new session on the conversation).
       if (e.exitCode === LOST_EXIT_CODE) {
@@ -3613,7 +3613,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
         if (this.untilEnded && !this.driver.endAsked) {
           this.data.fire(this.driver.keptGone
             ? `\r\n[This tab's session on ${this.o.machine.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]\r\n`
-            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (the link stayed down, or another tab took it). The session runs on there, kept by the session helper: Restart attaches to it again, and the Machines page lists it, with End.]\r\n`)
+            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (the link stayed down, or another tab took it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
         }
       }
       this.exited = true

@@ -78,7 +78,7 @@ export interface RemoteSignalDeps {
    *  and lost-event marks). Once per run, before a Restart's run starts.
    *  `runsOn`: the tab only let go of a session kept until it is ended (its
    *  link stayed down, or another connection took it), whose holder runs on
-   *  there and which a Restart attaches to again; absent or false: its
+   *  there and which its Reconnect attaches to again; absent or false: its
    *  holder ended. */
   ended(appPtyId: string, runsOn?: boolean): void
 }

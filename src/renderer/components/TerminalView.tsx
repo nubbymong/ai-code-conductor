@@ -39,6 +39,7 @@ import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/h
 import { listenForHelperUpdates } from '../utils/helperUpdate'
 import { sayRouteNote } from '../lib/routeStateToast'
 import { listenForHeldLinks } from '../utils/heldLink'
+import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
@@ -716,6 +717,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // 2.1.3-beta.34 (Restart session v2): and the one for each held tab's
     // link on this computer, which draws its Reconnect (utils/heldLink.ts).
     listenForHeldLinks()
+    // 2.1.3-beta.40 (issue 805): and the one for a tab on another machine whose
+    // re-attach gave up, which is Disconnected with Reconnect (utils/keptLink.ts).
+    listenForKeptLinks()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
@@ -2234,7 +2238,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           usePasteHintStore.getState().resolve(parentOfPartnerPtyId(sessionId) ?? sessionId, startNoteOrigin(sessionId))
           raiseDisconnected(sessionId, lost.note)
         }
-        markExited(lost ? lost.line : processExitLine(exitCode))
+        // 2.1.3-beta.40 (issue 805): the exit of a tab on another machine that is
+        // Disconnected (its re-attach gave up, utils/keptLink.ts) adds no line: main's
+        // own line before it says what happened and names Reconnect.
+        markExited(lost ? lost.line : keptLinkEndsExit(sessionId, exitCode) ? null : processExitLine(exitCode))
       })
 
       // The pane's fit, and its size to main when the fit changed it: the

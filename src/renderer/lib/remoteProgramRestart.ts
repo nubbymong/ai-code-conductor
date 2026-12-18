@@ -80,8 +80,19 @@ const defaultDeps: RestartProgramDeps = {
  * partner terminal kept), so a refusal changes nothing and its words are
  * answered for the caller to show. A Restart the tab refuses (the Multi
  * Spawn rule) answers that too.
+ *
+ * 2.1.3-beta.40 (issue 805): a tab whose terminal is not running (it ended, or
+ * its start started nothing) has no CLI on its machine for main to end: its
+ * exit let go of the tab's transport, so main would refuse it ("not running
+ * through the session helper now ... Use Restart"), and Restart was a dead end.
+ * Its Restart is the plain restart then, which starts it again and carries on
+ * its conversation, its partner terminal kept; main is not asked.
  */
 export async function restartProgramOnMachine(session: Session, deps: RestartProgramDeps = defaultDeps, options?: RestartOptions): Promise<RemoteActionResult> {
+  if (session.ptyExited === true || session.neverStarted === true) {
+    if (!deps.restart(session, options)) return { ok: false, message: 'The tab could not be restarted now.' }
+    return { ok: true, message: 'Starting the tab again.' }
+  }
   let asked: RemoteActionResult
   try {
     asked = await deps.ask(session.id)
