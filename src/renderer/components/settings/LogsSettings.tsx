@@ -97,7 +97,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
   const [deleting, setDeleting] = useState<{ busy: boolean; failed: DeleteRefusal | null } | null>(null)
   const [reclaiming, setReclaiming] = useState(false)
   const [said, setSaid] = useState<Said>(NOTHING)
-  const read = storage !== null && storage !== 'failed' ? storage : null
+  const read = storage && storage !== 'failed' ? storage : null // (an answer that is not a size is no size)
   /** The counts are real: read, and the index's conversation build is done. */
   const known = read !== null && read.ready
   const loggingOn = settings.loggingEnabled !== false
