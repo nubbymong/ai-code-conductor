@@ -138,6 +138,8 @@ describe('the user guide', () => {
     expect(guide).toContain('### The Statuses button')
     expect(guide).toContain('You choose the starting point once, on the **Title bar statuses** page of setup: **Hidden** (every group folded) or **Always shown** (every group on the bar)')
     expect(guide).toContain('The same two choices are in **Settings**, **General**, **Defaults**, under **Theme**')
+    // The choice reads the groups in the list, so every pin pressed one way reads as that choice whatever it was before.
+    expect(guide).toContain('The row reads the groups in the list: pin every one and it reads Always shown, un-pin every one and it reads Hidden')
     expect(guide).toContain('the **Multi Spawn** page, the **Title bar statuses** page and the')
   })
 })
