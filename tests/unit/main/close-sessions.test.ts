@@ -319,26 +319,33 @@ describe('a relaunch a second launch asked is the app\'s to take back', () => {
 
 describe('relaunchOptions: an AppImage relaunches the file, not the path inside its mount', () => {
   // app.relaunch() with no execPath starts process.execPath, which for an AppImage is inside the squashfs mount that is gone once the app exits (the
-  // relaunch silently did not happen). $APPIMAGE is read as github-update.ts prepareLinuxAppImageUpdate reads it: resolved through symlinks, and only
-  // what resolves to a name ending in .AppImage is used (no regular-file check: one more synchronous file call on the main thread, which the
-  // sync-fs ratchet holds where it is).
-  const file = (over: Partial<{ realpath: (p: string) => string }> = {}) => ({ realpath: (p: string) => p, ...over })
+  // relaunch silently did not happen). $APPIMAGE is the file the AppImage runtime started (it sets it to the real file, as github-update.ts
+  // prepareLinuxAppImageUpdate relies on), and it is used only when it ends in .AppImage (a wrapper could point the variable anywhere). No file call is
+  // made: not a realpath (commit 309067ea0 claimed "no synchronous file call" while it passed realpathSync by reference, which the sync-fs ratchet does not
+  // count; the check of the merged tip found it), and not a stat, so nothing here can wait for a drive on the main thread at the quit.
   const argv = ['/tmp/.mount_CCC/ccc', '--flag', 'value']
 
   it('is nothing without $APPIMAGE: the default relaunch is right for an installed app', () => {
-    expect(mod.relaunchOptions({}, argv, file())).toBeUndefined()
-    expect(mod.relaunchOptions({ APPIMAGE: '' }, argv, file())).toBeUndefined()
+    expect(mod.relaunchOptions({}, argv)).toBeUndefined()
+    expect(mod.relaunchOptions({ APPIMAGE: '' }, argv)).toBeUndefined()
   })
 
-  it('names the real AppImage file as execPath, with the running app\'s own arguments and none from the second launch', () => {
-    const got = mod.relaunchOptions({ APPIMAGE: '/home/u/bin/ccc' }, argv, file({ realpath: () => '/opt/CCC-2.1.3.AppImage' }))
-    expect(got).toEqual({ execPath: '/opt/CCC-2.1.3.AppImage', args: ['--flag', 'value'] })
+  it('names $APPIMAGE itself as execPath when it ends in .AppImage, with the running app\'s own arguments and none from the second launch', () => {
+    expect(mod.relaunchOptions({ APPIMAGE: '/opt/CCC-2.1.3.AppImage' }, argv)).toEqual({ execPath: '/opt/CCC-2.1.3.AppImage', args: ['--flag', 'value'] })
   })
 
-  it('is nothing for a $APPIMAGE that does not resolve to a *.AppImage name, or cannot be resolved (a wrapper could point it anywhere)', () => {
-    expect(mod.relaunchOptions({ APPIMAGE: '/usr/bin/sh' }, argv, file())).toBeUndefined()
-    expect(mod.relaunchOptions({ APPIMAGE: '/home/u/bin/ccc.AppImage' }, argv, file({ realpath: () => '/usr/bin/sh' }))).toBeUndefined()
-    expect(mod.relaunchOptions({ APPIMAGE: '/gone.AppImage' }, argv, file({ realpath: () => { throw new Error('ENOENT') } }))).toBeUndefined()
+  it('is nothing for a $APPIMAGE that does not end in .AppImage, and a symlink is not followed to find one (a wrapper could point it anywhere)', () => {
+    for (const bad of ['/usr/bin/sh', '/home/u/bin/ccc', '/opt/CCC.AppImage.sh', '/opt/CCC.appimage', '/opt/CCC.AppImage/']) expect(mod.relaunchOptions({ APPIMAGE: bad }, argv), bad).toBeUndefined()
+  })
+
+  it('makes no file system call: it takes no file ports, and neither close-sessions.ts nor the quit teardown\'s relaunch names one', () => {
+    expect(mod.relaunchOptions.length, 'env and argv only').toBe(2)
+    const own = readFileSync(resolve(__dirname, '../../../src/main/close-sessions.ts'), 'utf8')
+    expect(own).not.toMatch(/realpath|statSync|lstatSync|existsSync|readFileSync|accessSync|from '(node:)?fs'/)
+    const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const at = index.indexOf('relaunchOptions(process.env, process.argv')
+    expect(at, 'the quit\'s relaunch call').toBeGreaterThan(0)
+    expect(index.slice(at, at + 120), 'no realpath handed in').not.toMatch(/realpath/)
   })
 })
 
