@@ -84,29 +84,19 @@ export interface RelaunchOptions {
   args: string[]
 }
 
-/** The one file system read relaunchOptions uses (index.ts gives fs.realpathSync). */
-export interface RelaunchFiles {
-  realpath: (path: string) => string
-}
-
 /**
  * The options app.relaunch() needs for a Linux AppImage; undefined when the default is right. With no execPath Electron starts process.execPath, which
  * for an AppImage is the file inside its squashfs mount, gone once the app exits: the relaunch then silently did not happen. $APPIMAGE is the file the
- * runtime started, read as github-update.ts prepareLinuxAppImageUpdate reads it: resolved through symlinks, and used only when what it resolves to is
- * named *.AppImage (a wrapper could point the variable anywhere). It does not also check that the file is a regular one, as github-update does: that
- * is one more synchronous file call on the main thread, which the sync-fs ratchet (tests/unit/architecture) holds where it is, and a directory named
- * *.AppImage cannot be started, so the relaunch then does nothing. The arguments are the running app's own; none come from the second launch.
+ * AppImage runtime started (the runtime sets it to the real file, which github-update.ts prepareLinuxAppImageUpdate relies on too), used only when it
+ * is named *.AppImage (a wrapper could point the variable anywhere). It makes no file system call at all: no realpath (a symlink named otherwise is not
+ * followed, and the relaunch then does nothing but the default), no check that the file is a regular one. At the quit nothing may wait for a drive on
+ * the main thread, and a synchronous call handed in by reference would only hide from the sync-fs ratchet (tests/unit/architecture). The arguments are
+ * the running app's own; none come from the second launch.
  */
-export function relaunchOptions(env: Readonly<Record<string, string | undefined>>, argv: readonly string[], files: RelaunchFiles): RelaunchOptions | undefined {
+export function relaunchOptions(env: Readonly<Record<string, string | undefined>>, argv: readonly string[]): RelaunchOptions | undefined {
   const image = env.APPIMAGE
-  if (!image) return undefined
-  try {
-    const real = files.realpath(image)
-    if (!real.endsWith('.AppImage')) return undefined
-    return { execPath: real, args: argv.slice(1) }
-  } catch {
-    return undefined
-  }
+  if (!image || !image.endsWith('.AppImage')) return undefined
+  return { execPath: image, args: argv.slice(1) }
 }
 
 /**

@@ -1759,10 +1759,10 @@ if (!gotTheLock) {
     // quit), and the next start closes it.
     try { flushIndexingGaps() } catch { /* best-effort */ }
     // A second launch during the user's close asked for the app to start again (close-sessions.ts): only here, with the quit under way, is it called,
-    // because Electron cannot take a relaunch back. An AppImage names its own file (the path inside its mount is gone once the app exits).
+    // because Electron cannot take a relaunch back. An AppImage names its own file (the path inside its mount is gone once the app exits), with no file call.
     if (relaunchWanted()) {
       try {
-        app.relaunch(relaunchOptions(process.env, process.argv, { realpath: realpathSync }))
+        app.relaunch(relaunchOptions(process.env, process.argv))
         logInfo('[main] a launch during the close asked for the app to start again: relaunch asked')
       } catch (err) {
         logError(`[main] the relaunch a launch during the close asked for failed: ${err instanceof Error ? err.message : String(err)}`)

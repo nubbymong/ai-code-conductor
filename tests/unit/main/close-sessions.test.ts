@@ -340,7 +340,8 @@ describe('relaunchOptions: an AppImage relaunches the file, not the path inside 
 
   it('makes no file system call: it takes no file ports, and neither close-sessions.ts nor the quit teardown\'s relaunch names one', () => {
     expect(mod.relaunchOptions.length, 'env and argv only').toBe(2)
-    const own = readFileSync(resolve(__dirname, '../../../src/main/close-sessions.ts'), 'utf8')
+    // The code, not the comments that say why there is none.
+    const own = readFileSync(resolve(__dirname, '../../../src/main/close-sessions.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
     expect(own).not.toMatch(/realpath|statSync|lstatSync|existsSync|readFileSync|accessSync|from '(node:)?fs'/)
     const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
     const at = index.indexOf('relaunchOptions(process.env, process.argv')
@@ -369,7 +370,7 @@ describe("index.ts hands the handler's body to endSessionsForClose, and a new wi
     const teardown = src.indexOf('quitTeardown = () => {')
     expect(teardown, 'the quit teardown').toBeGreaterThan(0)
     const body = src.slice(teardown, src.indexOf("app.on('before-quit'", teardown))
-    expect(body).toMatch(/if \(relaunchWanted\(\)\) \{[\s\S]{0,200}app\.relaunch\(relaunchOptions\(process\.env, process\.argv,/)
+    expect(body).toMatch(/if \(relaunchWanted\(\)\) \{[\s\S]{0,200}app\.relaunch\(relaunchOptions\(process\.env, process\.argv\)\)/)
     const listener = src.slice(src.indexOf("app.on('second-instance'"), src.indexOf('\n    })', src.indexOf("app.on('second-instance'")))
     expect(listener, 'asking is a flag; Electron cannot take a relaunch back').not.toContain('app.relaunch(')
     expect(listener).toContain('relaunch: () => askRelaunch()')
