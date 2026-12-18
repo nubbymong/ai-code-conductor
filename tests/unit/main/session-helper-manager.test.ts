@@ -3514,8 +3514,8 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     // Review finding (HOOK40 PR 1): tabs restored before the boot probe answers go to the shell form for their whole life, and the one line a run did
     // not say how many; a count says how far the gain was cut, and when the version was read.
-    const BEFORE_LINE = (n: number): string => `[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read started through a shell; the later ones read it`
-    const COUNT_LINE = (n: number): string => `[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each started through a shell`
+    const BEFORE_LINE = (n: number): string => `[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read were written without the program form; the later ones read it`
+    const COUNT_LINE = (n: number): string => `[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each was written without the program form`
 
     it('says how many launches the unknown version covered once it is read: tabs restored before the probe answers, then the version', async () => {
       let version: string | null = null
