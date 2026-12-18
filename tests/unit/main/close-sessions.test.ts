@@ -123,6 +123,28 @@ describe('windowHiddenForClose', () => {
   })
 })
 
+describe('a window made while the give-back is armed', () => {
+  it('is not shown by it, and is not hidden-for-close (the macOS dock reopen after the red button)', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
+    mod.windowMade()
+    await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS * 2)
+    expect(show).not.toHaveBeenCalled()
+    expect(mod.windowHiddenForClose()).toBe(false)
+  })
+
+  it('a second close re-arms one give-back, not two', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    const deps = { hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} }
+    await mod.endSessionsForClose(deps)
+    await mod.endSessionsForClose(deps)
+    await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS * 2)
+    expect(show).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("index.ts hands the handler's body to endSessionsForClose, and a new window starts over", () => {
   // index.ts cannot be imported in a unit test (it boots the app): this pins the handler's shape.
   const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')

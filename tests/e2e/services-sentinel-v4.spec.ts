@@ -289,7 +289,15 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   })
 
   test.afterAll(async () => {
-    await closeIsolatedApp(ctx)
+    const closed = await closeIsolatedApp(ctx)
+    // The two restored tabs make the app hold the first quit behind its close dialog; the close's second quit ends it by the app's own teardown (issue 801).
+    // Before, Playwright's single quit was held for the close's whole 5 s and the tree kill ended the app, with no 'App quitting...' in its log. The
+    // line after it shows the quit's own steps ran: killAllPty comes after the file threads' end and the config flush in the synchronous teardown.
+    if (closed) {
+      expect(['first quit', 'second quit'], `the close ended the app by the tree kill: ${JSON.stringify(closed.quit)}`).toContain(closed.quit.how)
+      expect(closed.log.fromQuit, 'app.log has an App quitting... line').toBe(true)
+      expect(closed.log.lines.join('\n'), 'the teardown reached the PTYs, after the file threads and the config flush').toMatch(/Killing all PTYs \(\d+ active/)
+    }
   })
 
   test('Simple: no chevron in sight and no read', async () => {

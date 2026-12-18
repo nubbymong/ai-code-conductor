@@ -60,6 +60,32 @@ describe('watchClose', () => {
     expect(c.listenerCount('close')).toBe(0)
   })
 
+  it('a wait that ran out does not lose the close that comes after it: the next wait hears it, in the gap or while it waits (the close wait of quitApp, then readAppEnd\'s)', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const w = watchClose(c)
+    const first = w.wait(100)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await first).toBe(false)
+    expect(c.listenerCount('close')).toBe(0)
+    // While the next wait listens.
+    const second = w.wait(10_000)
+    expect(c.listenerCount('close')).toBe(1)
+    await vi.advanceTimersByTimeAsync(50)
+    c.emit('close')
+    expect(await second).toBe(true)
+    // In the gap: a close nobody listened to is read from the child's state at the next wait.
+    const gap = new Child()
+    const g = watchClose(gap)
+    const out = g.wait(100)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await out).toBe(false)
+    gap.exitCode = 0
+    gap.stdio.forEach((s) => { if (s) s.destroyed = true })
+    gap.emit('close')
+    expect(await g.wait(100)).toBe(true)
+  })
+
   it('gives the list its room from the terms with the most slack: the close wait is short (healthy closes took 80 ms or less) and the list long (a full test part took it past 4 s)', () => {
     // CI run 50190705036 (windows-2025, a full test part): the list ran past 4 s; idle it took 2 s. The sum below must hold with them.
     expect(CLOSE_WAIT_MS).toBeLessThanOrEqual(2_000)

@@ -23,7 +23,8 @@ import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunningNow, readAppEnd, taskkillPids, visionBrowsersUnder, watchClose, type EndedChild } from './app-end'
+import { listRunningNow, quitApp, readAppEnd, taskkillPids, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading } from './app-end'
+import { appLogFromQuit } from './quit-reading'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
   pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
@@ -413,11 +414,18 @@ export async function launchIsolatedApp(opts?: {
   }
 }
 
-export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined): Promise<void> {
-  if (!a) return
+/** How a close ended the app, and the app's log from its quit on (read before the data dir goes, scrubbed): a spec that holds a graceful quit to
+ *  account reads these. `log.fromQuit` is false when the app never wrote 'App quitting...' (it was ended by the tree kill). */
+export interface AppClosed {
+  quit: QuitReading
+  log: { fromQuit: boolean; lines: string[] }
+}
+
+export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined): Promise<AppClosed | undefined> {
+  if (!a) return undefined
   // A graceful close can hang indefinitely when the test left a live PTY session
   // running (the shell keeps the app alive), which blows the afterAll hook
-  // timeout and fails an otherwise-passing run. Race it, then kill.
+  // timeout and fails an otherwise-passing run. So it is bounded, then killed.
   let pid: number | undefined
   let child: EndedChild | undefined
   try {
@@ -427,13 +435,22 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
     /* process already gone */
   }
   const watch = child && watchClose(child)
-  try {
-    await Promise.race([
-      a.app.close(),
-      new Promise<void>((resolve) => setTimeout(resolve, 5000)),
-    ])
-  } catch {
-    /* ignore */
+  // The quit is the app's own (app-end.ts quitApp, issue 801): Playwright's app.close() is ONE quit, which the app holds behind its close dialog while
+  // a tab is open, so a close of such an app sat out its 5 s and ended in the tree kill with no 'App quitting...'. The first quit goes through evaluate,
+  // the second through app.close() (the coordinator lets a second quit through); the two waits are the 5 s it always had.
+  let quit: QuitReading = { how: 'already ended', ms: 0 }
+  if (child && watch) {
+    try {
+      quit = await quitApp({
+        child,
+        watch,
+        firstQuit: () => a.app.evaluate(({ app }) => { setTimeout(() => app.quit(), 0) }),
+        secondQuit: () => a.app.close(),
+        say: (line) => console.warn(line),
+      })
+    } catch {
+      /* ignore */
+    }
   }
   // Tree-kill: a plain root-process kill leaves node-pty's shell (+ conhost on
   // Windows) alive, still holding handles inside dataDir (#487 audit).
@@ -443,12 +460,19 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   } catch {
     /* already gone */
   }
+  const scrub = localEvidenceScrub(a.dataDir, REPO_ROOT)
   // Playwright waits at the worker's end for this process's `close`, which a
   // program that outlived the app and holds its output keeps back: name it here
   // (app-end.ts). Before the data dir goes, as a program holding it holds that too.
   if (child && watch) {
-    const scrub = localEvidenceScrub(a.dataDir, REPO_ROOT)
     await readAppEnd({ child, watch, since: startedAbout(a.dataDir), ended, scrub: (s) => scrubEvidence(s, scrub), say: (line) => console.warn(line) })
+  }
+  // The app's log from its quit on, while the data dir is there: 'App quitting...' and the teardown's lines after it say the quit ran.
+  let log: AppClosed['log'] = { fromQuit: false, lines: [] }
+  try {
+    log = appLogFromQuit(fs.readFileSync(path.join(a.dataDir, 'debug', 'app.log'), 'utf8'), (s) => scrubEvidence(s, scrub))
+  } catch {
+    /* no log to read: the quit's reading stands alone */
   }
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
   // Retry across the brief window where a just-killed shell's handle (or
@@ -465,6 +489,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
         `${size != null ? ` (~${(size / (1024 * 1024)).toFixed(1)} MB leaked)` : ''}: ${(err as Error).message}`,
     )
   }
+  return { quit, log }
 }
 
 /** Best-effort recursive size of a directory, for the leak warning above. Never
