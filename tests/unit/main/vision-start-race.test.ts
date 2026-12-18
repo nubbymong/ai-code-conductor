@@ -51,6 +51,12 @@ const sys = vi.hoisted(() => {
     runCount: 0,
     /** Every run of the helper's end mode fails, so an end cannot tell. */
     failRun: false,
+    /** Something listens on the debug port (the probe connects), and the scan by profile finds no browser of ours. */
+    listening: false,
+    /** Holds each wait between two looks at a held port until released. */
+    sleepGate: null as null | { promise: Promise<void>; release: () => void },
+    /** How many of those waits began while held. */
+    sleeping: 0,
     /** What the Vision switch reads. */
     wanted: true,
     execFiles: [] as Array<{ file: string; args: string[] }>,
@@ -98,6 +104,7 @@ vi.mock('net', () => ({
     once(ev: string, cb: (arg?: unknown) => void) { this.handlers[ev] = cb; return this }
     connect() {
       const refused = () => this.handlers['error']?.(new Error('ECONNREFUSED'))
+      if (sys.listening) { queueMicrotask(() => this.handlers['connect']?.()); return }
       if (sys.portGate) { sys.parked++; void sys.portGate.promise.then(refused) } else queueMicrotask(refused)
     }
     destroy() { /* noop */ }
@@ -157,6 +164,7 @@ const fakePorts: OwnerPorts = {
     const n = ++sys.runCount
     if (sys.runGate && n === sys.runGateAt) await sys.runGate.promise
     if (sys.failRun) throw new Error('test: the end could not run')
+    if (sys.listening && file !== HELPER) return '' // the scan by profile: no browser of the app's is found
     await new Promise((res) => setTimeout(res, 1))
     return answer(file, args)
   },
@@ -164,7 +172,10 @@ const fakePorts: OwnerPorts = {
   signal: (pid, sig) => { sys.signals.push([pid, sig]); sys.procs.delete(Math.abs(pid)) },
   exists: () => true,
   realpath: () => null,
-  sleep: async () => { await new Promise((r) => setTimeout(r, 0)) },
+  sleep: async () => {
+    if (sys.sleepGate) { sys.sleeping++; await sys.sleepGate.promise }
+    await new Promise((r) => setTimeout(r, 0))
+  },
   sleepSync: () => {},
   profileLock: () => 'free',
   pidGone: (pid) => !sys.procs.has(pid),
@@ -204,6 +215,9 @@ beforeEach(async () => {
   sys.runGate = null
   sys.runCount = 0
   sys.failRun = false
+  sys.listening = false
+  sys.sleepGate = null
+  sys.sleeping = 0
   sys.parked = 0
   sys.wanted = true
   sys.execFiles.length = 0
@@ -216,6 +230,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  sys.sleepGate?.release()
   sys.portGate?.release()
   sys.helperGate?.release()
   sys.runGate?.release()
@@ -547,6 +562,37 @@ describe.each([
     } finally {
       await stopGlobalVision()
     }
+  })
+})
+
+describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a start that waits for a debug port that is held', (platform, chrome) => {
+  // freeDebugPort looks again every 150 ms for up to 5 s. A start overtaken meanwhile must end
+  // with the cancel at the next look, not go on polling and then say the port is held (which
+  // startBrowserAtBoot logs as a failure of a vision that does start).
+  beforeEach(() => {
+    setPlatform(platform)
+    sys.present = new Set([HELPER, chrome])
+    sys.listening = true
+    sys.sleepGate = sys.makeGate()
+  })
+
+  it('is cancelled at the next look by a Stop, and says so', async () => {
+    const start = begin()
+    await until(() => sys.sleeping === 1)
+    await stopGlobalVision()
+    sys.sleepGate!.release()
+    const outcome = await start
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(sys.sleeping, 'no further wait after the Stop').toBe(1)
+    expect(sys.execFiles).toEqual([])
+    expect(sys.spawns).toEqual([])
+  })
+
+  it('still says the port is held when nothing overtakes it (control)', async () => {
+    const start = begin()
+    await until(() => sys.sleeping === 1)
+    sys.sleepGate!.release()
+    expect(await start).toMatchObject({ ok: false, name: 'VisionPortHeldError' })
   })
 })
 
