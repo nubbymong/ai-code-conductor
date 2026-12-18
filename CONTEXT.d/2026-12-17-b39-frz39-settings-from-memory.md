@@ -47,7 +47,7 @@ time, so no caller can change what is kept (rule f, by construction; all 27 one-
   the first read after a quiet hour is answered with text as old as the last check, so one
   launch after a hand edit can use the setting from before it (hooks on or off, logging,
   Sentinel read settings this way: `hooks/index.ts:86`, `pty-manager.ts:1492`,
-  `logging/logging-service.ts:60`, `sessions/launch-bindings.ts:337`, `sentinel/index.ts:193`). A change made
+  `logging/logging-service.ts:66`, `sessions/launch-bindings.ts:337`, `sentinel/index.ts:193`). A change made
   in this app is never behind: the save replaces what is kept (b). The readConfigChecked
   callers (list under g) see an outside edit at once, so the two can disagree for that
   while. A slow timer that starts the same stat on its own would give a true bound; it was

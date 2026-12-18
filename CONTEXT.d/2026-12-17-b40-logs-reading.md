@@ -33,7 +33,7 @@ The decision stays ADR-060; no new ADR is needed (nothing here changes what a co
   the same switch in its chrome. The worker's push names the conversation the rows went into, so a rotation or
   a merge moves the pane on; an answer that was on its way when a push named the conversation does not take it
   back. Grey bars until it is known; Could not load with Retry. Its empty states and their words are unchanged.
-- **One new read** (`LOGS2_CONVERSATION`, `shared/ipc-channels.ts:156`; handler `main/ipc/logs2-handlers.ts:155`;
+- **One new read** (`LOGS2_CONVERSATION`, `shared/ipc-channels.ts:156`; handler `main/ipc/logs2-handlers.ts:186`;
   worker case `transcripts-worker.ts:1227`; db `conversationDetail`, `transcripts-db.ts:2259`; types
   `shared/logs-conversations.ts:104,126`; preload `conversation`, `preload/index.ts:499`): the facts and the
   Tools and Files lists of one conversation, counted over its SHOWN spans, so a replay is never counted twice.
