@@ -46,7 +46,7 @@ The decision stays ADR-060; no new ADR is needed (nothing here changes what a co
   say the same. The worker's parser and the database's session page are still there, unreached from the app,
   and about thirty native tests exercise them; deleting them is a cleanup of its own, named for pull request 3
   (see "The review round").
-- **The setting** `logsView` ('chat' or 'plain', Chat by default; `settingsStore.ts:440`), saved on a press and
+- **The setting** `logsView` ('chat' or 'plain', Chat by default; `settingsStore.ts:441`), saved on a press and
   read by the page and the pane (`hooks/useLogsView.ts`).
 
 ### ADR-009 note
