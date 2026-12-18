@@ -114,6 +114,9 @@ async function q(kind: string, args: Record<string, unknown>): Promise<unknown[]
 /** LOGSDEL40: a list of file names for app.log (names only, from main's own error: never a path, never the system's message). */
 const namesOf = (v: unknown): string => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').join(', ') : '') || '(none)'
 
+/** Why a closed-index call stopped, for app.log: main's own reason and the system's code, never a path or the system's message. */
+const stoppedBecause = (e: { reason?: unknown; code?: unknown } | null): string => `${typeof e?.reason === 'string' ? e.reason : 'failed'}${typeof e?.code === 'string' ? ` ${e.code}` : ''}`
+
 /** Delete all with no log service: the index files of main's own path. Stops at a file in use; the answer to the renderer carries no path. */
 async function clearClosedIndex(dbPath: string): Promise<void> {
   try {
@@ -121,16 +124,17 @@ async function clearClosedIndex(dbPath: string): Promise<void> {
     logInfo(`[logs2] Delete all with no log service removed: ${namesOf(removed)}`)
   } catch (err) {
     const e = err as { reason?: unknown; code?: unknown; removed?: unknown; left?: unknown } | null
-    logError(`[logs2] Delete all with no log service stopped (${typeof e?.reason === 'string' ? e.reason : 'failed'}${typeof e?.code === 'string' ? ` ${e.code}` : ''}): removed ${namesOf(e?.removed)}; left ${namesOf(e?.left)}`)
+    logError(`[logs2] Delete all with no log service stopped (${stoppedBecause(e)}): removed ${namesOf(e?.removed)}; left ${namesOf(e?.left)}`)
     throw new Error('The index could not be deleted.')
   }
 }
 
-/** Size with no log service: the bytes of the index files of main's own path. A refusal rejects, and says no path. */
+/** Size with no log service: the bytes of the index files of main's own path. A refusal rejects, says no path, and is written to the log as a refused Delete all is. */
 async function closedStorage(dbPath: string): Promise<{ bytes: number } & typeof CLOSED_STORAGE> {
   try {
     return { bytes: await closedIndexBytes(dbPath), ...CLOSED_STORAGE }
-  } catch {
+  } catch (err) {
+    logError(`[logs2] Size with no log service stopped (${stoppedBecause(err as { reason?: unknown; code?: unknown } | null)})`)
     throw new Error('The size of the index could not be read.')
   }
 }
