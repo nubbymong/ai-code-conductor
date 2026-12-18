@@ -17,9 +17,8 @@
  *
  * While the user's close of the sessions is under way the window is hidden
  * (close-sessions.ts): focus() on a hidden window shows nothing, and the new
- * start would end on the lock with the launch lost. Such a launch asks for one
- * relaunch instead, which Electron takes when this app exits, and leaves the
- * window alone.
+ * start would end on the lock with the launch lost. Such a launch asks for a
+ * relaunch instead (a flag the quit acts on), and leaves the window alone.
  *
  * No default export (project convention).
  */
@@ -35,33 +34,30 @@ export interface FocusableWindow {
 }
 
 /** What index.ts says of the user's close: whether the window is hidden for a
- *  close that ends the app, and how to ask the relaunch (app.relaunch). */
+ *  close that ends the app, and how to ask the relaunch (close-sessions.ts
+ *  askRelaunch, which is idempotent). */
 export interface CloseUnderWay {
   closing: () => boolean
   relaunch: () => void
 }
 
-/** A relaunch is asked once per process: each one would start another copy. */
-let relaunchAsked = false
-
 /** Bring the running app's main window forward for a second launch: restore
  *  it if minimized, then focus it. No window, or a destroyed one: one log
  *  line, and nothing is asked of the window. Never throws for a gone window.
- *  While the window is hidden for a close that ends the app: one relaunch is
- *  asked (once), and the window is not touched. */
+ *  While the window is hidden for a close that ends the app: a relaunch is
+ *  asked, and the window is not touched. Each launch asks again; the ask is a
+ *  flag (close-sessions.ts askRelaunch), so any number is one relaunch, and a
+ *  window given back drops it. */
 export function focusExistingWindow(win: FocusableWindow | null | undefined, during?: CloseUnderWay): void {
   let closing = false
   try { closing = during?.closing() === true } catch { closing = false }
   if (during && closing) {
-    if (!relaunchAsked) {
-      relaunchAsked = true
-      try {
-        during.relaunch()
-      } catch (err) {
-        logError(`[main] the relaunch a second launch asked for during the close failed: ${err instanceof Error ? err.message : String(err)}`)
-      }
+    try {
+      during.relaunch()
+    } catch (err) {
+      logError(`[main] the relaunch a second launch asked for during the close failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    logInfo('[main] the app was launched again while its window is hidden for a close: one relaunch is asked, the window is left alone')
+    logInfo('[main] the app was launched again while its window is hidden for a close: a relaunch is asked, the window is left alone')
     return
   }
   if (!win || win.isDestroyed()) {

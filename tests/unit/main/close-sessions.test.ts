@@ -74,11 +74,13 @@ describe('endSessionsForClose', () => {
     expect(show).toHaveBeenCalledTimes(1)
   })
 
-  it('does not hold the process: its give-back timer is unref\'d', async () => {
+  it('does not hold the process: every give-back timer it arms is unref\'d', async () => {
     vi.useFakeTimers()
     const unref = vi.fn()
+    let armed = 0
     const made = globalThis.setTimeout
     globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      armed++
       const t = made(fn, ms) as unknown as { unref?: () => unknown }
       const real = t.unref?.bind(t)
       t.unref = () => { unref(); return real?.() }
@@ -87,7 +89,8 @@ describe('endSessionsForClose', () => {
     try {
       await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
     } finally { globalThis.setTimeout = made }
-    expect(unref).toHaveBeenCalledTimes(1)
+    expect(armed, 'the bound at the hide, then the one the end of the wait sets').toBe(2)
+    expect(unref).toHaveBeenCalledTimes(armed)
   })
 })
 
@@ -276,7 +279,7 @@ describe("index.ts hands the handler's body to endSessionsForClose, and a new wi
     const teardown = src.indexOf('quitTeardown = () => {')
     expect(teardown, 'the quit teardown').toBeGreaterThan(0)
     const body = src.slice(teardown, src.indexOf("app.on('before-quit'", teardown))
-    expect(body).toMatch(/if \(relaunchWanted\(\)\)[^\n]*app\.relaunch\(relaunchOptions\(/)
+    expect(body).toMatch(/if \(relaunchWanted\(\)\) \{[\s\S]{0,200}app\.relaunch\(relaunchOptions\(process\.env, process\.argv,/)
     const listener = src.slice(src.indexOf("app.on('second-instance'"), src.indexOf('\n    })', src.indexOf("app.on('second-instance'")))
     expect(listener, 'asking is a flag; Electron cannot take a relaunch back').not.toContain('app.relaunch(')
     expect(listener).toContain('relaunch: () => askRelaunch()')

@@ -4,7 +4,7 @@ import './main-thread-timing-install'
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
@@ -62,7 +62,7 @@ import { registerUpdateHandlers } from './ipc/update-handlers'
 import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
 import { focusExistingWindow } from './second-instance'
-import { endSessionsForClose, windowHiddenForClose, windowMade } from './close-sessions'
+import { askRelaunch, endSessionsForClose, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
@@ -411,7 +411,7 @@ function registerMainWindowIpc(): void {
   ipcMain.handle('session:gracefulExit', async () => endSessionsForClose({
     hideWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide() },
     showWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show() },
-    gracefulExitAll: () => gracefulExitAllPty(5000),
+    gracefulExitAll: () => gracefulExitAllPty(SESSION_CAP_MS),
   }))
 
   registerCliHandlers()
@@ -555,13 +555,15 @@ if (!gotTheLock) {
     app.on('second-instance', () => {
       // The window may be gone already (closed, the app still finishing):
       // focusExistingWindow then does nothing rather than throw. While the
-      // window is hidden for the user's close it asks one relaunch instead
+      // window is hidden for the user's close it asks for a relaunch instead
       // (the wait for the sessions is up to 5 s). Only a close that ends the app
       // counts: macOS keeps the app up after the red button, and a relaunch
-      // asked there would fire at the user's next quit.
+      // asked there would fire at the user's next quit. The ask is a flag: a
+      // relaunch cannot be taken back once Electron has it, so the quit makes it
+      // (quitTeardown) and a window given back drops the ask (close-sessions.ts).
       focusExistingWindow(mainWindow, {
         closing: () => windowHiddenForClose() && (process.platform !== 'darwin' || closeCoordinator.state().quitRequested),
-        relaunch: () => app.relaunch(),
+        relaunch: () => askRelaunch(),
       })
     })
   }
@@ -1749,6 +1751,16 @@ if (!gotTheLock) {
     // a sign-in window must not hold its close (a held close cancels the quit).
     setSignInWindowsQuitting(true)
     logInfo('App quitting...')
+    // A second launch during the user's close asked for the app to start again (close-sessions.ts): only here, with the quit under way, is it called,
+    // because Electron cannot take a relaunch back. An AppImage names its own file (the path inside its mount is gone once the app exits).
+    if (relaunchWanted()) {
+      try {
+        app.relaunch(relaunchOptions(process.env, process.argv, { realpath: realpathSync, isFile: (p) => lstatSync(p).isFile() }))
+        logInfo('[main] a launch during the close asked for the app to start again: relaunch asked')
+      } catch (err) {
+        logError(`[main] the relaunch a launch during the close asked for failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
     // #397 Group 2: persist sessions BEFORE the logging teardown below tears the
     // transcript binder down — flushing after that would lose the resume targets.
     sessionDurability.flushOnExit('before-quit')
