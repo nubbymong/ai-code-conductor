@@ -19,7 +19,7 @@
 import { dialog, shell, clipboard, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { promises as fsp } from 'fs'
-import { join, relative, resolve, isAbsolute } from 'path'
+import { relative, resolve, isAbsolute } from 'path'
 import { IPC } from '../../shared/ipc-channels'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import type { ConversationPlace, ExportFormat, ExportListEntry, ExportResult, OpenFolderResult, ResumeTarget } from '../../shared/logs-conversations'
@@ -66,10 +66,14 @@ function isInside(folder: string, child: string): boolean {
 
 const isDivider = (r: LogRow): boolean => r.kind === 'relaunch' && r.idx < 0
 
-/** Whether something is at the path; asked off the main thread (the ratchet on synchronous calls). */
-const exists = (path: string): Promise<boolean> => fsp.access(path).then(() => true, () => false)
+/** A file or folder of that name is already there. */
+const isExists = (err: unknown): boolean => (err as NodeJS.ErrnoException | null)?.code === 'EEXIST'
 
-export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow: () => BrowserWindow | null): void {
+/**
+ * `carriesStartFrom`: whether a harness's launch keeps the opening text of a Start from this (a launch that does
+ * not drops it, and the new tab opens empty); logs2-handlers.ts answers it from the harness packages' own declaration.
+ */
+export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow: () => BrowserWindow | null, carriesStartFrom: (provider: string) => boolean = () => false): void {
   const placeOf = async (conversationId: number): Promise<ConversationPlace | null> => ((await query('conversation-place', { conversationId }))[0] as ConversationPlace | undefined) ?? null
 
   const harnessNamer = (names: Record<string, string> | undefined) => (provider: string | undefined): string => {
@@ -96,18 +100,22 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
   }
 
   /** The lines of Plain for each step of a conversation, the day told once however many steps it takes. */
-  async function eachLines(conversationId: number, harnessName: (p: string | undefined) => string, now: number, onLines: (lines: PlainLine[], rows: LogRow[]) => Promise<void> | void): Promise<void> {
+  async function eachLines(conversationId: number, harnessName: (p: string | undefined) => string, now: number, onLines: (lines: PlainLine[], rows: LogRow[]) => Promise<void> | void, yearAlways = false): Promise<void> {
     let afterDay: string | null = null
     await eachPart(conversationId, async (rows, atEnd) => {
-      const lines = buildPlainLines(rows, { harnessName, now, atEnd, afterDay })
+      const lines = buildPlainLines(rows, { harnessName, now, atEnd, afterDay, yearAlways })
       if (lines.length > 0) afterDay = dayKey(lines[lines.length - 1].ts)
       await onLines(lines, rows)
     })
   }
 
-  /** One conversation, written to `file` in steps; a file that could not be finished is not left behind. */
-  async function writeFile(file: string, format: 'markdown' | 'json', target: { conversationId: number; title: string; provider?: string }, harnessName: (p: string | undefined) => string): Promise<void> {
-    const fh = await fsp.open(file, 'w')
+  /**
+   * One conversation, written to `file` in steps; a file that could not be finished is not left behind. `exclusive`:
+   * the file is made by the open itself and never over one that is there (EEXIST, before anything is written or removed).
+   * A file names the year of each day: it is read years later.
+   */
+  async function writeFile(file: string, format: 'markdown' | 'json', target: { conversationId: number; title: string; provider?: string }, harnessName: (p: string | undefined) => string, exclusive = false): Promise<void> {
+    const fh = await fsp.open(file, exclusive ? 'wx' : 'w')
     let open = true
     try {
       let first = true
@@ -117,7 +125,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
         if (text === '') return
         first = false
         await fh.write(text)
-      })
+      }, true)
       if (format === 'json') await fh.write(JSON_TAIL)
       open = false
       await fh.close()
@@ -160,29 +168,67 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     return { written: 1 }
   }
 
+  /** One Export all at a time: a second press (a page opened again meanwhile) is told so and starts nothing. */
+  let exportingAll = false
+
+  /** A folder of its own for one Export all inside `parent`: named of the day, a number added when that name is taken. */
+  async function makeExportFolder(parent: string): Promise<string> {
+    const stem = `Logs ${dayKey(Date.now())}`
+    for (let n = 1; ; n++) {
+      const folder = resolve(parent, n === 1 ? stem : `${stem} (${n})`)
+      if (!isInside(parent, folder)) throw new Error('export folder outside the chosen one')
+      try {
+        await fsp.mkdir(folder)
+        return folder
+      } catch (err) {
+        if (!isExists(err)) throw err
+      }
+    }
+  }
+
   async function exportAll(names: Record<string, string> | undefined): Promise<ExportResult> {
+    if (exportingAll) return { busy: true }
+    exportingAll = true
+    try {
+      return await exportAllRun(names)
+    } finally {
+      exportingAll = false
+    }
+  }
+
+  async function exportAllRun(names: Record<string, string> | undefined): Promise<ExportResult> {
     const list = (await query('export-list', {})) as ExportListEntry[]
     if (list.length === 0) return { written: 0 }
     const picked = await showOpen({ properties: ['openDirectory', 'createDirectory'] })
     const chosen = picked.filePaths?.[0]
     if (picked.canceled || !chosen) return { cancelled: true }
-    const folder = resolve(chosen)
+    // a folder of its own inside the one picked: the files of this export are together, and a second export is not doubled into the first
+    const folder = await makeExportFolder(resolve(chosen))
     const harnessName = harnessNamer(names)
-    const taken = new Set<string>()
     let written = 0
+    let failed = 0
     for (const c of list) {
-      // a name that is taken (by an earlier one of these, or a file already in the folder) gets a number; no file is written over
+      // a name that is taken gets a number: the file is made by the open itself (wx), so none is written over, whoever made it and when
       const stem = exportFileName(c.firstTs, c.title)
-      let name = `${stem}.md`
-      for (let n = 2; taken.has(name.toLowerCase()) || (await exists(join(folder, name))); n++) name = `${stem} (${n}).md`
-      const file = resolve(folder, name)
-      if (!isInside(folder, file)) continue // the name is cleaned of every separator; this is the guard behind it
-      taken.add(name.toLowerCase())
-      await writeFile(file, 'markdown', { conversationId: c.conversationId, title: c.title }, harnessName)
-      written++
+      try {
+        for (let n = 1; ; n++) {
+          const file = resolve(folder, n === 1 ? `${stem}.md` : `${stem} (${n}).md`)
+          if (!isInside(folder, file)) throw new Error('export file outside the folder') // the name is cleaned of every separator; this is the guard behind it
+          try {
+            await writeFile(file, 'markdown', { conversationId: c.conversationId, title: c.title }, harnessName, true)
+            written++
+            break
+          } catch (err) {
+            if (!isExists(err)) throw err
+          }
+        }
+      } catch {
+        // one that cannot be written (the worker, the drive) does not stop the rest; it is counted
+        failed++
+      }
       await pause()
     }
-    return { written }
+    return failed > 0 ? { written, failed } : { written }
   }
 
   async function resumeTarget(conversationId: number, wantText: boolean): Promise<ResumeTarget | null> {
@@ -197,22 +243,26 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     if (uuid && newest) {
       try { fileThere = (await fsp.stat(newest.path)).isFile() } catch { /* gone */ }
     }
-    if (fileThere || !wantText) return { ...base, fileThere }
-    // the file is gone and the press asked: the words a new tab opens with (the summary the harness kept, else its first prompt and the last messages)
+    if (fileThere) return { ...base, fileThere }
+    // the file is gone: a new tab can open with its words only on a harness whose launch keeps them (the head is told, and reads nothing)
+    const canStartFrom = carriesStartFrom(place.provider)
+    if (!wantText || !canStartFrom) return { ...base, fileThere, canStartFrom }
+    // the press asked: the words a new tab opens with (the summary the harness kept, else its first prompt and the last messages)
     let lines: PlainLine[] = []
     if ((place.summary?.trim() ?? '') === '') {
       const tail = (await query('read-messages', { conversationId, anchor: 'tail', dir: 'older', limit: EXPORT_STEP_ROWS })) as LogRow[]
       lines = buildPlainLines(tail, { harnessName: () => 'Assistant', atEnd: true })
     }
     const startText = startFromText({ summary: place.summary, firstPrompt: place.firstPrompt, lines })
-    return { ...base, fileThere, ...(startText === '' ? {} : { startText }) }
+    return { ...base, fileThere, canStartFrom, ...(startText === '' ? {} : { startText }) }
   }
 
   async function openProjectFolder(conversationId: number): Promise<OpenFolderResult> {
     const place = await placeOf(conversationId)
+    if (place && place.machineId !== null) return { otherMachine: true }
     const cwd = place?.projectCwd
     // only the folder the index holds, only on this computer, only while it is a folder
-    if (!place || place.machineId !== null || !cwd || !isLocalAbsolute(cwd)) return { missing: true }
+    if (!place || !cwd || !isLocalAbsolute(cwd)) return { missing: true }
     try {
       if (!(await fsp.stat(cwd)).isDirectory()) return { missing: true }
     } catch {

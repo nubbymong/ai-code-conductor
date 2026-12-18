@@ -204,6 +204,8 @@ export interface ResumeTarget {
   provider: string
   machineId: string | null
   fileThere: boolean
+  /** Only when the file is gone and the conversation is on this computer: whether the harness's launch keeps the opening text of a Start from this (it does not on every harness yet). */
+  canStartFrom?: boolean
   startText?: string
 }
 
@@ -215,11 +217,15 @@ export type ExportRequest =
   | { conversationId: number; format: ExportFormat; names?: Record<string, string> }
   | { all: true; format: 'markdown'; names?: Record<string, string> }
 
-/** What an export did: files written (one, or one for each conversation), text copied, the dialog cancelled, or no such conversation. */
-export type ExportResult = { written: number } | { copied: true } | { cancelled: true } | { missing: true }
+/**
+ * What an export did: files written (one, or one for each conversation of an Export all, with the number
+ * that could not be written when there were some), text copied, the dialog cancelled, no such conversation,
+ * or an Export all already running (one at a time).
+ */
+export type ExportResult = { written: number; failed?: number } | { copied: true } | { cancelled: true } | { missing: true } | { busy: true }
 
-/** Open project folder: opened, or the folder is gone (or is not one this computer can open). */
-export type OpenFolderResult = { opened: true } | { missing: true }
+/** Open project folder: opened, the folder is gone (or is not one this computer can open), or the conversation is on another machine. */
+export type OpenFolderResult = { opened: true } | { missing: true } | { otherMachine: true }
 
 /**
  * The answer to deleting a conversation: it went (deleted), or it was refused because

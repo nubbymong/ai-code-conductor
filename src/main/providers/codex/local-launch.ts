@@ -292,4 +292,4 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
 }
 
 /** Codex's local launch group: its CLI as the terminal's own program. */
-export const CODEX_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startCodexLocalLaunch })
+export const CODEX_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startCodexLocalLaunch, carriesStartFrom: true })

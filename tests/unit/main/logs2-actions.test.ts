@@ -404,8 +404,8 @@ describe('Export all', () => {
     expect(made()).toHaveLength(2)
     const second = made().find((f) => f !== first)!
     expect(second).toMatch(/^Logs \d{4}-\d{2}-\d{2} \(2\)$/)
-    expect(readdirSync(join(target, second))).toHaveLength(TITLES.length)
-    expect(readdirSync(join(target, second)).some((f) => /\(2\)\.md$/.test(f) && !f.startsWith('2026-12-14 Same'))).toBe(false)
+    // the same names as the first: none of them is numbered again for the files that are already in the picked folder
+    expect(readdirSync(join(target, second)).sort()).toEqual(readdirSync(join(target, first)).sort())
     expect(readFileSync(join(target, first, '2026-12-14 Plain title.md'), 'utf8')).toBe('mine')
   })
 
@@ -422,9 +422,10 @@ describe('Export all', () => {
 
   it('a file that appears between the check for its name and its write is not written over: the next number is taken, by construction', async () => {
     const real = fsPromises.open
+    const escaped = `${exportFileName(at(14, 9, 0), '../../escape')}.md`
     let planted = false
     const spy = vi.spyOn(fsPromises, 'open').mockImplementation(((path: any, flags?: any, mode?: any) => {
-      if (!planted && String(path).endsWith('2026-12-14 escape.md')) { planted = true; writeFileSync(path, 'mine') }
+      if (!planted && String(path).endsWith(escaped)) { planted = true; writeFileSync(path, 'mine') }
       return real.call(fsPromises, path, flags, mode)
     }) as any)
     try {
@@ -433,8 +434,8 @@ describe('Export all', () => {
       spy.mockRestore()
     }
     expect(planted).toBe(true)
-    expect(readFileSync(join(inside(), '2026-12-14 escape.md'), 'utf8')).toBe('mine')
-    expect(readdirSync(inside())).toContain('2026-12-14 escape (2).md')
+    expect(readFileSync(join(inside(), escaped), 'utf8')).toBe('mine')
+    expect(readdirSync(inside())).toContain(escaped.replace(/\.md$/, ' (2).md'))
   })
 
   it('a conversation that cannot be written is skipped and counted: the rest are written, and no half file is left', async () => {
@@ -448,8 +449,8 @@ describe('Export all', () => {
     const one = invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
     const two = await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
     expect(two).toEqual({ busy: true })
-    expect(ui.dialog.showOpenDialog).toHaveBeenCalledTimes(1)
     expect(await one).toEqual({ written: TITLES.length })
+    expect(ui.dialog.showOpenDialog).toHaveBeenCalledTimes(1)
     expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
   })
 

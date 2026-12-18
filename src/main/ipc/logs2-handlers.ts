@@ -31,6 +31,8 @@ import { detectOldLogArtifacts, executeWipe } from '../logging/logs-wipe'
 import { logInfo, logError } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
 import { registerLogs2Actions } from './logs2-actions'
+import { isProviderId } from '../../shared/providers/ids'
+import { tryGetProvider } from '../providers/core'
 import { onRendererLeave } from './renderer-leave'
 
 // ---------------------------------------------------------------------------
@@ -184,7 +186,7 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   })
 
   // The actions on a conversation: what Resume needs, Export, Rename, Open project folder (each by the id alone).
-  registerLogs2Actions(handle, q, getWindow)
+  registerLogs2Actions(handle, q, getWindow, (provider) => isProviderId(provider) && tryGetProvider(provider)?.localLaunch?.carriesStartFrom === true)
 
   // Session rename: update the display label on the session's latest run so the
   // logs/history tab reflects the custom work name durably. Fire-and-forget post
