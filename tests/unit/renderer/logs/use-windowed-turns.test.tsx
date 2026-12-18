@@ -1314,3 +1314,69 @@ describe('useWindowedTurns: fills, and where following comes back (LOGS40 second
     })
   })
 })
+
+// ---- LOGS40 PR 3 (the merge check's nit): a conversation opened on a picked match reads only the window around it ----
+describe('useWindowedTurns: a window opened on a line', () => {
+  const idxs = (r: { current: ReturnType<typeof useWindowedTurns> }) => r.current.messages.map((m) => m.idx)
+  const LINE = { runId: RUN, idx: 250 }
+
+  it('its first reads are the jump\'s two, and the tail is never read: not following, the line is the jump target', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE, LINE))
+    await flush()
+    const calls = readMessages.mock.calls.map((c) => c[0])
+    expect(calls.some((a) => a.anchor === 'tail')).toBe(false)
+    expect(calls).toHaveLength(2)
+    expect(calls.find((a) => a.dir === 'newer').anchor).toEqual({ runId: RUN, idx: 249 })
+    expect(calls.find((a) => a.dir === 'older').anchor).toEqual({ runId: RUN, idx: 250 })
+    expect(idxs(result)).toContain(250)
+    expect(result.current.follow).toBe(false)
+    expect(result.current.loading).toBe(false)
+    expect(result.current.jumpTarget).toMatchObject({ runId: RUN, idx: 250 })
+  })
+
+  it('a line it could not open on is a failed read, and Retry reads that window again, not the tail', async () => {
+    readMessages.mockImplementation(async () => { throw new Error('worker busy') })
+    const { result } = renderHook(() => useWindowedTurns(SCOPE, LINE))
+    await flush()
+    expect(result.current.error).toBeTruthy()
+    expect(result.current.messages.length).toBe(0)
+    readMessages.mockImplementation(async (args: any) => serve(args))
+    const from = readMessages.mock.calls.length
+    act(() => result.current.retry())
+    await flush()
+    const calls = readMessages.mock.calls.slice(from).map((c) => c[0])
+    expect(calls.some((a) => a.anchor === 'tail')).toBe(false)
+    expect(idxs(result)).toContain(250)
+    expect(result.current.error).toBeNull()
+  })
+
+  it('the line is for the window it opens: another conversation is read at its tail', async () => {
+    const { result, rerender } = renderHookWith(1, LINE)
+    await flush()
+    expect(idxs(result)).toContain(250)
+    const from = readMessages.mock.calls.length
+    rerender(2)
+    await flush()
+    const calls = readMessages.mock.calls.slice(from).map((c) => c[0])
+    expect(calls.some((a) => a.anchor === 'tail')).toBe(true)
+    expect(result.current.follow).toBe(true)
+  })
+
+  it('without a line it opens at the tail, as it did (control)', async () => {
+    const { result } = renderHook(() => useWindowedTurns(SCOPE, null))
+    await flush()
+    expect(readMessages.mock.calls.map((c) => c[0].anchor)).toEqual(['tail'])
+    expect(result.current.follow).toBe(true)
+  })
+
+  /** A hook whose scope can be changed while it is mounted. */
+  function renderHookWith(id: number, line: { runId: number; idx: number } | null) {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    const result = { current: undefined as unknown as ReturnType<typeof useWindowedTurns> }
+    const Host: React.FC<{ id: number }> = ({ id: n }) => { result.current = useWindowedTurns({ conversationId: n }, line); return null }
+    act(() => { root.render(<Host id={id} />) })
+    return { result, rerender: (n: number) => { act(() => { root.render(<Host id={n} />) }) } }
+  }
+})

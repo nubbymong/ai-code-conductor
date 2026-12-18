@@ -90,9 +90,29 @@ const byId = (c: ParentNode, id: string) => c.querySelector(`[data-testid="${id}
 describe('OpenConversation: what it asks of the worker, and when', () => {
   it('the pages of messages go out first: on a picked match, every read of the window is sent before the conversation\'s facts', async () => {
     await mount({ jumpRequest: { runId: 1, idx: 300, seq: 1 } })
-    expect(calls.filter((c) => c === 'read').length).toBeGreaterThanOrEqual(3)
+    expect(calls.filter((c) => c === 'read').length).toBe(2)
     expect(calls.indexOf('conversation')).toBeGreaterThan(calls.lastIndexOf('read'))
     expect(calls.filter((c) => c === 'conversation')).toHaveLength(1)
+  })
+
+  it('opened on a picked match, it reads the window around the line and never the tail', async () => {
+    await mount({ jumpRequest: { runId: 1, idx: 300, seq: 1 } })
+    const asked = readMessages.mock.calls.map((c) => c[0])
+    expect(asked.some((a) => a.anchor === 'tail')).toBe(false)
+    expect(asked.map((a) => a.dir).sort()).toEqual(['newer', 'older'])
+  })
+
+  it('a match picked later, in the conversation that is open, jumps within it once; a request an earlier mount took is not run at all', async () => {
+    const m = await mount()
+    expect(readMessages.mock.calls.map((c) => c[0].anchor)).toEqual(['tail'])
+    readMessages.mockClear()
+    await m.again({ jumpRequest: { runId: 1, idx: 300, seq: 1 } })
+    expect(readMessages.mock.calls.map((c) => c[0].dir).sort()).toEqual(['newer', 'older'])
+    // mounted again for the conversation that took it, with a request the reader's page took already: the tail, and no window
+    const taken = await mount({ conversationId: 6, jumpRequest: { runId: 1, idx: 300, seq: 1, taken: true } })
+    expect(taken.container).toBeTruthy()
+    const forSix = readMessages.mock.calls.slice(2).map((c) => c[0])
+    expect(forSix.map((a) => a.anchor)).toEqual(['tail'])
   })
 
   it('opened at the tail, the facts wait for the first page: none while it is on its way, one when it has landed', async () => {

@@ -119,6 +119,8 @@ const hook = vi.hoisted(() => {
   return {
     page,
     scopes: [] as unknown[],
+    /** The line each call of the hook was given to open the window on (its second argument). */
+    openings: [] as unknown[],
     state: { loading: false, messages: page as unknown[] },
     rerender: (() => {}) as () => void,
   }
@@ -126,10 +128,13 @@ const hook = vi.hoisted(() => {
 vi.mock('../../../src/renderer/hooks/useWindowedTurns', async () => {
   const react = await import('react')
   return {
-    useWindowedTurns: (scope: unknown) => {
+    useWindowedTurns: (scope: unknown, opening: { runId: number; idx: number } | null = null) => {
       const [, force] = react.useState(0)
       hook.rerender = () => force((n: number) => n + 1)
       hook.scopes.push(scope)
+      hook.openings.push(opening)
+      // The real hook opens its window on the line it is given, as a jump does: at its first load, once.
+      react.useEffect(() => { if (opening) void jumpToSpy(opening) }, []) // eslint-disable-line react-hooks/exhaustive-deps
       return {
         messages: hook.state.messages,
         pageCount: 1,
@@ -208,6 +213,7 @@ beforeEach(() => {
   logsView = undefined
   hook.state = { loading: false, messages: hook.page }
   hook.scopes = []
+  hook.openings = []
   for (const f of [groupsFn, conversationsFn, outlineFn, conversationFn, sessionDetail, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, updateSettings, jumpToSpy, resumeTarget, exportConversation, renameConversation, openProjectFolder]) f.mockReset()
   resumeTarget.mockResolvedValue(null)
   exportConversation.mockResolvedValue({ written: 3 })
@@ -470,6 +476,24 @@ describe('GlobalLogsView: search', () => {
     expect(hook.scopes.at(-1)).toEqual({ conversationId: 2 })
     expect(jumpToSpy).toHaveBeenLastCalledWith({ runId: 8, idx: 2 })
     expect(allById(container, 'log-hit')).toHaveLength(2)
+  })
+
+  it('picking a match in a conversation that is not open opens its window on that line: the hook is given the line, and jumpTo is not asked for it again', async () => {
+    search.mockResolvedValue([hit()])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    await click(allById(container, 'log-hit')[0])
+    expect(hook.scopes.at(-1)).toEqual({ conversationId: 3 })
+    expect(hook.openings.at(-1)).toEqual({ runId: 7, idx: 4 })
+    expect(jumpToSpy).toHaveBeenCalledTimes(1)
+    expect(jumpToSpy).toHaveBeenCalledWith({ runId: 7, idx: 4 })
+  })
+
+  it('a conversation opened from the list or the Memory link opens with no line, at its end', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(hook.openings.at(-1)).toBeNull()
+    await click(allById(container, 'log-conversation')[1])
+    expect(hook.openings.at(-1)).toBeNull()
   })
 
   it('a second match in the open conversation jumps within it, without reading it again', async () => {
