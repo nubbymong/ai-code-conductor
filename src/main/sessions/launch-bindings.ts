@@ -332,7 +332,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // runs are skipped immediately — the worker keeps running idle. Asymmetry: if
   // logging was DISABLED at boot there is no supervisor, so a mid-run enable
   // needs a restart.
-  const settings = readConfig<{ loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number }>('settings') ?? {}
+  const settings = readConfig<{ loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: unknown }>('settings') ?? {}
   // P3.12 round 2 (W3): the config's own switch as saved now (a Restart, a
   // Switch Account or a restore carries the value it was launched with).
   const savedOff = savedConfigLoggingOff(readConfig<unknown>('configs'), options?.configId, runProvider)

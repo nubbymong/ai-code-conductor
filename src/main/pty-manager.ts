@@ -17,6 +17,7 @@ import { openNotIndexedWindow, closeNotIndexedWindow, releaseNotIndexedWindow, k
 import { codexFolderKey } from './logging/codex-folder-key'
 import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service'
 import { getCodexLogBinder } from './logging/codex-log-binder'
+import { providerIndexingOff } from './logging/should-register-run'
 import { UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
@@ -267,10 +268,11 @@ function stopIndexingRun(sessionId: string): void {
 export function applyLoggingSwitches(): void {
   const held = indexedSessions()
   if (held.length === 0) return
-  const settings = readConfig<{ loggingEnabled?: boolean }>('settings') ?? {}
+  const settings = readConfig<{ loggingEnabled?: boolean; loggingOffProviders?: unknown }>('settings') ?? {}
   const configs = readConfig<unknown>('configs')
   for (const [sessionId, run] of held) {
-    const off = settings.loggingEnabled === false || savedConfigLoggingOff(configs, run.configId, run.provider) === true
+    // LOGS40: a harness turned off in Settings stops its running sessions the way the global switch does.
+    const off = settings.loggingEnabled === false || providerIndexingOff(settings, run.provider) || savedConfigLoggingOff(configs, run.configId, run.provider) === true
     if (off) stopIndexingRun(sessionId)
   }
 }
