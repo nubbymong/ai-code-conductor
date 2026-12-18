@@ -9,16 +9,16 @@ import { machinePartsOf, useLinkRetryStore, type MachinePart } from '../../lib/l
 import { MACHINE_PART_SESSION_FIELDS, sessionsEqualOn } from '../../lib/sessionsOn'
 import { useLatestHelperCards } from '../services/latestHelperCards'
 
+// The sessions are read through the fields the parts show (lib/sessionsOn.ts), not whole: a status line replaces the list on
+// every tick, and a line that changes none of them must not run the parts again, here or in either of the two readers.
+const SAME_PART_SESSIONS = sessionsEqualOn(MACHINE_PART_SESSION_FIELDS)
+
 /**
  * 2.1.3-beta.40 (lane STAT40): the machine parts of the title bar, those machines whose link is news while a session of the
  * user's is open on them (lib/linkRetry.ts machinePartsOf: what is news, and for which machines). One place reads them: the
  * part draws them (MachineOutPart) and the bar's feed hands their summary to the fold (a part that is news is out on the bar).
- *
- * The sessions are read through the fields the parts show (lib/sessionsOn.ts), not whole: a status line replaces the list on
- * every tick, and a line that changes none of them must not run the parts again, here or in either of the two readers.
+ * It reads the sessions through the fields the parts show (SAME_PART_SESSIONS, above), not whole.
  */
-const SAME_PART_SESSIONS = sessionsEqualOn(MACHINE_PART_SESSION_FIELDS)
-
 export function useMachineParts(): MachinePart[] {
   const incidents = useLinkRetryStore((s) => s.incidents)
   const pressed = useLinkRetryStore((s) => s.pressed)

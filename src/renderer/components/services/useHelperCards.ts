@@ -10,6 +10,10 @@ import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, waitSta
 import type { HelperCardModel } from './servicesModel'
 import { useLatestHelperCards } from './latestHelperCards'
 
+// The sessions are read through the fields the cards read of them (lib/sessionsOn.ts), not whole: a status line replaces the
+// list on every tick, and the cards, which feed the title bar's parts, are not worked out again for one that changes none.
+const SAME_ENDED_TABS = sessionsEqualOn(ENDED_TAB_SESSION_FIELDS)
+
 /**
  * 2.1.3-beta.32 (round F5n): the helper cards the Services
  * overlay draws, for the title bar, whose machine part has to say when the
@@ -33,10 +37,6 @@ import { useLatestHelperCards } from './latestHelperCards'
  * 2.1.3-beta.34: the cards it computes are also kept as the latest
  * (latestHelperCards.ts), for a reader that must not poll beside it.
  */
-// The sessions are read through the fields the cards read of them (lib/sessionsOn.ts), not whole: a status line replaces the
-// list on every tick, and the cards, which feed the title bar's parts, are not worked out again for one that changes none.
-const SAME_ENDED_TABS = sessionsEqualOn(ENDED_TAB_SESSION_FIELDS)
-
 export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefined): HelperCardModel[] {
   const [helpers, setHelpers] = useState<HelperHealthSnapshot | null>(null)
   const [status, setStatus] = useState<MachineStatus | null>(null)
