@@ -151,7 +151,9 @@ the first round's own fixes, and two MINOR points. Each is fixed, red first (the
   hook, which owns the pages: `loadOlder` and `loadNewer` take `fill`, and a fill reads nothing once three pages are
   held, in the call, and again where the page would be taken (two fills asked together: the second to land is let go).
   The view says which asks are fills: the self-load, and a scroll with BOTH edges within reach (the view filling
-  itself). A press on Older or Newer, Retry, and a scroll that reaches one edge are the reader's own and always read.
+  itself). A press on Older or Newer, Retry, and a scroll that reaches one edge are the reader's own and always read
+  (the third round corrected the last of these: a scroll event is the reader's only when it moved the scroller toward
+  that edge; the second round took every scroll event for the reader's).
   The same run now settles in three reads (the tail and two older pages), with the end held and followed.
   What this gives up: with three pages held, an Older page that folds into the fold at the top no longer loads the next
   one by itself; the Older row waits for a press or a scroll.
@@ -177,7 +179,8 @@ The classes, and how they were searched (`grep -n "loadOlder\|loadNewer"`, `"set
 `"pageError"` and `"heldRef"` over `src`):
 
 - *A read nobody asked for*: the view's four asks are the self-load effect (`ChatTranscriptView.tsx`, fill), the scroll
-  handler (fill only with both edges in reach), the Older and Newer buttons and the two Retry rows (never fills);
+  handler (the second round: a fill only with both edges in reach, every other event the reader's; wrong, see the third
+  round: an event is the reader's only if it moved the scroller toward that edge), the Older and Newer buttons and the two Retry rows (never fills);
   `OpenConversation.tsx` and `LogsPane.tsx` only pass the hook's functions on. The other reads the hook makes by itself
   are the live tail read (a push or a show, for a follower: it joins and keeps the end) and the first read; neither can
   let the end go.
@@ -187,6 +190,97 @@ The classes, and how they were searched (`grep -n "loadOlder\|loadNewer"`, `"set
   at the edge the reader is at; it is the one that is pinned now.
 - *Stale reads of the window*: every read of `heldRef` in the hook (the gates of both loaders, the follow guard of
   `setFollow`, the catch of a failed jump) now sees the window as it is.
+
+### The third review round
+
+A third review (a recheck by Opus, and a ruling by Fable that ran the cases on a stand-in layout) found the same class
+a third time: a read nobody asked for. This time the ask came from a scroll event the VIEW or the browser made, which
+`onScroll` took for the reader reaching an edge. Each fix is a red commit, then a green one; one mutant that survived
+got a test of its own.
+
+- **A scroll event the reader did not make asks for nothing.** The view moves the scroller itself, and the browser
+  clamps it, and each sends a scroll event: the place kept after a page lands (`keepTopLine`, the pin on a switch of
+  view), the bottom anchor at the open, the jump's `scrollIntoView`, the follow's smooth scroll, a pane made taller, and
+  the clamp where a window got shorter. The second round's rule (only a scroll with both edges in reach is a fill) left
+  every other event the reader's, so a non-fill ask traded one end for the other and the restore that followed asked for
+  the first end back: two reads and two redraws per cycle, for as long as the reader stayed parked at that edge (a window
+  of pages that draw at half the view); endless after a jump near the end of a conversation that ends in a long tool run
+  (the clamp where the window got shorter); and at the OPEN, with no input at all, when the last three pages overflow
+  the view by 50 px (five reads for three, the end let go, follow off).
+  The fix is the ruling's, in `ChatTranscriptView` only: `seenTop` is where the view last left or saw the reader (a layout
+  effect with no deps, after every effect that moves the scroller, reads `scrollTop`: no state, no scroll, no focus, so
+  the effects guard needs no entry); `onScroll` asks Older only when the scroller moved UP and is within reach of the
+  top, and Newer only when it moved DOWN and is within reach of the bottom; a fill is both ENDS of what is drawn within
+  reach, whatever edge rows there are (so a window that holds the end or the start is no exception). The hook's fill
+  rule is unchanged. Neither of the review's simpler options (a "reader moved" flag set by wheel and key events, or one
+  recorded position) would do alone: the reader's next wheel event sets the flag again while the restore has left them
+  inside the other edge's reach; the direction is what closes it.
+  What this gives up: a reader the view leaves exactly at an edge presses Older or Newer, or scrolls away and back (no
+  scroll event fires for a wheel at a position that cannot move).
+- **Following comes back at an end that does not overflow the view.** Everything drawn fits, nothing can scroll, so no
+  scroll event ever said the reader was at the bottom: after Newer was pressed to the end, follow stayed off and a live
+  row showed a Newer row instead of the row. A `useOnChangeLayout` (keyed on `atEnd`, the rows, the view and `loading`)
+  turns it on when the end is held, follow is off, the box has a size and `scrollHeight <= clientHeight`. The orchestrator
+  ruled that a jump into a window that is wholly in view and holds the end follows too (nothing can scroll, a live row
+  must show); a window that holds the end but overflows is left alone (a control test).
+- **A page the window did not take moves nothing, now for the older page too.** `loadOlder` reads the window the page
+  lands on: a page let go as formed again (or a fill that met three pages) bumps no `prependToken` and ends no follow;
+  the follow ends when the window the page LANDS on holds three pages and the end (a window that grew while the page was
+  on its way: the old code read the window at the ask). `loadNewer` reads whether the oldest page goes from the window
+  the page lands on (`trimToken`), not the one it was asked for.
+- **The effects guard**: the new layout effect only reads, and the follow effect is on `useOnChangeLayout`; the list is
+  the lane base's 52 and `MAX_ALLOWED` is 52.
+
+Tests. `tests/unit/renderer/logs/laid-out-view.test.tsx` (new) turns the review's scratch harness into a guard of the
+class: the window and the view together on a stand-in layout (lines at fixed heights, a scroll position kept in range as a
+browser does, one scroll event owed whenever it changes, a smooth `scrollTo` that arrives a frame later, `getBoundingClientRect`
+and `scrollIntoView` that read the layout). Cases T1, T3, T4, T6 and T7 by name (T1: pages at half the view, the reader goes to
+the top and to the bottom; T3: a jump near the end of a conversation that ends in a long tool run; T4: the last three pages
+overflow the view by 50 px, opened at the end, then a live row; T6: a pane made 100 px taller, then a reader who goes up
+50 px; T7: every page short, Newer pressed to the end, a live row), a jump into a window wholly in view, three controls, and
+a sweep: six page-height profiles (short, half the view, longer than the view, mixed, long then short, over by 50 px), two
+conversation lengths (ending on a full page, ending part-way into one) and up to eight openings each (the end, and a jump to
+a message from the first to the last): 89 cases, and 98 tests in the file. With NO reader input each asserts: at most four reads after the landing, three
+pages at most, the end held and followed (or the jumped line still held), and then the window stands still (no read, no
+scroll event owed). A jump lands on a message, as a search hit and an outline tick do: tool calls carry no words to find.
+Against the old source (the red commit's hook and view) 21 of the 295 tests of the five touched files are red: the five
+named cases, the whole-window jump, six sweep cases, six view tests and three hook tests (log `r4-red-final2.log` in the scratch folder). In `chat-transcript.test.tsx`: an event that moved
+nothing asks for nothing; near the top but moving down asks nothing; near the bottom but moving up asks nothing; a window that
+holds the end asks Older as a fill when both ends are in reach; the follow at a short end and its four controls. In
+`use-windowed-turns.test.tsx`: a let-go older page moves no token and ends no follow; an older page that lands on three
+pages ends the follow; a newer page that lands on three says it trimmed.
+Three tests encoded the old rule and were changed to the new one, each still reading the same behaviour: `two rapid
+top-sentinel scroll events` and `a scroll with both edges within reach` (chat-transcript), and the older-page test of
+`page-hidden-idle.test.tsx` (the reader first scrolls away from the top: in jsdom every offset is 0, and a scroll that
+moved nothing asks for nothing now). Test edits after the red commit, disclosed: the sweep's jump targets are messages, its
+open-fold rows are 24 px, the whole-window test uses eight messages that fit, and the view's own move test draws the same
+props again so that only a commit follows.
+
+Mutants, each turning named tests red: no `seenTop` mark after a commit (5 tests); `seenTop` not updated by a scroll
+event (5); no direction (6); a fill by edge rows (2); no follow at a short end (3); a follow at any end, overflowing or not
+(3); the prepend token not gated by `taken` (1); the trim read from the window at the ask (1); and the follow-off of
+`loadOlder` read from the window at the ask: that one survived at first, and the test of the older page that lands on three
+kills it (red on the old hook too).
+
+The class, and how it was searched. `grep -n "scrollTop\b.*=\|\.scrollTo(\|scrollIntoView\|onScroll"` over `src/renderer/components/logs`,
+`GlobalLogsView.tsx`, `LogsPane.tsx`, `LogsButton.tsx` and `src/renderer/hooks` (the only other `scroll` listener, in
+`useMenuFollowsAnchor.ts`, positions a menu and reads nothing), and `grep -rn "loadOlder\|loadNewer" src/renderer`:
+the loaders are called from `ChatTranscriptView.tsx` only (`OpenConversation.tsx` and `LogsPane.tsx` pass the functions on).
+Every place the view moves the scroller, and what became of its scroll event:
+- `ChatTranscriptView.tsx:351` (`keepTopLine`, the place kept as a page lands) and `:418` (the pin at a switch of view while
+  following): the last layout effect (`:603`) records the position they leave, so the event they owe moves nothing;
+- `:462` (the bottom anchor at the open) and `:491` (the jump's `scrollIntoView`): the same;
+- `:468` (the follow's smooth `scrollTo`): it moves down, to the bottom of the END, where there is no Newer row;
+- the browser's own moves (the clamp where rows went, a pane made taller or shorter, scroll anchoring): an event that did
+  not move from `seenTop` is ignored, one that did is a move toward an edge and is answered as the reader's, or as a fill
+  when both ends are in reach (a pane made taller clamps the position up: both ends in reach, a fill, refused at three pages).
+The view's asks are now: the self-load effect (`:581`, fill), `onScroll` (`:629`, `:630`, by direction), the Older and Newer
+buttons and the two Retry rows (`:703` to `:739`, never fills). The follow is set from a read in `loadNewer` and in
+`loadOlder` (off, `useWindowedTurns.ts:408`) and by the view in `onScroll` (`:624`) and in the short-end effect (`:575`).
+
+Not verified: a real browser. The stand-in has no scroll anchoring and no smooth-scroll timing beyond a frame, so the
+pin at a switch from Plain to Chat and the follow's own scroll are argued from the code and the stand-in, not seen. The
+Snap e2e spec never makes a jump fail and does not scroll a long conversation, so no layout check of this runs there.
 
 ### Honest notes
 
