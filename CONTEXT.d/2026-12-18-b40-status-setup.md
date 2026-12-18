@@ -13,9 +13,10 @@ changes it. It adds no ADR; the fold's ADR-062 already says what the pins are.
   page's template: the title, a strip that plays (all inside, one part slides out, it goes
   back; one still frame under reduced motion, no timer), and two choices, **Hidden** and
   **Always shown**. No paragraph.
-- **It opens on what the user has** (`lib/titleStatus.ts` `choiceOfPins`): every group
-  pinned reads Always shown, none pinned reads Hidden, and a mix the user made in the
-  fly-out reads neither (nothing is pressed, and Continue writes nothing). PR 2 migrated an
+- **It opens on what the user has** (`lib/titleStatus.ts` `choiceOfPins`, read over the
+  groups the bar has, see the review round below): every group pinned reads Always shown,
+  none pinned reads Hidden, and a mix the user made in the fly-out reads neither (nothing is
+  pressed, and Continue writes nothing). PR 2 migrated an
   update to `{'*': true}`, so an update opens on Always shown, and a new install on Hidden.
 - **Continue writes one default** (`settingsStore.ts` `writePinsChoice`, `titleStatus.ts`
   `pinsOfChoice`): `{'*': choice === 'shown'}`, which clears every per-group pin. The page
@@ -106,7 +107,80 @@ above are in `ssh-exec.ts`, `session.ts` and `helper-pty.ts` of the remote helpe
 not on the list; no adversarial pass is expected, and the SSH live matrix is not triggered by
 them (none of its listed files changed).
 
-### Not run here
+### Review round 1 (the independent Opus review of PR 3), each finding red first
 
-The CI dispatch for the final tip, and the Opus reviews and the Fable look at the shots, are
-the orchestrator's.
+Every finding was taken. Each behaviour change is a red commit, then its green one; the
+two comment moves and the comment reword are single-file edits that skip an independent
+review (a move of two declarations, and a sentence).
+
+- **The choice is read over the groups the bar has, not every key the pins hold** (MAJOR;
+  red `056534772`, green `688b27f25`). `choiceOfPins(pins, groupIds)` reads each group by the
+  bar's own rule (`isPinned`: its pin, else the default, else hidden), and
+  `statusGroupIdsOn(settings)` names the groups (the app's own, then each assistant in use,
+  `harnessesInUse` in `onboarding/provider-choice.ts`). Before, the default counted as a group:
+  un-pinning every group in the fly-out over `{'*': true}`, or pinning every one over
+  `{'*': false}`, left the page and the row on neither choice while the bar looked plainly
+  Hidden or Always shown. This also settles the NIT on a pin kept for an assistant since
+  switched off: that pin is not a group on the bar, so it is ignored (kept in the file,
+  "kept and ignored" as the brief says). The reading with no group at all is the default alone.
+  A new test (`titlebar-provider-status.test.tsx`) holds `statusGroupIdsOn` to the groups the
+  pinned bar draws for each of five on/off pairs of the assistants. Not done: no change to
+  what the fly-out writes (a press still writes its own pin; the reading is what changed).
+- **The notes' hint no longer says "and nothing else" while the Codex question is still to
+  come** (MINOR, reported twice; red `5e7162e66`, green `1724101f3`):
+  `notesRunSettingsHint` says "Next: the settings this release added, then one question about
+  Codex." while it is (the rule the end hint already follows), and the O3 cases that had moved
+  off that case are back (from 2.1.0 and from beta.39 with the question open). The Codex
+  reconfirm spec reads the hint in the built app (`301d60a13`).
+- **The Settings row's two choices are two filled buttons** (MINOR; red `eaa64b838`, green
+  `6e5791162`): drawn as Settings draws Cursor Style (the pressed one `bg-blue/20 text-blue`),
+  each taking the room its words need, not the header's bordered track across the column. The
+  header's `Segmented` is left in `rows/RowParts.tsx` (no other file uses it now; it is not
+  mine to remove). The built-app spec takes a light shot of the row too
+  (`statuses-settings-row-light-1600.png`).
+- **The page tells assistive technology what each choice does** (MINOR; red `3520bcc11`, green
+  `78938d9a1`): the choices are labelled by the title (`aria-labelledby`) and each has an
+  `aria-description` ("Folded into the Statuses button. News slides out." and "Every group
+  stays on the bar."), with no visible word added.
+- **The page's button reads Continue when it ends the run**, as the notes page's does (NIT; same
+  commits): the harness passes `isLast`.
+- **The arrow keys step from the card that has focus** (NIT; same commits): with a mix the
+  first key took Hidden whichever arrow it was; it now takes the other card.
+- **Held by the built app too** (`824f1dc89` red, `09e1e7e99` green): the statuses spec presses
+  every pin in the fly-out both ways (un-pin all over Always shown reads Hidden; pin all over
+  Hidden reads Always shown). Not run here (the Snap job runs it); the bounds are unchanged
+  (the steps are inside the existing test).
+- **Two JSDoc blocks re-attached** (NIT; `36b3cad4d`) and **the `openScriptStream` note says ssh
+  stopped before the session helper was reached** (NIT; `8e5f6c85a`): the sign-in refused and
+  the host key cases did get an answer from the machine's sshd; it is the session helper that
+  was never reached. The classification (gaveup) is unchanged.
+- **The taken-after-attach-reply test delivers the take-over as the connection does**
+  (NIT; `b62e5444a`): the holder's own notice (code `replaced`) through the connection, so the
+  terminal's notice handler marks it taken. Shown red with the fix removed (both the launch and
+  the adopt case fail), green with it.
+- **The user guide says the row reads the groups in the list** (`9432a1be6` red, `4bb6339af`
+  green).
+- **The WP1 ledger files this PR edits**, for the orchestrator to settle (linecount or predicate
+  drift; no new file matches a predicate, and the ledger and manifest are untouched): the list
+  is in the report of this round.
+- **Declined, with the reason: the strip does not follow the choice** (NIT). PROPOSAL section 4
+  and the brief say the strip plays (all inside, one part slides out, it goes back), the same
+  whichever choice is pressed; drawing it still for Always shown is a change to the approved
+  page, which has no canvas round of its own. Left as built, and named here so the owner can say
+  if the page should change.
+
+New mutants of this round, each killed by a named test: `statusGroupIdsOn` leaving out the
+assistants (12 cases); the default counted as a group again (8); the button always saying
+Continue → (the page test) and the harness not passing `isLast` (its test); the arrow keys
+stepping from the chosen card (the focus-ahead test); the hint always saying "and nothing else"
+(2); `aria-description` removed; the pressed button not filled.
+
+### CI
+
+The first run of this PR's tip was run 50205422668 on `e617ef196` (dispatch of `ci.yml` with
+`windows_tests=true` and `snap_e2e=true`): success, 18 jobs, the Snap e2e job about 21 minutes.
+This round's final tip is dispatched once with the same two inputs and `remote_helper_e2e=true`
+too, since the three remote and helper fixes of the merge check change the bridge open and the
+reconnect on the main side; that run is named in the report of this round (a fragment cannot
+name the run of its own head). Not run here: the Opus reviews and the Fable look at the shots,
+which are the orchestrator's.
