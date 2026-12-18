@@ -99,7 +99,9 @@ const TABS = [
 ] as const
 
 /** The CLI's stand-in: answers a version check and, in a tab, says it is ready and waits. A stubborn one ignores its exit keys (a CLI that does not end at
- *  once: the user's Close all then waits the 5 s cap), and ends itself after a minute, or when its terminal closes. */
+ *  once: the user's Close all then waits the 5 s cap), writes a held-<pid> file beside itself once it runs in a tab (the proof, for the test that presses
+ *  Close all, that a tab holds a CLI at that moment: run 50289043411 pressed it with the tabs' CLIs not yet started, and the app ended in 281 ms), and
+ *  ends itself after a minute, or when its terminal closes. */
 function standInScript(stubborn = false): string {
   return [
     'const argv = process.argv.slice(2)',
@@ -109,7 +111,7 @@ function standInScript(stubborn = false): string {
     'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
     "process.stdin.setEncoding('utf8')",
     stubborn
-      ? "process.on('SIGINT', () => {}); process.stdin.on('data', () => {}); setTimeout(() => process.exit(0), 60000)"
+      ? "require('fs').writeFileSync(require('path').join(__dirname, 'held-' + process.pid), ''); process.on('SIGINT', () => {}); process.stdin.on('data', () => {}); setTimeout(() => process.exit(0), 60000)"
       : "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
     "process.stdin.on('end', () => process.exit(0))",
     'setInterval(() => {}, 1000)',
@@ -851,6 +853,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       await resume.getByRole('button', { name: 'Resume' }).click()
       await p.locator('[data-testid="panel-tab-running"]').click()
       await expect(p.locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
+      // A tab that does not end is a CLI that is running: the cards are there before the tabs' CLIs are (run 50289043411 pressed Close all 2.7 s
+      // after the launch, with none started, and the app ended in 281 ms). One stand-in running is enough; how many ran is printed.
+      const standInDir = path.join(second.dataDir, 'stand-in')
+      const held = (): number => fs.readdirSync(standInDir).filter((name) => name.startsWith('held-')).length
+      await expect.poll(held, { message: 'a tab runs the stand-in that ignores its exit keys', timeout: 45_000, intervals: [250, 500, 1000] }).toBeGreaterThan(0)
+      console.log(`[quit-time] tabs holding a CLI that ignores its exit keys when Close all is pressed: ${held()} of ${TABS.length}`)
       // Shown, so that hiding it is an event (a window that was never shown has nothing to hide).
       await second.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.show() })
       const stampFile = path.join(second.dataDir, 'hide-stamp.json')
