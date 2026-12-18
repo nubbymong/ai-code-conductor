@@ -69,6 +69,25 @@ export function stepStartEnv(source: NodeJS.ProcessEnv, own: Record<string, stri
 }
 
 /**
+ * How long the warm-up start of Windows PowerShell stays (seconds). Windows PowerShell saves its module analysis cache about 10 s
+ * after the cache changes, and a step ends before that, so a machine's cache is only written by a PowerShell that lives that long.
+ * The warm-up stands for a machine where one has: one start of the step that runs a cmdlet, then stays this long.
+ */
+export const WARM_UP_STAY_S = 12
+
+/** The command of the warm-up start: a cmdlet, so the cache changes, then the stay. */
+export const WARM_UP_COMMAND = `Get-Date | Out-Null; Start-Sleep -Seconds ${WARM_UP_STAY_S}`
+
+/**
+ * The line the warm-up prints: its own time, and the cost of a first start on a cold cache, which is that time without the stay.
+ * This is the number a user's machine pays at each step until PowerShell has lived about 10 s there (#802).
+ */
+export function warmUpLine(tookMs: number): string {
+  const took = Math.round(tookMs)
+  return `WINPS40 warm-up: the Windows PowerShell start that stays ${WARM_UP_STAY_S} s took ${took} ms; the cold-cache cost of a first start on this runner is ${Math.max(0, took - WARM_UP_STAY_S * 1000)} ms`
+}
+
+/**
  * The most a step's shell may take to start and run a trivial command in these rows. A Windows PowerShell 5.1 with a module
  * analysis cache starts one in well under a second; one that has to analyse the machine's module folders takes 17 to 35 s a
  * start, and the row's own limit (180 s) hid it. Never raised to make a row pass.
