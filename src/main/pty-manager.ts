@@ -1371,6 +1371,11 @@ function spawnPtyResolved(
      *  (#266 MAJOR-5): those inferences armed a watchdog on an ephemeral,
      *  badge-less surface. */
     isAsk?: boolean
+    /** True when this session is a Logs page's Start from this: a new tab on a
+     *  config whose opening text main wrote from a conversation. It keeps
+     *  askPrompt as an Ask launch does, and is not an Ask session otherwise
+     *  (no help folder, no Ask watchdog). */
+    startFrom?: boolean
     elevated?: boolean
     configLabel?: string
     /** Config id that owns the session. Stamped onto the session-log row for per-config filtering. */
@@ -1600,10 +1605,13 @@ function spawnPtyResolved(
       nativeTheme.shouldUseDarkColors,
     )
     // Review R-3: as Codex's local launch, an opening question is honoured only on
-    // a launch made as Ask Conductor (pty:spawn drops it first); on any other
-    // it is ignored, and the log says so in a fixed sentence.
-    const claudeAskPrompt = options?.isAsk === true ? options?.askPrompt : undefined
-    if (options?.askPrompt && options?.isAsk !== true) logWarn(`[pty-manager] Claude ${sessionId}: an opening question on a launch that is not Ask Conductor's is ignored`)
+    // a launch made as Ask Conductor, or one that starts from a conversation's
+    // text (startFrom: the Logs page's Start from this); pty:spawn drops it
+    // first from any other. On any other it is ignored, and the log says so in
+    // a fixed sentence.
+    const asksOrStarts = options?.isAsk === true || options?.startFrom === true
+    const claudeAskPrompt = asksOrStarts ? options?.askPrompt : undefined
+    if (options?.askPrompt && !asksOrStarts) logWarn(`[pty-manager] Claude ${sessionId}: an opening question on a launch that is not Ask Conductor's is ignored`)
     // The flat fields folded into the shared part and the session's own part (foldFlatSpawn); a shell also carries the tab variables.
     const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv } = provider.buildSpawnCommand(foldFlatSpawn(provider.spawnPart, {
       sessionId, cwd: options?.cwd, cols, rows,

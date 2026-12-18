@@ -418,4 +418,4 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
 }
 
 /** Claude Code's local launch group (SessionProvider.localLaunch). */
-export const CLAUDE_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startClaudeLocalLaunch })
+export const CLAUDE_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startClaudeLocalLaunch, carriesStartFrom: true })
