@@ -155,12 +155,12 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
     expect(readdirSync(target).sort()).toEqual(['logging-gaps.json', DB, WAL].sort())
   })
 
-  it('a symlink at the database name is refused (the folder is plain, the name is a link)', async () => {
+  it('a symlink at the database name is refused on its own (the folder is plain, the name is a link, whatever else lstat says of it)', async () => {
     seed()
     const real = realLstat
     const lstat = (async (p: string) => {
       const st = await real(p)
-      return basename(p) === DB ? Object.assign(Object.create(st), { isSymbolicLink: () => true, isFile: () => false }) : st
+      return basename(p) === DB ? Object.assign(Object.create(st), { isSymbolicLink: () => true }) : st
     }) as never
     await refuses(dbPath, deps({ lstat }))
     expect(names()).toEqual([DB, JOURNAL, SHM, WAL].sort())
@@ -170,7 +170,7 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
     seed()
     const lstat = (async (p: string) => {
       const st = await realLstat(p)
-      return basename(p) === SHM ? Object.assign(Object.create(st), { isSymbolicLink: () => true, isFile: () => false }) : st
+      return basename(p) === SHM ? Object.assign(Object.create(st), { isSymbolicLink: () => true }) : st
     }) as never
     await refuses(dbPath, deps({ lstat }))
     expect(existsSync(dbPath)).toBe(true)
