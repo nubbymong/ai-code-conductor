@@ -21,7 +21,7 @@
 //                        changes once a period whatever N is.
 //   fillLines            fill: the lines printed once on entering the mode
 //   hooksPerSec          busy: hook events sent this many times a second
-//                        (hookTarget, hookEvent), as Claude Code sends them: a
+//                        (hookTargets, hookEvent), as Claude Code sends them: a
 //                        POST to the http hook of its own settings file
 //                        (--settings), or, for a session the session helper
 //                        holds, one start of the helper's hook command with the
@@ -44,8 +44,6 @@ const path = require('path')
 
 /** The modes a harness CLI knows. */
 const MODES = Object.freeze(['idle', 'busy', 'fill', 'busy-nohooks'])
-/** Whether a mode is busy: busy-nohooks is busy with its hook events held. */
-const isBusyMode = (m) => m === 'busy' || m === 'busy-nohooks'
 /** The lines fill prints when no knob says otherwise. */
 const FILL_LINES = 10000
 /** The most chunks one tick of the busy loop writes when it is behind. */
@@ -333,26 +331,10 @@ function hookPairs(text) {
 }
 
 /**
- * Where Claude Code would send a hook event, from the text of the settings file it was started with
- * (--settings): the first hook, in any event and in the order the file gives them, that is
- *  - of type http, whose address is plain http to this machine (localhost, 127.0.0.1 or [::1]; no
- *    credentials in it): { kind: 'http', url, headers } (string header values only); or
- *  - the helper's hook command inside the staging root `root` (commandTarget), in the shell form or
- *    the program form: { kind: 'command', form, program, args, timeoutMs }.
- * Null for anything else: a file that is not JSON, another command, another host, no root.
- */
-function hookTarget(text, root = '', platform = process.platform) {
-  for (const [, h] of hookPairs(text)) {
-    const t = targetOfHook(h, root, platform)
-    if (t) return t
-  }
-  return null
-}
-
-/**
  * Each event kind's own target: Claude Code starts the hooks of the event that happened, so a file
  * that gives PreToolUse and Stop their own entries (a later step gives some kinds another route) is
- * read for each kind apart: the first hook of that kind that hookTarget would take. { [kind]: target }.
+ * read for each kind apart: the first hook of that kind that is a target (targetOfHook: the helper's hook command inside the
+ * staging root, in the shell form or the program form, or an http hook to this machine). { [kind]: target }, in the file's order.
  */
 function hookTargets(text, root = '', platform = process.platform) {
   const out = {}
@@ -397,7 +379,7 @@ function hookStart(target, platform = process.platform, env = process.env, exist
  * each took from its start to its end in milliseconds (the wait Claude Code would have made), as a histogram
  * of whole milliseconds; the events it dropped (eight of the helper's processes already running, or no shell
  * to start one through); and the events sent for each kind. `json(pid)` is the text written to its record file
- * (hookRecordFile); a build's windows read the files' sums (scripts/perf/lib/hook-record.cjs).
+ * (hookRecordFile); a build's windows read the files' sums (scripts/perf/lib/hook-pairs.cjs, run-matrix.cjs).
  */
 function hookRecord() {
   const routes = {}
@@ -467,4 +449,4 @@ function fillLine(i) {
   return `\x1b[2m${n}\x1b[0m \x1b[38;2;205;214;244msrc/perf/fill-${n}.ts: const value${n} = computeTheNextValue(previous, options) // filler\x1b[0m`
 }
 
-module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, HOOK_BYTES, shellWords, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine, hookTarget, hookTargets, hookStart, hookRecord, hookRecordFile, hookEvent, RARE_HOOK_KINDS, RARE_HOOK_EVERY, HOOK_WAIT_CAP_MS, isBusyMode }
+module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, HOOK_BYTES, shellWords, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine, hookTargets, hookStart, hookRecord, hookRecordFile, hookEvent, RARE_HOOK_KINDS, RARE_HOOK_EVERY, HOOK_WAIT_CAP_MS }
