@@ -18,16 +18,19 @@ After that:
 The previous Snap is a user path: it is the fallback when the new engine's helper cannot start, and an
 engine a user can choose. So it was the first suspect.
 
-The integration branch lost the app the same way in four Snap jobs before this lane merged. These are
-this same cause: in each, the Snap spec's R1 (and D6) had already run Node's report inside that app, and
-the app was found gone by itself at the next test or at D6. In each log the test that was running threw
-"Target page, context or browser has been closed" (the overlay wait of D2 read "lost"), and the worker's
-teardown ran out at 30 s with the vision browser holding the app's output. The exit codes are as the logs
-print them:
+The app was lost the same way in four Snap jobs before this lane merged: three runs of the integration
+branch (50179702830, 50198073622 and 50207990187) and one run of the SNAPEND40 lane branch (50183557880, on
+fix/b40-app-end). These are this same cause: in each, the Snap spec's R1 (and D6) had already run Node's
+report inside that app, and the app was found gone by itself at the next test or at D6. Three of the runs
+threw "Target page, context or browser has been closed" in the test that was running; the fourth, D2 in
+50198073622, failed on its overlay wait ("lost", main wrote no [snap] or [screenshot] line). In all four the
+worker's teardown ran out at 30 s. The end reading of SNAPEND40 (helpers/app-end.ts) named the vision
+browser as the holder of the app's output in the three runs that had one (50183557880, 50198073622 and
+50207990187); 50179702830 came before that reading existed. The exit codes are as the logs print them:
 
 - run 50179702830 (on eb0ec42ce): D7 FORCED FAILURE run 1. No exit code is logged: the end reading of
   SNAPEND40 (helpers/app-end.ts) did not exist yet.
-- run 50183557880 (on 83ca177a7): D7 run 1 again, exit code 3221226356 (0xC0000374).
+- run 50183557880 (SNAPEND40 lane branch, on 83ca177a7): D7 run 1 again, exit code 3221226356 (0xC0000374).
 - run 50198073622 (on c71a6bcab): D2 RECTANGLE run 1, with R1 already read in that app. Exit code
   3221226356 (0xC0000374).
 - run 50207990187 (on 7efc0aa0c): D6 NOT LOADED BY THE NEW SNAP. Exit code 3221226356 (0xC0000374).
@@ -99,13 +102,17 @@ cause by their pattern, D7 run 1 straight after D6 and, where the code is logged
     alone (helpers/vision-leftover.ts). As merged into beta.40 it does this from the one process list that
     the end reading of SNAPEND40 already makes (helpers/app-end.ts readAppEnd), and only when that
     reading found the app's output still held after the tree kill; the end has what that list left of
-    its limit (END_LIST_LIMIT_MS), so the close keeps its 30 s hook. Windows only: Linux and macOS end
+    its limit (END_LIST_LIMIT_MS), as one deadline for all its ends (two browsers of one start share it,
+    each taskkill gets what is left of it, under 500 ms it is said as not ended), so the close keeps its
+    30 s hook. Windows only: Linux and macOS end
     the vision browser before the group kill (VISRACE40, killProcessTree), and neither end acts on the
     other's system.
   - vision-manager logs the pid of a browser it spawns (the app's own start).
 - `fix(e2e)`: loadedDlls reads once more after 250 ms when its first read fails or answers no list (a
-  module list can fail for a moment while the target's loader list changes), and no more. This was red
-  first in tests/unit/e2e-loaded-dlls.test.ts.
+  module list can fail for a moment while the target's loader list changes), and no more. A first read
+  that its own 30 s timeout ended (the error's killed flag or signal is set: a PowerShell that hung) is
+  not read again, so a hang blocks the worker 30 s, not 60 s. This was red first in
+  tests/unit/e2e-loaded-dlls.test.ts.
 
 No product behaviour changed. No changelog line was added, because a user would not notice this.
 
@@ -121,7 +128,7 @@ No product behaviour changed. No changelog line was added, because a user would 
 - Why it began when it did is not answered. The same report ran in R1 and D6 in all 81 Snap jobs from
   15 Dec to 17 Dec 23:30, and none lost the app at R1 or D6; only 2 failed at D7, both in the last hour of
   that range. At the probe's in-report rate (14 in 266, 5.3%) about 4 losses would be expected in 81
-  jobs, and none has a probability of roughly 1.6%. After that range the integration branch lost D2
+  jobs, and none has a probability of roughly 1.3%. After that range the integration branch lost D2
   (run 50198073622) and D6 (run 50207990187) as well. So the probe made the fault worse, or something on the
   runner fleet changed around 17 Dec 23:00; the cause of that gap is not known. Read D7, and R1 to D6, in
   the next few Snap jobs after the merge; the crash dumps now cover any repeat.
