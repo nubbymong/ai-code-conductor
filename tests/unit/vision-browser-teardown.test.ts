@@ -669,6 +669,16 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     expect(sys.browserSpawns).toHaveLength(0)
   })
 
+  // 2.1.3-beta.40: what an e2e app that crashed left running is tied to its
+  // start by this pid (tests/e2e/helpers/vision-leftover.ts).
+  it('logs the pid it started the browser with, once, after the launch line', async () => {
+    await launchBrowser('chrome', 9222, undefined, true)
+    const lines = log.info.mock.calls.map(([m]) => String(m))
+    const started = lines.filter((m) => /started directly \(pid/.test(m))
+    expect(started).toEqual(['[vision] The vision browser was started directly (pid 1000)'])
+    expect(lines.findIndex((m) => m.startsWith('[vision] Launching browser:'))).toBeLessThan(lines.indexOf(started[0]))
+  })
+
   it('logs the browser exit with its code or signal', async () => {
     await launchBrowser('chrome', 9222, undefined, true)
     sys.end(1000, null)
