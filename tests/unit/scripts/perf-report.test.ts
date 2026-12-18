@@ -724,18 +724,96 @@ describe('the stable-notes table: three builds side by side', () => {
       expect(line).toContain('candidate, frames the window draws a second, 10 working tabs: 32.1 against 17.0')
     })
 
-    it('says so when none does, and never takes a cell that was not read for one that draws less', () => {
-      const md = table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [30, 31], [null, null])])
-      expect(md).toContain('No build draws more than 2.1.2 by a tenth.')
-      expect(rowOf(md, 'Layouts a second, 10 working tabs')).toContain('| not measured |')
-      expect(table([draws('2.1.2', [null, null], [null, null])])).not.toContain('How often the window draws')
+    const lineOf = (md: string, start: string) => md.split('\n').find((l) => l.startsWith(start))
+    const unreadLine = (md: string) => lineOf(md, 'Not read, so not judged:')
+
+    it('says so when none does, and says none of what it could not judge', () => {
+      const all = table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [30, 31], [38, 33])])
+      expect(lineOf(all, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      expect(unreadLine(all)).toBeUndefined()
     })
 
-    it('counts do not depend on the processor: they carry no star for builds that ran on two', () => {
+    it('never takes a cell that was not read for one that draws less: the line names what was not judged and claims no clean result', () => {
+      const md = table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [30, 31], [null, null])])
+      expect(rowOf(md, 'Layouts a second, 10 working tabs')).toContain('| not measured |')
+      expect(lineOf(md, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth in the figures that were read.')
+      expect(unreadLine(md)).toBe('Not read, so not judged: frames the window makes a second, 10 working tabs (candidate); frames the window draws a second, 10 working tabs (candidate); layouts a second, 10 working tabs (candidate).')
+    })
+
+    it('judges nothing when the build it is held against has no reading, and says that instead of a clean result', () => {
+      const md = table([draws('2.1.2', [null, null], [null, null]), draws('candidate', [72, 64], [78, 64])])
+      expect(lineOf(md, 'No build draws')).toBeUndefined()
+      expect(lineOf(md, '**Draws more')).toBeUndefined()
+      expect(unreadLine(md)).toContain('layouts a second, 1 working tab (2.1.2)')
+      expect(unreadLine(md)!.split('; ')).toHaveLength(6)
+    })
+
+    it('keeps its section when the probes ran and no count was read, and says the guard could not run; a table with no probes has none', () => {
+      const md = table([draws('2.1.2', [null, null], [null, null])])
+      expect(md).toContain('## How often the window draws')
+      expect(md).toContain("The window's drawing was not read in any build, so the guard could not run.")
+      expect(rowOf(md, 'Layouts a second, 1 working tab')).toContain('| not measured |')
+      expect(table([build('2.1.2', '2.1.2', [], [day()])])).not.toContain('How often the window draws')
+    })
+
+    it('counts follow the load, not the processor: no star on a cell for builds that ran on two, and the guard says it is a pointer then', () => {
       const two = [draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [72, 64], [78, 64])].map((b, i) => ({ ...b, processors: { probes: [{ name: `Test CPU ${i}`, mhz: 2445 }], day: [] } }))
       const md = table(two as Build[])
       expect(md).toContain('(!) The builds')
       expect(rowOf(md, 'Layouts a second, 1 working tab')).not.toContain('(!)')
+      expect(lineOf(md, '**Draws more than 2.1.2:**')).toBeDefined()
+      expect(lineOf(md, '(!) The guard above')).toBe("(!) The guard above compares builds whose probes ran on processors that differ or cannot be shown to be the same, and a count also follows the processor when the window's main thread cannot keep up: read it as a pointer to the drawing part, not as a verdict.")
+      // On one processor the note is not there.
+      expect(lineOf(table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [72, 64], [78, 64])]), '(!) The guard above')).toBeUndefined()
+    })
+
+    it('says what its counts are held to: this table, not another dispatch', () => {
+      const md = table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [72, 64], [78, 64])])
+      expect(md).toContain('compare them across the builds of this table')
+      expect(md).not.toContain('also compare with a table from another dispatch')
+    })
+
+    // The probes read each count once for each round, and a run's reading is a few seconds of a figure that comes and goes.
+    const perRun = (label: string, runs: Array<[number, number]>) => build(label, label, runs.map(([layouts, frames]) => ({ kind: 'probes', windows: [at(1, 30, 30), at(10, layouts, frames)] })) as never, [day()])
+    it('names a build only when it is over the first by more than either build\'s spread, as well as by a tenth and two a second', () => {
+      // 2.1.2 read 40 and 60 frames a second at 10 tabs (mean 50, spread 20): a build at 59 is over a tenth and 2, not over its spread.
+      const within = table([perRun('2.1.2', [[40, 40], [60, 60]]), perRun('candidate', [[58, 58], [60, 60]])])
+      expect(lineOf(within, '**Draws more')).toBeUndefined()
+      expect(lineOf(within, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      // At 71 it is.
+      const over = table([perRun('2.1.2', [[40, 40], [60, 60]]), perRun('candidate', [[70, 70], [72, 72]])])
+      expect(lineOf(over, '**Draws more than 2.1.2:**')).toContain('candidate, frames the window makes a second, 10 working tabs: 71.0 against 50.0')
+      // The spread of the build that draws more counts as well.
+      const wide = table([perRun('2.1.2', [[40, 40], [42, 42]]), perRun('candidate', [[40, 40], [80, 80]])])
+      expect(lineOf(wide, '**Draws more')).toBeUndefined()
+    })
+
+    it('holds a build to a tenth AND two a second, so a small count is not named for a small step', () => {
+      const small = table([draws('2.1.2', [10, 10], [10, 10]), draws('candidate', [11.5, 11.5], [11.5, 11.5])])
+      expect(lineOf(small, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      const over = table([draws('2.1.2', [25, 25], [25, 25]), draws('candidate', [28, 28], [28, 28])])
+      expect(lineOf(over, '**Draws more than 2.1.2:**')).toContain('candidate, layouts a second, 1 working tab: 28.0 against 25.0')
+    })
+
+    it('holds the build against 2.1.2 when it is in the table, wherever it stands, and against the first build when it is not', () => {
+      const flipped = table([draws('candidate', [72, 64], [78, 64]), draws('2.1.2', [31, 30], [39, 34])])
+      expect(lineOf(flipped, '**Draws more')).toBeUndefined()
+      expect(lineOf(flipped, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      const named = table([draws('2.1.3-beta.39', [31, 30], [39, 34]), draws('2.1.2', [30, 30], [38, 34]), draws('candidate', [72, 64], [78, 64])])
+      expect(lineOf(named, '**Draws more than 2.1.2:**')).toContain('candidate, layouts a second, 1 working tab: 72.0 against 30.0')
+      expect(lineOf(named, '**Draws more than 2.1.2:**')).not.toContain('2.1.3-beta.39,')
+      const noBaseline = table([draws('2.1.3-beta.39', [31, 30], [39, 34]), draws('candidate', [72, 64], [78, 64])])
+      expect(lineOf(noBaseline, '**Draws more than 2.1.3-beta.39:**')).toBeDefined()
+    })
+
+    it('writes the guard into the data of stable-notes.json: whom it held, who was named, and what was not read', () => {
+      const guard = (builds: Build[]) => (S.stableTable(builds) as unknown as { drawGuard: Record<string, unknown> }).drawGuard
+      expect(guard([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [72, 64], [null, null])])).toMatchObject({
+        against: '2.1.2',
+        more: [{ build: 'candidate', label: 'Frames the window makes a second, 1 working tab', mean: 64, base: 30 }, { build: 'candidate', label: 'Frames the window draws a second, 1 working tab', mean: 32, base: 15 }, { build: 'candidate', label: 'Layouts a second, 1 working tab', mean: 72, base: 31 }],
+        unread: [{ label: 'Frames the window makes a second, 10 working tabs', builds: ['candidate'] }, { label: 'Frames the window draws a second, 10 working tabs', builds: ['candidate'] }, { label: 'Layouts a second, 10 working tabs', builds: ['candidate'] }],
+        judged: 3,
+      })
     })
   })
 
