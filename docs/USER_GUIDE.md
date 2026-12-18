@@ -1395,7 +1395,9 @@ which gives the index's unused room back to the drive and says how much it
 freed, or says **Not enough room** with how much it needs, and **Delete all**,
 which empties the index after a dialog. A row is shown for the assistants you use.
 With **Logging** off the group keeps only Logging and Size, with Delete all: the
-Logs page cannot be opened then.
+Logs page cannot be opened then. That holds when the app was started with Logging
+off too: Size is read from the stored index files, **Reclaim space** is not shown,
+and Delete all removes those files without turning Logging on.
 
 **Keep for** (same group) removes the conversations older than 1 year, 90 days
 or 30 days from the index; **Forever**, the default, removes none. Choosing a

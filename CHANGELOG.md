@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The usage index no longer counts all its stored events again on every pass with nothing new: it keeps the number and moves it as events are added or removed. With a large index that count was the steady cost of the worker while the page sat open.
 - A page load that another navigation replaced, in a signed-in account view, is no longer written to the log as an error each time the view is sent back to its start page.
 - The CLI dot at the bottom left no longer starts red. At a start with tabs to bring back it showed red, Claude CLI not found, for up to 30 seconds although Claude Code was installed, because the first check ran before the app had read your PATH from Windows. The check now waits for that, and the dot is a small grey dot that breathes while it checks, then green when Claude Code is found. It turns red only when a second check about two seconds later says the same, and a later check that finds Claude Code gone is confirmed the same way before the dot changes.
+- Size and Delete all in Settings, Logs now work when the app was started with Logging off: Size shows the size of what is stored and Delete all empties it, without turning Logging on or restarting. Reclaim space is not shown then, as nothing is open to compact.
 
 ## [2.1.3-beta.39] - 2026-12-17
 
