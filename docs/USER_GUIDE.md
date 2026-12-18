@@ -1337,7 +1337,8 @@ it was resumed and a line for each new day; click a tick to jump to it. Search
 (press **/** to put the cursor in the field) shows its matches in the list, with
 the word marked; they stay until you clear the field. **More** on the page has
 **Export all** (one Markdown file for each conversation, in a folder you pick,
-never over a file already there) and **Delete all**, and **More** on an open
+never over a file already there), **Logging settings** (opens Settings, General,
+at the Logs group) and **Delete all**, and **More** on an open
 conversation has **Rename** (the title becomes a field; an empty name puts the
 title back), **Open project folder**, **Open in Tokenomics** and **Delete**,
 which is off while the conversation is live; both Deletes ask first, and delete
@@ -1382,11 +1383,27 @@ up, so a conversation can trail by up to a minute until then. A session on
 another machine is not read: its Logs pane says the machine's name over
 **Not read**.
 
-**Index conversation logs** (Settings, General, or one saved config's own
-setting) turns indexing off at once, for sessions already running too; turning
-it on applies to sessions started after. What a session writes while indexing
-is off is never indexed, and a conversation a session resumes carries on in
-the index where it left off, for Claude and Codex alike.
+**Logging** (Settings, General, in the Logs group after Sentinel, or one saved
+config's own setting) turns indexing off at once, for sessions already running
+too; turning it on applies to sessions started after. What a session writes
+while indexing is off is never indexed, and a conversation a session resumes
+carries on in the index where it left off, for Claude and Codex alike. The same
+group has an **Index** row for each assistant (one assistant left out the same
+way), **Index subagents** (what a conversation's subagents wrote; turning it
+off applies to conversations started after) and **Size** with **Reclaim space**,
+which gives the index's unused room back to the drive and shows its size before
+and after, or says **Not enough room** with how much it needs.
+
+**Keep for** (same group) removes the conversations older than 1 year, 90 days
+or 30 days from the index; **Forever**, the default, removes none. Choosing a
+shorter time opens a dialog that says how many conversations it takes, with
+**Export first** (those conversations as Markdown files, in a folder you pick),
+**Delete** and **Cancel**; a longer time saves at once. It never touches a
+conversation you are in now and never runs on a timer: it works in small steps
+when you choose it and when the app starts. It deletes the app's index only. A
+conversation that Claude Code's or Codex's own files no longer hold exists
+nowhere else once it is gone from the index, which is what **Export first** is
+for.
 
 On Windows, give a Claude config its working folder as Windows spells it
 (choose it with the folder picker, or type it as File Explorer shows it, with
