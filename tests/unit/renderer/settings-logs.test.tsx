@@ -76,6 +76,8 @@ const [A, B] = PROVIDER_IDS
 /** The second assistant in use (the first is, unless turned off): the Index rows are those in use, by the settings' own rule. */
 const BOTH = { [PROVIDER_ENABLED_SETTING[B]]: true }
 const STORAGE = { bytes: 3_500_000, conversations: 600, ready: true, older: { 365: 12, 90: 412, 30: 530 } }
+/** LOGSDEL40: what main answers when the app was started with Logging off (no log service): the size of the index files, no count, and closed. */
+const CLOSED = { bytes: 1_300_000, conversations: 0, ready: false, closed: true, older: { 365: 0, 90: 0, 30: 0 } }
 /** What the index answers while its one-time conversation build is not done: no count is known, and a 0 is not a count. */
 const BUILDING = { bytes: 3_500_000, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } }
 
@@ -550,6 +552,76 @@ describe('Settings, General: the Logs group', () => {
     await press(byId('settings-logs-delete-all'))
     expect(deleteDialog()!.textContent).not.toContain('0 conversations')
     expect(deleteDialog()!.textContent).toContain('All conversations')
+  })
+
+  // ---- LOGSDEL40: the app started with Logging off. No log service runs, main reads and deletes the files itself ----
+  describe('with no log service (the app was started with Logging off)', () => {
+    beforeEach(() => {
+      store.settings = { ...BOTH, loggingEnabled: false }
+      api.storage.mockReset().mockResolvedValue(CLOSED)
+    })
+
+    it('Size shows the size of what is stored, Delete all is on, and Reclaim space is not drawn (there is nothing to compact without the index open)', async () => {
+      await render()
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(1_300_000))
+      expect(byId('settings-logs-size').getAttribute('data-tone')).toBeNull()
+      expect(byId('settings-logs-reclaim')).toBeNull()
+      expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(false)
+      expect(section().textContent).not.toContain('Unavailable')
+    })
+
+    it('Delete all asks in the same dialog, says All conversations (no count is known), and on confirm clears the index and reads Size again', async () => {
+      await render()
+      await press(byId('settings-logs-delete-all'))
+      expect(deleteDialog()!.querySelector('h2')!.textContent).toBe('Delete all conversations')
+      expect(deleteDialog()!.textContent).toContain('All conversations')
+      expect(deleteDialog()!.textContent).not.toContain('0 conversations')
+      expect(api.clearAll).not.toHaveBeenCalled()
+      api.storage.mockResolvedValue({ ...CLOSED, bytes: 0 })
+      await press(inDialog('Delete all')!)
+      expect(api.clearAll).toHaveBeenCalledTimes(1)
+      expect(deleteDialog()).toBeNull()
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(0))
+      expect(api.clearAll.mock.calls[0]).toEqual([])
+    })
+
+    it('a Delete all that fails says Could not delete in the dialog, which stays; Size shows what is left once it is closed (a file in use leaves a tail), and a second Delete all can finish it', async () => {
+      api.clearAll.mockRejectedValueOnce(new Error('in use'))
+      await render()
+      await press(byId('settings-logs-delete-all'))
+      api.storage.mockResolvedValue({ ...CLOSED, bytes: 4096 })
+      await press(inDialog('Delete all')!)
+      expect(deleteDialog()!.querySelector('[data-testid="logs-delete-failed"]')!.textContent).toBe('Could not delete')
+      await press(inDialog('Cancel')!)
+      expect(deleteDialog()).toBeNull()
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(4096))
+      api.storage.mockResolvedValue({ ...CLOSED, bytes: 0 })
+      await press(byId('settings-logs-delete-all'))
+      await press(inDialog('Delete all')!)
+      expect(api.clearAll).toHaveBeenCalledTimes(2)
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(0))
+    })
+
+    it('Logging turned on in this run changes nothing until a restart: the index is still closed, so Reclaim space stays out and Keep for stays off', async () => {
+      store.settings = { ...BOTH, loggingEnabled: true }
+      await render()
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(1_300_000))
+      expect(byId('settings-logs-reclaim')).toBeNull()
+      expect((byId('settings-logs-keep') as HTMLSelectElement).disabled).toBe(true)
+    })
+
+    it('a Size that cannot be read is still a failure with Logging off: red Unavailable, and Delete all is off (nothing says it is fine)', async () => {
+      api.storage.mockRejectedValue(new Error('refused'))
+      await render()
+      expect(byId('settings-logs-size').textContent).toBe('Unavailable')
+      expect(byId('settings-logs-size').getAttribute('data-tone')).toBe('bad')
+      expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(true)
+    })
+  })
+
+  it('with a log service running (no closed answer) Reclaim space is drawn, as it was', async () => {
+    await render()
+    expect(byId('settings-logs-reclaim')).not.toBeNull()
   })
 
   // ---- the Keep for dialog is modal: a keyboard and a screen reader are put inside it and put back ----
