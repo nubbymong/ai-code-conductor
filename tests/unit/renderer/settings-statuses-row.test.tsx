@@ -18,6 +18,8 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -222,6 +224,44 @@ describe('what a press writes', () => {
     expect(pressed('hidden')).toBe('true')
   })
 
+  // The row reads the choice over the groups that are on, so it can read Always shown while the saved default is still Hidden
+  // (the fly-out pinned every group the bar has). A press of the choice it shows writes then, as the page's Continue does in the
+  // same state: the default is what covers a group added later (Codex turned on), so it must follow the row.
+  it('writes the default when the choice it shows is not the default alone, so a group added later follows it', () => {
+    setPins({ '*': false, aicc: true, claude: true })
+    renderGeneral()
+    expect(pressed('shown')).toBe('true')
+    press('shown')
+    expect(pinsNow()).toEqual({ '*': true })
+    act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, codexEnabled: true }, isLoaded: true }) })
+    expect(isPinned(pinsNow(), 'codex'), 'the group Codex adds is on the bar').toBe(true)
+    expect(pressed('shown')).toBe('true')
+  })
+
+  it('writes Hidden the same way over a default that still says Always shown', () => {
+    setPins({ '*': true, aicc: false, claude: false })
+    renderGeneral()
+    expect(pressed('hidden')).toBe('true')
+    press('hidden')
+    expect(pinsNow()).toEqual({ '*': false })
+    act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, codexEnabled: true }, isLoaded: true }) })
+    expect(isPinned(pinsNow(), 'codex'), 'the group Codex adds is folded').toBe(false)
+    expect(pressed('hidden')).toBe('true')
+  })
+
+  it('writes nothing when the choice it shows is already the default alone', () => {
+    for (const [choice, pins] of [['shown', { '*': true }], ['hidden', { '*': false }]] as const) {
+      setPins(pins)
+      renderGeneral()
+      const before = saves.length
+      press(choice)
+      expect(pinsNow(), choice).toEqual(pins)
+      expect(saves.length, `${choice}: no save`).toBe(before)
+      act(() => { root.unmount() })
+      root = createRoot(container)
+    }
+  })
+
   it('writes what the setup page writes, for each choice from each starting point', () => {
     const starts: Array<Record<string, boolean>> = [{ '*': false }, { '*': true }, { '*': true, claude: false }, { '*': false, aicc: true }]
     for (const choice of ['hidden', 'shown'] as const) {
@@ -299,5 +339,19 @@ describe('what a pin press in the fly-out does to the row', () => {
     expect(pressed('shown')).toBe('false')
     flyoutPress('aicc')
     expect(pressed('hidden')).toBe('true')
+  })
+})
+
+// The groups that are on have one source for the row, statusGroupIdsOn (lib/titleStatus.ts), which the setup page reads too. The row
+// selects it as one string (the ids joined), so the store compares it by value and no assistant's setting is named in the row:
+// a provider that is added later changes statusGroupIdsOn alone.
+describe('what the row selects from the store', () => {
+  it('reads the groups through statusGroupIdsOn, and names no assistant\'s setting', () => {
+    const src = readFileSync(resolve(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    const start = src.indexOf('function TitleBarStatusesField() {')
+    expect(start, 'TitleBarStatusesField is in SettingsPage.tsx').toBeGreaterThan(-1)
+    const body = src.slice(start, src.indexOf('\n}\n', start))
+    expect(body).toMatch(/statusGroupIdsOn\(s\.settings\)\.join\(','\)/)
+    expect(body).not.toMatch(/claudeEnabled|codexEnabled/)
   })
 })
