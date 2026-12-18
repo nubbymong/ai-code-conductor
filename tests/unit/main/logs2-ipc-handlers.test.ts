@@ -27,6 +27,10 @@ vi.mock('../../../src/main/logging/logging-service', () => ({
   closedLogIndex: () => closedPath,
 }))
 
+// LOGSDEL40: what main writes to app.log about Size and Delete all with no log service (a partial mock: the rest of the logger stays real).
+const appLog = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', async (orig) => ({ ...(await orig<typeof import('../../../src/main/debug-logger')>()), logInfo: appLog.info, logError: appLog.error }))
+
 // LOGSDEL40: the file work of Size and Delete all with no log service: never the real one.
 const closedIndex = vi.hoisted(() => ({
   closedIndexBytes: vi.fn(async (_p: string) => 0),
@@ -77,6 +81,8 @@ describe('logs2 IPC handlers', () => {
     supervisorPresent = true
     closedPath = null
     closedIndex.closedIndexBytes.mockReset().mockResolvedValue(0)
+    appLog.info.mockReset()
+    appLog.error.mockReset()
     closedIndex.deleteClosedIndex.mockReset().mockResolvedValue({ removed: [] })
     exactPathForRename = null
     renameRunSpy.mockReset()
@@ -392,6 +398,24 @@ describe('logs2 IPC handlers', () => {
       const err = await invoke(IPC.LOGS2_STORAGE).then(() => null, (e: Error) => e)
       expect(err).toBeInstanceOf(Error)
       expect((err as Error).message).not.toMatch(/someone|Users|data/)
+    })
+
+    it('storage that cannot be read is written to the log with its reason and code, and no path: the log says why Size reads Unavailable', async () => {
+      closedIndex.closedIndexBytes.mockRejectedValue(Object.assign(new Error('refused C:\\Users\\someone\\data'), { reason: 'refused', code: 'EPERM' }))
+      await invoke(IPC.LOGS2_STORAGE).then(() => null, () => null)
+      expect(appLog.error).toHaveBeenCalledTimes(1)
+      const line = String(appLog.error.mock.calls[0][0])
+      expect(line).toContain('Size with no log service')
+      expect(line).toContain('refused')
+      expect(line).toContain('EPERM')
+      expect(line).not.toMatch(/someone|Users|C:|data/)
+    })
+
+    it('storage that is read writes nothing to the log (Size is read each time the group is shown)', async () => {
+      closedIndex.closedIndexBytes.mockResolvedValue(10)
+      await invoke(IPC.LOGS2_STORAGE)
+      expect(appLog.error).not.toHaveBeenCalled()
+      expect(appLog.info).not.toHaveBeenCalled()
     })
 
     it('clearAll deletes the files main owns, once, and answers at once (both callers drop the counts); the worker is never asked', async () => {
