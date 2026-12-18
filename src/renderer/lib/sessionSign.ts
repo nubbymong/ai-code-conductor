@@ -28,6 +28,7 @@ import { tryGetRendererProvider } from '../providers/core'
 import { readSessionScreen, readSessionTitle, type ScreenLine } from '../components/terminal/screenRegistry'
 import { quietScreenRead } from '../components/terminal/hiddenOutputQueue'
 import { useActiveStore } from '../stores/activeStore'
+import { useTabLinkStore } from '../stores/tabLinkStore'
 import { backgroundTasksOnScreen } from './remoteProgramRestart'
 
 /** What a sign reads of a tab (a session store Session is one). */
@@ -86,11 +87,15 @@ export function signOf(tab: SignTab, reads: SignReads): SessionSign {
   return { kind: 'live', working, background, screen: lines !== null }
 }
 
-/** The sign of one open tab now. */
+/** The sign of one open tab now. While the tab's link is not up (stores/tabLinkStore.ts: re-attaching to a kept
+ *  session, restarting, or off), its terminal shows what it last drew, not what its session does now: nothing of the
+ *  screen is read (no turn, no count, nor the Watchdog's flag, read off the same session), only output moving. */
 export function readSign(tab: SignTab & { id: string }): SessionSign {
   if (tab.shellOnly || tab.transient || tab.neverStarted) return NONE
   if (tab.ptyExited) return ENDED
-  const lines = quietScreenRead(() => readSessionScreen(tab.id))
   const active = useActiveStore.getState()
-  return signOf(tab, { lines, title: readSessionTitle(tab.id), moving: active.activeIds.has(tab.id), subflow: active.subflowIds.has(tab.id) })
+  const moving = active.activeIds.has(tab.id)
+  if (useTabLinkStore.getState().links[tab.id]) return signOf(tab, { lines: null, title: null, moving, subflow: false })
+  const lines = quietScreenRead(() => readSessionScreen(tab.id))
+  return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id) })
 }
