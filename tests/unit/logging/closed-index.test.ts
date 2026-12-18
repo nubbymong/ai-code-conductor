@@ -12,7 +12,7 @@
  *   - no error carries a path.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, symlinkSync, readdirSync } from 'fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readdirSync } from 'fs'
 import { lstat as realLstat, unlink as realUnlink } from 'fs/promises'
 import { basename, join } from 'path'
 import { tmpdir } from 'os'
@@ -143,16 +143,15 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
     await run(() => closedIndexBytes(path, { ...d, unlink }))
   }
 
-  it('a data folder that is a link (a junction, or a symlink off Windows) is refused and never followed: what it points to stays', async () => {
-    const target = join(root, 'elsewhere')
-    mkdirSync(target)
-    bytes(join(target, DB), 500)
-    bytes(join(target, WAL), 50)
-    bytes(join(target, 'logging-gaps.json'), 5)
-    const link = join(root, 'linked')
-    symlinkSync(target, link, 'junction')
-    await refuses(join(link, DB))
-    expect(readdirSync(target).sort()).toEqual(['logging-gaps.json', DB, WAL].sort())
+  // (The same refusal against a REAL junction is in closed-index-links.test.ts, which plants one and so runs in CI only.)
+  it('a data folder that is a link is refused and never followed: nothing in it is deleted or sized (the folder is the one that lstat says is a link)', async () => {
+    seed()
+    const lstat = (async (p: string) => {
+      const st = await realLstat(p)
+      return p === dir ? Object.assign(Object.create(st), { isSymbolicLink: () => true }) : st
+    }) as never
+    await refuses(dbPath, deps({ lstat }))
+    expect(names()).toEqual([DB, JOURNAL, SHM, WAL].sort())
   })
 
   it('a symlink at the database name is refused on its own (the folder is plain, the name is a link, whatever else lstat says of it)', async () => {

@@ -54,9 +54,10 @@ Deleting the whole file is a stronger erase than the worker's clear-all.
 
 ### Tests (red first: commit ef6ad2af9 fails, the fix goes green)
 
-New `closed-index.test.ts` (real temp folders, a real junction, injected lstat for hard and symlink cases; every
+New `closed-index.test.ts` (real temp folders, injected lstat for the folder-link, symlink and hard-link cases; every
 refusal, the delete order, the neighbours that must stay: `logging-gaps.json`, settings, a `.bak`, an `exports/` folder;
-a database in use; a `-wal` in use after the database; a second Delete all finishing it; no path in an error),
+a database in use; a `-wal` in use after the database; a second Delete all finishing it; no path in an error), `closed-index-links.test.ts` (a REAL junction; it plants a
+link, so it carries the host quarantine header and runs in CI only),
 `logging-service-closed-index.test.ts` (the latch), additions to `logs2-ipc-handlers.test.ts` (routing, the strict
 arguments, no path in the answer, no file call at registration, the sender gate) and `settings-logs.test.tsx` (closed
 state, Reclaim not drawn, the failed delete re-read, a failed read with Logging off is still a red Unavailable). One
