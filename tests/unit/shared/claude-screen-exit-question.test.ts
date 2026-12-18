@@ -25,7 +25,7 @@
 //
 // Red on 05fa7f578: the reader did not exist.
 import { describe, it, expect } from 'vitest'
-import { readClaudeExitQuestion } from '../../../src/shared/claude-screen'
+import { readClaudeExitQuestion, claudeExitQuestionTitleShown } from '../../../src/shared/claude-screen'
 
 const RULE = String.fromCharCode(0x2500).repeat(60)
 const UPPER_RULE = String.fromCharCode(0x2594).repeat(60)
@@ -227,5 +227,36 @@ describe('readClaudeExitQuestion: every other screen reads false (Enter is typed
     const lines = screen([...CONVERSATION, ...question(1)])
     lines[0] = { text: '[3/120]', typed: '[3/120]' }
     expect(readClaudeExitQuestion(lines)).toBe(false)
+  })
+})
+
+// The one line the quit logs when the cap kills a tab that was not answered says whether the question's
+// title row was on any screen it read, a yes or no and never a row of the screen: it tells a reader that
+// read false on a real question (title seen) from a screen that never showed one (title not seen).
+describe('claudeExitQuestionTitleShown: whether the question\'s title row is on the screen, whatever else is', () => {
+  it('is true for the question with any choice marked, and for one cut before its choices', () => {
+    for (const n of [1, 2, 3] as const) expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, ...question(n)])), `choice ${n} marked`).toBe(true)
+    expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, ...question(1).slice(0, 3)]))).toBe(true)
+    expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, ...question(1, POINTER, NBSP)]))).toBe(true)
+  })
+
+  it('is true when the question has changed under its title (a reader that reads false is what the line is for)', () => {
+    const lines = question(1)
+    lines[4] = '  > 1. Exit and stop everything'
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...lines]))).toBe(false)
+    expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, ...lines]))).toBe(true)
+  })
+
+  it('is false at a prompt, at a permission question, at the slash menu and for no screen', () => {
+    expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, RULE, '>', RULE]))).toBe(false)
+    expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, '  Do you want to proceed?', '  > 1. Yes', '    2. No']))).toBe(false)
+    expect(claudeExitQuestionTitleShown(null)).toBe(false)
+    expect(claudeExitQuestionTitleShown(undefined)).toBe(false)
+    expect(claudeExitQuestionTitleShown([])).toBe(false)
+  })
+
+  it('is false when the words are inside a longer row (quoted in the conversation)', () => {
+    expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, '  the Background work is running question came up']))).toBe(false)
+    expect(claudeExitQuestionTitleShown(screen([...CONVERSATION, '> Background work is running']))).toBe(false)
   })
 })

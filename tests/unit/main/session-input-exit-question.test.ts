@@ -12,6 +12,11 @@
 //    session's type nothing;
 //  - the one line it logs when it types names the session and the choice and
 //    carries no text of the screen.
+//  - when the 5 s cap ends a tab that was not answered, noteQuitCapped logs ONE
+//    line of counts: the tries made, the reads that failed, and whether any read
+//    held the question's title row (a yes or no), never a row of the screen, and
+//    none for a tab that was answered, one that ended by itself or one with no key
+//    that reads a screen.
 // Red on 05fa7f578: sendExitKeys typed every key blind (`onScreen` was never
 // read), so Enter went in at 800 ms whatever the screen showed.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -30,8 +35,8 @@ vi.mock('../../../src/main/remote-helper', () => ({
 vi.mock('../../../src/main/providers', () => ({ getProvider: () => ({ exitKeys: h.keys }) }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.logs.push(m) }, logWarn: (m: string) => { h.logs.push(m) }, logError: () => {}, logDebug: () => {} }))
 
-const { sendExitKeys, setSessionInputPorts } = await import('../../../src/main/session-input')
-const { readClaudeExitQuestion } = await import('../../../src/shared/claude-screen')
+const { sendExitKeys, noteQuitCapped, setSessionInputPorts } = await import('../../../src/main/session-input')
+const { readClaudeExitQuestion, claudeExitQuestionTitleShown } = await import('../../../src/shared/claude-screen')
 
 type Run = Parameters<typeof sendExitKeys>[1]
 const DOT = String.fromCharCode(0xb7)
@@ -43,6 +48,11 @@ const QUESTION_ROWS = rows([
   '  > 1. Exit and stop tasks', '    2. Move to background and exit', '    3. Stay', `  enter to confirm ${DOT} esc to cancel`,
 ])
 const PROMPT_ROWS = rows(['  Ran 1 shell command', '', 'x'.repeat(60), '>', 'x'.repeat(60)])
+/** The same question with "Stay" marked: its title is on screen and the reader reads false. */
+const STAY_ROWS = rows([
+  '  Background work is running', '  The following will stop when you exit:', `  shell ${DOT} qx background`,
+  '    1. Exit and stop tasks', '    2. Move to background and exit', '  > 3. Stay', `  enter to confirm ${DOT} esc to cancel`,
+])
 
 const SID = 'quit-1'
 let current: unknown
@@ -60,7 +70,7 @@ const LIST = [
   { data: '\x1b', atMs: 0 },
   { data: '\x03', atMs: 100 },
   { data: '/exit\r', atMs: 300 },
-  { data: '\r', atMs: 800, retryAtMs: [1600, 2400, 3200, 4000], onScreen: (lines: never) => readClaudeExitQuestion(lines), typedBecause: 'asked about its background work at the quit: Exit and stop tasks' },
+  { data: '\r', atMs: 800, retryAtMs: [1600, 2400, 3200, 4000], onScreen: (lines: never) => readClaudeExitQuestion(lines), titleOnScreen: (lines: never) => claudeExitQuestionTitleShown(lines), typedBecause: 'asked about its background work at the quit: Exit and stop tasks' },
 ]
 
 /** A terminal run that records what is written to it, with a holder screen read of its own, or none. */
@@ -163,5 +173,86 @@ describe('sendExitKeys: a key that waits for the run\'s screen', () => {
     answers[0](QUESTION_ROWS)
     await vi.advanceTimersByTimeAsync(10)
     expect(r.writes).toEqual(['\x1b', '\x03', '/exit\r', '\r'])
+  })
+})
+
+describe('noteQuitCapped: the one line a capped, unanswered tab leaves', () => {
+  const said = (): string[] => h.logs.filter((l) => l.startsWith('[quit-keys]') && l.includes('the cap ended'))
+
+  it('a tab at its prompt: 5 tries, none failed, the title not seen; one line, no row of any screen in it', async () => {
+    const r = run(async () => PROMPT_ROWS)
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    noteQuitCapped(SID, r.proc)
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toContain(SID)
+    expect(said()[0]).toMatch(/5 tries, 0 reads failed, the question's title was not on a screen read/)
+    expect(said()[0]).not.toContain('Ran 1 shell command')
+  })
+
+  it('a tab whose question shows another choice marked: the title was seen, which is what a reader that reads false looks like', async () => {
+    const r = run(async () => STAY_ROWS)
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(r.writes).toEqual(['\x1b', '\x03', '/exit\r'])
+    noteQuitCapped(SID, r.proc)
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toMatch(/5 tries, 0 reads failed, the question's title was on a screen read/)
+    expect(said()[0]).not.toContain('qx background')
+    expect(said()[0]).not.toContain('Stay')
+  })
+
+  it('a tab whose reads fail, throw or do not exist counts each try as a failed read', async () => {
+    for (const screen of [() => Promise.reject(new Error('no connection')), () => { throw new Error('no connection') }, undefined]) {
+      h.logs.length = 0
+      const r = run(screen as never)
+      current = r.proc
+      sendExitKeys(SID, r.proc, 'claude')
+      await vi.advanceTimersByTimeAsync(4999)
+      noteQuitCapped(SID, r.proc)
+      expect(said(), String(screen)).toHaveLength(1)
+      expect(said()[0], String(screen)).toMatch(/5 tries, 5 reads failed, the question's title was not on a screen read/)
+    }
+  })
+
+  it('a check that throws counts as a failed read', async () => {
+    h.keys = [{ data: '\r', atMs: 100, retryAtMs: [200], onScreen: () => { throw new Error('a reader that fails') } }]
+    const r = run(async () => QUESTION_ROWS)
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(1000)
+    noteQuitCapped(SID, r.proc)
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toMatch(/2 tries, 2 reads failed/)
+  })
+
+  it('a tab that was answered leaves no line, and a tab asked twice leaves one', async () => {
+    const answered = run(async () => QUESTION_ROWS)
+    current = answered.proc
+    sendExitKeys(SID, answered.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(answered.writes).toEqual(['\x1b', '\x03', '/exit\r', '\r'])
+    noteQuitCapped(SID, answered.proc)
+    expect(said()).toEqual([])
+    const r = run(async () => PROMPT_ROWS)
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    noteQuitCapped(SID, r.proc)
+    noteQuitCapped(SID, r.proc)
+    expect(said()).toHaveLength(1)
+  })
+
+  it('a run with no key that reads a screen, and a run sendExitKeys never saw, leave no line', async () => {
+    h.keys = [{ data: '\x1b', atMs: 0 }, { data: '\x03', atMs: 100 }]
+    const r = run(async () => PROMPT_ROWS)
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    noteQuitCapped(SID, r.proc)
+    noteQuitCapped(SID, run().proc)
+    expect(said()).toEqual([])
   })
 })

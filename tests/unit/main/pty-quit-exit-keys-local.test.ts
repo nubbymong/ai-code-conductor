@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   otherChildren: [] as string[],
   /** The holder's screen read of a tab the session helper holds (HelperPty.screenRead), or none: a tab node-pty started has none. */
   screenRead: undefined as (() => Promise<unknown>) | undefined,
+  /** Every line the app's log was given. */
+  logs: [] as string[],
 }))
 
 vi.mock('electron', () => ({
@@ -73,7 +75,7 @@ vi.mock('child_process', async (importOriginal) => {
     fork: refuse as unknown as typeof real.fork,
   }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.logs.push(m) }, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
@@ -197,6 +199,7 @@ beforeEach(() => {
   h.ptys.length = 0
   h.otherChildren.length = 0
   h.screenRead = undefined
+  h.logs.length = 0
   registerClaude()
 })
 afterEach(() => {
@@ -494,5 +497,87 @@ describe('quitting with a Claude Code that asks about its background work', () =
     expect(pty.writes).toEqual([])
     expect(pty.kills).toBe(1)
     expect(held.reads()).toBe(0)
+  })
+
+  // The beta's log is where the reader is proved on real held screens, so a tab the 5 s cap kills without an
+  // answer says why in one line of counts: the tries made, the reads that failed, and whether the question's
+  // title was on any screen read (a yes or no, never a row). A reader that reads false on a real question
+  // is "0 reads failed, the title was on a screen read"; a usage-limit screen or a prompt is "was not".
+  // Mutation to prove these can fail: do not log it at the cap (the first three go red); log it for a tab
+  // that was answered (the answered case goes red).
+  describe('the line a capped tab leaves', () => {
+    const capLines = (): string[] => h.logs.filter((l) => l.startsWith('[quit-keys]') && l.includes('the cap ended'))
+    const STAY = heldRows(marked(3))
+    /** Quit `id` with its tab never ending: the cap (5 s) ends it. */
+    async function capped(id: string): Promise<void> {
+      const pty = h.ptys[h.ptys.length - 1]
+      pty.writes.length = 0
+      void gracefulExitPty(id, 5000)
+      await vi.advanceTimersByTimeAsync(5000)
+    }
+
+    it('a tab at its prompt: killed at the cap, one line: 5 tries, 0 reads failed, the title not seen', async () => {
+      spawnPty(win, 'quit-claude', { cwd: project })
+      vi.advanceTimersByTime(1000)
+      hold(PROMPT)
+      await capped('quit-claude')
+      expect(h.ptys[0].kills).toBe(1)
+      expect(h.logs.filter((l) => l.includes('Graceful exit timeout for quit-claude'))).toHaveLength(1)
+      expect(capLines()).toHaveLength(1)
+      expect(capLines()[0]).toContain('quit-claude')
+      expect(capLines()[0]).toMatch(/5 tries, 0 reads failed, the question's title was not on a screen read/)
+      expect(capLines()[0]).not.toContain('Ran 1 shell command')
+    })
+
+    it('a tab whose question shows Stay marked: the title was seen, and no Enter went in', async () => {
+      spawnPty(win, 'quit-claude', { cwd: project })
+      vi.advanceTimersByTime(1000)
+      hold(STAY)
+      await capped('quit-claude')
+      expect(h.ptys[0].writes).toEqual(CLAUDE_EXIT_KEYS)
+      expect(capLines()).toHaveLength(1)
+      expect(capLines()[0]).toMatch(/5 tries, 0 reads failed, the question's title was on a screen read/)
+      expect(capLines()[0]).not.toContain('qx background')
+    })
+
+    it('a tab with no held screen (node-pty started it): every try a failed read', async () => {
+      spawnPty(win, 'quit-claude', { cwd: project })
+      vi.advanceTimersByTime(1000)
+      h.screenRead = undefined
+      await capped('quit-claude')
+      expect(capLines()).toHaveLength(1)
+      expect(capLines()[0]).toMatch(/5 tries, 5 reads failed, the question's title was not on a screen read/)
+    })
+
+    it('a tab that was answered and still did not end at the cap leaves no such line, and one that ended by itself none', async () => {
+      spawnPty(win, 'quit-claude', { cwd: project })
+      vi.advanceTimersByTime(1000)
+      hold(QUESTION)
+      await capped('quit-claude')
+      expect(h.ptys[0].writes).toEqual(WITH_ENTER)
+      expect(capLines()).toEqual([])
+      h.logs.length = 0
+      spawnPty(win, 'quit-claude', { cwd: project })
+      vi.advanceTimersByTime(1000)
+      hold(PROMPT)
+      const pty = h.ptys[h.ptys.length - 1]
+      void gracefulExitPty('quit-claude', 5000)
+      await vi.advanceTimersByTimeAsync(500)
+      for (const cb of pty.exits.slice()) cb({ exitCode: 0 })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(capLines()).toEqual([])
+    })
+
+    it('a Codex session and a terminal tab leave no such line', async () => {
+      registerCodex()
+      spawnPty(win, 'quit-codex', { cwd: project, provider: 'codex', codexOptions: { permissionsPreset: 'standard' }, codexLaunch: preparedLaunch() } as never)
+      vi.advanceTimersByTime(1000)
+      hold(QUESTION)
+      await capped('quit-codex')
+      spawnPty(win, 'quit-tab', { shellOnly: true, cwd: project })
+      vi.advanceTimersByTime(1000)
+      await capped('quit-tab')
+      expect(capLines()).toEqual([])
+    })
   })
 })
