@@ -433,7 +433,8 @@ export interface AppSettings {
    *  (readConfig('settings').loggingOffProviders); an id it does not know is kept and does nothing. */
   loggingOffProviders?: string[]
   /** LOGS40 PR 4: index a conversation's subagents (the sidechain messages). Absent = on; false applies to
-   *  conversations started after the change (a run already going keeps what it started with). */
+   *  sessions started after the change (a run already going keeps what it started with, even if a new tab resumes
+   *  its conversation). */
   loggingSubagents?: boolean
   /** LOGS40 PR 4: Keep for. The conversations older than this many days (365, 90 or 30) are deleted from the index,
    *  in steps, when the app starts and when this is changed; null or absent = Forever. Only the app's own index rows

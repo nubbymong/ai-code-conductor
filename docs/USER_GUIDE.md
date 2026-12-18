@@ -1390,15 +1390,20 @@ while indexing is off is never indexed, and a conversation a session resumes
 carries on in the index where it left off, for Claude and Codex alike. The same
 group has an **Index** row for each assistant (one assistant left out the same
 way), **Index subagents** (what a conversation's subagents wrote; turning it
-off applies to conversations started after) and **Size** with **Reclaim space**,
-which gives the index's unused room back to the drive and shows its size before
-and after, or says **Not enough room** with how much it needs.
+off applies to sessions started after) and **Size** with **Reclaim space**,
+which gives the index's unused room back to the drive and says how much it
+freed, or says **Not enough room** with how much it needs, and **Delete all**,
+which empties the index after a dialog. A row is shown for the assistants you use.
+With **Logging** off the group keeps only Logging and Size, with Delete all: the
+Logs page cannot be opened then.
 
 **Keep for** (same group) removes the conversations older than 1 year, 90 days
 or 30 days from the index; **Forever**, the default, removes none. Choosing a
-shorter time opens a dialog that says how many conversations it takes, with
-**Export first** (those conversations as Markdown files, in a folder you pick),
-**Delete** and **Cancel**; a longer time saves at once. It never touches a
+shorter time always opens a dialog that says how many conversations it takes
+(it can be none), with **Export first** (those conversations as Markdown files,
+in a folder you pick), **Delete** and **Cancel**; a longer time saves at once.
+**Keep for** is off until the conversations are built (the first start after an
+update), as they cannot be counted before then. It never touches a
 conversation you are in now and never runs on a timer: it works in small steps
 when you choose it and when the app starts. It deletes the app's index only. A
 conversation that Claude Code's or Codex's own files no longer hold exists
