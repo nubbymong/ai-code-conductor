@@ -23,7 +23,7 @@ import { resolveDefaultPanelTab, type PanelTab } from './sidebar/sessionsPanelSt
 import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
 import { Segmented } from './rows/RowParts'
-import { choiceOfPins, type PinsChoice } from '../lib/titleStatus'
+import { choiceOfPins, statusGroupIdsOn, type PinsChoice } from '../lib/titleStatus'
 import { trackUsage } from '../stores/tipsStore'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
@@ -1588,7 +1588,9 @@ function FontSizeTab({ settings, save }: {
  */
 function TitleBarStatusesField() {
   const pins = useSettingsStore((s) => s.settings.statusPins)
-  const choice = choiceOfPins(pins)
+  const claudeEnabled = useSettingsStore((s) => s.settings.claudeEnabled)
+  const codexEnabled = useSettingsStore((s) => s.settings.codexEnabled)
+  const choice = choiceOfPins(pins, statusGroupIdsOn({ claudeEnabled, codexEnabled }))
   return (
     <Field label="Title bar statuses">
       <Segmented<PinsChoice | 'mix'>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { BrandMark } from '../components/BrandMark'
-import { choiceOfPins, type PinsChoice } from '../lib/titleStatus'
+import { choiceOfPins, statusGroupIdsOn, type PinsChoice } from '../lib/titleStatus'
 import { useSettingsStore, writePinsChoice } from '../stores/settingsStore'
 
 /**
@@ -73,7 +73,10 @@ function Strip() {
 }
 
 export function StatusesStep({ onNext, onBack }: { onNext: () => void; onBack?: () => void }) {
-  const [choice, setChoice] = useState<PinsChoice | null>(() => choiceOfPins(useSettingsStore.getState().settings.statusPins))
+  const [choice, setChoice] = useState<PinsChoice | null>(() => {
+    const settings = useSettingsStore.getState().settings
+    return choiceOfPins(settings.statusPins, statusGroupIdsOn(settings))
+  })
   const refs = useRef<Partial<Record<PinsChoice, HTMLButtonElement | null>>>({})
 
   const onGroupKey = (e: KeyboardEvent<HTMLDivElement>) => {

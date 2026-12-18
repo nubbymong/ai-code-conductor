@@ -165,7 +165,7 @@ describe('title-bar fold: the provider groups', () => {
 // 2.1.3-beta.40 (lane STAT40, PR 3): the setup page and the Settings row read the pins over the groups the bar has
 // (lib/titleStatus.ts statusGroupIdsOn), so that list must be the bar's own for every pair of assistants that are on.
 describe('the groups the pins are read over are the groups the bar draws', () => {
-  const barGroups = () => [...container.querySelectorAll('[data-testid^="status-group-"]')].map((e) => e.getAttribute('data-testid')!.slice('status-group-'.length))
+  const barGroups = () => [...container.querySelectorAll('[data-testid^="status-group-"]')].map((e) => e.getAttribute('data-testid')!.slice('status-group-'.length)).filter((id) => !id.endsWith('-logo'))
 
   const cases: Array<[string, Record<string, unknown>]> = [
     ['Claude Code only (the default)', {}],
