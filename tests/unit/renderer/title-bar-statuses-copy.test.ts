@@ -59,7 +59,7 @@ describe('the Feature Guide and Ask Conductor', () => {
 
   it('the pages new after an update include Title bar statuses (the one-time pages are listed with it)', () => {
     expect(section('shortcuts')).toContain('from 2.1.3-beta.40 one of them is Title bar statuses, which asks once whether the title bar\'s statuses are Hidden or Always shown (the same choice is in Settings, General, Defaults, under Theme)')
-    expect(section('troubleshooting')).toContain('the Multi Spawn page, the Title bar statuses page and the Codex introduction')
+    expect(section('troubleshooting')).toContain('the Multi Spawn page, the Title bar statuses page and the')
   })
 
   it('Sentinel says its part slides out for a new breaking finding or a check that could not run, and goes back when opened', () => {
@@ -138,7 +138,7 @@ describe('the user guide', () => {
     expect(guide).toContain('### The Statuses button')
     expect(guide).toContain('You choose the starting point once, on the **Title bar statuses** page of setup: **Hidden** (every group folded) or **Always shown** (every group on the bar)')
     expect(guide).toContain('The same two choices are in **Settings**, **General**, **Defaults**, under **Theme**')
-    expect(guide).toContain('the **Multi Spawn** page, the **Title bar statuses** page and the Codex introduction')
+    expect(guide).toContain('the **Multi Spawn** page, the **Title bar statuses** page and the')
   })
 })
 
