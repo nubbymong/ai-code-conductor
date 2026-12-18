@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Delete is in the open conversation's More and Delete all is in the page's More, each asking in the app's own dialog. Delete is off for a conversation that is live. Deleting a conversation removes its hidden copies with it, and Clear all is now Delete all.
 - A command you ran, a background result, an interruption, a compaction and a context line are one quiet line each in a transcript, with their kind and time. A transcript that is on its way is grey bars, and one that could not be read says Could not load, with Retry.
 - The first start after this update builds the conversations once, in the background, and asks nothing. The list is grey bars while it runs and opens on the latest conversation when it ends; a search typed meanwhile waits for it, and if it stops on an error the list says Could not load, with Retry.
+- The context bars on the session cards and in the status strip, and the 5h and 7d bars, move by the whole percent they show. They used to follow the exact share, which changes on every status line, so a working session made the window redraw its sidebar on every frame.
 
 ### Fixed
 - Tokenomics keeps the sessions you loaded with Load more when you leave its page and come back to it: it used to show the first 50 again. The figures and the rows are still read afresh each time the page is shown.
