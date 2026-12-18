@@ -65,10 +65,10 @@ export function dayKey(ts: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 }
 
-/** "Sun 13 Dec", with the year ("Sat 13 Dec 2025") when it is not the year of `now`. */
-export function dayLabel(ts: number, now: number = Date.now()): string {
+/** "Sun 13 Dec", with the year ("Sat 13 Dec 2025") when it is not the year of `now`, or always (`yearAlways`: a file read years later). */
+export function dayLabel(ts: number, now: number = Date.now(), yearAlways = false): string {
   const d = new Date(ts)
-  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`
+  const year = !yearAlways && d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${year}`
 }
 
@@ -123,6 +123,8 @@ export interface WalkOptions {
   atEnd?: boolean
   /** The day (as dayKey gives it) the rows before these ended on: a part of a long conversation that goes on from it has no day line of its own for it. */
   afterDay?: string | null
+  /** Every day line names its year (an export is read years later); the page leaves it out for this year. */
+  yearAlways?: boolean
 }
 
 /**
@@ -142,7 +144,7 @@ export function walkRows(rows: readonly LogRow[], now: number = Date.now(), opts
     if (k === day) return
     day = k
     // the row's place in the key: rows that step back across midnight read the same day twice, and no two items may share a key
-    out.push({ type: 'day', key: `day:${k}#${seq}`, label: dayLabel(ts, now), ts })
+    out.push({ type: 'day', key: `day:${k}#${seq}`, label: dayLabel(ts, now, opts.yearAlways === true), ts })
   }
   const flush = (): void => {
     for (const d of pending) {
@@ -200,13 +202,15 @@ export interface PlainOptions {
   atEnd?: boolean
   /** The day the rows before these ended on (see walkRows). */
   afterDay?: string | null
+  /** Every day line names its year (see walkRows). */
+  yearAlways?: boolean
 }
 
 /** The lines of Plain for these rows: one a prompt or a reply, one a tool call, one a quiet kind, one a boundary. */
 export function buildPlainLines(rows: readonly LogRow[], opts: PlainOptions): PlainLine[] {
   const picked = opts.picked ? rowKey(opts.picked) : null
   const out: PlainLine[] = []
-  for (const it of walkRows(rows, opts.now, { atEnd: opts.atEnd, afterDay: opts.afterDay })) {
+  for (const it of walkRows(rows, opts.now, { atEnd: opts.atEnd, afterDay: opts.afterDay, yearAlways: opts.yearAlways })) {
     if (it.type === 'day') {
       out.push({ key: it.key, type: 'boundary', time: '', who: '', text: it.label, boundary: 'day', marked: false, ts: it.ts })
       continue

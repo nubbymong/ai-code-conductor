@@ -73,8 +73,9 @@ export function jsonHead(title: string, provider: string | undefined): string {
   return `{"title":${JSON.stringify(title)},${provider ? `"provider":${JSON.stringify(provider)},` : ''}"messages":[\n`
 }
 
-/** A part of the rows of a JSON export, as stored; `first`: nothing was written of the list before it. */
-export function jsonRows(rows: readonly LogRow[], first: boolean): string {
+/** A part of the rows of a JSON export, as stored (a mark the page makes up, with an idx below 0, is not a stored row); `first`: nothing was written of the list before it. */
+export function jsonRows(all: readonly LogRow[], first: boolean): string {
+  const rows = all.filter((r) => r.idx >= 0)
   if (rows.length === 0) return ''
   const items = rows.map((r) => JSON.stringify({ ts: r.ts, role: r.role, kind: r.kind, content: r.content, toolName: r.toolName, toolMeta: r.toolMeta, provider: r.provider }))
   return `${first ? '' : ',\n'}${items.join(',\n')}`
@@ -83,31 +84,52 @@ export function jsonRows(rows: readonly LogRow[], first: boolean): string {
 /** The end of a JSON export. */
 export const JSON_TAIL = '\n]}\n'
 
+/** What stands between two of the last messages in the opening text: the text is one line, so a mark says where one ends. */
+const SEP = ' | '
+const INTRO = 'Continuing an earlier conversation.'
+/** A control character (C0, DEL, C1) or a line or paragraph separator: none rides the question's route, on either harness. */
+const CONTROLS_RE = /[\p{Cc}\p{Zl}\p{Zp}]/gu
+/** Half of a surrogate pair: not Unicode, and the harness refuses it as an argument. */
+const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
+/** The words on one line: every break, control character and run of spaces is one space, a lone half of a pair is dropped. */
+function oneLine(text: string): string {
+  return text.replace(LONE_SURROGATE_RE, '').replace(CONTROLS_RE, ' ').replace(/\s+/g, ' ').trim()
+}
+
 /**
  * What a new tab opens with when the harness's own file for a conversation is gone: the summary the
  * harness kept, else the first prompt and the last 20 prompts and replies as Plain lines (the newest
  * stay when there is not room). At most START_FROM_MAX characters. Nothing when there is nothing to say.
+ *
+ * ONE line: the text rides the question's route (askPrompt), and that route takes no control character on
+ * either harness (the typed one refuses the first line break and types nothing). Each message is one
+ * stretch of words, the messages are apart by a mark (SEP), and the harness's own words keep their text.
  */
 export function startFromText(src: { summary: string | null; firstPrompt: string | null; lines: readonly PlainLine[] }): string {
-  const summary = src.summary?.trim() ?? ''
-  if (summary !== '') return cutText(`Continuing an earlier conversation. Its summary:\n\n${summary}`, START_FROM_MAX)
-  const first = src.firstPrompt?.trim() ?? ''
-  const talk = src.lines.filter((l) => l.type === 'prompt' || l.type === 'reply').slice(-START_FROM_LAST)
+  const summary = oneLine(src.summary ?? '')
+  if (summary !== '') return cutText(`${INTRO} Its summary: ${summary}`, START_FROM_MAX).trimEnd()
+  const first = oneLine(src.firstPrompt ?? '')
+  const talk = src.lines
+    .filter((l) => l.type === 'prompt' || l.type === 'reply')
+    .slice(-START_FROM_LAST)
+    .map((l) => oneLine(plainLineText(l)))
+    .filter((t) => t !== '')
   if (first === '' && talk.length === 0) return ''
   const head = first === ''
-    ? 'Continuing an earlier conversation. Its last messages:\n\n'
-    : `${cutText(`Continuing an earlier conversation. Its first prompt:\n\n${first}`, START_FROM_FIRST_MAX)}\n\nIts last messages:\n\n`
+    ? `${INTRO} Its last messages: `
+    : `${cutText(`${INTRO} Its first prompt: ${first}`, START_FROM_FIRST_MAX).trimEnd()}${SEP}Its last messages: `
   const kept: string[] = []
   let used = head.length
   for (let i = talk.length - 1; i >= 0; i--) {
-    const text = plainLineText(talk[i])
-    const room = START_FROM_MAX - used - (kept.length > 0 ? 1 : 0)
+    const text = talk[i]
+    const room = START_FROM_MAX - used - (kept.length > 0 ? SEP.length : 0)
     if (text.length > room) {
       if (kept.length === 0 && room > 0) kept.unshift(cutText(text, room))
       break
     }
     kept.unshift(text)
-    used += text.length + (kept.length > 1 ? 1 : 0)
+    used += text.length + (kept.length > 1 ? SEP.length : 0)
   }
-  return cutText(head + kept.join('\n'), START_FROM_MAX)
+  return cutText(head + kept.join(SEP), START_FROM_MAX).trimEnd()
 }
