@@ -46,16 +46,19 @@ export const CLOSE_WAIT_MS = 2_000
  */
 export const END_LIST_LIMIT_MS = 7_000
 /**
- * The first quit's wait. A first quit the app answers ended the app in 145-790 ms (CI run 50221260618, 7 closes with no tab open), so 1.5 s is
- * the room for a slow runner; one still held then is the close dialog, which a second quit goes through (the second quit ended the app 232-538 ms
- * later in 9 closes).
+ * The first quit's wait. A first quit the app answers ended the app in 145-790 ms (CI run 50221260618, 7 closes with no tab open; 179-304 ms and one of
+ * 1489 ms in the next two runs), so 2.5 s is the room for a slow runner; one still held then is the close dialog, which a second quit goes through. The
+ * probe sent that second quit at 2.5 s and it ended all 9 closes with tabs 232-538 ms later (window-motion, 8 tabs: 538 ms; cloud-agents, 4 tabs: 354 ms).
+ * At 1.5 s the same two specs were the ones nothing ended in 5 s (CI runs 50226136044 and 50231240331: the app log of the second shows the teardown
+ * reached the PTYs and the process then did not end in the 3.5 s left), so the second quit goes where it was shown to end the app.
  */
-export const QUIT_FIRST_WAIT_MS = 1_500
+export const QUIT_FIRST_WAIT_MS = 2_500
 /**
  * The second quit's wait. The two waits together are the 5 s the close always had (the close race of closeIsolatedApp), so the hook's sum is the same
- * (tests/unit/e2e-app-end.test.ts reads both).
+ * (tests/unit/e2e-app-end.test.ts reads both). The probe's slowest end after a second quit was 790 ms and the slowest here 3148 - 1514 = 1634 ms, so
+ * 2.5 s is the room.
  */
-export const QUIT_SECOND_WAIT_MS = 3_500
+export const QUIT_SECOND_WAIT_MS = 2_500
 /** How long the second quit's own return is waited for once the app has closed (Playwright finishes its own close after the process ends). */
 const QUIT_RETURN_WAIT_MS = 500
 /** How much of a command line is kept, and how many of the other processes are named. */
