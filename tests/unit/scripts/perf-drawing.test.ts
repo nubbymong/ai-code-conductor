@@ -418,6 +418,14 @@ describe('the names a merge with the hooks lane keeps free', () => {
     }
   })
 
+  it("gives the drawing run's defaults the key the hooks lane reads from every defaults object, set to none", () => {
+    // The hooks lane adds hooksAt to the B1, probes and day defaults and reads D.hooksAt for each run: a drawing run has no hooks pairs.
+    const src = lines('run-matrix.cjs').join('\n')
+    const defaults = /const DRAWING = Object\.freeze\(\{\n {2}defaults: Object\.freeze\(\{([^}]*)\}\)/.exec(src)
+    expect(defaults).not.toBeNull()
+    expect(defaults![1]).toMatch(/\bhooksAt: 'none'/)
+  })
+
   it("keeps parseOptions's own defaults named D, which the hooks lane's lines read", () => {
     const src = lines('run-matrix.cjs')
     const from = src.findIndex((l) => /^function parseOptions\(/.test(l))
