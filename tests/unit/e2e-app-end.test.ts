@@ -266,7 +266,7 @@ describe('the close helper', () => {
   })
 
   it('watches before the close, reads after the tree kill, and before the data dir goes; it ends nothing the reading names', () => {
-    const order = ['watchClose(child)', 'a.app.close()', 'killProcessTree(pid)', 'a.app.process().kill()', 'await readAppEnd(', 'fs.rmSync(a.dataDir'].map((s) => fn.indexOf(s))
+    const order = ['watchClose(child)', 'a.app.close()', 'killProcessTree(pid, ', 'a.app.process().kill()', 'await readAppEnd(', 'fs.rmSync(a.dataDir'].map((s) => fn.indexOf(s))
     expect(order.every((i) => i >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(readFileSync(resolve(__dirname, '../e2e/helpers/app-end.ts'), 'utf8')).not.toMatch(/process\.kill|\.kill\(|Stop-Process/)

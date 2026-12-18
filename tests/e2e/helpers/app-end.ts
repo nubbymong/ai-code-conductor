@@ -21,7 +21,7 @@
  * (tests/unit/e2e-app-end.test.ts). What it prints goes into a public CI log,
  * so each command line goes through the scrub the caller gives (launch-evidence.ts).
  */
-import { execFile } from 'child_process'
+import { execFile, execFileSync } from 'child_process'
 import path from 'path'
 
 /**
@@ -136,6 +136,35 @@ export function survivors(rows: readonly Running[], of: { appPid: number; ended:
     if (place) out[place].push(r)
   }
   return out
+}
+
+/**
+ * The app's vision browser, by its main process: the app starts it (vision-manager.ts buildBrowserLaunchArgs) with a debug port and a profile
+ * folder of its own, `<chrome|edge>-debug-<port>`, and its other processes carry no debug port. The user's own browser names neither.
+ */
+export function isVisionBrowserMain(r: Running): boolean {
+  return /--remote-debugging-port=\d+/.test(r.args) && /--user-data-dir=.*?(chrome|edge)-debug-\d+/.test(r.args)
+}
+
+/**
+ * The vision browsers under the app (Linux and macOS): the app starts one `detached: true`, which there is a session and process group of its own,
+ * so the group kill of the end (electron-app.ts killProcessTree) misses it, and once the app is gone it is handed to init. So it is found by its
+ * parent chain from a list read BEFORE the kill. `of` is as for `survivors`, with no ids ended.
+ */
+export function visionBrowsersUnder(rows: readonly Running[], of: { appPid: number; since: number; self: number; orphans?: number }): Running[] {
+  return survivors(rows, { ...of, ended: [] }).under.filter(isVisionBrowserMain)
+}
+
+/** The longest the synchronous read of the process list on Linux and macOS may take (killProcessTree has no taskkill there, whose own limit is longer). */
+export const PROCESS_READ_LIMIT_MS = 5_000
+
+/** Linux and macOS: every process now, read at once, as the kill that follows cannot wait. A list that cannot be read is none. */
+export function listRunningNow(limitMs: number = PROCESS_READ_LIMIT_MS): Running[] {
+  try {
+    return parsePosixRunning(execFileSync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'args='], { encoding: 'utf8', timeout: limitMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'ignore'] }))
+  } catch {
+    return []
+  }
 }
 
 const when = (at: number): string => (at > 0 ? new Date(at).toISOString() : 'at a time not known')
