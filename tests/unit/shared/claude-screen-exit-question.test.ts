@@ -110,6 +110,40 @@ describe('readClaudeExitQuestion: every other screen reads false (Enter is typed
     expect(readClaudeExitQuestion(screen([...CONVERSATION, ...two]))).toBe(false)
   })
 
+  it('reads false when two choices are marked, whichever order they come in (the last one marked is "Exit and stop tasks")', () => {
+    const lines = question(1)
+    lines[4] = '  > 2. Move to background and exit'
+    lines[5] = '  > 1. Exit and stop tasks'
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...lines]))).toBe(false)
+  })
+
+  it('reads false when a row led by a pointer sits among the tasks listed (another picker over it)', () => {
+    const lines = question(1)
+    lines.splice(3, 0, '  > a focused row that is no task')
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...lines]))).toBe(false)
+  })
+
+  it('reads false when anything but the choices sits among them (a screen this reader was not written for)', () => {
+    const lines = question(1)
+    lines.splice(5, 0, '       a note under the first choice')
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...lines]))).toBe(false)
+  })
+
+  it('reads false for a listing longer than the question is drawn with (tasks past the bound, choices past the bound)', () => {
+    const tasks = Array.from({ length: 26 }, (_, i) => `  shell ${DOT} task ${i}`)
+    const long = question(1)
+    long.splice(3, 1, ...tasks)
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...long], 50))).toBe(false)
+    const fewer = question(1)
+    fewer.splice(3, 1, ...tasks.slice(0, 20))
+    fewer.splice(fewer.length - 1, 0, ...Array.from({ length: 10 }, (_, i) => `    ${i + 4}. Another choice ${i}`))
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...fewer], 50))).toBe(false)
+    // The same with the listing inside the bounds is read.
+    const ok = question(1)
+    ok.splice(3, 1, ...tasks.slice(0, 20))
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...ok], 50))).toBe(true)
+  })
+
   it('reads false at an idle prompt, with and without unsent text, and with the footer under it', () => {
     const footer = `  ${String.fromCharCode(0x23f5).repeat(2)} auto mode on (shift+tab to cycle) ${DOT} ${String.fromCharCode(0x2190)} for agents`
     expect(readClaudeExitQuestion(screen([...CONVERSATION, RULE, '>', RULE, footer]))).toBe(false)
