@@ -24,6 +24,7 @@ const { signOf, readSign } = await import('../../../src/renderer/lib/sessionSign
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { useActiveStore } = await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 composeRendererProviders()
 
 const DOT = String.fromCharCode(0xb7)
@@ -128,8 +129,30 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
   beforeEach(() => {
     useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() })
     useSessionStore.setState({ sessions: [] } as never)
+    useTabLinkStore.setState({ links: {} })
   })
   afterEach(() => { for (const u of unregister.splice(0)) u() })
+
+  // Round 2 (the check's MINOR 4; design K3: "Link not up (tabLinkStore): nothing known"). A tab re-attaching to a kept
+  // session, restarting, or whose link is off shows what its terminal last drew, not what its session does now: a
+  // screen that showed a turn would say working for good, and Tell on it would fail. Nothing of the screen is read.
+  it.each(['off', 'attaching', 'restarting'] as const)('a tab whose link is %s reads as nothing known: no screen, no count, output moving only', (state) => {
+    unregister.push(registerScreenReader('lk', () => [...S.BUSY.slice(0, -1), S.plain('  ? for shortcuts   3 background tasks')]))
+    expect(live(readSign({ id: 'lk', ...claude })), 'the control: the link up reads the screen').toMatchObject({ working: true, background: 3, screen: true })
+    useTabLinkStore.getState().set('lk', state)
+    useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set(['lk']) })
+    expect(readSign({ id: 'lk', ...claude }), 'nor is the Watchdog\'s flag, read off the same session').toEqual({ kind: 'live', working: false, background: 0, screen: false })
+    useActiveStore.setState({ activeIds: new Set(['lk']), subflowIds: new Set() })
+    expect(readSign({ id: 'lk', ...claude })).toEqual({ kind: 'live', working: true, background: 0, screen: false })
+    useTabLinkStore.getState().set('lk', null)
+    expect(live(readSign({ id: 'lk', ...claude }))).toMatchObject({ working: true, background: 3, screen: true })
+  })
+
+  it('another tab\'s link does not change this one\'s read', () => {
+    unregister.push(registerScreenReader('mine', () => S.BUSY))
+    useTabLinkStore.getState().set('theirs', 'off')
+    expect(live(readSign({ id: 'mine', ...claude }))).toMatchObject({ working: true, screen: true })
+  })
 
   it('reads the tab\'s own registered screen, and its title', () => {
     unregister.push(registerScreenReader('t1', () => codexScreen(), () => SPIN_TITLE))

@@ -34,6 +34,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useRestartFlowStore } = await import('../../../src/renderer/stores/restartFlowStore')
 const { useCloseTellStore } = await import('../../../src/renderer/stores/closeTellStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { RESTART_WORDS, tellWords } = await import('../../../src/renderer/lib/restartControl')
 const { MACHINE_ACTIONS } = await import('../../../src/shared/machine-reason-words')
 const { GO_TO_SESSION_EVENT } = await import('../../../src/renderer/lib/goToSession')
@@ -88,6 +89,7 @@ beforeEach(() => {
   useHostAccountsStore.setState({ machines: [{ did: DID, name: 'rocky-box (ops@rocky.lan:22)', target: 'ops@rocky.lan:22', label: 'rocky-box' }], loaded: true } as never)
   useRestartFlowStore.setState({ told: {}, warning: {} })
   useCloseTellStore.setState({ told: {} })
+  useTabLinkStore.setState({ links: {} })
   useSessionStore.setState({ sessions: [A, B, C, KEPT, SHELL] } as never)
   on = { keep: vi.fn(), all: vi.fn(), cancel: vi.fn() }
 })
@@ -249,6 +251,19 @@ describe('focus, tint, and what is live', () => {
     await tick(3000)
     expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['b'])
     expect(active()).toBe('close-dialog-save')
+  })
+
+  it('a tab whose link is not up (re-attaching) is no row for what its terminal last drew; once up, it is read again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    show('a', S.BUSY)
+    useTabLinkStore.getState().set('a', 'attaching')
+    await open('close', [A, B])
+    expect(rows()).toHaveLength(0)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+    act(() => { useTabLinkStore.getState().set('a', null) })
+    await tick(3000)
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a'])
+    expect(part('a', 'state').textContent).toBe('working')
   })
 
   it('output that starts moving is a row at once, without waiting for the 3 s read', async () => {
