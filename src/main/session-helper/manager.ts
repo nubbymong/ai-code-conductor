@@ -2044,7 +2044,7 @@ export class SessionHelperManager implements MachinesSource {
       if (this.claudeVersionUnknownLaunches > this.claudeVersionUnknownSaid) {
         const n = this.claudeVersionUnknownLaunches
         this.claudeVersionUnknownSaid = n
-        this.deps.log(`[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read were written without the program form; the later ones read it`)
+        this.deps.log(`[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read ${n === 1 ? 'was' : 'were'} written without the program form; the later ones read it`)
       }
       return asked
     }
