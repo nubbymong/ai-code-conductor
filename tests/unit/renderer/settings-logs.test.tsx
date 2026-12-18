@@ -581,6 +581,45 @@ describe('Settings, General: the Logs group', () => {
     expect(deleteDialog()!.textContent).toContain('All conversations')
   })
 
+  // ---- the group's own Delete all dialog is the shared DeleteDialog: it is pinned here, as the Logs page pins it there ----
+  it('the Delete all dialog takes focus on Cancel (never on the red Delete all), keeps Tab inside it, and gives focus back to Delete all when it closes', async () => {
+    await render()
+    const opener = byId('settings-logs-delete-all')
+    opener.focus()
+    await press(opener)
+    expect(document.activeElement).toBe(inDialog('Cancel'))
+    const del = inDialog('Delete all')!
+    del.focus()
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { del.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(true)
+    expect(deleteDialog()!.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(del)
+    await press(inDialog('Cancel')!)
+    expect(deleteDialog()).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('Escape closes the Delete all dialog and gives focus back to Delete all, but not while it deletes', async () => {
+    let done: (v: unknown) => void = () => {}
+    api.clearAll.mockReturnValue(new Promise((r) => { done = r }))
+    await render()
+    const opener = byId('settings-logs-delete-all')
+    opener.focus()
+    await press(opener)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(deleteDialog()).toBeNull()
+    expect(document.activeElement).toBe(opener)
+    expect(api.clearAll).not.toHaveBeenCalled()
+    await press(opener)
+    await press(inDialog('Delete all')!)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(deleteDialog()).not.toBeNull()
+    await act(async () => { done({ deletedRuns: 5, deletedMessages: 100 }); await Promise.resolve() })
+    await flush()
+    expect(deleteDialog()).toBeNull()
+  })
+
   // ---- the Keep for dialog is modal: a keyboard and a screen reader are put inside it and put back ----
   it('the Keep for dialog takes focus on Cancel (never on the red Delete), keeps Tab inside it, and gives focus back to Keep for when it closes', async () => {
     await render()
