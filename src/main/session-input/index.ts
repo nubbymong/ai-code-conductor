@@ -859,7 +859,11 @@ function exitKeysOf(agent: ProviderId | null | undefined): readonly ExitKey[] {
  * Code's are Escape (cancel any pending input) at once, Ctrl-C (interrupt
  * anything) at 100 ms, then /exit and Enter at 300 ms, as before; Codex's are
  * Escape at once, Ctrl-C at 30 ms and Ctrl-C again at 1,500 ms, and no /exit
- * (providers/codex/index.ts says why). A session with no agent,
+ * (providers/codex/index.ts says why). Issue 803: Claude Code's also include
+ * Enter at 800 ms (again at 1,600 and 2,400 ms), a key that waits for the
+ * run's screen (screenKey below): typed once, and only when the tab's held
+ * screen shows the CLI's own "Background work is running" question with
+ * "Exit and stop tasks" marked, which `/exit` leaves open. A session with no agent,
  * or whose provider names none, gets none: its quit ends at gracefulExitPty's
  * timeout (gracefulExitPty hands a Terminal only SSH tab whose launch line the
  * app typed the SSH surface's provider, so that one keeps Claude Code's keys).
@@ -880,9 +884,58 @@ export function sendExitKeys(sessionId: string, proc: IPty, agent: ProviderId | 
     if (!live()) return
     try { proc.write(data) } catch { /* already gone */ }
   }
-  for (const { data, atMs } of exitKeysOf(agent)) {
+  for (const exitKey of exitKeysOf(agent)) {
+    const { data, atMs } = exitKey
+    if (exitKey.onScreen) {
+      // Issue 803: a key that waits for the run's own screen, at its time and at each retry.
+      const tryKey = screenKey(sessionId, proc, exitKey, live)
+      for (const at of [atMs, ...(exitKey.retryAtMs ?? [])]) setTimeout(tryKey, at)
+      continue
+    }
     if (atMs > 0) setTimeout(() => key(data), atMs)
     else key(data)
+  }
+}
+
+/**
+ * Issue 803: one try of a quit key that waits for the run's screen
+ * (ExitKey.onScreen), as a function to call at each of its times. It types the
+ * key once, at the first try whose read of the run's held screen
+ * (HelperPty.screenRead, the holder's own copy of what the program drew:
+ * the renderer's view may be hidden or at another size) passes the key's
+ * check, while `proc` is still the session's terminal process, both before
+ * the read and after it (a run can end while the read is on its way). It
+ * types nothing, and says nothing, for a tab through the session helper on
+ * ANOTHER machine (the quit's Enter goes only to a CLI this computer
+ * started: no SSH path is read or typed into), for a run with no holder read
+ * (node-pty started it; or its connection reads no screen now), for a read
+ * that fails or throws, and for a check that throws; none of these throws out
+ * of a timer. A read still on its way when the next try starts is not waited
+ * for: whichever answers first and passes types, and the once-only flag keeps
+ * the other from typing again. The one line it logs when it types names the
+ * session and the choice (ExitKey.typedBecause), never a row of the screen.
+ */
+function screenKey(sessionId: string, proc: IPty, key: ExitKey, live: () => boolean): () => void {
+  const check = key.onScreen
+  let typed = false
+  return () => {
+    if (typed || !check || !live()) return
+    if (isRemoteHelperTab(sessionId)) return
+    let answer: Promise<HeldScreenRows>
+    try {
+      const read = (proc as { readonly screenRead?: unknown }).screenRead
+      if (typeof read !== 'function') return
+      answer = Promise.resolve((read as () => Promise<HeldScreenRows>)())
+    } catch { return }
+    answer.then((screen) => {
+      if (typed || !live()) return
+      let asked = false
+      try { asked = check(screen.lines) === true } catch { return }
+      if (!asked) return
+      typed = true
+      try { proc.write(key.data) } catch { return /* already gone */ }
+      logInfo(`[quit-keys] ${sessionId}: typed Enter, ${key.typedBecause ?? 'the screen asked for it'}`)
+    }, () => { /* no screen could be read now: nothing is typed */ })
   }
 }
 
