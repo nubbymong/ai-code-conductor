@@ -125,7 +125,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: 
 
 const {
   launchBrowser, killSpawnedBrowser, stopGlobalVision, startGlobalVision, maybeAutoRelaunchBrowser, VisionManager,
-  refuseVisionStartsAtQuit, _resetVisionQuitForTest,
+  refuseVisionStartsAtQuit, _resetVisionQuitForTest, getGlobalManager, isGlobalVisionRunning,
   _setVisionOwnerPortsForTest, _setCdpForTest, _resetAutoRelaunchForTest, resetVisionRelaunchBreaker,
 } = await import('../../../src/main/vision-manager')
 const { startVisionAtBoot, applyVisionSwitch, _resetVisionSwitchForTest } = await import('../../../src/main/vision-switch')
@@ -507,6 +507,46 @@ describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a star
     gate.release()
     expect(await start).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
     expect(browsersRunning()).toEqual([])
+  })
+})
+
+describe.each([
+  ['a Stop', async () => { await stopGlobalVision() }],
+  ['the quit\'s end', async () => { killSpawnedBrowser() }],
+] as const)('%s lands while the manager is still starting', (_name, land) => {
+  // startGlobalVision assigns its manager only after manager.start, so a Stop that comes
+  // meanwhile finds no manager to stop; the manager then took its place with its 30 s heartbeat
+  // timer and its CDP socket, with no config, and vision read as running.
+  it('stops that manager and does not keep it', async () => {
+    const gate = sys.makeGate()
+    let asked = 0
+    _setCdpForTest(() => { asked++; return gate.promise.then(() => Promise.reject(new Error('no browser'))) })
+    const stopped = vi.spyOn(VisionManager.prototype, 'stop')
+    try {
+      const starting = startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
+      await until(() => asked === 1)
+      await land()
+      expect(stopped, 'the Stop had no manager to stop yet').not.toHaveBeenCalled()
+      gate.release()
+      await starting
+      expect(stopped, 'the manager that was starting is stopped').toHaveBeenCalledTimes(1)
+      expect(getGlobalManager()).toBeNull()
+      expect(isGlobalVisionRunning()).toBe(false)
+    } finally {
+      gate.release()
+      stopped.mockRestore()
+      await stopGlobalVision()
+    }
+  })
+
+  it('a start that nothing overtakes keeps its manager (control)', async () => {
+    _setCdpForTest(() => Promise.reject(new Error('no browser')))
+    try {
+      await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
+      expect(isGlobalVisionRunning()).toBe(true)
+    } finally {
+      await stopGlobalVision()
+    }
   })
 })
 
