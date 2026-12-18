@@ -1257,3 +1257,29 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
     expect(run(['--builds', 'a', 'b', 'c', 'd']).status).not.toBe(0)
   })
 })
+
+// 2.1.3-beta.40, DRAW40: the figure a drawing run's switches are judged by is the window and the GPU process together.
+describe('the figures a drawing reading is judged by', () => {
+  const D = req('./lib/drawing.cjs') as { compareSwitches: (r: unknown[]) => { rows: Array<Record<string, any>> } }
+  const figures = (R as unknown as { drawingFigures: (cell: Record<string, unknown>, counts: Record<string, unknown> | null) => Record<string, number | null> }).drawingFigures
+  const reading = (renderer: number | null, gpu: number | null, live = true) => ({ tag: 'n10-as-is-1', n: 10, sessionsLive: { min: live ? 10 : 7, max: 10 }, roles: [role('renderer', renderer, 'cycles'), role('gpu', gpu, 'cycles'), role('main', 3, 'cycles')], appCpu: {}, renderer: { layoutsPerSec: 72, recalcStylesPerSec: 90 } })
+  const counts = { kinds: { commit: { perSec: 64 }, frames: { perSec: 63 } } }
+
+  it('is the window and the GPU process together, with the counts of its trace', () => {
+    expect(figures(reading(80, 40), counts)).toMatchObject({ draw: 120, renderer: 80, gpu: 40, main: 3, layouts: 72, styles: 90, commits: 64, frames: 63 })
+  })
+
+  it('is not read when either process gave none, or a tab had no live terminal, and the counts are not read without a trace', () => {
+    expect(figures(reading(80, null), counts).draw).toBeNull()
+    expect(figures(reading(null, 40), counts).draw).toBeNull()
+    expect(figures(reading(80, 40, false), counts)).toMatchObject({ draw: null, renderer: null, gpu: null })
+    expect(figures(reading(80, 40), null)).toMatchObject({ draw: 120, commits: null, frames: null })
+  })
+
+  it('lets a switch that took both away count as proved against the readings on either side of it', () => {
+    const at = (sw: string | null, c: ReturnType<typeof reading>) => ({ switch: sw, figures: figures(c, counts) })
+    const { rows } = D.compareSwitches([at(null, reading(80, 40)), at('no-effects', reading(60, 20)), at(null, reading(84, 38))])
+    expect(rows[0].figures.draw).toEqual({ asIs: 121, off: 80, taken: 41, spread: 2 })
+    expect(rows[0].verdict).toBe('proved')
+  })
+})
