@@ -6,6 +6,10 @@ never seen in a run, and unmeasured: a headless Chrome is about 9 processes and 
 it ran until the next quit or start of the app ended it. The 2.1.3 goal is that no program the app
 started is left running.
 
+Two parts: the lane's own tip (e73f28c25, Sonnet fix with a red test, Opus check) and what the check
+found (4 MINOR, 3 NIT, 2 INFO), fixed when the lane was merged into the beta.40 integration branch,
+each code change as a red commit then a green one.
+
 ### The finding
 
 `launchBrowser` (src/main/vision-manager.ts) awaits `killSpawnedBrowserForRelaunch`, `freeDebugPort`
@@ -54,39 +58,126 @@ moves it on. `launchBrowser` checks it after each await (the end of the previous
 of the port, the helper's answer). An overtaken start throws `VisionStartCancelledError`
 (vision-browser-owner.ts) and starts nothing. If the helper had already started the browser, the start
 ends THAT browser, by the pid and creation time the helper reported (`endStartedBrowser`, the end a
-Stop makes), never any other, and writes no record; if that end cannot tell, it is tracked and recorded
-as any started browser is (unless a newer start's browser is tracked), so the quit or the next start
-ends it. `killSpawnedBrowser` is split so a Stop's own end of the app's child
-(`endTrackedBrowserNow`) does not overtake a start that came after the Stop began. The callers:
-`maybeAutoRelaunchBrowser` logs a cancelled relaunch as cancelled (not as a failure); `startBrowserAtBoot`
-returns without starting the manager (one started now would relaunch the browser); `vision:launch`
-answers with the reason and starts nothing. The relaunch limit and every time limit are unchanged.
+Stop makes), never any other. The callers: `maybeAutoRelaunchBrowser` logs a cancelled relaunch as
+cancelled (not as a failure); `startBrowserAtBoot` returns without starting the manager (one started
+now would relaunch the browser); `vision:launch` answers with the reason and starts nothing. The
+relaunch limit and every time limit are unchanged.
+
+### What the check found, and what each fix does
+
+All nine are taken. Each code change went in red first (the commit before it names the failing cases).
+
+- **MINOR 1, the heartbeat overtook the user's own start.** Start browser clears the relaunch cooldown
+  (`resetVisionRelaunchBreaker`), and the heartbeat ticks every 30 s, so a tick during that start began
+  a relaunch at once, took a newer number, and cancelled the user's start with a false failure.
+  `launchBrowser` now counts the starts running (`startsRunning`, cleared in a finally, however a
+  start ends) and `maybeAutoRelaunchBrowser` returns false while one runs, before it takes an attempt.
+  The circuit breaker case in vision-browser-teardown.test.ts drove four attempts with no relaunch
+  ended in between; each now ends first, as the 30 s ticks and the 15 s cooldown make them.
+- **MINOR 2, a Stop ended the browser of a Start that came after it.** Every tracked browser now
+  carries the number of the start that made it (`start`; the browser found in its place keeps the
+  number of the one it replaced). `stopGlobalVision` keeps the number its own increment gave and
+  `endSpawnedBrowserAtStop` leaves a browser whose number is above it. The `endTrackedBrowserNow`
+  split is gone: a start nulls a tracked child as it begins, so no case could reach it, and the Stop
+  ends an older child by `endOwnChildSync` with no move of the counter.
+- **MINOR 3, the end that cannot tell had no test.** Three cases pin it (the browser is tracked,
+  recorded and ended at the quit by its pid and creation time; a newer start's tracked browser is never
+  replaced; an older browser kept after its own end could not tell does not keep the overtaken one
+  from being tracked). The guard is now "no browser of a newer start is tracked", which is what the
+  comment said; with these, removing the track-and-record step turns two of them red.
+- **MINOR 4, the changelog line overstated the quit.** It is rewritten to what the code does (below).
+- **NIT a, three ways left.** (a) The overtaken browser is recorded BEFORE its awaited end and
+  forgotten on a definite answer, so an exit in the middle of the end leaves the record that
+  `endRecordedVisionBrowser` reads at every start-up. (b) The quit calls `refuseVisionStartsAtQuit`
+  first, and `launchBrowser` refuses from then on, so the boot's 1.5 s and 8 s timers cannot start a
+  browser after the quit's end (a test cuts `quitTeardown` out of index.ts and runs it against fakes).
+  (c) `startGlobalVision` compares a second counter (`stopGeneration`, moved by stops and by no start)
+  once `manager.start` returns, and stops a manager that a stop overtook while it started, which had
+  taken the place of none with its heartbeat timer and CDP socket and `isGlobalVisionRunning()` true.
+- **NIT b, polling for a held port.** `freeDebugPort` takes a `stillWanted` check and throws the cancel
+  at the top of each look, instead of polling on for up to 5 s and then saying the port is held (which
+  `startBrowserAtBoot` logged as "Vision was not started at boot" when Vision does start).
+- **NIT c, the fragment.** The rejection path of `startThroughHelper` and the next launch (not the next
+  start) are below.
+- **INFO 1, CI.** The lane's tip ran green on a dispatch, on the Windows legs only. The Linux and macOS
+  unit legs are skipped on a dispatch, so the Linux and darwin cases here have run only with
+  `process.platform` faked on Windows: the PR's ci-run label must run those legs green before merge.
+- **INFO 2, the mutants.** Nothing to do; M4 (the track-and-record step removed) and the guard are now
+  held by the cases of MINOR 3.
+
+### Every way a start begins, every way it stops being wanted
+
+From the code as merged. Starts: S1 the boot's timers (`startVisionAtBoot`, on the Vision switch's
+chain); S2 the Vision switch turned on (`applyVisionSwitch`, on the chain); S3 Start browser
+(`vision:launch`, not on the chain, refused while Vision is off); S4 the heartbeat's relaunch (not on
+the chain; it does not begin while a start runs, in its cooldown or once its limit is reached).
+`vision:start` starts a manager and no browser. Stops: X1 the quit (`refuseVisionStartsAtQuit`,
+`stopGlobalVision`, `killSpawnedBrowser`); X2 an exit that cannot wait (hard-exit.ts, `killSpawnedBrowser`
+alone, then the process ends); X3 Stop (`vision:stop`); X4 the Vision switch turned off; X5 a newer start;
+X6 `vision:start` with a manager running (`startGlobalVision` stops it first: as X3).
+
+Any stop that moves the counter (X1 to X4, X6) or a newer start (X5), landing in a start that is
+running, is checked after each of the start's awaits (the previous browser's end, each look at the
+debug port, the helper's answer):
+
+| the start is at | what lands | result |
+| --- | --- | --- |
+| the previous browser's end, or the debug port | X1 to X6 | the start throws the cancel and starts nothing; no browser is left |
+| the helper has started the browser, the answer is not read (Windows) | X1 to X6 | the browser is recorded, ended by its pid and creation time, and forgotten on a definite answer; one that cannot tell is tracked and recorded (the quit or the next start ends it), unless a newer start's browser is tracked |
+| the plain spawn (Linux, macOS, no helper) | any | no await between the check, the spawn and the tracking: nothing is left, and nothing is cancelled after the spawn |
+| begun after the quit began | S1 to S4 | refused at its entry: no browser |
+
+Whether a wanted start is cancelled or ended: a start that began before a Stop, the switch turned off or
+the quit is cancelled (those are newer than it, and are what the user asked last). A start that began after
+the Stop did keeps its browser (the Stop ends only a browser whose start number is below its own). S4 never
+overtakes S1 to S3 (it does not begin while one runs). S3 pressed while S1 or S2 is still running is the
+newer one: S1 or S2 throws the cancel (the boot returns without a manager, and S3 starts it) and the
+browser S3 starts runs; if S3 is the older one, Services shows Start failed with "the browser start was
+cancelled by a stop, a quit or a newer start" while the newer start's browser runs. S1 and S2 are on the
+switch's chain, so a switch-off waits for them and then stops the browser: ended, as the switch says.
+
+Pairs that can still leave a browser, or a wanted start ended:
+
+- X1 or X2 on Windows while the helper's start is in flight: the app is gone before the helper's answer
+  is read, no record yet exists, so nothing here can end that browser; the next launch's scan by profile
+  (`freeDebugPort`, needs a start with Vision on) does. An exit in the middle of the overtaken browser's
+  awaited end leaves its record, which every start-up ends it by (Windows).
+- The rejection path of `startThroughHelper` (the helper times out, crashes, or says something that
+  cannot be read) while a start is overtaken: the browser may run, `launchBrowser` throws a generic error
+  and not the cancel, and nothing tracks it. It predates this lane. The next launch's scan by profile ends
+  it, which may be far off after a Stop.
+- Two browsers that both ended with "cannot tell": one browser is tracked at a time, the newer one; the
+  other is left for the next launch's scan by profile.
+- X2 does not call `refuseVisionStartsAtQuit`: the exit follows at once, and nothing starts a browser in
+  that time.
+- A manager, not a browser: a Start browser pressed while a Stop's manager is still stopping keeps its
+  browser, but its nudge reaches the manager being stopped, so Vision reads off while the browser runs, until
+  Start browser is pressed again or the app quits. Two `startGlobalVision` calls that overlap (the boot's tail
+  and Start browser within the boot's first seconds) leave the first manager's heartbeat timer and CDP socket
+  running behind the second. Neither is a browser left running; neither is changed here.
 
 ### Tests
 
-tests/unit/main/vision-start-race.test.ts (23 cases, no program is started): a quit, a hard exit, a
+tests/unit/main/vision-start-race.test.ts (49 cases, no program is started): a quit, a hard exit, a
 Stop and the Vision setting switched off, each landing before the helper is asked and, on Windows,
 while the helper has started the browser and its answer is not read; a newer start overtaking an older
 one at both points, and one that waits on the previous browser's end; the heartbeat relaunch overtaken
-by a Stop; the plain spawn on linux and darwin; and controls where nothing lands. Each asserts nothing
-runs but a bystander process (never ended), no record, no end by a pid alone. The test went in red
-first (19 failing at 0e6c5e8ce). Three mutants, each turned a test red and was put back: the check
-after the previous browser's end removed, the end of the overtaken helper-started browser removed,
-the counter no longer moved by `stopGlobalVision`. Two cases in vision-follows-switch.test.ts pin the
-callers (a cancelled boot start starts no manager; a cancelled Start browser answers and starts nothing).
+by a Stop, and one that lands during the user's own start (it does not begin); a Stop whose manager stop
+is slow with a start after it (Windows and Linux); the end that cannot tell, three ways; the record while
+an overtaken browser's end runs; a start after the quit; a manager a stop overtook while it started; a
+start that waits for a held port; the plain spawn on linux and darwin; and controls where nothing lands.
+Each asserts nothing runs but a bystander process (never ended), no record, no end by a pid alone.
+The lane's tip went in red first (19 failing at 0e6c5e8ce). Two cases in
+vision-follows-switch.test.ts pin the callers (a cancelled boot start starts no manager; a cancelled Start
+browser answers and starts nothing); tests/unit/main/vision-quit-start.test.ts pins the quit's order.
 
 ### What is left
 
-- A quit that ends the process while the helper's start is in flight: the app is gone before it reads
-  the pid, so nothing here can end that browser; the next start's scan by profile (`freeDebugPort`)
-  does, as before.
-- A boot start whose timer fires after the quit began (the 8 s fallback) begins after the quit, so it
-  is not overtaken in this sense; the process is already exiting. Not changed.
-- `startGlobalVision`: a Stop that lands during `await manager.start` does not see the manager (it is
-  assigned after), so a manager with its heartbeat timer, but no browser process, can outlive the
-  Stop. A separate, smaller defect; not changed here.
+- The cases of "Pairs that can still leave a browser" above.
 - Never reproduced in a live run; the live smoke of a quit during a start belongs to the pre-stable
   round, not this change.
+- Not run on the macOS and Linux legs of CI: the cases for the plain spawn have run with
+  `process.platform` faked, on Windows.
 
 ### Review gates
 
