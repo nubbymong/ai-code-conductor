@@ -10,9 +10,11 @@
  * The rules, each pinned by tests/unit/logging/closed-index.test.ts:
  *   - Only those four names are ever touched: never logging-gaps.json (a privacy guard that must stay),
  *     settings, exports, a backup, or the harness's own transcripts.
- *   - A link is never followed: the data folder, any of the four names, and a hard link (a second name would
- *     keep the content) are all refused, and so is a directory where a file is expected. Sizes come from
- *     lstat only. `unlink` does not follow a last-component link.
+ *   - Symlinks and junctions are refused, never followed: the data folder and any of the four names (lstat says a
+ *     junction is a symlink, on Windows too). So is a hard link (a second name would keep the content), and so is a
+ *     directory where a file is expected. Other reparse points (a volume mount point, a cloud-file placeholder) read as
+ *     a plain folder to lstat and are NOT refused; they give no more reach, as the log worker opens the same path.
+ *     Sizes come from lstat only. `unlink` does not follow a last-component link.
  *   - Anything at or under ~/.claude, and any path that is not named transcripts.db, is refused.
  *   - Every check runs for every name BEFORE the first delete, so a refusal deletes nothing.
  *   - The database goes first. SQLite deletes a -wal or -journal it finds beside an empty or missing database,

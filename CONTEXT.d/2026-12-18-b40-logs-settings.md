@@ -109,12 +109,11 @@ surfaces (ebe165537).
   rows that read as still working are not drawn. This is a deviation from the plan's line "Delete all lives on the
   Logs page only", taken because the same plan moves Clear index out of Security. A limit: with no running log
   service (Logging off since the start of the app) the storage read fails and Reclaim space and Delete all are off; no
-  new main-side delete path was built for it (the same as the old Clear index). Settled in the beta.40 merge round:
-  Size says Off in the plain colour there (a state the user chose, not Unavailable in the danger colour; Unavailable is
-  kept for a refusal while Logging is on); the What's New line, the privacy text, the User Guide and the tip say Delete
-  all works while Logging is on or after it was turned off in the same run; a known-issues entry gives the workaround
-  (turn Logging on, restart the app, then Delete all). A main-side delete for the no-service case is its own lane, run
-  with the adversarial pass.
+  new main-side delete path was built for it in this pull request (the same as the old Clear index). Superseded in the
+  aggregate by LOGSDEL40 (`2026-12-18-b40-logs-delete-off.md`, ADR-063's addendum): main now measures and deletes the index
+  files itself when no service runs, so Size and Delete all work after a start with Logging off. The interim wording
+  (Size says Off in the plain colour, a known-issues entry that gave a restart workaround) and its test are gone; a failed
+  read is a red Unavailable with Logging off too.
 - **Words.** One status place (`role="status"`) always on the page says Reclaiming, then Freed X (the size before
   and after is not said twice) or Not enough room, needs X / Failed in the danger colour; the dialog says the age
   once (its title) and the count once ("412 conversations older"); Export first's Failed is in the danger colour

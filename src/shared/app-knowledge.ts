@@ -710,7 +710,9 @@ Browse in the config editor picks a folder on This computer only. With a machine
 
 Config editor: a password or secret the keychain refuses is not saved, and the notice, Secret not saved, is on a tab's toast, so with no tab open nothing says it. Workaround: after you save a secret with no tab open, open Edit config again: one that was kept says Saved. If it does not, type it again with a tab open.
 
-In Edit config, Add machine, a machine's secrets and Duplicate are held while the config has changes you have not saved, with Save first as the hover. In New config they are not held: Add machine closes the editor and what you typed is lost. Workaround: in Edit config, save, then press it again; for a new config, add the machine on the Machines page first, then press New.`,
+In Edit config, Add machine, a machine's secrets and Duplicate are held while the config has changes you have not saved, with Save first as the hover. In New config they are not held: Add machine closes the editor and what you typed is lost. Workaround: in Edit config, save, then press it again; for a new config, add the machine on the Machines page first, then press New.
+
+If the app's data folder is itself a junction or a symlink, Settings, General, Logs after a start with Logging off says Unavailable for Size and keeps Delete all off, because the app deletes only plain files and follows no link. Workaround: turn Logging on, restart the app, then use Delete all.`,
   },
 ]
 
