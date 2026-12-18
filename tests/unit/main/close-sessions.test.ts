@@ -148,6 +148,88 @@ describe('a window made while the give-back is armed', () => {
   })
 })
 
+describe('a second session:gracefulExit call while a close is under way (check of the merged tip, QUITTIME40)', () => {
+  // The bound is "the window is back SESSION_CAP_MS + GIVE_BACK_MS after the hide, whatever happens" (ADR-009 attack point: a page that
+  // keeps calling the channel must not keep the window hidden while the app holds the single-instance lock). A second call used to arm a
+  // fresh bound from ITS hide, so each call pushed the give-back later. It keeps the first hide's deadline now; a later call may only
+  // move it earlier. Mutation to prove these can fail: let armGiveBack always replace the timer.
+  const hung = (show: () => void) => ({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
+
+  it('keeps the first hide\'s deadline: a call 3 s in does not move the give-back past SESSION_CAP_MS + GIVE_BACK_MS after the first hide', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    void mod.endSessionsForClose(hung(show))
+    await vi.advanceTimersByTimeAsync(3_000)
+    void mod.endSessionsForClose(hung(show))
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS - 3_000 - 1)
+    expect(show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(show, 'the first hide\'s deadline, not the second call\'s').toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps it however many calls come, one every 2 s: the window is back at the first deadline', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    for (let i = 0; i < 4; i++) {
+      void mod.endSessionsForClose(hung(show))
+      await vi.advanceTimersByTimeAsync(2_000)
+    }
+    // 8 s in; the first hide's deadline is 10 s.
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS - 8_000)
+    expect(show).toHaveBeenCalledTimes(1)
+  })
+
+  it('a later call may move it earlier: its wait ends 3 s in, so the window is back GIVE_BACK_MS after that', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    void mod.endSessionsForClose(hung(show))
+    await vi.advanceTimersByTimeAsync(3_000)
+    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
+    await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS - 1)
+    expect(show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(show, '3 s + GIVE_BACK_MS, which is before the first deadline').toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS)
+    expect(show, 'one give-back, not two').toHaveBeenCalledTimes(1)
+  })
+
+  it('a later call whose wait ends after the first deadline does not move it later', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    void mod.endSessionsForClose(hung(show))
+    await vi.advanceTimersByTimeAsync(8_000)
+    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
+    // 8 s + GIVE_BACK_MS would be 13 s; the first deadline is 10 s.
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(show).toHaveBeenCalledTimes(1)
+  })
+
+  it('a call after the window was given back is a new close with its own deadline', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    void mod.endSessionsForClose(hung(show))
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS)
+    expect(show).toHaveBeenCalledTimes(1)
+    void mod.endSessionsForClose(hung(show))
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS - 1)
+    expect(show).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(show).toHaveBeenCalledTimes(2)
+  })
+
+  it('a window made in between starts over: the old deadline is gone', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    void mod.endSessionsForClose(hung(show))
+    mod.windowMade()
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS * 2)
+    expect(show).not.toHaveBeenCalled()
+    void mod.endSessionsForClose(hung(show))
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS)
+    expect(show).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the give-back never depends on the session wait settling', () => {
   // gracefulExitPty's forced-kill timeout calls killPty() and unbindLaunchFiles() before it resolves; if either throws while a CLI never ends, the wait
   // never settles. The window must still come back: an app nobody can see, holding the single-instance lock, is the worst outcome of this change.
