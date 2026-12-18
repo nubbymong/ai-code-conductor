@@ -1071,8 +1071,8 @@ export class ExecStream extends Duplex {
  * folder is not as the app left it, which no new try mends. A final failure that
  * ssh itself ends on this computer (isFinalSshFailure: a bad line in its
  * configuration, a sign-in refused or cancelled, a host key that does not match)
- * also carries `sshStop`: nothing the machine said, so it is no answer (the
- * caller's FinalError says it was not).
+ * also carries `sshStop`: ssh stopped before the session helper was reached, so
+ * there is no answer of the helper's (the caller's FinalError says it was not).
  *
  * 2.1.3-beta.30 (plan step L5.1, L5.7): `host` picks the table (absent: the
  * sh one, as before), and a Windows exec's end status is its status line's
