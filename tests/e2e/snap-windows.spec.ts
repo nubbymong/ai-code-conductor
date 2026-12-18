@@ -407,6 +407,7 @@ import fs from 'fs'
 import { createRequire } from 'module'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { appExit, appExitWithin, EXIT_SEEN_MS, exitWords, setBackWhileRunning, withAppExit } from './helpers/app-exit'
 import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, answerFirstScreen, ptyWrite } from './helpers/codex-mode'
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
@@ -938,6 +939,10 @@ async function pressAndCancelPrevious(whileOpen?: () => Promise<void>): Promise<
   await expect.poll(overlayShown, { timeout: OVERLAY_MS, intervals: [50] }).toBe(true)
   const ms = Math.round(performance.now() - started)
   const failed = whileOpen ? await whileOpen().then(() => null, (err: unknown) => ({ err })) : null
+  // An app that ended under `whileOpen` has nothing to cancel: its error, with
+  // the exit code, is the report, not the cancel's (app-exit.ts).
+  const ended = failed ? await appExitWithin(app.process(), EXIT_SEEN_MS) : null
+  if (failed && ended) throw withAppExit(failed.err, ended)
   // The message the library's own Cancel button sends (electron-screenshots
   // preload: ipcRenderer.send('SCREENSHOTS:cancel')).
   await app.evaluate(({ ipcMain }) => { ipcMain.emit('SCREENSHOTS:cancel') })
@@ -1187,8 +1192,8 @@ async function readSlowing(target: number, set: (rate: number) => Promise<void>,
   let step = nextSlowing(target, tried)
   while (step.kind === 'try') {
     await set(step.rate)
-    let ms = atOneMs
-    try { ms = await pageLoopMedianMs() } finally { await set(1) }
+    // Back at rate 1 only while the app's process runs (app-exit.ts).
+    const ms = await setBackWhileRunning(ctx!.app.process(), () => pageLoopMedianMs(), () => set(1))
     atRate.set(step.rate, ms)
     tried.push({ rate: step.rate, factor: slowingFactor(atOneMs, ms) })
     step = nextSlowing(target, tried)
@@ -1455,7 +1460,11 @@ test.describe('Snap on Windows', () => {
       // the app from being closed below.
       if (ctx) {
         readings.launchesAtClose = launches()
-        try {
+        // An app whose own process has ended has no page to read: its exit is
+        // the reading, with no wait (app-exit.ts).
+        const ended = appExit(ctx.app.process())
+        if (ended) readings.terminalAtClose = `unread: the app's own process had exited (${exitWords(ended)})`
+        else try {
           readings.terminalAtClose = await Promise.race([
             terminalText(ctx.page).catch((e: Error) => `unread: ${e.message}`),
             new Promise<string>((resolve) => setTimeout(() => resolve('unread: the page did not answer in 5 s'), 5_000)),
@@ -1635,14 +1644,15 @@ test.describe('Snap on Windows', () => {
       const { app, dataDir } = ctx!
       const missing = path.join(dataDir, 'no-helper', 'aicc-helper.exe')
       await app.evaluate((_e, p) => { process.env.CCC_E2E_SNAP_HELPER = p }, missing)
-      try {
+      // The helper path is set back only while the app's process runs: an app
+      // that ended under the press (twice, 0xC0000374, 2.1.3-beta.40) is
+      // reported by the press's own error with its exit code (app-exit.ts).
+      await setBackWhileRunning(app.process(), async () => {
         const from = mark()
         push('pressMs', await pressAndCancelPrevious())
         await expect.poll(() => snapLines(from).length, { timeout: CANCEL_MS }).toBe(1)
         expect(snapLines(from)[0]).toMatch(/^\[snap\] new engine: the helper could not start \(ENOENT\); the helper took \d+ ms; the previous Snap takes this press$/)
-      } finally {
-        await app.evaluate((_e, p) => { process.env.CCC_E2E_SNAP_HELPER = p }, HELPER)
-      }
+      }, () => app.evaluate((_e, p) => { process.env.CCC_E2E_SNAP_HELPER = p }, HELPER))
     })
   }
 
