@@ -34,19 +34,19 @@ The decision stays ADR-060; no new ADR is needed (nothing here changes what a co
   a merge moves the pane on; an answer that was on its way when a push named the conversation does not take it
   back. Grey bars until it is known; Could not load with Retry. Its empty states and their words are unchanged.
 - **One new read** (`LOGS2_CONVERSATION`, `shared/ipc-channels.ts:156`; handler `main/ipc/logs2-handlers.ts:146`;
-  worker case `transcripts-worker.ts:1136`; db `conversationDetail`, `transcripts-db.ts:2125`; types
-  `shared/logs-conversations.ts:102,126`; preload `conversation`, `preload/index.ts:492`): the facts and the
+  worker case `transcripts-worker.ts:1156`; db `conversationDetail`, `transcripts-db.ts:2128`; types
+  `shared/logs-conversations.ts:104,126`; preload `conversation`, `preload/index.ts:492`): the facts and the
   Tools and Files lists of one conversation, counted over its SHOWN spans, so a replay is never counted twice.
   Read only; the handler checks its argument strictly (a whole conversation id).
 - **A page anchored in a copy**: the first row after a replayed stretch is asked newer from the row before it,
   which lies in a copy span; the page read nothing and a jump to that row showed nothing. The read now falls to
-  the next shown span (`stmtNextShownSpan`, `transcripts-db.ts:1078`).
+  the next shown span (`stmtNextShownSpan`, `transcripts-db.ts:1083`).
 - **The session scope goes**: nothing reads a conversation's messages by session now, so the handler's schema
   takes only a conversation id (a scope by session is refused), and the preload, the bridge types and the hook
   say the same. The worker's parser and the database's session page are still there, unreached from the app,
   and about thirty native tests exercise them; deleting them is a cleanup of its own, named for pull request 3
   (see "The review round").
-- **The setting** `logsView` ('chat' or 'plain', Chat by default; `settingsStore.ts:434`), saved on a press and
+- **The setting** `logsView` ('chat' or 'plain', Chat by default; `settingsStore.ts:440`), saved on a press and
   read by the page and the pane (`hooks/useLogsView.ts`).
 
 ### ADR-009 note
