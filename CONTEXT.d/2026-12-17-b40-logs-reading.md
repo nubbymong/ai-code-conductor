@@ -33,21 +33,21 @@ The decision stays ADR-060; no new ADR is needed (nothing here changes what a co
   the same switch in its chrome. The worker's push names the conversation the rows went into, so a rotation or
   a merge moves the pane on; an answer that was on its way when a push named the conversation does not take it
   back. Grey bars until it is known; Could not load with Retry. Its empty states and their words are unchanged.
-- **One new read** (`LOGS2_CONVERSATION`, `shared/ipc-channels.ts:156`; handler `main/ipc/logs2-handlers.ts:150`;
-  worker case `transcripts-worker.ts:1155`; db `conversationDetail`, `transcripts-db.ts:2188`; types
-  `shared/logs-conversations.ts:104,126`; preload `conversation`, `preload/index.ts:498`): the facts and the
+- **One new read** (`LOGS2_CONVERSATION`, `shared/ipc-channels.ts:156`; handler `main/ipc/logs2-handlers.ts:155`;
+  worker case `transcripts-worker.ts:1227`; db `conversationDetail`, `transcripts-db.ts:2259`; types
+  `shared/logs-conversations.ts:104,126`; preload `conversation`, `preload/index.ts:499`): the facts and the
   Tools and Files lists of one conversation, counted over its SHOWN spans, so a replay is never counted twice.
   Read only; the handler checks its argument strictly (a whole conversation id).
 - **A page anchored in a copy**: the first row after a replayed stretch is asked newer from the row before it,
   which lies in a copy span; the page read nothing and a jump to that row showed nothing. The read now falls to
-  the next shown span (`stmtNextShownSpan`, `transcripts-db.ts:1090`).
+  the next shown span (`stmtNextShownSpan`, `transcripts-db.ts:1116`).
 - **The session scope goes**: nothing reads a conversation's messages by session now, so the handler's schema
   takes only a conversation id (a scope by session is refused), and the preload, the bridge types and the hook
   say the same. The worker's parser and the database's session page are still there, unreached from the app,
   and about thirty native tests exercise them; deleting them is a cleanup of its own, named for pull request 3
   (see "The review round"). Done in LOGS40 pull request 3 (3e703eaeb): the database and the worker no longer have a
   session scope, and the native tests that exercised it were removed or read through the conversation.
-- **The setting** `logsView` ('chat' or 'plain', Chat by default; `settingsStore.ts:441`), saved on a press and
+- **The setting** `logsView` ('chat' or 'plain', Chat by default; `settingsStore.ts:453`), saved on a press and
   read by the page and the pane (`hooks/useLogsView.ts`).
 
 ### ADR-009 note

@@ -108,8 +108,13 @@ surfaces (ebe165537).
   dialog; it asks first). With Logging off the group draws Logging and Size only (Reclaim space, Delete all): the
   rows that read as still working are not drawn. This is a deviation from the plan's line "Delete all lives on the
   Logs page only", taken because the same plan moves Clear index out of Security. A limit: with no running log
-  service (Logging off since the start of the app) the storage read fails, so Size says Unavailable and the three
-  buttons are off; no new main-side delete path was built for it (the same as the old Clear index).
+  service (Logging off since the start of the app) the storage read fails and Reclaim space and Delete all are off; no
+  new main-side delete path was built for it (the same as the old Clear index). Settled in the beta.40 merge round:
+  Size says Off in the plain colour there (a state the user chose, not Unavailable in the danger colour; Unavailable is
+  kept for a refusal while Logging is on); the What's New line, the privacy text, the User Guide and the tip say Delete
+  all works while Logging is on or after it was turned off in the same run; a known-issues entry gives the workaround
+  (turn Logging on, restart the app, then Delete all). A main-side delete for the no-service case is its own lane, run
+  with the adversarial pass.
 - **Words.** One status place (`role="status"`) always on the page says Reclaiming, then Freed X (the size before
   and after is not said twice) or Not enough room, needs X / Failed in the danger colour; the dialog says the age
   once (its title) and the count once ("412 conversations older"); Export first's Failed is in the danger colour
@@ -120,12 +125,13 @@ surfaces (ebe165537).
   registry; the byte format has a neutral name (`formatLogBytes`).
 - **Snap e2e.** The storage fixture is `ready: true`; a fifth shot, `settings-logs-noroom.png` (Reclaim space with
   a made-up no-room answer, its word checked to stay inside the group); the job's shot-list pin names it. The job's
-  test count stays four and its bounds (159, 191, 206 minutes) are unchanged.
+  test count stays four. In the lane its bounds were 159, 191 and 206 minutes; merged with the aggregate's other specs the
+  checks are 162 minutes and the bounds 207, 240 and 254 (recomputed from the merged sum by the job test's own rule).
 - **Not changed, with reasons.** (1) The five group switches stay the page's own `Toggle`
-  (`SettingsPage.tsx:1623`), as every Settings switch, Sentinel's directly above, uses it: the review asked for
+  (`SettingsPage.tsx:1671`), as every Settings switch, Sentinel's directly above, uses it: the review asked for
   `ToggleSwitch`; restyling a Settings control is the Settings step that comes last, and the off-state contrast is
   a page-wide light-mode question for that step. (2) `pty-manager.ts` keeps the import merge at its line cap
-  (2519); the orchestrator should expect a textual conflict there with another lane's patch.
+  (2519); the merge into the beta.40 aggregate had no conflict there and the file is still at 2519.
 - **ADR-009 note, added by the round.** The `LOGS2_STORAGE` answer gains one boolean (`ready`); the handler's fallback
   answer is `ready: false`; no new channel, argument or path. The shared Delete dialog is renderer-only.
 
@@ -150,7 +156,7 @@ surfaces (ebe165537).
 - No default is written for the three new keys; absent means the defaults.
 - (Both defaults taken in the first round were changed by the review: a shorter Keep for always asks, and the Index
   rows are those of the assistants in use.)
-- The Snap e2e job's bound is 159, 191 and 206 minutes (a fourth Logs test: half a minute more); another lane's
-  change to those figures will meet this one at the merge.
+- The Snap e2e job's bound was 159, 191 and 206 minutes in the lane (a fourth Logs test: half a minute more); in the
+  aggregate it is 207, 240 and 254 (see above).
 - Guards and ledgers: no change to the legacy-harness manifest or ledger, the provider-name ceilings, or the
   page-effects list (the group's one effect reads and sets what it read).
