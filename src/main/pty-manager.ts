@@ -2436,8 +2436,7 @@ export function killAllPty(): void {
 }
 
 /**
- * End a session when the app quits: its exit keys for a CLI the app started, a plain
- * close for every other terminal.
+ * End a session when the app quits: its exit keys for a CLI the app started, a plain close for every other terminal.
  * Returns a promise that resolves when the PTY exits, or after the timeout's
  * forced kill, which removes the session's own files at once.
  */
