@@ -3511,6 +3511,51 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
     })
 
+    // Review finding (HOOK40 PR 1): tabs restored before the boot probe answers go to the shell form for their whole life, and the one line a run did
+    // not say how many; a count says how far the gain was cut, and when the version was read.
+    const BEFORE_LINE = (n: number): string => `[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read started through a shell; the later ones read it`
+    const COUNT_LINE = (n: number): string => `[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each started through a shell`
+
+    it('says how many launches the unknown version covered once it is read: tabs restored before the probe answers, then the version', async () => {
+      let version: string | null = null
+      const m = await startedWith(hooksManager({}, () => version), ON_AGENTS)
+      const first = ['abcdef0123456789abcdef90', 'abcdef0123456789abcdef91', 'abcdef0123456789abcdef92']
+      for (const id of first) await launchTab(m, id)
+      expect(logs.filter((l) => l.includes('launches before the version'))).toEqual([])
+      version = '2.1.139'
+      const later = ['abcdef0123456789abcdef93', 'abcdef0123456789abcdef94']
+      for (const id of later) await launchTab(m, id)
+      for (const id of first) expect(onDisk(id), id).toEqual(helperForm(id))
+      for (const id of later) expect(onDisk(id), id).toEqual(helperForm(id, '2.1.139'))
+      // One line, once, with the count of the launches before the version was read, and not repeated by the launch after it.
+      expect(logs.filter((l) => l.includes('launches before the version'))).toEqual([BEFORE_LINE(3)])
+      expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
+      // Nothing about a path, a store or a session in it.
+      expect(logs.filter((l) => l.includes('version of Claude Code')).every((l) => !/abcdef|\.json|store/.test(l))).toBe(true)
+    })
+
+    it('says nothing about a count when the version was known from the first launch', async () => {
+      const m = await startedWith(hooksManager({}, () => '2.1.139'), ON_AGENTS)
+      for (const id of ['abcdef0123456789abcdef95', 'abcdef0123456789abcdef96']) await launchTab(m, id)
+      expect(logs.filter((l) => l.includes('launches'))).toEqual([])
+    })
+
+    it('with the version never read, gives the count at the tenth launch (not at each), so a run that never learns it says how far it reached', async () => {
+      const m = await startedWith(hooksManager({}, () => null), ON_AGENTS)
+      const ids = Array.from({ length: 10 }, (_, i) => `abcdef0123456789abcdef${(0xa0 + i).toString(16)}`)
+      for (const id of ids.slice(0, 9)) await launchTab(m, id)
+      expect(logs.filter((l) => l.includes('launches this run'))).toEqual([])
+      await launchTab(m, ids[9])
+      expect(logs.filter((l) => l.includes('launches this run'))).toEqual([COUNT_LINE(10)])
+      expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
+    })
+
+    it('a manager given no version question counts nothing and says nothing about a count', async () => {
+      const m = await startedWith(hooksManager(), ON_AGENTS)
+      await launchTab(m, 'abcdef0123456789abcdef9a')
+      expect(logs.filter((l) => l.includes('launches'))).toEqual([])
+    })
+
     it('a manager given no version question writes the shell form and says nothing (the question is the app\'s)', async () => {
       const m = await startedWith(hooksManager(), ON_AGENTS)
       const id = 'abcdef0123456789abcdef8b'

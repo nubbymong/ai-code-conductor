@@ -1122,6 +1122,9 @@ export class SessionHelperManager implements MachinesSource {
   /** 2.1.3-beta.40: the line about a Claude Code version the app did not know
    *  at a launch has been written (once a run, not once a tab). */
   private claudeVersionUnknownLogged = false
+  /** The launches this run that went to the shell form because the version of Claude Code was not known, and how many of them a line has said. */
+  private claudeVersionUnknownLaunches = 0
+  private claudeVersionUnknownSaid = 0
   /** Agent sessions go through the helper (the second setting). */
   private agentsOn = false
   private started = false
@@ -2024,15 +2027,33 @@ export class SessionHelperManager implements MachinesSource {
    * app reads at once, never waited for. Null when the app has no question,
    * does not know the version, or its answer is no version; a version that is
    * not known is one line a run (no path, store or session in it), and the
-   * entries are the command string, as before 2.1.139's program form.
+   * entries are the command string, as before 2.1.139's program form. The
+   * launches it covered are counted: said once when the version is read
+   * (tabs restored before the boot probe answered keep the shell form for
+   * their whole life), and at the 10th, 100th, ... where it never is.
    */
   private claudeVersionFor(deps: HelperHookDeps): string | null {
     let asked: unknown = null
     try { asked = deps.claudeVersion?.() ?? null } catch { asked = null }
-    if (isClaudeVersion(asked)) return asked
-    if (deps.claudeVersion && !this.claudeVersionUnknownLogged) {
-      this.claudeVersionUnknownLogged = true
-      this.deps.log('[session-helper] hook events start through a shell: the version of Claude Code is not known (this line is written once a run)')
+    if (isClaudeVersion(asked)) {
+      // The version is read now: say once how many launches before it went through a shell for want of it (tabs restored at the start, before the
+      // boot probe answered, are the usual ones: each keeps the shell form for its whole life).
+      if (this.claudeVersionUnknownLaunches > this.claudeVersionUnknownSaid) {
+        const n = this.claudeVersionUnknownLaunches
+        this.claudeVersionUnknownSaid = n
+        this.deps.log(`[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read started through a shell; the later ones read it`)
+      }
+      return asked
+    }
+    if (deps.claudeVersion) {
+      const n = ++this.claudeVersionUnknownLaunches
+      if (!this.claudeVersionUnknownLogged) {
+        this.claudeVersionUnknownLogged = true
+        this.deps.log('[session-helper] hook events start through a shell: the version of Claude Code is not known (this line is written once a run)')
+      } else if (/^10+$/.test(String(n))) {
+        // A run that never learns the version says how far it reached at the 10th, 100th, ... launch, not at each.
+        this.deps.log(`[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each started through a shell`)
+      }
     }
     return null
   }
