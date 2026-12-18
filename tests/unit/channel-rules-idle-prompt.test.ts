@@ -31,7 +31,7 @@ vi.mock('../../src/main/session-registry', () => ({
 vi.mock('../../src/main/internal-events', () => ({ onInternal: (e: string, cb: any) => { h.internal[e] = cb; return () => {} } }))
 vi.mock('../../src/main/hooks/index', () => ({
   onGateway: (bind: (gw: any) => unknown) => {
-    bind({ subscribe: (cb: (e: any) => void) => { h.gwSubscribers.push(cb); return () => {} } })
+    bind({ subscribe: (cb: (e: any) => void) => { h.gwSubscribers.push(cb); return () => {} }, hasSecret: () => true, setSessionEndedSink: () => {} })
     return () => {}
   },
 }))

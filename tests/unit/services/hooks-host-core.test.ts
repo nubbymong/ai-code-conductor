@@ -15,6 +15,7 @@ function stubGateway(start: HooksGatewayHostFace['start']): HooksGatewayHostFace
     stop: async () => {},
     metrics: () => ({ inFlight: 0, eventsTotal: 0, dropsTotal: 0 }),
     hasSecret: () => false,
+    subscribe: () => () => {},
     _handleRequestForTest: async () => ({ status: 200, body: '' }),
   }
 }
@@ -33,6 +34,17 @@ describe('createHooksHost', () => {
     t.post({ type: 'register', sid: 's1', secret: 'sekret' })
     await host._ingestForTest('s1', 'sekret')
     expect(t.parentMessages.some((m) => m.type === 'event')).toBe(true)
+  })
+
+  it('posts each event whole and once, and keeps none of them (the child has no window and no history)', async () => {
+    const t = new FakeChildTransport()
+    const host = createHooksHost(t.asHostTransport(), { healthBeat: false })
+    t.post({ type: 'register', sid: 's1', secret: 'sekret' })
+    await host._ingestForTest('s1', 'sekret', { session_id: 's1', hook_event_name: 'Notification', notification_type: 'permission_prompt' })
+    const events = t.parentMessages.filter((m): m is Extract<FromChildMessage, { type: 'event' }> => m.type === 'event')
+    expect(events).toHaveLength(1)
+    expect(events[0].entry).toMatchObject({ sessionId: 's1', event: 'Notification', payload: { notification_type: 'permission_prompt' } })
+    expect(t.parentMessages.filter((m) => (m as { type: string }).type === 'dropped')).toEqual([])
   })
 
   it('posts a transcript-path message to the parent when a hook POST carries transcript_path (Logs v2 T8)', async () => {

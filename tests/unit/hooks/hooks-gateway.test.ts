@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { HooksGateway } from '../../../src/main/hooks/hooks-gateway'
-import { RING_BUFFER_CAP } from '../../../src/main/hooks/hooks-types'
+import type { HookEvent } from '../../../src/shared/hook-types'
 
 describe('HooksGateway.start/stop', () => {
   let gw: HooksGateway | null = null
@@ -85,20 +85,22 @@ describe('HooksGateway.start/stop', () => {
     }
   })
 
-  it('stop() + start() clears per-session state', async () => {
+  it('stop() + start() clears per-session state: the token goes, so the session is refused', async () => {
     gw = new HooksGateway({ emit: vi.fn(), defaultPort: 0 })
     await gw.start()
     const secret = gw.registerSession('sid-a')
-    await gw._handleRequestForTest({
+    const post = () => gw!._handleRequestForTest({
       remoteAddress: '127.0.0.1',
       url: '/hook/sid-a',
       headers: { 'x-ccc-hook-token': secret },
       body: '{"event":"PreToolUse"}',
     })
-    expect(gw.getBuffer('sid-a').length).toBe(1)
+    expect((await post()).status).toBe(200)
+    expect(gw.hasSecret('sid-a')).toBe(true)
     await gw.stop()
     await gw.start()
-    expect(gw.getBuffer('sid-a').length).toBe(0)
+    expect(gw.hasSecret('sid-a')).toBe(false)
+    expect((await post()).status).toBe(404)
   })
 })
 
@@ -228,10 +230,12 @@ describe('HooksGateway.ingest', () => {
     })
   }
 
-  it('normalises event and emits hooks:event with sid in payload', async () => {
+  it('normalises the event: the subscribers get the whole entry, the window its four fields', async () => {
     gw = makeGw()
     await gw.start()
     const secret = gw.registerSession('sid-a')
+    const entries: HookEvent[] = []
+    gw.subscribe((e) => entries.push(e))
     await gw._handleRequestForTest({
       remoteAddress: '127.0.0.1',
       url: '/hook/sid-a',
@@ -242,19 +246,20 @@ describe('HooksGateway.ingest', () => {
         payload: { file_path: 'pkg.json' },
       }),
     })
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ sessionId: 'sid-a', event: 'PreToolUse', toolName: 'Read', summary: 'Read pkg.json', payload: { file_path: 'pkg.json' } })
     const ev = emitted.find((e) => e.channel === 'hooks:event')
     expect(ev).toBeDefined()
-    const p = ev!.payload as { sessionId: string; event: string; toolName: string; summary?: string }
-    expect(p.sessionId).toBe('sid-a')
-    expect(p.event).toBe('PreToolUse')
-    expect(p.toolName).toBe('Read')
-    expect(p.summary).toBe('Read pkg.json')
+    expect(Object.keys(ev!.payload as object).sort()).toEqual(['event', 'sessionId', 'ts'])
+    expect(ev!.payload).toMatchObject({ sessionId: 'sid-a', event: 'PreToolUse' })
   })
 
-  it('redacts secrets before emit', async () => {
+  it('redacts secrets before the subscribers get the entry', async () => {
     gw = makeGw()
     await gw.start()
     const secret = gw.registerSession('sid-a')
+    const entries: HookEvent[] = []
+    gw.subscribe((e) => entries.push(e))
     await gw._handleRequestForTest({
       remoteAddress: '127.0.0.1',
       url: '/hook/sid-a',
@@ -267,18 +272,19 @@ describe('HooksGateway.ingest', () => {
         },
       }),
     })
-    const ev = emitted.find((e) => e.channel === 'hooks:event')!
-    const cmd = (ev.payload as { payload: { cmd: string } }).payload.cmd
+    expect(entries).toHaveLength(1)
+    const cmd = (entries[0].payload as { cmd: string }).cmd
     expect(cmd).toContain('[REDACTED]')
     expect(cmd).not.toContain('sk-ant-abcdefghij')
+    // And nothing of the payload reaches the window.
+    expect(JSON.stringify(emitted)).not.toContain('curl')
   })
 
-  it('caps ring buffer at RING_BUFFER_CAP per session, emits dropped once', async () => {
+  it('keeps no event: 1,050 events leave no per-session store but the token, count once each, and drop nothing', async () => {
     gw = makeGw()
     await gw.start()
     const secret = gw.registerSession('sid-a')
-    // Drive 50 past the cap so exactly the eviction path is exercised.
-    for (let i = 0; i < RING_BUFFER_CAP + 50; i++) {
+    for (let i = 0; i < 1050; i++) {
       await gw._handleRequestForTest({
         remoteAddress: '127.0.0.1',
         url: '/hook/sid-a',
@@ -286,9 +292,10 @@ describe('HooksGateway.ingest', () => {
         body: JSON.stringify({ event: 'PreToolUse', tool_name: 'Read', payload: { i } }),
       })
     }
-    expect(gw.getBuffer('sid-a').length).toBe(RING_BUFFER_CAP)
-    const dropped = emitted.filter((e) => e.channel === 'hooks:dropped')
-    expect(dropped.length).toBe(1)
+    expect(Object.keys(gw.storesForTest('sid-a'))).toEqual(['secrets'])
+    expect(gw.metrics()).toMatchObject({ eventsTotal: 1050, dropsTotal: 0 })
+    expect(emitted.filter((e) => e.channel === 'hooks:event')).toHaveLength(1050)
+    expect(emitted.filter((e) => e.channel !== 'hooks:event')).toEqual([])
   })
 
   it('unknown event kind still emits (forward-compat)', async () => {
@@ -306,9 +313,11 @@ describe('HooksGateway.ingest', () => {
     expect((ev!.payload as { event: string }).event).toBe('SomeFutureEvent')
   })
 
-  it('unregisterSession emits sessionEnded and clears buffer + latch', async () => {
+  it('unregisterSession tells the end sink once and clears the token', async () => {
     gw = makeGw()
     await gw.start()
+    const ended = vi.fn()
+    gw.setSessionEndedSink(ended)
     const secret = gw.registerSession('sid-a')
     await gw._handleRequestForTest({
       remoteAddress: '127.0.0.1',
@@ -317,10 +326,13 @@ describe('HooksGateway.ingest', () => {
       body: '{"event":"PreToolUse"}',
     })
     gw.unregisterSession('sid-a')
-    expect(gw.getBuffer('sid-a').length).toBe(0)
-    const ended = emitted.filter((e) => e.channel === 'hooks:sessionEnded')
-    expect(ended.length).toBe(1)
-    expect(ended[0].payload).toBe('sid-a')
+    expect(gw.hasSecret('sid-a')).toBe(false)
+    expect(ended.mock.calls).toEqual([['sid-a']])
+    // Nothing goes to the window for it any more (the window never heard of a session's end).
+    expect(emitted.filter((e) => e.channel !== 'hooks:event')).toEqual([])
+    // A sink that throws does not break the teardown.
+    gw.setSessionEndedSink(() => { throw new Error('boom') })
+    expect(() => gw!.unregisterSession('sid-a')).not.toThrow()
   })
 
   it('rejects after unregister', async () => {

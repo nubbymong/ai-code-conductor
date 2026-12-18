@@ -89,8 +89,6 @@
     ],
     "src/main/hooks/hooks-gateway.ts": [
       "HooksGateway.secrets",
-      "HooksGateway.buffers",
-      "HooksGateway.overflowLatched",
       "HooksGateway.oversizeLoggedSessions"
     ],
     "src/main/hooks/per-session-settings.ts": [
@@ -169,8 +167,7 @@
       "reviewsInFlight"
     ],
     "src/main/services/hooks-gateway-proxy.ts": [
-      "HooksGatewayProxy.secrets",
-      "HooksGatewayProxy.buffers"
+      "HooksGatewayProxy.secrets"
     ],
     "src/main/services/pty-integrity-monitor.ts": [
       "PtyIntegrityMonitor.sessions",
@@ -208,8 +205,7 @@
       "tabCalls"
     ],
     "src/main/session-signals/hooks.ts": [
-      "helperRings",
-      "helperOverflowed",
+      "heard",
       "helperLostLogged"
     ],
     "src/main/sessions/carried-journals.ts": [
@@ -305,7 +301,7 @@
       }
     }
   },
-  "notHeld": 121,
+  "notHeld": 117,
   "teardown": {
     "ptyKillAfterClose": [
       "forgetRemoteHelperTab",

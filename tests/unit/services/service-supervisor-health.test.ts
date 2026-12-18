@@ -97,7 +97,6 @@ describe('ServiceSupervisor health', () => {
     const seen: string[] = []; proxy.subscribe((e) => seen.push(e.event))
     t.emitToParent({ type: 'event', entry: { sessionId: sid, event: 'PostToolUse', summary: 'Glob', payload: {}, ts: 1 } as never })
     expect(seen).toEqual(['PostToolUse'])
-    expect(proxy.getBuffer(sid)).toHaveLength(1)
   })
   it('appends a log entry from the child to the diagnostics log ring', () => {
     const { sup, t } = makeSup()

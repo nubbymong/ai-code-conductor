@@ -2886,14 +2886,16 @@ async function directReady(page: Page, id: string, run: string, ms: number): Pro
   return null
 }
 
-/** Whether a SessionStart hook event of tab `id` reached the app since `since`, waited for up to `ms` (the hook feed main keeps for the tab). */
-async function directHookArrived(page: Page, id: string, since: number, ms: number): Promise<boolean> {
+/** Whether a hook event of tab `id`'s current run (its SessionStart, the only one the fake CLI's hook or the POST made here sends) reached the app,
+ *  waited for up to `ms`: the app's answer to "has this session sent any event in its run" (hooks.heard; since 2.1.3-beta.40 nothing keeps
+ *  the events, so there is no feed to read back). A run's end clears the answer, so an event of the run before cannot answer for this one. */
+async function directHookArrived(page: Page, id: string, ms: number): Promise<boolean> {
   const until = Date.now() + ms
   for (;;) {
-    const seen = await page.evaluate(async ([sid, t]) => {
-      const api = (window as unknown as { electronAPI: { hooks: { getBuffer: (s: string) => Promise<Array<{ event: string; ts: number }>> } } }).electronAPI
-      return (await api.hooks.getBuffer(sid)).some((e) => e.event === 'SessionStart' && e.ts >= t)
-    }, [id, since] as const)
+    const seen = await page.evaluate(async (sid) => {
+      const api = (window as unknown as { electronAPI: { hooks: { heard: (s: string) => Promise<boolean> } } }).electronAPI
+      return (await api.hooks.heard(sid)) === true
+    }, id)
     if (seen || Date.now() >= until) return seen
     await sleep(250)
   }
@@ -2995,10 +2997,9 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
     if (!hook) await sleep(100)
   }
   // The event reaching the app. A hook the fake CLI runs (the holder's) sends one. The gateway's http hook it does not send: the POST Claude Code
-  // would make is made from the run's own --settings, and the event must reach the tab's feed in the app.
-  const postedAt = Date.now()
+  // would make is made from the run's own --settings, and the app must hear the tab's event.
   const hookPosted = !holderHooks && rec ? await directPostHttpHook(rec.args, rec.session) : null
-  const hookArrived = holderHooks ? await directHookArrived(page, id, pressed, 30_000) : hookPosted === '200' ? await directHookArrived(page, id, postedAt, 15_000) : false
+  const hookArrived = holderHooks ? await directHookArrived(page, id, 30_000) : hookPosted === '200' ? await directHookArrived(page, id, 15_000) : false
   return {
     i, want,
     way: way ? (way[1].startsWith('directly') ? 'direct' : 'powershell') : null,

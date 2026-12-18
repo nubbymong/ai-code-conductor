@@ -39,9 +39,12 @@ import { parse } from '@babel/parser'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
 const MODULE_DIR = 'src/main/session-signals/'
-/** The gateway's own implementation: the gateway itself, and the proxy, which
- *  hands its own subscribers to the in-process gateway when it falls back. */
-const GATEWAY_IMPLEMENTATION = new Set(['src/main/hooks/hooks-gateway.ts', 'src/main/services/hooks-gateway-proxy.ts'])
+/** The gateway's own implementation: the gateway itself, the proxy, which
+ *  hands its own subscribers to the in-process gateway when it falls back, and
+ *  the hooks process's host (2.1.3-beta.40), which is the gateway of that
+ *  process and hands each entry it takes to its parent: the proxy's input, not a
+ *  consumer of events in main. */
+const GATEWAY_IMPLEMENTATION = new Set(['src/main/hooks/hooks-gateway.ts', 'src/main/services/hooks-gateway-proxy.ts', 'src/main/services/hooks-host-core.ts'])
 
 const GATEWAY_TYPES = new Set(['HooksGatewayLike', 'HooksGateway', 'HooksGatewayProxy'])
 const GATEWAY_CLASSES = new Set(['HooksGateway', 'HooksGatewayProxy'])

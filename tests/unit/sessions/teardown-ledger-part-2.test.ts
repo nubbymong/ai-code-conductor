@@ -371,7 +371,6 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'integrity ended': { store: 'services/pty-integrity-monitor.ts:83', klass: 'bounded', how: 'state', read: (id) => integrity.storesForTest(id).ended, fixed: 'integrityEnd' },
   // Tokens
   'gateway secrets': { store: 'hooks/hooks-gateway.ts:180', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).secrets },
-  'gateway buffers': { store: 'hooks/hooks-gateway.ts:181', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).buffers },
   'mcp sessionRecords': { store: 'conductor-mcp-server.ts:175', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionRecords, fixed: 'registrations' },
   'mcp review opt-in': { store: 'conductor-mcp-server.ts:764', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).claudeReviewOptedIn },
   'mcp second review opt-in': { store: 'conductor-mcp-server.ts:759', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).reviewOptedIn },
@@ -497,10 +496,10 @@ const NOT_HELD: Partial<Record<Fact, string>> = {
 }
 
 interface Hole { id: string; fact: string; kinds: RegExp; endings: RegExp; point: RegExp; why: string }
-/** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token with the events it buffered,
+/** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token,
  *  the three files, the binder's run): an older run's stale exit lets go of those still its own. A Switch to a terminal
  *  (P4.1x) takes none again. */
-const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'gateway secrets', 'gateway buffers', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
+const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'gateway secrets', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
 /** The facts only the session's end lets go: the token and the three files are not among them in P7.2 and P7.3, whose sweep lets them go itself. */
 const END_FACTS = [...CORE_FACTS.filter((f) => CORE[f] === 'end' && NOT_HELD[f] === undefined), ...N_FACTS.filter((f) => ['end', 'endLoud', 'endOrFailedStart'].includes(NEIGHBOURS[f].klass))]
 const HOLES: Hole[] = [
@@ -522,7 +521,7 @@ const ROWS = [
   'P4.2: the parked start lands and ends no session', 'P5: the cancelled start\'s parked end runs once', 'P5 fresh: a cancelled fresh start tells the tab',
   'P6: the failed respawn leaves the old run to its exit', 'P8: the run a write error ended: its exit is the session\'s end', 'P9: a tab with no agent run in the folder is not ended',
   'partner: its main is untouched', 'take-over: a kept session taken over is a run', 'served: a served session holds no run',
-  'served: a take-over keeps the served token\'s events', 'served: a close unserves it', 'kept for an update: a sweep leaves its files',
+  'served: a take-over keeps the served token', 'served: a close unserves it', 'kept for an update: a sweep leaves its files',
   'inbox: a renderer kill ends the tab\'s session in the decision inbox', 'inbox: the session\'s end ends it too',
   'keptByRestart: a Restart\'s kill keeps the target, the next spawn lets go of it', 'keptByRestart: a close drops it', 'keptByRestart: the session\'s end leaves it',
   'Ask on Claude Code: no Watchdog', 'sign-in tab: counted as its provider in use',
@@ -749,7 +748,6 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   const take = (fact: string, go: () => void): void => { go(); seeded.push(fact) }
   take('integrity count', () => { lastRun().feed('ok\r\n') })
   take('integrity sessions', () => {})
-  take('gateway buffers', () => { (h.gateway as { seedBuffers(m: Map<string, unknown[]>): void }).seedBuffers(new Map([[id, [{ ts: Date.now(), sessionId: id, event: 'Notification', payload: {} }]]])) })
   if (!kind.second) take('gateway secrets', () => { (h.gateway as { registerSession(id: string): string }).registerSession(id) })
   take('mcp sessionRecords', () => { recordHeldToolSession(id, DEFAULT_PROVIDER_ID as never) })
   // Each session is offered the OTHER provider's review: the second provider's session the default's, any other the second's.
@@ -1191,7 +1189,7 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'a stale exit tells the tab nothing').toEqual([])
   })
 
-  it('a session served while its tab is not shown holds its tool record and no run; shown, a take-over keeps the served token\'s events; closed, it is unserved', async () => {
+  it('a session served while its tab is not shown holds its tool record and no run; shown, a take-over keeps the served token; closed, it is unserved', async () => {
     vi.useFakeTimers()
     h.mcpPort = 51235
     h.settings = { ...WATCHED }
@@ -1203,8 +1201,6 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     expect(served, 'served: the tool host\'s record, the mark and the gateway token').toEqual({ unseenServed: true, servedTokens: false, record: true, token: true })
     expect([isSessionWritable(id), isPtySessionLive(id), isSessionLiveOrStarting(id)], 'served: no run, no live mark, no start').toEqual([false, false, false])
     rowsMet.add('served: a served session holds no run')
-    // Its hook events reach the gateway while its tab is not shown.
-    ;(h.gateway as { seedBuffers(m: Map<string, unknown[]>): void }).seedBuffers(new Map([[id, [{ ts: Date.now(), sessionId: id, event: 'Notification', payload: {} }]]]))
     // Shown: the tab's launch takes the kept session over; the kill before it keeps the served token (keepServedToken).
     let kept: StandIn | null = null
     setKeptTakeOver((sessionId, provider) => {
@@ -1214,9 +1210,9 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     })
     spawnPty(win, id, { cwd: project, provider: SECOND, [named('{w}Launch')]: { lease: lease(), executable: path.join(h.root, 'bin', 'agent'), env: { PATH: '/usr/bin' }, sessionsDir: path.join(h.root, 'realm', 'sessions') } } as never)
     expect(kept, 'the shown tab took the kept session over').not.toBeNull()
-    expect(gw().storesForTest(id).buffers, 'the take-over keeps the events the gateway took for the served session').toBe(true)
+    expect(gw().storesForTest(id).secrets, 'the take-over keeps the served session\'s token').toBe(true)
     expect(servedStoresForTest(id), 'the take-over settled the served token').toEqual({ unseenServed: false, servedTokens: false })
-    rowsMet.add('served: a take-over keeps the served token\'s events')
+    rowsMet.add('served: a take-over keeps the served token')
     ipcKill(id)
     kept!.exit(0)
 
@@ -1378,7 +1374,7 @@ describe('the target a Restart\'s kill keeps (restart-resume-target.ts keptByRes
 const HELPERS = 'read in teardown-ledger-helpers.test.ts (the session helper\'s kinds)'
 const OUT: Record<string, string> = {
   'launch-one-at-a-time.ts:160-178 held, heldSsh, inflight, restored': 'filled by the pty:spawn handler\'s one-at-a-time gate, which spawnPty does not pass; own rules, bound 512 (plan 1.3)',
-  'hooks/hooks-gateway.ts:182-187 overflowLatched, oversizeLoggedSessions': 'log-once latches set on the gateway\'s HTTP ingest; dropped by the same unregisterSession (hooks-gateway.ts:305-309) as the secret and the buffer read above (no reader: their fields were dropped from the export)',
+  'hooks/hooks-gateway.ts oversizeLoggedSessions': 'a log-once latch set on the gateway\'s HTTP ingest; dropped by the same unregisterSession as the secret read above (no reader: its field was dropped from the export)',
   'conductor-mcp-server.ts:186 noRecordLogged, :196 handOverRefusalLogged': 'log-once marks of a tool call with no record; cleared only by a new issue of a record (conductor-mcp-server.ts:224, :240), which no ending reaches',
   'conductor-mcp-server.ts:194 handedOverAtUpdate': 'an update\'s hand-over (the adoption surface, not touched by S2); cleared only by a new issue, as above',
   'conductor-mcp-server.ts transportOwners': 'by tool transport, not by tab: a connection\'s own close (releaseMcpSessionProvider); held only while a tool stream is open, which no kind here opens',
