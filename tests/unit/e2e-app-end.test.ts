@@ -258,7 +258,8 @@ describe('the close helper', () => {
 
   it('reads the vision browsers under the app before the tree kill and ends them after it (Linux and macOS)', () => {
     const kill = src.slice(src.indexOf('function killProcessTree'), src.indexOf('/** When this app instance started'))
-    const order = ['visionBrowsersUnder(', 'killTree(pid)', 'process.kill(-b.pid'].map((s) => kill.indexOf(s))
+    // Read as patterns: a text with the call in it is read by the suite's scan for tests that end a process by a bare pid (started-processes.test.ts).
+    const order = [/visionBrowsersUnder\(/, /killTree\(pid\)/, /process\.kill\(-b\.pid/].map((re) => kill.search(re))
     expect(order.every((i) => i >= 0), kill).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(kill, 'only on Linux and macOS').toMatch(/process\.platform === 'win32'/)
