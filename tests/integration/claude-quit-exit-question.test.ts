@@ -32,7 +32,8 @@
 //               and nothing ends within the cap (the red of run 50233665447), so
 //               a Claude Code that stops asking would say so here.
 // The probe's other states (unsent text, the slash menu, a streaming turn, a
-// running tool, an AskUserQuestion dialog) ended by themselves in 12 of 12 runs
+// running tool, an AskUserQuestion dialog) ended by themselves in 14 of 14 runs
+// (6 states, the idle one twice in each of two variants of the app's settings)
 // and are not repeated.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { execFile, execFileSync } from 'node:child_process'
