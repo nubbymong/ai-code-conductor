@@ -3391,7 +3391,10 @@ export class RemoteDriver implements HelperPtyDriver {
       : this.o.account?.signIn
         ? 'Press Check on the Machines page, then choose Sign in on this machine again.'
         : this.untilEnded
-          ? 'Press Check on the Machines page, then Restart; a session it keeps there is listed on that page, with End.'
+          // 2.1.3-beta.40 (issue 805, review MAJOR 1): a tab kept until it is ended draws Reconnect, the re-attach
+          // and, once this start ends with nothing started (a Reconnect that found the machine still down), the one
+          // control that takes a press: its Restart is held back, so the note names Reconnect.
+          ? 'Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.'
           // 2.1.3-beta.25 phase 2: a provider with no usual SSH path names
           // none; 2.1.3-beta.38 (the remote cutover): no tab names one, as
           // the remote sessions switch that chose it is gone.

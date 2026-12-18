@@ -17,9 +17,11 @@
  *   back, stores/tabLinkStore.ts) and its toast says Disconnected, the
  *   reason on its hover, with Reconnect. Reconnect on the status line is
  *   live too, the one control that is (components/RemoteRestartControl.tsx).
- *   The terminal's exit of the loss writes no line of its own
- *   (keptLinkEndsExit): main's own line says what happened and names
- *   Reconnect.
+ *   The exit of the terminal that gave up writes no line of its own, whatever
+ *   its code (keptLinkEndsExit): main's own line before it says what happened
+ *   and names Reconnect. A lost link ends with -1; a Reconnect that found its
+ *   machine still down ends with the notice's 1 (remote-helper/session.ts
+ *   direct()), after `gaveup` and the note that names Reconnect.
  * - `back` or `retrying`: it is not off any more. The toast goes, and so
  *   does the link, but only if this set it (a helper update's off is its
  *   own).
@@ -30,19 +32,25 @@
  *   it Disconnected.
  *
  * A word of an earlier terminal of the tab never overrides a later one's.
+ * `gaveup` is also said when another connection took the terminal while a retry
+ * was open (main's `replaced`), so a tab taken by another connection reads
+ * Disconnected too, with the hover below; its Reconnect takes the session back.
+ * Main does not say the two apart, and the IPC is not widened for it.
  * Heard once for the app (listenForKeptLinks, set up by the first terminal
  * view), separate from the title bar's listener (lib/linkRetry.ts), which
  * names the machine. No timer runs.
  *
  * Nothing retries by itself: that needs polling, or a start that only
- * attaches, and it is the owner's call.
+ * attaches, and it is the owner's call. The same start would tell a Reconnect
+ * that found no session kept (it launches a new CLI on the conversation, and
+ * says nothing) from one that attached (issue 807).
  */
 import { create } from 'zustand'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
-import { tabRunStamp } from '../components/TabToast'
+import { sessionRunStamp } from '../components/TabToast'
 import { restartSessionNow } from '../hooks/useRestartSession'
 import { isHelperTab } from './sessionLaunch'
 import type { LinkRetryWord } from '../../shared/link-retry'
@@ -53,10 +61,6 @@ export const KEPT_LINK_WHY = 'The link to its machine stayed down.'
 
 /** The origin the Disconnected toast carries. */
 export const KEPT_LINK_ORIGIN = 'kept-link'
-
-/** The exit code a terminal gives up with (main's LOST_EXIT_CODE,
- *  session-helper/helper-pty.ts): the loss the word before it told of. */
-export const KEPT_LOST_EXIT_CODE = -1
 
 /** A tab Disconnected: the terminal that said so, and whether this set the
  *  tab's link off (a helper update's off was there first, and is its own). */
@@ -98,7 +102,8 @@ function raiseDisconnected(tabId: string): void {
     icon: 'off',
     ms: null,
     origin: KEPT_LINK_ORIGIN,
-    run: tabRunStamp(tab),
+    // The tab's session run alone: a restart of its partner terminal leaves it Disconnected.
+    run: sessionRunStamp(tab),
     action: { label: TOAST_WORDS.reconnect, run: () => reconnectKeptTab(tabId) },
   })
 }
@@ -149,10 +154,12 @@ export function reconnectKeptTab(tabId: string): void {
   raiseDisconnected(tabId)
 }
 
-/** Whether a terminal's exit is the loss of a tab that is Disconnected here:
- *  main's own line has said it, so the exit adds none. */
-export function keptLinkEndsExit(tabId: string, exitCode: unknown): boolean {
-  return exitCode === KEPT_LOST_EXIT_CODE && useKeptLinkStore.getState().off[tabId] !== undefined
+/** Whether a terminal's exit is the end of a tab that is Disconnected here:
+ *  main's own line has said it, so the exit adds none, whatever its code. The
+ *  entry is set by the `gaveup` of the terminal that then exits, and goes at
+ *  a press or a word that the link is back, so no other exit meets it. */
+export function keptLinkEndsExit(tabId: string): boolean {
+  return useKeptLinkStore.getState().off[tabId] !== undefined
 }
 
 let listening = false

@@ -306,16 +306,17 @@ describe('the times', () => {
   // partner terminal's restart does not end: the tab is still Disconnected.
   // A notice raised on the whole run (every other) still goes with a partner's.
   it('a notice raised on the session\'s run alone outlasts a partner\'s restart and goes with a restart of the session', () => {
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1 }] } as never) })
     render()
-    act(() => { st().notify('s1', { text: 'Disconnected', tone: 'error', icon: 'off', ms: null, run: '1/0' }) })
+    act(() => { st().notify('s1', { text: 'Disconnected', tone: 'error', icon: 'off', ms: null, run: '1/1' }) })
     expect(isOpen()).toBe(true)
-    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, partnerGeneration: 1 }] } as never) })
-    expect(isOpen()).toBe(true)
-    expect(st().notices.s1).toBeDefined()
-    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, partnerGeneration: 1, herePartnerGeneration: 2 }] } as never) })
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1, partnerGeneration: 1 }] } as never) })
     expect(isOpen()).toBe(true)
     expect(st().notices.s1).toBeDefined()
-    // A restart of the session itself ends it (and a generation that only starts with the run's, 10 for 1, is not the run).
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1, partnerGeneration: 1, herePartnerGeneration: 2 }] } as never) })
+    expect(isOpen()).toBe(true)
+    expect(st().notices.s1).toBeDefined()
+    // A restart of the session itself ends it; its generation 10 only starts with the run's 1 ("1/10/0" against "1/1"), and is not the run.
     act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 10 }] } as never) })
     expect(isOpen()).toBe(false)
     expect(st().notices.s1).toBeUndefined()

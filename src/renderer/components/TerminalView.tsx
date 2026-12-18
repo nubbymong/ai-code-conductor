@@ -908,7 +908,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // before it (whose exit reached no view) is over.
       if (outcome === 'started') forgetLostExit(sessionId)
       const r = exitHold.settle(outcome)
-      if (r.end) markExited(line !== undefined ? line : processExitLine(r.code))
+      // 2.1.3-beta.40 (issue 805): an exit held until now is quiet too when the tab is
+      // Disconnected (utils/keptLink.ts), as the exit handler's own is.
+      if (r.end) markExited(line !== undefined ? line : keptLinkEndsExit(sessionId) ? null : processExitLine(r.code))
     }
 
     const initTerminal = () => {
@@ -2239,9 +2241,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           raiseDisconnected(sessionId, lost.note)
         }
         // 2.1.3-beta.40 (issue 805): the exit of a tab on another machine that is
-        // Disconnected (its re-attach gave up, utils/keptLink.ts) adds no line: main's
-        // own line before it says what happened and names Reconnect.
-        markExited(lost ? lost.line : keptLinkEndsExit(sessionId, exitCode) ? null : processExitLine(exitCode))
+        // Disconnected (its re-attach gave up, utils/keptLink.ts) adds no line, whatever
+        // its code: main's own line before it says what happened and names Reconnect.
+        markExited(lost ? lost.line : keptLinkEndsExit(sessionId) ? null : processExitLine(exitCode))
       })
 
       // The pane's fit, and its size to main when the fit changed it: the

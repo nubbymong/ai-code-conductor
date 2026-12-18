@@ -57,6 +57,24 @@ export function tabRunStamp(s: Pick<Session, 'createdAt' | 'sessionGeneration' |
   return s.herePartnerGeneration ? `${base}/${s.herePartnerGeneration}` : base
 }
 
+/** The tab's session run alone: a Restart of the tab (createdAt) or of its
+ *  session's view (sessionGeneration) changes it, a partner terminal's does not.
+ *  A notice that is still true while a partner restarts (Disconnected: the
+ *  tab's link is still off) is raised with it, and holds for as long as the
+ *  tab's whole run (tabRunStamp) begins with it (runHolds). */
+export function sessionRunStamp(s: Pick<Session, 'createdAt' | 'sessionGeneration'> | undefined): string {
+  return s ? `${s.createdAt}/${s.sessionGeneration ?? 0}` : ''
+}
+
+/** Whether a notice raised with `run` is of the tab's run now (`stamp`, its
+ *  tabRunStamp): no run holds always; the whole run holds while it is the
+ *  same; a session run (two parts) holds while the tab's whole run begins with
+ *  it, whatever its partners did since. */
+export function runHolds(run: string | undefined, stamp: string): boolean {
+  if (run === undefined || run === stamp) return true
+  return run.split('/').length === 2 && stamp.startsWith(`${run}/`)
+}
+
 function motionOff(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
@@ -238,7 +256,7 @@ export const TOAST_LIP_PX = 29
 function useTabNotice(sessionId: string, stamp: string): { shown: TabNotice | null; notice: DrawnNotice | null } {
   const shown = usePasteHintStore((s) => s.notices[sessionId] ?? null)
   const decision = useDecisionNotice(sessionId, useCanvasDecisionNotices(sessionId))
-  return { shown, notice: (shown && shown.run !== undefined && shown.run !== stamp ? null : shown) ?? decision }
+  return { shown, notice: (shown && !runHolds(shown.run, stamp) ? null : shown) ?? decision }
 }
 
 /**
@@ -360,7 +378,7 @@ export function TabToast({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     const st = usePasteHintStore.getState()
     for (const n of [st.held[sessionId], st.notices[sessionId], ...(st.queued[sessionId] ?? [])]) {
-      if (n && n.run !== undefined && n.run !== stamp) st.dismiss(sessionId, n.key)
+      if (n && !runHolds(n.run, stamp)) st.dismiss(sessionId, n.key)
     }
   }, [stamp, sessionId, shown])
 

@@ -33,7 +33,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
-import { tabRunStamp } from '../components/TabToast'
+import { sessionRunStamp } from '../components/TabToast'
 import type { HeldLinkWord, HeldReconnectAnswer } from '../../shared/held-link'
 
 /** The hover of the tab's Disconnected: the mockup's reason, word for word. */
@@ -99,7 +99,8 @@ function raiseDisconnected(tabId: string, deps: HeldLinkDeps): void {
     icon: 'off',
     ms: null,
     origin: HELD_LINK_ORIGIN,
-    run: tabRunStamp(tab),
+    // The tab's session run alone: a restart of its partner terminal leaves it Disconnected.
+    run: sessionRunStamp(tab),
     action: { label: TOAST_WORDS.reconnect, run: () => { void reconnectHeldTab(tabId, deps) } },
   })
 }

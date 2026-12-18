@@ -60,6 +60,11 @@ export function backgroundTasksOnScreen(provider: ProviderId | undefined, lines:
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
 }
 
+/** What a far tab's Restart answers: main's own answer, or, for a tab whose
+ *  terminal is not running, the plain restart's (`plain`: no CLI was ended on
+ *  its machine, so the start may attach to the one kept there). */
+export type RestartOnMachineResult = RemoteActionResult & { plain?: true }
+
 export interface RestartProgramDeps {
   /** Main's door (machines.remote.restartProgram). */
   ask: (sessionId: string) => Promise<RemoteActionResult>
@@ -82,16 +87,22 @@ const defaultDeps: RestartProgramDeps = {
  * Spawn rule) answers that too.
  *
  * 2.1.3-beta.40 (issue 805): a tab whose terminal is not running (it ended, or
- * its start started nothing) has no CLI on its machine for main to end: its
- * exit let go of the tab's transport, so main would refuse it ("not running
- * through the session helper now ... Use Restart"), and Restart was a dead end.
- * Its Restart is the plain restart then, which starts it again and carries on
- * its conversation, its partner terminal kept; main is not asked.
+ * its start started nothing) has no transport main can end its CLI through:
+ * its exit let go of it, so main would refuse it ("not running through the
+ * session helper now ... Use Restart"), and Restart was a dead end. A CLI may
+ * well run on, kept by the machine's session helper (the tab only lost its
+ * link to it), but main cannot reach it from this tab. Its Restart is the
+ * plain restart then, which starts the tab again, its partner terminal kept,
+ * and main is not asked. That start attaches to the CLI the machine still
+ * keeps, or launches one on the tab's conversation when none is kept; the
+ * result says it was plain (`plain`), so an update installed first is not
+ * reported as applied (lib/restartRun.ts). Ending the kept CLI first and
+ * launching it again is the Restart this stands in for (issue 806).
  */
-export async function restartProgramOnMachine(session: Session, deps: RestartProgramDeps = defaultDeps, options?: RestartOptions): Promise<RemoteActionResult> {
+export async function restartProgramOnMachine(session: Session, deps: RestartProgramDeps = defaultDeps, options?: RestartOptions): Promise<RestartOnMachineResult> {
   if (session.ptyExited === true || session.neverStarted === true) {
     if (!deps.restart(session, options)) return { ok: false, message: 'The tab could not be restarted now.' }
-    return { ok: true, message: 'Starting the tab again.' }
+    return { ok: true, message: 'Starting the tab again.', plain: true }
   }
   let asked: RemoteActionResult
   try {
