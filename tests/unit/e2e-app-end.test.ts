@@ -13,7 +13,7 @@ import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, quitApp, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
+  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
   type EndedChild, type Running,
 } from '../e2e/helpers/app-end'
 
@@ -343,7 +343,7 @@ describe('quitApp: the close ends the app by its own quit, and says which quit d
     const got = await r.done
     expect(got).toEqual({ how: 'no end', ms: QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS })
     expect(got.ms).toBeLessThanOrEqual(5_000)
-    expect(r.said).toEqual([`[app-end] quit: no end in ${QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS} ms: the tree kill ends it`])
+    expect(r.said).toEqual([`[app-end] quit: no end in ${QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS} ms (the first quit was sent): the tree kill ends it`])
   })
 
   it('an app that already ended (a spec ended it, or it crashed) is sent no quit, and no wait is spent on it', async () => {
@@ -371,7 +371,18 @@ describe('quitApp: the close ends the app by its own quit, and says which quit d
     const r = begin(c, { first: async () => { throw new Error('inspector') }, second: async () => { throw new Error('closed') } })
     await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS)
     expect(r.second).toHaveBeenCalledTimes(1)
+    const got = await r.done
+    expect(got.how).toBe('no end')
+    expect(r.said).toEqual([`[app-end] quit: no end in ${QUIT_SECOND_WAIT_MS} ms (the first quit threw): the tree kill ends it`])
+  })
+
+  it('says when the first quit was not answered, in a close nothing ended (the cause of a close the app held for good is read from it)', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: () => new Promise(() => {}), second: () => new Promise(() => {}) })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS)
     expect((await r.done).how).toBe('no end')
+    expect(r.said).toEqual([`[app-end] quit: no end in ${QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS} ms (the first quit was not answered in ${QUIT_FIRST_WAIT_MS} ms): the tree kill ends it`])
   })
 
   it('an app that exited, with its output still held, counts as ended by the first quit: no second quit into a process that is gone', async () => {
@@ -390,6 +401,21 @@ describe('quitApp: the close ends the app by its own quit, and says which quit d
     await vi.advanceTimersByTimeAsync(20)
     await r.done
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('noEndLines: the log of the app from its quit, for a close nothing ended', () => {
+  it('names the log from its \'App quitting...\' line, each line behind the same mark, and says when the line is not there (the teardown never began)', () => {
+    expect(noEndLines({ fromQuit: true, lines: ['t App quitting...', 't [pty] Killing all PTYs (4 active, 0 parked on a refresh wait)'] })).toEqual([
+      '[app-end] app.log from App quitting... (2 lines):',
+      '[app-end]   t App quitting...',
+      '[app-end]   t [pty] Killing all PTYs (4 active, 0 parked on a refresh wait)',
+    ])
+    expect(noEndLines({ fromQuit: false, lines: ['t last line'] })).toEqual([
+      '[app-end] app.log has no App quitting... line: the quit never reached its teardown; the log\'s last line (1 lines):',
+      '[app-end]   t last line',
+    ])
+    expect(noEndLines({ fromQuit: false, lines: [] })).toEqual(['[app-end] app.log has no App quitting... line and none was read'])
   })
 })
 
@@ -421,6 +447,10 @@ describe('the close helper', () => {
     expect(call).toMatch(/firstQuit: \(\) => a\.app\.evaluate\(/)
     expect(call).toMatch(/secondQuit: \(\) => a\.app\.close\(\)/)
     expect(call, 'the first quit is scheduled, so evaluate answers before the quit starts').toMatch(/setTimeout\(\(\) => app\.quit\(\), 0\)/)
+  })
+
+  it('prints the log from the quit only for a close nothing ended', () => {
+    expect(fn).toMatch(/quit\.how === 'no end'[^\n]*\n?[^\n]*noEndLines\(log\)/)
   })
 
   it('hands the log from the quit and the reading to the caller, and does not print the log (a line each, for every close of a run, would bury the run)', () => {
