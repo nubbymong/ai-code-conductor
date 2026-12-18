@@ -12,14 +12,17 @@ import * as path from 'path'
  * The names of a Windows logon's variables the step's shells need, taken from the worker's environment when it has them.
  *
  * PSModuleAnalysisCachePath is the machine's place for Windows PowerShell's module analysis cache (the GitHub Windows runner image
- * sets it, to a cache it ships). Without it, and with the empty LOCALAPPDATA of an isolated worker, every Windows PowerShell 5.1
- * start analyses the machine's module folders at its first cmdlet (17 to 35 s on windows-2025) and exits before it saves the
- * cache. It only says where the cache is read; a real logon that has one has it in the environment the step starts on. The
- * worker's PSModulePath stays out: it is PowerShell 7's, and 5.1 builds its own from the machine's registry.
+ * sets it, to a cache it ships), and PSModulePath is the module folders that cache is read for. Without them, and with the empty
+ * LOCALAPPDATA of an isolated worker, every Windows PowerShell 5.1 start analyses the machine's module folders at its first
+ * cmdlet (17 to 35 s on windows-2025 and windows-11-arm) and exits before it saves the cache. Both only say where PowerShell
+ * looks; a Windows logon has both in the environment the step starts on. The cache place alone was enough on windows-2025 and
+ * not on windows-11-arm (run 50225726606: 25 s for the first start); the pair is the start the probe measured on both runners
+ * (run 50223071224: 247 and 372 ms). The worker's PSModulePath begins with PowerShell 7's own folders, as its parent shell
+ * puts them; Windows PowerShell 5.1 takes the folders it knows and the rest cost it nothing.
  */
 export const STEP_ENV_KEEP: readonly string[] = [
   'SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles', 'ProgramData', 'PATHEXT', 'ComSpec',
-  'PSModuleAnalysisCachePath',
+  'PSModuleAnalysisCachePath', 'PSModulePath',
 ]
 
 /**
