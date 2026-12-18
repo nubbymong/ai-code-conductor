@@ -13,7 +13,9 @@
  * - cmd.exe (windowsCmdStepLine): the one-line form, status 0 and 3; the file form (a command that holds %), `set X=1%` then
  *   `exit /b 3` ends with 3, and the file is emptied.
  * - Windows PowerShell and PowerShell 7 (POWERSHELL_STEP_SCRIPT): a failing cmdlet ends with 1, `exit 4` with 4, a clean
- *   command with 0.
+ *   command with 0, and each start takes under 10 s (STEP_START_MS in tests/helpers/step-start-env.ts; with the machine's
+ *   PSModuleAnalysisCachePath kept in the environment a start reads the cache the runner image ships, without it each start
+ *   took 17 to 35 s on the windows-2025 runner, #802).
  * - Git Bash (GIT_BASH_STEP_WRAPPER), where present: status 0 and 3.
  *
  * Each system's block is registered on that system only, so a run on one has no skipped row (scripts/ci/vitest-ran.mjs
@@ -24,7 +26,9 @@
  * MUTANTS (each turns the row named): the wrapper without postConnectStopGuard (the SIGINT row reads another status than 130 on
  * bash); the status not kept (`exit $aicc_status` as `exit 0`: the status rows); the command in argv (the variable rows); the
  * cmd.exe line under /k (the line never ends: its rows time out); the cmd file keeping the environment dump (the emptied-file
- * row, and the status); POWERSHELL_STEP_SCRIPT exiting 0 after a failed command (the failing cmdlet row).
+ * row, and the status); POWERSHELL_STEP_SCRIPT exiting 0 after a failed command (the failing cmdlet row); the environment
+ * without PSModuleAnalysisCachePath (the Windows PowerShell row's time on the runner, and step-start-env.test.ts); a start not
+ * passed through timedStart (step-start-env.test.ts reads the row's source).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
