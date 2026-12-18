@@ -24,11 +24,40 @@ describe('the environment the step rows give a Windows shell', () => {
     expect(Object.values(env)).not.toContain('undefined')
   })
 
-  it('keeps the module path as well as the cache\'s place: the place alone left a Windows PowerShell start on windows-11-arm at 25 s (run 50225726606)', () => {
-    const modules = 'C:\\Program Files\\WindowsPowerShell\\Modules;C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules'
-    const env = stepStartEnv({ PSModulePath: modules, PSModuleAnalysisCachePath: 'C:\\PSModuleAnalysisCachePath\\ModuleAnalysisCache' }, {}, SYSTEM_ROOT, NODE_FOLDER)
-    expect(env.PSModulePath).toBe(modules)
+  // The module path of the GitHub windows-2025 and windows-11-arm workers (probe run 50223071224): the worker's parent shell is
+  // PowerShell 7, which puts its own three folders first. A Windows logon has the rest and none of those (the machines' own
+  // PSModulePath, read by the same probe).
+  const PWSH7_OWN = [
+    'C:\\Users\\runneradmin\\Documents\\PowerShell\\Modules',
+    'C:\\Program Files\\PowerShell\\Modules',
+    'c:\\program files\\powershell\\7\\Modules',
+  ]
+  const LOGON_MODULES = [
+    'C:\\\\Modules\\az_15.6.1',
+    'C:\\Users\\packer\\Documents\\WindowsPowerShell\\Modules',
+    'C:\\Program Files\\WindowsPowerShell\\Modules',
+    'C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules',
+    'C:\\Program Files\\Microsoft SQL Server\\130\\Tools\\PowerShell\\Modules\\',
+  ]
+  const modulePathOf = (value: string): string | undefined => stepStartEnv({ PSModulePath: value }, {}, SYSTEM_ROOT, NODE_FOLDER).PSModulePath
+
+  it('gives the module path as a Windows logon has it: the worker\'s value without the three folders PowerShell 7 puts first, the rest as written (Windows PowerShell 5.1 under PowerShell 7\'s own folders loaded its 7.0.0.0 modules, and Get-ExecutionPolicy failed)', () => {
+    expect(modulePathOf([...PWSH7_OWN, ...LOGON_MODULES].join(';'))).toBe(LOGON_MODULES.join(';'))
+  })
+
+  it('keeps a module path that holds none of PowerShell 7\'s folders as it is, and has no name when the worker has none', () => {
+    expect(modulePathOf(LOGON_MODULES.join(';'))).toBe(LOGON_MODULES.join(';'))
     expect(Object.keys(stepStartEnv({ SystemRoot: SYSTEM_ROOT }, {}, SYSTEM_ROOT, NODE_FOLDER))).not.toContain('PSModulePath')
+  })
+
+  it('leaves the name out when every folder of the worker\'s module path is PowerShell 7\'s own', () => {
+    expect(Object.keys(stepStartEnv({ PSModulePath: PWSH7_OWN.join(';') }, {}, SYSTEM_ROOT, NODE_FOLDER))).not.toContain('PSModulePath')
+  })
+
+  it('drops PowerShell 7\'s folders by what they are, not by a part of the name: a preview install, any case or slash, a trailing slash, never a Windows PowerShell folder or another product\'s PowerShell\\Modules', () => {
+    const own = ['D:\\Users\\u\\Documents\\PowerShell\\Modules\\', 'C:/Program Files/PowerShell/Modules', 'C:\\PROGRAM FILES\\POWERSHELL\\7-preview\\MODULES', 'C:\\Program Files (x86)\\PowerShell\\Modules']
+    const kept = ['C:\\Users\\u\\Documents\\WindowsPowerShell\\Modules', 'C:\\Program Files\\Microsoft SQL Server\\130\\Tools\\PowerShell\\Modules', 'D:\\tools\\PowerShell\\Modules', 'C:\\Program Files\\PowerShell\\Scripts', 'C:\\Program Files\\PowerShell\\7\\Modules\\Az']
+    expect(modulePathOf([...own, ...kept].join(';'))).toBe(kept.join(';'))
   })
 
   it('leaves out every other name of the worker, NODE_OPTIONS and VITEST among them', () => {
