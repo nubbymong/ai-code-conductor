@@ -88,7 +88,9 @@ All nine are taken. Each code change went in red first (the commit before it nam
 - **MINOR 4, the changelog line overstated the quit.** It is rewritten to what the code does (below).
 - **NIT a, three ways left.** (a) The overtaken browser is recorded BEFORE its awaited end and
   forgotten on a definite answer, so an exit in the middle of the end leaves the record that
-  `endRecordedVisionBrowser` reads at every start-up. (b) The quit calls `refuseVisionStartsAtQuit`
+  `endRecordedVisionBrowser` reads at every start-up. After the merge check, a definite answer then also writes
+  again the record of a started browser that is still tracked (an older one, whose own end could not tell, that
+  this browser's record had replaced), so that browser is not left tracked with no record. (b) The quit calls `refuseVisionStartsAtQuit`
   first, and `launchBrowser` refuses from then on, so the boot's 1.5 s and 8 s timers cannot start a
   browser after the quit's end (a test cuts `quitTeardown` out of index.ts and runs it against fakes).
   (c) `startGlobalVision` compares a second counter (`stopGeneration`, moved by stops and by no start)
@@ -123,7 +125,7 @@ debug port, the helper's answer):
 | the start is at | what lands | result |
 | --- | --- | --- |
 | the previous browser's end, or the debug port | X1 to X6 | the start throws the cancel and starts nothing; no browser is left |
-| the helper has started the browser, the answer is not read (Windows) | X1 to X6 | the browser is recorded, ended by its pid and creation time, and forgotten on a definite answer; one that cannot tell is tracked and recorded (the quit or the next start ends it), unless a newer start's browser is tracked |
+| the helper has started the browser, the answer is not read (Windows) | X1 to X6 | the browser is recorded, ended by its pid and creation time, and forgotten on a definite answer, after which the record of an older browser still tracked is written again; one that cannot tell is tracked and recorded (the quit or the next start ends it), unless a newer start's browser is tracked |
 | the plain spawn (Linux, macOS, no helper) | any | no await between the check, the spawn and the tracking: nothing is left, and nothing is cancelled after the spawn |
 | begun after the quit began | S1 to S4 | refused at its entry: no browser |
 
@@ -158,13 +160,13 @@ Pairs that can still leave a browser, or a wanted start ended:
 
 ### Tests
 
-tests/unit/main/vision-start-race.test.ts (49 cases, no program is started): a quit, a hard exit, a
+tests/unit/main/vision-start-race.test.ts (50 cases, no program is started): a quit, a hard exit, a
 Stop and the Vision setting switched off, each landing before the helper is asked and, on Windows,
 while the helper has started the browser and its answer is not read; a newer start overtaking an older
 one at both points, and one that waits on the previous browser's end; the heartbeat relaunch overtaken
 by a Stop, and one that lands during the user's own start (it does not begin); a Stop whose manager stop
 is slow with a start after it (Windows and Linux); the end that cannot tell, three ways; the record while
-an overtaken browser's end runs; a start after the quit; a manager a stop overtook while it started; a
+an overtaken browser's end runs; the record of an older tracked browser that stays when the overtaken start's own end answers; a start after the quit; a manager a stop overtook while it started; a
 start that waits for a held port; the plain spawn on linux and darwin; and controls where nothing lands.
 Each asserts nothing runs but a bystander process (never ended), no record, no end by a pid alone.
 The lane's tip went in red first (19 failing at 0e6c5e8ce). Two cases in
