@@ -204,16 +204,26 @@ export function helperHookCommandForPowerShell(helperPath: string): string | nul
 export const HELPER_HOOK_TIMEOUT_SECS = 10
 
 /**
- * 2.1.3-beta.40 (OPT40 PR 8): the oldest Claude Code that starts a command hook
- * from a program (`command`) and a list of arguments (`args`) with no shell.
- * On Windows that takes a hook's start from four processes (Git's launcher,
- * Git's bash, the helper and its console host) to two (the helper and its
- * console host); on macOS and Linux from two to one. A Claude Code before it
- * does not know `args`: it would start the helper with no mode, which exits 2
- * and REFUSES every tool call, so the program form is written only for a
- * version known to be at least this one.
+ * 2.1.3-beta.40 (OPT40 PR 8): the oldest Claude Code a hook entry is written to
+ * as a program (`command`) and a list of arguments (`args`), which Claude Code
+ * starts with no shell. On Windows that takes a hook's start from four
+ * processes (Git's launcher, Git's bash, the helper and its console host) to
+ * two (the helper and its console host); on macOS and Linux from two to one. A
+ * Claude Code before it does not know `args`: it would start the helper with no
+ * mode, which exits 2 and REFUSES every tool call, so the program form is
+ * written only for a version known to be at least this one.
+ *
+ * The larger of two floors: 2.1.139, the first Claude Code that starts a hook
+ * from `command` and `args` (its documentation), and 2.1.278, the oldest Claude
+ * Code the app has proved (CLAUDE_MIN_MANAGED_CLI_VERSION,
+ * providers/claude/managed-launch.ts, the oldest the real CLI is run against in
+ * CI), so a version between them, which the app has not proved, gets the shell
+ * form that every Claude Code starts. It is written out here because this file
+ * may import nothing of the Claude package (WP1 R2 and R4 refuse that import:
+ * Codex's hook path reaches this file); tests/unit/hooks/session-hooks-helper-block.test.ts
+ * pins it to the larger of the two.
  */
-export const HOOK_ARGS_MIN_CLAUDE = '2.1.139'
+export const HOOK_ARGS_MIN_CLAUDE = '2.1.278'
 
 /** Whether `version` reads as a version at all: `compareVersions` takes a text
  *  that does not for older than every version, so a version is known when it

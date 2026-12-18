@@ -395,7 +395,7 @@ export interface HelperHookDeps {
    *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
    *  for a launch the holder then does not take.
    *  2.1.3-beta.40: `claudeVersion` is the Claude Code version the tab will
-   *  run (claudeVersion below), null when it is not known: from 2.1.139 the
+   *  run (claudeVersion below), null when it is not known: from HOOK_ARGS_MIN_CLAUDE the
    *  entries start the helper from a program and its arguments, with no shell. */
   useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void, claudeVersion?: string | null): HelperHooksResult
   /** 2.1.3-beta.40 (OPT40 PR 8): the version of the Claude Code a launch now
@@ -2027,7 +2027,7 @@ export class SessionHelperManager implements MachinesSource {
    * app reads at once, never waited for. Null when the app has no question,
    * does not know the version, or its answer is no version; a version that is
    * not known is one line a run (no path, store or session in it), and the
-   * entries are the command string, as before 2.1.139's program form. The
+   * entries are the command string, as before the program form. The
    * launches it covered are counted: said once when the version is read
    * (tabs restored before the boot probe answered keep the shell form for
    * their whole life), and at the 10th, 100th, ... where it never is.

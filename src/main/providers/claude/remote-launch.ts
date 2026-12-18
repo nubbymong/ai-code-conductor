@@ -351,7 +351,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  safely: the tab then starts nothing and says why. `claudeVersion`
  *  (2.1.3-beta.40, OPT40 PR 8): the host's Claude Code version as its record
  *  says it (never a question to the host), null or absent when it does not:
- *  at 2.1.139 or later the nine hook entries start the helper from a program
+ *  at HOOK_ARGS_MIN_CLAUDE or later the nine hook entries start the helper from a program
  *  and its arguments with no shell (helperHookEntry), otherwise the command
  *  string; the status line is the command string either way. `account` (2.1.3-beta.20
  *  section 3.1.7): the tab runs in an account's own folder, so the user's

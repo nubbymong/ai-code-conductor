@@ -163,7 +163,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
     // 2.1.3-beta.40 (OPT40 PR 8): the Claude Code version the app has read so
     // far (setClaudeVersionSource), at once, never waited for, null while it
     // has none: the entries are a program and its arguments only for one known
-    // to be 2.1.139 or later.
+    // to be at HOOK_ARGS_MIN_CLAUDE (helper-hook-commands.ts) or later.
     claudeVersion: () => claudeVersionSource(),
     useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(claudeVersion !== undefined ? { claudeVersion } : {}), ...(onSwitched ? { onSwitched } : {}) }),
   }
