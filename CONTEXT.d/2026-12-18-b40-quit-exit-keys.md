@@ -1,5 +1,7 @@
 ## 2026-12-18 -- The quit answers Claude Code's background work question, in place of waiting 5 s and killing the tab (QUITEXIT40, beta.40)
 
+Taken back the same day (QWARN40, issue 809): the owner decided the app warns and never answers Claude Code for the user. The code below was removed; see 2026-12-18-b40-quit-warns.md.
+
 Branch fix/b40-quit-exit-keys (78f5718cf), branched from the beta.40 integration branch at 05fa7f578 and
 merged up to 364dd6ca7; merged into loop/beta/beta40-aggregate (on 24bbb1cd9) by the integration check, whose
 own commits are listed at the end. Issue 803. Source: the owner's goal for 2.1.3 (no waits a user feels, nothing left running) and a read of
