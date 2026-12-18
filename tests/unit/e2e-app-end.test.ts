@@ -13,7 +13,7 @@ import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
+  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
   type EndedChild, type Running,
 } from '../e2e/helpers/app-end'
 
@@ -60,6 +60,32 @@ describe('watchClose', () => {
     expect(c.listenerCount('close')).toBe(0)
   })
 
+  it('a wait that ran out does not lose the close that comes after it: the next wait hears it, in the gap or while it waits (the close wait of quitApp, then readAppEnd\'s)', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const w = watchClose(c)
+    const first = w.wait(100)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await first).toBe(false)
+    expect(c.listenerCount('close')).toBe(0)
+    // While the next wait listens.
+    const second = w.wait(10_000)
+    expect(c.listenerCount('close')).toBe(1)
+    await vi.advanceTimersByTimeAsync(50)
+    c.emit('close')
+    expect(await second).toBe(true)
+    // In the gap: a close nobody listened to is read from the child's state at the next wait.
+    const gap = new Child()
+    const g = watchClose(gap)
+    const out = g.wait(100)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await out).toBe(false)
+    gap.exitCode = 0
+    gap.stdio.forEach((s) => { if (s) s.destroyed = true })
+    gap.emit('close')
+    expect(await g.wait(100)).toBe(true)
+  })
+
   it('gives the list its room from the terms with the most slack: the close wait is short (healthy closes took 80 ms or less) and the list long (a full test part took it past 4 s)', () => {
     // CI run 50190705036 (windows-2025, a full test part): the list ran past 4 s; idle it took 2 s. The sum below must hold with them.
     expect(CLOSE_WAIT_MS).toBeLessThanOrEqual(2_000)
@@ -75,7 +101,13 @@ describe('watchClose', () => {
       if (!m) throw new Error(`${file}: ${from}: ${re} not found`)
       return m.slice(1).map(Number)
     }
-    const [closeRace] = read('helpers/electron-app.ts', 'export async function closeIsolatedApp', /setTimeout\(resolve, (\d+)\)/)
+    // The close's 5 s are two waits now (QUIT_FIRST_WAIT_MS, then QUIT_SECOND_WAIT_MS: app-end.ts quitApp), and closeIsolatedApp holds no wait of its own.
+    const fnText = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const closeBody = fnText.slice(fnText.indexOf('export async function closeIsolatedApp'), fnText.indexOf('/** Best-effort recursive size'))
+    expect(closeBody, 'a wait of its own in closeIsolatedApp would not be in the sum').not.toMatch(/setTimeout\(resolve/)
+    const closeRace = QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS
+    expect(closeRace, 'both waits of the quit, read (a missing one is NaN, not 0)').toBeLessThanOrEqual(5_000)
+    expect(closeRace).toBeGreaterThan(0)
     const [treeKill] = read('helpers/electron-app.ts', 'function killProcessTree', /taskkill[^\n]*timeout: (\d+)/)
     const [retries, delay] = read('helpers/electron-app.ts', 'export async function closeIsolatedApp', /maxRetries: (\d+), retryDelay: (\d+)/)
     const [hook] = read('../../playwright.config.ts', 'defineConfig', /\n {2}timeout: (\d+),/)
@@ -256,6 +288,137 @@ describe('readAppEnd', () => {
   })
 })
 
+describe('quitApp: the close ends the app by its own quit, and says which quit did', () => {
+  const begin = (c: Child, over: { first?: () => Promise<unknown>; second?: () => Promise<unknown> } = {}) => {
+    const said: string[] = []
+    const first = vi.fn(over.first ?? (async () => {}))
+    const second = vi.fn(over.second ?? (async () => {}))
+    const done = quitApp({ child: c, watch: watchClose(c), firstQuit: first, secondQuit: second, say: (l) => said.push(l) })
+    return { first, second, said, done }
+  }
+  const ends = (c: Child, after: number): void => { setTimeout(() => { c.exitCode = 0; c.stdio.forEach((s) => { if (s) s.destroyed = true }); c.emit('close') }, after) }
+
+  it('a first quit the app answers ends there: one quit, no second, and the time it took', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: async () => { ends(c, 213) } })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(await r.done).toEqual({ how: 'first quit', ms: 213 })
+    expect(r.first).toHaveBeenCalledTimes(1)
+    expect(r.second).not.toHaveBeenCalled()
+    expect(r.said).toEqual(['[app-end] quit: first quit, ended in 213 ms'])
+  })
+
+  it('a first quit the app holds (its close dialog, with tabs open) is followed by a second quit, inside the same 5 s, and the reading says second quit with its ms', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { second: async () => { ends(c, 354) } })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS - 1)
+    expect(r.second, 'not before the first quit had its wait').not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.second).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(400)
+    const got = await r.done
+    expect(got).toEqual({ how: 'second quit', ms: QUIT_FIRST_WAIT_MS + 354 })
+    expect(got.ms).toBeLessThan(QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS)
+    expect(r.said).toEqual([`[app-end] quit: the first quit was held for ${QUIT_FIRST_WAIT_MS} ms; second quit, ended in ${QUIT_FIRST_WAIT_MS + 354} ms`])
+    expect(r.first.mock.invocationCallOrder[0]).toBeLessThan(r.second.mock.invocationCallOrder[0])
+  })
+
+  it('a first quit that is never answered (evaluate hangs) still gets its second quit at the same time', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: () => new Promise(() => {}), second: async () => { ends(c, 100) } })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS)
+    expect(r.second).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(200)
+    expect((await r.done).how).toBe('second quit')
+  })
+
+  it('a quit nothing ends is let go at the 5 s it always had, and says the tree kill ends it', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { second: () => new Promise(() => {}) })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS)
+    const got = await r.done
+    expect(got).toEqual({ how: 'no end', ms: QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS })
+    expect(got.ms).toBeLessThanOrEqual(5_000)
+    expect(r.said).toEqual([`[app-end] quit: no end in ${QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS} ms (the first quit was sent): the tree kill ends it`])
+  })
+
+  it('an app that already ended (a spec ended it, or it crashed) is sent no quit, and no wait is spent on it', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    c.exitCode = 3221226505
+    const r = begin(c)
+    expect(await r.done).toEqual({ how: 'already ended', ms: 0 })
+    expect(r.first).not.toHaveBeenCalled()
+    expect(r.second).not.toHaveBeenCalled()
+    expect(r.said).toEqual(['[app-end] quit: the app had already ended (code 3221226505)'])
+  })
+
+  it('a first quit that throws because the app is gone is not followed by a second', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: async () => { c.exitCode = 0; throw new Error('Target closed') } })
+    expect((await r.done).how).toBe('already ended')
+    expect(r.second).not.toHaveBeenCalled()
+  })
+
+  it('a first quit that throws while the app still runs does not stop the second one, and a second that throws ends nothing early or loudly', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: async () => { throw new Error('inspector') }, second: async () => { throw new Error('closed') } })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS)
+    expect(r.second).toHaveBeenCalledTimes(1)
+    const got = await r.done
+    expect(got.how).toBe('no end')
+    expect(r.said).toEqual([`[app-end] quit: no end in ${QUIT_SECOND_WAIT_MS} ms (the first quit threw): the tree kill ends it`])
+  })
+
+  it('says when the first quit was not answered, in a close nothing ended (the cause of a close the app held for good is read from it)', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: () => new Promise(() => {}), second: () => new Promise(() => {}) })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS)
+    expect((await r.done).how).toBe('no end')
+    expect(r.said).toEqual([`[app-end] quit: no end in ${QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS} ms (the first quit was not answered in ${QUIT_FIRST_WAIT_MS} ms): the tree kill ends it`])
+  })
+
+  it('an app that exited, with its output still held, counts as ended by the first quit: no second quit into a process that is gone', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: async () => { setTimeout(() => { c.exitCode = 0 }, 50) } })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS)
+    expect((await r.done).how).toBe('first quit')
+    expect(r.second).not.toHaveBeenCalled()
+  })
+
+  it('leaves no timer behind, whichever way it ends', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { first: async () => { ends(c, 10) } })
+    await vi.advanceTimersByTimeAsync(20)
+    await r.done
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('noEndLines: the log of the app from its quit, for a close nothing ended', () => {
+  it('names the log from its \'App quitting...\' line, each line behind the same mark, and says when the line is not there (the teardown never began)', () => {
+    expect(noEndLines({ fromQuit: true, lines: ['t App quitting...', 't [pty] Killing all PTYs (4 active, 0 parked on a refresh wait)'] })).toEqual([
+      '[app-end] app.log from App quitting... (2 lines):',
+      '[app-end]   t App quitting...',
+      '[app-end]   t [pty] Killing all PTYs (4 active, 0 parked on a refresh wait)',
+    ])
+    expect(noEndLines({ fromQuit: false, lines: ['t last line'] })).toEqual([
+      '[app-end] app.log has no App quitting... line: the quit never reached its teardown; the log\'s last line (1 lines):',
+      '[app-end]   t last line',
+    ])
+    expect(noEndLines({ fromQuit: false, lines: [] })).toEqual(['[app-end] app.log has no App quitting... line and none was read'])
+  })
+})
+
 describe('the close helper', () => {
   const src = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8').replace(/\r\n/g, '\n')
   const fn = src.slice(src.indexOf('export async function closeIsolatedApp'), src.indexOf('/** Best-effort recursive size'))
@@ -270,11 +433,29 @@ describe('the close helper', () => {
     expect(fn).toContain('killProcessTree(pid, ')
   })
 
-  it('watches before the close, reads after the tree kill, and before the data dir goes; it ends nothing the reading names', () => {
-    const order = ['watchClose(child)', 'a.app.close()', 'killProcessTree(pid, ', 'a.app.process().kill()', 'await readAppEnd(', 'fs.rmSync(a.dataDir'].map((s) => fn.indexOf(s))
-    expect(order.every((i) => i >= 0)).toBe(true)
+  it('watches before the quit, quits (the first through evaluate, the second through close) before the tree kill, reads after it, and reads the log before the data dir goes; it ends nothing the reading names', () => {
+    const order = ['watchClose(child)', 'quitApp(', 'a.app.evaluate(', 'a.app.close()', 'killProcessTree(pid, ', 'a.app.process().kill()', 'await readAppEnd(', 'appLogFromQuit(', 'fs.rmSync(a.dataDir'].map((s) => fn.indexOf(s))
+    expect(order.every((i) => i >= 0), JSON.stringify(order)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(readFileSync(resolve(__dirname, '../e2e/helpers/app-end.ts'), 'utf8')).not.toMatch(/process\.kill|\.kill\(|Stop-Process/)
+  })
+
+  it('sends the first quit as evaluate: Playwright closes its inspector right after its own quit, so an evaluate cannot follow app.close()', () => {
+    const at = fn.indexOf('quitApp(')
+    expect(at).toBeGreaterThanOrEqual(0)
+    const call = fn.slice(at, fn.indexOf('killProcessTree(pid, '))
+    expect(call).toMatch(/firstQuit: \(\) => a\.app\.evaluate\(/)
+    expect(call).toMatch(/secondQuit: \(\) => a\.app\.close\(\)/)
+    expect(call, 'the first quit is scheduled, so evaluate answers before the quit starts').toMatch(/setTimeout\(\(\) => app\.quit\(\), 0\)/)
+  })
+
+  it('prints the log from the quit only for a close nothing ended', () => {
+    expect(fn).toMatch(/quit\.how === 'no end'[^\n]*\n?[^\n]*noEndLines\(log\)/)
+  })
+
+  it('hands the log from the quit and the reading to the caller, and does not print the log (a line each, for every close of a run, would bury the run)', () => {
+    expect(fn).toMatch(/return \{ quit, log \}/)
+    expect(fn).not.toMatch(/console\.(log|warn)\([^)]*log\.lines/)
   })
 })
 

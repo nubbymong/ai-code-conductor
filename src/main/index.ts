@@ -62,6 +62,7 @@ import { registerUpdateHandlers } from './ipc/update-handlers'
 import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
 import { focusExistingWindow } from './second-instance'
+import { endSessionsForClose, windowHiddenForClose, windowMade } from './close-sessions'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
@@ -406,10 +407,12 @@ function registerMainWindowIpc(): void {
   })
 
   // Graceful shutdown - exit all Claude sessions cleanly
-  ipcMain.handle('session:gracefulExit', async () => {
-    await gracefulExitAllPty(5000)
-    return true
-  })
+  // The window is hidden first, so the up-to-5 s wait for CLIs that do not end is not spent at a window the user closed (close-sessions.ts, issue 801).
+  ipcMain.handle('session:gracefulExit', async () => endSessionsForClose({
+    hideWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide() },
+    showWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show() },
+    gracefulExitAll: () => gracefulExitAllPty(5000),
+  }))
 
   registerCliHandlers()
 }
@@ -454,6 +457,7 @@ function createWindow(): void {
   // rc.14 review F3: a (re)created window starts with a fresh close decision --
   // the previous window's Save left `allowClose` set in the shared coordinator.
   closeCoordinator.onWindowCreated()
+  windowMade()
 
   // 2.1.3-beta.34 (freeze tracking): the window's own freezes (Electron's
   // unresponsive / responsive), for the freeze record (window-watch.ts).
@@ -550,8 +554,15 @@ if (!gotTheLock) {
   if (!isDev) {
     app.on('second-instance', () => {
       // The window may be gone already (closed, the app still finishing):
-      // focusExistingWindow then does nothing rather than throw.
-      focusExistingWindow(mainWindow)
+      // focusExistingWindow then does nothing rather than throw. While the
+      // window is hidden for the user's close it asks one relaunch instead
+      // (the wait for the sessions is up to 5 s). Only a close that ends the app
+      // counts: macOS keeps the app up after the red button, and a relaunch
+      // asked there would fire at the user's next quit.
+      focusExistingWindow(mainWindow, {
+        closing: () => windowHiddenForClose() && (process.platform !== 'darwin' || closeCoordinator.state().quitRequested),
+        relaunch: () => app.relaunch(),
+      })
     })
   }
 

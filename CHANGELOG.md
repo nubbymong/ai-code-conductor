@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The first start after this update builds the conversations once, in the background, and asks nothing. The list is grey bars while it runs and opens on the latest conversation when it ends; a search typed meanwhile waits for it, and if it stops on an error the list says Could not load, with Retry.
 - Claude Code sessions do less in the background: on Windows each step of a tool call started four small processes to tell the app about it, and now starts two. Claude Code 2.1.278 and later, the oldest version the app has proved, start the app's small helper program themselves instead of going through a shell. A session on a Claude Code the app cannot identify, or an older one, keeps the way it had, so nothing stops working.
 - Reclaim space in Settings gives the index's unused room back to the drive and says how much it freed. It does nothing when the drive has not the room to do it safely, and says so with how much it needs.
+- Closing the app with tabs open (Keep running or Close all) no longer leaves the window on screen, showing Closing..., while your sessions end. That took about 5 seconds when a CLI did not end at once. The window goes at once and the app ends the sessions behind it, with the same 5 second limit.
 
 ### Fixed
 - Tokenomics keeps the sessions you loaded with Load more when you leave its page and come back to it: it used to show the first 50 again. The figures and the rows are still read afresh each time the page is shown.
