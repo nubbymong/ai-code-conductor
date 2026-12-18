@@ -28,6 +28,7 @@ import { logInfo } from '../debug-logger'
 import { getRememberedName, forgetSessionName, writeNameSidecar, nodeNameSidecarDeps, writeRealmNameSidecar, nodeRealmNameFs } from './session-name-sidecar'
 import { makeCodexLogBinder, setCodexLogBinder } from './codex-log-binder'
 import { notIndexedSnapshot, setNotIndexedListener } from './indexing-gaps'
+import { savedKeepDays } from '../../shared/logs-retention'
 
 // Module-level singleton. Null until initLogging() runs, and stays null when
 // logging is disabled (no fork, no worker, no native dep loaded).
@@ -57,7 +58,7 @@ export function initLogging(opts: {
   onConversationMoved?: (sessionId: string) => void
 }): void {
   if (_supervisor) return   // already initialised — do not double-fork
-  const settings = readConfig<{ loggingEnabled?: boolean }>('settings') ?? {}
+  const settings = readConfig<{ loggingEnabled?: boolean; loggingKeepDays?: unknown }>('settings') ?? {}
   if (settings.loggingEnabled === false) return   // explicitly disabled → stay dark
   const sup = new LogSupervisor({
     forkChild: forkTranscriptsWorker,
@@ -68,6 +69,8 @@ export function initLogging(opts: {
     notIndexedSnapshot,
   })
   setNotIndexedListener((update) => sup.notIndexedWindows(update))
+  // LOGS40 PR 4: the age Keep for saved: kept by the supervisor, sent to the worker at its ready (and at every restart's).
+  sup.setRetention(savedKeepDays(settings))
   sup.start()   // forks the worker; it reconciles dangling runs itself on open
   _supervisor = sup
   // Bind discovery sources to this supervisor. Uses Task-3 canonicalize + the
@@ -119,6 +122,18 @@ export function initLogging(opts: {
     forgetName: forgetSessionName,
     log: logInfo,
   }))
+}
+
+/**
+ * LOGS40 PR 4: the age Keep for saved in Settings (1 year, 90 or 30 days; none, or a value that is none of
+ * those, is Forever) is given to the log worker, which deletes the conversations older than it in steps. Called
+ * when the settings are saved (index.ts onSettingsSaved); the start gives it in initLogging. A no-op while logging is
+ * off (no supervisor): nothing indexes, so nothing is kept or deleted.
+ */
+export function applyLogRetention(): void {
+  const sup = _supervisor
+  if (!sup) return
+  sup.setRetention(savedKeepDays(readConfig<{ loggingKeepDays?: unknown }>('settings') ?? {}))
 }
 
 /** The supervisor, for run lifecycle + diagnostics + the read path. Null when disabled. */

@@ -33,12 +33,19 @@
  *  - a Codex run: the notice that names Codex's indexing was seen (P3.12
  *    round 2, W9: `loggingConsentSeen` and `loggingConsentVersion` at least
  *    LOGGING_CONSENT_VERSION); a Claude run keeps its rule.
+ *  - the harness is not turned off in Settings (LOGS40: `loggingOffProviders`, a
+ *    list of provider ids, none by default; providerIndexingOff).
  *  - per-config loggingEnabled !== false  — DEFAULT-TRUE (undefined => ON).
  *  - global  loggingEnabled !== false     — DEFAULT-TRUE (undefined => ON).
  *
  * No default export (project convention).
  */
 import { LOGGING_CONSENT_VERSION } from '../../shared/logging-consent-version'
+import { providerIndexingOff } from '../../shared/logs-retention'
+
+/** LOGS40: whether Settings turned a harness's indexing off: shared/logs-retention.ts, the one rule a launch (here),
+ *  a session already running (pty-manager applyLoggingSwitches) and a tab's Conversation pane share. */
+export { providerIndexingOff }
 
 export function shouldRegisterRun(
   opts: {
@@ -50,7 +57,7 @@ export function shouldRegisterRun(
     /** Per-config logging opt-out. DEFAULT-TRUE: only `false` disables. */
     loggingEnabled?: boolean
   },
-  settings: { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number },
+  settings: { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: unknown },
 ): boolean {
   // Claude or Codex (P3.12); any other or missing provider is excluded.
   if (opts.provider !== 'claude' && opts.provider !== 'codex') return false
@@ -58,6 +65,7 @@ export function shouldRegisterRun(
   if (opts.ssh) return false
   if (opts.isAsk === true) return false
   if (opts.provider === 'codex' && !(settings.loggingConsentSeen === true && typeof settings.loggingConsentVersion === 'number' && settings.loggingConsentVersion >= LOGGING_CONSENT_VERSION)) return false
+  if (providerIndexingOff(settings, opts.provider)) return false
   if (opts.loggingEnabled === false) return false
   if (settings.loggingEnabled === false) return false
   return true

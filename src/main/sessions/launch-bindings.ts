@@ -332,7 +332,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // runs are skipped immediately — the worker keeps running idle. Asymmetry: if
   // logging was DISABLED at boot there is no supervisor, so a mid-run enable
   // needs a restart.
-  const settings = readConfig<{ loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number }>('settings') ?? {}
+  const settings = readConfig<{ loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: unknown; loggingSubagents?: boolean }>('settings') ?? {}
   // P3.12 round 2 (W3): the config's own switch as saved now (a Restart, a
   // Switch Account or a restore carries the value it was launched with).
   const savedOff = savedConfigLoggingOff(readConfig<unknown>('configs'), options?.configId, runProvider)
@@ -396,6 +396,8 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
     profileId: resolvedProfileId,
     provider,
     startedAt: Date.now(),
+    // LOGS40: Index subagents off (Settings, Logs group) is said in the run's start, and the run keeps it.
+    ...(settings.loggingSubagents === false ? { subagents: false } : {}),
   })
   // P3.12 (row 31): a local Codex run's transcript is the rollout its own
   // watcher claims (the Codex log binder, told by the Codex lifecycle bind's onRollout), bound

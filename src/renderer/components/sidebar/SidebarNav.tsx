@@ -168,7 +168,7 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   // Agent tools (the server's state is the Services pill's and row's).
 
   const title = isLogsDisabled
-    ? 'Turn on "Index conversation logs" in Settings'
+    ? 'Turn on "Logging" in Settings'
     : isCollapsed
     ? item.label
     : isInsightsAnimating

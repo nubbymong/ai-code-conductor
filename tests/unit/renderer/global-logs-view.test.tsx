@@ -261,7 +261,7 @@ describe('GlobalLogsView: the conversations', () => {
     expect(openTitle(container)).toBe('Live one')
   })
 
-  it('the head: Logs, the count, a labelled search field and a More menu: Export all, a rule, Delete all', async () => {
+  it('the head: Logs, the count, a labelled search field and a More menu: Export all, Logging settings, a rule, Delete all', async () => {
     const { container } = await mount(<GlobalLogsView />)
     expect(container.textContent).toContain('Logs')
     expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations')
@@ -273,7 +273,22 @@ describe('GlobalLogsView: the conversations', () => {
     await click(more)
     expect(menuItem('Delete all')).toBeTruthy()
     const rows = Array.from(byId(document.body, 'logs-menu')!.querySelectorAll('[role="menuitem"], [role="separator"]')).map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim()))
-    expect(rows).toEqual(['Export all', '---', 'Delete all'])
+    expect(rows).toEqual(['Export all', 'Logging settings', '---', 'Delete all'])
+  })
+
+  it('Logging settings opens Settings on General at the Logs group (the app:openSettings link), and closes the menu', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    const heard: unknown[] = []
+    const listen = (e: Event) => { heard.push((e as CustomEvent).detail) }
+    window.addEventListener('app:openSettings', listen)
+    try {
+      await click(container.querySelector('[data-testid="logs-more"]')!)
+      await click(menuItem('Logging settings')!)
+    } finally {
+      window.removeEventListener('app:openSettings', listen)
+    }
+    expect(heard).toEqual([{ tab: 'general', section: 'logs' }])
+    expect(byId(document.body, 'logs-menu')).toBeNull()
   })
 
   it('the count says one conversation in the singular', async () => {
@@ -786,6 +801,25 @@ describe('GlobalLogsView: delete', () => {
     await click(button(dialog, 'Cancel')!)
     expect(document.querySelector('[role="dialog"]')).toBeFalsy()
     expect(deleteConversation).not.toHaveBeenCalled()
+  })
+
+  // The dialog is modal: a keyboard or screen-reader user is put inside it (on Cancel, never on the red button), Tab stays in it, and
+  // Escape is Cancel. Without a trap the dialog's buttons came last in the tab order, behind the whole page.
+  it('the dialog takes focus on Cancel, not on Delete; Tab from its last control comes round to its first; Escape closes it', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await openMore(container)
+    await click(menuItem('Delete')!)
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(document.activeElement).toBe(button(dialog, 'Cancel'))
+    const del = button(dialog, 'Delete')!
+    del.focus()
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { del.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(true)
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(del)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(document.querySelector('[role="dialog"]')).toBeFalsy()
   })
 
   it('confirming deletes it, reads the list again and opens the next latest', async () => {

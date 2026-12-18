@@ -18,6 +18,8 @@ const h = vi.hoisted(() => {
   return {
     calls, rec,
     listening: true, prepareThrows: false, registers: true, canvasRefuses: false, refusalReason: 'resources-dir',
+    /** LOGS40 PR 4: the saved settings the run reads, and the last run-start it posted. */
+    settings: {} as Record<string, unknown>, lastRunStart: null as null | Record<string, unknown>,
     home: '/home/u',
     account: null as null | { email: string },
     infos: [] as string[], warns: [] as string[], errors: [] as string[],
@@ -52,7 +54,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logWarn: (m: string) => { h.warns.push(m) },
   logError: (m: string) => { h.errors.push(m) },
 }))
-vi.mock('../../../src/main/config-manager', () => ({ readConfig: (name: string) => { h.rec('readConfig')(name); return name === 'configs' ? [] : {} } }))
+vi.mock('../../../src/main/config-manager', () => ({ readConfig: (name: string) => { h.rec('readConfig')(name); return name === 'configs' ? [] : name === 'settings' ? h.settings : {} } }))
 vi.mock('../../../src/main/path-utils', () => ({ isHomeOrAncestor: (p: string) => p === h.home }))
 vi.mock('../../../src/main/account-color', () => ({ decorateStatuslineWithColour: (d: unknown) => d }))
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ clampAnsiChunk: (d: string) => d }))
@@ -60,7 +62,7 @@ vi.mock('../../../src/main/logging/should-register-run', () => ({ shouldRegister
 vi.mock('../../../src/main/logging/indexing-gaps', () => ({ openNotIndexedWindow: (sid: string, p: string) => { h.rec('openNotIndexedWindow')(sid, p); h.probe?.('openNotIndexedWindow', sid) } }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => ({
-    runStart: (m: { sessionId: string; provider: string; projectCwd: string; accountEmail?: string; profileId?: string; configLabel: string }) => h.rec('runStart')(m.sessionId, m.provider, m.projectCwd, m.accountEmail, m.profileId, m.configLabel),
+    runStart: (m: { sessionId: string; provider: string; projectCwd: string; accountEmail?: string; profileId?: string; configLabel: string }) => { h.lastRunStart = m; h.rec('runStart')(m.sessionId, m.provider, m.projectCwd, m.accountEmail, m.profileId, m.configLabel) },
     runEnd: (sid: string, _at: number, how: string) => h.rec('runEnd')(sid, how),
   }),
 }))
@@ -174,7 +176,7 @@ function codexLaunch(): void {
 
 beforeEach(() => {
   h.calls.length = 0; h.infos.length = 0; h.warns.length = 0; h.errors.length = 0
-  h.listening = true; h.prepareThrows = false; h.registers = true; h.canvasRefuses = false; h.refusalReason = 'resources-dir'; h.account = null
+  h.listening = true; h.prepareThrows = false; h.registers = true; h.canvasRefuses = false; h.refusalReason = 'resources-dir'; h.account = null; h.settings = {}; h.lastRunStart = null
   telemetry = null; sent.length = 0; destroyed = false; h.probe = null; seen.length = 0
   ports = makePorts()
   lb.setLaunchBindingPorts(ports as unknown as Ports)
@@ -415,6 +417,19 @@ describe('the logging run', () => {
       `runStart ${CL} claude /proj/a a@example.invalid prof-1 Work`,
     ])
     expect(dir.indexedOf(CL)).toEqual({ configId: 'cfg-1', provider: 'claude' })
+  })
+
+  it('LOGS40: Index subagents off in Settings is said in the run\'s start; on, unsaid or true says nothing', () => {
+    h.settings = { loggingSubagents: false }
+    lb.bindLoggingRun({ ...base, sessionId: CL, localLaunch: { id: 'claude' }, runProvider: 'claude', codexRunProvider: false, claudeRunProvider: true, provider: 'claude' })
+    expect(h.lastRunStart).toMatchObject({ sessionId: CL, subagents: false })
+    for (const settings of [{}, { loggingSubagents: true }]) {
+      h.settings = settings
+      h.lastRunStart = null
+      lb.bindLoggingRun({ ...base, sessionId: CL, localLaunch: { id: 'claude' }, runProvider: 'claude', codexRunProvider: false, claudeRunProvider: true, provider: 'claude' })
+      expect(h.lastRunStart).not.toBeNull()
+      expect(h.lastRunStart).not.toHaveProperty('subagents')
+    }
   })
 
   it('an indexed Codex run: recorded under the launch\'s own provider, started, and its log binder told it is indexed', () => {

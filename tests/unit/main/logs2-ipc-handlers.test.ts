@@ -322,6 +322,42 @@ describe('logs2 IPC handlers', () => {
   // Supervisor unavailable -> reject (renderer never hangs)
   // -------------------------------------------------------------------------
 
+  // -------------------------------------------------------------------------
+  // LOGS40 PR 4: Size and Reclaim space (Settings, Logs group): no argument at all, never a path
+  // -------------------------------------------------------------------------
+
+  it('storage routes to query(storage) with no argument and unwraps the single row', async () => {
+    const row = { bytes: 8192, conversations: 4, ready: true, older: { 365: 0, 90: 1, 30: 2 } }
+    querySpy.mockResolvedValue([row])
+    expect(await invoke(IPC.LOGS2_STORAGE)).toEqual(row)
+    expect(querySpy).toHaveBeenCalledWith('storage', {})
+  })
+
+  it('storage with nothing answered says nothing is stored and the counts are not known; and it takes no argument (a path, an age, anything is refused before the worker)', async () => {
+    querySpy.mockResolvedValue([])
+    expect(await invoke(IPC.LOGS2_STORAGE)).toEqual({ bytes: 0, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } })
+    querySpy.mockClear()
+    for (const arg of [{}, { path: 'C:/x' }, { days: 30 }, 'x', 1, null]) await expect(invoke(IPC.LOGS2_STORAGE, arg)).rejects.toThrow()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
+  it('reclaim routes to query(reclaim) with no argument, gives the worker a long time, and answers the sizes or the room it needs', async () => {
+    querySpy.mockResolvedValue([{ before: 9000, after: 4000 }])
+    expect(await invoke(IPC.LOGS2_RECLAIM)).toEqual({ before: 9000, after: 4000 })
+    expect(querySpy).toHaveBeenCalledWith('reclaim', {}, expect.any(Number))
+    expect(querySpy.mock.calls[0][2]).toBeGreaterThanOrEqual(60_000)
+    querySpy.mockResolvedValue([{ noRoom: true, need: 700 }])
+    expect(await invoke(IPC.LOGS2_RECLAIM)).toEqual({ noRoom: true, need: 700 })
+  })
+
+  it('reclaim takes no argument, and with nothing answered it says nothing was reclaimed', async () => {
+    querySpy.mockResolvedValue([])
+    expect(await invoke(IPC.LOGS2_RECLAIM)).toEqual({ before: 0, after: 0 })
+    querySpy.mockClear()
+    for (const arg of [{}, { path: 'C:/x' }, { force: true }, 'x']) await expect(invoke(IPC.LOGS2_RECLAIM, arg)).rejects.toThrow()
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
   it('rejects when the logging supervisor is not running', async () => {
     supervisorPresent = false
     await expect(invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent' })).rejects.toThrow(/not running/)
@@ -472,6 +508,9 @@ describe('logs2 IPC handlers: the sender (P3.12 round 1)', () => {
     [IPC.LOGS2_EXPORT, [{ conversationId: 7, format: 'markdown' }]],
     [IPC.LOGS2_RENAME_CONVERSATION, [{ conversationId: 7, name: 'N' }]],
     [IPC.LOGS2_OPEN_PROJECT_FOLDER, [{ conversationId: 7 }]],
+    // LOGS40 PR 4: the Logs group of Settings (Size, Reclaim space)
+    [IPC.LOGS2_STORAGE, []],
+    [IPC.LOGS2_RECLAIM, []],
   ]
   const knows = vi.fn((_sid: string) => true)
   const exactRollout = vi.fn((_sid: string) => ({ path: 'C:\\r\\sessions\\2026\\09\\29\\rollout-x.jsonl', sessionsDir: 'C:\\r\\sessions' }))

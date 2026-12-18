@@ -215,7 +215,7 @@ export type ExportFormat = 'markdown' | 'json' | 'text'
 /** What an export asks: one conversation by its id, or all of them (Markdown, into a folder). names: the harnesses' names for the lines of a reply (a provider id to its name). */
 export type ExportRequest =
   | { conversationId: number; format: ExportFormat; names?: Record<string, string> }
-  | { all: true; format: 'markdown'; names?: Record<string, string> }
+  | { all: true; format: 'markdown'; names?: Record<string, string>; /** LOGS40 PR 4: only the conversations older than this (Export first, before Keep for deletes them). */ olderThanDays?: 365 | 90 | 30 }
 
 /**
  * What an export did: files written (one, or one for each conversation of an Export all, with the number

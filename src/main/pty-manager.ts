@@ -4,7 +4,7 @@ import { runChunkedWrite, WRITE_CHUNK_SIZE } from './pty-chunked-write'
 import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
 
-import { isProviderId, type RealmOwnership, type ProviderId } from '../shared/providers'
+import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
@@ -17,6 +17,7 @@ import { openNotIndexedWindow, closeNotIndexedWindow, releaseNotIndexedWindow, k
 import { codexFolderKey } from './logging/codex-folder-key'
 import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service'
 import { getCodexLogBinder } from './logging/codex-log-binder'
+import { providerIndexingOff } from './logging/should-register-run'
 import { UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
@@ -55,7 +56,6 @@ import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidPro
 export { withProfileHome } from './account-profiles'
 import { gateManagedLaunchDirs, gatePickerSiblingDirs, recordManagedLaunchPreflight, displayPath } from './managed-launch-diagnostics'
 import { stripSpoofableText, describePathForLog } from '../shared/safe-text'
-import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
@@ -267,10 +267,10 @@ function stopIndexingRun(sessionId: string): void {
 export function applyLoggingSwitches(): void {
   const held = indexedSessions()
   if (held.length === 0) return
-  const settings = readConfig<{ loggingEnabled?: boolean }>('settings') ?? {}
+  const settings = readConfig<{ loggingEnabled?: boolean; loggingOffProviders?: unknown }>('settings') ?? {}
   const configs = readConfig<unknown>('configs')
   for (const [sessionId, run] of held) {
-    const off = settings.loggingEnabled === false || savedConfigLoggingOff(configs, run.configId, run.provider) === true
+    const off = settings.loggingEnabled === false || providerIndexingOff(settings, run.provider) || savedConfigLoggingOff(configs, run.configId, run.provider) === true
     if (off) stopIndexingRun(sessionId)
   }
 }

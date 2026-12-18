@@ -22,13 +22,13 @@ import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/li
 import { exportNames, runExport, useFlash } from './logs/useConversationActions'
 import { FlashWord } from './logs/FlashWord'
 import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
-import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
+import { DeleteDialog, refusalOf, type DeleteRefusal } from './logs/DeleteDialog'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { acquireLogsFollow } from '../lib/logs-follow'
 import { usePageKeep, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
-import type { ConversationBy, ConversationGroups, ConversationRow, DeleteConversationResult, PlacedHit } from '../../shared/logs-conversations'
+import type { ConversationBy, ConversationGroups, ConversationRow, PlacedHit } from '../../shared/logs-conversations'
 
 const logsIcon = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -40,10 +40,11 @@ const logsIcon = (
 const SEARCH_WAIT_MS = 300
 const NO_HITS: PlacedHit[] = []
 
-/** Menu 44: the page's More. Export all is off while one is running (it can take minutes), with its reason. */
-export function logsMenu(act: { exportAll: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
+/** Menu 44: the page's More. Export all is off while one is running (it can take minutes), with its reason. Logging settings opens Settings at the Logs group. */
+export function logsMenu(act: { exportAll: () => void; loggingSettings: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
   return [
     { id: 'export-all', label: 'Export all', run: act.exportAll, why: act.exporting ? 'Exporting' : null },
+    { id: 'logging-settings', label: 'Logging settings', run: act.loggingSettings },
     menuRule('rule'),
     { id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true },
   ]
@@ -63,11 +64,6 @@ function withKnown(cur: Known, items: ReadonlyArray<{ conversationId: number; ti
   }
   return next ?? cur
 }
-
-/** Why a Delete came back without a deletion: it is live, or it could not be done. */
-type DeleteRefusal = 'live' | 'failed'
-const refusalOf = (res: DeleteConversationResult | null | undefined): DeleteRefusal | null =>
-  res && res.deleted === true ? null : res && res.deleted === false && 'live' in res && res.live ? 'live' : 'failed'
 
 interface Props {
   initialSessionId?: string | null
@@ -388,6 +384,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
               setExporting(true)
               void runExport({ all: true, format: 'markdown', names: exportNames() }, say).finally(() => setExporting(false))
             },
+            loggingSettings: () => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'general', section: 'logs' } })),
             deleteAll: () => setAsk('all'),
             exporting,
           })}
@@ -456,28 +453,5 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
         />
       )}
     </PageFrame>
-  )
-}
-
-/** The words of a Delete that came back without a deletion. */
-const REFUSED_WORDS: Readonly<Record<DeleteRefusal, string>> = { live: 'Still live', failed: 'Could not delete' }
-
-/** The page's own dialog for Delete and Delete all: a title, what it is about (the conversation's own name), a failure if there was one, Cancel and the red button. */
-function DeleteDialog({ all, name, busy, failed, onConfirm, onCancel }: { all: boolean; name: string; busy: boolean; failed: DeleteRefusal | null; onConfirm: () => void; onCancel: () => void }) {
-  useDialogEscape(onCancel)
-  return (
-    <DialogOverlay testId="logs-delete-dialog">
-      <DialogPanel labelledBy="logs-delete-title">
-        <DialogHeader title={all ? 'Delete all conversations' : 'Delete conversation'} titleId="logs-delete-title" onClose={onCancel} />
-        <DialogBody>
-          <div className="lg-dname" data-testid="logs-delete-name" title={name}>{name}</div>
-          {failed && <span role="alert" className="lg-state" data-testid="logs-delete-failed">{REFUSED_WORDS[failed]}</span>}
-        </DialogBody>
-        <DialogFooter>
-          <DialogButton onClick={onCancel} disabled={busy}>Cancel</DialogButton>
-          <DialogButton variant="danger-solid" onClick={onConfirm} disabled={busy} testId="logs-delete-confirm">{all ? 'Delete all' : 'Delete'}</DialogButton>
-        </DialogFooter>
-      </DialogPanel>
-    </DialogOverlay>
   )
 }

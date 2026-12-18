@@ -74,7 +74,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
   }),
 }))
 
-// --- the General → "Index conversation logs" privacy toggle the Logs row points at,
+// --- the General → Logs → Logging switch the Logs row points at,
 // and (#333) what prompt buttons do; a choice saves through updateSettings.
 let SETTINGS: Record<string, unknown> = { loggingEnabled: true }
 const updateSettings = vi.fn(async (updates: Record<string, unknown>) => { SETTINGS = { ...SETTINGS, ...updates } })
@@ -243,17 +243,17 @@ describe('Core tools card -- where hidden tools come back', () => {
       expect(byTestId(`settings-core-${tool}-show`), `${tool} show link`).toBeNull()
     }
     expect(must('settings-core-snap-status').textContent).toContain('not in terminal-only sessions')
-    expect(must('settings-core-logs-status').textContent).toContain('General → Index conversation logs')
+    expect(must('settings-core-logs-status').textContent).toContain('General → Logs → Logging')
     // A plain tool carries no caveat.
     expect(must('settings-core-canvas-status').textContent).toBe('Shown')
   })
 
-  it('Logs says it is off when General → Index conversation logs is off', () => {
+  it('Logs says it is off when General → Logs → Logging is off', () => {
     SETTINGS = { loggingEnabled: false }
     render()
     const status = must('settings-core-logs-status').textContent ?? ''
     expect(status).toMatch(/\boff\b/)
-    expect(status).toContain('General → Index conversation logs')
+    expect(status).toContain('General → Logs → Logging')
     // Still a row that starts with its visibility -- the caveat is appended, not a replacement.
     expect(status.startsWith('Shown')).toBe(true)
   })

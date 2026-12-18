@@ -263,10 +263,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: sentinel.hooks, tests: sentinel.tests, own: sentinel.own }, 'the Sentinel spec: its start hook, then its five tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 5, own: [150_000] })
     expect(sentinel.ms / MIN).toBe(5.5)
     // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs shots, its start hook bound
-    // and three tests at the config timeout, as its close hook is.
+    // and three tests at the config timeout, as its close hook is; PR 4 adds a
+    // fourth, the Settings Logs group and its Keep for dialog, at the config timeout too.
     const logs = slots('tests/e2e/logs-page.spec.ts')
-    expect({ hooks: logs.hooks, tests: logs.tests, own: logs.own }, 'the Logs spec: its start hook, then its three tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 3, own: [150_000] })
-    expect(logs.ms / MIN).toBe(4.5)
+    expect({ hooks: logs.hooks, tests: logs.tests, own: logs.own }, 'the Logs spec: its start hook, then its four tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
+    expect(logs.ms / MIN).toBe(5)
     // 2.1.3-beta.36, Command buttons v1 PR 2: the command button shots, its
     // start hook bound and three tests at the config timeout; 2.1.3-beta.38
     // adds a fourth, the notes list, at the config timeout too.
@@ -355,11 +356,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms
-    expect(checks / MIN).toBe(161.5)
+    expect(checks / MIN).toBe(162)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([207, 239, 254])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([207, 240, 254])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -774,7 +775,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Logs page spec', () => {
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(LOGS_SPEC)
     expect(spec).toContain('process.env.LOGS_E2E_OUT')
-    for (const file of ['logs-readings.json', 'logs-list.png', 'logs-dates.png', 'logs-search.png', 'logs-outline.png', 'logs-chat.png', 'logs-plain.png', 'logs-tools.png', 'logs-head.png', 'logs-conversation-more.png', 'logs-more.png', 'logs-resume-off.png', 'logs-resume-start.png', 'logs-rename.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['logs-readings.json', 'logs-list.png', 'logs-dates.png', 'logs-search.png', 'logs-outline.png', 'logs-chat.png', 'logs-plain.png', 'logs-tools.png', 'logs-head.png', 'logs-conversation-more.png', 'logs-more.png', 'logs-resume-off.png', 'logs-resume-start.png', 'logs-rename.png', 'settings-logs.png', 'settings-logs-keep.png', 'settings-logs-noroom.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {

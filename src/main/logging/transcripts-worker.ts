@@ -57,6 +57,7 @@ import { makeNormalizer, classifyUserText, PARSER_VERSION } from './transcript-n
 import { makeCodexRolloutNormalizer, classifyCodexUserText, CODEX_PARSER_VERSION } from './codex-rollout-normalizer'
 import { mangleCwdToProjectDir } from '../../shared/project-key'
 import { codexConversationKey } from '../../shared/codex-conversation-key'
+import { isKeepDays, keepCutoff, type KeepDays } from '../../shared/logs-retention'
 import type { Normalizer } from './transcript-normalizer'
 import type {
   ToTranscriptsWorker,
@@ -114,6 +115,10 @@ const BUILD_START_MS = 0
 const BUILD_PAUSE_MS = 0
 const BUILD_STEP_MS = 40
 const BUILD_MAX_RUNS = 64
+/** LOGS40 PR 4: Keep for. Each step deletes at most this many conversations (each its own transaction), and the next
+ *  is a setImmediate after it, so a query posted meanwhile is answered between two steps. Never armed by a timer
+ *  that repeats: a chain starts when main sends the age (at the worker's start and when the setting changes). */
+const PRUNE_CHUNK = 4
 const MIB = 1024 * 1024
 
 // ---------------------------------------------------------------------------
@@ -204,6 +209,9 @@ interface TailState {
 }
 
 export interface TranscriptsWorker {
+  /** LOGS40 PR 4: run one step of Keep for's delete now (the chain calls this; tests call it directly).
+   *  Puts a pending turn out first, so there is one chain of steps, never two. */
+  pruneStepNow(): void
   /** Run one tail tick now (the timer calls this; tests call it directly). */
   tickNow(): void
   /** Post one health beat now (the clean-up and tests). */
@@ -308,6 +316,14 @@ export function createTranscriptsWorker(
   let buildFailed = false
   /** LOGS40: the name a tab was given before its conversation had a row, by session. */
   const pendingNames = new Map<string, string>()
+  /** LOGS40 PR 4: Keep for. The age main last said (null = Forever), whether a chain of delete steps is going, the
+   *  cutoff and age it started with (fixed for the chain), and what it has deleted so far. */
+  let retentionDays: KeepDays | null = null
+  let prunePending = false
+  let pruneCutoff = 0
+  let pruneDays = 0
+  let pruneRemoved = 0
+  let pruneTimer: ReturnType<typeof setImmediate> | null = null
 
   const post = (m: FromTranscriptsWorker): void => host.post(m)
   const log = (level: 'info' | 'warn' | 'error', message: string): void =>
@@ -687,6 +703,9 @@ export function createTranscriptsWorker(
       startIdx: db!.nextIdx(meta.runId),
       startTs: db!.lastMessageTs(meta.runId) ?? 0,
     }
+    // LOGS40: a run started with Index subagents off goes on without the rows of a subagent, however
+    // many times the worker restarts (the run keeps the choice it started with).
+    const subagents = db!.getRunScope(meta.runId)?.subagents !== false
     const codex = sourceFormat === 'codex-rollout'
     // P3.12 round 6 (Z4): the conversation's key, worked out once for this
     // tail. P3.16 (M1): a Claude transcript's too (its file name is the
@@ -722,7 +741,7 @@ export function createTranscriptsWorker(
       // its conversation was not indexed, by record time, whatever its offset.
       normalizer: codex
         ? makeCodexRolloutNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER })
-        : makeNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER }),
+        : makeNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER, ...(subagents ? {} : { subagents: false }) }),
       ...(codex && identity ? { identity } : {}),
       vouches,
       // D1: a tail that read some of its file, or a Codex rollout its watcher
@@ -917,6 +936,8 @@ export function createTranscriptsWorker(
     buildEnded = true
     // (a clean-up chain that is already going, started by hand, is not put back to the start)
     if (!cleanupEnded && !cleanupTimer) armCleanup(CLEANUP_START_MS)
+    // LOGS40 PR 4: an age that came before the build ended waits for it, then starts
+    if (retentionDays !== null && !prunePending) startPrune()
   }
 
   /** The page that is open lists again: nothing else tells it the list was empty (or could not be made) while it was built. */
@@ -944,6 +965,55 @@ export function createTranscriptsWorker(
       endBuild()
       log('warn', `[conversations] stopped: ${err instanceof Error ? err.message : String(err)}`)
       postBuildEnded()
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // LOGS40 PR 4: Keep for
+  // -------------------------------------------------------------------------
+
+  function clearPruneTimer(): void {
+    if (pruneTimer) clearImmediate(pruneTimer)
+    pruneTimer = null
+  }
+
+  function armPrune(): void {
+    clearPruneTimer()
+    pruneTimer = setImmediate(pruneStepNow)
+    ;(pruneTimer as { unref?: () => void }).unref?.()
+  }
+
+  /** Start a chain from now: the cutoff is fixed for the chain. Waits for the conversation build (endBuild starts it then). */
+  function startPrune(): void {
+    clearPruneTimer()
+    prunePending = false
+    if (retentionDays === null || !db || !buildEnded) return
+    pruneDays = retentionDays
+    pruneCutoff = keepCutoff(retentionDays, Date.now())
+    pruneRemoved = 0
+    prunePending = true
+    armPrune()
+  }
+
+  function pruneStepNow(): void {
+    clearPruneTimer()
+    if (!db || !prunePending) return
+    try {
+      const step = db.pruneOlderThan(pruneCutoff, PRUNE_CHUNK)
+      pruneRemoved += step.deleted
+      if (step.more) {
+        armPrune()
+        return
+      }
+      prunePending = false
+      if (pruneRemoved === 0) return // nothing was older: nothing changed, nothing to say
+      db.checkpoint() // gives the freed pages back and flushes the log, so the size is the file's now
+      log('info', `[retention] removed ${pruneRemoved} conversation${pruneRemoved === 1 ? '' : 's'} older than ${pruneDays} days`)
+      healthNow() // the beat that reports the smaller file, at once
+      postBuildEnded() // the lists that are open read again
+    } catch (err) {
+      prunePending = false
+      log('warn', `[retention] stopped: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 
@@ -1061,6 +1131,8 @@ export function createTranscriptsWorker(
       clearInterval(tailTimer)
       tailTimer = null
     }
+    clearPruneTimer()
+    prunePending = false
     tailTimerMs = 0
     if (healthTimer) {
       clearTimeout(healthTimer)
@@ -1169,9 +1241,31 @@ export function createTranscriptsWorker(
         rows = res === null ? [] : [res]
         break
       }
-      case 'export-list':
-        rows = db!.exportList()
+      case 'export-list': {
+        // LOGS40 PR 4: Export first names one of the three ages: the list is the one Keep for would delete.
+        if (args.olderThanDays === undefined) {
+          rows = db!.exportList()
+          break
+        }
+        if (!isKeepDays(args.olderThanDays)) throw new Error('olderThanDays is none of the ages Keep for offers')
+        rows = db!.exportList(keepCutoff(args.olderThanDays, Date.now()))
         break
+      }
+      // LOGS40 PR 4 (Settings, Logs group): Size, and Reclaim space. The answer is the sizes, or the room it needs.
+      case 'storage':
+        rows = [db!.storage(Date.now())]
+        break
+      case 'reclaim': {
+        const r = db!.reclaimSpace(hasRoom)
+        if (r.state === 'no-room') {
+          rows = [{ noRoom: true, need: r.needBytes }]
+        } else {
+          log('info', `[reclaim] transcripts.db ${(r.bytesBefore / MIB).toFixed(1)} MiB -> ${(r.bytesAfter / MIB).toFixed(1)} MiB`)
+          healthNow() // the beat that reports the smaller file, at once
+          rows = [{ before: r.bytesBefore, after: r.bytesAfter }]
+        }
+        break
+      }
       case 'conversation-for-session': {
         const ref = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
         rows = ref === null ? [] : [ref]
@@ -1285,6 +1379,19 @@ export function createTranscriptsWorker(
       if (on === following) return
       following = on
       if (on) tickNow()
+      return
+    }
+
+    // LOGS40 PR 4: Keep for. The supervisor sends the saved age at every worker start and when it changes (never for an unchanged age). The same word
+    // again starts the chain again from now; Forever, or a value that is none of the three ages, stops it.
+    if (msg.type === 'retention') {
+      retentionDays = isKeepDays(msg.days) ? msg.days : null
+      if (retentionDays === null) {
+        clearPruneTimer()
+        prunePending = false
+      } else {
+        startPrune()
+      }
       return
     }
 
@@ -1518,7 +1625,7 @@ export function createTranscriptsWorker(
     }
   })
 
-  return { tickNow, healthNow, cleanupStepNow, buildStepNow, stop }
+  return { tickNow, healthNow, cleanupStepNow, buildStepNow, pruneStepNow, stop }
 }
 
 // ---------------------------------------------------------------------------

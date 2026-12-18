@@ -27,6 +27,7 @@ import { trackUsage } from '../stores/tipsStore'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
 import { TokenomicsSettings } from './settings/TokenomicsSettings'
+import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
@@ -46,6 +47,10 @@ declare const __APP_VERSION__: string
 export const SETTINGS_TAB_IDS = ['general', 'accounts', 'statusline', 'uifont', 'shortcuts', 'github', 'commands', 'hooks', 'about'] as const
 export type SettingsTab = typeof SETTINGS_TAB_IDS[number]
 
+/** A group inside a tab that a link can scroll to (LOGS40 PR 4: the Logs group, in General), and the tab it lives in. */
+export const SETTINGS_SECTION_TAB = { logs: 'general' } as const satisfies Record<string, SettingsTab>
+export type SettingsSection = keyof typeof SETTINGS_SECTION_TAB
+
 /**
  * A link that names a Settings tab, as App hands it down. A link is a REQUEST,
  * not a value: `n` is a counter App bumps for every ask, so the same tab asked
@@ -58,6 +63,8 @@ export type SettingsTab = typeof SETTINGS_TAB_IDS[number]
  */
 export interface SettingsTabRequest {
   tab: SettingsTab
+  /** A group of that tab to scroll into view (the link's own ask, as the tab is). */
+  section?: SettingsSection
   /** Counts every ask, App-wide, and never repeats. */
   n: number
 }
@@ -75,14 +82,22 @@ export function resolveSettingsTab(tab: unknown): SettingsTab | null {
   return Object.prototype.hasOwnProperty.call(RETIRED_SETTINGS_TABS, tab) ? RETIRED_SETTINGS_TABS[tab] : null
 }
 
+/** The group a deep link names: a known one as it is, anything else none. */
+export function resolveSettingsSection(section: unknown): SettingsSection | null {
+  return typeof section === 'string' && Object.prototype.hasOwnProperty.call(SETTINGS_SECTION_TAB, section) ? (section as SettingsSection) : null
+}
+
 /** The app:openSettings listener App registers: Settings opens, on the tab
  *  the event names as resolveSettingsTab reads it (a retired tab opens the
- *  one that replaced it; a malformed detail opens none). */
-export function openSettingsHandler(deps: { openTab: (tab: SettingsTab) => void; showSettings: () => void }): (e: Event) => void {
+ *  one that replaced it; a malformed detail opens none). A known section
+ *  opens the tab it lives in and is handed on to scroll to; one that is not
+ *  known is ignored. */
+export function openSettingsHandler(deps: { openTab: (tab: SettingsTab, section?: SettingsSection) => void; showSettings: () => void }): (e: Event) => void {
   return (e: Event) => {
-    const detail = (e as CustomEvent).detail as { tab?: unknown } | null | undefined
-    const tab = resolveSettingsTab(detail?.tab)
-    if (tab) deps.openTab(tab)
+    const detail = (e as CustomEvent).detail as { tab?: unknown; section?: unknown } | null | undefined
+    const section = resolveSettingsSection(detail?.section)
+    const tab = section ? SETTINGS_SECTION_TAB[section] : resolveSettingsTab(detail?.tab)
+    if (tab) { if (section) deps.openTab(tab, section); else deps.openTab(tab) }
     deps.showSettings()
   }
 }
@@ -133,6 +148,8 @@ interface SettingsPageProps {
   // modal "Set up now" + auto-detect banner Accept/Edit) to deep-link into
   // the GitHub tab instead of landing on the default General view.
   initialTab?: SettingsTab
+  // A group of that tab to scroll into view, asked with it (same counter).
+  initialSection?: SettingsSection
   // The counter of the ask `initialTab` came with (SettingsTabRequest.n). A
   // new number is a new ask: the tab is opened again, even when it is the one
   // already asked for.
@@ -151,7 +168,7 @@ interface SettingsPageProps {
   updateBusy?: boolean
 }
 
-export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
+export default function SettingsPage({ initialTab, initialSection, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   const updateAppMeta = useAppMetaStore((s) => s.update)
@@ -176,8 +193,11 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
   // Keyed on the ASK, not on the tab's name (SettingsTabRequest): the same tab
   // asked for again opens it again, and a page shown again with no ask keeps the
   // tab the reader was on (useOnChange, so not at a show of a hidden page).
+  // The ask's group, if it names one, is scrolled to once the tab has it (LogsSettings takes the ask back).
+  const [revealLogs, setRevealLogs] = useState(0)
   useOnChange(() => {
     if (initialTab) setActiveTab(initialTab)
+    setRevealLogs(initialSection === 'logs' && tabRequest ? tabRequest : 0)
   }, [tabRequest])
   useEffect(() => {
     window.electronAPI.debug.isEnabled().then(debugEnabled => {
@@ -202,16 +222,6 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
 
   const openDebugFolder = async () => {
     await window.electronAPI.debug.openFolder()
-  }
-
-  const handleClearAllLogs = async () => {
-    if (!window.confirm('Permanently delete the app\'s conversation index? This cannot be undone. Active sessions are kept. Your conversations remain in Claude Code\'s and Codex\'s own files (~/.claude/projects, and each Codex account\'s sessions folder).')) return
-    try {
-      const res = await window.electronAPI.logs2.clearAll()
-      window.alert(`Index cleared: ${res.deletedRuns} run(s), ${res.deletedMessages} message(s) removed. Active sessions are kept. Your conversations remain in Claude Code's and Codex's own files.`)
-    } catch {
-      window.alert('Could not clear the index — the logging service may be unavailable.')
-    }
   }
 
   const sl = settings.statusLine || DEFAULT_STATUS_LINE
@@ -372,27 +382,6 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                   Disable Claude Code dynamic workflows
                   <span className="text-[10px] text-[var(--text-muted)]">(applies to new sessions; CC fans out up to 1000 subagents per workflow)</span>
                 </label>
-                <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.loggingEnabled !== false}
-                    onChange={(e) => save({ loggingEnabled: e.target.checked })}
-                    className="mt-0.5 rounded border-surface1"
-                  />
-                  <span>
-                    Index conversation logs
-                    <span className="block text-[10px] text-[var(--text-muted)]">The Conductor indexes Claude Code's and Codex's own transcripts (~/.claude/projects, and each Codex account's sessions folder) for browsing here. Turning this off stops indexing at once, sessions already running too; turning it on applies to sessions started after it. Either way your conversations remain in their own files and are not affected.</span>
-                  </span>
-                </label>
-                <div className="flex items-center gap-2 mt-1">
-                  <button
-                    onClick={handleClearAllLogs}
-                    className="px-2.5 py-1 text-xs rounded border border-surface1 bg-surface0 text-overlay1 hover:bg-red/10 hover:text-red hover:border-red/40 transition-colors"
-                  >
-                    Clear index
-                  </button>
-                  <span className="text-[10px] text-[var(--text-muted)]">(removes the app's index only; conversations remain in Claude Code's and Codex's own files)</span>
-                </div>
               </Section>
 
               <Section title="Sentinel" testId="settings-sentinel" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
@@ -431,6 +420,8 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                   )
                 })}
               </Section>
+
+              <LogsSettings settings={settings} inUse={sentinelInUse} save={save} reveal={revealLogs} onRevealed={() => setRevealLogs(0)} />
 
               <Section title="Session Watchdog" icon={<path d="M8 2v4M8 2a6 6 0 1 0 3.5 1.1M11 2l1.5 1.5" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />}>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
@@ -1626,8 +1617,10 @@ function TitleBarStatusesField() {
 
 /* ── Shared section/field helpers ─────────────────────── */
 
-export function Section({ title, icon, mark, testId, children }: {
+export function Section({ title, icon, mark, testId, ref, children }: {
   title: string
+  /** The card's element, for a part that scrolls to it. */
+  ref?: React.Ref<HTMLDivElement>
   icon?: React.ReactNode
   /** Drawn instead of `icon`: an element of its own (a provider's mark). */
   mark?: React.ReactNode
@@ -1636,6 +1629,7 @@ export function Section({ title, icon, mark, testId, children }: {
 }) {
   return (
     <div
+      ref={ref}
       className="settings-card overflow-hidden"
       data-testid={testId}
     >
@@ -1652,9 +1646,9 @@ export function Section({ title, icon, mark, testId, children }: {
   )
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, testId, children }: { label: string; testId?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex items-center justify-between gap-4" data-testid={testId}>
       <label className="text-sm text-text shrink-0">{label}</label>
       <div className="flex-1 max-w-xs">{children}</div>
     </div>

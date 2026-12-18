@@ -851,7 +851,8 @@ export const trainingSteps: TrainingStep[] = [
       'Full-text search across all conversations; its matches stay in the list, and a click opens one at that turn',
       'Per-session Conversation tab that live-follows the running session while it is on screen',
       "Deleting an index never touches your conversations -- those stay in ~/.claude/projects, and in each Codex account's sessions folder",
-      'Index conversation logs, in Settings or in a config, turns indexing off at once; what a session writes while it is off is never indexed, Claude or Codex',
+      'Logging, in Settings, General, Logs, or in a config, turns indexing off at once (an Index row there leaves one assistant out; Index subagents leaves out a conversation\'s subagents); what a session writes while it is off is never indexed, Claude or Codex',
+      'Keep for, in the same group, removes conversations older than 1 year, 90 days or 30 days from the index, after a dialog with Export first; the page\'s More has Logging settings, and Delete all is there and in that group (with Logging off, the group keeps Size and Delete all)',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the Logs icon in the sidebar nav' },

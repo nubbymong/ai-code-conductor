@@ -19,6 +19,7 @@ vi.mock('../../../src/main/logging/log-supervisor', () => ({
     start() {}
     persistSessionConversation() {}
     notIndexedWindows() {}
+    setRetention() {}
     shutdown() {}
   },
 }))

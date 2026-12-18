@@ -40,7 +40,8 @@ const idSchema = z.object({ conversationId: z.number().int().positive() }).stric
 const namesSchema = z.record(z.string().min(1).max(40), z.string().max(40)).refine((o) => Object.keys(o).length <= 8)
 const exportSchema = z.union([
   z.object({ conversationId: z.number().int().positive(), format: z.enum(['markdown', 'json', 'text']), names: namesSchema.optional() }).strict(),
-  z.object({ all: z.literal(true), format: z.literal('markdown'), names: namesSchema.optional() }).strict(),
+  // LOGS40 PR 4: Export first (before Keep for deletes): the conversations older than one of the three ages.
+  z.object({ all: z.literal(true), format: z.literal('markdown'), names: namesSchema.optional(), olderThanDays: z.union([z.literal(365), z.literal(90), z.literal(30)]).optional() }).strict(),
 ])
 /** The resume target of a conversation: its id, and whether the text a new tab opens with is wanted (the press asks for it, the head does not). */
 const targetSchema = z.object({ conversationId: z.number().int().positive(), text: z.boolean().optional() }).strict()
@@ -186,18 +187,18 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     }
   }
 
-  async function exportAll(names: Record<string, string> | undefined): Promise<ExportResult> {
+  async function exportAll(names: Record<string, string> | undefined, olderThanDays: number | undefined): Promise<ExportResult> {
     if (exportingAll) return { busy: true }
     exportingAll = true
     try {
-      return await exportAllRun(names)
+      return await exportAllRun(names, olderThanDays)
     } finally {
       exportingAll = false
     }
   }
 
-  async function exportAllRun(names: Record<string, string> | undefined): Promise<ExportResult> {
-    const list = (await query('export-list', {})) as ExportListEntry[]
+  async function exportAllRun(names: Record<string, string> | undefined, olderThanDays: number | undefined): Promise<ExportResult> {
+    const list = (await query('export-list', olderThanDays === undefined ? {} : { olderThanDays })) as ExportListEntry[]
     if (list.length === 0) return { written: 0 }
     const picked = await showOpen({ properties: ['openDirectory', 'createDirectory'] })
     const chosen = picked.filePaths?.[0]
@@ -278,7 +279,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
 
   handle(IPC.LOGS2_EXPORT, async (_e, args: unknown) => {
     const req = exportSchema.parse(args)
-    return 'all' in req ? exportAll(req.names) : exportOne(req.conversationId, req.format, req.names)
+    return 'all' in req ? exportAll(req.names, req.olderThanDays) : exportOne(req.conversationId, req.format, req.names)
   })
 
   handle(IPC.LOGS2_RENAME_CONVERSATION, async (_e, args: unknown) => {

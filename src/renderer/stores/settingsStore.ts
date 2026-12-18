@@ -435,6 +435,18 @@ export interface AppSettings {
    *  capture. The main process capture gate reads this key from the shared
    *  settings config (readConfig('settings').loggingEnabled). */
   loggingEnabled?: boolean
+  /** LOGS40 PR 4: the assistants whose conversations are NOT indexed (provider ids), set by the Index rows of the
+   *  Settings Logs group. Absent or empty = every assistant is indexed. Main reads this key from the saved settings
+   *  (readConfig('settings').loggingOffProviders); an id it does not know is kept and does nothing. */
+  loggingOffProviders?: string[]
+  /** LOGS40 PR 4: index a conversation's subagents (the sidechain messages). Absent = on; false applies to
+   *  sessions started after the change (a run already going keeps what it started with, even if a new tab resumes
+   *  its conversation). */
+  loggingSubagents?: boolean
+  /** LOGS40 PR 4: Keep for. The conversations older than this many days (365, 90 or 30) are deleted from the index,
+   *  in steps, when the app starts and when this is changed; null or absent = Forever. Only the app's own index rows
+   *  go; the assistant's own transcript files stay. Never applied to a conversation that is live. */
+  loggingKeepDays?: number | null
   /** LOGS40: how the Logs page and a tab's conversation pane draw a conversation's
    *  messages: Chat (raised prompts, folds between messages) or Plain (one line a
    *  row, as text). Chosen with the page's view switch and kept; Chat when unset. */

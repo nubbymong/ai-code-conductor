@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { shouldRegisterRun } from '../../../src/main/logging/should-register-run'
+import { shouldRegisterRun, providerIndexingOff } from '../../../src/main/logging/should-register-run'
 
 // ---------------------------------------------------------------------------
 // shouldRegisterRun — the single pure predicate that decides whether a spawn
@@ -94,5 +94,46 @@ describe('shouldRegisterRun', () => {
         {},
       ),
     ).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// LOGS40 PR 4: the per-harness switch. `loggingOffProviders` (provider ids, none
+// by default) leaves a harness out of the index; the other harness, and a
+// harness named by nothing, are untouched. The list is state read from a saved
+// file, so anything that is not a list of text is no list.
+// ---------------------------------------------------------------------------
+describe('shouldRegisterRun: a harness turned off in Settings (loggingOffProviders)', () => {
+  const seen = { loggingConsentSeen: true, loggingConsentVersion: 2 }
+
+  it('does NOT register a run whose harness is listed off', () => {
+    expect(shouldRegisterRun({ provider: 'claude' }, { loggingOffProviders: ['claude'] })).toBe(false)
+    expect(shouldRegisterRun({ provider: 'codex' }, { ...seen, loggingOffProviders: ['codex'] })).toBe(false)
+  })
+
+  it('control: the other harness is registered while this one is off', () => {
+    expect(shouldRegisterRun({ provider: 'codex' }, { ...seen, loggingOffProviders: ['claude'] })).toBe(true)
+    expect(shouldRegisterRun({ provider: 'claude' }, { ...seen, loggingOffProviders: ['codex'] })).toBe(true)
+  })
+
+  it('control: none listed, an empty list, or a value that is no list of text registers as before', () => {
+    expect(shouldRegisterRun({ provider: 'claude' }, {})).toBe(true)
+    expect(shouldRegisterRun({ provider: 'claude' }, { loggingOffProviders: [] })).toBe(true)
+    expect(shouldRegisterRun({ provider: 'claude' }, { loggingOffProviders: 'claude' })).toBe(true)
+    expect(shouldRegisterRun({ provider: 'claude' }, { loggingOffProviders: [1, null, { id: 'claude' }] })).toBe(true)
+  })
+})
+
+describe('providerIndexingOff: the one rule shared by a launch and a running session', () => {
+  it('is true for a listed harness only', () => {
+    expect(providerIndexingOff({ loggingOffProviders: ['codex'] }, 'codex')).toBe(true)
+    expect(providerIndexingOff({ loggingOffProviders: ['codex'] }, 'claude')).toBe(false)
+  })
+
+  it('is false for no list, a list that is not a list of text, and a harness that is not named', () => {
+    expect(providerIndexingOff({}, 'claude')).toBe(false)
+    expect(providerIndexingOff({ loggingOffProviders: undefined }, 'claude')).toBe(false)
+    expect(providerIndexingOff({ loggingOffProviders: 'claude' }, 'claude')).toBe(false)
+    expect(providerIndexingOff({ loggingOffProviders: ['claude'] }, undefined)).toBe(false)
   })
 })

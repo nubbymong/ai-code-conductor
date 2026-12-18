@@ -18,6 +18,7 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
+import type { LogsReclaim, LogsStorage } from '../shared/logs-retention'
 import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, PlacedHit, ResumeTarget } from '../shared/logs-conversations'
 import type {
   CanvasAnnotationDraft,
@@ -512,6 +513,8 @@ export interface ElectronAPI {
       messageCount: number
     } | null>
     setFollow: (on: boolean) => Promise<void>
+    storage: () => Promise<LogsStorage>
+    reclaim: () => Promise<LogsReclaim>
     onNewMessages: (cb: (e: LogsNewMessages) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */
@@ -1463,6 +1466,8 @@ const electronAPI: ElectronAPI = {
     clearAll: () => ipcRenderer.invoke(IPC.LOGS2_CLEAR_ALL),
     ingestStatus: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_INGEST_STATUS, args),
     setFollow: (on: boolean) => ipcRenderer.invoke(IPC.LOGS2_FOLLOW, { on }),
+    storage: () => ipcRenderer.invoke(IPC.LOGS2_STORAGE),
+    reclaim: () => ipcRenderer.invoke(IPC.LOGS2_RECLAIM),
     onNewMessages: (cb: (e: LogsNewMessages) => void) => onChannel(IPC.LOGS2_NEW_MESSAGES, cb),
   },
   accountWeb: {
