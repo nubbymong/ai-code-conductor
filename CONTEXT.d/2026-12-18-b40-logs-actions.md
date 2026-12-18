@@ -39,7 +39,7 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
   (Saved, Copied, Failed, Gone, Already running), gone after 2.5 seconds, in a status region.
 - **Two leftovers of pull request 2**: the Tools count of a conversation now counts a subagent's calls the way
   the Chat folds do (bc5c91266 red, 335bf7bf3 green); the session scope is gone from the database and the worker,
-  nothing reaches it from the app (3e703eaeb; eight tests of it removed, the rest read through the conversation).
+  nothing reaches it from the app (3e703eaeb; its own tests removed, or converted to read through the conversation).
 - **Reads nobody asked for**: none added. The one new read is the target's, sent after the facts, once for a
   conversation and again only when it moved on; a hidden page does not read it and a shown one reads afresh, as
   the facts do. Every other action starts from a press.
