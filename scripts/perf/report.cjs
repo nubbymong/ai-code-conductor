@@ -868,7 +868,7 @@ function hookTabs(builds) {
 /** The hooks off/on pairs of one folder (a run of its own): each pair's busy cores of the whole machine with the events held and sent, and what the events cost. */
 function hooksSection(h) {
   const rows = h.pairs.map((p, i) => ({ label: i === 0 ? 'off then on' : 'on then off (turned round)', p }))
-  const md = ['', `### Hook events (N=${h.n} working tabs, ${h.rate === null ? '?' : h.rate} hook events a second each in the hooks on windows)`, '']
+  const md = ['', `### Hook events (N=${h.n} working tabs, ${h.rate === null ? 'hook events at a rate that was not read,' : `${h.rate} hook events a second each`} in the hooks on windows)`, '']
   md.push(A.markdownTable([
     { label: 'Pair', align: 'left', get: (r) => r.label },
     { label: 'Machine busy, hooks held (cores)', get: (r) => (r.p ? figure(r.p.coresOff, 2) : 'not measured') },
