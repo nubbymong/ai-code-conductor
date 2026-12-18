@@ -79,24 +79,25 @@ export interface RelaunchOptions {
   args: string[]
 }
 
-/** The file system reads relaunchOptions uses (index.ts gives fs.realpathSync and a regular-file check). */
+/** The one file system read relaunchOptions uses (index.ts gives fs.realpathSync). */
 export interface RelaunchFiles {
   realpath: (path: string) => string
-  isFile: (path: string) => boolean
 }
 
 /**
  * The options app.relaunch() needs for a Linux AppImage; undefined when the default is right. With no execPath Electron starts process.execPath, which
  * for an AppImage is the file inside its squashfs mount, gone once the app exits: the relaunch then silently did not happen. $APPIMAGE is the file the
- * runtime started, read as github-update.ts prepareLinuxAppImageUpdate reads it: resolved through symlinks, and used only when it is a regular file
- * named *.AppImage (a wrapper could point the variable anywhere). The arguments are the running app's own; none come from the second launch.
+ * runtime started, read as github-update.ts prepareLinuxAppImageUpdate reads it: resolved through symlinks, and used only when what it resolves to is
+ * named *.AppImage (a wrapper could point the variable anywhere). It does not also check that the file is a regular one, as github-update does: that
+ * is one more synchronous file call on the main thread, which the sync-fs ratchet (tests/unit/architecture) holds where it is, and a directory named
+ * *.AppImage cannot be started, so the relaunch then does nothing. The arguments are the running app's own; none come from the second launch.
  */
 export function relaunchOptions(env: Readonly<Record<string, string | undefined>>, argv: readonly string[], files: RelaunchFiles): RelaunchOptions | undefined {
   const image = env.APPIMAGE
   if (!image) return undefined
   try {
     const real = files.realpath(image)
-    if (!real.endsWith('.AppImage') || !files.isFile(real)) return undefined
+    if (!real.endsWith('.AppImage')) return undefined
     return { execPath: real, args: argv.slice(1) }
   } catch {
     return undefined

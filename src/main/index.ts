@@ -4,7 +4,7 @@ import './main-thread-timing-install'
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'fs'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
@@ -1755,7 +1755,7 @@ if (!gotTheLock) {
     // because Electron cannot take a relaunch back. An AppImage names its own file (the path inside its mount is gone once the app exits).
     if (relaunchWanted()) {
       try {
-        app.relaunch(relaunchOptions(process.env, process.argv, { realpath: realpathSync, isFile: (p) => lstatSync(p).isFile() }))
+        app.relaunch(relaunchOptions(process.env, process.argv, { realpath: realpathSync }))
         logInfo('[main] a launch during the close asked for the app to start again: relaunch asked')
       } catch (err) {
         logError(`[main] the relaunch a launch during the close asked for failed: ${err instanceof Error ? err.message : String(err)}`)

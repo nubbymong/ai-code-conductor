@@ -238,8 +238,9 @@ describe('a relaunch a second launch asked is the app\'s to take back', () => {
 describe('relaunchOptions: an AppImage relaunches the file, not the path inside its mount', () => {
   // app.relaunch() with no execPath starts process.execPath, which for an AppImage is inside the squashfs mount that is gone once the app exits (the
   // relaunch silently did not happen). $APPIMAGE is read as github-update.ts prepareLinuxAppImageUpdate reads it: resolved through symlinks, and only
-  // a regular file named *.AppImage is used.
-  const file = (over: Partial<{ realpath: (p: string) => string; isFile: (p: string) => boolean }> = {}) => ({ realpath: (p: string) => p, isFile: () => true, ...over })
+  // what resolves to a name ending in .AppImage is used (no regular-file check: one more synchronous file call on the main thread, which the
+  // sync-fs ratchet holds where it is).
+  const file = (over: Partial<{ realpath: (p: string) => string }> = {}) => ({ realpath: (p: string) => p, ...over })
   const argv = ['/tmp/.mount_CCC/ccc', '--flag', 'value']
 
   it('is nothing without $APPIMAGE: the default relaunch is right for an installed app', () => {
@@ -252,9 +253,9 @@ describe('relaunchOptions: an AppImage relaunches the file, not the path inside 
     expect(got).toEqual({ execPath: '/opt/CCC-2.1.3.AppImage', args: ['--flag', 'value'] })
   })
 
-  it('is nothing for a $APPIMAGE that is not a regular *.AppImage file, or cannot be resolved (a wrapper could point it anywhere)', () => {
+  it('is nothing for a $APPIMAGE that does not resolve to a *.AppImage name, or cannot be resolved (a wrapper could point it anywhere)', () => {
     expect(mod.relaunchOptions({ APPIMAGE: '/usr/bin/sh' }, argv, file())).toBeUndefined()
-    expect(mod.relaunchOptions({ APPIMAGE: '/opt/dir.AppImage' }, argv, file({ isFile: () => false }))).toBeUndefined()
+    expect(mod.relaunchOptions({ APPIMAGE: '/home/u/bin/ccc.AppImage' }, argv, file({ realpath: () => '/usr/bin/sh' }))).toBeUndefined()
     expect(mod.relaunchOptions({ APPIMAGE: '/gone.AppImage' }, argv, file({ realpath: () => { throw new Error('ENOENT') } }))).toBeUndefined()
   })
 })
