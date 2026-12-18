@@ -3,7 +3,7 @@
 // holds the deep imports at zero.
 import type { SessionProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, StatuslineData } from '../../../shared/types'
-import { readClaudeExitQuestion } from '../../../shared/claude-screen'
+import { readClaudeExitQuestion, claudeExitQuestionTitleShown } from '../../../shared/claude-screen'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
@@ -115,6 +115,7 @@ const CLAUDE_EXIT_KEYS: readonly ExitKey[] = [
     atMs: 800,
     retryAtMs: [1600, 2400, 3200, 4000],
     onScreen: readClaudeExitQuestion,
+    titleOnScreen: claudeExitQuestionTitleShown,
     typedBecause: 'asked about its background work at the quit: Exit and stop tasks',
   },
 ]

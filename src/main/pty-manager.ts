@@ -8,7 +8,7 @@ import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateRes
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
-import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
+import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys, noteQuitCapped } from './session-input'
 
 import * as os from 'os'
 
@@ -2459,6 +2459,7 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
     const timeout = setTimeout(() => {
       // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now.
       logInfo(`[pty-manager] Graceful exit timeout for ${sessionId}, force killing`)
+      noteQuitCapped(sessionId, entry.ptyProcess)
       killPty(sessionId, { reason: 'quit' }); if (!holdsCodexGatewayToken(sessionId)) unbindLaunchFiles(sessionId)
       resolve()
     }, timeoutMs)

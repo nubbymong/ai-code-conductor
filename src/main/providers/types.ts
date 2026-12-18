@@ -1091,12 +1091,18 @@ export interface TelemetrySource {
  *  and types `data` only when `onScreen` says that screen asks for it, at most
  *  once. A tab with no such screen, a read that fails and a run that has ended
  *  get nothing. `typedBecause` is the one line the quit logs when it types (the
- *  session and these words: never text of the screen). */
+ *  session and these words: never text of the screen). `titleOnScreen` is for
+ *  the other line: when the 5 s cap ends a tab this key never answered, the
+ *  quit logs the tries made, the reads that failed and whether any read held
+ *  the question's title row (what `titleOnScreen` says of a screen: a yes or
+ *  no), so a reader that reads false on a real question can be told from a
+ *  screen that never showed one. Never a row of the screen. */
 export interface ExitKey {
   readonly data: string
   readonly atMs: number
   readonly retryAtMs?: readonly number[]
   readonly onScreen?: (lines: HeldScreenRows['lines']) => boolean
+  readonly titleOnScreen?: (lines: HeldScreenRows['lines']) => boolean
   readonly typedBecause?: string
 }
 

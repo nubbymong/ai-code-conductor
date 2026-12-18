@@ -532,6 +532,19 @@ const EXIT_QUESTION_MAX_ROWS = EXIT_QUESTION_MAX_TASK_ROWS + 8
 const EXIT_QUESTION_ANSWER = '1. Exit and stop tasks'
 
 /**
+ * Whether the question's title row ("Background work is running", the whole
+ * row) is anywhere on the screen, whatever else is drawn. Only for the one
+ * line the quit logs when its cap kills a tab it did not answer (ExitKey's
+ * titleOnScreen): with readClaudeExitQuestion false, a title seen is a reader
+ * to look at, a title not seen is a screen that never showed the question.
+ * A yes or no; never a row of the screen.
+ */
+export function claudeExitQuestionTitleShown(lines: readonly ScreenRow[] | null | undefined): boolean {
+  if (!lines || lines.length === 0) return false
+  return lines.some((l) => EXIT_QUESTION_HEADER_RE.test(l.text))
+}
+
+/**
  * Whether Claude Code's screen shows its exit question ("Background work is
  * running") with "1. Exit and stop tasks" marked, so that Enter answers it.
  * True only when the LAST title row is followed, with nothing else drawn
