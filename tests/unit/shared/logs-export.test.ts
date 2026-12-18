@@ -80,6 +80,15 @@ describe('Markdown: the head and the lines', () => {
   it('no lines is nothing', () => {
     expect(markdownBody([])).toBe('')
   })
+
+  it('a file is read years later: with yearAlways every day heading names its year, the page (and Copy text) leave it out for this year', () => {
+    const page = markdownBody(buildPlainLines(SAMPLE, { harnessName: names, now: NOW }))
+    expect(page).toContain('## Mon 14 Dec\n')
+    const file = markdownBody(buildPlainLines(SAMPLE, { harnessName: names, now: NOW, yearAlways: true }))
+    expect(file).toContain('## Mon 14 Dec 2026\n')
+    expect(file).toContain('## Tue 15 Dec 2026\n')
+    expect(file).not.toContain('## Mon 14 Dec\n')
+  })
 })
 
 describe('JSON: the head, the rows, the tail', () => {
@@ -91,6 +100,15 @@ describe('JSON: the head, the rows, the tail', () => {
     expect(doc.provider).toBe('claude')
     expect(doc.messages.map((m) => [m.ts, m.role, m.kind, m.content, m.toolName ?? null])).toEqual(rows.map((r) => [r.ts, r.role, r.kind, r.content, r.toolName]))
     expect(doc.messages[2].toolMeta).toBe(JSON.stringify({ command: 'ls -la' }))
+  })
+
+  it('a row the page made up (a resume mark, idx below 0) is not a row as stored: left out', () => {
+    const made = row({ ts: at(15, 8, 0), kind: 'relaunch', role: 'system', idx: -1 })
+    const kept = row({ ts: at(15, 8, 1), role: 'user', content: 'and now?' })
+    const doc = JSON.parse(jsonHead('T', 'claude') + jsonRows([made, kept], true) + JSON_TAIL) as { messages: Array<Record<string, unknown>> }
+    expect(doc.messages.map((m) => m.content)).toEqual(['and now?'])
+    // a part that is only such a row adds nothing
+    expect(jsonRows([made], true)).toBe('')
   })
 
   it('no rows is an empty list, and a part with none adds nothing (no stray comma)', () => {
@@ -116,10 +134,9 @@ describe('startFromText: what a new tab opens with when the harness file is gone
     expect(text).toContain('Please add a login form')
     expect(text).toContain('message number 30')
     expect(text).toContain('message number 11')
-    expect(text).not.toContain('message number 10\n')
-    expect(text).not.toMatch(/message number 10$/m)
-    expect(text.split('\n').filter((l) => /message number/.test(l))).toHaveLength(START_FROM_LAST)
-    expect(text).toContain('09:29  Claude  message number 30')
+    expect(text).not.toMatch(/message number 10(?!\d)/)
+    expect(text.match(/message number/g)).toHaveLength(START_FROM_LAST)
+    expect(text).toContain('09:29 Claude message number 30')
   })
 
   it('a tool call, a quiet line and a boundary are not part of the last messages', () => {
@@ -162,5 +179,45 @@ describe('startFromText: what a new tab opens with when the harness file is gone
 
   it('nothing to say is nothing', () => {
     expect(startFromText({ summary: null, firstPrompt: null, lines: [] })).toBe('')
+  })
+
+  // The opening text rides the question's route on either harness, and neither takes a control character: the
+  // typed route refuses a line break at the first one, and nothing is typed. So the text is ONE line, joined by a
+  // visible mark, whatever the words held (a summary and a prompt are written over many lines).
+  describe('one line, the way the question route takes it', () => {
+    const FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
+    const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+    const messy = 'first line\nsecond line\r\n\tthird\u0000 line\u2028 fourth\u0085 end \ud800 lone'
+    const sources = {
+      summary: { summary: messy, firstPrompt: 'x', lines: [] as PlainLine[] },
+      'first prompt and last messages': { summary: null, firstPrompt: messy, lines: talk(6, () => messy) },
+      'last messages only': { summary: null, firstPrompt: null, lines: talk(4, () => messy) },
+    }
+    for (const [name, src] of Object.entries(sources)) {
+      it(`${name}: no control character, no line break, no lone half of a pair, and no run of spaces`, () => {
+        const text = startFromText(src)
+        expect(text).not.toBe('')
+        expect(text).not.toMatch(FORBIDDEN)
+        expect(text).not.toMatch(LONE)
+        expect(text).not.toMatch(/ {2,}/)
+        expect(text).toBe(text.trim())
+      })
+    }
+
+    it('the words survive the flattening, in order, and the last messages stay apart by a mark', () => {
+      const text = startFromText({ summary: null, firstPrompt: 'a\nb', lines: talk(3, (i) => `row${i}\ncontinued${i}`) })
+      expect(text).toContain('a b')
+      expect(text).toMatch(/row1 continued1 \| .*row2 continued2 \| .*row3 continued3/)
+    })
+
+    it('a summary on several lines is the same words on one', () => {
+      expect(startFromText({ summary: 'We did A.\n\nThen B.\n', firstPrompt: null, lines: [] })).toBe('Continuing an earlier conversation. Its summary: We did A. Then B.')
+    })
+
+    it('the cut is still at 8,000 characters and between two characters of a pair', () => {
+      const text = startFromText({ summary: `${'x'.repeat(START_FROM_MAX - 70)}${'\n\u{1F600}'.repeat(40)}`, firstPrompt: null, lines: [] })
+      expect(text.length).toBeLessThanOrEqual(START_FROM_MAX)
+      expect(text).not.toMatch(LONE)
+    })
   })
 })

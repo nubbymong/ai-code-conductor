@@ -21,6 +21,7 @@ describe('clockTime, dayLabel, toolInputLine', () => {
   it('a day is weekday, day and month; the year only when it is not this one', () => {
     expect(dayLabel(at(13, 9, 5), NOW)).toBe('Sun 13 Dec')
     expect(dayLabel(new Date(2025, 11, 13, 9, 5).getTime(), NOW)).toBe('Sat 13 Dec 2025')
+    expect(dayLabel(at(13, 9, 5), NOW, true)).toBe('Sun 13 Dec 2026')
   })
 
   it('the first line of a tool input: the command, else the path, else the other words it has', () => {
