@@ -502,6 +502,77 @@ describe('a normal quit waits briefly for the holders', () => {
   })
 })
 
+// 2.1.3-beta.40, lane QSTALL40 (issue 808, round 2): the will-quit hold also waits for the terminals the quit killed to report that they ended, so
+// node-pty's exit call is not left to run while Node frees its environment (the abort in the crash dumps of the Snap runs). The answer is the
+// process-gone point's (killedEndsWait, tests/unit/sessions/killed-ends-wait.test.ts); this is the hold's use of it, with the real session directory.
+describe('a normal quit also waits, for a moment, for the terminals it killed to report that they ended', () => {
+  const quitEvent = () => ({ preventDefault: vi.fn() })
+  let n = 0
+  /** A killed terminal: its run is ending, its exit not reported; `exit` reports it, as node-pty does. */
+  async function killedTerminal() {
+    const dir = await import('../../../src/main/sessions/session-directory')
+    const gone = await import('../../../src/main/sessions/process-gone')
+    const cbs: Array<(e: { exitCode: number }) => void> = []
+    const proc = { pid: 8_100_000 + ++n, onExit: (cb: (e: { exitCode: number }) => void) => { cbs.push(cb); return { dispose() {} } } }
+    const id = `quit-killed-${n}`
+    const run = dir.adoptRun(id, { ptyProcess: proc as never, window: {} as never, agent: null, appStartedCli: false })
+    gone.armSessionExit(run, () => {})
+    dir.dropRun(id, 'ending')
+    return { exit: () => { for (const cb of [...cbs]) cb({ exitCode: 0 }) } }
+  }
+  const turn = () => new Promise((r) => setTimeout(r, 0))
+
+  it('a killed terminal that has not reported its end holds the quit until it does, then the app exits', async () => {
+    const t = await killedTerminal()
+    const e = quitEvent()
+    const exit = vi.fn()
+    holdQuitForSessionHelper(e, exit)
+    expect(e.preventDefault, 'held').toHaveBeenCalledTimes(1)
+    await turn()
+    expect(exit, 'its end is not reported').not.toHaveBeenCalled()
+    t.exit()
+    await turn()
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
+
+  it('with the helper\'s holders too: the app exits only when they and the terminal have answered', async () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    let answer!: () => void
+    h.quitAnswer = new Promise<void>((r) => { answer = r })
+    shutdownSessionHelper()
+    const t = await killedTerminal()
+    const exit = vi.fn()
+    holdQuitForSessionHelper(quitEvent(), exit)
+    answer()
+    await turn()
+    expect(exit, 'the holders answered, the terminal has not ended').not.toHaveBeenCalled()
+    t.exit()
+    await turn()
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
+
+  it('a terminal that never reports holds the quit for KILLED_END_WAIT_MS at most, and the quit is held once', async () => {
+    vi.useFakeTimers()
+    try {
+      const gone = await import('../../../src/main/sessions/process-gone')
+      await killedTerminal()
+      const exit = vi.fn()
+      holdQuitForSessionHelper(quitEvent(), exit)
+      await vi.advanceTimersByTimeAsync(gone.KILLED_END_WAIT_MS - 1)
+      expect(exit).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(exit).toHaveBeenCalledTimes(1)
+      const again = quitEvent()
+      holdQuitForSessionHelper(again, exit)
+      expect(again.preventDefault, 'a second will-quit passes').not.toHaveBeenCalled()
+      expect(gone.KILLED_END_WAIT_MS).toBeLessThanOrEqual(1500)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('index.ts calls the wiring at the right moments', () => {
   it('the tab note on every save, the switch on every settings save, the start before any tab, the end after every PTY', async () => {
     const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
