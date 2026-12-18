@@ -1607,7 +1607,7 @@ function TitleBarStatusesField() {
               type="button"
               aria-pressed={on}
               onClick={() => { if (!on) void writePinsChoice(o.value) }}
-              className={`px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors focus-ring ${
+              className={`px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors focus-ring-strong ${
                 on ? 'bg-blue/20 text-blue border border-blue/30' : 'bg-surface0/60 text-overlay1 border border-surface0/80 hover:text-text'
               }`}
               data-testid={`settings-statuses-${o.value}`}
