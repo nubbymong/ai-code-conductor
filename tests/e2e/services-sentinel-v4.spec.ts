@@ -68,6 +68,11 @@
  * on Linux, macOS and Windows app machines) and the remote device live check.
  * The app's read is the app's own, unanswered.
  *
+ * The last test is not a shot (2.1.3-beta.40, lane QUITTIME40, issue 801): the user's own Close all with tabs that do not end. The e2e close ends
+ * an app by a second quit (the user overriding their dialog), so no close here ran the path a user takes: Close all, the window hidden before the
+ * sessions' wait, the force kill at the 5 s cap. A second app, whose two tabs ignore their exit keys, is closed by that path: the window is read as hidden
+ * (isVisible false) at once and off the screen for the wait, and the time from the press to the process's end is printed (the user's quit time).
+ *
  * The shots and services-sentinel-v4-readings.json go to SERVICES_E2E_OUT
  * (default test-results/services-sentinel-v4); each reading is printed as one
  * `[services-v4]` line.
@@ -78,7 +83,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+import { launchIsolatedApp, closeIsolatedApp, type AppClosed, type IsolatedApp } from './helpers/electron-app'
+import { watchClose } from './helpers/app-end'
+import { armHideStamp, parseHideStamp, userCloseLine, userCloseProblems, userCloseReading } from './helpers/user-close'
 import { readVisionRelaunches } from './helpers/vision-relaunch'
 
 const OUT = process.env.SERVICES_E2E_OUT ?? path.resolve(__dirname, '../../test-results/services-sentinel-v4')
@@ -91,8 +98,9 @@ const TABS = [
   { id: 'services-e2e-2', label: 'Docs', key: 'rose' },
 ] as const
 
-/** The CLI's stand-in: answers a version check and, in a tab, says it is ready and waits. */
-function standInScript(): string {
+/** The CLI's stand-in: answers a version check and, in a tab, says it is ready and waits. A stubborn one ignores its exit keys (a CLI that does not end at
+ *  once: the user's Close all then waits the 5 s cap), and ends itself after a minute, or when its terminal closes. */
+function standInScript(stubborn = false): string {
   return [
     'const argv = process.argv.slice(2)',
     "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
@@ -100,7 +108,9 @@ function standInScript(): string {
     "process.stdout.write('Services stand-in: ready' + String.fromCharCode(13, 10))",
     'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
     "process.stdin.setEncoding('utf8')",
-    "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
+    stubborn
+      ? "process.on('SIGINT', () => {}); process.stdin.on('data', () => {}); setTimeout(() => process.exit(0), 60000)"
+      : "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
     "process.stdin.on('end', () => process.exit(0))",
     'setInterval(() => {}, 1000)',
     '',
@@ -108,9 +118,9 @@ function standInScript(): string {
 }
 
 /** Writes the stand-in into `dir` behind npm's cmd shim; answers the folder to put first on PATH. */
-function installStandIn(dir: string): string {
+function installStandIn(dir: string, stubborn = false): string {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'stand-in.js'), standInScript())
+  fs.writeFileSync(path.join(dir, 'stand-in.js'), standInScript(stubborn))
   fs.writeFileSync(path.join(dir, 'claude.cmd'), [
     '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
     `SET "_prog=${process.execPath}"`,
@@ -288,16 +298,19 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await size(1600, 1000)
   })
 
+  /** The two restored tabs make the app hold the first quit behind its close dialog; the close's second quit ends it by the app's own teardown (issue 801).
+   *  Before, Playwright's single quit was held for the close's whole 5 s and the tree kill ended the app, with no 'App quitting...' in its log. The
+   *  line after it shows the quit's own steps ran: killAllPty comes after the file threads' end and the config flush in the synchronous teardown. */
+  function holdToAGracefulClose(closed: AppClosed | undefined): void {
+    if (!closed) return
+    expect(['first quit', 'second quit'], `the close ended the app by the tree kill: ${JSON.stringify(closed.quit)}`).toContain(closed.quit.how)
+    expect(closed.log.fromQuit, 'app.log has an App quitting... line').toBe(true)
+    expect(closed.log.lines.join('\n'), 'the teardown reached the PTYs, after the file threads and the config flush').toMatch(/Killing all PTYs \(\d+ active/)
+  }
+
+  // The last test closes this app itself (and leaves none here), so a run that failed before it still closes it here.
   test.afterAll(async () => {
-    const closed = await closeIsolatedApp(ctx)
-    // The two restored tabs make the app hold the first quit behind its close dialog; the close's second quit ends it by the app's own teardown (issue 801).
-    // Before, Playwright's single quit was held for the close's whole 5 s and the tree kill ended the app, with no 'App quitting...' in its log. The
-    // line after it shows the quit's own steps ran: killAllPty comes after the file threads' end and the config flush in the synchronous teardown.
-    if (closed) {
-      expect(['first quit', 'second quit'], `the close ended the app by the tree kill: ${JSON.stringify(closed.quit)}`).toContain(closed.quit.how)
-      expect(closed.log.fromQuit, 'app.log has an App quitting... line').toBe(true)
-      expect(closed.log.lines.join('\n'), 'the teardown reached the PTYs, after the file threads and the config flush').toMatch(/Killing all PTYs \(\d+ active/)
-    }
+    holdToAGracefulClose(await closeIsolatedApp(ctx))
   })
 
   test('Simple: no chevron in sight and no read', async () => {
@@ -813,5 +826,52 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     const relaunches = readVisionRelaunches(ctx!.dataDir)
     expect(relaunches, 'the app wrote no log to read').not.toBeNull()
     expect(relaunches, 'the vision browser was ended and started again').toEqual([])
+  })
+  // The user's Close all, in the built app (2.1.3-beta.40, lane QUITTIME40, issue 801). Every close above ended its app by the e2e's own second quit,
+  // which is the user overriding their dialog, so none ran what a user's Close all runs: the window hidden before the up-to-5 s wait for the sessions
+  // (close-sessions.ts), then the force kill at the cap. Two tabs that ignore their exit keys make that wait the full 5 s, as 10 of 16 quits in the
+  // installed app's own logs were. The window must be hidden at once (a hook in main reads isVisible at the hide) and off the screen for the wait, and the
+  // time from the press to the process's end is the user's quit time with this code: it is printed. The first app is closed first, by the e2e quit (its
+  // graceful close is held to account here), so two apps do not share the machine's ports.
+  test('Close all with a tab that does not end: the window goes off the screen at once and the app ends at the 5 s cap', async () => {
+    test.setTimeout(120_000)
+    holdToAGracefulClose(await closeIsolatedApp(ctx))
+    ctx = undefined
+    const second = await launchIsolatedApp({
+      seedExtra: seed,
+      env: (dataDir) => {
+        const bin = installStandIn(path.join(dataDir, 'stand-in'), true)
+        return { PATH: [bin, process.env.PATH ?? ''].join(path.delimiter) }
+      },
+    })
+    try {
+      const p = second.page
+      const resume = p.getByRole('dialog', { name: /Resume previous sessions/i })
+      await expect(resume).toBeVisible({ timeout: 30_000 })
+      await resume.getByRole('button', { name: 'Resume' }).click()
+      await p.locator('[data-testid="panel-tab-running"]').click()
+      await expect(p.locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
+      // Shown, so that hiding it is an event (a window that was never shown has nothing to hide).
+      await second.app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.show() })
+      const stampFile = path.join(second.dataDir, 'hide-stamp.json')
+      expect(await second.app.evaluate(armHideStamp, stampFile), 'the hook that reads the window\'s hide is armed').toBe('armed')
+      // The user's X on the window: the app asks the page, which opens Close the app (tabs are open).
+      await second.app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0]?.close(), 0) })
+      await expect(p.getByTestId('close-dialog')).toBeVisible({ timeout: 15_000 })
+      const child = second.app.process()
+      const end: { at: number | null } = { at: null }
+      child.once('exit', () => { end.at = Date.now() })
+      const watch = watchClose(child)
+      const pressedAt = Date.now()
+      await p.getByTestId('close-dialog-discard').click()
+      await watch.wait(20_000)
+      const stamp = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, 'utf8') : null
+      const reading = userCloseReading({ pressedAt, hide: parseHideStamp(stamp), exitAt: end.at })
+      console.log(userCloseLine(reading))
+      record('user-close-all', reading)
+      expect(userCloseProblems(reading), userCloseLine(reading)).toEqual([])
+    } finally {
+      await closeIsolatedApp(second)
+    }
   })
 })
