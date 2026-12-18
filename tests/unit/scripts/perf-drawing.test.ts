@@ -212,6 +212,17 @@ describe('taking one suspect away in the running page', () => {
     expect(document.getElementById(D.STYLE_ID)).toBeNull()
   })
 
+  it('takes away every style sheet the switches wrote, not only the first: one a failed switch left behind does not outlive the next', () => {
+    on('still-meters')
+    // A second switch put on a page that still had the first one's sheet (the first one's hold failed before it was let go).
+    on('no-motion')
+    expect(document.querySelectorAll(`style[id="${D.STYLE_ID}"]`)).toHaveLength(2)
+    off()
+    expect(document.querySelectorAll(`style[id="${D.STYLE_ID}"]`)).toHaveLength(0)
+    expect(document.head.innerHTML).toBe('')
+    expect(document.body.innerHTML).toBe(PAGE)
+  })
+
   it('keeps the meters to a whole percent whatever the app sets, and lets them go again', () => {
     const fill = document.querySelector<HTMLElement>('.meter-fill')!
     on('whole-meters')
@@ -364,6 +375,64 @@ describe('the trace and the switch, over CDP', () => {
     const h = await Cs.holdSwitch('no-tabs', 0, { open: async () => p.cdp })
     expect(h.nodes).toBe(0)
     expect(p.sent.at(-1)![0]).toBe('close')
+  })
+
+  // A switch that throws must not leave its change in the page: the run goes on to the next switch and its "as is" readings.
+  function failing(fails: (method: string, params: Rec, n: number) => string | null) {
+    const sent: Array<[string, Rec]> = []
+    let evals = 0
+    const cdp = {
+      on: () => {},
+      close: () => { sent.push(['close', {}]) },
+      send: async (method: string, params: Rec = {}) => {
+        sent.push([method, params])
+        if (method === 'Runtime.evaluate') {
+          evals++
+          const why = fails(method, params, evals)
+          return why ? { exceptionDetails: { text: why } } : { result: { value: { nodes: 1 } } }
+        }
+        const why = fails(method, params, evals)
+        if (why) throw new Error(why)
+        return {}
+      },
+    }
+    const expressions = () => sent.filter(([m]) => m === 'Runtime.evaluate').map(([, q]) => String(q.expression))
+    return { sent, cdp, expressions }
+  }
+
+  it('puts the page back before it closes when the switch failed after the page had taken it', async () => {
+    const p = failing((m, q) => (m === 'Emulation.setEmulatedMedia' && q.features.length ? 'Emulation is not available' : null))
+    await expect(Cs.holdSwitch('reduced-motion', 0, { open: async () => p.cdp })).rejects.toThrow(/Emulation is not available/)
+    expect(p.expressions()).toHaveLength(2)
+    expect(p.expressions()[1]).toMatch(/function unmarkParts/)
+    const order = p.sent.map(([m, q]) => (m === 'Emulation.setEmulatedMedia' ? (q.features.length ? 'media on' : 'media off') : m))
+    expect(order.slice(-3)).toEqual(['media off', 'Runtime.evaluate', 'close'])
+    expect(order.filter((m) => m === 'close')).toHaveLength(1)
+  })
+
+  it('puts the page back when the page failed part-way through putting a switch on', async () => {
+    const p = failing((m, _q, n) => (m === 'Runtime.evaluate' && n === 1 ? 'boom half way' : null))
+    await expect(Cs.holdSwitch('still-meters', 0, { open: async () => p.cdp })).rejects.toThrow(/page: boom half way/)
+    expect(p.expressions()).toHaveLength(2)
+    expect(p.expressions()[0]).toMatch(/function markParts/)
+    expect(p.expressions()[1]).toMatch(/function unmarkParts/)
+    expect(p.sent.at(-1)![0]).toBe('close')
+  })
+
+  it('still closes its session, and says why the switch failed, when the clean-up fails too', async () => {
+    const p = failing((m, _q, n) => (m === 'Runtime.evaluate' ? (n === 1 ? 'the first failure' : 'the clean-up failure') : null))
+    await expect(Cs.holdSwitch('still-meters', 0, { open: async () => p.cdp })).rejects.toThrow(/the first failure/)
+    expect(p.sent.filter(([m]) => m === 'close')).toHaveLength(1)
+  })
+
+  it('is an error of the run, with the page clean, when it goes through putSwitchOn: the next reading is of the window as it is', async () => {
+    const p = failing((m, q) => (m === 'Emulation.setEmulatedMedia' && q.features.length ? 'Emulation is not available' : null))
+    const record: Rec = { errors: [] }
+    const put = (D as unknown as { putSwitchOn: (id: string, hold: (id: string) => Promise<Rec>, record: Rec) => Promise<{ hold: Rec | null }> }).putSwitchOn
+    const out = await put('reduced-motion', (id) => Cs.holdSwitch(id, 0, { open: async () => p.cdp }), record)
+    expect(out.hold).toBeNull()
+    expect(record.errors).toEqual(['switch reduced-motion: Emulation is not available'])
+    expect(p.expressions().at(-1)).toMatch(/function unmarkParts/)
   })
 })
 
