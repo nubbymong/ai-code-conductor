@@ -416,6 +416,35 @@ describe('Settings, General: the Logs group', () => {
     expect((byId('settings-logs-keep') as HTMLSelectElement).disabled).toBe(true)
   })
 
+  // After a start with Logging off there is no index service (main starts it at boot only), so the read is refused. That is a
+  // state the user chose, not a failure: it says Off, in the plain colour, and what needs the index stays off.
+  it('a Size that cannot be read while Logging is off says Off in the plain colour, not Unavailable in the danger one; Reclaim space and Delete all stay off', async () => {
+    store.settings = { ...BOTH, loggingEnabled: false }
+    api.storage.mockRejectedValue(new Error('logging service not running'))
+    await render()
+    expect(byId('settings-logs-size').textContent).toBe('Off')
+    expect(byId('settings-logs-size').getAttribute('data-tone')).toBeNull()
+    expect((byId('settings-logs-size') as HTMLElement).style.color).toBe('')
+    expect((byId('settings-logs-reclaim') as HTMLButtonElement).disabled).toBe(true)
+    expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a Size that cannot be read while Logging is on still says Unavailable in the danger colour: only the off state is neutral', async () => {
+    store.settings = { ...BOTH, loggingEnabled: true }
+    api.storage.mockRejectedValue(new Error('no worker'))
+    await render()
+    expect(byId('settings-logs-size').textContent).toBe('Unavailable')
+    expect(byId('settings-logs-size').getAttribute('data-tone')).toBe('bad')
+  })
+
+  it('Logging turned off in this run leaves the index readable: Size is shown and Reclaim space and Delete all work', async () => {
+    store.settings = { ...BOTH, loggingEnabled: false }
+    await render()
+    expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(3_500_000))
+    expect((byId('settings-logs-reclaim') as HTMLButtonElement).disabled).toBe(false)
+    expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('before the first answer Size is empty and Reclaim space and Delete all wait for it', async () => {
     api.storage.mockReturnValue(new Promise(() => {}))
     await render()
