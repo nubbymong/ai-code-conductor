@@ -502,6 +502,23 @@ describe('the names a merge with the hooks lane keeps free', () => {
     expect(body).toMatch(/\n {2}const D = day \? DAY\.defaults : drawing \? DRAWING\.defaults : probes \? DEFAULTS\.probes : DEFAULTS\.b1\n/)
     expect(body).not.toMatch(/\bDEF\b/)
   })
+
+  // The hooks lane adds --hooks-at, --hooks-rate and --hooks-window to the OPTIONS line, and a merge that keeps both sides settles a
+  // line both lanes edited by hand: this lane's words are on lines of their own, so neither lane touches the other's line.
+  it("keeps the OPTIONS and FLAGS lines free of the drawing run's words, which have lines of their own", () => {
+    const src = lines('run-matrix.cjs')
+    const line = (name: string) => src.find((l) => l.startsWith(`const ${name} = `)) ?? ''
+    for (const word of ['--drawing', '--draw-switches', '--draw-trace']) {
+      expect(line('OPTIONS'), word).not.toContain(word)
+      expect(line('DRAW_OPTIONS'), word).toContain(`'${word}'`)
+    }
+    expect(line('FLAGS')).not.toContain('--drawing')
+    expect(line('DRAW_FLAGS')).toContain("'--drawing'")
+    // And they are still the words parseOptions takes: a flag with no value, two options with one, and nothing else.
+    expect(M.parseOptions(['--drawing', '--draw-switches', 'none', '--draw-trace', '5']).drawTrace).toBe(5)
+    expect(() => M.parseOptions(['--drawing', '--draw-trace'])).toThrow(/--draw-trace needs a value/)
+    expect(() => M.parseOptions(['--drawing', '--draws'])).toThrow(/unknown option --draws/)
+  })
 })
 
 // Review findings 4 and 17: where the drawing part runs, and what a switch that cannot be put on does to a run.

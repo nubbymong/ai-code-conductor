@@ -554,6 +554,7 @@ describe('the stable-notes table: three builds side by side', () => {
     appPrivateMb: (cell: Cell | undefined) => number | null
     summarise: (values: Array<number | null | undefined>) => { runs: number; mean: number; spread: number | null } | null
     stableTable: (builds: Build[]) => { builds: Array<{ label: string }>; rows: Array<{ key: string; label: string; cells: Array<{ runs: number; mean: number; spread: number | null; expected: number } | null> }> }
+    stableTableDrawn: (builds: Build[]) => Record<string, unknown>
     renderStable: (builds: Build[], o?: Record<string, unknown>) => string[]
     runKind: (record: Record<string, unknown>) => string
   }
@@ -808,13 +809,25 @@ describe('the stable-notes table: three builds side by side', () => {
     })
 
     it('writes the guard into the data of stable-notes.json: whom it held, who was named, and what was not read', () => {
-      const guard = (builds: Build[]) => (S.stableTable(builds) as unknown as { drawGuard: Record<string, unknown> }).drawGuard
+      const guard = (builds: Build[]) => S.stableTableDrawn(builds).drawGuard
       expect(guard([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [72, 64], [null, null])])).toMatchObject({
         against: '2.1.2',
         more: [{ build: 'candidate', label: 'Frames the window makes a second, 1 working tab', mean: 64, base: 30 }, { build: 'candidate', label: 'Frames the window draws a second, 1 working tab', mean: 32, base: 15 }, { build: 'candidate', label: 'Layouts a second, 1 working tab', mean: 72, base: 31 }],
         unread: [{ label: 'Frames the window makes a second, 10 working tabs', builds: ['candidate'] }, { label: 'Frames the window draws a second, 10 working tabs', builds: ['candidate'] }, { label: 'Layouts a second, 10 working tabs', builds: ['candidate'] }],
         judged: 3,
       })
+    })
+
+    // A lane beside this one (the hooks off/on pairs) edits stableTable too: the counts and the guard are built beside it, from its table, so
+    // the lines of stableTable are the lane base's and a merge that keeps both sides has nothing to settle there.
+    it('builds the counts and the guard beside stableTable and not inside it', () => {
+      const builds = [draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [72, 64], [78, 64])]
+      const plain = S.stableTable(builds) as unknown as Record<string, unknown>
+      expect(Object.keys(plain)).not.toContain('draws')
+      expect(Object.keys(plain)).not.toContain('drawGuard')
+      const drawn = S.stableTableDrawn(builds)
+      expect(drawn).toMatchObject({ builds: plain.builds, rows: plain.rows, extras: plain.extras, processorsDiffer: plain.processorsDiffer })
+      expect((drawn.draws as unknown[]).length).toBe(6)
     })
   })
 
