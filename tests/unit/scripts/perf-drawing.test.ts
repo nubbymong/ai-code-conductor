@@ -1,0 +1,346 @@
+// @vitest-environment jsdom
+/**
+ * [host] What draws the window (scripts/perf; 2.1.3-beta.40, DRAW40): the harness's opt-in that says why the
+ * window draws. lib/drawing.cjs: a Chromium trace turned into counts and milliseconds a second by kind, by
+ * animation and by the node that asked for a layout, never with a word the page shows; the switches that take one
+ * suspect away in the running app and put everything back; the rule that a switch counts only when it moves the
+ * figure by more than its two as-is readings differ; the tables. cdp-sample.cjs: the trace over the browser's
+ * target and the switch over the page's, on stand-in sessions. run-matrix.cjs --drawing: its plan and options.
+ *
+ * Pure functions, a jsdom page and stand-in CDP sessions: nothing is started or connected to, nothing is written.
+ */
+import { describe, it, expect, beforeEach } from 'vitest'
+import { createRequire } from 'module'
+import { join, resolve } from 'path'
+
+const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
+const req = createRequire(join(PERF, 'run-matrix.cjs'))
+type Rec = Record<string, any>
+const D = req('./lib/drawing.cjs') as {
+  SWITCHES: ReadonlyArray<{ id: string; label: string; needs: string; css?: string; hide?: string; whole?: string; reduce?: boolean }>
+  HIDDEN_ATTR: string
+  STYLE_ID: string
+  switchOf: (id: string) => Rec
+  cssOf: (s: Rec) => string
+  markParts: (doc: Document, needs: string, hide: string, css: string, styleId: string, attr: string, whole: string) => { nodes: number; hidden?: number }
+  unmarkParts: (doc: Document, styleId: string, attr: string) => { restored: number }
+  describeNode: (this: Node) => Rec | null
+  nodeLabel: (s: string) => string
+  covered: (spans: number[][]) => number
+  summariseTrace: (events: Rec[], o: { pid: number; seconds: number; nodes?: Rec }) => Rec
+  nodeIdsOf: (events: Rec[], pid: number, max?: number) => number[]
+  compareSwitches: (readings: Array<{ switch: string | null; figures: Rec }>) => { rows: Rec[]; asIs: Rec }
+  renderDrawing: (runs: Rec[]) => string[]
+}
+const Cs = req('./cdp-sample.cjs') as {
+  traceWindow: (seconds: number, pid: number, kind: string, p: number, deps: Rec) => Promise<Rec>
+  holdSwitch: (id: string, p: number, deps: Rec) => Promise<{ id: string; nodes: number; release: () => Promise<unknown> }>
+  TRACE_CATEGORIES: Record<string, readonly string[]>
+}
+const M = req('./run-matrix.cjs') as { parseOptions: (argv: string[]) => Rec; planMatrix: (o: Rec) => Rec[]; planSeconds: (r: Rec[], o: Rec) => number }
+
+const WIN = 10
+const GPU = 20
+const MAIN = 1
+const meta = [
+  { ph: 'M', name: 'process_name', pid: WIN, tid: 0, args: { name: 'Renderer' } },
+  { ph: 'M', name: 'process_name', pid: GPU, tid: 0, args: { name: 'GPU Process' } },
+  { ph: 'M', name: 'thread_name', pid: WIN, tid: MAIN, args: { name: 'CrRendererMain' } },
+  { ph: 'M', name: 'thread_name', pid: WIN, tid: 2, args: { name: 'ThreadPoolForegroundWorker/31' } },
+  { ph: 'M', name: 'thread_name', pid: GPU, tid: 5, args: { name: 'VizCompositorThread' } },
+]
+const x = (name: string, ts: number, dur: number, over: Rec = {}): Rec => ({ ph: 'X', name, ts, dur, pid: WIN, tid: MAIN, args: {}, ...over })
+
+describe('a trace of the window, in counts and milliseconds a second', () => {
+  it('counts the frames and the work by kind, for the window only, over the seconds it ran', () => {
+    const s = D.summariseTrace([
+      ...meta,
+      ...[0, 1, 2, 3].map((i) => ({ ph: 'I', name: 'DrawFrame', ts: i * 1000, pid: WIN, tid: 9, args: {} })),
+      { ph: 'I', name: 'DrawFrame', ts: 5, pid: 99, tid: 1, args: {} },
+      x('Layout', 100, 2000), x('Layout', 5000, 4000), x('UpdateLayoutTree', 10, 1000), x('Paint', 9500, 500),
+      x('RasterTask', 20, 3000, { tid: 2 }), x('Layout', 1, 9000, { pid: 99 }),
+    ], { pid: WIN, seconds: 2 })
+    expect(s.kinds.frames).toEqual({ perSec: 2 })
+    expect(s.kinds.layout).toEqual({ perSec: 1, msPerSec: 3 })
+    expect(s.kinds.style).toEqual({ perSec: 0.5, msPerSec: 0.5 })
+    expect(s.kinds.paint).toEqual({ perSec: 0.5, msPerSec: 0.25 })
+    expect(s.kinds.raster).toEqual({ perSec: 0.5, msPerSec: 1.5 })
+  })
+
+  it('tells a layout a script forced from one the frame made, and names the script', () => {
+    const s = D.summariseTrace([
+      ...meta, x('FunctionCall', 1000, 5000),
+      x('Layout', 2000, 1000, { args: { beginData: { stackTrace: [{ functionName: 'measureTabRow', url: 'app://x/index.js' }] } } }),
+      x('Layout', 9000, 1000),
+    ], { pid: WIN, seconds: 1 })
+    expect(s.kinds.layout.perSec).toBe(2)
+    expect(s.forcedLayouts).toMatchObject({ perSec: 1, msPerSec: 1, by: [{ script: 'measureTabRow', perSec: 1 }] })
+  })
+
+  it("gives each thread's task time, the window's and the GPU process's, and no other process's", () => {
+    const s = D.summariseTrace([
+      ...meta, x('RunTask', 0, 4000, { tdur: 3000 }), x('RunTask', 0, 2000, { tid: 2 }), x('RunTask', 0, 6000, { pid: GPU, tid: 5 }), x('RunTask', 0, 9000, { pid: 99 }),
+    ], { pid: WIN, seconds: 1 })
+    expect(s.threads).toEqual([
+      { thread: 'gpu: VizCompositorThread', msPerSec: 6 },
+      { thread: 'window: CrRendererMain', msPerSec: 3 },
+      { thread: 'window: ThreadPoolForegroundWorker', msPerSec: 2 },
+    ])
+  })
+
+  it('names the transitions that ran, how often each began and what share of the time one ran', () => {
+    const anim = (ph: string, id: string, ts: number, data?: Rec) => ({ ph, name: 'Animation', id2: { local: id }, ts, pid: WIN, tid: MAIN, args: data ? { data } : {} })
+    const fill = { displayName: 'width', nodeId: 7, nodeName: "SPAN id='tab-secret' class='meter-fill ok'" }
+    const s = D.summariseTrace([
+      ...meta, anim('b', '1', 0, fill), anim('e', '1', 500_000), anim('b', '2', 400_000, fill), anim('e', '2', 900_000),
+      // Still running at the end of the trace: it runs to the last event.
+      anim('b', '3', 1_000_000, { displayName: 'opacity', nodeId: 8, nodeName: "DIV class='x'" }), x('Paint', 2_000_000, 1),
+    ], { pid: WIN, seconds: 2, nodes: { 7: { tag: 'span', classes: ['meter-fill', 'ok'], ux: 'context-meter-fill', part: 'sidebar' } } })
+    expect(s.animations.by).toEqual([
+      { name: 'opacity', node: 'div.x', part: null, startsPerSec: 0.5, share: 0.5 },
+      { name: 'width', node: 'span.meter-fill [context-meter-fill]', part: 'sidebar', startsPerSec: 1, share: 0.45 },
+    ])
+    expect(s.animations.anyShare).toBe(0.95)
+  })
+
+  it('says which nodes asked for each layout, the ones that were its only cause apart, and the terminal as one cause', () => {
+    const inv = (ts: number, nodeId: number, nodeName: string, reason = 'Style changed') => ({ ph: 'I', name: 'LayoutInvalidationTracking', ts, pid: WIN, tid: MAIN, args: { data: { nodeId, nodeName, reason } } })
+    const s = D.summariseTrace([
+      ...meta, inv(10, 7, "SPAN class='meter-fill'"), x('Layout', 20, 1),
+      inv(30, 7, "SPAN class='meter-fill'"), inv(31, 50, "DIV class='xterm-rows'", 'Added to layout'), inv(32, 51, "DIV class='xterm-rows'", 'Removed from layout'), x('Layout', 40, 1),
+    ], { pid: WIN, seconds: 1 })
+    expect(s.causes).toEqual([
+      { cause: 'span.meter-fill: Style changed', part: null, perSec: 2, alonePerSec: 1 },
+      { cause: 'the terminal (or a node since replaced)', part: 'terminal', perSec: 1, alonePerSec: 0 },
+    ])
+    // Once the nodes were named, one the page no longer holds is one of those the terminal replaced.
+    const gone = D.summariseTrace([...meta, inv(10, 7, "SPAN class='meter-fill'"), inv(11, 60, '#text "words"', 'Removed from layout'), x('Layout', 20, 1)], { pid: WIN, seconds: 1, nodes: { 7: { tag: 'span', classes: ['meter-fill', 'warn'], ux: 'm', part: 'sidebar' } } })
+    expect(gone.causes.map((c: Rec) => c.cause)).toEqual(['span.meter-fill [m]: Style changed', 'the terminal (or a node since replaced)'])
+    // Without invalidation tracking there is no answer, not an empty one.
+    expect(D.summariseTrace([...meta, x('Layout', 1, 1)], { pid: WIN, seconds: 1 }).causes).toBeNull()
+  })
+
+  it("never carries a word the page shows: an id, a text node's text and a title stay out of every name", () => {
+    expect(D.nodeLabel("SPAN id='secret-session' class='meter-fill ok'")).toBe('span.meter-fill.ok')
+    expect(D.nodeLabel('#text "a secret sentence"')).toBe('#text')
+    expect(D.nodeLabel("DIV class='a b c d' title='secret'")).toBe('div.a.b.c')
+    document.body.innerHTML = '<div class="side"><button data-ux-id="nav" title="secret title"><span id="secret" class="lbl">secret text</span></button></div>'
+    const span = document.querySelector('.lbl')!
+    const want = { tag: 'span', classes: ['lbl'], ux: 'nav', part: 'sidebar' }
+    expect(D.describeNode.call(span)).toEqual(want)
+    // A text node is named by the element it is in.
+    expect(D.describeNode.call(span.firstChild!)).toEqual(want)
+    expect(JSON.stringify(D.describeNode.call(span))).not.toContain('secret')
+    span.remove()
+    expect(D.describeNode.call(span)).toBeNull()
+  })
+
+  it('refuses a trace that does not hold the window, or has no length', () => {
+    expect(() => D.summariseTrace(meta, { pid: WIN, seconds: 1 })).toThrow(/no event of the window's process 10/)
+    expect(() => D.summariseTrace([], { pid: WIN, seconds: 0 })).toThrow(/length in seconds/)
+  })
+
+  it('asks for the nodes a trace names, the commonest first, up to the limit', () => {
+    const inv = (nodeId: number, pid = WIN) => ({ name: 'LayoutInvalidationTracking', pid, args: { data: { nodeId } } })
+    const events = [inv(3), inv(4), inv(4), inv(9, 99), { name: 'Animation', pid: WIN, args: { data: { nodeId: 4 } } }, { name: 'Animation', pid: WIN, args: {} }]
+    expect(D.nodeIdsOf(events, WIN)).toEqual([4, 3])
+    expect(D.nodeIdsOf(events, WIN, 1)).toEqual([4])
+  })
+})
+
+describe('taking one suspect away in the running page', () => {
+  const on = (id: string) => { const s = D.switchOf(id); return D.markParts(document, s.needs, s.hide ?? '', D.cssOf(s), D.STYLE_ID, D.HIDDEN_ATTR, s.whole ?? '') }
+  const off = () => D.unmarkParts(document, D.STYLE_ID, D.HIDDEN_ATTR)
+  const PAGE = '<div class="titlebar-drag" style="color: red"><i>t</i></div><div class="side"><span class="meter-fill" style="width: 12.3%"></span></div><main><div class="tab-strip"></div></main>'
+  beforeEach(() => {
+    document.head.innerHTML = ''
+    document.body.innerHTML = PAGE
+    for (const el of document.querySelectorAll('div')) el.getBoundingClientRect = () => ({ width: 260.5, height: 40 } as DOMRect)
+  })
+
+  it('hides what is inside a part and keeps the part its size, then puts the page back exactly as it was', () => {
+    expect(on('no-titlebar')).toEqual({ nodes: 1, hidden: 1 })
+    const bar = document.querySelector<HTMLElement>('.titlebar-drag')!
+    expect([bar.style.width, bar.style.height, bar.style.color]).toEqual(['260.5px', '40px', 'red'])
+    expect(getComputedStyle(bar.querySelector('i')!).display).toBe('none')
+    expect(getComputedStyle(document.querySelector('.meter-fill')!).display).not.toBe('none')
+    expect(off()).toEqual({ restored: 1 })
+    expect(document.body.innerHTML).toBe(PAGE)
+    expect(document.head.innerHTML).toBe('')
+  })
+
+  it("changes nothing in a build that has no such part, and says it found none", () => {
+    document.querySelector('.side')!.remove()
+    const before = document.documentElement.innerHTML
+    expect(on('no-sidebar')).toEqual({ nodes: 0 })
+    expect(on('still-meters')).toEqual({ nodes: 0 })
+    expect(document.documentElement.innerHTML).toBe(before)
+  })
+
+  it('stops one kind of movement or every one by a style sheet, and takes the sheet away again', () => {
+    on('still-meters')
+    expect(document.getElementById(D.STYLE_ID)!.textContent).toBe('.meter-fill { transition: none !important; }')
+    off()
+    on('no-motion')
+    expect(document.getElementById(D.STYLE_ID)!.textContent).toMatch(/^\*, \*::before, \*::after \{ transition: none !important; animation: none !important; \}$/)
+    off()
+    expect(document.getElementById(D.STYLE_ID)).toBeNull()
+  })
+
+  it('keeps the meters to a whole percent whatever the app sets, and lets them go again', () => {
+    const fill = document.querySelector<HTMLElement>('.meter-fill')!
+    on('whole-meters')
+    expect(fill.style.width).toBe('12%')
+    fill.style.width = '12.4%'
+    expect(fill.getAttribute('style')).toBe('width: 12%;')
+    fill.style.width = '12.6%'
+    expect(fill.style.width).toBe('13%')
+    off()
+    fill.style.width = '12.6%'
+    expect(fill.getAttribute('style')).toBe('width: 12.6%;')
+    expect([...fill.attributes].map((a) => a.name)).toEqual(['class', 'style'])
+  })
+
+  it('has each suspect once, every one doing exactly one thing', () => {
+    expect(new Set(D.SWITCHES.map((s) => s.id)).size).toBe(D.SWITCHES.length)
+    for (const s of D.SWITCHES) expect([s.css, s.hide, s.whole, s.reduce].filter(Boolean), s.id).toHaveLength(1)
+    expect(() => D.switchOf('no-such')).toThrow(/unknown switch no-such: one of still-meters/)
+  })
+})
+
+describe('whether a switch moved the figure', () => {
+  const at = (sw: string | null, draw: number | null, layouts = 70) => ({ switch: sw, figures: { draw, renderer: draw, gpu: 0, main: 1, app: draw, layouts, styles: 1, commits: 60, frames: 18 } })
+
+  it('sets each switch against the readings on either side of it, and counts it only past their spread', () => {
+    const { rows, asIs } = D.compareSwitches([at(null, 90), at('still-meters', 50, 30), at(null, 94), at('no-tabs', 92), at(null, 100), at('no-effects', 120), at(null, 101)])
+    expect(rows.map((r) => [r.switch, r.verdict])).toEqual([['still-meters', 'proved'], ['no-tabs', 'ruled out'], ['no-effects', 'added']])
+    expect(rows[0].figures.draw).toEqual({ asIs: 92, off: 50, taken: 42, spread: 4 })
+    expect(rows[0].figures.layouts).toMatchObject({ asIs: 70, off: 30, taken: 40 })
+    // 97 - 92 = 5, within the 6 its two readings are apart.
+    expect(rows[1].figures.draw).toEqual({ asIs: 97, off: 92, taken: 5, spread: 6 })
+    expect(asIs.draw).toEqual({ mean: 96.25, min: 90, max: 101, n: 4 })
+  })
+
+  it('says not read, never zero, when a reading beside it is missing or gave no figure', () => {
+    const { rows } = D.compareSwitches([at(null, 90), at('still-meters', 50), at(null, null), at('no-tabs', 92)])
+    expect(rows.map((r) => r.verdict)).toEqual(['not read', 'not read'])
+    expect(rows[0].figures.draw).toBeNull()
+  })
+
+  it('does not call a difference of a point or less a cause, however close the two readings were', () => {
+    expect(D.compareSwitches([at(null, 90), at('no-tabs', 89.2), at(null, 90)]).rows[0].verdict).toBe('ruled out')
+  })
+
+  it('writes the builds side by side at each count of tabs, frames and layouts a second among the figures', () => {
+    const run = (build: string, n: number, layouts: number) => ({ build, n, readings: [at(null, 90, layouts), at('still-meters', 50, 30), at(null, 92, layouts)], notApplied: ['no-tabs'], errors: [] })
+    const md = D.renderDrawing([run('2.1.2', 1, 31), run('candidate', 1, 72), run('candidate', 10, 78)]).join('\n')
+    expect(md).toContain('### As it is, 1 busy tab\n\n| Figure | 2.1.2 | candidate |')
+    expect(md).toContain('| layouts/s | 31.0 (31.0 to 31.0) | 72.0 (72.0 to 72.0) |')
+    // Frames made and frames drawn are two counts: a change too small to move a pixel makes one and draws none.
+    expect(md).toContain('| frames made/s | 60.0 (60.0 to 60.0) | 60.0 (60.0 to 60.0) |')
+    expect(md).toContain('| frames drawn/s | 18.0 (18.0 to 18.0) | 18.0 (18.0 to 18.0) |')
+    expect(md).toContain("| the cards' context meters do not move | 91.0 | 50.0 | 41.0 | 2.0 | yes |")
+    expect(md).toContain('Not read, this build has nothing for it to take away: tab row hidden.')
+    expect(md).toContain('### As it is, 10 busy tabs')
+  })
+})
+
+describe('the trace and the switch, over CDP', () => {
+  function browser(trace: Rec) {
+    const sent: Array<[string, Rec]> = []
+    const on = new Map<string, (p: Rec) => void>()
+    const body = JSON.stringify(trace)
+    let at = 0
+    return {
+      sent,
+      cdp: {
+        on: (m: string, fn: (p: Rec) => void) => { on.set(m, fn) },
+        close: () => { sent.push(['close', {}]) },
+        send: async (method: string, params: Rec = {}) => {
+          sent.push([method, params])
+          if (method === 'Tracing.end') on.get('Tracing.tracingComplete')!({ stream: 's1' })
+          if (method === 'IO.read') { const data = body.slice(at, at + 200); at += 200; return { data, eof: at >= body.length } }
+          return {}
+        },
+      },
+    }
+  }
+
+  it('records on the browser, reads the whole stream, closes it, and returns the summary and nothing of the trace', async () => {
+    const b = browser({ traceEvents: [...meta, x('Layout', 1, 1000), x('Layout', 5000, 1000, { args: { secret: 'a secret' } })] })
+    const r = await Cs.traceWindow(0.01, WIN, 'counts', 0, { openBrowser: async () => b.cdp, open: async () => { throw new Error('the page is not asked') } })
+    expect(r.kinds.layout.perSec).toBe(200)
+    expect(JSON.stringify(r)).not.toContain('secret')
+    const methods = b.sent.map(([m]) => m)
+    expect(methods[0]).toBe('Tracing.start')
+    expect(methods.slice(-2)).toEqual(['IO.close', 'close'])
+    expect(b.sent[0][1].traceConfig.includedCategories).toEqual([...Cs.TRACE_CATEGORIES.counts])
+    // Invalidation tracking costs time of its own: only the trace no time is read from has it.
+    expect(Object.entries(Cs.TRACE_CATEGORIES).filter(([, c]) => c.some((k) => k.includes('invalidationTracking'))).map(([k]) => k)).toEqual(['causes'])
+  })
+
+  it('closes the browser session when the trace fails', async () => {
+    const b = browser({})
+    b.cdp.send = async (method: string) => { if (method === 'Tracing.start') throw new Error('Tracing is already started'); return {} }
+    await expect(Cs.traceWindow(0.01, WIN, 'full', 0, { openBrowser: async () => b.cdp })).rejects.toThrow(/already started/)
+    expect(b.sent.at(-1)![0]).toBe('close')
+    await expect(Cs.traceWindow(1, WIN, 'everything', 0, {})).rejects.toThrow(/everything is not one of counts, full, causes/)
+  })
+
+  function page(nodes: number) {
+    const sent: Array<[string, Rec]> = []
+    return { sent, cdp: { on: () => {}, close: () => { sent.push(['close', {}]) }, send: async (method: string, params: Rec = {}) => { sent.push([method, params]); return method === 'Runtime.evaluate' ? { result: { value: { nodes } } } : {} } } }
+  }
+
+  it('holds reduced motion on one session until it is released, once', async () => {
+    const p = page(1)
+    const h = await Cs.holdSwitch('reduced-motion', 0, { open: async () => p.cdp })
+    expect(h.nodes).toBe(1)
+    const media = () => p.sent.filter(([m]) => m === 'Emulation.setEmulatedMedia').map(([, q]) => q.features)
+    expect(media()).toEqual([[{ name: 'prefers-reduced-motion', value: 'reduce' }]])
+    expect(p.sent.some(([m]) => m === 'close')).toBe(false)
+    await h.release()
+    await h.release()
+    expect(media()).toEqual([[{ name: 'prefers-reduced-motion', value: 'reduce' }], []])
+    expect(p.sent.filter(([m]) => m === 'close')).toHaveLength(1)
+  })
+
+  it('closes its session at once when the build has nothing for the switch', async () => {
+    const p = page(0)
+    const h = await Cs.holdSwitch('no-tabs', 0, { open: async () => p.cdp })
+    expect(h.nodes).toBe(0)
+    expect(p.sent.at(-1)![0]).toBe('close')
+  })
+})
+
+describe('the drawing plan (--drawing)', () => {
+  const plan = (...argv: string[]) => { const o = M.parseOptions(['--drawing', ...argv]); return { o, runs: M.planMatrix(o) } }
+
+  it('reads 1 and 10 busy tabs, a minute each, every switch between two readings as it is, the trace on the first', () => {
+    const { o, runs } = plan()
+    expect(runs.map((r) => [r.id, r.kind, r.n])).toEqual([['draw-n1', 'drawing', 1], ['draw-n10', 'drawing', 10]])
+    for (const run of runs) {
+      const order = run.phases.map((p: Rec) => p.draw.switch)
+      expect(order).toEqual([null, ...D.SWITCHES.flatMap((s) => [s.id, null])])
+      expect(run.phases.every((p: Rec) => p.mode === 'busy' && p.window === 60 && p.profile === 0 && p.ab === 0)).toBe(true)
+      expect(run.phases.map((p: Rec) => p.draw.trace)).toEqual([10, ...Array(run.phases.length - 1).fill(0)])
+    }
+    expect(o.probes).toBe(true)
+    expect(M.planSeconds(runs, o) / 60).toBeLessThan(75)
+  })
+
+  it('takes a shorter list of switches, or none, and refuses one it does not know', () => {
+    expect(plan('--draw-switches', 'still-meters', '--n', '1').runs[0].phases.map((p: Rec) => p.tag)).toEqual(['n1-as-is-1', 'n1-still-meters', 'n1-as-is-2'])
+    expect(plan('--draw-switches', 'none', '--n', '10').runs[0].phases.map((p: Rec) => p.tag)).toEqual(['n10-as-is-1'])
+    expect(() => plan('--draw-switches', 'no-such')).toThrow(/unknown switch no-such/)
+  })
+
+  it('is asked for by name only, never beside the day', () => {
+    expect(() => M.parseOptions(['--drawing', '--day'])).toThrow(/two runs/)
+    expect(() => M.parseOptions(['--probes', '--draw-trace', '5'])).toThrow(/--draw-trace needs --drawing/)
+    const draws = (...argv: string[]) => M.planMatrix(M.parseOptions(argv)).flatMap((r) => r.phases.filter((p: Rec) => p.draw))
+    for (const argv of [[], ['--day']]) expect(draws(...argv), argv.join(' ')).toEqual([])
+    // The probes count the frames of their busy windows with the same short trace, and take nothing away.
+    expect(draws('--probes').map((p) => [p.tag, p.draw])).toEqual([1, 8, 25].map((n) => [`n${n}-busy`, { switch: null, trace: 0 }]))
+  })
+})

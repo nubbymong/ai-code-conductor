@@ -10,14 +10,15 @@
 //             pinned in builds.json; the candidate's is the one installer in the artifact the same run built
 //   install   --build <name> --installer <file>: the pinned sum checked AGAIN, as the last thing before the
 //             installer runs (silently, for this user), then the installed app found and written out
-//   measure   --part probes|day --build <name> --exe <exe> --version <v> --root <root> --out <dir> --keep <dir> [--quick]:
+//   measure   --part probes|day|drawing --build <name> --exe <exe> --version <v> --root <root> --out <dir> --keep <dir> [--quick]:
 //             run-matrix.cjs for one run, on a staging root of its own, then the seed's project folders put back,
 //             the run's own report written beside its readings and the readings copied into --keep
 //   probes    --order <names> --rounds <n> --temp <dir> --keep <dir> [--artifact-dir <dir>] [--quick]: the probes leg.
 //             Every build in turn on THIS runner, the whole round again (A B C A B C): each run gets the installer
 //             (once for each build), checks its sum and installs it, measures it on a staging root of its own (a clean
 //             profile) and uninstalls it (its folder taken away and checked gone), so no build is measured on a runner
-//             another build was not. The readings go to <keep>/<build>/probes-<round>
+//             another build was not. The readings go to <keep>/<build>/probes-<round>. With --part drawing the
+//             same turns run what draws the window (run-matrix.cjs --drawing), once for each build
 //   report    --in <dir> --out <file> --order <names>: report.cjs --builds in the order given
 //
 // install, measure and probes change the machine they run on, so they run only on a GitHub-hosted Windows runner (guard.cjs
@@ -37,18 +38,21 @@ const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const PIN_FILE = path.join(HERE, 'builds.json')
 const CANDIDATE = 'candidate'
-const PARTS = Object.freeze(['probes', 'day'])
+const PARTS = Object.freeze(['probes', 'day', 'drawing'])
+/** The parts that are ONE leg for every build in turn on one runner: how many rounds each runs. A drawing run
+ *  reads the window as it is before and after every switch, so its spread is its own. */
+const ONE_LEG = Object.freeze({ probes: 2, drawing: 1 })
 const MAX_BUILDS = 3
 const PRODUCT = 'AI Code Conductor'
 const DEFAULT_BUILDS = '2.1.2,2.1.3-beta.39'
 const DEFAULT_PARTS = 'probes,day'
 /** The longest a leg may be given: five hours (a hosted job may run six). */
 const MAX_LEG_MINUTES = 300
-/** How many times the probes leg runs the whole round of builds: the spread beside a cell is these rounds on one runner. */
-const PROBES_ROUNDS = 2
 /** What one run of the probes grid is given, install and uninstall included, for a leg's time limit: it took 28 min 41 s
  *  and 28 min 37 s on the runner (run 50041312030), and 10 min 15 s as a quick check (run 50060708450); the limit is generous. */
 const PROBES_RUN_MINUTES = Object.freeze({ full: 40, quick: 15 })
+/** One drawing run: about 68 minutes planned (every switch at 1 and at 10 tabs), about 13 as a quick check (run 50149583692 took under 10). */
+const DRAWING_RUN_MINUTES = Object.freeze({ full: 90, quick: 20 })
 /** What a day leg is given: its two hours took 2 h 13 min on the runner (run 50041312030). */
 const DAY_LEG_MINUTES = Object.freeze({ full: 210, quick: 60 })
 const LEG_SETUP_MINUTES = 15
@@ -68,7 +72,7 @@ const list = (text) => String(text).split(',').map((s) => s.trim()).filter(Boole
  * apart between dispatches, even at the same clock, so a processor figure compares only with the other
  * builds of the same probes leg, and the spread beside a cell is two runs on one runner, so the builds are
  * measured in turn on the same runner and the whole round is run again (A B C A B C): the spread is the
- * two rounds. The day is one leg for each build, run once. The candidate is the installer
+ * two rounds. What draws the window (`drawing`) is one leg for every build too, one round. The day is one leg for each build, run once. The candidate is the installer
  * the same dispatch builds (`windows_installer`): without it there is nothing to measure. Each leg's time
  * limit is its runs at what one took on the runner, with room; a limit over five hours is refused here,
  * before any runner starts (three builds are 255 minutes). Throws, naming the input.
@@ -102,12 +106,13 @@ function planLegs(env, pins = loadPins()) {
   const kind = quick ? 'quick' : 'full'
   const legs = []
   for (const part of parts) {
-    if (part === 'probes') {
-      const timeoutMinutes = PROBES_ROUNDS * builds.length * PROBES_RUN_MINUTES[kind] + LEG_SETUP_MINUTES
-      if (timeoutMinutes > MAX_LEG_MINUTES) throw new Error(`the probes leg of ${builds.length} builds needs ${timeoutMinutes} minutes: more than the ${MAX_LEG_MINUTES} a leg may have`)
+    if (ONE_LEG[part]) {
+      const rounds = ONE_LEG[part]
+      const timeoutMinutes = rounds * builds.length * (part === 'probes' ? PROBES_RUN_MINUTES : DRAWING_RUN_MINUTES)[kind] + LEG_SETUP_MINUTES
+      if (timeoutMinutes > MAX_LEG_MINUTES) throw new Error(`the ${part} leg of ${builds.length} builds needs ${timeoutMinutes} minutes: more than the ${MAX_LEG_MINUTES} a leg may have`)
       legs.push({
-        id: 'probes', name: `probes: ${builds.join(', ')}`, build: 'all', builds: builds.join(' '), part, rounds: PROBES_ROUNDS, runs: PROBES_ROUNDS * builds.length,
-        label: 'probes', quick, timeoutMinutes, source: builds.includes(CANDIDATE) ? 'installer' : 'published',
+        id: part, name: `${part}: ${builds.join(', ')}`, build: 'all', builds: builds.join(' '), part, rounds, runs: rounds * builds.length,
+        label: part, quick, timeoutMinutes, source: builds.includes(CANDIDATE) ? 'installer' : 'published',
       })
     } else {
       for (const build of builds) {
@@ -247,6 +252,7 @@ function installedApps(env, fsx = fs) {
 }
 
 const QUICK_PROBES = ['--settle', '30', '--mode-settle', '20', '--window', '20', '--profile', '20', '--starts', '1']
+const QUICK_DRAWING = ['--settle', '20', '--window', '15', '--draw-switches', 'still-meters,no-sidebar', '--draw-trace', '5']
 const QUICK_DAY = ['--day-minutes', '12', '--day-read-at', '2,6', '--day-rest', '2', '--window', '30']
 
 /** run-matrix.cjs's arguments for one run of a part: the build under test and where its readings go,
@@ -255,7 +261,8 @@ const QUICK_DAY = ['--day-minutes', '12', '--day-read-at', '2,6', '--day-rest', 
 function matrixArgs({ part, quick = false, version, exe, label, out }) {
   const plan = part === 'probes' ? ['--probes', '--n', '1,10,25', '--focus-at', 'none', ...(quick ? QUICK_PROBES : [])]
     : part === 'day' ? ['--day', ...(quick ? QUICK_DAY : [])]
-      : null
+      : part === 'drawing' ? ['--drawing', ...(quick ? QUICK_DRAWING : [])]
+        : null
   if (!plan) throw new Error(`unknown part ${part}: one of ${PARTS.join(', ')}`)
   return ['--prepare', '--app-version', version, '--app-exe', exe, '--label', label, '--out', out, ...plan]
 }
@@ -384,22 +391,22 @@ function measureRun({ part, build, exe, version, root, out, keep, quick, env }) 
 }
 
 /**
- * The probes leg: every build in turn on THIS runner, the whole round again (probesSchedule), each turn getting the installer (once
+ * The probes leg (or the drawing leg: `part`): every build in turn on THIS runner, the whole round again (probesSchedule), each turn getting the installer (once
  * for each build), installing it, measuring it on a staging root of its own (a clean profile) and uninstalling it, so no build is
  * measured beside another's files. A turn that fails is recorded and the others go on (a build's readings are kept as each run ends);
  * an uninstall that fails, or a failed install that cannot be cleared, stops the leg, as the next install would find two builds.
  * Returns { failures, stopped }.
  */
-async function runProbesLeg({ order, rounds, quick = false, temp, keep, artifactDir, env = process.env }, deps = {}) {
+async function runProbesLeg({ part = 'probes', order, rounds, quick = false, temp, keep, artifactDir, env = process.env }, deps = {}) {
   const d = { getInstaller, installBuild, measureRun, uninstallBuild, cleanupAfterFailedInstall, removeRoot, log: console.log, ...deps }
   const failures = []
   const installers = new Map()
   let stopped = null
   for (const { round, build } of probesSchedule(order, rounds)) {
     const where = `${build}, round ${round}`
-    const root = path.win32.join(temp, `perf-stage-probes-${round}-${build}`)
+    const root = path.win32.join(temp, `perf-stage-${part}-${round}-${build}`)
     let installed = null
-    d.log(`probes: ${where}`)
+    d.log(`${part}: ${where}`)
     try {
       if (!installers.has(build)) installers.set(build, await d.getInstaller(build, { temp, artifactDir, env }))
       installed = await d.installBuild(build, installers.get(build), env)
@@ -409,14 +416,14 @@ async function runProbesLeg({ order, rounds, quick = false, temp, keep, artifact
     }
     if (installed) {
       try {
-        await d.measureRun({ part: 'probes', build, exe: installed.exe, version: installed.version, root, out: path.win32.join(root, 'perf-out', `probes-${round}`), keep: path.win32.join(keep, build), quick, env })
+        await d.measureRun({ part, build, exe: installed.exe, version: installed.version, root, out: path.win32.join(root, 'perf-out', `${part}-${round}`), keep: path.win32.join(keep, build), quick, env })
       } catch (e) {
         failures.push(`${where}: ${messageOf(e)}`)
       }
       d.removeRoot(root)
       try { await d.uninstallBuild(installed.exe, env) } catch (e) { failures.push(`${where}: uninstall: ${messageOf(e)}`); stopped = where }
     }
-    if (stopped) { d.log(`probes: stopped at ${stopped}: the next install would find two builds`); break }
+    if (stopped) { d.log(`${part}: stopped at ${stopped}: the next install would find two builds`); break }
   }
   return { failures, stopped }
 }
@@ -460,7 +467,9 @@ async function main(argv) {
     for (const b of order) if (b !== CANDIDATE && !pins[b]) throw new Error(`unknown build ${b}`)
     const rounds = Number(argOf(argv, '--rounds'))
     if (!Number.isInteger(rounds) || rounds < 1 || rounds > 4) throw new Error('--rounds must be 1 to 4')
-    const r = await runProbesLeg({ order, rounds, quick: argv.includes('--quick'), temp: argOf(argv, '--temp'), keep: argOf(argv, '--keep'), artifactDir: argOf(argv, '--artifact-dir', false), env: process.env })
+    const part = argOf(argv, '--part', false) || 'probes'
+    if (!ONE_LEG[part]) throw new Error(`--part must be one of ${Object.keys(ONE_LEG).join(', ')}`)
+    const r = await runProbesLeg({ part, order, rounds, quick: argv.includes('--quick'), temp: argOf(argv, '--temp'), keep: argOf(argv, '--keep'), artifactDir: argOf(argv, '--artifact-dir', false), env: process.env })
     if (r.failures.length) throw new Error(`${r.failures.length} turn${r.failures.length === 1 ? '' : 's'} failed: ${r.failures.join('; ')}${r.stopped ? ` (stopped at ${r.stopped})` : ''}`)
   } else if (cmd === 'report') {
     const inDir = argOf(argv, '--in')

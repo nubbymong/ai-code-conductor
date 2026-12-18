@@ -167,12 +167,12 @@ describe('ci.yml: the perf measure legs', () => {
     expect(step(measure, 'Install the build').run).toBe('node scripts/perf/ci-measure.cjs install --build "$BUILD" --installer "$INSTALLER"')
   })
 
-  it('measures the probes of every build in turn in ONE step, from the plan, and the day once, each on a staging root of its own', () => {
+  it('measures the probes, or what draws the window, of every build in turn in ONE step, from the plan, and the day once, each on a staging root of its own', () => {
     exists()
-    const probes = step(measure, 'Measure the probes, every build in turn')
-    expect(probes.if).toBe("${{ matrix.part == 'probes' }}")
-    expect(probes.run).toBe('node scripts/perf/ci-measure.cjs probes --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK')
-    expect(probes.env).toEqual({ ORDER: '${{ matrix.builds }}', ROUNDS: '${{ matrix.rounds }}', KEEP: 'perf-results', QUICK: "${{ matrix.quick && '--quick' || '' }}" })
+    const probes = step(measure, 'Measure every build in turn')
+    expect(probes.if).toBe("${{ matrix.part == 'probes' || matrix.part == 'drawing' }}")
+    expect(probes.run).toBe('node scripts/perf/ci-measure.cjs probes --part "$PART" --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK')
+    expect(probes.env).toEqual({ PART: '${{ matrix.part }}', ORDER: '${{ matrix.builds }}', ROUNDS: '${{ matrix.rounds }}', KEEP: 'perf-results', QUICK: "${{ matrix.quick && '--quick' || '' }}" })
     // The old two steps, one for each run of one build, are gone: nothing runs a build's probes outside the loop.
     expect(measure.steps.some((s) => /^Measure the probes, run \d/.test(String(s.name ?? '')))).toBe(false)
     const day = step(measure, 'Measure the day')

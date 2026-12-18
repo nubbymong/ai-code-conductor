@@ -412,6 +412,37 @@ are not those of a desktop; Windows only.
 - The measure installs the build for the runner's user and starts it on a staging root; it does not
   measure a first start after an install, an update, or the app on a real account's data.
 
+## What draws the window (2.1.3-beta.40, DRAW40)
+
+`run-matrix.cjs --drawing` (or `perf_parts: drawing` in a CI dispatch: one leg for every build in turn on one
+runner, once) says why the window draws while tabs work. It runs the probes' load at 1 and at 10 busy tabs and reads:
+
+- the window as it is, with a trace of it: `cdp-sample.cjs traceWindow` records Chromium's own trace over the debug
+  port for 10 seconds, and `lib/drawing.cjs` turns it into counts and milliseconds a second by kind (frames, style,
+  layout, paint, raster, commits), by thread, by the script that forced a layout, and by the transition or animation
+  that ran. A second trace of 3 seconds names what asked for each layout; that one costs time of its own, so no time is
+  read from it. The trace itself is never written: only the summary is kept, and a node is named by its tag, its
+  classes and its `data-ux-id` or `data-testid`, never by its text, its id or its title;
+- then one suspect taken away at a time in the running app, each for one window between two readings of the window as it
+  is: the cards' context meters held still, no transitions and animations, reduced motion, no shadows, filters, blends
+  and masks, and the terminal, the sidebar, the title bar, the tab row, or the command bar and status strip hidden (the part keeps its
+  size, so the terminal keeps its grid). The page is put back as it was after each. A build without the part is said to
+  have none, and that switch is not read.
+
+A switch counts only when it moves the window's and the GPU process's processor together by more than the two readings
+on either side of it differ, and by more than a point. The table at the top of the output puts the builds side by side
+at each count of tabs. Its processor figures compare only within one leg, like the probes'; its counts, the frames and
+layouts a second, do not depend on the processor and compare with any run of the same load, so they are the ones a later
+build is held to. A frame made is one the window's main thread styled, laid out, painted and committed; a frame drawn is
+one whose picture differed. A change too small to move a pixel makes frames and draws none, so both are in the table.
+
+The probes count the same two things in their busy windows, so every table for stable has a section "How often the window
+draws": the frames made and the layouts a second at 1 and 10 working tabs, with a line that names each build that is over
+the first one by more than a tenth. That line is the sign to run this part.
+
+    node scripts/perf/run-matrix.cjs --drawing --app-version <v>                    # about 70 minutes
+    node scripts/perf/run-matrix.cjs --drawing --draw-switches none --app-version <v>  # the counts and the traces only
+
 ## Reading a closed page (2.1.3-beta.39, TK1)
 
 Tokenomics does no work while its page is closed: no worker, no folder watch, no timer. Four

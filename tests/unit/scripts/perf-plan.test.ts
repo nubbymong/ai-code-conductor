@@ -154,8 +154,8 @@ describe('the beta.33 probes grid (--probes)', () => {
   it("counts the focus windows' frames and the cold starts in its length and the transcript writer's", () => {
     const runs = M.planMatrix(o)
     const n8 = runs.find((r) => r.id === 'n8')!
-    // From busy: its settle, window and profile, then each focus window's settle, window and frames.
-    expect(M.writerSeconds(n8, 1, o)).toBe(60 + 60 + 60 + 10 + 2 * (M.FOCUS_SETTLE + 60 + M.FRAMES_SEC + 10))
+    // From busy: its settle, window, profile and short trace (4 s and about 8 to read it), then each focus window's settle, window and frames.
+    expect(M.writerSeconds(n8, 1, o)).toBe(60 + 60 + 60 + 10 + 12 + 2 * (M.FOCUS_SETTLE + 60 + M.FRAMES_SEC + 10))
     const without = M.parseOptions(['--probes', '--starts', '0'])
     expect(M.planSeconds(runs, o) - M.planSeconds(M.planMatrix(without), without)).toBe(5 * (M.START_WATCH_SEC + 60))
   })
