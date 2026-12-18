@@ -888,6 +888,58 @@ describe('GlobalLogsView: delete', () => {
     expect(container.textContent).toContain('No conversations yet')
     expect(container.querySelector('[data-testid="logs-conversation"]')).toBeFalsy()
   })
+
+  // LOGSDEL40: Logging turned on in a run that started with it off. The Logs page comes back but no log service runs, so the list cannot be
+  // read and its count stays 0; Delete all still works there (main deletes the index files itself). A dialog that said "0 conversations"
+  // and then deleted everything would be untrue: while the count is not known it says All conversations, as the Settings group's does.
+  it('Delete all names no count while the list could not be read: "All conversations", never "0 conversations", and it still deletes', async () => {
+    groupsFn.mockRejectedValue(new Error('no log service'))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.textContent).toContain('Could not load')
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Delete all')!)
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(byId(dialog, 'logs-delete-name')?.textContent).toBe('All conversations')
+    expect(dialog.textContent).not.toContain('0 conversations')
+    await click(button(dialog, 'Delete all')!)
+    expect(clearAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('Delete all names no count while the one-time build has not given one (0 is no count then)', async () => {
+    groupsFn.mockResolvedValue({ building: true, groups: [] })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Delete all')!)
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(byId(dialog, 'logs-delete-name')?.textContent).toBe('All conversations')
+  })
+
+  it('Delete all names no count after a good read that a later read lost: the count it had is stale', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations')
+    groupsFn.mockRejectedValue(new Error('worker gone'))
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Delete all')!)
+    let dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(byId(dialog, 'logs-delete-name')?.textContent).toBe('4 conversations')
+    await click(button(dialog, 'Cancel')!)
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
+    expect(container.textContent).toContain('Could not load')
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Delete all')!)
+    dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(byId(dialog, 'logs-delete-name')?.textContent).toBe('All conversations')
+  })
+
+  it('Delete all names the count when it is a real 0 (an index read that holds nothing)', async () => {
+    groupsFn.mockResolvedValue({ building: false, groups: [] })
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.textContent).toContain('No conversations yet')
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Delete all')!)
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(byId(dialog, 'logs-delete-name')?.textContent).toBe('0 conversations')
+  })
 })
 
 describe('GlobalLogsView: live and links', () => {
