@@ -64,6 +64,15 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     expect(configsBody).toMatch(/try \{ applyLoggingSwitches\(\) \} catch \(err\) \{ logError\(/)
   })
 
+  // LOGS40 PR 4: a save of the settings gives the worker the age Keep for saved (logging-service.ts has the rule).
+  it('LOGS40: onSettingsSaved gives the log worker the saved Keep for age', () => {
+    const at = indexSource.indexOf('onSettingsSaved: () => {')
+    expect(at).toBeGreaterThan(-1)
+    const body = indexSource.slice(at, indexSource.indexOf('onConfigsSaved:', at))
+    expect(body).toMatch(/applyLogRetention\(\)/)
+    expect(indexSource).toMatch(/import \{[^}]*applyLogRetention[^}]*\} from '\.\/logging\/logging-service'/)
+  })
+
   // LOGS40 PR 4: a harness turned off in Settings reaches a running session and a launch by the SAME rule.
   // (The behaviour of applyLoggingSwitches is pinned in pty-codex-logs.test.ts, which only CI runs.)
   it('LOGS40: a harness turned off stops its running sessions (applyLoggingSwitches) and is left out of a launch (bindLoggingRun), both by providerIndexingOff and the list in settings', () => {
