@@ -583,7 +583,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       const fit = await field.evaluate((el) => { const i = el as HTMLInputElement; return { width: i.clientWidth, scrollWidth: i.scrollWidth, scrollLeft: i.scrollLeft } })
       record('rename-field', fit)
       expect(fit.scrollLeft).toBe(0)
-      expect(fit.scrollWidth).toBeLessThanOrEqual(fit.clientWidth)
+      expect(fit.scrollWidth).toBeLessThanOrEqual(fit.width)
       await page().screenshot({ path: path.join(OUT, 'logs-rename.png') })
       await page().keyboard.press('Escape')
       await expect(field).toHaveCount(0)
