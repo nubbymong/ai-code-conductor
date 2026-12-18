@@ -196,6 +196,30 @@ describe('placement of rows into conversations (LOGS40 review round)', () => {
   })
 
   // -------------------------------------------------------------------------
+  describe('where a conversation lives (what Resume reads)', () => {
+    it('its harness files newest first: the file a resume wrote comes before the one it took up', () => {
+      buildAll()
+      const first = db.insertRun({ sessionId: 's1', configId: 'cfg-one', configLabel: 'L1', projectCwd: '/work/alpha', accountEmail: 'dev@example.test', provider: 'claude', startedAt: T })
+      const t1 = db.bindTranscript(first, fileOf(1), { confidence: 'exact', parserVersion: 3 }).transcriptId
+      const a: Row[] = [[10, 'user', 'message', P0], [20, 'assistant', 'message', 'Sure'], [30, 'user', 'message', 'and then the tests please']]
+      const r1 = db.appendBatch(first, t1, rowsOf(a), 1, undefined, { fileKey: keyOf(fileOf(1)) })
+      db.closeRun('s1', T + 40, 'exited')
+      db.closeRunSpans(first)
+      expect(db.conversationPlace(r1.conversationId!, keyOf)).toMatchObject({ configId: 'cfg-one', files: [{ key: keyOf(fileOf(1)), path: fileOf(1) }] })
+
+      // a tab resumes it on another config: a new file whose first rows are the same ones
+      const second = db.insertRun({ sessionId: 's2', configId: 'cfg-two', configLabel: 'L2', projectCwd: '/work/alpha', accountEmail: 'dev@example.test', provider: 'claude', startedAt: T + 100 })
+      const t2 = db.bindTranscript(second, fileOf(2), { confidence: 'exact', parserVersion: 3 }).transcriptId
+      const r2 = db.appendBatch(second, t2, rowsOf([...a, [200, 'user', 'message', 'one more thing about it please']]), 1, undefined, { fileKey: keyOf(fileOf(2)) })
+      expect(r2.conversationId).toBe(r1.conversationId)
+      expect(db.conversationPlace(r1.conversationId!, keyOf)).toMatchObject({
+        configId: 'cfg-two',
+        files: [{ key: keyOf(fileOf(2)), path: fileOf(2) }, { key: keyOf(fileOf(1)), path: fileOf(1) }],
+      })
+    })
+  })
+
+  // -------------------------------------------------------------------------
   describe('naming a live conversation', () => {
     it('answers whether there was a live conversation to take the name', () => {
       buildAll()

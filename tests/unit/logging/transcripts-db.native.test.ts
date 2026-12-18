@@ -885,8 +885,8 @@ describe('transcripts-db', () => {
     const PROMPT0 = 'Please add a login form to the settings page now'
     const runIds: Record<string, number> = {}
     /** One run as an older build stored it (user rows all kind 'message'); `live` leaves it running. */
-    function seedRun(name: string, o: { sessionId: string; at: number; cwd: string; account: string; provider?: string; files: number[]; rows: Row[]; live?: boolean }): void {
-      const runId = db.insertRun({ sessionId: o.sessionId, configLabel: `CFG_${name}`, projectCwd: o.cwd, accountEmail: o.account, provider: o.provider ?? 'claude', startedAt: D0 + o.at })
+    function seedRun(name: string, o: { sessionId: string; at: number; cwd: string; account: string; provider?: string; files: number[]; rows: Row[]; live?: boolean; configId?: string }): void {
+      const runId = db.insertRun({ sessionId: o.sessionId, ...(o.configId ? { configId: o.configId } : {}), configLabel: `CFG_${name}`, projectCwd: o.cwd, accountEmail: o.account, provider: o.provider ?? 'claude', startedAt: D0 + o.at })
       for (const f of o.files) db.bindTranscript(runId, fileOf(f), { confidence: 'exact', parserVersion: 3 })
       db.appendMessages(runId, rowsOf(o.rows))
       if (!o.live) db.closeRun(o.sessionId, D0 + o.at + 900_000, 'exited')
@@ -910,9 +910,9 @@ describe('transcripts-db', () => {
     }
 
     beforeEach(() => {
-      seedRun('r1', { sessionId: 's1', at: 100_000, cwd: '/work/alpha', account: 'a@example.test', files: [1], rows: A_ROWS })
+      seedRun('r1', { sessionId: 's1', at: 100_000, cwd: '/work/alpha', account: 'a@example.test', files: [1], rows: A_ROWS, configId: 'cfg-a' })
       // run 2 reads file A again from its start (the replay: copies) and adds two rows
-      seedRun('r2', { sessionId: 's2', at: 2_000_000, cwd: '/work/alpha', account: 'b@example.test', files: [1], rows: [
+      seedRun('r2', { sessionId: 's2', at: 2_000_000, cwd: '/work/alpha', account: 'b@example.test', files: [1], configId: 'cfg-b', rows: [
         ...A_ROWS,
         [2_000_010, 'user', 'message', 'now add tests for it please thanks'],
         [2_000_020, 'assistant', 'message', 'added the tests'],
@@ -1408,6 +1408,84 @@ describe('transcripts-db', () => {
         expect(row()).toEqual({ harnessTitle: 'Mine', titleIsCustom: 1 })
         put({ harnessTitle: 'Mine again', titleIsCustom: true })
         expect(row()).toEqual({ harnessTitle: 'Mine again', titleIsCustom: 1 })
+      })
+    })
+
+    // LOGS40 pull request 3 (the actions): where a conversation lives (for Resume, Open project folder and the export), its name,
+    // the list an Export all walks, and a read from the start of a conversation (the export's first page).
+    describe('what the actions read', () => {
+      const place = (id: number) => db.conversationPlace(id, keyOf)
+
+      it('where it lives: the title, the folder, the machine, the config it last ran on, the times and its harness files', () => {
+        expect(place(conv('r1'))).toEqual({
+          conversationId: conv('r1'), provider: 'claude', projectCwd: '/work/alpha', machineId: null, live: false,
+          // run 2 wrote the last rows of the conversation, so its config is the last one
+          configId: 'cfg-b', summary: null, firstPrompt: PROMPT0, title: PROMPT0,
+          firstTs: D0 + 100_010, lastTs: lastOf('r1'),
+          // both runs read file 1: one file, once
+          files: [{ key: keyOf(fileOf(1)), path: fileOf(1) }],
+        })
+      })
+
+      it('a run that moved on to another file: each conversation lists only the file it is made of', () => {
+        expect(place(conv('r7'))!.files).toEqual([{ key: keyOf(fileOf(7)), path: fileOf(7) }])
+        const other = (inspect((raw) => raw.prepare('SELECT convId FROM conversation_files WHERE fileKey = ?').get(keyOf(fileOf(8)))) as { convId: number }).convId
+        expect(place(other)!.files).toEqual([{ key: keyOf(fileOf(8)), path: fileOf(8) }])
+      })
+
+      it('a conversation that is live says so, and has no config when its run had none', () => {
+        expect(place(conv('r4'))).toMatchObject({ live: true, configId: null })
+      })
+
+      it('the summary the harness wrote is kept for a start from this', () => {
+        const runId = db.insertRun({ sessionId: 'sum1', configLabel: 'S', projectCwd: '/work/zeta', provider: 'claude', startedAt: D0 + 9 * DAY })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(50), { confidence: 'exact', parserVersion: 3 })
+        const msgs = rowsOf([[9 * DAY + 10, 'user', 'message', 'write the summary of the whole thing for me'], [9 * DAY + 20, 'assistant', 'message', 'here it is']])
+        db.appendBatch(runId, transcriptId, msgs, msgs.length, undefined, { fileKey: keyOf(fileOf(50)), facts: { harnessSummary: 'A made-up summary of the work' } })
+        expect(place(db.conversationForSession('sum1')!.conversationId)!.summary).toBe('A made-up summary of the work')
+      })
+
+      it('none for a conversation that is not there', () => {
+        expect(place(999_999)).toBeNull()
+      })
+
+      it('Rename: the name is the title (the reader\'s own words come first), an empty one clears it, and it is cut at 200', () => {
+        const a = conv('r1')
+        expect(db.renameConversation(a, '  My own name  ')).toEqual({ title: 'My own name' })
+        expect(place(a)!.title).toBe('My own name')
+        expect(db.conversations({ by: 'projects', key: normaliseClaudeFolder('/work/alpha'), limit: 50, now: NOW }).find((r) => r.conversationId === a)!.title).toBe('My own name')
+        // empty clears: back to the first prompt
+        expect(db.renameConversation(a, '   ')).toEqual({ title: PROMPT0 })
+        expect(inspect((raw) => raw.prepare('SELECT name FROM conversations WHERE convId = ?').get(a))).toEqual({ name: null })
+        expect(db.renameConversation(a, 'x'.repeat(250))!.title).toHaveLength(200)
+        expect(db.renameConversation(999_999, 'nobody')).toBeNull()
+      })
+
+      it('the list Export all walks: the conversations a reader sees (with a reply), oldest first, with the title and the first time', () => {
+        const list = db.exportList()
+        // r7's second conversation has a prompt and no reply: it is in no list, and so not in the export
+        const r7Files = inspect((raw) => raw.prepare("SELECT convId FROM conversation_files WHERE fileKey = ?").get(keyOf(fileOf(8)))) as { convId: number }
+        expect(list.map((c) => c.conversationId)).not.toContain(r7Files.convId)
+        expect(list.map((c) => c.conversationId)).toContain(conv('r1'))
+        expect(list.find((c) => c.conversationId === conv('r1'))).toEqual({ conversationId: conv('r1'), title: PROMPT0, firstTs: D0 + 100_010 })
+        const firsts = list.map((c) => c.firstTs)
+        expect([...firsts].sort((x, y) => x - y)).toEqual(firsts)
+      })
+
+      it('the export\'s first page is the start of the conversation; pages after it join to the whole, with no repeat and no gap', () => {
+        const a = conv('r1')
+        const whole = db.readMessagesPage({ conversationId: a }, { anchor: 'tail', dir: 'older', limit: 100 })
+        const first = db.readMessagesPage({ conversationId: a }, { anchor: 'head', dir: 'newer', limit: 3 })
+        expect(first.map((r) => [r.runId, r.idx])).toEqual(whole.slice(0, 3).map((r) => [r.runId, r.idx]))
+        const got = [...first]
+        for (let guard = 0; guard < 20; guard++) {
+          const last = got[got.length - 1]
+          const next = db.readMessagesPage({ conversationId: a }, { anchor: { runId: last.runId, idx: last.idx }, dir: 'newer', limit: 3 })
+          if (next.length === 0) break
+          got.push(...next)
+        }
+        expect(got.map((r) => [r.runId, r.idx, r.kind])).toEqual(whole.map((r) => [r.runId, r.idx, r.kind]))
+        expect(db.readMessagesPage({ conversationId: a }, { anchor: 'head', dir: 'older', limit: 3 })).toEqual([])
       })
     })
   })
