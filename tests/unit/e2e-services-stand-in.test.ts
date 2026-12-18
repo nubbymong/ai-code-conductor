@@ -10,6 +10,10 @@
  * (nothing is started and no file is written): a run with no terminal on its input, as the app's own CLI runs have, with a version
  * check and with `auth status`, may not write a held- file; a run in a terminal does.
  *
+ * QWARN40: the stubborn stand-in also draws a Claude Code screen with a turn running and two background tasks (rows the app's own
+ * reader reads as working, with a count of 2), so the Close all test's dialog lists a row for the tab (the shot of the dialog with a
+ * working row). The plain stand-in draws none of it.
+ *
  * Mutations to prove this can fail: remove the `if (!process.stdin.isTTY) process.exit(0)` line of the script (a run with no terminal
  * then writes held-<pid>), or move the held- write above it.
  */
@@ -17,6 +21,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
+import { readClaudeScreen, claudeBackgroundTasks } from '../../src/shared/claude-screen'
 
 const SPEC = fs.readFileSync(path.resolve(__dirname, '../e2e/services-sentinel-v4.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
 
@@ -49,6 +54,29 @@ function run(stubborn: boolean, args: string[], tty: boolean): { code: number | 
   try { vm.runInNewContext(standInSource(stubborn), fake, { timeout: 5000 }) } catch (err) { if (err instanceof Exit) code = err.code; else throw err }
   return { code, out, held: written.filter((p) => p.includes('held-')) }
 }
+
+/** The rows the stand-in drew, as the pane holds them: one per line of its output. */
+const rowsOf = (out: string) => out.split(/\r?\n/).map((text) => ({ text, typed: text }))
+
+describe('the stubborn stand-in draws a Claude Code screen with a turn running and two background tasks (QWARN40)', () => {
+  it('the app\'s own reader reads it as a turn on the screen, with 2 background tasks; the dim pointer is not needed', () => {
+    const rows = rowsOf(run(true, [], true).out)
+    expect(readClaudeScreen(rows).screen).toBe('busy')
+    expect(claudeBackgroundTasks(rows)).toBe(2)
+  })
+
+  it('it is drawn before the held- file is written, so a test that waits for the file finds the screen drawn', () => {
+    const src = standInSource(true)
+    expect(src.indexOf('esc to interrupt'), 'the busy row is in the script').toBeGreaterThan(0)
+    expect(src.indexOf('esc to interrupt')).toBeLessThan(src.indexOf('held-'))
+  })
+
+  it('the plain stand-in and a run with no terminal draw none of it', () => {
+    expect(run(false, [], true).out).not.toContain('esc to interrupt')
+    expect(run(true, [], false).out).not.toContain('esc to interrupt')
+    expect(run(true, ['--version'], true).out).not.toContain('esc to interrupt')
+  })
+})
 
 describe('the stubborn stand-in writes held-<pid> only in a terminal', () => {
   it('a run with no terminal on its input (the app\'s own `claude auth status`) ends at once with no held- file', () => {

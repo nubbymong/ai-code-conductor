@@ -99,15 +99,19 @@ const TABS = [
 ] as const
 
 /** The CLI's stand-in: answers a version check and, in a tab, says it is ready and waits. A stubborn one ignores its exit keys (a CLI that does not end at
- *  once: the user's Close all then waits the 5 s cap), writes a held-<pid> file beside itself once it runs in a tab (the proof, for the test that presses
- *  Close all, that a tab holds a CLI at that moment: run 50289043411 pressed it with the tabs' CLIs not yet started, and the app ended in 281 ms), and
- *  ends itself after a minute, or when its terminal closes. */
+ *  once: the user's Close all then waits the 5 s cap), draws a Claude Code screen with a turn running and two background tasks (QWARN40: the close dialog
+ *  lists the tab as a row, which the test shoots), writes a held-<pid> file beside itself once it runs in a tab and has drawn it (the proof, for the test
+ *  that presses Close all, that a tab holds a CLI at that moment: run 50289043411 pressed it with the tabs' CLIs not yet started, and the app ended in
+ *  281 ms), and ends itself after a minute, or when its terminal closes. */
 function standInScript(stubborn = false): string {
   return [
     'const argv = process.argv.slice(2)',
     "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
     'if (!process.stdin.isTTY) process.exit(0)',
     "process.stdout.write('Services stand-in: ready' + String.fromCharCode(13, 10))",
+    stubborn
+      ? "const rule = String.fromCharCode(0x2500).repeat(60); process.stdout.write(['', String.fromCharCode(0x273b) + ' Cogitating' + String.fromCharCode(0x2026) + ' (12s ' + String.fromCharCode(0xb7) + ' esc to interrupt)', '', rule, String.fromCharCode(0x276f) + String.fromCharCode(0xa0), rule, '  ? for shortcuts   2 background tasks', ''].join(String.fromCharCode(13, 10)))"
+      : '',
     'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
     "process.stdin.setEncoding('utf8')",
     stubborn
@@ -835,6 +839,10 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // installed app's own logs were. The window must be hidden at once (a hook in main reads isVisible at the hide) and off the screen for the wait, and the
   // time from the press to the process's end is the user's quit time with this code: it is printed. The first app is closed first, by the e2e quit (its
   // graceful close is held to account here), so two apps do not share the machine's ports.
+  //
+  // QWARN40 (issue 809): the tabs' stand-in draws a Claude Code screen with a turn running and two background tasks, so the dialog lists the tab as a
+  // row (state, Tell session, Go to tab) before Close all is pressed: shot as close-dialog-working-row.png. Nothing waits on the row and nothing is
+  // typed to answer for the user: Close all goes on at once, and no stand-in is left running when the app has ended (the cap's kill ended it).
   test('Close all with a tab that does not end: the window goes off the screen at once and the app ends at the 5 s cap', async () => {
     test.setTimeout(120_000)
     holdToAGracefulClose(await closeIsolatedApp(ctx))
@@ -866,6 +874,16 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       // The user's X on the window: the app asks the page, which opens Close the app (tabs are open).
       await second.app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0]?.close(), 0) })
       await expect(p.getByTestId('close-dialog')).toBeVisible({ timeout: 15_000 })
+      // The tab that works is a row: its state, Tell session and Go to tab. Read at the dialog's open and every 3 s after, so it may come a moment late.
+      const rows = p.getByTestId('keep-running-row')
+      await expect(rows.first(), 'the dialog lists a tab that works as a row').toBeVisible({ timeout: 20_000 })
+      await expect(rows.first().getByTestId('keep-running-row-state')).toHaveText('working')
+      await expect(rows.first().getByTestId('keep-running-row-tell')).toHaveText('Tell session')
+      await expect(rows.first().getByTestId('keep-running-row-goto')).toHaveText('Go to tab')
+      record('close-dialog-rows', { rows: await rows.count(), states: await rows.getByTestId('keep-running-row-state').allTextContents() })
+      await p.waitForTimeout(400)
+      await p.screenshot({ path: path.join(OUT, 'close-dialog-working-row.png') })
+      const heldPids = fs.readdirSync(standInDir).filter((name) => name.startsWith('held-')).map((name) => Number(name.slice('held-'.length))).filter((n) => Number.isInteger(n) && n > 0)
       const child = second.app.process()
       const end: { at: number | null } = { at: null }
       child.once('exit', () => { end.at = Date.now() })
@@ -878,6 +896,10 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       console.log(userCloseLine(reading))
       record('user-close-all', reading)
       expect(userCloseProblems(reading), userCloseLine(reading)).toEqual([])
+      // What still ran at the cap was stopped: none of the stand-ins that held a CLI is left (the cap's kill ends the tab's whole terminal).
+      const running = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+      await expect.poll(() => heldPids.filter(running), { message: 'no stand-in is left running once the app has ended', timeout: 10_000, intervals: [250, 500, 1000] }).toEqual([])
+      record('close-all-stand-ins', { held: heldPids.length, left: heldPids.filter(running).length })
     } finally {
       await closeIsolatedApp(second)
     }
