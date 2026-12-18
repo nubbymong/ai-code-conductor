@@ -25,7 +25,9 @@
  *     flag (`askRelaunch`): Electron cannot take app.relaunch() back once it is called, so index.ts calls it
  *     at the quit, and only if the flag still stands. A window given back drops it (the user can see the
  *     app and is not waiting for a start). `windowHiddenForClose` is the state; `windowMade` clears it for a
- *     window made afterwards (the macOS dock reopen).
+ *     window made afterwards (the macOS dock reopen). A launch that comes once the quit teardown has run (it
+ *     is queued while the teardown runs, so it lands after the flag was read) makes the relaunch at once,
+ *     through relaunchOnce, which the quit's own relaunch shares: the quit can no longer be taken back.
  *
  * Pure: Electron reaches it only through the deps. No default export (project convention).
  */
@@ -76,6 +78,20 @@ export function windowMade(): void {
   relaunch = false
   if (giveBack) { clearTimeout(giveBack); giveBack = null }
   giveBackAt = null
+}
+
+let relaunched = false
+
+/**
+ * Make the relaunch, at most once: the quit asks it when a launch left the flag (relaunchWanted), and a launch after the teardown asks it at once, and
+ * Electron would run two relaunches at the app's exit. True when `make` ran now. A `make` that throws did not relaunch: it throws out to the caller and a
+ * later ask tries again.
+ */
+export function relaunchOnce(make: () => void): boolean {
+  if (relaunched) return false
+  make()
+  relaunched = true
+  return true
 }
 
 /** What app.relaunch() is given. */

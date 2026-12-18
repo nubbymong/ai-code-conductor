@@ -389,7 +389,8 @@ describe("index.ts hands the handler's body to endSessionsForClose, and a new wi
     const body = src.slice(teardown, src.indexOf("app.on('before-quit'", teardown))
     expect(body).toMatch(/if \(relaunchWanted\(\)\) \{[\s\S]{0,200}makeRelaunch\(/)
     // The one place app.relaunch is called, once however many ask (the quit's flag and a launch after the teardown).
-    expect(src.match(/app\.relaunch\(/g), 'one call of app.relaunch in index.ts').toHaveLength(1)
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    expect(code.match(/app\.relaunch\(/g), 'one call of app.relaunch in index.ts (the code, not the comments that name it)').toHaveLength(1)
     expect(src).toMatch(/relaunchOnce\(\(\) => app\.relaunch\(relaunchOptions\(process\.env, process\.argv\)\)\)/)
     const listener = src.slice(src.indexOf("app.on('second-instance'"), src.indexOf('\n    })', src.indexOf("app.on('second-instance'")))
     expect(listener, 'asking is a flag; Electron cannot take a relaunch back').not.toContain('app.relaunch(')

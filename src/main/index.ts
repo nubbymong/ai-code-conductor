@@ -62,7 +62,7 @@ import { registerUpdateHandlers } from './ipc/update-handlers'
 import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
 import { focusExistingWindow } from './second-instance'
-import { askRelaunch, endSessionsForClose, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
+import { askRelaunch, endSessionsForClose, relaunchOnce, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
@@ -285,6 +285,15 @@ const closeCoordinator = createCloseCoordinator({
   quit: () => { app.quit() },
   teardown: () => { quitTeardown() },
 })
+// The one place the app asks Electron to start it again once it has exited (a launch during the user's close, or after the quit teardown ran): Electron cannot
+// take app.relaunch() back, and two would start the app twice, so it is made once however many ask. An AppImage names its own file (relaunchOptions).
+function makeRelaunch(why: string): void {
+  try {
+    if (relaunchOnce(() => app.relaunch(relaunchOptions(process.env, process.argv)))) logInfo(`[main] ${why}: relaunch asked`)
+  } catch (err) {
+    logError(`[main] the relaunch ${why} asked for failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
 let _hooksSupervisor: ServiceSupervisor | null = null
 function setHooksSupervisor(s: ServiceSupervisor): void { _hooksSupervisor = s }
 function getHooksSupervisor(): ServiceSupervisor | null { return _hooksSupervisor }
@@ -561,9 +570,13 @@ if (!gotTheLock) {
       // asked there would fire at the user's next quit. The ask is a flag: a
       // relaunch cannot be taken back once Electron has it, so the quit makes it
       // (quitTeardown) and a window given back drops the ask (close-sessions.ts).
+      // A launch that arrives once the quit teardown has run (it is queued while the teardown runs, so it lands after the flag was read) makes the
+      // relaunch at once: the quit cannot be taken back any more, so the flag's reason is gone (second-instance.ts).
       focusExistingWindow(mainWindow, {
         closing: () => windowHiddenForClose() && (process.platform !== 'darwin' || closeCoordinator.state().quitRequested),
         relaunch: () => askRelaunch(),
+        tornDown: () => closeCoordinator.state().tornDown,
+        relaunchNow: () => makeRelaunch('a launch after the quit teardown'),
       })
     })
   }
@@ -1761,12 +1774,7 @@ if (!gotTheLock) {
     // A second launch during the user's close asked for the app to start again (close-sessions.ts): only here, with the quit under way, is it called,
     // because Electron cannot take a relaunch back. An AppImage names its own file (the path inside its mount is gone once the app exits), with no file call.
     if (relaunchWanted()) {
-      try {
-        app.relaunch(relaunchOptions(process.env, process.argv))
-        logInfo('[main] a launch during the close asked for the app to start again: relaunch asked')
-      } catch (err) {
-        logError(`[main] the relaunch a launch during the close asked for failed: ${err instanceof Error ? err.message : String(err)}`)
-      }
+      makeRelaunch('a launch during the close')
     }
     // S5: mark the supervisor shutting-down BEFORE killAllPty() so a hooks-child
     // exit during teardown does NOT trigger a restart (race-free shutdown).
