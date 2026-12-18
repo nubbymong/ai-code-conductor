@@ -70,6 +70,15 @@
 //   --day-read-at 5,30   the minutes the first readings start at (each is a --window; the last one
 //                        ends the day, and a reading at rest follows)
 //   --day-rest 10        minutes at rest before the last reading
+//
+// --drawing runs what draws the window instead (2.1.3-beta.40, DRAW40; README.md, "What draws the window"), only on a GitHub-hosted
+// Windows runner (not the test VM):
+// at each --n (default 1,10) one run of busy tabs under the probes' load and counters. A reading of the
+// window as it is with a trace of it, then each suspect taken away in the running app (lib/drawing.cjs
+// SWITCHES) for one window, with a reading as it is after each. A switch this build has nothing for is
+// passed over. Each reading ends with a short trace for its frames. Its plan is its own, as the day's is.
+//   --draw-switches all  the switches to read, by id, in order; none reads the window as it is only
+//   --draw-trace 10      seconds of the first reading's trace (0: none)
 'use strict'
 
 const fs = require('fs')
@@ -83,6 +92,10 @@ const STAGE_DIR = path.resolve(HERE, '..', 'readme-shots', 'stage')
 
 const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--hooks-at', '--hooks-rate', '--hooks-window', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest'])
 const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day'])
+// The drawing run's own words (DRAW40), apart from the two lists above: a lane beside this one adds to those very lines (--hooks-at and
+// the rest), and a merge that keeps both sides has nothing to settle when neither touches the other's line.
+const DRAW_OPTIONS = Object.freeze(['--drawing', '--draw-switches', '--draw-trace'])
+const DRAW_FLAGS = Object.freeze(['--drawing'])
 
 /** The defaults: the B1 service grid's, and the beta.33 probes' (--probes). '=n' is the --n list. */
 const DEFAULTS = Object.freeze({
@@ -106,6 +119,20 @@ const HOOKS_ORDER = Object.freeze([['off', 'busy-nohooks'], ['on', 'busy'], ['on
 /** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
 const FOCUS_SETTLE = 30
 const FRAMES_SEC = 5
+/** What draws the window (--drawing): the probes' load and counters, busy tabs only, nothing else of the probes' plan (hooksAt: none, the
+ *  key a lane with hooks off/on pairs reads from every defaults object: a drawing run has no pairs). */
+const DRAWING = Object.freeze({
+  defaults: Object.freeze({ n: '1,10', settle: 60, window: 60, modeSettle: 60, profileAt: 'none', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: 'none', fillAt: 'none', starts: 0, hooksAt: 'none' }),
+  switches: 'all',
+  traceSec: 10,
+})
+/** A switch settles this long once it is on (or off again); each reading then ends with this long a trace for
+ *  its frames; and the causes' trace, heavy itself, is this long. */
+const DRAW_SETTLE = 10
+const DRAW_COUNT_SEC = 4
+/** The probes' busy windows count the same frames for longer: the guard holds a build to a tenth of a figure that comes and goes. */
+const DRAW_PROBES_COUNT_SEC = 20
+const DRAW_CAUSES_SEC = 3
 /** A cold start: the process-start watcher listens this long (the app's first 20 s, the launcher's
  *  own start before it, and a margin), and the app is stopped after it. */
 const START_WINDOW_SEC = 20
@@ -119,8 +146,8 @@ const ARM_WAIT_SEC = 150
 function parseOptions(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (!OPTIONS.includes(a)) throw new Error(`unknown option ${a}`)
-    if (!FLAGS.includes(a)) { if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${a} needs a value`); i++ }
+    if (!OPTIONS.includes(a) && !DRAW_OPTIONS.includes(a)) throw new Error(`unknown option ${a}`)
+    if (!FLAGS.includes(a) && !DRAW_FLAGS.includes(a)) { if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${a} needs a value`); i++ }
   }
   const opt = (name, d) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : d }
   const num = (name, d, { min = 0, int = false } = {}) => {
@@ -137,8 +164,11 @@ function parseOptions(argv) {
   })
   const day = argv.includes('--day')
   for (const name of ['--day-minutes', '--day-read-at', '--day-rest']) if (!day && argv.includes(name)) throw new Error(`${name} needs --day`)
-  const probes = argv.includes('--probes') || day
-  const D = day ? DAY.defaults : probes ? DEFAULTS.probes : DEFAULTS.b1
+  const drawing = argv.includes('--drawing')
+  if (day && drawing) throw new Error('--day and --drawing are two runs: give one')
+  for (const name of ['--draw-switches', '--draw-trace']) if (!drawing && argv.includes(name)) throw new Error(`${name} needs --drawing`)
+  const probes = argv.includes('--probes') || day || drawing
+  const D = day ? DAY.defaults : drawing ? DRAWING.defaults : probes ? DEFAULTS.probes : DEFAULTS.b1
   const ablate = list('--ablate', D.ablate).filter((s) => s !== 'none')
   for (const s of ablate) if (!OFF_SETTING[s]) throw new Error(`--ablate: ${s} is not one of none, ${Object.keys(OFF_SETTING).join(', ')}`)
   const n = opt('--n', D.n)
@@ -184,6 +214,13 @@ function parseOptions(argv) {
     starts: num('--starts', D.starts, { int: true }),
     out: opt('--out', null),
     day,
+    drawing,
+  }
+  if (drawing) {
+    o.drawTrace = num('--draw-trace', DRAWING.traceSec)
+    const ids = list('--draw-switches', DRAWING.switches)
+    o.drawSwitches = ids.length === 1 && ids[0] === 'all' ? DRAW.SWITCHES.map((s) => s.id) : ids.filter((s) => s !== 'none')
+    for (const id of o.drawSwitches) DRAW.switchOf(id)
   }
   if (day) {
     o.dayMinutes = num('--day-minutes', DAY.minutes, { min: 1 })
@@ -243,13 +280,26 @@ function planDay(o) {
   return { id: 'day', kind: 'day', n: o.ns[0], off: 'none', phases }
 }
 
+/**
+ * What draws the window at N busy tabs: as it is (with the long trace), then each switch between two
+ * readings of it as it is, so a switch is judged by the readings on either side of it.
+ */
+function planDrawing(o, n) {
+  const phase = (tag, sw, trace) => ({ tag: `n${n}-${tag}`, mode: 'busy', settle: trace ? o.settle : DRAW_SETTLE, window: o.window, profile: 0, ab: 0, draw: { switch: sw, trace: trace ? o.drawTrace : 0, count: DRAW_COUNT_SEC } })
+  const phases = [phase('as-is-1', null, true)]
+  o.drawSwitches.forEach((id, i) => phases.push(phase(id, id, false), phase(`as-is-${i + 2}`, null, false)))
+  return { id: `draw-n${n}`, kind: 'drawing', n, off: 'none', phases }
+}
+
 /** The runs, each one app start: its N, what kind of run, the service
  *  switched off, and its windows. The ablations are all on, each service off
  *  in turn, then all on again. */
 function planMatrix(o) {
   if (o.day) return [planDay(o)]
+  if (o.drawing) return o.ns.map((n) => planDrawing(o, n))
   const runs = o.ns.map((n) => {
-    const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0 }))
+    // The probes' busy windows end with the drawing part's short trace: the frames a second are one of the counts a build is held to (report.cjs DRAW_ROWS).
+    const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0, ...(o.probes && mode === 'busy' ? { draw: { switch: null, trace: 0, count: DRAW_PROBES_COUNT_SEC } } : {}) }))
     // The focus windows: the same busy load with the page focused, then unfocused, each with frames.
     if ((o.focusAt || []).includes(n)) for (const focus of ['focused', 'unfocused']) phases.push({ tag: `n${n}-busy-${focus}`, mode: 'busy', focus, settle: FOCUS_SETTLE, window: o.window, profile: 0, ab: 0, frames: FRAMES_SEC })
     // The fill window starts as the CLIs do: the lines are printed once, when fill begins.
@@ -282,7 +332,7 @@ const isBusy = (mode) => mode === 'busy' || mode === 'busy-nohooks'
 const loadOf = (run, o) => (run.kind === 'hooks' ? [o.load, `hooks=${run.hooks}`].filter(Boolean).join(',') : o.load || 'off')
 
 /** Roughly how long one phase takes from its settle on, the sampler's last interval excluded. */
-const phaseSeconds = (p, o) => p.settle + p.window + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0) + (p.frames ? p.frames + 10 : 0)
+const phaseSeconds = (p, o) => p.settle + p.window + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0) + (p.frames ? p.frames + 10 : 0) + (p.draw ? p.draw.count + 8 + (p.draw.trace ? p.draw.trace + DRAW_CAUSES_SEC + 30 : 0) : 0)
 
 /** Roughly how long the plan takes, in seconds (starts and stops at about a
  *  minute each, opening the sessions at about a minute more). */
@@ -322,7 +372,8 @@ function writerSeconds(run, from, o) {
  * session-0 window never has the input focus, so without the hold the page reads unfocused.
  * ops (async; doRun's real steps, the unit suite's stand-ins): holdFocus() -> { page, error?,
  * release() }, setFocus(want), settle(phase), window(phase) -> the window record, frames(phase),
- * heap(phase) (only for a phase that asks, the day's), save(w), after(phase). Returns the window record.
+ * draw(phase) (a drawing phase, and the probes' busy ones), heap(phase) (only for a phase that asks, the day's), save(w),
+ * after(phase). Returns the window record.
  */
 async function runPhase(phase, ops) {
   const hold = phase.focus === 'focused' ? await ops.holdFocus() : null
@@ -332,6 +383,8 @@ async function runPhase(phase, ops) {
     await ops.settle(phase)
     w = await ops.window(phase)
     if (phase.frames) w.frames = await ops.frames(phase)
+    // What drew the window in this reading, while its switch is still on.
+    if (phase.draw) w.draw = await ops.draw(phase)
     // The heaps after a forced collection (the day's readings): a failure is kept as the failure, never as a number.
     if (phase.heap) w.heap = await ops.heap(phase).catch((e) => ({ error: e.message }))
   } finally {
@@ -381,6 +434,7 @@ const FRZ = require('./lib/freezes.cjs')
 const AL = require('./lib/applog.cjs')
 const HP = require('./lib/hook-pairs.cjs')
 const { traceEvents } = require('./lib/trace-events.cjs')
+const DRAW = require('./lib/drawing.cjs')
 
 let opts = null
 /** The staging root (set once the stage is resolved): where the stand-in CLIs write their hook records. */
@@ -617,6 +671,23 @@ async function heapReadings() {
   }
 }
 
+/** A drawing reading's traces: a short one for its frames and, for the first reading of a run, the long one, one
+ *  that names what asked for each layout, and the layers. Each is its own failure when it could not be read. */
+async function drawReadings(phase) {
+  const s = await snap()
+  const pid = s && !s.error ? (s.webContents.find((w) => /renderer[\\/]index\.html/.test(w.url)) || {}).pid : null
+  if (!pid) return { error: `the window's process was not found${s && s.error ? ': ' + s.error : ''}` }
+  const trace = (sec, kind) => cdp.traceWindow(sec, pid, kind, PORT).catch((e) => ({ error: e.message }))
+  const out = { switch: phase.draw.switch, counts: await trace(phase.draw.count, 'counts') }
+  if (phase.draw.trace) {
+    out.trace = await trace(phase.draw.trace, 'full')
+    out.causes = await trace(DRAW_CAUSES_SEC, 'causes')
+    out.layers = await cdp.layersOf(PORT).catch((e) => ({ error: e.message }))
+  }
+  log(`  drawing: ${JSON.stringify({ switch: out.switch, frames: out.counts.kinds ? out.counts.kinds.frames : out.counts.error })}`)
+  return out
+}
+
 /** The process-start watcher for `seconds` (watch-starts.ps1), armed before this returns; null when it
  *  did not arm (the run goes on without the starts' count, and says so). */
 async function watchStarts(file, seconds, runRec) {
@@ -704,6 +775,8 @@ async function doRun(run, stage) {
   let tree = []
   let logPoll = null
   let startsWatcher = null
+  let drawSwitch = null
+  const switchOff = async () => { if (drawSwitch) { await drawSwitch.release(); drawSwitch = null } }
   const stopSidecar = async () => {
     if (!sidecar) return
     try { sidecar.stdin.end() } catch { /* already closed */ }
@@ -755,6 +828,16 @@ async function doRun(run, stage) {
     for (let i = 0; i < run.phases.length; i++) {
       const phase = run.phases[i]
       if (i > 0 && phase.mode !== run.phases[i - 1].mode) gen(['--mode', phase.mode])
+      await switchOff()
+      if (phase.draw && phase.draw.switch) {
+        drawSwitch = (await DRAW.putSwitchOn(phase.draw.switch, (id) => cdp.holdSwitch(id, PORT), runRec)).hold
+        log(`switch ${phase.draw.switch}: ${drawSwitch ? `${drawSwitch.nodes} nodes${drawSwitch.hidden ? `, ${drawSwitch.hidden} parts hidden` : ''}` : 'not read'}`)
+        if (!drawSwitch) {
+          // This build has nothing for it to take away, or it could not be put on (runRec says which): not read, and nor is the as-is reading after it.
+          i++
+          continue
+        }
+      }
       // In runPhase's order: the focused window holds the page's focus emulation from before the
       // focus change to after its frames.
       await runPhase(phase, {
@@ -782,6 +865,7 @@ async function doRun(run, stage) {
         },
         window: () => windowReadings(run, phase, runRec),
         frames: () => framesOf(phase.tag, phase.frames),
+        draw: () => drawReadings(phase),
         heap: () => heapReadings(),
         save: (w) => saveWindow(w, runRec),
         after: async () => {
@@ -796,6 +880,7 @@ async function doRun(run, stage) {
     log(`run ${run.id} failed: ${e.message}`)
   } finally {
     await stopSidecar()
+    await switchOff().catch(() => {})
     if (logPoll) clearInterval(logPoll)
     if (logTally) { try { runRec.logEnd = logTally.snapshot() } catch { /* not read */ } logTally = null }
     if (startsWatcher) { startsWatcher.kill(); await startsWatcher.done }
@@ -917,7 +1002,7 @@ async function cli() {
   const runs = planMatrix(opts)
   const mins = Math.round(planSeconds(runs, opts) / 60)
   if (opts.dryRun) {
-    for (const r of runs) console.log(r.kind === 'starts' ? `${r.id}: ${r.starts} cold starts at N=${r.n}` : `${r.id}: N=${r.n} off=${r.off} ${r.phases.map((p) => `${p.tag}(settle ${p.settle}, window ${p.window}${p.focus ? ', ' + p.focus : ''}${p.frames ? ', frames ' + p.frames : ''}${p.profile ? ', profile ' + p.profile : ''}${p.ab ? ', A/B/A ' + p.ab : ''})`).join(' then ')}`)
+    for (const r of runs) console.log(r.kind === 'starts' ? `${r.id}: ${r.starts} cold starts at N=${r.n}` : `${r.id}: N=${r.n} off=${r.off} ${r.phases.map((p) => `${p.tag}(settle ${p.settle}, window ${p.window}${p.focus ? ', ' + p.focus : ''}${p.frames ? ', frames ' + p.frames : ''}${p.profile ? ', profile ' + p.profile : ''}${p.ab ? ', A/B/A ' + p.ab : ''}${p.draw && p.draw.trace ? ', trace ' + p.draw.trace : ''})`).join(' then ')}`)
     if (opts.load) console.log(`load: ${opts.load}`)
     if (opts.day) console.log(`day: ${opts.dayMinutes} min, readings at ${[...opts.dayReadAt, opts.dayMinutes].join(', ')} min, then ${opts.dayRestMinutes} min at rest`)
     console.log(`about ${mins} min`)
@@ -925,7 +1010,7 @@ async function cli() {
   }
   const machine = process.platform === 'win32' ? G.machineModel() : {}
   const processor = process.platform === 'win32' ? G.processorName() : null
-  const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, ...machine })
+  const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, drawing: opts.drawing, ...machine })
   if (refusal) throw new S.StageRefusal(refusal)
   const stage = S.resolveStage(process.env)
   stageRoot = stage.ROOT

@@ -2,6 +2,7 @@ import React from 'react'
 import { formatResetTime } from '../../utils/terminalFormatting'
 import { shortBucketLabel } from '../../../shared/usage-labels'
 import { RATE_LIMIT_RESET_WRAP_CLASS, RATE_LIMIT_RESET_CLASS } from '../session-strip-layout'
+import { meterWidth } from '../../lib/meterWidth'
 
 // Slim contiguous bar instead of a row of dots. Easier to scan in
 // peripheral vision and uses less horizontal space — UX audit 2026-04-25
@@ -201,9 +202,10 @@ function RateLimitBar({ label, pct, resets, showReset, compact }: { label: strin
         aria-valuemax={100}
         aria-label={`${label} rate limit used`}
       >
+        {/* The whole percent the figure shows (meterWidth), so a report that leaves it alone does not restart the transition. */}
         <span
           className="block h-full rounded-sm transition-[width] duration-300 ease-out"
-          style={{ width: `${clamped}%`, backgroundColor: color }}
+          style={{ width: meterWidth(clamped), backgroundColor: color }}
         />
       </span>
       {!compact && <span className="text-subtext0 tabular-nums shrink-0">{pctText}</span>}

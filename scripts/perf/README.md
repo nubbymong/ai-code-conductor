@@ -465,6 +465,52 @@ start (its own bookkeeping) is in no figure, and the real-CLI check of the progr
 - The measure installs the build for the runner's user and starts it on a staging root; it does not
   measure a first start after an install, an update, or the app on a real account's data.
 
+## What draws the window (2.1.3-beta.40, DRAW40)
+
+`run-matrix.cjs --drawing` (or `perf_parts: drawing` in a CI dispatch: one leg for every build in turn on one
+runner, once) says why the window draws while tabs work. The drawing part runs only on a GitHub-hosted Windows runner
+(it changes the running window and takes minutes of a runner: the Hyper-V test VM that runs the rest of the harness is
+refused). It runs the probes' load at 1 and at 10 busy tabs and reads:
+
+- the window as it is, with a trace of it: `cdp-sample.cjs traceWindow` records Chromium's own trace over the debug
+  port for 10 seconds, and `lib/drawing.cjs` turns it into counts and milliseconds a second by kind (frames, style,
+  layout, paint, raster, commits), by thread, by the script that forced a layout, and by the transition or animation
+  that ran. A second trace of 3 seconds names what asked for each layout; that one costs time of its own, so no time is
+  read from it. The trace itself is never written: only the summary is kept, and a node is named by its tag, its
+  classes and its `data-ux-id` or `data-testid`, never by its text, its id or its title;
+- then one suspect taken away at a time in the running app, each for one window between two readings of the window as it
+  is: the cards' context meters held still, the meters kept to a whole percent, no transitions and animations, reduced
+  motion, no shadows, filters, blends and masks, and the terminal, the sidebar, the title bar, the tab row, or the command bar
+  and status strip hidden (the part keeps its size, so the terminal keeps its grid). The page is put back as it was after
+  each. A build without the part is said to have none, and that switch is not read; a switch that could not be put on is an
+  error of its run, and the run goes on with the next.
+
+A switch counts only when it moves the window's and the GPU process's processor together by more than the two readings
+on either side of it differ, and by more than a point. The table at the top of the output puts the builds side by side
+at each count of tabs. Its processor figures compare only within one leg, like the probes'; its counts, the frames and
+layouts a second, follow the load and the display's refresh rate rather than the processor, so they are the ones a later
+build is held to. A frame made is one the window's main thread styled, laid out, painted and committed; a frame drawn is
+one whose picture differed. A change too small to move a pixel makes frames and draws none, so both are in the table (and
+both are columns of the switch table: taking the card effects away halved the frames drawn and left the frames made).
+
+The probes count the same things in their busy windows (a 20 second trace after each; the drawing part's own readings are
+4 seconds, set against the readings either side), so every table for stable whose builds ran the probes has a section
+"How often the window draws": the frames made, the frames drawn and the layouts a second at 1 and 10 working tabs, with a
+guard under it. The guard holds each build to 2.1.2 when it is in the table (else to the first build) and names a count
+that is over it by more than a tenth, by more than two a second and by more than the spread of either build's runs. A
+pair with no reading on either side is not judged, and the line says so ("Not read, so not judged"). When nothing is named
+the line gives the whole rule it applied: "No build draws more than 2.1.2 by more than a tenth, two a second and the spread
+of either build's runs", with ", in the figures that were read" added when a pair was not judged. A table that read no
+count says the guard could not run. The result is also
+in stable-notes.json (`table.drawGuard`: against, more, unread, judged). Counts follow the load and the display's refresh
+rate rather than the processor, so they compare across the builds of one table; where the builds' probes ran on different
+processors the guard says it is a pointer, not a verdict. That line is the sign to run this part.
+
+It is run from a dispatch, never by hand on a desktop:
+
+    gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_parts=drawing -f perf_builds=2.1.2,candidate -f windows_installer=true
+    (add -f perf_quick=true to see that it runs: about 35 minutes for one build, and not to be quoted)
+
 ## Reading a closed page (2.1.3-beta.39, TK1)
 
 Tokenomics does no work while its page is closed: no worker, no folder watch, no timer. Four

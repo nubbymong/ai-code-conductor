@@ -32,6 +32,7 @@ import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
 import { remoteUsageNotShownText } from '../lib/remoteHelperAccountText'
+import { meterWidth } from '../lib/meterWidth'
 import {
   STRIP_CLASS,
   STRIP_TELEMETRY_CLASS,
@@ -651,7 +652,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 <span className={STRIP_CONTEXT_WINDOW_CLASS} data-testid="strip-context-window">{windowInBrackets}</span>
               )}
               <span className={STRIP_CONTEXT_TRACK_CLASS} data-testid="strip-context-track" style={{ background: 'var(--surface-sunken)' }}>
-                <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: ctxColor }} />
+                <span className="block h-full rounded-full" style={{ width: meterWidth(pct), background: ctxColor }} />
               </span>
             </span>
             <span className={STRIP_CONTEXT_PCT_CLASS} data-testid="strip-context-pct">{shownPct}%</span>

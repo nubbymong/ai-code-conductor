@@ -128,7 +128,7 @@ on:
       # 2.1.3-beta.40, OPT40 PR 1: the performance harness on GitHub-hosted
       # Windows runners (the perf-plan, perf-measure and perf-report jobs).
       perf_measure:
-        description: 'Run the performance measure (perf-plan, perf-measure, perf-report) on windows-2025 runners: each build in perf_builds installed and driven by the harness (scripts/perf); the probes of every build in turn on ONE runner, the whole round twice (1, 10 and 25 tabs), and the day once for each build (10 tabs for two hours); then one table side by side, printed in the job summary and uploaded; nothing is published'
+        description: 'Run the performance measure (perf-plan, perf-measure, perf-report) on windows-2025 runners: each build in perf_builds installed and driven by the harness (scripts/perf); the probes of every build in turn on ONE runner, the whole round twice (1, 10 and 25 tabs), and the day once for each build (10 tabs for two hours); and, when perf_parts names it, what draws the window (1 and 10 working tabs, one suspect taken away at a time); then one table side by side, printed in the job summary and uploaded; nothing is published'
         type: boolean
         required: false
         default: false
@@ -138,12 +138,12 @@ on:
         required: false
         default: '2.1.2,2.1.3-beta.39'
       perf_parts:
-        description: 'With perf_measure: the parts to run, probes (one leg for all the builds: each run about 30 minutes, every build twice, about 3 hours for three) and day (a leg for each build, about 2 h 15)'
+        description: 'With perf_measure: the parts to run, probes (one leg for all the builds: each run about 30 minutes, every build twice, about 3 hours for three), day (a leg for each build, about 2 h 15) and drawing (what draws the window: one leg for all the builds, each about an hour, once)'
         type: string
         required: false
         default: 'probes,day'
       perf_quick:
-        description: 'With perf_measure: shorten both parts to see that the harness runs (about 20 minutes for a day leg, about 70 for the probes leg of three builds); the table says it is not to be quoted'
+        description: 'With perf_measure: shorten each part to see that the harness runs (about 20 minutes for a day leg, about 70 for the probes leg of three builds, about 35 for the drawing leg of one); the table says it is not to be quoted'
         type: boolean
         required: false
         default: false
@@ -2744,8 +2744,8 @@ jobs:
   # (`candidate`, only with `windows_installer` in the same dispatch). Three
   # jobs, all on a dispatch that names `perf_measure` and on nothing else:
   #   - perf-plan: which legs (scripts/perf/ci-measure.cjs plan): ONE probes
-  #     leg for every build and one day leg for each, from the dispatch's
-  #     `perf_builds` and `perf_parts`;
+  #     leg for every build, one day leg for each and, when named, one drawing
+  #     leg for every build, from the dispatch's `perf_builds` and `perf_parts`;
   #   - perf-measure: each leg on its own windows-2025 runner. The published
   #     installers are downloaded from this repository's own releases and
   #     refused, with nothing run, unless their SHA-256 is the one pinned in
@@ -2757,9 +2757,15 @@ jobs:
   #     (A B C A B C): each run installs the build, measures it on a staging
   #     root of its own and uninstalls it (about 30 minutes a run, about 3
   #     hours for three builds, limited to 255 minutes); the day legs run ten
-  #     tabs for two hours once each (about 2 h 15). `perf_quick` shortens
-  #     both so the harness can be seen to run; its table is marked as not to
-  #     be quoted;
+  #     tabs for two hours once each (about 2 h 15). The drawing part, only
+  #     when `perf_parts` names it, is one leg for every build like the
+  #     probes: what draws the window at 1 and 10 working tabs, as it is and
+  #     with one suspect taken away at a time (about an hour a build). Their
+  #     busy windows also count how often the window draws (a 20 second trace
+  #     after each), which is the section of the table that holds a build to
+  #     2.1.2.
+  #     `perf_quick` shortens each part so the harness can be seen to run;
+  #     its table is marked as not to be quoted;
   #   - perf-report: the table, one column per build in the order given
   #     (scripts/perf/report.cjs --builds): the app's processor at rest and
   #     with 10 and 25 working tabs, its memory after the start and after the
@@ -2861,15 +2867,19 @@ jobs:
       # sum checked), installs it, measures it on a staging root of its own and
       # uninstalls it. The readings of each run are kept as it ends:
       # perf-results/<build>/probes-<round>.
-      - name: Measure the probes, every build in turn
-        if: ${{ matrix.part == 'probes' }}
+      # The drawing part takes the same turns, once: what draws the window, with
+      # one suspect taken away at a time in the running app
+      # (scripts/perf/README.md, "What draws the window").
+      - name: Measure every build in turn (the probes, or what draws the window)
+        if: ${{ matrix.part == 'probes' || matrix.part == 'drawing' }}
         shell: bash
         env:
+          PART: ${{ matrix.part }}
           ORDER: ${{ matrix.builds }}
           ROUNDS: ${{ matrix.rounds }}
           KEEP: perf-results
           QUICK: ${{ matrix.quick && '--quick' || '' }}
-        run: node scripts/perf/ci-measure.cjs probes --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK
+        run: node scripts/perf/ci-measure.cjs probes --part "$PART" --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK
 
       - name: Measure the day
         if: ${{ matrix.part == 'day' }}

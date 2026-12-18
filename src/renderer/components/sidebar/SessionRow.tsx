@@ -20,6 +20,7 @@ import { useRegistryStore } from '../../stores/registryStore'
 import { shortModelName } from '../../lib/claude-cli-options'
 import { codexModelShown } from '../../../shared/model-registry'
 import { codexModelSources } from '../../lib/codexComposer'
+import { meterWidth } from '../../lib/meterWidth'
 
 interface SessionRowProps {
   session: Session
@@ -323,11 +324,13 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
 
         {/* The context bar and its figure. Terminal-only (shell) sessions have
             no reliable context signal, so neither shows for them. Unknown
-            usage draws the empty track until the first statusline tick. */}
+            usage draws the empty track until the first statusline tick. The fill
+            moves by the whole percent the figure shows (meterWidth), so a status
+            line that leaves the figure alone leaves the width alone. */}
         {!shell && (
           <span className="cd-bar" data-testid="card-line2">
             <span className="cd-track" data-testid="context-meter-row">
-              <span className={`meter-fill ${meterClass(shownPct)}`} style={{ width: `${pct}%` }} data-testid="context-meter-fill" />
+              <span className={`meter-fill ${meterClass(shownPct)}`} style={{ width: meterWidth(pct) }} data-testid="context-meter-fill" />
             </span>
             <span className="cd-pct meta" data-testid="card-percent">{session.contextPercent != null ? `${shownPct}%` : ''}</span>
           </span>

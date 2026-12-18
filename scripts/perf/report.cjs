@@ -49,6 +49,7 @@ const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
 const HP = require('./lib/hook-pairs.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
+const DRAW = require('./lib/drawing.cjs')
 
 /** A processor's name with its whitespace squeezed. */
 const squeeze = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '')
@@ -88,10 +89,10 @@ function probesProcessorsState(builds) {
   return all.length > named.size && all.length > 1 ? 'unproven' : null
 }
 
-/** What kind of run a run.json is: the day (--day), the probes grid (--probes) or the B1 grid. */
+/** What kind of run a run.json is: the day (--day), what draws the window (--drawing), the probes grid (--probes) or the B1 grid. */
 function runKind(record) {
   const o = (record && record.options) || {}
-  return o.day ? 'day' : o.probes ? 'probes' : 'grid'
+  return o.day ? 'day' : o.drawing ? 'drawing' : o.probes ? 'probes' : 'grid'
 }
 
 /** The main-profile functions the probes read in every profile (inclusive ms per second): the
@@ -475,6 +476,8 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
         sweeps: expectedSweeps(msOf(w.appStartedAt !== undefined ? w.appStartedAt : runRec.appStartedAt), w.from, w.to),
         queryMs, cyclesPerSec: (a.header && a.header.cyclesPerSec) || null,
         resources: (ok(w.mainEnd) && w.mainEnd.resources) || {}, mainMem: ok(w.mainEnd) && w.mainEnd.mem,
+        framesMadePerSec: w.draw && w.draw.counts && w.draw.counts.kinds ? w.draw.counts.kinds.commit.perSec : null,
+        framesDrawnPerSec: w.draw && w.draw.counts && w.draw.counts.kinds ? w.draw.counts.kinds.frames.perSec : null,
         page: w.renderer && w.renderer.end && w.renderer.end.page ? { terminals: w.renderer.end.page.terminals, runningTab: w.renderer.end.page.runningTab } : null,
         errors: runRec.errors,
       })
@@ -516,7 +519,37 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     cell.probes = cellProbeFigures(w, cell, json.profiles.find((p) => p.tag === cell.tag), serviceIds)
   }
   if (json.kind === 'day') json.day = analyseDay(dir, record, json, raw)
+  if (json.kind === 'drawing') json.drawing = analyseDrawing(record, json, raw)
   return { record, json }
+}
+
+/** The figures a drawing reading is judged by (lib/drawing.cjs FIGURES): the window's and the GPU process's processor, which
+ *  together are the one a switch is judged on (draw), the window's counters, and the counts of its short trace. A window some
+ *  of whose tabs had no live terminal gives no processor figure, as in the table for stable. */
+function drawingFigures(c, counts) {
+  const cpu = (role) => (tabsAllLive(c) ? cpuOf(c, role).value : null)
+  const [renderer, gpu] = [cpu('renderer'), cpu('gpu')]
+  return {
+    draw: Number.isFinite(renderer) && Number.isFinite(gpu) ? renderer + gpu : null, renderer, gpu, main: cpu('main'), app: appCpuValue(c),
+    layouts: c.renderer ? c.renderer.layoutsPerSec : null, styles: c.renderer ? c.renderer.recalcStylesPerSec : null,
+    commits: counts && counts.kinds ? counts.kinds.commit.perSec : null, frames: counts && counts.kinds ? counts.kinds.frames.perSec : null,
+  }
+}
+
+/** A drawing run's readings (lib/drawing.cjs), one entry for each count of tabs. A window some of whose tabs had
+ *  no live terminal gives no processor figure, as in the table for stable. */
+function analyseDrawing(record, json, raw) {
+  return (record.runs || []).filter((r) => r.kind === 'drawing').map((runRec) => {
+    const cells = json.windows.filter((c) => c.kind === 'drawing' && c.n === runRec.n)
+    const drawOf = (c) => (raw.get(c.tag) || {}).draw || {}
+    const first = cells.length ? drawOf(cells[0]) : {}
+    return {
+      build: json.label || json.appVersion || 'this build', n: runRec.n,
+      readings: cells.map((c) => ({ tag: c.tag, switch: drawOf(c).switch || null, figures: drawingFigures(c, drawOf(c).counts) })),
+      notApplied: runRec.notApplied || [], trace: first.trace || null, causes: first.causes || null, layers: first.layers || null,
+      errors: [...(runRec.errors || []), ...cells.map((c) => drawOf(c).error).filter(Boolean)],
+    }
+  })
 }
 
 /** The day's figures (lib/probes.cjs dayFigures) from its analysed windows and their records, with the
@@ -1020,6 +1053,46 @@ const STABLE_ROWS = Object.freeze([
   { key: 'logPerHour', label: 'Lines added to app.log an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).logLinesPerHour : null) },
   { key: 'filePerHour', label: 'File calls an hour', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileCallsPerHour : null) },
 ])
+/** How often the window draws: counts, not times, so they do not depend on the runner's processor and a build is
+ *  held to them from one dispatch to the next. A frame made is one the window's main thread committed; a frame drawn
+ *  one whose picture changed. Both: 2.1.2 makes a frame on every refresh with ten working tabs and draws 37 of them
+ *  (run 50152256698), so frames made alone would not tell it from a build that draws them all. */
+const drawCell = (j, tag, get) => { const c = windowOf(j, tag); return c && tabsAllLive(c) ? get(c) : null }
+const DRAW_ROWS = Object.freeze([1, 10].flatMap((n) => [
+  { key: `frames${n}`, label: `Frames the window makes a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => c.framesMadePerSec) },
+  { key: `drawn${n}`, label: `Frames the window draws a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => c.framesDrawnPerSec) },
+  { key: `layouts${n}`, label: `Layouts a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => (c.renderer ? c.renderer.layoutsPerSec : null)) },
+]))
+/** A build draws more than the one it is held against when a count is over it by a tenth and by two a second, and by
+ *  more than the spread of either build's runs (a figure that comes and goes by that much does not tell a build from
+ *  another). It is held against 2.1.2 when that is in the table, wherever it stands, else against the first build. */
+const DRAWS_MORE = Object.freeze({ share: 1.1, perSec: 2 })
+const DRAW_BASELINE = '2.1.2'
+/**
+ * The guard over the counts of a table: { against, more, unread, judged }. `more` is each count of a build that is over
+ * the one it is held against; `unread` is each row some build has no reading for (its builds named): a pair with a
+ * missing side is not judged, which is not the same as drawing no more; `judged` is how many pairs were.
+ */
+function drawGuard(rows, builds) {
+  const found = builds.findIndex((b) => b.label === DRAW_BASELINE || b.version === DRAW_BASELINE)
+  const at = found < 0 ? 0 : found
+  const more = []
+  const unread = []
+  let judged = 0
+  for (const r of rows) {
+    const missing = builds.filter((b, i) => !r.cells[i]).map((b) => b.label)
+    if (missing.length) unread.push({ label: r.label, builds: missing })
+    const base = r.cells[at]
+    if (!base) continue
+    r.cells.forEach((c, i) => {
+      if (i === at || !c) return
+      judged++
+      const gap = c.mean - base.mean
+      if (c.mean > base.mean * DRAWS_MORE.share && gap > DRAWS_MORE.perSec && gap > Math.max(base.spread || 0, c.spread || 0)) more.push({ label: r.label, build: builds[i].label, mean: c.mean, base: base.mean })
+    })
+  }
+  return { against: builds[at] ? builds[at].label : null, more, unread, judged }
+}
 /** What else the day counted, beside the table. */
 const EXTRA_ROWS = Object.freeze([
   { key: 'fileSync', label: "File calls an hour that held main's thread (the synchronous forms)", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncCallsPerHour : null) },
@@ -1058,6 +1131,15 @@ function stableTable(builds) {
   return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
 }
 
+/** The table for stable and, beside it, how often the window draws and the guard over those counts (drawGuard). Built from stableTable's
+ *  table, not inside it: a lane beside this one (the hooks off/on pairs) edits stableTable's lines, and each keeps its own. The counts carry
+ *  no processor mark (they follow the load); the guard over them says so itself (renderDrawGuard). */
+function stableTableDrawn(builds) {
+  const table = stableTable(builds)
+  const draws = DRAW_ROWS.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => stableCell(b, row)) }))
+  return { ...table, draws, drawGuard: drawGuard(draws, table.builds) }
+}
+
 /** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
  *  "one run", or how many of the expected runs it has; a star when the spread is a quarter of the mean or more;
  *  and "(!)" when it is a processor cell and the builds' probes did not all run on the same processor. */
@@ -1078,9 +1160,26 @@ function machineLine(builds) {
   return `Measured on: ${kinds.join(', ')} (the builds were not all measured on the same kind of machine: their figures do not compare).`
 }
 
+/** How often the window draws, as the table for stable shows it: the counts, and the guard over them (drawGuard) in words:
+ *  who draws more, who it could not judge, or that none draws more of the figures it read. */
+function renderDrawGuard(t, count) {
+  const lower = (label) => label.charAt(0).toLowerCase() + label.slice(1)
+  const md = ['', '## How often the window draws', '', 'Counts, not times: they follow the load and the display\'s refresh rate rather than the processor, so compare them across the builds of this table. A table from another dispatch is a pointer only.', '', A.markdownTable([
+    { label: 'Figure', align: 'left', get: (r) => r.label },
+    ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
+  ], t.draws)]
+  const g = t.drawGuard
+  if (!t.draws.some((r) => r.cells.some(Boolean))) return [...md, '', "The window's drawing was not read in any build, so the guard could not run."]
+  if (g.more.length) md.push('', `**Draws more than ${g.against}:** ${g.more.map((m) => `${m.build}, ${lower(m.label)}: ${A.fixed(m.mean, 1)} against ${A.fixed(m.base, 1)}`).join('; ')}. The drawing part (\`perf_parts: drawing\`) says what asks for it.`)
+  else if (g.judged > 0) md.push('', `No build draws more than ${g.against} by more than a tenth, two a second and the spread of either build's runs${g.unread.length ? ', in the figures that were read' : ''}.`)
+  if (g.unread.length) md.push('', `Not read, so not judged: ${g.unread.map((u) => `${lower(u.label)} (${u.builds.join(', ')})`).join('; ')}.`)
+  if (count > 1 && t.processorState !== null) md.push('', "(!) The guard above compares builds whose probes ran on processors that differ or cannot be shown to be the same, and a count also follows the processor when the window's main thread cannot keep up: read it as a pointer to the drawing part, not as a verdict.")
+  return md
+}
+
 /** stable-notes.md: the table, and beside it what it is and is not. */
 function renderStable(builds, { quick = false } = {}) {
-  const t = stableTable(builds)
+  const t = stableTableDrawn(builds)
   const md = ['# Stable notes: the app\'s processor, memory, log and file calls, build against build', '']
   if (quick) md.push('**A quick check of the harness: these figures are not to be quoted.** The plan was shortened to see that it runs.', '')
   md.push(machineLine(builds), '')
@@ -1092,6 +1191,8 @@ function renderStable(builds, { quick = false } = {}) {
     { label: 'Figure', align: 'left', get: (r) => r.label },
     ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
   ], t.rows))
+  // The section is in every table whose builds ran the probes, with the counts as they were read: a table that read none says the guard could not run.
+  if (builds.some((b) => (b.probes || []).length)) md.push(...renderDrawGuard(t, builds.length))
   if (t.processorState === 'differ') md.push('', `(!) The builds' probes did not all run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   if (t.processorState === 'unproven') md.push('', `(!) The builds' probes cannot be shown to have run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}): a processor whose name was not recorded is known by its clock only, and two processors can report the same clock (an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
@@ -1153,6 +1254,7 @@ function readBuild(dir, serviceMap) {
     // The processors of the probes and of the day, as each results folder's own readings say: the builds' tables do not compare across them.
     processors: { probes: distinctProcessors(analysed.filter((j) => j.kind === 'probes').map((j) => j.processor)), day: distinctProcessors(analysed.filter((j) => j.kind === 'day').map((j) => j.processor)) },
     probes: analysed.filter((j) => j.kind === 'probes'),
+    drawing: analysed.filter((j) => j.kind === 'drawing').flatMap((j) => j.drawing.map((r) => ({ ...r, build: first.label || path.basename(dir) }))),
     day: analysed.filter((j) => j.kind === 'day'),
     // The probes' hooks off/on pairs, where the run had them.
     hooks: analysed.filter((j) => j.kind === 'probes' && j.hooks).map((j) => j.hooks),
@@ -1167,10 +1269,14 @@ function buildsCli(argv) {
   if (dirs.length < 1 || dirs.length > 3 || dirs[0] !== argv[argv.indexOf('--builds') + 1]) throw new Error('usage: report.cjs --builds <build folder> [<build folder> [<build folder>]] [--out stable-notes.md] [--quick]')
   const serviceMap = JSON.parse(fs.readFileSync(valueOf('--service-map') || path.join(__dirname, 'service-map.json'), 'utf8'))
   const builds = dirs.map((d) => readBuild(path.resolve(d), serviceMap))
-  const md = renderStable(builds, { quick: argv.includes('--quick') })
+  const drawing = builds.flatMap((b) => b.drawing)
+  // A dispatch of the drawing part alone has no cell of the table for stable: its own tables stand alone.
+  const drawingOnly = drawing.length > 0 && builds.every((b) => !b.probes.length && !b.day.length)
+  const md = drawingOnly ? [`# What draws the window: ${builds.map((b) => b.label).join(', ')}`, '', ...(argv.includes('--quick') ? ['A quick check: the harness runs. Not to be quoted.', ''] : [])] : renderStable(builds, { quick: argv.includes('--quick') })
+  if (drawing.length) md.push('', ...DRAW.renderDrawing(drawing))
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
-  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })) }, null, 1))
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTableDrawn(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...DRAW.compareSwitches(r.readings) })) } : {}) }, null, 1))
   console.log(md.join('\n'))
 }
 
@@ -1197,6 +1303,7 @@ function main() {
   const pooledWith = folders.length > 1 ? { runs: folders.length, first: path.basename(folders[0].json.dir) } : null
   folders.forEach((f, i) => {
     const md = renderFolder(f.record, f.json, serviceMap, { functions, pooledWith })
+    if (f.json.drawing) md.push('', ...DRAW.renderDrawing(f.json.drawing))
     if (i === 0 && folders.length > 1) md.push(...renderSpread(folders))
     fs.writeFileSync(path.join(f.json.dir, 'report.json'), JSON.stringify(f.json, null, 1))
     fs.writeFileSync(path.join(f.json.dir, 'report.md'), md.join('\n') + '\n')
@@ -1204,7 +1311,7 @@ function main() {
   })
 }
 
-module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, renderStable }
+module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, stableTableDrawn, drawGuard, drawingFigures, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }

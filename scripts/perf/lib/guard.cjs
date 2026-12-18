@@ -43,10 +43,12 @@ function hostedRunnerRefusal({ platform, env }) {
  * GITHUB_ACTIONS without RUNNER_ENVIRONMENT, or a self-hosted runner that is
  * no Hyper-V guest, is still refused by its model.
  */
-function testVmRefusal({ platform, env, model, manufacturer }) {
+function testVmRefusal({ platform, env, model, manufacturer, drawing = false }) {
   if (platform !== 'win32') return 'the harness runs only on the Windows test VM or a GitHub-hosted Windows runner'
   if (!env || env[OPT_IN] !== '1') return `${OPT_IN}=1 is not set: the harness runs only on the Windows test VM or a GitHub-hosted Windows runner, and only when asked to there`
   if (hostedRunner(env)) return null
+  // What draws the window (run-matrix.cjs --drawing) changes the running window and takes minutes of a runner: not the test VM.
+  if (drawing) return 'what draws the window runs only on a GitHub-hosted Windows runner (GITHUB_ACTIONS=true and RUNNER_ENVIRONMENT=github-hosted), not on the test VM'
   if (String(model || '').trim() !== 'Virtual Machine' || !/^Microsoft\b/i.test(String(manufacturer || '').trim())) {
     return `this machine (model "${model || '?'}", made by "${manufacturer || '?'}") is not a Hyper-V virtual machine: the harness runs only on the Windows test VM`
   }
