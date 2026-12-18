@@ -19,12 +19,18 @@ import { useSettingsStore, writePinsChoice } from '../stores/settingsStore'
  * every group's pin (writePinsChoice, as the Settings row does). No sentence: the words are the bar's.
  *
  * Keyboard (the ARIA radio group pattern, as the assistants page): the choices are one Tab stop, the chosen one (the first,
- * for a mix); the arrow keys move the choice, and focus with it. Continue has focus when the page opens.
+ * for a mix); the arrow keys step from the card that has focus and move the choice, and focus with it. Continue has focus when
+ * the page opens, and reads Continue when it ends the run (a notes run does, for nearly every upgrader).
+ *
+ * For assistive technology: the group is labelled by the title, and each choice says what it does in aria-description, so the
+ * strip, which is for the eye, is not the only place the difference is told. Nothing of it is seen.
  */
 
-const CHOICES: ReadonlyArray<{ value: PinsChoice; label: string }> = [
-  { value: 'hidden', label: 'Hidden' },
-  { value: 'shown', label: 'Always shown' },
+// What each choice does, for assistive technology only (aria-description): the strip is the page's one picture of it and is for
+// the eye, and the page has no sentence. The words are the bar's own.
+const CHOICES: ReadonlyArray<{ value: PinsChoice; label: string; says: string }> = [
+  { value: 'hidden', label: 'Hidden', says: 'Folded into the Statuses button. News slides out.' },
+  { value: 'shown', label: 'Always shown', says: 'Every group stays on the bar.' },
 ]
 
 /** How long the strip holds each frame while it plays. */
@@ -72,7 +78,9 @@ function Strip() {
   )
 }
 
-export function StatusesStep({ onNext, onBack }: { onNext: () => void; onBack?: () => void }) {
+/** `isLast`: this page ends the run (a notes run ends here for nearly every upgrader), so its button says Continue, as the
+ *  notes page's does, and not Continue → while another page follows. */
+export function StatusesStep({ onNext, onBack, isLast = false }: { onNext: () => void; onBack?: () => void; isLast?: boolean }) {
   const [choice, setChoice] = useState<PinsChoice | null>(() => {
     const settings = useSettingsStore.getState().settings
     return choiceOfPins(settings.statusPins, statusGroupIdsOn(settings))
@@ -84,8 +92,11 @@ export function StatusesStep({ onNext, onBack }: { onNext: () => void; onBack?: 
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
     if (step === 0) return
     e.preventDefault()
-    const at = CHOICES.findIndex((c) => c.value === choice)
-    const to = CHOICES[at < 0 ? 0 : (at + step + CHOICES.length) % CHOICES.length].value
+    // From the card that has focus (the chosen one, or the first while a mix chooses none: the Tab stop), so the first key of a
+    // mix does not always land on the same card.
+    const held = CHOICES.findIndex((c) => refs.current[c.value] === e.target)
+    const at = held >= 0 ? held : Math.max(0, CHOICES.findIndex((c) => c.value === choice))
+    const to = CHOICES[(at + step + CHOICES.length) % CHOICES.length].value
     setChoice(to)
     refs.current[to]?.focus()
   }
@@ -102,9 +113,9 @@ export function StatusesStep({ onNext, onBack }: { onNext: () => void; onBack?: 
     <>
       <div className="p2">
         <div className="p2-inner" style={{ width: 'min(560px, 100%)' }}>
-          <h2 className="h2" data-ux-id="statuses-heading">Title bar statuses</h2>
+          <h2 className="h2" id="statuses-heading" data-ux-id="statuses-heading">Title bar statuses</h2>
           <Strip />
-          <div className="stp-choices" role="radiogroup" aria-label="Title bar statuses" data-testid="statuses-choices" data-ux-id="statuses-choices" onKeyDown={onGroupKey}>
+          <div className="stp-choices" role="radiogroup" aria-labelledby="statuses-heading" data-testid="statuses-choices" data-ux-id="statuses-choices" onKeyDown={onGroupKey}>
             {CHOICES.map((c) => (
               <button
                 key={c.value}
@@ -112,6 +123,7 @@ export function StatusesStep({ onNext, onBack }: { onNext: () => void; onBack?: 
                 type="button"
                 role="radio"
                 aria-checked={choice === c.value}
+                aria-description={c.says}
                 tabIndex={stop === c.value ? 0 : -1}
                 className={choice === c.value ? 'as-card sel stp-choice' : 'as-card stp-choice'}
                 onClick={() => setChoice(c.value)}
@@ -127,7 +139,7 @@ export function StatusesStep({ onNext, onBack }: { onNext: () => void; onBack?: 
       </div>
       <div className="foot">
         {onBack && <button className="back" onClick={onBack} type="button">← Back</button>}
-        <button className="cta" onClick={next} type="button" autoFocus data-testid="statuses-continue">Continue →</button>
+        <button className="cta" onClick={next} type="button" autoFocus data-testid="statuses-continue">{isLast ? 'Continue' : 'Continue →'}</button>
       </div>
     </>
   )

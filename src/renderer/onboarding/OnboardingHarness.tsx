@@ -235,7 +235,7 @@ const PAGES: BuiltStep[] = [
   {
     id: 'statuses',
     phase: 0,
-    render: (nav, _ctx, _done, run) => <StatusesStep onNext={nav.onNext} onBack={run.whatsNewOnly ? undefined : nav.onBack} />,
+    render: (nav, _ctx, _done, run) => <StatusesStep onNext={nav.onNext} onBack={run.whatsNewOnly ? undefined : nav.onBack} isLast={run.isLast} />,
   },
   // Claude Code's own pages (find it, check its version, its accounts, its
   // status line) follow the assistants choice: a Codex-only run skips them.
