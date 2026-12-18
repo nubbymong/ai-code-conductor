@@ -162,6 +162,28 @@ describe('title-bar fold: the provider groups', () => {
   })
 })
 
+// 2.1.3-beta.40 (lane STAT40, PR 3): the setup page and the Settings row read the pins over the groups the bar has
+// (lib/titleStatus.ts statusGroupIdsOn), so that list must be the bar's own for every pair of assistants that are on.
+describe('the groups the pins are read over are the groups the bar draws', () => {
+  const barGroups = () => [...container.querySelectorAll('[data-testid^="status-group-"]')].map((e) => e.getAttribute('data-testid')!.slice('status-group-'.length))
+
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ['Claude Code only (the default)', {}],
+    ['both on', { codexEnabled: true }],
+    ['Codex only', { claudeEnabled: false, codexEnabled: true }],
+    ['Claude Code off, Codex not set up', { claudeEnabled: false }],
+    ['Codex turned off', { codexEnabled: false }],
+  ]
+  for (const [name, on] of cases) {
+    it(`${name}: statusGroupIdsOn names exactly the groups the pinned bar draws, in its order`, async () => {
+      const { statusGroupIdsOn } = await import('../../../src/renderer/lib/titleStatus')
+      settings = { ...on, statusPins: { '*': true } }
+      await render(payload({ claude: on.claudeEnabled !== false, codex: on.codexEnabled === true }))
+      expect(barGroups()).toEqual(statusGroupIdsOn(settings as any))
+    })
+  }
+})
+
 // The approved sidebar mockup v7's title bar: each
 // provider's status is one cap, its logo in the harness colour and then its
 // parts, each a dot and a word; a part that is not well is tinted in its tone

@@ -35,7 +35,7 @@ const { StatusesStep } = await import('../../../src/renderer/onboarding/Statuses
 const { STEPS } = await import('../../../src/renderer/onboarding/steps')
 const { deriveOnboarding, stepsNewSince } = await import('../../../src/renderer/onboarding/gate')
 const { useSettingsStore, DEFAULT_SETTINGS, migrateStatusPins } = await import('../../../src/renderer/stores/settingsStore')
-const { choiceOfPins, pinsOfChoice } = await import('../../../src/renderer/lib/titleStatus')
+const { choiceOfPins, pinsOfChoice, statusGroupIdsOn } = await import('../../../src/renderer/lib/titleStatus')
 
 let container: HTMLDivElement
 let root: Root
@@ -116,32 +116,59 @@ describe('the choice it opens on', () => {
   })
 
   it("is neither, for a user's own mix of pins, and Continue then writes nothing", () => {
-    setPins({ '*': true, alpha: false })
+    setPins({ '*': true, claude: false })
     const p = mount()
     expect(checked('hidden')).toBe('false')
     expect(checked('shown')).toBe('false')
     press('statuses-continue')
     expect(settingsWrites()).toEqual([])
-    expect(pinsNow()).toEqual({ '*': true, alpha: false })
+    expect(pinsNow()).toEqual({ '*': true, claude: false })
     expect(p.onNext).toHaveBeenCalledTimes(1)
   })
 
   it('reads every group at its own pin: one pinned group over a hidden default is a mix, and all pinned is Always shown', () => {
-    setPins({ '*': false, alpha: true })
+    setPins({ '*': false, claude: true })
     mount()
     expect(checked('hidden')).toBe('false')
     expect(checked('shown')).toBe('false')
     act(() => { root.unmount() })
     root = createRoot(container)
-    setPins({ '*': true, alpha: true })
+    setPins({ '*': true, claude: true })
     mount()
     expect(checked('shown')).toBe('true')
+  })
+
+  // The groups are what the bar draws (the app's own, and each assistant in use), not every key the pins happen to hold: the
+  // default ('*') is no group, and a pin kept for a group that is not on is ignored.
+  it('is Hidden when every group the bar has is un-pinned one by one over an Always shown default (the fly-out left it so)', () => {
+    setPins({ '*': true, aicc: false, claude: false })
+    mount()
+    expect(checked('hidden')).toBe('true')
+    expect(checked('shown')).toBe('false')
+  })
+
+  it('is Always shown when every group the bar has is pinned one by one over a Hidden default', () => {
+    setPins({ '*': false, aicc: true, claude: true })
+    mount()
+    expect(checked('shown')).toBe('true')
+    expect(checked('hidden')).toBe('false')
+  })
+
+  it('ignores a pin kept for a group that is not on (an assistant since switched off): the bar it leaves reads as it looks', () => {
+    setPins({ '*': true, alpha: false })
+    mount()
+    expect(checked('shown')).toBe('true')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    setPins({ '*': false, alpha: true })
+    mount()
+    expect(checked('hidden')).toBe('true')
   })
 })
 
 describe('Continue', () => {
   it("writes {'*': choice} and clears the pin of every group, then moves on", () => {
-    setPins({ '*': true, alpha: false, aicc: true })
+    setPins({ '*': true, claude: false, aicc: true })
     const p = mount()
     press('statuses-choice-hidden')
     expect(settingsWrites()).toEqual([])
@@ -153,7 +180,7 @@ describe('Continue', () => {
   })
 
   it('clears the pins of groups under a default that is already the choice (all pinned is Always shown, written as the one default)', () => {
-    setPins({ '*': true, alpha: true })
+    setPins({ '*': true, aicc: true, claude: true })
     const p = mount()
     expect(checked('shown')).toBe('true')
     press('statuses-continue')
@@ -209,7 +236,7 @@ describe('the two choices, by keyboard', () => {
   })
 
   it('give a mix a Tab stop on the first choice, so the group can be reached', () => {
-    setPins({ '*': true, alpha: false })
+    setPins({ '*': true, claude: false })
     mount()
     expect(byTest('statuses-choice-hidden')!.tabIndex).toBe(0)
   })
@@ -308,25 +335,55 @@ describe('choiceOfPins and pinsOfChoice (the pair behind this page and the Setti
     expect(pinsOfChoice('shown')).toEqual({ '*': true })
   })
 
-  it('reads the pins as one choice only when every group reads the same, and as none for a mix', () => {
-    expect(choiceOfPins(undefined)).toBe('hidden')
-    expect(choiceOfPins({})).toBe('hidden')
-    expect(choiceOfPins({ '*': false })).toBe('hidden')
-    expect(choiceOfPins({ '*': true })).toBe('shown')
-    expect(choiceOfPins({ '*': false, alpha: false })).toBe('hidden')
-    expect(choiceOfPins({ '*': true, alpha: true, aicc: true })).toBe('shown')
-    expect(choiceOfPins({ '*': true, alpha: false })).toBeNull()
-    expect(choiceOfPins({ '*': false, alpha: true })).toBeNull()
-    expect(choiceOfPins({ alpha: true })).toBeNull()
-    expect(choiceOfPins({ alpha: false })).toBe('hidden')
+  // Three groups, as the bar has them with both assistants on (the pair names none: ids are data).
+  const GROUPS = ['aicc', 'one', 'two']
+
+  it('reads the pins as one choice only when every group the bar has reads the same, and as none for a mix', () => {
+    expect(choiceOfPins(undefined, GROUPS)).toBe('hidden')
+    expect(choiceOfPins({}, GROUPS)).toBe('hidden')
+    expect(choiceOfPins({ '*': false }, GROUPS)).toBe('hidden')
+    expect(choiceOfPins({ '*': true }, GROUPS)).toBe('shown')
+    expect(choiceOfPins({ '*': false, one: false }, GROUPS)).toBe('hidden')
+    expect(choiceOfPins({ '*': true, one: true, aicc: true }, GROUPS)).toBe('shown')
+    expect(choiceOfPins({ '*': true, one: false }, GROUPS)).toBeNull()
+    expect(choiceOfPins({ '*': false, one: true }, GROUPS)).toBeNull()
+    expect(choiceOfPins({ one: true }, GROUPS)).toBeNull()
+    expect(choiceOfPins({ one: false }, GROUPS)).toBe('hidden')
+  })
+
+  it('reads each group by its own pin over a default that says the other: every one un-pinned is Hidden, every one pinned is Always shown', () => {
+    expect(choiceOfPins({ '*': true, aicc: false, one: false, two: false }, GROUPS)).toBe('hidden')
+    expect(choiceOfPins({ '*': false, aicc: true, one: true, two: true }, GROUPS)).toBe('shown')
+    expect(choiceOfPins({ '*': true, aicc: false, one: false }, GROUPS)).toBeNull()
+    expect(choiceOfPins({ '*': false, aicc: true, one: true }, GROUPS)).toBeNull()
+  })
+
+  it('leaves out the default as a group of its own, and a pin kept for a group that is not on', () => {
+    // Two groups on: the third's pin, kept from when it was on, says nothing about the bar.
+    expect(choiceOfPins({ '*': true, two: false }, ['aicc', 'one'])).toBe('shown')
+    expect(choiceOfPins({ '*': false, two: true }, ['aicc', 'one'])).toBe('hidden')
+    expect(choiceOfPins({ '*': false, aicc: true, one: true }, ['aicc', 'one'])).toBe('shown')
+    expect(choiceOfPins({ '*': true, aicc: false, one: false }, ['aicc', 'one'])).toBe('hidden')
+  })
+
+  it('reads the default alone when no group is given, as a bar with no group asks nothing else', () => {
+    expect(choiceOfPins({ '*': true }, [])).toBe('shown')
+    expect(choiceOfPins({ '*': false }, [])).toBe('hidden')
+    expect(choiceOfPins(undefined, [])).toBe('hidden')
+  })
+
+  it('names the groups on: the app\'s own first, then the first assistant, which is on unless it is switched off', () => {
+    expect(statusGroupIdsOn({})).toEqual(['aicc', 'claude'])
+    expect(statusGroupIdsOn({ claudeEnabled: true })).toEqual(['aicc', 'claude'])
+    expect(statusGroupIdsOn({ claudeEnabled: false })).toEqual(['aicc'])
   })
 
   it('round-trips: what a choice writes reads back as that choice', () => {
-    for (const c of ['hidden', 'shown'] as const) expect(choiceOfPins(pinsOfChoice(c))).toBe(c)
+    for (const c of ['hidden', 'shown'] as const) expect(choiceOfPins(pinsOfChoice(c), GROUPS)).toBe(c)
   })
 
   it('ignores a saved value that is not a pin', () => {
-    expect(choiceOfPins({ '*': true, alpha: 'yes' } as any)).toBe('shown')
-    expect(choiceOfPins('nope' as any)).toBe('hidden')
+    expect(choiceOfPins({ '*': true, one: 'yes' } as any, GROUPS)).toBe('shown')
+    expect(choiceOfPins('nope' as any, GROUPS)).toBe('hidden')
   })
 })

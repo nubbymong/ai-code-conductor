@@ -107,10 +107,43 @@ describe('what is pressed', () => {
   })
 
   it('is neither for a user\'s own mix of pins', () => {
-    setPins({ '*': true, alpha: false })
+    setPins({ '*': true, claude: false })
     renderGeneral()
     expect(pressed('hidden')).toBe('false')
     expect(pressed('shown')).toBe('false')
+  })
+
+  // The groups are the ones the bar draws (the app's own, and each assistant in use), never every key the pins hold.
+  it('is Hidden when the fly-out un-pinned every group the bar has, over a default that still says Always shown', () => {
+    setPins({ '*': true, aicc: false, claude: false })
+    renderGeneral()
+    expect(pressed('hidden')).toBe('true')
+    expect(pressed('shown')).toBe('false')
+  })
+
+  it('is Always shown when the fly-out pinned every group the bar has, over a default that still says Hidden', () => {
+    setPins({ '*': false, aicc: true, claude: true })
+    renderGeneral()
+    expect(pressed('shown')).toBe('true')
+    expect(pressed('hidden')).toBe('false')
+  })
+
+  it('ignores a pin kept for a group that is not on (an assistant since switched off)', () => {
+    setPins({ '*': true, alpha: false })
+    renderGeneral()
+    expect(pressed('shown')).toBe('true')
+    expect(pressed('hidden')).toBe('false')
+    setPins({ '*': false, alpha: true })
+    expect(pressed('hidden')).toBe('true')
+  })
+
+  it('follows the assistants in use: switching the first off leaves the app\'s group alone to be read', () => {
+    setPins({ '*': true, claude: false })
+    renderGeneral()
+    expect(pressed('shown')).toBe('false')
+    expect(pressed('hidden')).toBe('false')
+    act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, claudeEnabled: false }, isLoaded: true }) })
+    expect(pressed('shown')).toBe('true')
   })
 
   it('is Hidden when no pin is saved (an absent pin reads as hidden)', () => {
@@ -122,7 +155,7 @@ describe('what is pressed', () => {
 
 describe('what a press writes', () => {
   it('the default alone, replacing the pin of every group', () => {
-    setPins({ '*': true, alpha: false, aicc: true })
+    setPins({ '*': true, claude: false, aicc: true })
     renderGeneral()
     press('hidden')
     expect(pinsNow()).toEqual({ '*': false })
@@ -134,7 +167,7 @@ describe('what a press writes', () => {
   })
 
   it('still writes from a mix: pressing a choice is how a mix is given up', () => {
-    setPins({ '*': false, beta: true })
+    setPins({ '*': false, claude: true })
     renderGeneral()
     expect(pressed('hidden')).toBe('false')
     press('hidden')
@@ -143,7 +176,7 @@ describe('what a press writes', () => {
   })
 
   it('writes what the setup page writes, for each choice from each starting point', () => {
-    const starts: Array<Record<string, boolean>> = [{ '*': false }, { '*': true }, { '*': true, alpha: false }, { '*': false, aicc: true }]
+    const starts: Array<Record<string, boolean>> = [{ '*': false }, { '*': true }, { '*': true, claude: false }, { '*': false, aicc: true }]
     for (const choice of ['hidden', 'shown'] as const) {
       for (const start of starts) {
         // The page: choose, then Continue.
@@ -180,13 +213,35 @@ describe('what a pin press in the fly-out does to the row', () => {
     setPins({ '*': true })
     renderGeneral()
     expect(pressed('shown')).toBe('true')
-    flyoutPress('alpha')
-    expect(pinsNow()).toEqual({ '*': true, alpha: false })
+    flyoutPress('claude')
+    expect(pinsNow()).toEqual({ '*': true, claude: false })
     expect(pressed('hidden')).toBe('false')
     expect(pressed('shown')).toBe('false')
-    flyoutPress('alpha')
-    expect(pinsNow()).toEqual({ '*': true, alpha: true })
+    flyoutPress('claude')
+    expect(pinsNow()).toEqual({ '*': true, claude: true })
     expect(pressed('shown')).toBe('true')
+  })
+
+  it('un-pinning every group of the bar they know gives Hidden, whatever the default still says', () => {
+    setPins({ '*': true })
+    renderGeneral()
+    flyoutPress('claude')
+    flyoutPress('aicc')
+    expect(pinsNow()).toEqual({ '*': true, claude: false, aicc: false })
+    expect(pressed('hidden')).toBe('true')
+    expect(pressed('shown')).toBe('false')
+  })
+
+  it('pinning every group of the fold gives Always shown, whatever the default still says', () => {
+    setPins({ '*': false })
+    renderGeneral()
+    flyoutPress('aicc')
+    expect(pressed('hidden')).toBe('false')
+    expect(pressed('shown')).toBe('false')
+    flyoutPress('claude')
+    expect(pinsNow()).toEqual({ '*': false, aicc: true, claude: true })
+    expect(pressed('shown')).toBe('true')
+    expect(pressed('hidden')).toBe('false')
   })
 
   it('pinning one group of the fold gives a mix, and un-pinning it gives Hidden again', () => {
