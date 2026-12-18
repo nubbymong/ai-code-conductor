@@ -29,15 +29,41 @@ function sumRecords(records) {
 /** Events sent in all, of a sum. */
 const sentOf = (sum) => Object.values((sum && sum.routes) || {}).reduce((a, r) => a + (finite(r.sent) ? r.sent : 0), 0)
 
-/** The mean of the waits (ms) of one route in a sum, or of all, null with none. */
-function meanWaitMs(sum, route) {
-  let n = 0
-  let total = 0
-  for (const [name, r] of Object.entries((sum && sum.routes) || {})) {
-    if (route && name !== route) continue
-    for (const [ms, c] of Object.entries(r.waits || {})) { n += c; total += Number(ms) * c }
+/**
+ * The wait of a hook event at the CLI (plan 7.5: the time from the start of the hook's process to its end, on the stand-in's own
+ * clock), by route, from the events sent between the two sums of each window given (the hooks on windows): { [route]: { n, p50, p95 } },
+ * the middle and the 95th percentile in whole milliseconds (the smallest wait that at least that share of the events did not outlast).
+ * A window with no readable record, and a route of a window whose count went back, add nothing; a route with no event is left out.
+ */
+function waitsOf(windows) {
+  const hist = {}
+  for (const w of Array.isArray(windows) ? windows : []) {
+    const h = w && w.hookRecord
+    if (!h || !h.start || !h.end || typeof h.start !== 'object' || typeof h.end !== 'object') continue
+    for (const [route, r] of Object.entries(h.end.routes && typeof h.end.routes === 'object' ? h.end.routes : {})) {
+      const before = (h.start.routes && h.start.routes[route] && h.start.routes[route].waits) || {}
+      const diff = {}
+      let ok = true
+      for (const [ms, c] of Object.entries(r && r.waits && typeof r.waits === 'object' ? r.waits : {})) {
+        if (!finite(c)) continue
+        const d = c - (finite(before[ms]) ? before[ms] : 0)
+        if (d < 0) { ok = false; break }
+        if (d > 0) diff[ms] = d
+      }
+      if (!ok) continue
+      const to = (hist[route] = hist[route] || {})
+      for (const [ms, d] of Object.entries(diff)) to[ms] = (to[ms] || 0) + d
+    }
   }
-  return n ? total / n : null
+  const out = {}
+  for (const [route, h] of Object.entries(hist)) {
+    const steps = Object.entries(h).map(([ms, c]) => [Number(ms), c]).sort((a, b) => a[0] - b[0])
+    const n = steps.reduce((a, [, c]) => a + c, 0)
+    if (!n) continue
+    const at = (share) => { const need = Math.ceil(share * n); let seen = 0; for (const [ms, c] of steps) { seen += c; if (seen >= need) return ms } return steps[steps.length - 1][0] }
+    out[route] = { n, p50: at(0.5), p95: at(0.95) }
+  }
+  return out
 }
 
 /** Cores the whole machine was busy over a window, from machine-cpu.ps1's reading; null when it failed or is not a reading. */
@@ -76,7 +102,7 @@ function pairFigures(off, on) {
 
 /**
  * A hooks run's figures: its two pairs (hooks off then on; then the order turned round, on then off), each null where a
- * window gave no reading, the rate the stand-ins were set to, the window length, and whether Defender's live check was on
+ * window gave no reading, the waits of the events of the two hooks on windows (waitsOf), the rate the stand-ins were set to, the window length, and whether Defender's live check was on
  * (true, false, or null where no window read it). `windowOf(tag)` gives a window's record or null.
  */
 function hooksFigures(runRec, windowOf) {
@@ -89,7 +115,8 @@ function hooksFigures(runRec, windowOf) {
     n: runRec.n, rate: finite(runRec.hooks) ? runRec.hooks : null, windowSec: finite(windowSec) ? windowSec : null,
     cpus: finite(cpus) ? cpus : null, defender: defender === undefined ? null : defender,
     pairs: [pairFigures(w.off, w.on), pairFigures(w.off2, w.on2)],
+    waits: waitsOf([w.on, w.on2]),
   }
 }
 
-module.exports = { sumRecords, sentOf, meanWaitMs, busyCores, eventsPerSec, pairFigures, hooksFigures, OFF_EVENTS_MAX_PER_SEC }
+module.exports = { sumRecords, sentOf, waitsOf, busyCores, eventsPerSec, pairFigures, hooksFigures, OFF_EVENTS_MAX_PER_SEC }

@@ -10,7 +10,8 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File machine-cpu.ps1 -Seconds <n> -Out <file>
 #   writes one JSON object: { cpus, seconds, idleSec, kernelSec, userSec, busySec, defenderRealtime }
-#   (defenderRealtime: true or false as Get-MpPreference says, null where it cannot be read)
+#   (defenderRealtime: true or false as Get-MpComputerStatus says its live check is (RealTimeProtectionEnabled), or, where that
+#   cannot be read, as Get-MpPreference says it is set; null where neither can be read)
 param(
   [Parameter(Mandatory = $true)][int]$Seconds,
   [Parameter(Mandatory = $true)][string]$Out
@@ -26,8 +27,12 @@ function Read-Times {
   if (-not [Ccc.Times]::GetSystemTimes([ref]$idle, [ref]$kernel, [ref]$user)) { throw 'GetSystemTimes failed' }
   [pscustomobject]@{ Idle = $idle; Kernel = $kernel; User = $user }
 }
+# The live state first (a preference that says on is not a check that ran: tamper protection, a group policy or another product can switch it off).
 $defender = $null
-try { $defender = -not (Get-MpPreference).DisableRealtimeMonitoring } catch { $defender = $null }
+try { $live = (Get-MpComputerStatus).RealTimeProtectionEnabled; if ($null -ne $live) { $defender = [bool]$live } } catch { $defender = $null }
+if ($null -eq $defender) {
+  try { $defender = -not (Get-MpPreference).DisableRealtimeMonitoring } catch { $defender = $null }
+}
 $cpus = [Environment]::ProcessorCount
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $a = Read-Times

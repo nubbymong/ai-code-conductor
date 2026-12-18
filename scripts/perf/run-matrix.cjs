@@ -369,7 +369,7 @@ async function coldStart(one, ops) {
   return ops.check()
 }
 
-module.exports = { isBusy, loadOf, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
+module.exports = { isBusy, loadOf, newRunRec, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
@@ -686,9 +686,17 @@ async function abTest(phase, runRec) {
   save()
 }
 
+/**
+ * The record of one run, as run.json holds it and the report reads it. A hooks run carries the hook events a second each tab sent in its
+ * hooks on windows (run.hooks): the report names the rate from it, so a record without it reads "not read" there, never a guess.
+ */
+function newRunRec(run, started = Date.now()) {
+  return { id: run.id, kind: run.kind, n: run.n, off: run.off, started, windows: [], profiles: [], ab: [], errors: [], leftovers: [], ...(run.kind === 'hooks' ? { hooks: run.hooks } : {}) }
+}
+
 async function doRun(run, stage) {
   log(`== run ${run.id}: N=${run.n}, off: ${run.off}`)
-  const runRec = { id: run.id, kind: run.kind, n: run.n, off: run.off, started: Date.now(), windows: [], profiles: [], ab: [], errors: [], leftovers: [] }
+  const runRec = newRunRec(run)
   record.runs.push(runRec)
   save()
   let sidecar = null

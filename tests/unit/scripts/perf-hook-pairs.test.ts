@@ -18,11 +18,11 @@ type Pair = { coresOff: number; coresOn: number; secPerHour: number; eventsPerSe
 const H = createRequire(join(PERF, 'run-matrix.cjs'))('./lib/hook-pairs.cjs') as {
   sumRecords: (records: unknown[]) => Sum
   sentOf: (sum: Sum | null) => number
-  meanWaitMs: (sum: Sum | null, route?: string) => number | null
+  waitsOf: (windows: Array<Window | null>) => Record<string, { n: number; p50: number; p95: number }>
   busyCores: (m: unknown) => number | null
   eventsPerSec: (h: Window['hookRecord'] | null) => number | null
   pairFigures: (off: Window | null, on: Window | null) => Pair | null
-  hooksFigures: (run: { n: number; hooks?: number }, windowOf: (tag: string) => Window | null) => { n: number; rate: number | null; windowSec: number | null; cpus: number | null; defender: boolean | null; pairs: Array<Pair | null> }
+  hooksFigures: (run: { n: number; hooks?: number }, windowOf: (tag: string) => Window | null) => { n: number; rate: number | null; windowSec: number | null; cpus: number | null; defender: boolean | null; pairs: Array<Pair | null>; waits: Record<string, { n: number; p50: number; p95: number }> }
   OFF_EVENTS_MAX_PER_SEC: number
 }
 
@@ -48,14 +48,41 @@ describe('the hook records of the stand-in CLIs, summed', () => {
     expect(H.sumRecords([])).toEqual({ files: 0, routes: {}, dropped: 0, byKind: {} })
     expect(H.sumRecords(undefined as unknown as unknown[])).toEqual({ files: 0, routes: {}, dropped: 0, byKind: {} })
   })
+})
 
-  it('says the mean wait of one route or of all, null with none', () => {
-    const s = H.sumRecords([{ routes: { program: { sent: 4, waits: { 10: 2, 30: 2 } }, shell: { sent: 1, waits: { 100: 1 } } } }])
-    expect(H.meanWaitMs(s, 'program')).toBe(20)
-    expect(H.meanWaitMs(s, 'shell')).toBe(100)
-    expect(H.meanWaitMs(s)).toBe(36)
-    expect(H.meanWaitMs(s, 'http')).toBeNull()
-    expect(H.meanWaitMs(null)).toBeNull()
+describe('the wait of a hook event at the CLI (plan 7.5), from the records of the stand-in CLIs', () => {
+  const rec = (start: Record<string, Record<string, number>>, end: Record<string, Record<string, number>>, spanMs = 100_000): Window => {
+    const sumOf = (m: Record<string, Record<string, number>>): Sum => ({ files: 1, routes: Object.fromEntries(Object.entries(m).map(([route, waits]) => [route, { sent: Object.values(waits).reduce((x, y) => x + y, 0), waits }])), dropped: 0, byKind: {} })
+    return { hookRecord: { start: sumOf(start), end: sumOf(end), spanMs } }
+  }
+
+  it('is the middle and the 95th percentile of the waits of the events sent between the two sums of a window, by route', () => {
+    // 100 events by the shell route between the sums: 60 of 30 ms, 30 of 40 ms, 10 of 90 ms (the start already held 50 of 30 ms).
+    const w = rec({ shell: { 30: 50 } }, { shell: { 30: 110, 40: 30, 90: 10 } })
+    expect(H.waitsOf([w])).toEqual({ shell: { n: 100, p50: 30, p95: 90 } })
+  })
+
+  it('adds the windows given (the hooks on windows), keeps each route apart, and leaves out a route that sent none', () => {
+    const a = rec({ program: { 10: 5 }, shell: { 30: 3 } }, { program: { 10: 15, 20: 10 }, shell: { 30: 3 } })
+    const b = rec({ program: {} }, { program: { 10: 10 } })
+    expect(H.waitsOf([a, b])).toEqual({ program: { n: 30, p50: 10, p95: 20 } })
+  })
+
+  it('is empty for no window, a window with no record, a record that went back, and a record that is no record', () => {
+    expect(H.waitsOf([])).toEqual({})
+    expect(H.waitsOf([null, {}, { machineCpu: cpu(1) }])).toEqual({})
+    expect(H.waitsOf([rec({ program: { 10: 9 } }, { program: { 10: 3 } })])).toEqual({})
+    expect(H.waitsOf(undefined as unknown as Window[])).toEqual({})
+    expect(H.waitsOf([{ hookRecord: { start: null, end: sum(5), spanMs: 1 } } as unknown as Window])).toEqual({})
+  })
+
+  it('is taken by hooksFigures from the two hooks on windows only', () => {
+    const on = rec({ program: { 12: 0 } }, { program: { 12: 8, 30: 2 } })
+    const on2 = rec({ program: { 12: 8, 30: 2 } }, { program: { 12: 18, 30: 2 } })
+    const all: Record<string, Window> = { 'n10-hooks-on': on, 'n10-hooks-on-2': on2, 'n10-hooks-off': rec({ shell: { 99: 1 } }, { shell: { 99: 9 } }) }
+    const f = H.hooksFigures({ n: 10, hooks: 0.54 }, (tag) => all[tag] ?? null)
+    expect(f.waits).toEqual({ program: { n: 20, p50: 12, p95: 30 } })
+    expect(H.hooksFigures({ n: 10, hooks: 0.54 }, () => null).waits).toEqual({})
   })
 })
 
@@ -160,7 +187,11 @@ describe('machine-cpu.ps1', () => {
     expect(text).toMatch(/GetSystemTimes/)
     expect(text).toMatch(/busySec = \[math\]::Round\(\$kernel \+ \$user - \$idle, 3\)/)
     for (const field of ['cpus', 'seconds', 'idleSec', 'kernelSec', 'userSec', 'busySec', 'defenderRealtime']) expect(text).toContain(`${field} =`)
+    // Defender's live state (RealTimeProtectionEnabled of Get-MpComputerStatus), not only the preference: a preference that says on is not a check that ran.
+    expect(text).toMatch(/Get-MpComputerStatus/)
+    expect(text).toMatch(/\.RealTimeProtectionEnabled/)
     expect(text).toMatch(/Get-MpPreference/)
+    expect(text.indexOf('Get-MpComputerStatus')).toBeLessThan(text.indexOf('Get-MpPreference'))
     expect(text).toMatch(/\[Parameter\(Mandatory = \$true\)\]\[int\]\$Seconds/)
   })
 

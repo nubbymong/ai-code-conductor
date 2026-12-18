@@ -43,6 +43,7 @@ const M = req('./run-matrix.cjs') as {
   HOOKS_ORDER: ReadonlyArray<readonly [string, string]>
   HOOKS_RATE: number
   HOOKS_MODE_SETTLE: number
+  newRunRec: (run: Run, now?: number) => Record<string, unknown>
 }
 type Session = { id: string; label?: string; customName?: string; resumeUuid: string; resumeCwd?: string; workingDirectory?: string; claudeOptions?: Record<string, unknown>; shellOnly?: boolean }
 const Gs = req('./gen-sessions.cjs') as {
@@ -707,6 +708,17 @@ describe('the hooks off/on pairs (--hooks-at)', () => {
     expect([r2.hooks, r2.phases[0].window]).toEqual([0.2, 90])
     // A short quick run (the CI quick plan) gives a short hooks window too.
     expect(hooksRun(M.parseOptions(['--probes', '--window', '20']))!.phases[0].window).toBe(20)
+  })
+
+  // Review finding (HOOK40 PR 1): the run record never carried the rate, so the report read "?" and its notes fell back to a literal 0.54.
+  it('puts the rate of a hooks run on the record the run writes (the one the report reads), and no other run\'s record carries one', () => {
+    const r = hooksRun(probes())!
+    const rec = M.newRunRec(r, 1234)
+    expect(rec).toMatchObject({ id: 'hooks-n10', kind: 'hooks', n: 10, off: 'none', started: 1234, windows: [], profiles: [], ab: [], errors: [], leftovers: [], hooks: 0.54 })
+    expect(M.newRunRec(hooksRun(M.parseOptions(['--probes', '--hooks-rate', '0.2']))!).hooks).toBe(0.2)
+    const grid = M.planMatrix(probes()).find((x) => x.kind === 'grid')!
+    expect('hooks' in M.newRunRec(grid)).toBe(false)
+    expect(M.newRunRec(grid)).toMatchObject({ id: grid.id, kind: 'grid', n: grid.n })
   })
 
   it('moves with --hooks-at, and none takes it out', () => {
