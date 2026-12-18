@@ -1077,10 +1077,21 @@ export interface TelemetrySource {
 }
 
 /** 2.1.3-beta.15 B3: one key a quit types into a
- *  session's CLI: `data`, written `atMs` after the quit began. */
+ *  session's CLI: `data`, written `atMs` after the quit began.
+ *
+ *  Issue 803: a key with `onScreen` waits for the run's own screen. At `atMs`,
+ *  and again at each of `retryAtMs`, sendExitKeys reads the screen the session
+ *  helper's holder keeps for a tab it holds on this computer (HelperPty.screenRead)
+ *  and types `data` only when `onScreen` says that screen asks for it, at most
+ *  once. A tab with no such screen, a read that fails and a run that has ended
+ *  get nothing. `typedBecause` is the one line the quit logs when it types (the
+ *  session and these words: never text of the screen). */
 export interface ExitKey {
   readonly data: string
   readonly atMs: number
+  readonly retryAtMs?: readonly number[]
+  readonly onScreen?: (lines: HeldScreenRows['lines']) => boolean
+  readonly typedBecause?: string
 }
 
 export interface HistorySession {

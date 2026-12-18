@@ -111,12 +111,15 @@ describe('sendExitKeys: a key that waits for the run\'s screen', () => {
   })
 
   it('never reads or types into a tab through the session helper on another machine, whatever its screen shows', async () => {
+    // Its run hands a screen read of its own (a helper tab's run reads the other machine's holder), and the question is on it.
     h.helperTabs.add(SID)
-    const r = run()
+    let reads = 0
+    const r = run(async () => { reads++; return QUESTION_ROWS })
     current = r.proc
     sendExitKeys(SID, r.proc, 'claude')
     await vi.advanceTimersByTimeAsync(5000)
     expect(r.writes).toEqual(['\x1b', '\x03', '/exit\r'])
+    expect(reads).toBe(0)
     expect(h.remoteReads).toBe(0)
   })
 
