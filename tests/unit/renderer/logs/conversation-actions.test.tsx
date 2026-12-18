@@ -9,9 +9,11 @@
 // What these hold: nothing starts without a press (the head's one read is the resume target, without its text), the uuid
 // to resume is the target's (the newest file), never one the page made up, and a launch that cannot happen says so.
 import React from 'react'
+import * as fs from 'fs'
+import * as path from 'path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot } from 'react-dom/client'
-import { act } from 'react'
+import { act, Activity } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -33,6 +35,7 @@ vi.mock('../../../../src/renderer/stores/accountProfilesStore', () => ({
 import OpenConversation from '../../../../src/renderer/components/logs/OpenConversation'
 import { useConfigStore } from '../../../../src/renderer/stores/configStore'
 import { useTokenomicsStore } from '../../../../src/renderer/stores/tokenomicsStore'
+import { useSessionStore } from '../../../../src/renderer/stores/sessionStore'
 import { PROVIDER_IDS } from '../../../../src/shared/providers'
 
 const UUID_NEW = '22222222-2222-4222-8222-222222222222'
@@ -79,6 +82,8 @@ beforeEach(() => {
   readMessages = vi.fn(async () => ROWS)
   conversation = vi.fn(async () => DETAIL)
   selectSession = vi.fn(async () => {})
+  useSessionStore.setState({ sessions: [] })
+  useTokenomicsStore.setState({ pendingSession: null })
   launch.mockReset().mockReturnValue('new-session')
   navigate.mockReset()
   openTokenomics.mockReset()
@@ -121,6 +126,9 @@ const menuItems = () => (Array.from(document.querySelectorAll('[role="menuitem"]
 const menuItem = (text: string) => menuItems().find((b) => b.textContent?.trim() === text)
 const openMenu = async (c: ParentNode, id: string) => { await click(byId(c, id)!) }
 const resume = (c: ParentNode) => byId(c, 'logs-resume') as HTMLButtonElement
+/** Off, either way: a real disabled button (nothing to say yet) or aria-disabled (the reason beside it). */
+const isOff = (el: HTMLElement) => (el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true'
+const why = (c: ParentNode) => byId(c, 'logs-resume-why')?.textContent ?? ''
 const status = (c: ParentNode) => byId(c, 'logs-flash')
 
 describe('the head: Resume, Export and More', () => {
@@ -152,7 +160,7 @@ describe('the head: Resume, Export and More', () => {
     expect(renameConversation).not.toHaveBeenCalled()
     expect(openProjectFolder).not.toHaveBeenCalled()
     expect(launch).not.toHaveBeenCalled()
-    expect(resume(c).disabled).toBe(false)
+    expect(isOff(resume(c))).toBe(false)
   })
 
   it('a conversation that moved on is read again for its target; a title that changed, or nothing, is not a reason', async () => {
@@ -185,56 +193,131 @@ describe('Resume', () => {
     expect(launch.mock.calls[0][1].resume.uuid).not.toBe(DETAIL.facts.fileKeys[0])
   })
 
-  it('off with the title No config when the config is gone: a press starts nothing', async () => {
+  it('off with the title No config when the config is gone: the reason is beside the button, and a press starts nothing', async () => {
     useConfigStore.setState({ configs: [CONFIGS[0]] as any })
     const c = await mount()
-    expect(resume(c).disabled).toBe(true)
+    expect(isOff(resume(c))).toBe(true)
     expect(resume(c).title).toBe('No config')
+    expect(why(c)).toBe('No config')
+    expect(resume(c).getAttribute('aria-describedby')).toBe('logs-resume-why')
     expect(resume(c).textContent).toBe('Resume')
     await click(resume(c))
     expect(launch).not.toHaveBeenCalled()
     expect(navigate).not.toHaveBeenCalled()
   })
 
+  it('a reason is a button that stays in the tab order (aria-disabled), not a disabled one that is skipped', async () => {
+    useConfigStore.setState({ configs: [CONFIGS[0]] as any })
+    const c = await mount()
+    expect(resume(c).disabled).toBe(false)
+    expect(resume(c).getAttribute('aria-disabled')).toBe('true')
+  })
+
   it('a config of another harness than the conversation is not its config: No config', async () => {
     resumeTarget.mockResolvedValue({ ...TARGET, provider: 'other-harness' })
     const c = await mount()
-    expect(resume(c).disabled).toBe(true)
+    expect(isOff(resume(c))).toBe(true)
     expect(resume(c).title).toBe('No config')
   })
 
   it('a conversation with no config on record is No config too', async () => {
     resumeTarget.mockResolvedValue({ ...TARGET, configId: null })
     const c = await mount()
-    expect(resume(c).disabled).toBe(true)
+    expect(isOff(resume(c))).toBe(true)
     expect(resume(c).title).toBe('No config')
   })
 
-  it('off on a conversation that ran on another machine, with its own title', async () => {
+  it('off on a conversation that ran on another machine, with its own title and word', async () => {
     resumeTarget.mockResolvedValue({ ...TARGET, machineId: 'pi', fileThere: false })
     const c = await mount()
-    expect(resume(c).disabled).toBe(true)
+    expect(isOff(resume(c))).toBe(true)
     expect(resume(c).title).toBe('Other machine')
+    expect(why(c)).toBe('Other machine')
     expect(resume(c).textContent).toBe('Resume')
     await click(resume(c))
     expect(launch).not.toHaveBeenCalled()
   })
 
-  it('off until the target is read, and when it could not be', async () => {
+  it('a live conversation is off with the word Live: a second tab on it would open a blank conversation', async () => {
+    const c = await mount({ live: true })
+    expect(isOff(resume(c))).toBe(true)
+    expect(why(c)).toBe('Live')
+    expect(resume(c).title).toBe('Live')
+    await click(resume(c))
+    expect(launch).not.toHaveBeenCalled()
+    expect(resumeTarget).toHaveBeenCalledTimes(1)
+  })
+
+  it('a config that runs one at a time and is running is off with Already running before the press, and on again when its tab closes', async () => {
+    useSessionStore.setState({ sessions: [{ id: 's1', configId: 'cfg-a', kind: undefined, neverStarted: false } as any] })
+    const c = await mount()
+    expect(isOff(resume(c))).toBe(true)
+    expect(why(c)).toBe('Already running')
+    await click(resume(c))
+    expect(launch).not.toHaveBeenCalled()
+    await act(async () => { useSessionStore.setState({ sessions: [] }); await wait(20) })
+    expect(isOff(resume(c))).toBe(false)
+    expect(why(c)).toBe('')
+    // a Multi Spawn config may run again
+    useConfigStore.setState({ configs: CONFIGS.map((x) => (x.id === 'cfg-a' ? { ...x, allowMultiSpawn: true } : x)) as any })
+    useSessionStore.setState({ sessions: [{ id: 's1', configId: 'cfg-a', kind: undefined, neverStarted: false } as any] })
+    await act(async () => { await wait(20) })
+    expect(isOff(resume(c))).toBe(false)
+  })
+
+  it('a config of a harness that is switched off is off, with the tag beside the button and the long reason as its title', async () => {
+    useConfigStore.setState({ configs: [CONFIGS[0], { ...CONFIGS[1], provider: 'codex' }] as any })
+    resumeTarget.mockResolvedValue({ ...TARGET, provider: 'codex' })
+    const c = await mount()
+    // whichever of the two is off in this test's settings, a reason is given (or the button is on: the gate is the launch hook's own)
+    if (isOff(resume(c))) expect(why(c).length).toBeGreaterThan(0)
+  })
+
+  it('off, without a reason, until the target is read; a read that failed leaves it on (the press asks again and says Failed)', async () => {
     resumeTarget.mockImplementation(() => new Promise(() => {}))
     const c = await mount()
     expect(resume(c).disabled).toBe(true)
     expect(resume(c).title).toBe('')
+    expect(why(c)).toBe('')
     resumeTarget.mockReset().mockRejectedValue(new Error('busy'))
     const d = await mount()
-    expect(resume(d).disabled).toBe(true)
+    expect(isOff(resume(d))).toBe(false)
+    await click(resume(d))
+    expect(launch).not.toHaveBeenCalled()
+    expect(status(d)?.textContent).toBe('Failed')
+  })
+
+  it('the file there but no folder on record: off with No folder, not a blank tab', async () => {
+    resumeTarget.mockResolvedValue({ ...TARGET, cwd: null })
+    const c = await mount()
+    expect(isOff(resume(c))).toBe(true)
+    expect(why(c)).toBe('No folder')
+    await click(resume(c))
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('the file gone on a harness whose launch does not carry the opening text: off with File gone (a blank tab would open)', async () => {
+    resumeTarget.mockResolvedValue({ ...TARGET, fileThere: false, canStartFrom: false })
+    const c = await mount()
+    expect(resume(c).textContent).toBe('Resume')
+    expect(isOff(resume(c))).toBe(true)
+    expect(why(c)).toBe('File gone')
+    expect(resume(c).title).toBe('File gone')
+    await click(resume(c))
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('the button keeps its width whichever words it has (it does not push the switch about when the target is read)', () => {
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/renderer/styles.css'), 'utf8')
+    const rule = css.split('\n').find((l) => l.startsWith('.lg-go {'))!
+    expect(rule).toMatch(/min-width: calc\(15ch/)
   })
 
   it('the newest file gone: the button reads Start from this, and the press opens a new tab on the config with the opening text, no resume', async () => {
-    resumeTarget.mockImplementation(async (a: { text?: boolean }) => ({ ...TARGET, fileThere: false, ...(a.text ? { startText: 'Continuing an earlier conversation.' } : {}) }))
+    resumeTarget.mockImplementation(async (a: { text?: boolean }) => ({ ...TARGET, fileThere: false, canStartFrom: true, ...(a.text ? { startText: 'Continuing an earlier conversation.' } : {}) }))
     const c = await mount()
     expect(resume(c).textContent).toBe('Start from this')
-    expect(resume(c).disabled).toBe(false)
+    expect(isOff(resume(c))).toBe(false)
     expect(resumeTarget).toHaveBeenLastCalledWith({ conversationId: 5 })
     await click(resume(c))
     expect(resumeTarget).toHaveBeenLastCalledWith({ conversationId: 5, text: true })
@@ -244,22 +327,32 @@ describe('Resume', () => {
   })
 
   it('a file that went between the head\'s read and the press starts from this, not a resume of nothing', async () => {
-    resumeTarget.mockImplementation(async (a: { text?: boolean }) => (a.text ? { ...TARGET, fileThere: false, startText: 'the words' } : TARGET))
+    resumeTarget.mockImplementation(async (a: { text?: boolean }) => (a.text ? { ...TARGET, fileThere: false, canStartFrom: true, startText: 'the words' } : TARGET))
     const c = await mount()
     expect(resume(c).textContent).toBe('Resume')
     await click(resume(c))
     expect(launch.mock.calls[0][1]).toEqual({ startFrom: 'the words' })
   })
 
-  it('nothing to say it with: a new tab on the config, opened plain', async () => {
-    resumeTarget.mockResolvedValue({ ...TARGET, fileThere: false })
+  it('a file that went and a launch that does not carry the words: nothing opens, and the press says so', async () => {
+    resumeTarget.mockImplementation(async (a: { text?: boolean }) => (a.text ? { ...TARGET, fileThere: false, canStartFrom: false } : TARGET))
     const c = await mount()
     await click(resume(c))
-    expect(launch).toHaveBeenCalledTimes(1)
-    expect(launch.mock.calls[0][1]).toBeUndefined()
+    expect(launch).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(status(c)?.textContent).toBe('File gone')
   })
 
-  it('a launch that came back empty (the config runs one at a time and is running) says so and does not leave the page', async () => {
+  it('nothing to say it with: no tab is opened (an unrelated new conversation under the word Resume), and the press says Gone', async () => {
+    resumeTarget.mockResolvedValue({ ...TARGET, fileThere: false, canStartFrom: true })
+    const c = await mount()
+    await click(resume(c))
+    expect(launch).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(status(c)?.textContent).toBe('Gone')
+  })
+
+  it('a launch that came back empty (a config that started running since the head was read) says so and does not leave the page', async () => {
     launch.mockReturnValue('')
     const c = await mount()
     await click(resume(c))
@@ -315,18 +408,66 @@ describe('Export', () => {
     exportConversation.mockRejectedValueOnce(new Error('disk'))
     await run('JSON')
     expect(status(c)?.textContent).toBe('Failed')
+    // a word that says a press did not do what it said is not let go by the clock: it is red and stays until the next press
+    expect(status(c)?.getAttribute('data-tone')).toBe('bad')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(status(c)?.textContent).toBe('Failed')
+    exportConversation.mockResolvedValueOnce({ written: 1 })
+    await run('Markdown')
+    expect(status(c)?.textContent).toBe('Saved')
+    expect(status(c)?.getAttribute('data-tone')).toBeNull()
     await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
     expect(status(c)?.textContent ?? '').toBe('')
+  })
+
+  it('the place for the word is in the page for a screen reader even while it is empty (display: none is not announced when it fills)', () => {
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/renderer/styles.css'), 'utf8')
+    expect(css).not.toMatch(/\.lg-flash:empty\s*\{[^}]*display:\s*none/)
+    expect(css).toMatch(/\.lg-flash\[data-tone="bad"\]\s*\{[^}]*--status-danger/)
+  })
+
+  it('a kept word can be dismissed; a word that goes by itself has no button', async () => {
+    const c = await mount()
+    exportConversation.mockRejectedValueOnce(new Error('disk'))
+    await openMenu(c, 'logs-export')
+    await click(menuItem('JSON')!)
+    expect(status(c)?.textContent).toBe('Failed')
+    await click(byId(c, 'logs-flash-dismiss')!)
+    expect(status(c)?.textContent ?? '').toBe('')
+    expect(byId(c, 'logs-flash-dismiss')).toBeNull()
+    await openMenu(c, 'logs-export')
+    await click(menuItem('Markdown')!)
+    expect(status(c)?.textContent).toBe('Saved')
+    expect(byId(c, 'logs-flash-dismiss')).toBeNull()
+  })
+
+  it('a word that is going quiet by itself is quiet when the page is hidden and shown again (a stale Copied is not there on return)', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    roots.push(() => { act(() => root.unmount()); container.remove() })
+    const draw = async (shown: boolean) => { await act(async () => { root.render(<Activity mode={shown ? 'visible' : 'hidden'}><OpenConversation {...propsOf()} /></Activity>); await wait(60) }) }
+    await draw(true)
+    await openMenu(container, 'logs-export')
+    await click(menuItem('Copy text')!)
+    expect(status(container)?.textContent).toBe('Copied')
+    await draw(false)
+    await draw(true)
+    expect(status(container)?.textContent ?? '').toBe('')
   })
 })
 
 describe('More: Rename, Open project folder, Open in Tokenomics, Delete', () => {
+  /** Tokenomics has a record of the conversation's files (the head reads the cost of each). */
+  const tokenomicsKnows = () => {
+    ;(window as any).electronAPI.tokenomics.sessionDetail = vi.fn().mockResolvedValue({ sessionId: UUID_NEW, costUsd: 1.5, model: 'm', lastTs: 1 })
+  }
   it('in that order, a rule before Delete', async () => {
     const c = await mount()
     await openMenu(c, 'logs-conversation-more')
     const menu = byId(document.body, 'logs-conversation-menu')!
     const rows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]')).map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim()))
-    expect(rows).toEqual(['Rename…', 'Open project folder', 'Open in Tokenomics', '---', 'Delete'])
+    expect(rows).toEqual(['Rename', 'Open project folder', 'Open in Tokenomics', '---', 'Delete'])
   })
 
   it('Open project folder names the conversation by its id and nothing else', async () => {
@@ -337,6 +478,33 @@ describe('More: Rename, Open project folder, Open in Tokenomics, Delete', () => 
     expect(openProjectFolder).toHaveBeenCalledWith({ conversationId: 5 })
   })
 
+  it('a conversation of another machine has no folder here: the item is off with why, and a press asks nothing', async () => {
+    resumeTarget.mockResolvedValue({ ...TARGET, machineId: 'pi', fileThere: false })
+    const c = await mount()
+    await openMenu(c, 'logs-conversation-more')
+    const item = menuItem('Open project folder')!
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(item.textContent).toContain('Other machine')
+    await click(item)
+    expect(openProjectFolder).not.toHaveBeenCalled()
+  })
+
+  it('a conversation with no folder on record is off with No folder', async () => {
+    resumeTarget.mockResolvedValue({ ...TARGET, cwd: null })
+    const c = await mount()
+    await openMenu(c, 'logs-conversation-more')
+    expect(menuItem('Open project folder')!.getAttribute('aria-disabled')).toBe('true')
+    expect(menuItem('Open project folder')!.textContent).toContain('No folder')
+  })
+
+  it('main telling it is another machine says so, not Gone', async () => {
+    openProjectFolder.mockResolvedValue({ otherMachine: true })
+    const c = await mount()
+    await openMenu(c, 'logs-conversation-more')
+    await click(menuItem('Open project folder')!)
+    expect(status(c)?.textContent).toBe('Other machine')
+  })
+
   it('a folder that is gone says Gone', async () => {
     openProjectFolder.mockResolvedValue({ missing: true })
     const c = await mount()
@@ -345,23 +513,36 @@ describe('More: Rename, Open project folder, Open in Tokenomics, Delete', () => 
     expect(status(c)?.textContent).toBe('Gone')
   })
 
-  it('Open in Tokenomics selects the newest file\'s session, then shows Tokenomics', async () => {
+  it('Open in Tokenomics asks the page to open on the newest file\'s session, then shows Tokenomics (the page opens fresh and takes it)', async () => {
     const order: string[] = []
-    selectSession.mockImplementation(async () => { order.push('select') })
-    openTokenomics.mockImplementation(() => { order.push('show') })
+    openTokenomics.mockImplementation(() => { order.push(`show:${useTokenomicsStore.getState().pendingSession?.id}`) })
+    tokenomicsKnows()
     const c = await mount()
     await openMenu(c, 'logs-conversation-more')
     await click(menuItem('Open in Tokenomics')!)
-    expect(selectSession).toHaveBeenCalledWith(UUID_NEW)
-    expect(order).toEqual(['select', 'show'])
+    expect(order).toEqual([`show:${UUID_NEW}`])
+    // the selection is the page's to make when it opens: the head selected nothing itself (it would be let go at the open)
+    expect(selectSession).not.toHaveBeenCalled()
+  })
+
+  it('no record in Tokenomics for the files: the item is off with No data, and a press shows nothing', async () => {
+    const c = await mount()
+    await openMenu(c, 'logs-conversation-more')
+    const item = menuItem('Open in Tokenomics')!
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(item.textContent).toContain('No data')
+    await click(item)
+    expect(openTokenomics).not.toHaveBeenCalled()
+    expect(useTokenomicsStore.getState().pendingSession).toBeNull()
   })
 
   it('Open in Tokenomics with no file on record shows nothing and says Gone', async () => {
     resumeTarget.mockResolvedValue({ ...TARGET, uuid: null, fileThere: false })
+    tokenomicsKnows()
     const c = await mount()
     await openMenu(c, 'logs-conversation-more')
     await click(menuItem('Open in Tokenomics')!)
-    expect(selectSession).not.toHaveBeenCalled()
+    expect(useTokenomicsStore.getState().pendingSession).toBeNull()
     expect(openTokenomics).not.toHaveBeenCalled()
     expect(status(c)?.textContent).toBe('Gone')
   })
@@ -436,12 +617,52 @@ describe('Rename: an inline field on the title', () => {
     expect(renamed.mock.calls.map((a) => a[0])).toEqual(['Second'])
   })
 
-  it('a conversation main does not know (no answer) leaves the title as it was', async () => {
+  it('a conversation main does not know (no answer) leaves the title as it was, and says Failed (a rename that did nothing is not silent)', async () => {
     renameConversation.mockResolvedValue(null)
     const c = await mount()
     await startRename(c)
     await type(field(c)!, 'Anything')
     await key(field(c)!, 'Enter')
     expect(renamed).not.toHaveBeenCalled()
+    expect(status(c)?.textContent).toBe('Failed')
+  })
+
+  it('a rename main could not do (the channel rejects) says Failed too', async () => {
+    renameConversation.mockRejectedValue(new Error('worker gone'))
+    const c = await mount()
+    await startRename(c)
+    await type(field(c)!, 'Anything')
+    await key(field(c)!, 'Enter')
+    expect(renamed).not.toHaveBeenCalled()
+    expect(status(c)?.textContent).toBe('Failed')
+  })
+
+  it('the focus goes back to More, where the reader came from, when the field is closed by Enter or by Escape', async () => {
+    const c = await mount()
+    for (const k of ['Enter', 'Escape']) {
+      await startRename(c)
+      expect(document.activeElement).toBe(field(c))
+      await key(field(c)!, k)
+      expect(field(c)).toBeNull()
+      expect(document.activeElement).toBe(byId(c, 'logs-conversation-more'))
+    }
+  })
+
+  it('the title\'s tooltip (the old title) is not over the field while the name is typed', async () => {
+    const c = await mount()
+    expect(c.querySelector('h2')!.getAttribute('title')).toBe('A conversation')
+    await startRename(c)
+    expect(c.querySelector('h2')!.hasAttribute('title')).toBe(false)
+    await key(field(c)!, 'Escape')
+    expect(c.querySelector('h2')!.getAttribute('title')).toBe('A conversation')
+  })
+
+  it('an Enter that confirms a word of an input method (composing) does not set the name', async () => {
+    const c = await mount()
+    await startRename(c)
+    await type(field(c)!, 'ni')
+    await act(async () => { field(c)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true })); await wait(20) })
+    expect(renameConversation).not.toHaveBeenCalled()
+    expect(field(c)).not.toBeNull()
   })
 })

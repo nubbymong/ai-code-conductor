@@ -565,7 +565,71 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     expect(arg.all).toBe(true)
     expect(arg.format).toBe('markdown')
     expect(arg.names.claude).toBe('Claude')
-    expect(byId(container, 'logs-flash')?.textContent).toBe('Saved')
+    // the count of what it wrote (the mock answers 3), which stays until it is dismissed or the next press
+    expect(byId(container, 'logs-flash')?.textContent).toBe('3 saved')
+  })
+
+  it('Export all says how many it saved with thousands apart, and the count stays (the clock does not take it)', async () => {
+    exportConversation.mockResolvedValueOnce({ written: 2491 })
+    const { container } = await mount(<GlobalLogsView />)
+    // the page's helpers wait on real timers: the clock is taken over after the page is up, and the presses go through it
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await vi.advanceTimersByTimeAsync(5) }) }
+      await press(container.querySelector('[data-testid="logs-more"]')!)
+      await press(menuItem('Export all')!)
+      expect(byId(container, 'logs-flash')?.textContent).toBe('2,491 saved')
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(byId(container, 'logs-flash')?.textContent).toBe('2,491 saved')
+      await press(byId(container, 'logs-flash-dismiss')!)
+      expect(byId(container, 'logs-flash')?.textContent ?? '').toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('conversations that could not be written are counted beside those that were, in red', async () => {
+    exportConversation.mockResolvedValueOnce({ written: 7, failed: 3 })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('7 saved, 3 failed')
+    expect(byId(container, 'logs-flash')?.getAttribute('data-tone')).toBe('bad')
+  })
+
+  it('nothing to export is its own word, not Saved', async () => {
+    exportConversation.mockResolvedValueOnce({ written: 0 })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Nothing to export')
+  })
+
+  it('while Export all runs the word says so and the item is off with Exporting: a second press starts nothing', async () => {
+    let finish: (v: unknown) => void = () => {}
+    exportConversation.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Exporting')
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    const item = menuItem('Export all')!
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(item.textContent).toContain('Exporting')
+    await click(item)
+    expect(exportConversation).toHaveBeenCalledTimes(1)
+    await act(async () => { finish({ written: 5 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(byId(container, 'logs-flash')?.textContent).toBe('5 saved')
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    expect(menuItem('Export all')!.getAttribute('aria-disabled')).not.toBe('true')
+  })
+
+  it('main telling it that an Export all is already running (a page opened again meanwhile) says Exporting', async () => {
+    exportConversation.mockResolvedValueOnce({ busy: true })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Exporting')
   })
 
   it('Export all that is cancelled says nothing; one that fails says Failed', async () => {
@@ -593,7 +657,7 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     const { container } = await mount(<GlobalLogsView />)
     const reads = groupsFn.mock.calls.length
     await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
-    await click(menuItem('Rename…')!)
+    await click(menuItem('Rename')!)
     const input = container.querySelector('[data-testid="logs-conversation"] h2 input') as HTMLInputElement
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'My name')
