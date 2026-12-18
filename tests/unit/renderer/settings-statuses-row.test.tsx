@@ -153,6 +153,42 @@ describe('what is pressed', () => {
   })
 })
 
+// How the two choices read. The first build drew them as the header's segmented track: a one-pixel box across the whole column
+// with no fill, the pressed option told apart by its text colour alone, so a mix (neither pressed) read as an empty text box with
+// two words in it. They are the two buttons Settings draws its other pick-one choices with (Cursor Style): each its own, the
+// pressed one filled and tinted in the accent, none pressed for a mix.
+describe('how the choices read', () => {
+  const group = () => container.querySelector('[data-testid="settings-statuses"]') as HTMLElement
+  const filled = (choice: 'hidden' | 'shown') => /(^|\s)bg-blue\/20(\s|$)/.test(button(choice).className) && /(^|\s)text-blue(\s|$)/.test(button(choice).className)
+
+  it('fills and tints the pressed choice, and only that one', () => {
+    setPins({ '*': false })
+    renderGeneral()
+    expect(filled('hidden')).toBe(true)
+    expect(filled('shown')).toBe(false)
+    setPins({ '*': true })
+    expect(filled('hidden')).toBe(false)
+    expect(filled('shown')).toBe(true)
+  })
+
+  it('fills neither for a mix', () => {
+    setPins({ '*': true, claude: false })
+    renderGeneral()
+    expect(filled('hidden')).toBe(false)
+    expect(filled('shown')).toBe(false)
+  })
+
+  it('is two buttons that take the room their words need, not a bordered track across the column', () => {
+    setPins({ '*': false })
+    renderGeneral()
+    expect(group().getAttribute('role')).toBe('group')
+    expect(group().children.length).toBe(2)
+    expect(group().className).not.toMatch(/\bborder\b/)
+    expect(group().className).not.toMatch(/\bw-full\b/)
+    for (const c of ['hidden', 'shown'] as const) expect(button(c).className).toMatch(/\bborder\b/)
+  })
+})
+
 describe('what a press writes', () => {
   it('the default alone, replacing the pin of every group', () => {
     setPins({ '*': true, claude: false, aicc: true })
