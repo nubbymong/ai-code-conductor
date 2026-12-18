@@ -67,7 +67,7 @@ other nine were read for it. Each of the ten, by its code and its test:
 1. **Tokenomics: it did, now fixed.** `init()` called `refresh()`, which wrote `sessions: page.rows` and
    `nextCursor` from the first page, so a reader who had pressed Load more came back to 50 rows. `init` and
    `refresh` take `{ keepList }`; the page passes it when it is shown again (not when it is opened,
-   `TokenomicsPage.tsx:214`), and a pass that ends on screen keeps it too. The list is read again as many rows
+   `TokenomicsPage.tsx:222`), and a pass that ends on screen keeps it too. The list is read again as many rows
    as were loaded, 200 an answer at most (main caps `limit` at 200), in turn past that. A filter change,
    a search and an open still start from the first page. TK1 is intact: the page still tells main it is on
    screen at show and hide, and the store is disposed at hide (`tokenomics-page-hold.test.tsx`, five new
