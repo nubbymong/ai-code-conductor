@@ -10,7 +10,8 @@
  * The rows are built from lib/sessionSign.ts (the screen, the footer's count, output moving, the Watchdog's flag),
  * never from session.status, which nothing in the app ever sets to 'working'.
  *
- * Mutants this must catch: a row built from session.status; a kept tab listed; Tell awaited before a close, or a
+ * Mutants this must catch: a row built from session.status; a tab its machine keeps listed; at an update, a tab the
+ * update keeps left out (Close all ends it), or Keep running tinted for it, or Close all not; Tell awaited before a close, or a
  * close made by Tell; the closing text changed by a word; focus moved on a live change; a row that goes away when its
  * session goes idle; Tell writing the Restart control's told mark; a third "Quit anyway" button; a sentence on screen.
  */
@@ -422,20 +423,52 @@ describe('only sessions the close would end are rows', () => {
     expect(byTest('keep-running-chips')).not.toBeNull()
   })
 
-  it('Update and restart: a session the update keeps is not a row; one it ends is', async () => {
+  // Round 2 (the orchestrator's decision on the check's MAJOR, overruling the design's D3 for an update only): at an
+  // update, Close all ends EVERY session at once, the ones the update would keep included (main lets go of nothing
+  // and kills the held sessions: update-handlers.ts installAndRestart, app-wiring.ts releaseHeldTerminalsForUpdate).
+  // So a kept session that works is a row; Close all takes the danger tint; Keep running, which keeps it, does not.
+  it('Update and restart: a session the update keeps is still a row, as Close all ends it; Close all is tinted, Keep running is not', async () => {
     calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
     show('a', S.BUSY)
     show('b', S.BUSY)
     await open('update', [A, B])
-    // Both local agents are kept by the update (main says so): no row, and the footer is not tinted.
-    expect(rows()).toHaveLength(0)
+    // Both local agents are kept by Keep running (main says so), and both are rows.
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
+    expect(byTest('keep-running-kept')!.textContent).toBe('2 kept')
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(true)
     expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+    // The row says it is kept as a kept chip does (its title and label; no new word, nothing drawn).
+    expect(rowOf('a').getAttribute('title')).toMatch(/, kept$/)
     act(() => { root.unmount() })
     root = createRoot(container)
+    // An update that keeps none: the same rows, and both buttons tinted (each would end them).
     calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
     await open('update', [A, B])
     expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(true)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+    expect(rowOf('a').getAttribute('title')).not.toMatch(/kept/)
     expect(container.querySelector('h2')!.textContent).toBe('Update and restart')
+  })
+
+  it('Update and restart: a kept session with background tasks only is a row, and tints neither button', async () => {
+    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    show('a', TWO_TASKS)
+    show('b', S.READY)
+    await open('update', [A, B])
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a'])
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(false)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+  })
+
+  it('Update and restart: a session its machine keeps is never a row, as neither button ends it', async () => {
+    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    show('k', S.BUSY)
+    show('a', S.READY)
+    await open('update', [KEPT, A])
+    expect(rows()).toHaveLength(0)
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(false)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
   })
 
   it('Update and restart: the rows are drawn when main has answered; focus goes to the first Tell then, if the keyboard was left where it opened', async () => {
