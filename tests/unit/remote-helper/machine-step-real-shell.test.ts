@@ -33,7 +33,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { MACHINE_STEP_WRAPPER, POST_CONNECT_ENV, SUDO_ENV, machineStepLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { stepStartEnv } from '../../helpers/step-start-env'
+import { STEP_START_MS, stepStartEnv, timedStart } from '../../helpers/step-start-env'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -202,13 +202,15 @@ if (WIN) describe('the machine step on the real Windows shells (CPC39)', () => {
   for (const [outer, present] of [['powershell', true], ['pwsh', HAS_PWSH]] as const) {
     if (!present) continue
     describe(outer === 'powershell' ? 'Windows PowerShell' : 'PowerShell 7', () => {
-      it('a clean command ends with 0, a failing cmdlet with 1, a thrown error with 1, exit 4 with 4; the command is no argument', () => {
-        expect(start(outer, 'Get-Date | Out-Null').r.status).toBe(0)
-        const failing = start(outer, `Get-Item -LiteralPath '${path.join(base, 'no such file')}'`)
+      it('a clean command ends with 0, a failing cmdlet with 1, a thrown error with 1, exit 4 with 4; the command is no argument; each start takes under 10 s', () => {
+        // Each start is timed: a Windows PowerShell with no module analysis cache analyses the machine's module folders at its first cmdlet, 17 to 35 s a start.
+        const quick = (what: string, command: string) => timedStart(`${outer}: ${what}`, STEP_START_MS, () => start(outer, command))
+        expect(quick('a clean command', 'Get-Date | Out-Null').r.status).toBe(0)
+        const failing = quick('a failing cmdlet', `Get-Item -LiteralPath '${path.join(base, 'no such file')}'`)
         expect(failing.r.status, `${failing.r.stdout}${failing.r.stderr}`).toBe(1)
         expect(JSON.stringify(failing.spec.argv)).not.toContain('no such file')
-        expect(start(outer, "throw 'x'").r.status).toBe(1)
-        expect(start(outer, 'exit 4').r.status).toBe(4)
+        expect(quick('a thrown error', "throw 'x'").r.status).toBe(1)
+        expect(quick('exit 4', 'exit 4').r.status).toBe(4)
       }, 180_000)
     })
   }

@@ -25,3 +25,22 @@ export function stepStartEnv(source: NodeJS.ProcessEnv, own: Record<string, stri
   }
   return { ...keep, Path: `${path.win32.join(systemRoot, 'System32')};${nodeFolder}`, ...own }
 }
+
+/**
+ * The most a step's shell may take to start and run a trivial command in these rows. A Windows PowerShell 5.1 with a module
+ * analysis cache starts one in well under a second; one that has to analyse the machine's module folders takes 17 to 35 s a
+ * start, and the row's own limit (180 s) hid it. Never raised to make a row pass.
+ */
+export const STEP_START_MS = 10_000
+
+/**
+ * Runs one start of a step's shell and fails when it took STEP_START_MS or more, naming the start and its time. `now` is the clock
+ * (milliseconds), a parameter so the check can be read without a slow start.
+ */
+export function timedStart<T>(what: string, limitMs: number, run: () => T, now: () => number = () => performance.now()): T {
+  const from = now()
+  const value = run()
+  const took = now() - from
+  if (took >= limitMs) throw new Error(`${what} took ${Math.round(took)} ms to start and end, the limit is ${limitMs} ms`)
+  return value
+}
