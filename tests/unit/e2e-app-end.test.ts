@@ -13,7 +13,7 @@ import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, parsePosixRunning, parseWindowsRunning, readAppEnd, survivorLines, survivors, taskkillPids, watchClose,
+  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
   type EndedChild, type Running,
 } from '../e2e/helpers/app-end'
 
@@ -166,6 +166,41 @@ describe('survivors', () => {
   })
 })
 
+describe('the vision browser the app started in a session of its own (Linux and macOS)', () => {
+  // On Linux and macOS the e2e close ends the app by its process group (process.kill(-pid)). The vision
+  // browser is started `detached: true` (vision-manager.ts launchBrowser), which there is a session and a
+  // group of its own, so the group kill misses it; once the app is gone it is handed to init, so it must be
+  // found by its parent chain BEFORE the kill. It is the app's main browser process, named by its own flags
+  // (buildBrowserLaunchArgs): a debug port and a profile folder `<chrome|edge>-debug-<port>`.
+  const MAIN = '/opt/google/chrome/chrome --remote-debugging-port=9322 --remote-debugging-address=127.0.0.1 --user-data-dir=/tmp/chrome-debug-9322 --no-first-run --no-default-browser-check --headless=new --disable-gpu --window-position=-32000,-32000'
+  const RENDERER = '/opt/google/chrome/chrome --type=renderer --user-data-dir=/tmp/chrome-debug-9322 --headless --lang=en-US'
+  const of = { appPid: APP, since: T0, self: SELF, orphans: 1 }
+
+  it('knows the main process by its own flags, and not its other processes, the user\'s own browser or an editor that names the folder', () => {
+    expect(isVisionBrowserMain(proc(1500, APP, 'chrome', 5_000, MAIN))).toBe(true)
+    expect(isVisionBrowserMain(proc(1500, APP, 'msedge', 5_000, MAIN.replace('chrome-debug', 'edge-debug')))).toBe(true)
+    expect(isVisionBrowserMain(proc(1501, 1500, 'chrome', 5_000, RENDERER))).toBe(false)
+    expect(isVisionBrowserMain(proc(1600, 1, 'chrome', 5_000, '/opt/google/chrome/chrome --remote-debugging-port=9222 --user-data-dir=/home/a/.config/google-chrome'))).toBe(false)
+    expect(isVisionBrowserMain(proc(1601, 1, 'vim', 5_000, 'vim /tmp/chrome-debug-9322/notes'))).toBe(false)
+  })
+
+  it('finds the browser under the app (read before the kill, while its parent runs), and no other', () => {
+    const rows = [
+      proc(1, 0, 'init', -900_000), proc(SELF, 1, 'node', -60_000), proc(APP, SELF, 'electron'),
+      proc(1500, APP, 'chrome', 5_000, MAIN), proc(1501, 1500, 'chrome', 5_000, RENDERER), // the app's own
+      proc(1600, 2000, 'chrome', 5_000, MAIN), // another app's (its parent is neither the app nor ended)
+      proc(1700, 1, 'chrome', 5_000, '/opt/google/chrome/chrome --remote-debugging-port=9222 --user-data-dir=/home/a/.config/google-chrome'), // the user's
+      proc(2000, SELF, 'electron'),
+    ]
+    expect(visionBrowsersUnder(rows, of).map((r) => r.pid)).toEqual([1500])
+  })
+
+  it('finds none once the app is gone: its browser was handed to init, and is the next reading\'s, not this one\'s', () => {
+    const rows = [proc(1, 0, 'init', -900_000), proc(1500, 1, 'chrome', 5_000, MAIN)]
+    expect(visionBrowsersUnder(rows, of)).toEqual([])
+  })
+})
+
 describe('readAppEnd', () => {
   const scrub = (s: string): string => s.replace(/secret/g, '<x>')
   const run = async (c: Child, list: () => Promise<Running[]>, waitMs = 1): Promise<{ came: boolean; said: string[] }> => {
@@ -220,6 +255,15 @@ describe('readAppEnd', () => {
 describe('the close helper', () => {
   const src = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8').replace(/\r\n/g, '\n')
   const fn = src.slice(src.indexOf('export async function closeIsolatedApp'), src.indexOf('/** Best-effort recursive size'))
+
+  it('reads the vision browsers under the app before the tree kill and ends them after it (Linux and macOS)', () => {
+    const kill = src.slice(src.indexOf('function killProcessTree'), src.indexOf('/** When this app instance started'))
+    const order = ['visionBrowsersUnder(', 'killTree(pid)', 'process.kill(-b.pid'].map((s) => kill.indexOf(s))
+    expect(order.every((i) => i >= 0), kill).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(kill, 'only on Linux and macOS').toMatch(/process\.platform === 'win32'/)
+    expect(fn).toContain('killProcessTree(pid, ')
+  })
 
   it('watches before the close, reads after the tree kill, and before the data dir goes; it ends nothing the reading names', () => {
     const order = ['watchClose(child)', 'a.app.close()', 'killProcessTree(pid)', 'a.app.process().kill()', 'await readAppEnd(', 'fs.rmSync(a.dataDir'].map((s) => fn.indexOf(s))
