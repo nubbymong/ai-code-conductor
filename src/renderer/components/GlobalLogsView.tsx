@@ -111,6 +111,8 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const instantSearch = useRef(false)
   const retryNext = useRef(false)
   const lastTotal = useRef(0)
+  /** The total above is a count read from a list (not the 0 it starts with, nor one a build has not given). */
+  const totalRead = useRef(false)
   const searchRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLElement>(null)
   const onScreen = useSurfaceOnScreen()
@@ -342,8 +344,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   }
 
   // The count beside the title keeps its last value while the list is read again (a chip, a Retry).
-  if (groups) lastTotal.current = groups.reduce((n, g) => n + g.count, 0)
+  if (groups) { lastTotal.current = groups.reduce((n, g) => n + g.count, 0); totalRead.current = true }
   const total = lastTotal.current
+  // Delete all names the count only while it is known: a list never read (the build is not done, or no log service answered: Logging turned on in a run
+  // that started with it off) or one that cannot be read now has no count, and a 0 there would be untrue (the same rule as the Settings group's dialog).
+  const totalKnown = totalRead.current && list.kind !== 'failed'
   const open = openId !== null ? known[openId] : undefined
   const now = Date.now()
   const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
@@ -445,7 +450,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
       {ask && (
         <DeleteDialog
           all={ask === 'all'}
-          name={ask === 'all' ? countOf(total, 'conversation') : open?.title ?? 'Conversation'}
+          name={ask === 'all' ? (totalKnown ? countOf(total, 'conversation') : 'All conversations') : open?.title ?? 'Conversation'}
           busy={busy}
           failed={askFailed}
           onConfirm={() => void confirmDelete()}
