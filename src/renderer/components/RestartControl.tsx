@@ -40,7 +40,7 @@ import { tabRunStamp } from './TabToast'
 import { HeldReconnect, RemoteReconnect } from './RemoteRestartControl'
 import { useHeldLinkStore } from '../utils/heldLink'
 import { remoteProgramName, updateInstalledOnScreen } from '../lib/remoteProgramRestart'
-import { readSign } from '../lib/sessionSign'
+import { readSign, type SessionSign, type SignReadOptions } from '../lib/sessionSign'
 import { machineCliVersion } from '../utils/hostProviderAccounts'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
@@ -77,10 +77,14 @@ const TICK_MARK = (
   </svg>
 )
 
-/** Whether the tab runs a turn now and how many background tasks it holds: the one reader of the close dialog's rows
- *  (lib/sessionSign.ts), never session.status, which nothing sets to working (QWARN40). */
-function tabSign(s: Session): { working: boolean; background: number } {
-  const sign = readSign({ id: s.id, provider: s.provider, shellOnly: s.shellOnly, transient: s.transient, neverStarted: s.neverStarted, ptyExited: s.ptyExited })
+/** The tab's sign: the one reader of the close dialog's rows (lib/sessionSign.ts), never session.status, which nothing
+ *  sets to working (QWARN40). `opts`: the screen just read, and the last sign (readSign). */
+function tabSign(s: Session, opts?: SignReadOptions): SessionSign {
+  return readSign({ id: s.id, provider: s.provider, shellOnly: s.shellOnly, transient: s.transient, neverStarted: s.neverStarted, ptyExited: s.ptyExited }, opts)
+}
+
+/** Whether a sign says a turn runs now, and how many background tasks it holds. */
+function busyOf(sign: SessionSign): { working: boolean; background: number } {
   return sign.kind === 'live' ? { working: sign.working, background: sign.background } : { working: false, background: 0 }
 }
 
@@ -92,9 +96,12 @@ function useScreenSigns(session: Session, provider: Session['provider'], harness
   latest.current = session
   useEffect(() => {
     if (!harness) { setSigns({ onScreen: false, background: 0, working: false }); return }
+    let last: SessionSign | undefined
     const read = () => {
+      // One read of the screen a pass serves both readers: the update notice and the state (QWARN40 round 2).
       const lines = readSessionScreen(sessionId)
-      const next = { onScreen: updateInstalledOnScreen(provider, lines), ...tabSign(latest.current) }
+      last = tabSign(latest.current, { lines, prev: last })
+      const next = { onScreen: updateInstalledOnScreen(provider, lines), ...busyOf(last) }
       setSigns((prev) => (prev.onScreen === next.onScreen && prev.background === next.background && prev.working === next.working ? prev : next))
     }
     read()
@@ -220,7 +227,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       // now (read afresh, as the warning's chip is).
       busy: () => {
         if (!harness) return false
-        const now = tabSign(latestSession.current)
+        const now = busyOf(tabSign(latestSession.current))
         return now.working || now.background > 0
       },
     })

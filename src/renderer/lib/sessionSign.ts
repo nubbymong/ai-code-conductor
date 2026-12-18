@@ -93,6 +93,9 @@ export interface SignReadOptions {
    *  read between a batch's hand-over and its parse answers no screen for a moment, and its chip (and the close
    *  dialog's tint) would otherwise flip to output moving. */
   prev?: SessionSign
+  /** The tab's screen as the caller has just read it, so one read serves two readers (the Restart warning's update
+   *  notice and its state: components/RestartControl.tsx); absent, the screen is read here, quietly. */
+  lines?: readonly ScreenLine[] | null
 }
 
 /** The sign of one open tab now. While the tab's link is not up (stores/tabLinkStore.ts: re-attaching to a kept
@@ -105,7 +108,7 @@ export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = 
   const active = useActiveStore.getState()
   const moving = active.activeIds.has(tab.id)
   if (useTabLinkStore.getState().links[tab.id]) return signOf(tab, { lines: null, title: null, moving, subflow: false })
-  const lines = quietScreenRead(() => readSessionScreen(tab.id))
+  const lines = opts.lines !== undefined ? opts.lines : quietScreenRead(() => readSessionScreen(tab.id))
   const prev = opts.prev
   if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return prev
   return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id) })
