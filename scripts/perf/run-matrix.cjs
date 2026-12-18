@@ -153,12 +153,12 @@ function parseOptions(argv) {
   if (day && drawing) throw new Error('--day and --drawing are two runs: give one')
   for (const name of ['--draw-switches', '--draw-trace']) if (!drawing && argv.includes(name)) throw new Error(`${name} needs --drawing`)
   const probes = argv.includes('--probes') || day || drawing
-  const DEF = day ? DAY.defaults : drawing ? DRAWING.defaults : probes ? DEFAULTS.probes : DEFAULTS.b1
-  const ablate = list('--ablate', DEF.ablate).filter((s) => s !== 'none')
+  const D = day ? DAY.defaults : drawing ? DRAWING.defaults : probes ? DEFAULTS.probes : DEFAULTS.b1
+  const ablate = list('--ablate', D.ablate).filter((s) => s !== 'none')
   for (const s of ablate) if (!OFF_SETTING[s]) throw new Error(`--ablate: ${s} is not one of none, ${Object.keys(OFF_SETTING).join(', ')}`)
-  const n = opt('--n', DEF.n)
+  const n = opt('--n', D.n)
   const at = (name, d) => counts(name, d === '=n' ? n : d)
-  const loadRaw = String(opt('--load', DEF.load)).trim()
+  const loadRaw = String(opt('--load', D.load)).trim()
   let load = null
   if (loadRaw !== 'off') {
     // Checked as gen-sessions.cjs takes it (the staging root it passes is only needed there).
@@ -177,23 +177,23 @@ function parseOptions(argv) {
     appExe,
     label,
     ns: counts('--n', n),
-    settle: num('--settle', DEF.settle),
-    window: num('--window', DEF.window, { min: 1 }),
-    modeSettle: num('--mode-settle', DEF.modeSettle),
+    settle: num('--settle', D.settle),
+    window: num('--window', D.window, { min: 1 }),
+    modeSettle: num('--mode-settle', D.modeSettle),
     interval: num('--interval', 5, { min: 1, int: true }),
     profile: num('--profile', 60),
-    profileAt: at('--profile-at', DEF.profileAt),
+    profileAt: at('--profile-at', D.profileAt),
     ab: num('--ab', 60),
-    abAt: at('--ab-at', DEF.abAt),
+    abAt: at('--ab-at', D.abAt),
     abGap: num('--ab-gap', 15),
     ablate,
     ablateN: counts('--ablate-n', '25')[0],
     ablateSettle: num('--ablate-settle', 300),
     sidecarMs: num('--sidecar-ms', 5000, { min: 200 }),
     load,
-    focusAt: at('--focus-at', DEF.focusAt),
-    fillAt: at('--fill-at', DEF.fillAt),
-    starts: num('--starts', DEF.starts, { int: true }),
+    focusAt: at('--focus-at', D.focusAt),
+    fillAt: at('--fill-at', D.fillAt),
+    starts: num('--starts', D.starts, { int: true }),
     out: opt('--out', null),
     day,
     drawing,
@@ -201,8 +201,8 @@ function parseOptions(argv) {
   if (drawing) {
     o.drawTrace = num('--draw-trace', DRAWING.traceSec)
     const ids = list('--draw-switches', DRAWING.switches)
-    o.drawSwitches = ids.length === 1 && ids[0] === 'all' ? D.SWITCHES.map((s) => s.id) : ids.filter((s) => s !== 'none')
-    for (const id of o.drawSwitches) D.switchOf(id)
+    o.drawSwitches = ids.length === 1 && ids[0] === 'all' ? DRAW.SWITCHES.map((s) => s.id) : ids.filter((s) => s !== 'none')
+    for (const id of o.drawSwitches) DRAW.switchOf(id)
   }
   if (day) {
     o.dayMinutes = num('--day-minutes', DAY.minutes, { min: 1 })
@@ -402,7 +402,7 @@ const P = require('./lib/probes.cjs')
 const FRZ = require('./lib/freezes.cjs')
 const AL = require('./lib/applog.cjs')
 const { traceEvents } = require('./lib/trace-events.cjs')
-const D = require('./lib/drawing.cjs')
+const DRAW = require('./lib/drawing.cjs')
 
 let opts = null
 const PORT = Number(process.env.CCC_PERF_PORT) || 9333

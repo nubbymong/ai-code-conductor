@@ -47,8 +47,8 @@ const path = require('path')
 const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
-const D = require('./lib/drawing.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
+const DRAW = require('./lib/drawing.cjs')
 
 /** A processor's name with its whitespace squeezed. */
 const squeeze = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '')
@@ -1175,10 +1175,10 @@ function buildsCli(argv) {
   // A dispatch of the drawing part alone has no cell of the table for stable: its own tables stand alone.
   const drawingOnly = drawing.length > 0 && builds.every((b) => !b.probes.length && !b.day.length)
   const md = drawingOnly ? [`# What draws the window: ${builds.map((b) => b.label).join(', ')}`, '', ...(argv.includes('--quick') ? ['A quick check: the harness runs. Not to be quoted.', ''] : [])] : renderStable(builds, { quick: argv.includes('--quick') })
-  if (drawing.length) md.push('', ...D.renderDrawing(drawing))
+  if (drawing.length) md.push('', ...DRAW.renderDrawing(drawing))
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
-  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...D.compareSwitches(r.readings) })) } : {}) }, null, 1))
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...DRAW.compareSwitches(r.readings) })) } : {}) }, null, 1))
   console.log(md.join('\n'))
 }
 
@@ -1205,7 +1205,7 @@ function main() {
   const pooledWith = folders.length > 1 ? { runs: folders.length, first: path.basename(folders[0].json.dir) } : null
   folders.forEach((f, i) => {
     const md = renderFolder(f.record, f.json, serviceMap, { functions, pooledWith })
-    if (f.json.drawing) md.push('', ...D.renderDrawing(f.json.drawing))
+    if (f.json.drawing) md.push('', ...DRAW.renderDrawing(f.json.drawing))
     if (i === 0 && folders.length > 1) md.push(...renderSpread(folders))
     fs.writeFileSync(path.join(f.json.dir, 'report.json'), JSON.stringify(f.json, null, 1))
     fs.writeFileSync(path.join(f.json.dir, 'report.md'), md.join('\n') + '\n')

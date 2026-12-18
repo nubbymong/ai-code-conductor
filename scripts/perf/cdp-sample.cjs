@@ -31,7 +31,7 @@ const fs = require('fs')
 const http = require('http')
 const path = require('path')
 const PP = require('./lib/page-probes.cjs')
-const D = require('./lib/drawing.cjs')
+const DRAW = require('./lib/drawing.cjs')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -358,8 +358,8 @@ async function traceWindow(seconds, pid, kind = 'counts', p = port(), { open = n
   } finally {
     browser.close()
   }
-  const nodes = kind === 'counts' ? {} : await withPage((cdp) => nameNodes(cdp, D.nodeIdsOf(events, pid)), p, open).catch(() => ({}))
-  return { kind, events: events.length, ...D.summariseTrace(events, { pid, seconds, nodes }) }
+  const nodes = kind === 'counts' ? {} : await withPage((cdp) => nameNodes(cdp, DRAW.nodeIdsOf(events, pid)), p, open).catch(() => ({}))
+  return { kind, events: events.length, ...DRAW.summariseTrace(events, { pid, seconds, nodes }) }
 }
 
 /** lib/drawing.cjs describeNode for each of a trace's node ids that is still in the page. */
@@ -369,7 +369,7 @@ async function nameNodes(cdp, ids) {
   for (const id of ids) {
     try {
       const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: id, objectGroup: 'ccc-perf' })
-      const r = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: String(D.describeNode), returnByValue: true })
+      const r = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: String(DRAW.describeNode), returnByValue: true })
       if (r.result && r.result.value) out[id] = r.result.value
     } catch { /* the node is gone: the trace's own name stands */ }
   }
@@ -401,17 +401,17 @@ async function layersOf(p = port(), { open = null, waitMs = 1500 } = {}) {
  * release(), which puts everything back as it was and closes the session.
  */
 async function holdSwitch(id, p = port(), { open = null } = {}) {
-  const s = D.switchOf(id)
+  const s = DRAW.switchOf(id)
   const cdp = await openPage(p, open)
   try {
-    const on = await evaluate(cdp, PP.call(D.markParts, ['document'], [s.needs, s.hide || '', D.cssOf(s), D.STYLE_ID, D.HIDDEN_ATTR, s.whole || '']))
+    const on = await evaluate(cdp, PP.call(DRAW.markParts, ['document'], [s.needs, s.hide || '', DRAW.cssOf(s), DRAW.STYLE_ID, DRAW.HIDDEN_ATTR, s.whole || '']))
     if (!on || !on.nodes) { cdp.close(); return { id, nodes: 0, release: async () => null } }
     if (s.reduce) await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     let released = null
     const release = () => {
       released = released || (async () => {
         if (s.reduce) await cdp.send('Emulation.setEmulatedMedia', { features: [] }).catch(() => {})
-        const off = await evaluate(cdp, PP.call(D.unmarkParts, ['document'], [D.STYLE_ID, D.HIDDEN_ATTR])).catch((e) => ({ error: e.message }))
+        const off = await evaluate(cdp, PP.call(DRAW.unmarkParts, ['document'], [DRAW.STYLE_ID, DRAW.HIDDEN_ATTR])).catch((e) => ({ error: e.message }))
         cdp.close()
         return off
       })()
