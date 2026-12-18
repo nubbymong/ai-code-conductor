@@ -158,6 +158,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
         const from = e.mergedFrom
         const into = e.conversationId
         setOpenId((cur) => (cur === from ? into : cur))
+        // The page keys the open conversation by its id, so the one that took it is mounted afresh, and a match the reader
+        // picked earlier is still the page's jump. The mount before it took that jump: it is not taken again (it would
+        // read the window around the old match and take the reader back to a line they may have left). A match picked
+        // after this is a new request, and is taken.
+        setJump((j) => (j && !j.taken ? { ...j, taken: true } : j))
       }
       if (timer) return
       timer = setTimeout(() => {

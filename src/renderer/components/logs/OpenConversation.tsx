@@ -57,7 +57,13 @@ async function askRename(conversationId: number, name: string): Promise<{ title:
   }
 }
 
-export interface JumpRequest { runId: number; idx: number; seq: number }
+export interface JumpRequest {
+  runId: number
+  idx: number
+  seq: number
+  /** An earlier mount of the open conversation took this request already (it was mounted again for the conversation that took it): not taken again. */
+  taken?: true
+}
 
 /** What the open conversation shows: its messages, or the list of its tools or of its files. */
 type Show = 'messages' | 'tools' | 'files'
@@ -128,7 +134,7 @@ export default function OpenConversation({ conversationId, title, live, changed,
 
   // A jump is taken once: a page that was hidden has this effect set up again when
   // it is shown (PageHost), and the reader is not taken back to a place they left.
-  const taken = useRef<number | null>(null)
+  const taken = useRef<number | null>(jumpRequest?.taken ? jumpRequest.seq : null)
   useEffect(() => {
     if (!jumpRequest || taken.current === jumpRequest.seq) return
     taken.current = jumpRequest.seq
