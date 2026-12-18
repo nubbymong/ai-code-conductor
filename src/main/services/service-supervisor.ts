@@ -139,7 +139,6 @@ export class ServiceSupervisor {
         ...this.health,
         inFlight: m.inFlight,
         eventsTotal: m.eventsTotal,
-        dropsTotal: m.dropsTotal,
         throughputPerSec,
         childLoopStallsLastMin: m.stallsLastMin,
         lastHeartbeatAt: ts,

@@ -172,9 +172,10 @@ const EVERY_COUNTER: readonly Counter[] = ['pid', 'uptime', 'inFlight', 'restart
  *  nobody counts is never shown as a real zero. The MCP server's keeper
  *  (2.1.3-beta.38) keeps the time of its last start and counts its
  *  relaunches. The Session helper row is This computer's card, whose Up is
- *  the one its holders report. */
+ *  the one its holders report. The Hooks gateway row has no Trimmed since
+ *  2.1.3-beta.40: nothing keeps a hook event now, so nothing is trimmed. */
 const COUNTERS_KEPT: Record<ServiceId, readonly Counter[]> = {
-  hooks: EVERY_COUNTER,
+  hooks: ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'throughput', 'childStalls'],
   logging: ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'trimmed', 'throughput'],
   tokenomics: ['pid', 'uptime', 'inFlight', 'restarts', 'events'],
   watchdog: ['uptime', 'inFlight', 'events'],

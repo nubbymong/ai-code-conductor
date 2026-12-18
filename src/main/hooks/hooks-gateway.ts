@@ -133,9 +133,11 @@ export interface HookReplySource {
 export interface HooksGatewayOptions {
   defaultPort?: number
   /** Where the window's view of an event goes (HOOKS_EVENT: a HookEventSignal,
-   *  about 100 bytes: hookEventSignal). Absent in the hooks process, which has no
-   *  window: it hands each whole entry to its parent through `subscribe`. */
-  emit?: (channel: string, payload: unknown) => void
+   *  about 100 bytes: hookEventSignal). Required, so a construction that forgets
+   *  it cannot send the window nothing in silence (the send drops errors). The
+   *  hooks process, which has no window, passes one that does nothing and hands
+   *  each whole entry to its parent through `subscribe`. */
+  emit: (channel: string, payload: unknown) => void
   /**
    * Logs v2 (Task 8): the earliest + exact transcript discovery source. Claude
    * Code's hook POSTs carry `transcript_path` on every event (incl. SessionStart).
@@ -302,11 +304,9 @@ export class HooksGateway {
   // in-process fail-open instance; the child runs in its own process with its own
   // module scope). eventsTotal is per-instance. If two gateways are ever
   // instantiated in ONE process, inFlight would be shared across them.
-  // dropsTotal is the older events a ring trimmed: since 2.1.3-beta.40 no event
-  // is kept, so nothing is trimmed and it reads 0 (the Services row still has
-  // the figure).
-  metrics(): { inFlight: number; eventsTotal: number; dropsTotal: number } {
-    return { inFlight: hooksInFlight, eventsTotal: this._eventsTotal, dropsTotal: 0 }
+  // (There is no count of trimmed events: since 2.1.3-beta.40 no event is kept.)
+  metrics(): { inFlight: number; eventsTotal: number } {
+    return { inFlight: hooksInFlight, eventsTotal: this._eventsTotal }
   }
 
   unregisterSession(sessionId: string): void {
@@ -669,7 +669,7 @@ export class HooksGateway {
     this.fanOut(entry) // forward to channel subscribers (synchronous -- subscribers must not block the ingest path)
 
     try {
-      this.emit?.(IPC.HOOKS_EVENT, hookEventSignal(entry))
+      this.emit(IPC.HOOKS_EVENT, hookEventSignal(entry))
     } catch {
       /* webContents destroyed — spec §Error handling says drop silently */
     }

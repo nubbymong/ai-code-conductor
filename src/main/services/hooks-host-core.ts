@@ -21,7 +21,7 @@ export interface HooksGatewayHostFace {
   unregisterSession(sid: string): void
   start(portOverride?: number): Promise<HooksGatewayStatus>
   stop(): Promise<void>
-  metrics(): { inFlight: number; eventsTotal: number; dropsTotal: number }
+  metrics(): { inFlight: number; eventsTotal: number }
   hasSecret(sid: string): boolean
   /** Every event the gateway takes, whole and redacted, in the order taken. */
   subscribe(cb: (e: HookEvent) => void): () => void
@@ -47,6 +47,9 @@ export interface CreateHooksHostOptions {
 export function createHooksHost(transport: HostTransport, opts?: CreateHooksHostOptions): HooksHost {
   const createGateway = opts?.createGateway ?? ((o: HooksGatewayOptions) => new HooksGateway(o))
   const gateway = createGateway({
+    // The hooks process has no window: nothing is sent from here. Each entry goes to
+    // the parent through the subscription below, whole (bounded to ~8 KB).
+    emit: () => {},
     // Logs v2 (Task 8): forward the lifted transcript path to main's binder. The
     // gateway lives in this child process, so the path travels over the transport
     // (like events) rather than calling the binder directly.
@@ -86,7 +89,7 @@ export function createHooksHost(transport: HostTransport, opts?: CreateHooksHost
       const m = gateway.metrics()
       transport.post({
         type: 'health',
-        inFlight: m.inFlight, eventsTotal: m.eventsTotal, dropsTotal: m.dropsTotal,
+        inFlight: m.inFlight, eventsTotal: m.eventsTotal,
         stallsLastMin: monitor.stallsLastMin(),
       })
     }, 1000)

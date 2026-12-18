@@ -47,7 +47,8 @@ import type {
   AccountLogFolderOpenResult,
 } from '../../shared/types'
 import type { HookEventSignal, HooksGatewayStatus } from '../../shared/hook-types'
-export type { HookEvent, HookEventKind, HookEventSignal, HooksGatewayStatus } from '../../shared/hook-types'
+// The renderer is told the small signal (about 100 bytes), never the whole event: the whole event and its kinds are not renderer types.
+export type { HookEventSignal, HooksGatewayStatus } from '../../shared/hook-types'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../../shared/account-web-session'
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
