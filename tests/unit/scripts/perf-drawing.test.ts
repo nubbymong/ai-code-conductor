@@ -447,7 +447,7 @@ describe('where the drawing part runs, and the legs it takes', () => {
     expect(readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')).toMatch(/G\.testVmRefusal\(\{[^}]*drawing: opts\.drawing/)
     const readme = readFileSync(join(PERF, 'README.md'), 'utf8').replace(/\r\n/g, '\n')
     const section = readme.slice(readme.indexOf('## What draws the window'), readme.indexOf('\n## ', readme.indexOf('## What draws the window') + 5))
-    expect(section).toMatch(/the drawing part runs only on a GitHub-hosted Windows runner/)
+    expect(section).toMatch(/the drawing part runs only on a GitHub-hosted Windows runner/i)
   })
 
   it('takes a part for a leg of one round each only when the part is one of its own names, not a name every object has', () => {

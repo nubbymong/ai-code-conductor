@@ -71,7 +71,8 @@
 //                        ends the day, and a reading at rest follows)
 //   --day-rest 10        minutes at rest before the last reading
 //
-// --drawing runs what draws the window instead (2.1.3-beta.40, DRAW40; README.md, "What draws the window"):
+// --drawing runs what draws the window instead (2.1.3-beta.40, DRAW40; README.md, "What draws the window"), only on a GitHub-hosted
+// Windows runner (not the test VM):
 // at each --n (default 1,10) one run of busy tabs under the probes' load and counters. A reading of the
 // window as it is with a trace of it, then each suspect taken away in the running app (lib/drawing.cjs
 // SWITCHES) for one window, with a reading as it is after each. A switch this build has nothing for is
@@ -751,12 +752,10 @@ async function doRun(run, stage) {
       if (i > 0 && phase.mode !== run.phases[i - 1].mode) gen(['--mode', phase.mode])
       await switchOff()
       if (phase.draw && phase.draw.switch) {
-        drawSwitch = await cdp.holdSwitch(phase.draw.switch, PORT)
-        log(`switch ${phase.draw.switch}: ${drawSwitch.nodes} nodes${drawSwitch.hidden ? `, ${drawSwitch.hidden} parts hidden` : ''}`)
-        if (!drawSwitch.nodes) {
-          // This build has nothing for it to take away: not read, and nor is the as-is reading after it.
-          runRec.notApplied = (runRec.notApplied || []).concat(phase.draw.switch)
-          drawSwitch = null
+        drawSwitch = (await DRAW.putSwitchOn(phase.draw.switch, (id) => cdp.holdSwitch(id, PORT), runRec)).hold
+        log(`switch ${phase.draw.switch}: ${drawSwitch ? `${drawSwitch.nodes} nodes${drawSwitch.hidden ? `, ${drawSwitch.hidden} parts hidden` : ''}` : 'not read'}`)
+        if (!drawSwitch) {
+          // This build has nothing for it to take away, or it could not be put on (runRec says which): not read, and nor is the as-is reading after it.
           i++
           continue
         }
@@ -933,7 +932,7 @@ async function cli() {
   }
   const machine = process.platform === 'win32' ? G.machineModel() : {}
   const processor = process.platform === 'win32' ? G.processorName() : null
-  const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, ...machine })
+  const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, drawing: opts.drawing, ...machine })
   if (refusal) throw new S.StageRefusal(refusal)
   const stage = S.resolveStage(process.env)
   if (!opts.prepare) S.ensureMarker(stage.ROOT, { create: false })

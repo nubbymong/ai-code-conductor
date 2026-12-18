@@ -24,6 +24,25 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v)
 
 /** The attribute a hidden part carries while its switch is on. */
 const HIDDEN_ATTR = 'data-perf-hidden'
+/**
+ * A drawing phase's switch put on, for run-matrix.cjs: `hold` is the call that does it (cdp-sample.cjs holdSwitch, or a
+ * stand-in) and `record` the run's record. Returns { hold } when it is on. A build with nothing for the switch to take
+ * away is recorded as not applied, and a switch that could not be put on (the page did not answer) as an error of the run
+ * and not as that: either way the run goes on with the next switch, and { hold: null } says this one is not read.
+ */
+async function putSwitchOn(id, hold, record) {
+  let held
+  try {
+    held = await hold(id)
+  } catch (e) {
+    record.errors = [...(record.errors || []), `switch ${id}: ${e.message}`]
+    return { hold: null }
+  }
+  if (held && held.nodes) return { hold: held }
+  record.notApplied = [...(record.notApplied || []), id]
+  return { hold: null }
+}
+
 /** The style element the switches write into. */
 const STYLE_ID = 'ccc-perf-switch'
 
@@ -413,4 +432,4 @@ function renderTrace(trace, causes) {
   return md
 }
 
-module.exports = { SWITCHES, renderDrawing, FIGURES, HIDDEN_ATTR, STYLE_ID, switchOf, cssOf, markParts, unmarkParts, describeNode, nodeLabel, covered, summariseTrace, nodeIdsOf, compareSwitches }
+module.exports = { putSwitchOn, SWITCHES, renderDrawing, FIGURES, HIDDEN_ATTR, STYLE_ID, switchOf, cssOf, markParts, unmarkParts, describeNode, nodeLabel, covered, summariseTrace, nodeIdsOf, compareSwitches }

@@ -42,6 +42,8 @@ const PARTS = Object.freeze(['probes', 'day', 'drawing'])
 /** The parts that are ONE leg for every build in turn on one runner: how many rounds each runs. A drawing run
  *  reads the window as it is before and after every switch, so its spread is its own. */
 const ONE_LEG = Object.freeze({ probes: 2, drawing: 1 })
+/** The rounds of a part that is one leg for every build, or null: only a part of that name, never one every object has (toString). */
+const oneLegRounds = (part) => (Object.hasOwn(ONE_LEG, part) ? ONE_LEG[part] : null)
 const MAX_BUILDS = 3
 const PRODUCT = 'AI Code Conductor'
 const DEFAULT_BUILDS = '2.1.2,2.1.3-beta.39'
@@ -106,8 +108,8 @@ function planLegs(env, pins = loadPins()) {
   const kind = quick ? 'quick' : 'full'
   const legs = []
   for (const part of parts) {
-    if (ONE_LEG[part]) {
-      const rounds = ONE_LEG[part]
+    const rounds = oneLegRounds(part)
+    if (rounds) {
       const timeoutMinutes = rounds * builds.length * (part === 'probes' ? PROBES_RUN_MINUTES : DRAWING_RUN_MINUTES)[kind] + LEG_SETUP_MINUTES
       if (timeoutMinutes > MAX_LEG_MINUTES) throw new Error(`the ${part} leg of ${builds.length} builds needs ${timeoutMinutes} minutes: more than the ${MAX_LEG_MINUTES} a leg may have`)
       legs.push({
@@ -468,7 +470,7 @@ async function main(argv) {
     const rounds = Number(argOf(argv, '--rounds'))
     if (!Number.isInteger(rounds) || rounds < 1 || rounds > 4) throw new Error('--rounds must be 1 to 4')
     const part = argOf(argv, '--part', false) || 'probes'
-    if (!ONE_LEG[part]) throw new Error(`--part must be one of ${Object.keys(ONE_LEG).join(', ')}`)
+    if (!oneLegRounds(part)) throw new Error(`--part must be one of ${Object.keys(ONE_LEG).join(', ')}`)
     const r = await runProbesLeg({ part, order, rounds, quick: argv.includes('--quick'), temp: argOf(argv, '--temp'), keep: argOf(argv, '--keep'), artifactDir: argOf(argv, '--artifact-dir', false), env: process.env })
     if (r.failures.length) throw new Error(`${r.failures.length} turn${r.failures.length === 1 ? '' : 's'} failed: ${r.failures.join('; ')}${r.stopped ? ` (stopped at ${r.stopped})` : ''}`)
   } else if (cmd === 'report') {
@@ -484,7 +486,7 @@ async function main(argv) {
   }
 }
 
-module.exports = { loadPins, planLegs, probesSchedule, runProbesLeg, uninstallBuild, cleanupAfterFailedInstall, installerUrl, sha256File, verifyInstaller, fetchPinned, installPinned, findInstalledApp, installedApps, matrixArgs, runEnv, PARTS, CANDIDATE, MAX_LEG_MINUTES }
+module.exports = { oneLegRounds, loadPins, planLegs, probesSchedule, runProbesLeg, uninstallBuild, cleanupAfterFailedInstall, installerUrl, sha256File, verifyInstaller, fetchPinned, installPinned, findInstalledApp, installedApps, matrixArgs, runEnv, PARTS, CANDIDATE, MAX_LEG_MINUTES }
 
 if (require.main === module) {
   main(process.argv.slice(2)).catch((e) => { console.error('ci-measure: ' + (e && e.message ? e.message : e)); process.exit(1) })
