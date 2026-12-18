@@ -178,6 +178,17 @@ describe('how the choices read', () => {
     expect(filled('shown')).toBe(false)
   })
 
+  // Settings draws every control's keyboard focus as the strong ring (focus-ring-strong); the translucent .focus-ring is for the
+  // other pages (settings-select-focus.test.ts holds the whole file to it, and caught this row once).
+  it('draws the strong keyboard focus ring Settings draws, not the translucent one', () => {
+    setPins({ '*': false })
+    renderGeneral()
+    for (const c of ['hidden', 'shown'] as const) {
+      expect(button(c).className).toMatch(/(^|\s)focus-ring-strong(\s|$)/)
+      expect(button(c).className).not.toMatch(/(^|\s)focus-ring(\s|$)/)
+    }
+  })
+
   it('is two buttons that take the room their words need, not a bordered track across the column', () => {
     setPins({ '*': false })
     renderGeneral()
