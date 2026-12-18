@@ -182,7 +182,9 @@ describe('Resume: what a new tab needs', () => {
   it('the file gone: a new tab can start from the words only where the harness of the conversation carries them, and the head is told which', async () => {
     fake.places.set(1, place({ summary: 'We added the form.' }))
     expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).toMatchObject({ fileThere: false, canStartFrom: true })
-    register((provider) => provider !== 'claude')
+    // (the conversation's harness is not among those that carry the words)
+    const carriers = new Set<string>(['some-other-harness'])
+    register((provider) => carriers.has(provider))
     // not carried: said without reading a row, and with no text even when it is asked for (a tab could not open with it)
     fake.calls = []
     const head = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })

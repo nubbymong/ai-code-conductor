@@ -37,6 +37,8 @@ import { useConfigStore } from '../../../../src/renderer/stores/configStore'
 import { useTokenomicsStore } from '../../../../src/renderer/stores/tokenomicsStore'
 import { useSessionStore } from '../../../../src/renderer/stores/sessionStore'
 import { PROVIDER_IDS } from '../../../../src/shared/providers'
+import { useSettingsStore } from '../../../../src/renderer/stores/settingsStore'
+import { CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS } from '../../../../src/renderer/lib/claudeOff'
 
 const UUID_NEW = '22222222-2222-4222-8222-222222222222'
 const UUID_OLD = '11111111-1111-4111-8111-111111111111'
@@ -267,12 +269,19 @@ describe('Resume', () => {
     expect(isOff(resume(c))).toBe(false)
   })
 
-  it('a config of a harness that is switched off is off, with the tag beside the button and the long reason as its title', async () => {
-    useConfigStore.setState({ configs: [CONFIGS[0], { ...CONFIGS[1], provider: 'codex' }] as any })
-    resumeTarget.mockResolvedValue({ ...TARGET, provider: 'codex' })
-    const c = await mount()
-    // whichever of the two is off in this test's settings, a reason is given (or the button is on: the gate is the launch hook's own)
-    if (isOff(resume(c))) expect(why(c).length).toBeGreaterThan(0)
+  it('a harness that is switched off is off, with its tag beside the button and the long reason as its title', async () => {
+    const settings = useSettingsStore.getState().settings as Record<string, unknown>
+    settings.claudeEnabled = false
+    try {
+      const c = await mount()
+      expect(isOff(resume(c))).toBe(true)
+      expect(why(c)).toBe(CLAUDE_OFF_WORDS)
+      expect(resume(c).title).toBe(CLAUDE_OFF_LAUNCH_REASON)
+      await click(resume(c))
+      expect(launch).not.toHaveBeenCalled()
+    } finally {
+      delete settings.claudeEnabled
+    }
   })
 
   it('off, without a reason, until the target is read; a read that failed leaves it on (the press asks again and says Failed)', async () => {
