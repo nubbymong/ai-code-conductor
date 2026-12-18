@@ -129,7 +129,12 @@ points; each is fixed, or said not to be a problem, here. Every fix is a red com
 - **The switch** is a group named View of two pressed buttons, both reached by Tab, as the mockup says (no arrow
   keys); 24 px high; the page's e2e spec reads it so.
 - **The pane**: logging off is said in the page's words with the page's Turn on (only for the global switch); a pane
-  opened during the one-time build asks again when the build ends.
+  opened during the one-time build asks again when the build ends. Left for a later lane: Turn on takes the pane out of its
+  off state at once, but indexing resumes only for sessions started after (turning a switch on applies to those), so a
+  session that main refused or stopped while it was off shows "No conversation detected yet. Watching ..." and is never
+  indexed. LOGS40 PR 4 added a second way into the same state, Turn on for an assistant's Index row on a pane whose
+  assistant is off. The later lane keeps a "starts with the next session" state for such a session, or offers Turn on
+  only where it takes effect.
 - **The home folder** is marked by the worker on an open conversation, a list row and a match, as it is on a project
   group, and named so; the facts row says hours as `h`; a long path in Files loses its start; the rest row has an
   empty count; a tool call reads the same line in Chat as in Plain.

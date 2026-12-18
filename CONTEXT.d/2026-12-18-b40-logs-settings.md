@@ -95,7 +95,9 @@ surfaces (ebe165537).
 - **The harness switch reaches the session pane.** `LogsPane` takes `providerIndexingOff` (moved to
   `shared/logs-retention.ts`, re-exported by `should-register-run.ts` so main and its tests are unchanged) into its
   logging-off state, so a pane of an assistant whose Index row is off says it is off (and Turn on turns that row
-  on) instead of saying it is watching.
+  on) instead of saying it is watching. Turn on leaves the off state at once but indexing resumes only for sessions
+  started after, as with the global switch's Turn on; the gap is recorded beside that one in the Logs reading fragment,
+  for a later lane.
 - **Dialogs are modal.** The Keep for dialog and the Logs page's Delete dialog (now one `logs/DeleteDialog.tsx`,
   shared with the group's Delete all) use `useFocusTrap` (Tab stays in, focus returns to the control that opened
   it) and start on Cancel, never on the red Delete; Escape, Cancel and the close glyph are off while an export or a
