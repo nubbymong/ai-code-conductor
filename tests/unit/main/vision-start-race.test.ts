@@ -122,7 +122,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: log.error, logWarn: vi.fn() }))
 
 const {
-  launchBrowser, killSpawnedBrowser, stopGlobalVision, startGlobalVision, maybeAutoRelaunchBrowser,
+  launchBrowser, killSpawnedBrowser, stopGlobalVision, startGlobalVision, maybeAutoRelaunchBrowser, VisionManager,
   _setVisionOwnerPortsForTest, _setCdpForTest, _resetAutoRelaunchForTest, resetVisionRelaunchBreaker,
 } = await import('../../../src/main/vision-manager')
 const { startVisionAtBoot, applyVisionSwitch, _resetVisionSwitchForTest } = await import('../../../src/main/vision-switch')
@@ -430,6 +430,78 @@ describe('the heartbeat relaunch that lands during a start the user made', () =>
     await until(() => sys.execFiles.length === 1)
     killSpawnedBrowser()
     await stopGlobalVision()
+  })
+})
+
+describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a Stop whose manager stop is slow, and a start that begins after the Stop did', (platform, chrome) => {
+  // A Stop awaits its manager's stop before it ends the browser it finds tracked. A Start browser
+  // that begins in that time and completes first is wanted: the Stop must end only a browser made
+  // by a start older than the Stop, never the newer start's.
+  const holdManagerStop = (): { release: () => void; restore: () => void } => {
+    const gate = sys.makeGate()
+    const original = VisionManager.prototype.stop
+    const spy = vi.spyOn(VisionManager.prototype, 'stop').mockImplementation(async function (this: InstanceType<typeof VisionManager>) {
+      await gate.promise
+      return original.call(this)
+    })
+    return { release: gate.release, restore: () => { gate.release(); spy.mockRestore() } }
+  }
+  const startManager = async (): Promise<void> => {
+    _setCdpForTest(() => Promise.reject(new Error('no browser')))
+    await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
+  }
+  beforeEach(() => {
+    setPlatform(platform)
+    sys.present = new Set([HELPER, chrome])
+  })
+
+  it('ends the browser an older start made (control)', async () => {
+    const older = await begin()
+    expect(older.ok).toBe(true)
+    await startManager()
+    await stopGlobalVision()
+    expect(browsersRunning()).toEqual([])
+    expect(recordText()).toBeNull()
+  })
+
+  it('leaves the browser that a start made after the Stop began, and ends it only at the quit', async () => {
+    await startManager()
+    const slow = holdManagerStop()
+    try {
+      const stopping = stopGlobalVision()
+      const newer = await begin()
+      expect(newer.ok).toBe(true)
+      slow.release()
+      await stopping
+      const made = (newer as { pid: number }).pid
+      expect(browsersRunning(), 'the newer start\'s browser still runs').toEqual([made])
+      if (platform === 'win32') expect(recordText()).toBe(`{"pid":${made},"created":"${sys.procs.get(made)}"}\n`)
+      expect(sys.procs.get(BYSTANDER)).toBe(BYSTANDER_CREATED)
+      killSpawnedBrowser()
+      expect(browsersRunning()).toEqual([])
+      expect(recordText()).toBeNull()
+    } finally {
+      slow.restore()
+    }
+  })
+
+  it('still ends the older start\'s browser and leaves the newer start\'s when both are there', async () => {
+    const older = await begin()
+    expect(older.ok).toBe(true)
+    await startManager()
+    const slow = holdManagerStop()
+    try {
+      const stopping = stopGlobalVision()
+      const newer = await begin() // ends the older browser itself, as a relaunch does
+      expect(newer.ok).toBe(true)
+      slow.release()
+      await stopping
+      expect(browsersRunning()).toEqual([(newer as { pid: number }).pid])
+    } finally {
+      slow.restore()
+    }
+    killSpawnedBrowser()
+    expect(browsersRunning()).toEqual([])
   })
 })
 
