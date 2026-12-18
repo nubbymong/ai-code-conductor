@@ -700,10 +700,14 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     try {
       await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as any, () => null)
       // MAX_RELAUNCH_ATTEMPTS is 4: four attempts go ahead, the fifth trips the breaker.
+      // Each relaunch ends before the next attempt: the heartbeat's relaunch does not begin while
+      // a start is running, and in the app the ticks are 30 s apart and a cooldown of 15 s or more
+      // separates two relaunches.
       let attempts = 0
       for (let i = 0; i < 4; i++) {
         _clearRelaunchCooldownForTest()
         if (maybeAutoRelaunchBrowser(9222)) attempts++
+        await settle()
       }
       expect(attempts).toBe(4)
       _clearRelaunchCooldownForTest()

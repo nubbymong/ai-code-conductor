@@ -691,6 +691,13 @@ let spawnedBrowser: TrackedBrowser | null = null
  *  started, and says so with VisionStartCancelledError. */
 let startGeneration = 0
 
+/** How many browser starts are running now (launchBrowser, until it ends
+ *  however it ends). The heartbeat's relaunch (maybeAutoRelaunchBrowser) does
+ *  not begin while one is: Start browser clears the relaunch cooldown, so a
+ *  tick of the heartbeat during that start would otherwise begin a relaunch
+ *  at once, take a newer number, and cancel the user's own start. */
+let startsRunning = 0
+
 /** The check for a browser in the place of one that exited at its start
  *  (trackBrowserInItsPlace), while it runs: the browser it is for, and its
  *  answer (the browser it tracked in its place, or null). A Stop that comes
@@ -753,6 +760,10 @@ export function maybeAutoRelaunchBrowser(debugPort: number): boolean {
   const cfg = globalConfig
   if (!cfg || cfg.debugPort !== debugPort) return false
   if (relaunchDisabled) return false
+  // A start is still making ready (the user's Start browser, or an earlier
+  // relaunch): the tick that finds the browser not answering yet is not a
+  // reason to start another, which would cancel it. The next tick looks again.
+  if (startsRunning > 0) return false
   const now = Date.now()
   if (now - lastAutoRelaunchAt < relaunchBackoffMs()) return false
   lastAutoRelaunchAt = now
@@ -1455,8 +1466,21 @@ async function endBrowserOfOvertakenStart(started: { pid: number; created: strin
   }
 }
 
+/** A browser start, from the line that takes its number to the line that ends it,
+ *  however it ends. The heartbeat's relaunch does not begin while one runs
+ *  (maybeAutoRelaunchBrowser), so it never overtakes a start that is still
+ *  making ready. */
 export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: number, url?: string, headless: boolean = true): Promise<{ pid: number; command: string }> {
   const mine = ++startGeneration
+  startsRunning++
+  try {
+    return await runStart(mine, browser, debugPort, url, headless)
+  } finally {
+    startsRunning--
+  }
+}
+
+async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: number, url: string | undefined, headless: boolean): Promise<{ pid: number; command: string }> {
   const tmpDir = process.env.TEMP || process.env.TMP || os.tmpdir()
   const profileDir = path.join(tmpDir, `${browser}-debug-${debugPort}`)
   // Relaunch path: end the previous app-started browser first (the app's own
