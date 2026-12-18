@@ -179,6 +179,33 @@ browser answers and starts nothing); tests/unit/main/vision-quit-start.test.ts p
 - Not run on the macOS and Linux legs of CI: the cases for the plain spawn have run with
   `process.platform` faked, on Windows.
 
+### CI on the merged tip (run 50207990187 on 7efc0aa0c, windows_tests and snap_e2e)
+
+Every job that ran was green except Snap e2e (windows-2025): Test part 1 to 4 on windows-2025 and on
+windows-11-arm, Build and native tests on both, Codex CLI minimum and pinned on ubuntu, macOS and
+Windows, and Changelog in sync. 28 jobs were skipped by the workflow's own conditions, among them the
+matrix jobs of the other systems (Test, Paste e2e, Escape stall stress, Helper); nothing in this run ran
+the POSIX close with real processes.
+
+Snap e2e lost D6 NOT LOADED BY THE NEW SNAP (tests/e2e/snap-windows.spec.ts:1620) and nothing else in
+the Snap spec (19 passed, 27 skipped and 11 did not run behind the failed one; the Accounts, window
+motion, tab toast, sidebar, Services shots, Sentinel and later checks all passed). The loss is the known
+baseline of CONTEXT.d/2026-12-17-b40-app-end.md ("CI on the lane's tip, and one test it loses",
+SNAPD740), in a different test: the app exited by itself with code 3221226356 (0xC0000374), the test then
+threw "electronApplication.evaluate: Target page, context or browser has been closed" (the spec's
+loadedModules, line 561, called at 1621), the worker's teardown ran out at 30 s, and the end reading named
+the vision browser the app had started directly ("The session helper is not in this install"): a
+chrome.exe with 12 processes of its own whose parent, pid 9176, no longer ran. The app's log ends at the
+last Snap press and prints no quit line, so the quit path this lane changed (quitTeardown, the start
+counter) did not run; the app was gone before. The same exit code was lost in D7 in run 50183557880,
+before this lane, and in run 50198073622 on c71a6bcab, which does not contain this lane. This is the
+baseline, not a new item; it was recorded and the run went on, and it was not re-run.
+
+What it shows for this lane: a browser the app started directly is left behind when the app dies by
+itself, and nothing ends it afterwards (the app's record is written only for a browser the session
+helper started). That is a crash of the app, not a start overtaken by a quit, a Stop or a newer start,
+so it is outside this change.
+
 ### Review gates
 
 vision-manager.ts starts and ends a process, so ADR-009 applies in spirit: the adversarial pass is
