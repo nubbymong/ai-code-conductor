@@ -284,7 +284,7 @@ export const codexDescriptor: RendererProviderDescriptor = {
     endItThere: 'in your ChatGPT account settings on chatgpt.com',
   },
   // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says; no background count (Codex draws none).
-  turnOnScreen: (lines, title) => codexTurnOnScreen(lines as never, title),
+  turnOnScreen: (lines, title) => codexTurnOnScreen(lines, title),
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
   configForm: codexConfigForm,
