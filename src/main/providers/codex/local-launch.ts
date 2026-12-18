@@ -87,10 +87,12 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
       resumeTarget = held ? { uuid: resumeTarget.uuid, cwd: resolvedCwd } : undefined
     }
     // ADR-009 round 1 (PR 4): an opening question is honoured only on a
-    // launch made as Ask Conductor; on any other it is ignored, and the log
-    // says so in a fixed sentence (never the question).
-    const askQuestion = options?.isAsk === true ? options?.askPrompt : undefined
-    if (options?.askPrompt && options?.isAsk !== true) logWarn(`[pty-manager] Codex ${sessionId}: an opening question on a launch that is not Ask Conductor's is ignored`)
+    // launch made as Ask Conductor, or one that starts from a conversation's
+    // text (startFrom); on any other it is ignored, and the log says so in a
+    // fixed sentence (never the question).
+    const asksOrStarts = options?.isAsk === true || options?.startFrom === true
+    const askQuestion = asksOrStarts ? options?.askPrompt : undefined
+    if (options?.askPrompt && !asksOrStarts) logWarn(`[pty-manager] Codex ${sessionId}: an opening question on a launch that is not Ask Conductor's is ignored`)
     // WP2 PR 4, P4.1 (row 51): the Agent Canvas for this launch, as a Claude
     // session has it (canvas/codex-canvas-launch.ts): the worktree CCC
     // designates from the CONFIGURED folder, and the skills in the account's

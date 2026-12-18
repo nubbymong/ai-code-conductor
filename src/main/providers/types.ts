@@ -645,6 +645,8 @@ export interface LocalLaunchOptions {
   readonly useResumePicker?: boolean
   readonly isAsk?: boolean
   readonly askPrompt?: string
+  /** LOGS40: a new tab that starts from a conversation's text; askPrompt is kept for it as for Ask. */
+  readonly startFrom?: boolean
   readonly codexOptions?: CodexOptions
   readonly codexLaunch?: LocalAccountLaunch
 }
