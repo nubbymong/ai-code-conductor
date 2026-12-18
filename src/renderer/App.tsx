@@ -27,7 +27,7 @@ import { setupClaudeMarkerHost } from './lib/claudePrompt'
 import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
-import { openSettingsHandler, type SettingsTab, type SettingsTabRequest } from './components/SettingsPage'
+import { openSettingsHandler, type SettingsSection, type SettingsTab, type SettingsTabRequest } from './components/SettingsPage'
 import { PageHost, PageBody, type PageActions } from './components/PageHost'
 import SetupDialog from './components/SetupDialog'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
@@ -240,8 +240,8 @@ export default function App() {
   // last one.
   const [pendingSettingsTab, setPendingSettingsTab] = useState<SettingsTabRequest | null>(null)
   const settingsAsks = useRef(0)
-  const askSettingsTab = useCallback((tab: SettingsTab) => {
-    setPendingSettingsTab({ tab, n: ++settingsAsks.current })
+  const askSettingsTab = useCallback((tab: SettingsTab, section?: SettingsSection) => {
+    setPendingSettingsTab({ tab, ...(section ? { section } : {}), n: ++settingsAsks.current })
   }, [])
 
   // Clear the pending tab once SettingsPage has consumed it (i.e. we've

@@ -40,10 +40,11 @@ const logsIcon = (
 const SEARCH_WAIT_MS = 300
 const NO_HITS: PlacedHit[] = []
 
-/** Menu 44: the page's More. Export all is off while one is running (it can take minutes), with its reason. */
-export function logsMenu(act: { exportAll: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
+/** Menu 44: the page's More. Export all is off while one is running (it can take minutes), with its reason. Logging settings opens Settings at the Logs group. */
+export function logsMenu(act: { exportAll: () => void; loggingSettings: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
   return [
     { id: 'export-all', label: 'Export all', run: act.exportAll, why: act.exporting ? 'Exporting' : null },
+    { id: 'logging-settings', label: 'Logging settings', run: act.loggingSettings },
     menuRule('rule'),
     { id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true },
   ]
@@ -380,6 +381,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
               setExporting(true)
               void runExport({ all: true, format: 'markdown', names: exportNames() }, say).finally(() => setExporting(false))
             },
+            loggingSettings: () => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'general', section: 'logs' } })),
             deleteAll: () => setAsk('all'),
             exporting,
           })}
