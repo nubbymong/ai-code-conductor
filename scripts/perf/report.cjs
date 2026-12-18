@@ -1118,7 +1118,7 @@ function renderDrawGuard(t, count) {
   const g = t.drawGuard
   if (!t.draws.some((r) => r.cells.some(Boolean))) return [...md, '', "The window's drawing was not read in any build, so the guard could not run."]
   if (g.more.length) md.push('', `**Draws more than ${g.against}:** ${g.more.map((m) => `${m.build}, ${lower(m.label)}: ${A.fixed(m.mean, 1)} against ${A.fixed(m.base, 1)}`).join('; ')}. The drawing part (\`perf_parts: drawing\`) says what asks for it.`)
-  else if (g.judged > 0) md.push('', g.unread.length ? `No build draws more than ${g.against} by a tenth in the figures that were read.` : `No build draws more than ${g.against} by a tenth.`)
+  else if (g.judged > 0) md.push('', `No build draws more than ${g.against} by more than a tenth, two a second and the spread of either build's runs${g.unread.length ? ', in the figures that were read' : ''}.`)
   if (g.unread.length) md.push('', `Not read, so not judged: ${g.unread.map((u) => `${lower(u.label)} (${u.builds.join(', ')})`).join('; ')}.`)
   if (count > 1 && t.processorState !== null) md.push('', "(!) The guard above compares builds whose probes ran on processors that differ or cannot be shown to be the same, and a count also follows the processor when the window's main thread cannot keep up: read it as a pointer to the drawing part, not as a verdict.")
   return md

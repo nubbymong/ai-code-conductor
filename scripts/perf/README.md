@@ -445,8 +445,10 @@ The probes count the same things in their busy windows (a 20 second trace after 
 "How often the window draws": the frames made, the frames drawn and the layouts a second at 1 and 10 working tabs, with a
 guard under it. The guard holds each build to 2.1.2 when it is in the table (else to the first build) and names a count
 that is over it by more than a tenth, by more than two a second and by more than the spread of either build's runs. A
-pair with no reading on either side is not judged, and the line says so ("Not read, so not judged"): "No build draws more"
-is said only of the pairs that were read, and a table that read no count says the guard could not run. The result is also
+pair with no reading on either side is not judged, and the line says so ("Not read, so not judged"). When nothing is named
+the line gives the whole rule it applied: "No build draws more than 2.1.2 by more than a tenth, two a second and the spread
+of either build's runs", with ", in the figures that were read" added when a pair was not judged. A table that read no
+count says the guard could not run. The result is also
 in stable-notes.json (`table.drawGuard`: against, more, unread, judged). Counts follow the load and the display's refresh
 rate rather than the processor, so they compare across the builds of one table; where the builds' probes ran on different
 processors the guard says it is a pointer, not a verdict. That line is the sign to run this part.
