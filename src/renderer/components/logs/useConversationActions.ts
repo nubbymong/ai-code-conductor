@@ -11,6 +11,7 @@ import { useTokenomicsStore } from '../../stores/tokenomicsStore'
 import { isConfigLaunchBlocked, launchBlockedReason, useLaunchConfig, useLaunchGateSettings, type LaunchGateSettings } from '../../hooks/useLaunchConfig'
 import { harnessName } from '../sidebar/Badges'
 import { PROVIDER_IDS } from '../../../shared/providers'
+import { DEFAULT_PROVIDER_ID } from '../../../shared/providers/ids'
 import type { ExportFormat, ExportRequest, ExportResult, ResumeTarget } from '../../../shared/logs-conversations'
 
 /** How long a word of what a press did stays. */
@@ -75,7 +76,7 @@ function useResumeTarget(conversationId: number, stamp: number, enabled: boolean
 /** The config a conversation last ran on, when it is still one this computer can start it on: the same harness, a local one, not a bare shell. */
 function configFor(configs: readonly TerminalConfig[], target: ResumeTarget): TerminalConfig | undefined {
   if (!target.configId) return undefined
-  return configs.find((c) => c.id === target.configId && (c.provider ?? 'claude') === target.provider && c.sessionType === 'local' && !c.shellOnly)
+  return configs.find((c) => c.id === target.configId && (c.provider ?? DEFAULT_PROVIDER_ID) === target.provider && c.sessionType === 'local' && !c.shellOnly)
 }
 
 /** Why Resume is off: its title ('' for no reason to give, while it is not read), or null when it is on. */

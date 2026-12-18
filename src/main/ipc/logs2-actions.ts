@@ -18,7 +18,7 @@
  */
 import { dialog, shell, clipboard, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
-import { promises as fsp, statSync, existsSync } from 'fs'
+import { promises as fsp } from 'fs'
 import { join, relative, resolve, isAbsolute } from 'path'
 import { IPC } from '../../shared/ipc-channels'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
@@ -65,6 +65,9 @@ function isInside(folder: string, child: string): boolean {
 }
 
 const isDivider = (r: LogRow): boolean => r.kind === 'relaunch' && r.idx < 0
+
+/** Whether something is at the path; asked off the main thread (the ratchet on synchronous calls). */
+const exists = (path: string): Promise<boolean> => fsp.access(path).then(() => true, () => false)
 
 export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow: () => BrowserWindow | null): void {
   const placeOf = async (conversationId: number): Promise<ConversationPlace | null> => ((await query('conversation-place', { conversationId }))[0] as ConversationPlace | undefined) ?? null
@@ -171,7 +174,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
       // a name that is taken (by an earlier one of these, or a file already in the folder) gets a number; no file is written over
       const stem = exportFileName(c.firstTs, c.title)
       let name = `${stem}.md`
-      for (let n = 2; taken.has(name.toLowerCase()) || existsSync(join(folder, name)); n++) name = `${stem} (${n}).md`
+      for (let n = 2; taken.has(name.toLowerCase()) || (await exists(join(folder, name))); n++) name = `${stem} (${n}).md`
       const file = resolve(folder, name)
       if (!isInside(folder, file)) continue // the name is cleaned of every separator; this is the guard behind it
       taken.add(name.toLowerCase())
@@ -192,7 +195,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     if (place.machineId !== null) return { ...base, fileThere: false }
     let fileThere = false
     if (uuid && newest) {
-      try { fileThere = statSync(newest.path).isFile() } catch { /* gone */ }
+      try { fileThere = (await fsp.stat(newest.path)).isFile() } catch { /* gone */ }
     }
     if (fileThere || !wantText) return { ...base, fileThere }
     // the file is gone and the press asked: the words a new tab opens with (the summary the harness kept, else its first prompt and the last messages)
@@ -211,7 +214,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     // only the folder the index holds, only on this computer, only while it is a folder
     if (!place || place.machineId !== null || !cwd || !isLocalAbsolute(cwd)) return { missing: true }
     try {
-      if (!statSync(cwd).isDirectory()) return { missing: true }
+      if (!(await fsp.stat(cwd)).isDirectory()) return { missing: true }
     } catch {
       return { missing: true }
     }
