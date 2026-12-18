@@ -146,20 +146,48 @@ describe('the browsers of the list the close reads, and the time the end has', (
 
   it('ends by pid with its children, in the time the list left of its limit', () => {
     const calls: Array<{ file: string; args: string[]; ms: number }> = []
-    taskkillTree(4_500, (file, args, ms) => calls.push({ file: path.win32.basename(file), args, ms }))(8044)
+    taskkillTree(4_500, (file, args, ms) => calls.push({ file: path.win32.basename(file), args, ms }), () => 1_000)(8044)
     expect(calls).toEqual([{ file: 'taskkill.exe', args: ['/PID', '8044', '/T', '/F'], ms: 4_500 }])
   })
 
   it('starts nothing when the list left no time: it says so, as an end that could not be done', () => {
     const calls: unknown[] = []
-    expect(() => taskkillTree(120, (...a) => calls.push(a))(8044)).toThrow(/no time was left of the list's limit/)
-    expect(() => taskkillTree(-3_000, (...a) => calls.push(a))(8044)).toThrow(/no time was left/)
+    expect(() => taskkillTree(120, (...a) => calls.push(a), () => 1_000)(8044)).toThrow(/no time was left of the list's limit/)
+    expect(() => taskkillTree(-3_000, (...a) => calls.push(a), () => 1_000)(8044)).toThrow(/no time was left/)
     expect(calls).toEqual([])
     const s = system([main(8044, 920)])
-    s.deps.endTree = taskkillTree(0, (...a) => calls.push(a))
+    s.deps.endTree = taskkillTree(0, (...a) => calls.push(a), () => 1_000)
     expect(endVisionLeftovers(visionStarts([LAUNCH, STARTED(920)]), s.say, s.deps)).toEqual([])
     expect(s.said[0]).toMatch(/pid 8044 .* could not be ended: no time was left of the list's limit$/)
     expect(calls).toEqual([])
+  })
+
+  // The list left ONE limit for the end. Two browsers of one start (the started pid and the process it handed over to) share
+  // it: the second end has what the first left, not the whole limit again, so the close keeps its 30 s hook.
+  it('gives each end what is left of one deadline, set when the end begins, and keeps the floor', () => {
+    let t = 1_000
+    const ms: number[] = []
+    const end = taskkillTree(4_500, (_f, _a, limit) => { ms.push(limit); t += 3_000 }, () => t)
+    end(8044)
+    end(8100)
+    expect(ms).toEqual([4_500, 1_500])
+    // What is left of the deadline is under the floor (300 ms): nothing is started, and it says so.
+    let u = 0
+    const calls: number[] = []
+    const two = taskkillTree(4_500, (_f, _a, limit) => { calls.push(limit); u += 4_200 }, () => u)
+    two(8044)
+    expect(() => two(8100)).toThrow(/no time was left of the list's limit/)
+    expect(calls).toEqual([4_500])
+  })
+
+  it('two browsers of one start end in the list\'s limit, not in twice it; the one that finds no time left is said as not ended', () => {
+    let t = 0
+    const asked: Array<[number, number]> = []
+    const s = system([main(920, 1), main(8044, 920)])
+    s.deps.endTree = taskkillTree(4_500, (_f, args, limit) => { asked.push([Number(args[1]), limit]); t += 4_200 }, () => t)
+    expect(endVisionLeftovers(visionStarts([LAUNCH, STARTED(920)]), s.say, s.deps)).toEqual([920])
+    expect(asked).toEqual([[920, 4_500]])
+    expect(s.said[1]).toMatch(/pid 8044 .* could not be ended: no time was left of the list's limit$/)
   })
 })
 
