@@ -24,10 +24,13 @@
 import { execFile } from 'child_process'
 import path from 'path'
 
-/** How long after the tree kill the app's `close` event is waited for. Under any hook's 30 s with the close's own 5 s race, the tree kill and the list. */
+/** How long after the tree kill the app's `close` event is waited for. */
 export const CLOSE_WAIT_MS = 5_000
-/** The process list's own limit. */
-export const END_LIST_LIMIT_MS = 8_000
+/**
+ * The process list's own limit. With it, and the others of closeIsolatedApp each at its limit (the close's 5 s race, the tree kill's 10 s, the wait above,
+ * the data dir's 10 retries of 500 ms), the end stays under the hook's 30 s: 29 s (tests/unit/e2e-app-end.test.ts reads each from its code).
+ */
+export const END_LIST_LIMIT_MS = 4_000
 /** How much of a command line is kept, and how many of the other processes are named. */
 const COMMAND_MAX = 300
 const OTHERS_MAX = 30
