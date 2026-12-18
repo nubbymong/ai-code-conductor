@@ -124,6 +124,26 @@ describe('survivors', () => {
   it('ends on parents that name each other', () => {
     expect(survivors([{ ...proc(7, 8, 'a'), at: 0 }, { ...proc(8, 7, 'b'), at: 0 }], of).parentGone).toHaveLength(2)
   })
+
+  it('does not take the test worker\'s own children for the app\'s, though taskkill\'s line for the app names the worker as its parent', () => {
+    // taskkill /T names the children first and the root last, and the root's line names ITS parent: the worker, which is this process (CI run 50167102938).
+    const ended = taskkillPids([
+      'SUCCESS: The process with PID 1202 (child process of PID 1200) has been terminated.',
+      'SUCCESS: The process with PID 1200 (child process of PID 1000) has been terminated.',
+      `SUCCESS: The process with PID ${APP} (child process of PID ${SELF}) has been terminated.`, '',
+    ].join('\r\n'))
+    expect(ended).toEqual([1202, 1200, 1000, SELF])
+    const rows = [
+      proc(SELF, 1, 'node', -60_000),
+      proc(1500, SELF, 'powershell.exe'), proc(1501, 1500, 'conhost.exe'), // the list's own reader and its console
+      proc(1600, SELF, 'electron.exe'), proc(1601, 1600, 'crashpad_handler.exe'), // another app of the same worker
+      proc(1203, 1202, 'left.exe'), // under the app: its parent is one taskkill named
+    ]
+    const s = survivors(rows, { appPid: APP, ended, since: T0, self: SELF })
+    expect(s.under.map((r) => r.name)).toEqual(['left.exe'])
+    expect(s.parentGone).toEqual([])
+    expect(s.others).toEqual([])
+  })
 })
 
 describe('readAppEnd', () => {
