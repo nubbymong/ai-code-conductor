@@ -403,6 +403,25 @@ describe('Windows: an end that cannot tell, for the browser of a start that was 
     expect(sys.procs.get(BYSTANDER)).toBe(BYSTANDER_CREATED)
   })
 
+  it('is recorded while its end runs, so an exit in the middle of the end leaves the next start-up something to end it by', async () => {
+    const gate = holdHelper()
+    const start = begin()
+    await until(() => sys.execFiles.length === 1)
+    const [started] = browsersRunning()
+    const expected = recordOf(started)
+    sys.runCount = 0
+    sys.runGate = sys.makeGate()
+    sys.runGateAt = 1
+    killSpawnedBrowser() // the quit's end: nothing is tracked yet, so it ends nothing
+    gate.release()
+    await until(() => sys.runCount === 1) // the overtaken start's own end is under way, held
+    expect(recordText(), 'the record names the browser while its end has not answered').toBe(expected)
+    sys.runGate.release()
+    expect(await start).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(browsersRunning()).toEqual([])
+    expect(recordText(), 'a definite answer removes it').toBeNull()
+  })
+
   it('is neither tracked nor recorded over the browser of a newer start', async () => {
     const gate = holdHelper()
     const older = begin()
