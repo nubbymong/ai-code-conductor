@@ -7,7 +7,7 @@
  * the test handle's tickNow() — fully deterministic, no fake timers. Fresh tmp
  * dir per test (mkdtempSync) — NEVER touches real paths.
  */
-import { mkdtempSync, rmSync, writeFileSync, appendFileSync, statSync, openSync, readSync, closeSync } from 'fs'
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync, statSync, existsSync, openSync, readSync, closeSync } from 'fs'
 import { join } from 'path'
 import { homedir, tmpdir } from 'os'
 import Database from 'better-sqlite3'
@@ -1672,6 +1672,85 @@ describe('transcripts-worker', () => {
         { idx: 0, kind: 'message', content: 'alpha' },
         { idx: 1, kind: 'message', content: 'beta' },
       ])
+    })
+  })
+
+  // LOGS40 PR 4: Keep for through the worker and a real file: an ended conversation older than the age is deleted, the
+  // one still being written is not, the file is checkpointed after, and it is done in steps, not on a timer.
+  describe('LOGS40 PR 4: Keep for', () => {
+    const OLD = '2020-01-01T00:00:00.000Z'
+    const counts = (): { conversations: number; messages: number; runs: number } =>
+      inspect((raw) => ({
+        conversations: (raw.prepare('SELECT COUNT(*) AS c FROM conversations').get() as { c: number }).c,
+        messages: (raw.prepare('SELECT COUNT(*) AS c FROM messages').get() as { c: number }).c,
+        runs: (raw.prepare('SELECT COUNT(*) AS c FROM runs').get() as { c: number }).c,
+      }))
+    function seedOld(h: Harness, sessionId: string, endIt: boolean): void {
+      h.send({ type: 'run-start', meta: { sessionId, configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+      const path = join(dir, `${sessionId}.jsonl`)
+      writeFileSync(path, jl('user', `question of ${sessionId}`, OLD) + jl('assistant', `answer of ${sessionId}`, OLD))
+      h.send({ type: 'transcript-bind', sessionId, path, confidence: 'exact' })
+      h.worker.tickNow()
+      if (endIt) h.send({ type: 'run-end', sessionId, ts: 200, status: 'exited' })
+    }
+
+    it('a word of 30 days deletes the ended conversation that is older, and not the one still being written; the file is checkpointed after', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      seedOld(h, 'ended', true)
+      seedOld(h, 'live', false)
+      for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+      expect(counts()).toMatchObject({ conversations: 2, messages: 4, runs: 2 })
+      h.send({ type: 'retention', days: 30 })
+      for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
+      expect(counts()).toEqual({ conversations: 1, messages: 2, runs: 1 })
+      expect(inspect((raw) => raw.prepare('SELECT content FROM messages ORDER BY idx').all())).toEqual([{ content: 'question of live' }, { content: 'answer of live' }])
+      // the log is flushed into the file
+      expect(existsSync(`${dbPath}-wal`) ? statSync(`${dbPath}-wal`).size : 0).toBe(0)
+      // the people who had the list open are told it changed
+      expect(h.out.some((m) => m.type === 'new-messages' && (m as { built?: true }).built === true && m.count === 0)).toBe(true)
+    })
+
+    it('control: with Forever (no word, or null) nothing is deleted, however many steps are asked for', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      seedOld(h, 'ended', true)
+      for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+      for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
+      h.send({ type: 'retention', days: null })
+      for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
+      expect(counts()).toMatchObject({ conversations: 1, messages: 2 })
+    })
+
+    it('it is applied as a conversation is read at its last time: a conversation written today is not older than 30 days', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      h.send({ type: 'run-start', meta: { sessionId: 'fresh', configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100 } })
+      const path = join(dir, 'fresh.jsonl')
+      const now = new Date().toISOString()
+      writeFileSync(path, jl('user', 'a question from today', now) + jl('assistant', 'an answer from today', now))
+      h.send({ type: 'transcript-bind', sessionId: 'fresh', path, confidence: 'exact' })
+      h.worker.tickNow()
+      h.send({ type: 'run-end', sessionId: 'fresh', ts: 200, status: 'exited' })
+      for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+      h.send({ type: 'retention', days: 30 })
+      for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
+      expect(counts()).toMatchObject({ conversations: 1, messages: 2 })
+    })
+
+    it('Size is the file\'s pages; Reclaim space, with room on the drive, answers the sizes before and after, the second no larger', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      seedOld(h, 'ended', true)
+      const q = (id: number, kind: string): Record<string, number | boolean> => {
+        h.send({ type: 'query', id, kind, args: {} })
+        return (h.out.find((m) => m.type === 'query-result' && m.id === id) as { rows: Array<Record<string, number | boolean>> }).rows[0]
+      }
+      const size = q(1, 'storage')
+      expect(size.bytes).toBeGreaterThan(0)
+      const r = q(2, 'reclaim')
+      expect(r).toMatchObject({ before: expect.any(Number), after: expect.any(Number) })
+      expect(r.after as number).toBeLessThanOrEqual(r.before as number)
     })
   })
 

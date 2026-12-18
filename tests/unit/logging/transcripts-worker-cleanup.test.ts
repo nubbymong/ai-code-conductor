@@ -35,7 +35,13 @@ const fake = vi.hoisted(() => ({
   build: ((_maxRuns: number) => ({ state: 'done', runs: 0 })) as (maxRuns: number) => unknown,
   /** Whether the file says the build is done (what the groups answer reads). */
   built: true as boolean,
-  reclaim: ((_hasRoom: (needBytes: number) => boolean) => ({ state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })) as (hasRoom: (needBytes: number) => boolean) => unknown,
+  reclaim: ((_hasRoom: (needBytes: number) => boolean) => ({ state: 'done', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })) as (hasRoom: (needBytes: number) => boolean) => unknown,
+  /** LOGS40 PR 4: Keep for. The (cutoff, max) each pruneOlderThan was called with and what it answers, the checkpoints, the export lists asked. */
+  pruneCalls: [] as Array<{ cutoff: number; max: number }>,
+  prune: ((_cutoff: number, _max: number) => ({ deleted: 0, deletedMessages: 0, more: false })) as (cutoff: number, max: number) => unknown,
+  checkpoints: 0,
+  exportCutoffs: [] as Array<number | undefined>,
+  storageNows: [] as number[],
 }))
 
 vi.mock('../../../src/main/logging/transcripts-db', () => ({
@@ -78,7 +84,10 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
     closeRunSpans: () => {},
     findTranscript: () => null,
     nameLiveConversation: () => false,
-    checkpoint: () => {},
+    checkpoint: () => { fake.checkpoints++ },
+    pruneOlderThan: (cutoff: number, max: number) => { fake.pruneCalls.push({ cutoff, max }); return fake.prune(cutoff, max) },
+    exportList: (cutoff?: number) => { fake.exportCutoffs.push(cutoff); return [] },
+    storage: (now: number) => { fake.storageNows.push(now); return { bytes: 4096, conversations: 3, older: { 365: 0, 90: 1, 30: 2 } } },
     close: () => {},
   }),
 }))
@@ -136,10 +145,12 @@ const append = (path: string, ...lines: string[]): void => {
 beforeEach(() => {
   fake.runs = []; fake.trs = []; fake.msgs = []; fake.next = 1
   fake.stepCalls = []; fake.reclaimCalls = []; fake.buildCalls = []; fake.buildBudgets = []
+  fake.pruneCalls = []; fake.checkpoints = 0; fake.exportCutoffs = []; fake.storageNows = []
+  fake.prune = () => ({ deleted: 0, deletedMessages: 0, more: false })
   fake.build = () => ({ state: 'done', runs: 0 })
   fake.built = true
   fake.step = () => ({ state: 'done', removed: 0 })
-  fake.reclaim = () => ({ state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })
+  fake.reclaim = () => ({ state: 'done', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })
   files = new Map()
 })
 afterEach(() => {
@@ -629,5 +640,198 @@ describe('the one-time conversation build, paced by the worker (LOGS40)', () => 
       vi.advanceTimersByTime(0)
       expect(fake.buildCalls).toHaveLength(1)
     })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// LOGS40 PR 4: Settings, Logs group. Keep for is applied by the worker in steps, at the start and when the setting
+// changes, never on a timer; Size and Reclaim space are read and run by the worker too (the SQL itself is in the native
+// tests: transcripts-db.native.test.ts, transcripts-cleanup.native.test.ts, transcripts-worker.native.test.ts).
+// ---------------------------------------------------------------------------
+describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4)', () => {
+  const DB = '/data/transcripts.db'
+  const DAY = 86_400_000
+  const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
+  const MiB = 1024 * 1024
+  const builtNotices = (out: Out[]) => out.filter((m) => m.type === 'new-messages' && (m as { built?: true }).built === true)
+  const retentionLogs = (out: Out[]) => logs(out).filter((m) => m.startsWith('[retention]'))
+  const ask = (send: (m: In) => void, out: Out[], id: number, kind: string, args: Record<string, unknown>): { rows?: unknown[]; error?: string } => {
+    send({ type: 'query', id, kind, args })
+    const ok = out.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] } | undefined
+    if (ok) return { rows: ok.rows }
+    const bad = out.find((m) => m.type === 'error' && m.id === id) as { message: string } | undefined
+    return { error: bad?.message }
+  }
+  /** A worker whose conversation build is over (the prune waits for it), with the clock at NOW. */
+  function bootBuilt() {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    const b = boot({ dbPath: DB })
+    vi.advanceTimersByTime(1)
+    return b
+  }
+
+  it('with no word nothing is pruned, however long the worker runs (never on a timer)', () => {
+    bootBuilt()
+    vi.advanceTimersByTime(48 * 3_600_000)
+    expect(fake.pruneCalls).toEqual([])
+  })
+
+  it('a word of 90 days: the first step is the next turn, with the cutoff of now minus 90 days and a few conversations', () => {
+    const { send } = bootBuilt()
+    send({ type: 'retention', days: 90 })
+    expect(fake.pruneCalls).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(fake.pruneCalls).toHaveLength(1)
+    expect(fake.pruneCalls[0].cutoff).toBe(NOW - 90 * DAY)
+    expect(fake.pruneCalls[0].max).toBeGreaterThan(0)
+    expect(fake.pruneCalls[0].max).toBeLessThanOrEqual(16)
+  })
+
+  it('it goes a step a turn, with the cutoff of the start; the file is checkpointed once, at the end, with one notice, one line and one health beat', () => {
+    const { send, out } = bootBuilt()
+    const answers = [{ deleted: 2, deletedMessages: 40, more: true }, { deleted: 2, deletedMessages: 10, more: true }, { deleted: 1, deletedMessages: 5, more: false }]
+    fake.prune = () => answers.shift() ?? { deleted: 0, deletedMessages: 0, more: false }
+    const beatsBefore = out.filter((m) => m.type === 'health').length
+    send({ type: 'retention', days: 90 })
+    vi.advanceTimersByTime(1)
+    expect(fake.pruneCalls).toHaveLength(1)
+    expect(fake.checkpoints).toBe(0)
+    vi.setSystemTime(NOW + 3_600_000)
+    vi.advanceTimersByTime(1)
+    expect(fake.pruneCalls).toHaveLength(2)
+    expect(fake.checkpoints).toBe(0)
+    expect(builtNotices(out)).toHaveLength(0)
+    vi.advanceTimersByTime(1)
+    expect(fake.pruneCalls).toHaveLength(3)
+    expect(new Set(fake.pruneCalls.map((c) => c.cutoff))).toEqual(new Set([NOW - 90 * DAY]))
+    expect(fake.checkpoints).toBe(1)
+    expect(builtNotices(out)).toHaveLength(1)
+    expect(retentionLogs(out)).toEqual(['[retention] removed 5 conversations older than 90 days'])
+    expect(out.filter((m) => m.type === 'health').length).toBe(beatsBefore + 1)
+    // and then nothing, however long: never on a timer
+    vi.advanceTimersByTime(48 * 3_600_000)
+    expect(fake.pruneCalls).toHaveLength(3)
+    expect(fake.checkpoints).toBe(1)
+  })
+
+  it('nothing older: no checkpoint, no notice, no line', () => {
+    const { send, out } = bootBuilt()
+    send({ type: 'retention', days: 30 })
+    vi.advanceTimersByTime(1)
+    expect(fake.pruneCalls).toHaveLength(1)
+    expect(fake.checkpoints).toBe(0)
+    expect(builtNotices(out)).toHaveLength(0)
+    expect(retentionLogs(out)).toEqual([])
+  })
+
+  it('Forever (null) stops a chain that is going, and starts none', () => {
+    const { send } = bootBuilt()
+    fake.prune = () => ({ deleted: 1, deletedMessages: 1, more: true })
+    send({ type: 'retention', days: 30 })
+    vi.advanceTimersByTime(1)
+    expect(fake.pruneCalls).toHaveLength(1)
+    send({ type: 'retention', days: null })
+    vi.advanceTimersByTime(60_000)
+    expect(fake.pruneCalls).toHaveLength(1)
+    send({ type: 'retention', days: null })
+    vi.advanceTimersByTime(60_000)
+    expect(fake.pruneCalls).toHaveLength(1)
+  })
+
+  it('a shorter word while a chain is going starts it again from the new cutoff, and the old one is not called again', () => {
+    const { send } = bootBuilt()
+    fake.prune = () => ({ deleted: 1, deletedMessages: 1, more: true })
+    send({ type: 'retention', days: 365 })
+    vi.advanceTimersByTime(1)
+    send({ type: 'retention', days: 30 })
+    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(1)
+    const cutoffs = fake.pruneCalls.map((c) => c.cutoff)
+    expect(cutoffs[0]).toBe(NOW - 365 * DAY)
+    expect(cutoffs.slice(1).every((c) => c === NOW - 30 * DAY)).toBe(true)
+    expect(cutoffs.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('a word that is none of 1 year, 90 or 30 days prunes nothing', () => {
+    const { send } = bootBuilt()
+    for (const days of [0, 1, 45, -30, 1e9, Number.NaN, '30', {}]) send({ type: 'retention', days } as unknown as In)
+    vi.advanceTimersByTime(60_000)
+    expect(fake.pruneCalls).toEqual([])
+  })
+
+  it('a word that comes before the conversation build has ended waits for it, and then starts', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    let ended = false
+    fake.build = () => (ended ? { state: 'done', runs: 0 } : { state: 'pending', runs: 1 })
+    fake.built = false
+    const { send } = boot({ dbPath: DB })
+    vi.advanceTimersByTime(1)
+    send({ type: 'retention', days: 90 })
+    vi.advanceTimersByTime(5_000)
+    expect(fake.pruneCalls).toEqual([])
+    ended = true
+    vi.advanceTimersByTime(5)
+    vi.advanceTimersByTime(5)
+    expect(fake.pruneCalls.length).toBeGreaterThanOrEqual(1)
+    expect(fake.pruneCalls[0].cutoff).toBe(NOW - 90 * DAY)
+  })
+
+  it('a step that throws is logged once and ends the chain; the next word starts it again', () => {
+    const { send, out } = bootBuilt()
+    fake.prune = () => { throw new Error('disk I/O error') }
+    send({ type: 'retention', days: 30 })
+    vi.advanceTimersByTime(60_000)
+    expect(fake.pruneCalls).toHaveLength(1)
+    expect(retentionLogs(out)).toEqual(['[retention] stopped: disk I/O error'])
+    fake.prune = () => ({ deleted: 0, deletedMessages: 0, more: false })
+    send({ type: 'retention', days: 30 })
+    vi.advanceTimersByTime(1)
+    expect(fake.pruneCalls).toHaveLength(2)
+  })
+
+  it('storage: the file\'s size and the counts, read at the time of the question', () => {
+    const { send, out } = bootBuilt()
+    expect(ask(send, out, 1, 'storage', {}).rows).toEqual([{ bytes: 4096, conversations: 3, older: { 365: 0, 90: 1, 30: 2 } }])
+    expect(fake.storageNows).toEqual([NOW])
+  })
+
+  it('Export first: the list is the one the delete takes (the same cutoff); with no age it is the whole list; an age that is no choice is refused', () => {
+    const { send, out } = bootBuilt()
+    ask(send, out, 1, 'export-list', { olderThanDays: 90 })
+    ask(send, out, 2, 'export-list', {})
+    expect(fake.exportCutoffs).toEqual([NOW - 90 * DAY, undefined])
+    expect(ask(send, out, 3, 'export-list', { olderThanDays: 45 }).error).toMatch(/olderThanDays/)
+    expect(fake.exportCutoffs).toHaveLength(2)
+  })
+
+  it('Reclaim space: the sizes before and after, a health beat at once; with no room, the room it needs and nothing else', () => {
+    const { send, out } = bootBuilt()
+    fake.reclaim = () => ({ state: 'done', bytesBefore: 5 * MiB, bytesAfter: 3 * MiB, needBytes: 0 })
+    const beats = out.filter((m) => m.type === 'health').length
+    expect(ask(send, out, 1, 'reclaim', {}).rows).toEqual([{ before: 5 * MiB, after: 3 * MiB }])
+    expect(out.filter((m) => m.type === 'health').length).toBe(beats + 1)
+    fake.reclaim = () => ({ state: 'no-room', bytesBefore: 5 * MiB, bytesAfter: 5 * MiB, needBytes: 700 * MiB })
+    const beatsAfter = out.filter((m) => m.type === 'health').length
+    expect(ask(send, out, 2, 'reclaim', {}).rows).toEqual([{ noRoom: true, need: 700 * MiB }])
+    expect(out.filter((m) => m.type === 'health').length).toBe(beatsAfter)
+  })
+
+  it('Reclaim space asks the drive: the database folder and the temp folder both need the room, and none known is no room', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    const free = (n: number) => () => ({ bavail: Math.floor(n / 4096), bsize: 4096 })
+    fake.reclaim = (hasRoom) => (hasRoom(100 * MiB) ? { state: 'done', bytesBefore: 9, bytesAfter: 8, needBytes: 100 * MiB } : { state: 'no-room', bytesBefore: 9, bytesAfter: 9, needBytes: 100 * MiB })
+    for (const [fsOpts, expected] of [
+      [{ statfsSync: free(200 * MiB) }, { before: 9, after: 8 }],
+      [{ statfsSync: free(50 * MiB) }, { noRoom: true, need: 100 * MiB }],
+      [{}, { noRoom: true, need: 100 * MiB }],
+    ] as const) {
+      const b = boot({ dbPath: DB, ...fsOpts })
+      vi.advanceTimersByTime(1)
+      expect(ask(b.send, b.out, 1, 'reclaim', {}).rows).toEqual([expected])
+      b.w.stop()
+    }
   })
 })

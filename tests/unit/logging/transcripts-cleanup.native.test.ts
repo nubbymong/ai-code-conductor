@@ -341,6 +341,29 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(existsSync(`${dbPath}-wal`) ? statSync(`${dbPath}-wal`).size : 0).toBe(0)
   })
 
+  // LOGS40 PR 4: Reclaim space, from Settings, may be asked in any state of the clean-up, not only at 'vacuum'.
+  it('Reclaim space on a file whose clean-up has not finished: with no room it changes nothing; with room it compacts, and the clean-up is still pending', () => {
+    db = openTranscriptsDb(dbPath)
+    expect(meta('cleanup')).toBe('pending')
+    const sizeBefore = statSync(dbPath).size
+    const asked: number[] = []
+    const none = db.reclaimSpace((n) => { asked.push(n); return false })
+    expect(none.state).toBe('no-room')
+    expect(asked).toHaveLength(1)
+    expect(none.needBytes).toBe(asked[0])
+    expect(statSync(dbPath).size).toBe(sizeBefore)
+    expect(inspect((raw) => raw.pragma('auto_vacuum', { simple: true }))).toBe(0)
+    expect(meta('cleanup')).toBe('pending')
+    const done = db.reclaimSpace(() => true)
+    expect(done.state).toBe('done')
+    expect(inspect((raw) => raw.pragma('auto_vacuum', { simple: true }))).toBe(2)
+    expect(meta('cleanup')).toBe('pending') // only the clean-up's own step marks it done
+    // and the clean-up goes on to its end, then reclaims without asking for room again
+    stepToVacuum(db, 1_000_000)
+    expect(db.reclaimSpace(() => { throw new Error('asked') }).state).toBe('done')
+    expect(meta('cleanup')).toBe('done')
+  })
+
   it('a reopen reads done: no marker again, cleanupStep removes nothing, reclaimSpace does nothing', () => {
     db = openTranscriptsDb(dbPath)
     stepToVacuum(db, 1_000_000)
@@ -351,7 +374,10 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     db = openTranscriptsDb(dbPath)
     expect(meta('cleanup')).toBe('done')
     expect(db.cleanupStep(1_000_000)).toEqual({ state: 'done', removed: 0 })
-    expect(db.reclaimSpace(() => true).state).toBe('idle')
+    // LOGS40 PR 4: Reclaim space may be asked any time: a file already compact gives back nothing, and asks for no room.
+    const again = db.reclaimSpace(() => { throw new Error('no room is asked of a file that gives space back') })
+    expect(again).toMatchObject({ state: 'done', needBytes: 0 })
+    expect(again.bytesAfter).toBe(again.bytesBefore)
     expect(count(`SELECT COUNT(*) AS c FROM messages WHERE idx = 9000`)).toBe(1)
     // Pages still leave it out.
     expect(allPages(db, { sessionId: 'sA1' }).some((p) => p.includes(':9000:'))).toBe(false)

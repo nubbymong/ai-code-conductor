@@ -1175,6 +1175,94 @@ describe('transcripts-db', () => {
       })
     })
 
+    // LOGS40 PR 4: Settings, Logs group (Keep for, Size). The set of conversations that are "older than" is one rule, read by the
+    // dialog's count (storage), by Export first (exportList(cutoff)) and by the delete (pruneOlderThan): never one that is live,
+    // and never one the page does not list (no reply).
+    describe('storage and Keep for (LOGS40 PR 4)', () => {
+      const ageOf = (name: string, daysAgo: number): void => {
+        inspect((raw) => raw.prepare('UPDATE conversations SET lastTs = ? WHERE convId = ?').run(NOW - daysAgo * DAY, conv(name)))
+      }
+      /** r1 400 days old, r3 100, r5 40, r6 20, r7 1; r4 is live and 500 days old by its last time. */
+      beforeEach(() => {
+        ageOf('r1', 400); ageOf('r3', 100); ageOf('r5', 40); ageOf('r6', 20); ageOf('r7', 1); ageOf('r4', 500)
+      })
+      const idsOlder = (days: number): number[] => db.exportList(NOW - days * DAY).map((c) => c.conversationId)
+      const stored = (sql: string, ...a: unknown[]): number => (inspect((raw) => raw.prepare(sql).get(...a)) as { c: number }).c
+
+      it('storage: the file\'s size, the conversations a list shows, and how many are older than 1 year, 90 and 30 days (never a live one, never one with no reply)', () => {
+        const s = db.storage(NOW)
+        const shape = inspect((raw) => (raw.pragma('page_count', { simple: true }) as number) * (raw.pragma('page_size', { simple: true }) as number))
+        expect(s.bytes).toBe(shape)
+        expect(s.bytes).toBeGreaterThan(0)
+        // r1, r3, r4 (live), r5, r6, r7: six listed; r7's second conversation has no reply and is in no list
+        expect(s.conversations).toBe(6)
+        expect(s.older).toEqual({ 365: 1, 90: 2, 30: 3 })
+        expect(Object.keys(s).sort()).toEqual(['bytes', 'conversations', 'older'])
+      })
+
+      it('storage on a file whose build is not done counts nothing', () => {
+        const fresh = join(dir, 'fresh-storage.db')
+        const f = openTranscriptsDb(fresh)
+        try {
+          expect(f.storage(NOW)).toMatchObject({ conversations: 0, older: { 365: 0, 90: 0, 30: 0 } })
+        } finally {
+          f.close()
+        }
+      })
+
+      it('Export first lists exactly the conversations older than the cutoff, oldest first; with no cutoff it lists every one the page shows', () => {
+        expect(idsOlder(365)).toEqual([conv('r1')])
+        expect(idsOlder(90)).toEqual([conv('r1'), conv('r3')])
+        expect(idsOlder(30)).toEqual([conv('r1'), conv('r3'), conv('r5')])
+        expect(db.exportList().map((c) => c.conversationId)).toContain(conv('r4'))
+        expect(idsOlder(30)).not.toContain(conv('r4'))
+      })
+
+      it('pruneOlderThan deletes the same conversations the count and Export first named, and nothing else', () => {
+        const named = idsOlder(30)
+        const res = db.pruneOlderThan(NOW - 30 * DAY, 100)
+        expect(res).toMatchObject({ deleted: 3, more: false })
+        for (const id of named) expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', id)).toBe(0)
+        for (const name of ['r4', 'r6', 'r7']) expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', conv(name))).toBe(1)
+        expect(db.storage(NOW).older).toEqual({ 365: 0, 90: 0, 30: 0 })
+        expect(db.storage(NOW).conversations).toBe(3)
+      })
+
+      it('it deletes index rows only: the rows of the conversation, its search entries and the runs that leave empty; another conversation in the same run keeps its rows', () => {
+        db.pruneOlderThan(NOW - 30 * DAY, 100)
+        expect(stored('SELECT COUNT(*) AS c FROM messages WHERE runId IN (?, ?, ?, ?)', runIds.r1, runIds.r2, runIds.r3, runIds.r5)).toBe(0)
+        expect(stored('SELECT COUNT(*) AS c FROM runs WHERE runId IN (?, ?, ?, ?)', runIds.r1, runIds.r2, runIds.r3, runIds.r5)).toBe(0)
+        expect(db.searchMessages('login')).toEqual([])
+        expect(db.searchMessages('zebra')).toEqual([])
+        // r6 is 20 days old: kept, and searchable
+        expect(db.searchMessages('release').map((h) => h.conversationId)).toEqual([conv('r6')])
+      })
+
+      it('a conversation that is live is never pruned, however old its last time (control: it was counted by neither the count nor Export first)', () => {
+        const live = conv('r4')
+        const before = stored('SELECT COUNT(*) AS c FROM messages WHERE runId IN (?, ?)', runIds.r0, runIds.r4)
+        db.pruneOlderThan(NOW + 1000 * DAY, 100)
+        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', live)).toBe(1)
+        expect(stored('SELECT COUNT(*) AS c FROM messages WHERE runId IN (?, ?)', runIds.r0, runIds.r4)).toBe(before)
+        // a conversation with no reply is not pruned either: the page never showed it, and Delete all is what clears it
+        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE nReply = 0')).toBe(1)
+      })
+
+      it('it goes in steps: at most the number asked for a call, the oldest first, and the answer says whether more are left', () => {
+        const cutoff = NOW - 30 * DAY
+        expect(db.pruneOlderThan(cutoff, 2)).toMatchObject({ deleted: 2, more: true })
+        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId IN (?, ?)', conv('r1'), conv('r3'))).toBe(0)
+        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', conv('r5'))).toBe(1)
+        expect(db.pruneOlderThan(cutoff, 2)).toMatchObject({ deleted: 1, more: false })
+        expect(db.pruneOlderThan(cutoff, 2)).toMatchObject({ deleted: 0, more: false })
+      })
+
+      it('nothing older than the cutoff: nothing is deleted', () => {
+        expect(db.pruneOlderThan(NOW - 1000 * DAY, 100)).toMatchObject({ deleted: 0, deletedMessages: 0, more: false })
+        expect(db.storage(NOW).conversations).toBe(6)
+      })
+    })
+
     describe('deleting', () => {
       const count = (sql: string, ...a: unknown[]): number => (inspect((raw) => raw.prepare(sql).get(...a)) as { c: number }).c
 

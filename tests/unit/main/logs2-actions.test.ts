@@ -358,8 +358,37 @@ describe('Export of one conversation', () => {
     await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown', folder: dir })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_EXPORT, { all: true, format: 'json' })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_EXPORT, { all: true, conversationId: 1, format: 'markdown' })).rejects.toThrow()
+    // LOGS40 PR 4: Export first names one of the three ages of Keep for, and only on Export all
+    await expect(invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown', olderThanDays: 45 })).rejects.toThrow()
+    await expect(invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown', olderThanDays: '90' })).rejects.toThrow()
+    await expect(invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown', olderThanDays: 0 })).rejects.toThrow()
+    await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown', olderThanDays: 90 })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'text', names: { claude: 'x'.repeat(200) } })).rejects.toThrow()
     expect(ui.dialog.showSaveDialog).not.toHaveBeenCalled()
+  })
+})
+
+describe('Export first (Export all of the conversations a Keep for would delete)', () => {
+  let target: string
+  beforeEach(() => {
+    target = join(dir, 'exports-first')
+    mkdirSync(target)
+    fake.list = [{ conversationId: 1, title: 'Old one', firstTs: at(14, 9, 0) }]
+    fake.places.set(1, place({ conversationId: 1, title: 'Old one' }))
+    fake.rows.set(1, rowsOf(4))
+    ui.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [target] })
+  })
+
+  it('asks the worker for the list older than the age, and only that', async () => {
+    fake.calls.length = 0
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown', olderThanDays: 90 })).toEqual({ written: 1 })
+    expect(fake.calls.find((c) => c.kind === 'export-list')).toEqual({ kind: 'export-list', args: { olderThanDays: 90 } })
+  })
+
+  it('control: Export all with no age asks for the whole list, as before', async () => {
+    fake.calls.length = 0
+    await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
+    expect(fake.calls.find((c) => c.kind === 'export-list')).toEqual({ kind: 'export-list', args: {} })
   })
 })
 

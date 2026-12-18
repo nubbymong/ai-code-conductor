@@ -789,3 +789,94 @@ describe('LogSupervisor: follow (LG1)', () => {
     expect(h.current().posts.length).toBe(before)
   })
 })
+
+// LOGS40 PR 4: Keep for is a STATE the supervisor keeps and gives the worker, as follow is: posted when it is
+// listening, kept while it is not, and posted again at every ready when it names an age. Never in the while-down buffer.
+describe('LogSupervisor: retention (LOGS40 PR 4)', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const words = (h: Harness) => h.current().posts.filter((m) => m.type === 'retention')
+
+  it('while listening, each word reaches the worker at once, Forever (null) too', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setRetention(90)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+    h.sup.setRetention(null)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }, { type: 'retention', days: null }])
+  })
+
+  it('while the worker is not listening it is kept, and sent once at ready, after what was buffered', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.runStart(meta('s1'))
+    h.sup.setRetention(365)
+    h.sup.setRetention(30)
+    expect(words(h)).toEqual([])
+    h.current().emit({ type: 'ready' })
+    expect(h.current().posts.filter((m) => m.type !== 'open').map((m) => m.type)).toEqual(['run-start', 'retention'])
+    expect(words(h)).toEqual([{ type: 'retention', days: 30 }])
+  })
+
+  it('Forever at ready sends nothing: a worker starts with none', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.setRetention(90)
+    h.sup.setRetention(null)
+    h.current().emit({ type: 'ready' })
+    expect(words(h)).toEqual([])
+  })
+
+  it('a worker that was restarted is told at its ready', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setRetention(90)
+    h.current().triggerExit()
+    vi.advanceTimersByTime(300)
+    const fresh = h.current()
+    expect(fresh.posts.some((m) => m.type === 'retention')).toBe(false)
+    fresh.emit({ type: 'ready' })
+    expect(fresh.posts.filter((m) => m.type === 'retention')).toEqual([{ type: 'retention', days: 90 }])
+  })
+
+  it('a word that is none of the three ages is not kept and not sent', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    for (const days of [0, 1, 45, -90, Number.NaN, 1e9]) h.sup.setRetention(days as never)
+    expect(words(h)).toEqual([])
+  })
+
+  it('it is never put in the while-down buffer: a flood of words drops nothing and degrades nothing', () => {
+    const h = makeHarness({ bufferCapBytes: 600 })
+    h.sup.start()
+    h.sup.runStart(meta('a'))
+    h.sup.runStart(meta('b'))
+    for (let i = 0; i < 50; i++) h.sup.setRetention(i % 2 === 0 ? 30 : null)
+    const svc = h.sup.getDiagnosticsSnapshot().services[0]
+    expect(svc.state).not.toBe('degraded')
+    expect(svc.dropsTotal).toBe(0)
+  })
+
+  it('a query may be given its own time: a slow one (Reclaim space) is not cut at the usual 15 s', async () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    let settled: 'no' | 'ok' | 'timeout' = 'no'
+    const p = h.sup.query('reclaim', {}, 60_000).then(() => { settled = 'ok' }, () => { settled = 'timeout' })
+    const sent = h.current().posts.find((m) => m.type === 'query') as { id: number }
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(settled).toBe('no')
+    h.current().emit({ type: 'query-result', id: sent.id, rows: [{ before: 2, after: 1 }] })
+    await p
+    expect(settled).toBe('ok')
+    // control: with no time given it is still 15 s
+    let plain: 'no' | 'timeout' = 'no'
+    const q2 = h.sup.query('storage', {}).catch(() => { plain = 'timeout' })
+    await vi.advanceTimersByTimeAsync(15_001)
+    await q2
+    expect(plain).toBe('timeout')
+  })
+})
