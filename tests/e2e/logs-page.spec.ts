@@ -29,6 +29,11 @@
  *   all, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
  *   target, and the menus are shot open and closed again.
  *
+ * - logs-resume-off.png, logs-resume-start.png and logs-rename.png (PR 3, the same test): the head of a live conversation with
+ *   Resume off and its reason (Live) beside it; the head of one whose file is gone where the harness carries the opening
+ *   text (the button says Start from this); the title as a field. The field is closed with Escape. (Light mode is not
+ *   shot: it waits for the light-mode pass.)
+ *
  * Every shot is at rest: the pointer is moved off everything and the focus is
  * off the rows, so no hover or focus fill is in it.
  *
@@ -194,6 +199,14 @@ const DETAIL = {
 const COST = { costUsd: 1.84, model: 'claude-opus-4-8' }
 /** What main answers for the open conversation's resume target: its newest file is there, on the saved config above. */
 const TARGET = { uuid: '5b6f8f0e-3c1a-4f55-9d0e-2a7c1b9d4e11', cwd: '/work/alpha', configId: CONFIG_ID, provider: 'claude', machineId: null, fileThere: true }
+
+/** From now on main answers this resume target (the head reads it again when a conversation is opened). */
+async function answerTarget(target: Record<string, unknown>): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }, t) => {
+    ipcMain.removeHandler('logs2:resumeTarget')
+    ipcMain.handle('logs2:resumeTarget', () => t)
+  }, target)
+}
 
 /** The window on the primary display at this size, shown; what was drawn is recorded. */
 async function size(width: number, height: number): Promise<void> {
@@ -490,7 +503,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       const conversationMenu = page().locator('[data-testid="logs-conversation-menu"]')
       await expect(conversationMenu).toBeVisible()
       expect(await conversationMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
-        ['Rename…', 'Open project folder', 'Open in Tokenomics', '---', 'Delete'],
+        ['Rename', 'Open project folder', 'Open in Tokenomics', '---', 'Delete'],
       )
       await page().mouse.move(2, 2)
       await page().waitForTimeout(500)
@@ -509,6 +522,54 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       await page().screenshot({ path: path.join(OUT, 'logs-more.png') })
       await page().keyboard.press('Escape')
       await expect(pageMenu).toHaveCount(0)
+      await atRest()
+    })
+
+    // The head where Resume cannot be pressed (the reason is beside it, not on hover only), where the file is gone and the
+    // harness carries the opening text (Start from this), and the title as a field. Nothing that does something is pressed:
+    // the target is a made-up answer and the field is closed with Escape.
+    await test.step('the head: Resume off with its reason, Start from this, the rename field', async () => {
+      const resume = page().locator('[data-testid="logs-resume"]')
+      const why = page().locator('[data-testid="logs-resume-why"]')
+      const row = (name: string): Locator => list().locator('[data-testid="log-conversation"]', { hasText: name })
+      // a live conversation: Resume is off, and says Live beside the button
+      await row('Plan the cache migration').click()
+      await expect(open().locator('h2')).toHaveText('Plan the cache migration')
+      await expect(resume).toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 })
+      await expect(why).toHaveText('Live')
+      await expect(resume).toHaveAttribute('aria-describedby', 'logs-resume-why')
+      const offWidth = (await resume.boundingBox())!.width
+      await atRest()
+      await page().screenshot({ path: path.join(OUT, 'logs-resume-off.png') })
+      // its file gone, on a harness that carries the opening text: the button says Start from this and is on
+      await answerTarget({ ...TARGET, uuid: null, cwd: null, fileThere: false, canStartFrom: true })
+      await row('Draft the release notes').click()
+      await expect(open().locator('h2')).toHaveText('Draft the release notes')
+      await expect(resume).toHaveText('Start from this', { timeout: 10_000 })
+      await expect(resume).toBeEnabled()
+      await expect(why).toHaveCount(0)
+      const startWidth = (await resume.boundingBox())!.width
+      record('resume-width', { off: offWidth, start: startWidth })
+      await atRest()
+      await page().screenshot({ path: path.join(OUT, 'logs-resume-start.png') })
+      // its file gone where the opening text is not carried: off, with File gone beside it
+      await answerTarget({ ...TARGET, uuid: null, cwd: null, fileThere: false, canStartFrom: false })
+      await row('Fix the flaky retry test').click()
+      await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
+      await expect(why).toHaveText('File gone', { timeout: 10_000 })
+      // the title as a field: focus is in it, and Escape closes it and puts the focus back on More
+      await page().locator('[data-testid="logs-conversation-more"]').click()
+      await page().locator('[data-testid="logs-conversation-menu"] [role="menuitem"]', { hasText: 'Rename' }).click()
+      const field = open().locator('h2 input')
+      await expect(field).toBeFocused()
+      await atRest()
+      await field.focus()
+      await page().screenshot({ path: path.join(OUT, 'logs-rename.png') })
+      await page().keyboard.press('Escape')
+      await expect(field).toHaveCount(0)
+      await expect(page().locator('[data-testid="logs-conversation-more"]')).toBeFocused()
+      // as it was for the shots that follow
+      await answerTarget(TARGET)
       await atRest()
     })
   })
