@@ -108,9 +108,10 @@ const DAY = Object.freeze({
 /** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
 const FOCUS_SETTLE = 30
 const FRAMES_SEC = 5
-/** What draws the window (--drawing): the probes' load and counters, busy tabs only, nothing else of the probes' plan. */
+/** What draws the window (--drawing): the probes' load and counters, busy tabs only, nothing else of the probes' plan (hooksAt: none, the
+ *  key a lane with hooks off/on pairs reads from every defaults object: a drawing run has no pairs). */
 const DRAWING = Object.freeze({
-  defaults: Object.freeze({ n: '1,10', settle: 60, window: 60, modeSettle: 60, profileAt: 'none', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: 'none', fillAt: 'none', starts: 0 }),
+  defaults: Object.freeze({ n: '1,10', settle: 60, window: 60, modeSettle: 60, profileAt: 'none', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: 'none', fillAt: 'none', starts: 0, hooksAt: 'none' }),
   switches: 'all',
   traceSec: 10,
 })
