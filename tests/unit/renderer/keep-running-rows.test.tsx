@@ -535,6 +535,27 @@ describe('only sessions the close would end are rows', () => {
     expect(rowsAt.compareDocumentPosition(counts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  // Round 2 (the check's MINOR 3): in its widest state (Not told, idle + N background tasks, Tell session, an SSH
+  // machine's name, and a scroll bar past 4 rows) a row held its name at 96 px, and the parts that never shrink pushed
+  // Go to tab out of the row, which cuts what overflows. The machine gives way first, then the name, well below 96 px.
+  // jsdom lays nothing out: this pins the rules; the Snap e2e measures the row in the built app (services-sentinel-v4).
+  it('the row\'s flex rules: the machine gives way first, then the name below 96 px; the chip, marks and buttons never shrink', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    calls.submit.mockResolvedValue({ outcome: 'refused' })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    const name = part('a', 'name')
+    const machine = part('a', 'machine')
+    expect(name.style.minWidth, 'the name may shrink to nothing, not held at 96 px').toBe('0px')
+    expect([name.style.flexGrow, name.style.flexShrink, name.style.flexBasis], 'it keeps 96 px while the machine can give way').toEqual(['1', '1', '96px'])
+    expect(machine.style.minWidth).toBe('0px')
+    expect(Number(machine.style.flexShrink), 'the machine gives way first').toBeGreaterThanOrEqual(100)
+    expect(machine.style.flexGrow).toBe('0')
+    for (const p of ['state', 'told', 'tell', 'goto']) expect(part('a', p).classList.contains('shrink-0'), p).toBe(true)
+  })
+
   it('more than 4 rows: the list scrolls, nothing is cut', async () => {
     const five = Array.from({ length: 5 }, (_, i) => ({ id: `w${i}`, createdAt: 20 + i, sessionType: 'local', provider: 'claude', label: `W${i}` }))
     for (const t of five) show(t.id, S.BUSY)
