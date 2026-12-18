@@ -563,7 +563,9 @@ const electronDisplays = (app: ElectronApplication): Promise<Disp[]> => app.eval
  *  and the previous Snap's package files in its module cache. Main is asked only
  *  for its pid and its cache; its DLLs are listed from OUTSIDE it
  *  (helpers/loaded-dlls.ts): Node's own report, run in main, corrupted main's
- *  heap on Windows (0xC0000374 in R1, D6 and D7 run 1). A source not read reads
+ *  heap on Windows (inside the report in R1 and D6, 0xC0000409 or 0xC0000374,
+ *  and 0xC0000374 at D7 run 1, the test right after it; the numbers are in
+ *  CONTEXT.d/2026-12-18-b40-snap-previous-crash.md). A source not read reads
  *  as not read. */
 const loadedModules = async (app: ElectronApplication) => {
   const inMain = await app.evaluate(() => {

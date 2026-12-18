@@ -5,16 +5,22 @@
  * Why not Node's own report (`process.report.getReport()`) run in the app's
  * main process, as snap-windows.spec.ts did until 2.1.3-beta.40: on Windows the
  * report walks main's native stack with dbghelp, in a process of many threads,
- * and it corrupted main's heap. An hour's loop of the Snap spec on four
- * windows-2025 runners lost the app 16 times in about 250 runs; every one of the
- * 16 crash dumps was in the report's dbghelp calls (R1, D6) or in the next
- * test's first heap call after them (D7 run 1). The same presses from fresh apps
- * with no report: 1,656 presses, no loss. A list read from outside never touches
- * the app's heap.
+ * and it corrupted main's heap. The first probe, an hour of the Snap spec on
+ * windows-2025 runners, lost the app 16 times in 266 runs on its two plain
+ * arms: 12 at 0xC0000409 and 2 at 0xC0000374 inside the report, and 2 at
+ * 0xC0000374 at D7 run 1, the test right after it. So 14 of the 16 crash dumps
+ * were in the report's dbghelp calls (R1, D6), and the 2 at D7 run 1 found the
+ * corruption when the add-on's first load allocated or freed. An arm under
+ * page heap lost it 35 times in 118 runs, all 33 of its dumps in the report's
+ * dbghelp calls. The same presses from fresh apps with no report: 1,656
+ * presses, no loss. A list read from outside never touches the app's heap.
  *
  * PowerShell's Get-Process lists the modules (EnumProcessModules), and prints
  * them as base64 of UTF-8 JSON, so no console code page is in the way. Windows
- * only; anywhere else, and on any failure, the list is `null` (not read).
+ * only; anywhere else, and on any failure, the list is `null` (not read). A read
+ * that fails, or answers no list, is made once more after 250 ms (a module
+ * list can fail for a moment while the target's loader list changes), and no
+ * more.
  */
 import { execFileSync } from 'child_process'
 import path from 'path'
