@@ -8,10 +8,12 @@
 //   Keep for          Forever, 1 year, 90 days, 30 days (loggingKeepDays; null is Forever)
 //   Size              the index's size, and Reclaim space
 //
-// Keep for a SHORTER time deletes index rows, so it asks first, naming how many conversations (read when the
-// choice is made, not when the page opened), with Export first (exactly those), Delete (saves the time; the
-// worker deletes in steps) and Cancel (the select stays where it was). A longer time, or Forever, saves at
-// once; so does a shorter one with nothing older to delete. A count that cannot be read still asks.
+// Keep for a SHORTER time deletes index rows, so it always asks first, naming how many conversations (read when
+// the choice is made, not when the page opened; 0 is a count too), with Export first (exactly those), Delete
+// (saves the time; the worker deletes in steps) and Cancel (the select stays where it was). A longer time, or
+// Forever, saves at once. A count that is not known (the one-time conversation build is not done: the index says
+// ready false, and its 0 is no count; or the read failed) is never asked on and never saved on: Keep for is off
+// until it is known.
 //
 // What it reads: Size and the counts, when the group is on screen (a Settings page that is shown, General open:
 // a hidden page's effects are let go and set up again at the show), and again when the worker says a build or a
@@ -62,7 +64,9 @@ function reclaimWords(r: LogsReclaim | 'failed'): string {
 export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSettingsProps) {
   const sectionRef = useRef<HTMLDivElement>(null)
   const [storage, setStorage] = useState<LogsStorage | null>(null)
-  const [asked, setAsked] = useState<{ days: KeepDays; count: number | null } | null>(null)
+  /** The counts are real: read, and the index's conversation build is done. */
+  const known = storage !== null && storage.ready
+  const [asked, setAsked] = useState<{ days: KeepDays; count: number } | null>(null)
   const [reclaiming, setReclaiming] = useState(false)
   const [reclaimed, setReclaimed] = useState('')
 
@@ -87,18 +91,17 @@ export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSetting
   const keep = savedKeepDays(settings)
 
   const chooseKeep = async (value: string) => {
+    if (!known) return // (the select is off then; a change that arrives all the same changes nothing)
     const n = Number(value)
     const days: KeepDays | null = value !== '' && isKeepDays(n) ? n : null
     if (span(days) >= span(keep)) { await save({ loggingKeepDays: days }); return }
-    // Shorter: the count of this moment. Nothing older, nothing to ask; a count that cannot be read asks all the same.
-    let count: number | null = null
+    // Shorter: the count of this moment, which may be 0 (it asks all the same). A count that is not known saves nothing and asks nothing.
     try {
       const s = await window.electronAPI.logs2.storage()
       setStorage(s)
-      count = s.older[days as KeepDays]
-    } catch { /* asks without a count */ }
-    if (count === 0) { await save({ loggingKeepDays: days }); return }
-    setAsked({ days: days as KeepDays, count })
+      if (!s.ready) return
+      setAsked({ days: days as KeepDays, count: s.older[days as KeepDays] })
+    } catch { /* no count: nothing is asked, nothing is saved */ }
   }
 
   const reclaim = async () => {
@@ -162,6 +165,7 @@ export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSetting
             value={keep === null ? '' : String(keep)}
             onChange={(e) => void chooseKeep(e.target.value)}
             aria-label="Keep for"
+            disabled={!known}
             data-testid="settings-logs-keep"
             className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 transition-colors"
           >
@@ -186,7 +190,7 @@ export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSetting
 }
 
 /** Keep for a shorter time: how many conversations it takes, Export first, Delete, Cancel. */
-function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count: number | null; onDelete: () => void; onCancel: () => void }) {
+function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count: number; onDelete: () => void; onCancel: () => void }) {
   const [word, setWord] = useState('')
   const [exporting, setExporting] = useState(false)
   useDialogEscape(onCancel)
@@ -200,7 +204,7 @@ function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count
       <DialogPanel labelledBy="settings-logs-keep-title" testId="settings-logs-keep-dialog">
         <DialogHeader title={`Keep for ${KEEP_LABEL[days]}`} titleId="settings-logs-keep-title" onClose={onCancel} />
         <DialogBody>
-          {count !== null && <div className="text-sm text-text" data-testid="settings-logs-keep-count">{countOf(count, 'conversation')}</div>}
+          <div className="text-sm text-text" data-testid="settings-logs-keep-count">{countOf(count, 'conversation')}</div>
           <div className={WORD}>{`Older than ${KEEP_LABEL[days]}`}</div>
         </DialogBody>
         <DialogFooter

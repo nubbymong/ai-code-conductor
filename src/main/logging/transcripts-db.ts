@@ -389,7 +389,8 @@ export interface TranscriptsDb {
   /**
    * LOGS40 PR 4 (Settings, Logs group): the index file's size (pages x page size, the size Reclaim space
    * reports), the conversations a list shows, and how many are older than 1 year, 90 and 30 days at `now`
-   * (none live, none with no reply: the set the delete takes). Zeros while the conversation build is not done.
+   * (none live, none with no reply: the set the delete takes). While the conversation build is not done no count
+   * is known: zeros, and `ready` false (the size is still the file's).
    */
   storage(now: number): LogsStorage
 
@@ -2233,11 +2234,11 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     },
 
     storage(now) {
-      const empty: LogsStorage = { bytes: fileShape().bytes, conversations: 0, older: { 365: 0, 90: 0, 30: 0 } }
+      const empty: LogsStorage = { bytes: fileShape().bytes, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } }
       if (metaValue('conversations') !== 'done') return empty
       const cut = (d: (typeof KEEP_DAYS)[number]): number => keepCutoff(d, now)
       const row = stmtStorageCounts.get({ c365: cut(365), c90: cut(90), c30: cut(30) }) as { n: number; d365: number; d90: number; d30: number }
-      return { bytes: empty.bytes, conversations: row.n, older: { 365: row.d365, 90: row.d90, 30: row.d30 } }
+      return { bytes: empty.bytes, conversations: row.n, ready: true, older: { 365: row.d365, 90: row.d90, 30: row.d30 } }
     },
 
     pruneOlderThan(cutoff, maxConversations) {

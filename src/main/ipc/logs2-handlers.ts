@@ -194,7 +194,7 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   handle(IPC.LOGS2_STORAGE, async (_e, ...args: unknown[]) => {
     noArgs.parse(args)
     const rows = await q('storage', {})
-    return rows[0] ?? { bytes: 0, conversations: 0, older: { 365: 0, 90: 0, 30: 0 } }
+    return rows[0] ?? { bytes: 0, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } }
   })
 
   handle(IPC.LOGS2_RECLAIM, async (_e, ...args: unknown[]) => {
