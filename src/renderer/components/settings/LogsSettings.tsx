@@ -3,34 +3,43 @@
 // select) and ui/Dialog; it says words, not sentences.
 //
 //   Logging           the global switch (loggingEnabled)
-//   Index <name>      one row for each assistant, from the registry (loggingOffProviders holds those turned off)
-//   Index subagents   loggingSubagents (on unless false; a change applies to conversations started after)
+//   Index <name>      one row for each assistant IN USE (the Sentinel rows' rule), from the registry (loggingOffProviders
+//                     holds those turned off; one that is turned off and not shown stays off)
+//   Index subagents   loggingSubagents (on unless false; a change applies to sessions started after)
 //   Keep for          Forever, 1 year, 90 days, 30 days (loggingKeepDays; null is Forever)
-//   Size              the index's size, and Reclaim space
+//   Size              the index's size, Reclaim space and Delete all
+//
+// With Logging off nothing is indexed, so the rows that would read as still working (the Index rows, Index
+// subagents, Keep for) are not drawn, as Session Watchdog does not draw its options when it is off. Size stays,
+// with Reclaim space and Delete all: the Logs page cannot be opened while Logging is off, and what was kept is
+// still on the disk.
 //
 // Keep for a SHORTER time deletes index rows, so it always asks first, naming how many conversations (read when
 // the choice is made, not when the page opened; 0 is a count too), with Export first (exactly those), Delete
 // (saves the time; the worker deletes in steps) and Cancel (the select stays where it was). A longer time, or
 // Forever, saves at once. A count that is not known (the one-time conversation build is not done: the index says
 // ready false, and its 0 is no count; or the read failed) is never asked on and never saved on: Keep for is off
-// until it is known.
+// until it is known. An arrow on the closed select opens its list, as a change on each press would ask about 1 year
+// on the way to 30 days.
 //
 // What it reads: Size and the counts, when the group is on screen (a Settings page that is shown, General open:
 // a hidden page's effects are let go and set up again at the show), and again when the worker says a build or a
 // Keep for ended. Never at start, never on a timer.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { Section, Field, Toggle } from '../SettingsPage'
 import { ProviderMark } from '../sidebar/Badges'
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from '../ui/Dialog'
 import { PagePortal } from '../ui/PagePortal'
-import { exportNames, runExport } from '../logs/useConversationActions'
+import { DeleteDialog, type DeleteRefusal } from '../logs/DeleteDialog'
+import { exportNames, isBadWord, runExport } from '../logs/useConversationActions'
 import { countOf } from '../logs/list-words'
 import { PROVIDER_NAMES } from '../../provider-names'
-import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { useOnChange, useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import type { AppSettings } from '../../stores/settingsStore'
 import { PROVIDER_IDS } from '../../../shared/providers'
-import { formatPictureBytes } from '../../../shared/pictures'
-import { isKeepDays, savedKeepDays, type KeepDays, type LogsReclaim, type LogsStorage } from '../../../shared/logs-retention'
+import { formatLogBytes, isKeepDays, savedKeepDays, type KeepDays, type LogsReclaim, type LogsStorage } from '../../../shared/logs-retention'
 
 const KEEP_LABEL: Readonly<Record<KeepDays, string>> = { 365: '1 year', 90: '90 days', 30: '30 days' }
 /** The choices in the order the select lists them: Forever first, then the shorter ones. */
@@ -41,51 +50,81 @@ const KEEP_CHOICES: ReadonlyArray<{ value: string; label: string }> = [
 /** How long a choice keeps conversations: Forever is longest. */
 const span = (days: KeepDays | null): number => days ?? Infinity
 
-const BUTTON = 'px-2.5 py-1 text-xs rounded border border-surface1 bg-surface0 text-text hover:bg-surface1 transition-colors focus-ring-strong disabled:opacity-40 disabled:cursor-not-allowed'
+const BUTTON = 'px-2.5 py-1 text-xs rounded border border-surface1 bg-surface0 text-text hover:bg-surface1 transition-colors focus-ring-strong whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed'
 const WORD = 'text-xs text-[var(--text-muted)]'
+const BAD: React.CSSProperties = { color: 'var(--status-danger)' }
 
 type LogsSettingsKeys = 'loggingEnabled' | 'loggingOffProviders' | 'loggingSubagents' | 'loggingKeepDays'
 
 export interface LogsSettingsProps {
   settings: Pick<AppSettings, LogsSettingsKeys>
+  /** The assistants in use (provider ids), by the rule Sentinel's rows use: the Index rows are theirs. */
+  inUse: readonly string[]
   save: (updates: Partial<AppSettings>) => Promise<void> | void
   /** The number of a link that names this group (0 when none): the group is scrolled into view, then onRevealed takes the ask back. */
   reveal: number
   onRevealed: () => void
 }
 
-/** What the page's Reclaim space did, in words. */
-function reclaimWords(r: LogsReclaim | 'failed'): string {
-  if (r === 'failed') return 'Failed'
-  if ('noRoom' in r) return `Not enough room, needs ${formatPictureBytes(r.need)}`
-  return `${formatPictureBytes(r.before)} \u2192 ${formatPictureBytes(r.after)}`
+/** A word and whether it says something did not work (drawn in the danger colour, kept apart by data-tone). */
+interface Said { word: string; bad: boolean }
+const NOTHING: Said = { word: '', bad: false }
+
+/** What Reclaim space did, in words. */
+function reclaimWords(r: LogsReclaim): Said {
+  if ('noRoom' in r) return { word: `Not enough room, needs ${formatLogBytes(r.need)}`, bad: true }
+  return { word: `Freed ${formatLogBytes(Math.max(0, r.before - r.after))}`, bad: false }
 }
 
-export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSettingsProps) {
-  const sectionRef = useRef<HTMLDivElement>(null)
-  const [storage, setStorage] = useState<LogsStorage | null>(null)
-  /** The counts are real: read, and the index's conversation build is done. */
-  const known = storage !== null && storage.ready
-  const [asked, setAsked] = useState<{ days: KeepDays; count: number } | null>(null)
-  const [reclaiming, setReclaiming] = useState(false)
-  const [reclaimed, setReclaimed] = useState('')
+/** What the index said: its answer, that it could not be read, or nothing yet. */
+type Read = LogsStorage | 'failed' | null
 
-  // A link to this group (app:openSettings, section logs): scrolled into view once, then taken back.
+/** An arrow on the closed select opens its list (where the browser can), so the key does not commit a choice on each press. */
+function openListOnArrow(e: KeyboardEvent<HTMLSelectElement>): void {
+  if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  const el = e.currentTarget as HTMLSelectElement & { showPicker?: () => void }
+  if (typeof el.showPicker !== 'function') return
+  try {
+    el.showPicker()
+    e.preventDefault()
+  } catch { /* the list cannot be opened by script just now: the key does what it always did */ }
+}
+
+export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: LogsSettingsProps) {
+  const sectionRef = useRef<HTMLDivElement>(null)
+  const [storage, setStorage] = useState<Read>(null)
+  const [asked, setAsked] = useState<{ days: KeepDays; count: number } | null>(null)
+  const [deleting, setDeleting] = useState<{ busy: boolean; failed: DeleteRefusal | null } | null>(null)
+  const [reclaiming, setReclaiming] = useState(false)
+  const [said, setSaid] = useState<Said>(NOTHING)
+  const read = storage !== null && storage !== 'failed' ? storage : null
+  /** The counts are real: read, and the index's conversation build is done. */
+  const known = read !== null && read.ready
+  const loggingOn = settings.loggingEnabled !== false
+
+  // A link to this group (app:openSettings, section logs): scrolled into view once, focus on its first control, then the ask is taken back.
   useOnChangeLayout(() => {
     if (reveal > 0) {
       sectionRef.current?.scrollIntoView({ block: 'start' })
+      sectionRef.current?.querySelector<HTMLElement>('[data-testid="settings-logs-switch-logging"]')?.focus({ preventScroll: true })
       onRevealed()
     }
   }, [reveal])
 
   // Size and the counts: read when the group appears, and when the worker says a build or a Keep for ended.
-  useEffect(() => {
-    let live = true
-    const read = () => { void window.electronAPI.logs2.storage().then((s) => { if (live) setStorage(s) }, () => {}) }
-    read()
-    const off = window.electronAPI.logs2.onNewMessages((e) => { if (e.built) read() })
-    return () => { live = false; off() }
+  const alive = useRef(false)
+  const ask = useCallback(() => {
+    void window.electronAPI.logs2.storage().then(
+      (s) => { if (alive.current) setStorage(s) },
+      () => { if (alive.current) setStorage('failed') },
+    )
   }, [])
+  useEffect(() => {
+    alive.current = true
+    ask()
+    const off = window.electronAPI.logs2.onNewMessages((e) => { if (e.built) ask() })
+    return () => { alive.current = false; off() }
+  }, [ask])
 
   const off = Array.isArray(settings.loggingOffProviders) ? (settings.loggingOffProviders as unknown[]).filter((x): x is string => typeof x === 'string') : []
   const keep = savedKeepDays(settings)
@@ -107,31 +146,45 @@ export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSetting
   const reclaim = async () => {
     if (reclaiming) return
     setReclaiming(true)
-    setReclaimed('')
+    setSaid({ word: 'Reclaiming', bad: false })
     try {
       const r = await window.electronAPI.logs2.reclaim()
-      setReclaimed(reclaimWords(r))
-      if (!('noRoom' in r)) setStorage((s) => (s ? { ...s, bytes: r.after } : s))
+      setSaid(reclaimWords(r))
+      if (!('noRoom' in r)) setStorage((s) => (s && s !== 'failed' ? { ...s, bytes: r.after } : s))
     } catch {
-      setReclaimed(reclaimWords('failed'))
+      setSaid({ word: 'Failed', bad: true })
     } finally {
       setReclaiming(false)
     }
   }
 
+  const deleteAll = async () => {
+    if (!deleting || deleting.busy) return
+    setDeleting({ busy: true, failed: null })
+    try {
+      await window.electronAPI.logs2.clearAll()
+      setDeleting(null)
+      setSaid(NOTHING)
+      ask()
+    } catch {
+      setDeleting({ busy: false, failed: 'failed' })
+    }
+  }
+
+  const sizeBad = storage === 'failed'
   return (
     <>
       <Section ref={sectionRef} title="Logs" testId="settings-logs" icon={<path d="M2 3h12M2 6h10M2 9h12M2 12h8" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" />}>
         <Field label="Logging" testId="settings-logs-row-logging">
           <Toggle
-            on={settings.loggingEnabled !== false}
+            on={loggingOn}
             onClick={() => save({ loggingEnabled: settings.loggingEnabled === false })}
             label="Logging"
             asSwitch
             testId="settings-logs-switch-logging"
           />
         </Field>
-        {PROVIDER_IDS.map((id) => {
+        {loggingOn && PROVIDER_IDS.filter((id) => inUse.includes(id)).map((id) => {
           const on = !off.includes(id)
           return (
             <div key={id} className="flex items-center justify-between gap-4" data-testid={`settings-logs-row-${id}`}>
@@ -151,32 +204,41 @@ export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSetting
             </div>
           )
         })}
-        <Field label="Index subagents" testId="settings-logs-row-subagents">
-          <Toggle
-            on={settings.loggingSubagents !== false}
-            onClick={() => save({ loggingSubagents: settings.loggingSubagents === false })}
-            label="Index subagents"
-            asSwitch
-            testId="settings-logs-switch-subagents"
-          />
-        </Field>
-        <Field label="Keep for" testId="settings-logs-row-keep">
-          <select
-            value={keep === null ? '' : String(keep)}
-            onChange={(e) => void chooseKeep(e.target.value)}
-            aria-label="Keep for"
-            disabled={!known}
-            data-testid="settings-logs-keep"
-            className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 transition-colors"
-          >
-            {KEEP_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
-        </Field>
+        {loggingOn && (
+          <Field label="Index subagents" testId="settings-logs-row-subagents">
+            <Toggle
+              on={settings.loggingSubagents !== false}
+              onClick={() => save({ loggingSubagents: settings.loggingSubagents === false })}
+              label="Index subagents"
+              asSwitch
+              testId="settings-logs-switch-subagents"
+            />
+          </Field>
+        )}
+        {loggingOn && (
+          <Field label="Keep for" testId="settings-logs-row-keep">
+            <select
+              value={keep === null ? '' : String(keep)}
+              onChange={(e) => void chooseKeep(e.target.value)}
+              onKeyDown={openListOnArrow}
+              aria-label="Keep for"
+              disabled={!known}
+              data-testid="settings-logs-keep"
+              className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {KEEP_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Size" testId="settings-logs-row-size">
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-text tabular-nums" data-testid="settings-logs-size">{storage ? formatPictureBytes(storage.bytes) : ''}</span>
-            <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>
-            {reclaimed && <span className={WORD} role="status" data-testid="settings-logs-reclaimed">{reclaimed}</span>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="text-sm text-text tabular-nums" style={sizeBad ? BAD : undefined} data-tone={sizeBad ? 'bad' : undefined} data-testid="settings-logs-size">
+              {read ? formatLogBytes(read.bytes) : sizeBad ? 'Unavailable' : ''}
+            </span>
+            <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>
+            <button type="button" className={BUTTON} style={BAD} onClick={() => setDeleting({ busy: false, failed: null })} disabled={read === null || deleting !== null} data-testid="settings-logs-delete-all">Delete all</button>
+            {/* the place for the word is always on the page, so a screen reader announces it when it comes */}
+            <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-reclaimed">{said.word}</span>
           </div>
         </Field>
       </Section>
@@ -185,37 +247,57 @@ export function LogsSettings({ settings, save, reveal, onRevealed }: LogsSetting
           <KeepDialog days={asked.days} count={asked.count} onDelete={() => { void save({ loggingKeepDays: asked.days }); setAsked(null) }} onCancel={() => setAsked(null)} />
         </PagePortal>
       )}
+      {deleting && (
+        <PagePortal>
+          <DeleteDialog
+            all
+            name={known && read ? countOf(read.conversations, 'conversation') : 'All conversations'}
+            busy={deleting.busy}
+            failed={deleting.failed}
+            onConfirm={() => void deleteAll()}
+            onCancel={() => { if (!deleting.busy) setDeleting(null) }}
+          />
+        </PagePortal>
+      )}
     </>
   )
 }
 
 /** Keep for a shorter time: how many conversations it takes, Export first, Delete, Cancel. */
 function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count: number; onDelete: () => void; onCancel: () => void }) {
-  const [word, setWord] = useState('')
+  const [said, setSaid] = useState<Said>(NOTHING)
   const [exporting, setExporting] = useState(false)
-  useDialogEscape(onCancel)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  // Modal: Escape and Cancel are off while an export runs (its word would be lost), Tab stays inside, and focus goes back to Keep for.
+  useDialogEscape(onCancel, !exporting)
+  useFocusTrap(panelRef, true)
+  // The trap puts focus on the first control (the close glyph); Cancel is the safe place to start, never the red Delete.
+  useOnChange(() => { cancelRef.current?.focus() }, [])
   const exportFirst = () => {
     if (exporting) return
     setExporting(true)
-    void runExport({ all: true, format: 'markdown', names: exportNames(), olderThanDays: days }, (w) => setWord(w)).finally(() => setExporting(false))
+    void runExport(
+      { all: true, format: 'markdown', names: exportNames(), olderThanDays: days },
+      (word, how) => setSaid({ word, bad: how?.bad ?? isBadWord(word) }),
+    ).finally(() => setExporting(false))
   }
   return (
     <DialogOverlay testId="settings-logs-keep-overlay">
-      <DialogPanel labelledBy="settings-logs-keep-title" testId="settings-logs-keep-dialog">
-        <DialogHeader title={`Keep for ${KEEP_LABEL[days]}`} titleId="settings-logs-keep-title" onClose={onCancel} />
+      <DialogPanel labelledBy="settings-logs-keep-title" testId="settings-logs-keep-dialog" panelRef={panelRef}>
+        <DialogHeader title={`Keep for ${KEEP_LABEL[days]}`} titleId="settings-logs-keep-title" onClose={exporting ? undefined : onCancel} />
         <DialogBody>
-          <div className="text-sm text-text" data-testid="settings-logs-keep-count">{countOf(count, 'conversation')}</div>
-          <div className={WORD}>{`Older than ${KEEP_LABEL[days]}`}</div>
+          <div className="text-sm" style={{ color: 'var(--text-primary)' }} data-testid="settings-logs-keep-count">{`${countOf(count, 'conversation')} older`}</div>
         </DialogBody>
         <DialogFooter
           left={(
             <>
               <DialogButton onClick={exportFirst} disabled={exporting} testId="settings-logs-keep-export">Export first</DialogButton>
-              {word && <span className={WORD} role="status" data-testid="settings-logs-keep-word">{word}</span>}
+              <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-keep-word">{said.word}</span>
             </>
           )}
         >
-          <DialogButton onClick={onCancel}>Cancel</DialogButton>
+          <DialogButton ref={cancelRef} onClick={onCancel} disabled={exporting}>Cancel</DialogButton>
           <DialogButton variant="danger-solid" onClick={onDelete} disabled={exporting} testId="settings-logs-keep-delete">Delete</DialogButton>
         </DialogFooter>
       </DialogPanel>

@@ -419,7 +419,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 })}
               </Section>
 
-              <LogsSettings settings={settings} save={save} reveal={revealLogs} onRevealed={() => setRevealLogs(0)} />
+              <LogsSettings settings={settings} inUse={sentinelInUse} save={save} reveal={revealLogs} onRevealed={() => setRevealLogs(0)} />
 
               <Section title="Session Watchdog" icon={<path d="M8 2v4M8 2a6 6 0 1 0 3.5 1.1M11 2l1.5 1.5" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />}>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">

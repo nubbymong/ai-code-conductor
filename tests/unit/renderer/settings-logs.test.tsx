@@ -243,7 +243,7 @@ describe('Settings, General: the Logs group', () => {
     await render()
     await choose('90')
     expect(dialog()!.querySelector('h2')!.textContent).toBe('Keep for 90 days')
-    expect(byId('settings-logs-keep-count').textContent).toBe('412 conversations older')
+    expect(dialog()!.querySelector('[data-testid="settings-logs-keep-count"]')!.textContent).toBe('412 conversations older')
     expect(dialog()!.textContent).not.toMatch(/Older than/)
     expect(dialog()!.textContent!.match(/90 days/g)).toHaveLength(1)
   })

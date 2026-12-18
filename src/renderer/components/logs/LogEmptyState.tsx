@@ -28,7 +28,7 @@ export interface LogEmptyStateProps {
   agentName?: string
   /** For 'ssh': the machine's short name (its own name, else its host). */
   machine?: string
-  /** For 'logging-off': Turn on, when the global switch is what is off; none for a session's own opt-out. */
+  /** For 'logging-off': Turn on, when the global switch or the assistant's Index row (Settings, Logs) is what is off; none for a session's own opt-out. */
   onTurnOn?: () => void
   className?: string
 }

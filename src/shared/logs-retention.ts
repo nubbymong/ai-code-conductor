@@ -1,9 +1,24 @@
 /**
- * logs-retention.ts — the rules of Keep for and Size (Settings, Logs group), shared by the log worker (which
+ * logs-retention.ts — the rules of the Settings Logs group: Keep for and Size, shared by the log worker (which
  * deletes), the main process (which tells the worker the saved age), the export (Export first) and the
- * Settings group (which names the three ages and shows the counts). One place, so the dialog's count, Export
+ * Settings group (which names the three ages and shows the counts); and which assistants are turned off, shared
+ * by a launch, a running session and the pane that shows its conversation. One place, so the dialog's count, Export
  * first and the delete all name the same conversations. No default export; no Node and no Electron imports.
  */
+import { formatPictureBytes } from './pictures'
+
+/** A size in bytes, short (`3.4 KB`, `1.2 GB`): the Size of the index, as the Settings line for pictures says one. */
+export const formatLogBytes: (bytes: number) => string = formatPictureBytes
+
+/**
+ * Whether Settings turned an assistant's indexing off (its Index row of the Logs group). The list is read from a
+ * saved file, so anything that is not a list of text names nothing. The one rule a launch (shouldRegisterRun), a
+ * session already running (pty-manager applyLoggingSwitches) and a tab's Conversation pane share.
+ */
+export function providerIndexingOff(settings: { loggingOffProviders?: unknown }, provider: string | undefined): boolean {
+  const off = settings.loggingOffProviders
+  return provider !== undefined && Array.isArray(off) && off.some((id) => id === provider)
+}
 
 /** The ages Keep for offers, longest first (Forever is no age: null). */
 export const KEEP_DAYS = [365, 90, 30] as const

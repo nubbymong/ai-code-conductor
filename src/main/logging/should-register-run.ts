@@ -41,16 +41,11 @@
  * No default export (project convention).
  */
 import { LOGGING_CONSENT_VERSION } from '../../shared/logging-consent-version'
+import { providerIndexingOff } from '../../shared/logs-retention'
 
-/**
- * LOGS40: whether Settings turned a harness's indexing off (its row of the Logs group). The list
- * is read from a saved file, so anything that is not a list of text names nothing. The one rule a
- * launch (shouldRegisterRun) and a session already running (pty-manager applyLoggingSwitches) share.
- */
-export function providerIndexingOff(settings: { loggingOffProviders?: unknown }, provider: string | undefined): boolean {
-  const off = settings.loggingOffProviders
-  return provider !== undefined && Array.isArray(off) && off.some((id) => id === provider)
-}
+/** LOGS40: whether Settings turned a harness's indexing off: shared/logs-retention.ts, the one rule a launch (here),
+ *  a session already running (pty-manager applyLoggingSwitches) and a tab's Conversation pane share. */
+export { providerIndexingOff }
 
 export function shouldRegisterRun(
   opts: {

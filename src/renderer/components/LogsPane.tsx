@@ -16,6 +16,7 @@ import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { acquireLogsFollow } from '../lib/logs-follow'
+import { providerIndexingOff } from '../../shared/logs-retention'
 
 interface Props {
   sessionId: string
@@ -45,6 +46,9 @@ export default function LogsPane({ sessionId }: Props) {
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId))
   const config = useConfigStore((s) => s.configs.find((c) => c.id === session?.configId))
   const globalLogging = useSettingsStore((s) => s.settings.loggingEnabled)
+  const provider = session?.provider ?? 'claude'
+  // The assistant's own Index row in Settings, Logs (LOGS40 PR 4): main refuses its sessions and stops one that is going.
+  const providerOff = useSettingsStore((s) => providerIndexingOff(s.settings, provider))
   const updateSettings = useSettingsStore((s) => s.updateSettings)
 
   const handleClose = useCallback(() => togglePane(sessionId), [togglePane, sessionId])
@@ -52,7 +56,6 @@ export default function LogsPane({ sessionId }: Props) {
   // ---- Decide whether (and why) a transcript can't be shown -----------------
   // Mirrors the main-process shouldRegisterRun predicate so the pane never
   // promises a transcript a session can't produce.
-  const provider = session?.provider ?? 'claude'
   const isShell = !!session?.shellOnly
   const isSSH = session?.sessionType === 'ssh'
   const isCodex = provider === 'codex'
@@ -61,7 +64,7 @@ export default function LogsPane({ sessionId }: Props) {
   const perConfigOff = isCodex
     ? config?.codexOptions?.loggingEnabled === false
     : (config?.claudeOptions as { loggingEnabled?: boolean } | undefined)?.loggingEnabled === false
-  const loggingOff = globalLogging === false || perConfigOff
+  const loggingOff = globalLogging === false || providerOff || perConfigOff
 
   // Precedence: structural reasons (can never index) before logging-off before
   // no-transcript-yet. shell-only first because a shell has no Claude at all.
@@ -197,13 +200,21 @@ export default function LogsPane({ sessionId }: Props) {
         </button>
       </div>
       {emptyReason !== null ? (
-        // Logging off is said in the page's words; Turn on is the global switch's, which the page turns on too (a configuration that has it off is that session's own).
+        // Logging off is said in the page's words; Turn on is the global switch's, which the page turns on too, or the assistant's own Index row in Settings, Logs (a configuration that has it off is that session's own).
         <LogEmptyState
           reason={emptyReason}
           watchedCwd={emptyReason === 'no-transcript' ? watchedCwd : null}
           agentName={caps.agentName || undefined}
           machine={machine}
-          onTurnOn={globalLogging === false ? () => void updateSettings({ loggingEnabled: true }) : undefined}
+          onTurnOn={globalLogging === false
+            ? () => void updateSettings({ loggingEnabled: true })
+            : providerOff
+              ? () => {
+                  // the Index row of this assistant back on; the others that are off stay off
+                  const off = useSettingsStore.getState().settings.loggingOffProviders
+                  void updateSettings({ loggingOffProviders: (Array.isArray(off) ? off : []).filter((id) => id !== provider) })
+                }
+              : undefined}
         />
       ) : typeof here === 'number' ? (
         <SessionTranscript key={here} conversationId={here} view={mview} />

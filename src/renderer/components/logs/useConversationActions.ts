@@ -32,6 +32,9 @@ const BAD_WORDS: ReadonlySet<string> = new Set([
   'Failed', 'Gone', 'Already running', 'Other machine', 'No config', 'File gone', 'No folder', 'Nothing to export',
 ])
 
+/** Whether a word says a press did not do what it said (it is drawn in the danger colour). */
+export const isBadWord = (word: string): boolean => BAD_WORDS.has(word)
+
 /** The word on screen, whether it is a bad one, and whether it is kept (it has a button to put it away). */
 export interface FlashState { word: string; bad: boolean; kept: boolean }
 const NO_FLASH: FlashState = { word: '', bad: false, kept: false }
@@ -55,7 +58,7 @@ export function useFlash(): [FlashState, (word: string, how?: SayHow) => void, (
   const say = useCallback((word: string, how?: SayHow) => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null }
     if (word === '') { kept.current = false; setFlash(NO_FLASH); return }
-    const bad = how?.bad ?? BAD_WORDS.has(word)
+    const bad = how?.bad ?? isBadWord(word)
     const keep = bad || how?.keep === true
     kept.current = keep
     setFlash({ word, bad, kept: keep })

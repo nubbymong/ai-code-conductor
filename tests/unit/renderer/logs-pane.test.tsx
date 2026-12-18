@@ -80,6 +80,7 @@ beforeEach(() => {
   updateSettings.mockImplementation(async (patch: Record<string, unknown>) => {
     if ('logsView' in patch) { logsView = patch.logsView as 'chat' | 'plain'; settingsListeners.forEach((l) => l()) }
   })
+  conversationForSession.mockClear()
   conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
   machines = []
   ingestStatus = vi.fn().mockResolvedValue({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 })
