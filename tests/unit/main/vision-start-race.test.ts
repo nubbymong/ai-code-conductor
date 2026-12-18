@@ -123,7 +123,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: 
 
 const {
   launchBrowser, killSpawnedBrowser, stopGlobalVision, startGlobalVision, maybeAutoRelaunchBrowser,
-  _setVisionOwnerPortsForTest, _setCdpForTest, _resetAutoRelaunchForTest,
+  _setVisionOwnerPortsForTest, _setCdpForTest, _resetAutoRelaunchForTest, resetVisionRelaunchBreaker,
 } = await import('../../../src/main/vision-manager')
 const { startVisionAtBoot, applyVisionSwitch, _resetVisionSwitchForTest } = await import('../../../src/main/vision-switch')
 const { _forgetCheckedHelperCopyForTest } = await import('../../../src/main/session-helper/install')
@@ -386,6 +386,50 @@ describe('the heartbeat relaunch that a Stop overtakes', () => {
     expect(sys.execFiles).toEqual([])
     expect(browsersRunning()).toEqual([])
     expect(recordText()).toBeNull()
+  })
+})
+
+describe('the heartbeat relaunch that lands during a start the user made', () => {
+  // Start browser re-arms auto-relaunch (vision:launch calls resetVisionRelaunchBreaker, which
+  // clears the cooldown) and then starts. The heartbeat ticks every 30 s whatever is running, so
+  // one can land while that start is still making ready: the relaunch must not begin, or it
+  // takes a newer number and the user's own start is cancelled (and the browser it starts is
+  // the relaunch's, with no word to the user).
+  const startManager = async (): Promise<void> => {
+    _setCdpForTest(() => Promise.reject(new Error('no browser')))
+    await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
+  }
+
+  it('does not begin while the start is still running: the start succeeds and one browser runs', async () => {
+    await startManager()
+    resetVisionRelaunchBreaker()
+    const gate = holdPort()
+    const start = begin()
+    await until(() => sys.parked > 0)
+    expect(maybeAutoRelaunchBrowser(9222), 'the heartbeat tick that lands during the start').toBe(false)
+    gate.release()
+    const outcome = await start
+    expect(outcome.ok).toBe(true)
+    expect(sys.execFiles).toHaveLength(1)
+    expect(browsersRunning()).toEqual([(outcome as { pid: number }).pid])
+    expect(recordText()).toBe(`{"pid":${(outcome as { pid: number }).pid},"created":"${sys.procs.get((outcome as { pid: number }).pid)}"}\n`)
+    killSpawnedBrowser()
+    await stopGlobalVision()
+  })
+
+  it('begins again once the start has ended, whether it ended well or was cancelled', async () => {
+    await startManager()
+    resetVisionRelaunchBreaker()
+    const gate = holdPort()
+    const cancelled = begin()
+    await until(() => sys.parked > 0)
+    killSpawnedBrowser()
+    gate.release()
+    expect(await cancelled).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(maybeAutoRelaunchBrowser(9222), 'after the cancelled start, the heartbeat relaunches as before').toBe(true)
+    await until(() => sys.execFiles.length === 1)
+    killSpawnedBrowser()
+    await stopGlobalVision()
   })
 })
 
