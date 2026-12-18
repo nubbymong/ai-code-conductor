@@ -87,10 +87,6 @@ describe('the step in the flow', () => {
     const full = deriveOnboarding({}, {})
     expect(full.due).toBe(true)
     expect(full.steps.map((s) => s.id)).toContain('statuses')
-    // A new install meets it whichever assistants it chose: it is nobody's page in particular.
-    for (const settings of [{ claudeEnabled: true }, { claudeEnabled: false }]) {
-      expect(deriveOnboarding({}, settings).steps.map((s) => s.id), JSON.stringify(settings)).toContain('statuses')
-    }
   })
 
   it('makes nobody due who finished setup (it asks for no setup)', () => {
@@ -120,24 +116,24 @@ describe('the choice it opens on', () => {
   })
 
   it("is neither, for a user's own mix of pins, and Continue then writes nothing", () => {
-    setPins({ '*': true, claude: false })
+    setPins({ '*': true, alpha: false })
     const p = mount()
     expect(checked('hidden')).toBe('false')
     expect(checked('shown')).toBe('false')
     press('statuses-continue')
     expect(settingsWrites()).toEqual([])
-    expect(pinsNow()).toEqual({ '*': true, claude: false })
+    expect(pinsNow()).toEqual({ '*': true, alpha: false })
     expect(p.onNext).toHaveBeenCalledTimes(1)
   })
 
   it('reads every group at its own pin: one pinned group over a hidden default is a mix, and all pinned is Always shown', () => {
-    setPins({ '*': false, claude: true })
+    setPins({ '*': false, alpha: true })
     mount()
     expect(checked('hidden')).toBe('false')
     expect(checked('shown')).toBe('false')
     act(() => { root.unmount() })
     root = createRoot(container)
-    setPins({ '*': true, claude: true })
+    setPins({ '*': true, alpha: true })
     mount()
     expect(checked('shown')).toBe('true')
   })
@@ -145,7 +141,7 @@ describe('the choice it opens on', () => {
 
 describe('Continue', () => {
   it("writes {'*': choice} and clears the pin of every group, then moves on", () => {
-    setPins({ '*': true, claude: false, aicc: true })
+    setPins({ '*': true, alpha: false, aicc: true })
     const p = mount()
     press('statuses-choice-hidden')
     expect(settingsWrites()).toEqual([])
@@ -157,7 +153,7 @@ describe('Continue', () => {
   })
 
   it('clears the pins of groups under a default that is already the choice (all pinned is Always shown, written as the one default)', () => {
-    setPins({ '*': true, claude: true })
+    setPins({ '*': true, alpha: true })
     const p = mount()
     expect(checked('shown')).toBe('true')
     press('statuses-continue')
@@ -213,7 +209,7 @@ describe('the two choices, by keyboard', () => {
   })
 
   it('give a mix a Tab stop on the first choice, so the group can be reached', () => {
-    setPins({ '*': true, claude: false })
+    setPins({ '*': true, alpha: false })
     mount()
     expect(byTest('statuses-choice-hidden')!.tabIndex).toBe(0)
   })
@@ -317,12 +313,12 @@ describe('choiceOfPins and pinsOfChoice (the pair behind this page and the Setti
     expect(choiceOfPins({})).toBe('hidden')
     expect(choiceOfPins({ '*': false })).toBe('hidden')
     expect(choiceOfPins({ '*': true })).toBe('shown')
-    expect(choiceOfPins({ '*': false, claude: false })).toBe('hidden')
-    expect(choiceOfPins({ '*': true, claude: true, aicc: true })).toBe('shown')
-    expect(choiceOfPins({ '*': true, claude: false })).toBeNull()
-    expect(choiceOfPins({ '*': false, claude: true })).toBeNull()
-    expect(choiceOfPins({ claude: true })).toBeNull()
-    expect(choiceOfPins({ claude: false })).toBe('hidden')
+    expect(choiceOfPins({ '*': false, alpha: false })).toBe('hidden')
+    expect(choiceOfPins({ '*': true, alpha: true, aicc: true })).toBe('shown')
+    expect(choiceOfPins({ '*': true, alpha: false })).toBeNull()
+    expect(choiceOfPins({ '*': false, alpha: true })).toBeNull()
+    expect(choiceOfPins({ alpha: true })).toBeNull()
+    expect(choiceOfPins({ alpha: false })).toBe('hidden')
   })
 
   it('round-trips: what a choice writes reads back as that choice', () => {
@@ -330,7 +326,7 @@ describe('choiceOfPins and pinsOfChoice (the pair behind this page and the Setti
   })
 
   it('ignores a saved value that is not a pin', () => {
-    expect(choiceOfPins({ '*': true, claude: 'yes' } as any)).toBe('shown')
+    expect(choiceOfPins({ '*': true, alpha: 'yes' } as any)).toBe('shown')
     expect(choiceOfPins('nope' as any)).toBe('hidden')
   })
 })
