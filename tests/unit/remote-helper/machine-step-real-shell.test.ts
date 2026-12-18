@@ -33,6 +33,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { MACHINE_STEP_WRAPPER, POST_CONNECT_ENV, SUDO_ENV, machineStepLaunchSpec } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { stepStartEnv } from '../../helpers/step-start-env'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -144,15 +145,8 @@ if (POSIX) describe('the machine step on the real sh family (CPC39: MACHINE_STEP
   }
 })
 
-/** The few variables a Windows logon has that the shells need, then the launch's own. */
-const envOf = (own: Record<string, string>): Record<string, string> => {
-  const keep: Record<string, string> = {}
-  for (const k of ['SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles', 'ProgramData', 'PATHEXT', 'ComSpec']) {
-    const v = process.env[k]
-    if (v !== undefined) keep[k] = v
-  }
-  return { ...keep, Path: `${path.join(SYSTEM_ROOT, 'System32')};${path.dirname(process.execPath)}`, ...own }
-}
+/** The few variables a Windows logon has that the shells need, then the launch's own (tests/helpers/step-start-env.ts). */
+const envOf = (own: Record<string, string>): Record<string, string> => stepStartEnv(process.env, own, SYSTEM_ROOT, path.dirname(process.execPath))
 
 if (WIN) describe('the machine step on the real Windows shells (CPC39)', () => {
   const windowsRecord = (outer: 'cmd' | 'powershell' | 'pwsh' | 'git-bash'): RemoteMachineRecord => ({
