@@ -135,14 +135,15 @@ export function keptCount(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunn
 /** The tabs a close can list as rows: an agent tab that runs (not Terminal only, not a sign-in or install tab, started). */
 const rowable = (t: KeepRunningTab): boolean => !t.shellOnly && !t.transient && !t.neverStarted
 
-/** One reading of every rowable tab, its process read from the session store as it is now. */
-function readSigns(tabs: ReadonlyArray<KeepRunningTab>): Signs {
+/** One reading of every rowable tab, its process read from the session store as it is now; `prev`, the last reading
+ *  (a tab whose screen does not read now keeps its last sign: lib/sessionSign.ts readSign). */
+function readSigns(tabs: ReadonlyArray<KeepRunningTab>, prev: Signs): Signs {
   const live = useSessionStore.getState().sessions
   const out: Record<string, SessionSign> = {}
   for (const t of tabs) {
     if (!rowable(t)) continue
     const s = live.find((x) => x.id === t.id)
-    out[t.id] = readSign({ id: t.id, provider: s?.provider ?? t.provider, neverStarted: s?.neverStarted ?? t.neverStarted, ptyExited: s?.ptyExited })
+    out[t.id] = readSign({ id: t.id, provider: s?.provider ?? t.provider, neverStarted: s?.neverStarted ?? t.neverStarted, ptyExited: s?.ptyExited }, { prev: prev[t.id] })
   }
   return out
 }
@@ -152,10 +153,13 @@ function readSigns(tabs: ReadonlyArray<KeepRunningTab>): Signs {
  *  to main not answered): no tab is yet a row, as which of them Keep running keeps (the footer's tint) is not known. */
 function useRowWatch(tabs: ReadonlyArray<KeepRunningTab>, keptByBoth: ReadonlySet<string>, ready: boolean): RowWatch {
   const eligible = useMemo(() => (id: string) => ready && !keptByBoth.has(id), [ready, keptByBoth])
-  const [watch, setWatch] = useState<RowWatch>(() => stepWatch(NO_WATCH, readSigns(tabs), eligible))
+  const [watch, setWatch] = useState<RowWatch>(() => stepWatch(NO_WATCH, readSigns(tabs, NO_WATCH.signs), eligible))
+  // The last reading, which the next one starts from (outside the state, so a read is never made inside an updater).
+  const last = useRef(watch.signs)
   useEffect(() => {
     const read = () => {
-      const next = readSigns(tabs)
+      const next = readSigns(tabs, last.current)
+      last.current = next
       setWatch((prev) => stepWatch(prev, next, eligible))
     }
     read()

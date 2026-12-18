@@ -87,15 +87,26 @@ export function signOf(tab: SignTab, reads: SignReads): SessionSign {
   return { kind: 'live', working, background, screen: lines !== null }
 }
 
+/** What a reader of a tab's sign knows already. */
+export interface SignReadOptions {
+  /** The sign the last read of this tab gave. Kept when this read gets no screen and that one had one: a hidden tab
+   *  read between a batch's hand-over and its parse answers no screen for a moment, and its chip (and the close
+   *  dialog's tint) would otherwise flip to output moving. */
+  prev?: SessionSign
+}
+
 /** The sign of one open tab now. While the tab's link is not up (stores/tabLinkStore.ts: re-attaching to a kept
  *  session, restarting, or off), its terminal shows what it last drew, not what its session does now: nothing of the
- *  screen is read (no turn, no count, nor the Watchdog's flag, read off the same session), only output moving. */
-export function readSign(tab: SignTab & { id: string }): SessionSign {
+ *  screen is read (no turn, no count, nor the Watchdog's flag, read off the same session), only output moving, and
+ *  the last sign is not kept. */
+export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = {}): SessionSign {
   if (tab.shellOnly || tab.transient || tab.neverStarted) return NONE
   if (tab.ptyExited) return ENDED
   const active = useActiveStore.getState()
   const moving = active.activeIds.has(tab.id)
   if (useTabLinkStore.getState().links[tab.id]) return signOf(tab, { lines: null, title: null, moving, subflow: false })
   const lines = quietScreenRead(() => readSessionScreen(tab.id))
+  const prev = opts.prev
+  if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return prev
   return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id) })
 }
