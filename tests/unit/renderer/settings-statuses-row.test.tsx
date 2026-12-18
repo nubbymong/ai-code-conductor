@@ -43,7 +43,8 @@ const saves: Array<{ key: string; data: any }> = []
 const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
 const { StatusesStep } = await import('../../../src/renderer/onboarding/StatusesStep')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
-const { isPinned } = await import('../../../src/renderer/lib/titleStatus')
+const { isPinned, statusGroupIdsOn } = await import('../../../src/renderer/lib/titleStatus')
+const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
 
 let container: HTMLDivElement
 let root: Root
@@ -227,29 +228,39 @@ describe('what a press writes', () => {
   // The row reads the choice over the groups that are on, so it can read Always shown while the saved default is still Hidden
   // (the fly-out pinned every group the bar has). A press of the choice it shows writes then, as the page's Continue does in the
   // same state: the default is what covers a group added later (an assistant switched on), so it must follow the row.
-  const firstAssistant = (on: boolean) => act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, claudeEnabled: on }, isLoaded: true }) })
+  // Setup never leaves no assistant on, so each case starts from the one the settings begin with and adds the second the way the
+  // setup page's choice does (choiceSettings('both')): the group that appears is the one the row's default must cover. The file
+  // names no assistant but the first, and reads the new group's id from the groups the bar has.
+  const secondAssistant = () => act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, ...choiceSettings('both') }, isLoaded: true }) })
+  const groupsNow = () => statusGroupIdsOn(useSettingsStore.getState().settings)
 
   it('writes the default when the choice it shows is not the default alone, so a group added later follows it', () => {
-    setPins({ '*': false, aicc: true })
-    firstAssistant(false)
+    setPins({ '*': false, aicc: true, claude: true })
     renderGeneral()
+    expect(groupsNow(), 'one assistant on to begin with').toEqual(['aicc', 'claude'])
     expect(pressed('shown')).toBe('true')
     press('shown')
     expect(pinsNow()).toEqual({ '*': true })
-    firstAssistant(true)
-    expect(isPinned(pinsNow(), 'claude'), 'the group an assistant adds is on the bar').toBe(true)
+    const before = groupsNow()
+    secondAssistant()
+    const added = groupsNow().filter((id) => !before.includes(id))
+    expect(added, 'the second assistant adds one group').toHaveLength(1)
+    expect(isPinned(pinsNow(), added[0]), 'the group the second assistant adds is on the bar').toBe(true)
     expect(pressed('shown')).toBe('true')
   })
 
   it('writes Hidden the same way over a default that still says Always shown', () => {
-    setPins({ '*': true, aicc: false })
-    firstAssistant(false)
+    setPins({ '*': true, aicc: false, claude: false })
     renderGeneral()
+    expect(groupsNow(), 'one assistant on to begin with').toEqual(['aicc', 'claude'])
     expect(pressed('hidden')).toBe('true')
     press('hidden')
     expect(pinsNow()).toEqual({ '*': false })
-    firstAssistant(true)
-    expect(isPinned(pinsNow(), 'claude'), 'the group an assistant adds is folded').toBe(false)
+    const before = groupsNow()
+    secondAssistant()
+    const added = groupsNow().filter((id) => !before.includes(id))
+    expect(added, 'the second assistant adds one group').toHaveLength(1)
+    expect(isPinned(pinsNow(), added[0]), 'the group the second assistant adds is folded').toBe(false)
     expect(pressed('hidden')).toBe('true')
   })
 
