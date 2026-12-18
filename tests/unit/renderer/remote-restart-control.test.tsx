@@ -50,9 +50,11 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
   markSpawned: vi.fn(),
 }))
 let screen: Array<{ text: string; typed: string }> | null = null
+// How many times a screen was read (QWARN40 round 2, the check's NIT 8: one read a pass serves the update notice and the state).
+let screenReads = 0
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({
   // Keyed by the tab's id: the control reads its own terminal's screen, never another's (a partner terminal's).
-  readSessionScreen: (id: string) => (id === 'rs1' ? screen : null),
+  readSessionScreen: (id: string) => { screenReads++; return id === 'rs1' ? screen : null },
   // 2.1.3-beta.38 (lane PICKM38): the harness packages' model controls bring
   // the composer door's module in, which names the title reader too.
   readSessionTitle: () => null,
@@ -433,6 +435,23 @@ describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
     act(() => { control().click() })
     expect(chip('state')).toBe('working')
     expect(document.body.querySelector('[data-testid="restart-warning-restart"]')!.hasAttribute('data-danger')).toBe(true)
+  })
+
+  it('reads the tab\'s screen once a pass, for its update notice and its state alike', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      screen = [RULE, PROMPT, RULE, footer('  ? for shortcuts      2 background tasks')]
+      screenReads = 0
+      renderWith(makeSession())
+      expect(screenReads, 'the first pass, at mount').toBe(1)
+      await act(async () => { vi.advanceTimersByTime(3000) })
+      expect(screenReads, 'one more pass').toBe(2)
+      // The one read still says the state (the update notice's own tests above read it from the same pass).
+      act(() => { control().click() })
+      expect(chip('state')).toBe('idle + 2 background tasks')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('an idle screen with background tasks says idle + the count, and the danger tint is for working alone', () => {

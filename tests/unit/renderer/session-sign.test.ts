@@ -178,6 +178,20 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
     expect(readSign({ id: 'pv', ...claude }, { prev: first })).toEqual({ kind: 'live', working: false, background: 0, screen: true })
   })
 
+  // Round 2 (the check's NIT 8): the Restart warning reads its tab's screen once a pass and hands the rows to both of
+  // its readers (the update notice and this sign).
+  it('takes the screen its caller has just read and reads none itself; the link and the last sign rules still hold', () => {
+    let reads = 0
+    unregister.push(registerScreenReader('given', () => { reads++; return S.READY }))
+    expect(readSign({ id: 'given', ...claude }, { lines: S.BUSY })).toEqual({ kind: 'live', working: true, background: 0, screen: true })
+    const prev = readSign({ id: 'given', ...claude }, { lines: readyWith('  ? for shortcuts   2 background tasks') })
+    expect(prev).toEqual({ kind: 'live', working: false, background: 2, screen: true })
+    expect(readSign({ id: 'given', ...claude }, { lines: null, prev }), 'given no screen: the last sign').toBe(prev)
+    useTabLinkStore.getState().set('given', 'off')
+    expect(readSign({ id: 'given', ...claude }, { lines: S.BUSY, prev }), 'a link not up reads nothing given either').toEqual({ kind: 'live', working: false, background: 0, screen: false })
+    expect(reads, 'the reader was never asked').toBe(0)
+  })
+
   it('another tab\'s link does not change this one\'s read', () => {
     unregister.push(registerScreenReader('mine', () => S.BUSY))
     useTabLinkStore.getState().set('theirs', 'off')
