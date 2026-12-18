@@ -171,7 +171,9 @@
  *      in this part, so no press before it shares the page.
  * READINGS (recorded): R1, what main has loaded once the app has started and
  *   its tab runs (before any press): the native add-ons (.node files, from
- *   main's module cache and from the process report) and the files of the
+ *   main's module cache and from the list of files main's process has loaded,
+ *   read from outside it since 2.1.3-beta.40: Node's report, run in main,
+ *   corrupted main's heap, helpers/loaded-dlls.ts) and the files of the
  *   previous Snap's package; R2, the same after the previous Snap's presses
  *   (D7, D8). Before the cutover, with the package imported at main's start
  *   (run 45271463233 on 3e690893): R1 held 36 files of the package and one
@@ -408,6 +410,7 @@ import { createRequire } from 'module'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
 import { appExit, appExitWithin, EXIT_SEEN_MS, exitWords, setBackWhileRunning, withAppExit } from './helpers/app-exit'
+import { loadedDlls } from './helpers/loaded-dlls'
 import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, answerFirstScreen, ptyWrite } from './helpers/codex-mode'
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
@@ -555,31 +558,34 @@ const electronDisplays = (app: ElectronApplication): Promise<Disp[]> => app.eval
   id: d.id, bounds: d.bounds, scaleFactor: d.scaleFactor, physical: screen.dipToScreenRect(null, d.bounds),
 })))
 
-/** What main has loaded (R1, R2): the .node files in its module cache and in
- *  the process report (every DLL the process has loaded, however it was
- *  loaded), and the previous Snap's package files in its module cache. A
- *  source main does not offer reads as not read. */
-const loadedModules = (app: ElectronApplication) => app.evaluate(() => {
-  const cache = (process as unknown as { mainModule?: { constructor?: { _cache?: Record<string, unknown> } } }).mainModule?.constructor?._cache
-  const keys = cache ? Object.keys(cache) : null
-  let shared: string[] | null = null
-  try {
-    const reporter = (process as unknown as { report?: { excludeNetwork?: boolean; getReport?: () => unknown } }).report
-    // The network part is slow to gather and not needed here.
-    try { if (reporter) reporter.excludeNetwork = true } catch { /* an older Node: the report is slower, no more */ }
-    const raw = reporter?.getReport?.()
-    const report = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { sharedObjects?: unknown } | undefined
-    shared = Array.isArray(report?.sharedObjects) ? (report!.sharedObjects as string[]) : null
-  } catch { shared = null }
-  const pkg = /[\\/]node_modules[\\/]electron-screenshots[\\/]/i
+/** What main has loaded (R1, R2, D6, D9): the .node files in its module
+ *  cache, the files the process has loaded (every DLL, however it was loaded),
+ *  and the previous Snap's package files in its module cache. Main is asked only
+ *  for its pid and its cache; its DLLs are listed from OUTSIDE it
+ *  (helpers/loaded-dlls.ts): Node's own report, run in main, corrupted main's
+ *  heap on Windows (0xC0000374 in R1, D6 and D7 run 1). A source not read reads
+ *  as not read. */
+const loadedModules = async (app: ElectronApplication) => {
+  const inMain = await app.evaluate(() => {
+    const cache = (process as unknown as { mainModule?: { constructor?: { _cache?: Record<string, unknown> } } }).mainModule?.constructor?._cache
+    const keys = cache ? Object.keys(cache) : null
+    const pkg = /[\\/]node_modules[\\/]electron-screenshots[\\/]/i
+    return {
+      pid: process.pid,
+      cacheRead: keys !== null,
+      nativeInCache: keys ? keys.filter((k) => k.toLowerCase().endsWith('.node')) : [],
+      packageFilesInCache: keys ? keys.filter((k) => pkg.test(k)) : [],
+    }
+  })
+  const dlls = loadedDlls(inMain.pid)
   return {
-    cacheRead: keys !== null,
-    nativeInCache: keys ? keys.filter((k) => k.toLowerCase().endsWith('.node')) : [],
-    packageFilesInCache: keys ? keys.filter((k) => pkg.test(k)) : [],
-    reportRead: shared !== null,
-    nativeInReport: shared ? shared.filter((s) => s.toLowerCase().endsWith('.node')) : [],
+    cacheRead: inMain.cacheRead,
+    nativeInCache: inMain.nativeInCache,
+    packageFilesInCache: inMain.packageFilesInCache,
+    dllsRead: dlls !== null,
+    nativeInDlls: dlls ? dlls.filter((f) => f.toLowerCase().endsWith('.node')) : [],
   }
-})
+}
 
 /** A saved JPEG as main reads it: its size, and how many pixels are not near black. */
 const jpegInfo = (app: ElectronApplication, file: string) => app.evaluate(({ nativeImage }, f) => {
@@ -1634,7 +1640,8 @@ test.describe('Snap on Windows', () => {
       expect(r.cacheRead, `${when}: main's module cache read`).toBe(true)
       expect(r.packageFilesInCache, `${when}: files of electron-screenshots`).toEqual([])
       expect(r.nativeInCache.filter((f) => /node-screenshots/i.test(f)), `${when}: node-screenshots in the cache`).toEqual([])
-      expect(r.nativeInReport.filter((f) => /node-screenshots/i.test(f)), `${when}: node-screenshots in the report`).toEqual([])
+      expect(r.dllsRead, `${when}: the files main's process has loaded, read from outside it`).toBe(true)
+      expect(r.nativeInDlls.filter((f) => /node-screenshots/i.test(f)), `${when}: node-screenshots loaded by main's process`).toEqual([])
     }
   })
 
@@ -1697,6 +1704,8 @@ test.describe('Snap on Windows', () => {
     expect(r.cacheRead, 'main\'s module cache read').toBe(true)
     expect(r.packageFilesInCache.length, 'files of electron-screenshots').toBeGreaterThan(0)
     expect(r.nativeInCache.filter((f) => /node-screenshots/i.test(f)).length, 'node-screenshots in the cache').toBe(1)
+    expect(r.dllsRead, 'the files main\'s process has loaded, read from outside it').toBe(true)
+    expect(r.nativeInDlls.filter((f) => /node-screenshots/i.test(f)).length, 'node-screenshots loaded by main\'s process').toBe(1)
   })
 
   test('D10 HELPER DIRECT: each picture at its physical size, matched to one of Electron\'s displays by bounds and scale', async () => {
