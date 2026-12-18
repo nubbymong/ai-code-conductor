@@ -185,7 +185,7 @@ and off when its value is out of range (never clamped); with no `load`, a CLI ru
 | `status=2` | `statusPerSec` (0.1 to 20) | Writes the status file this many times a second, its duration and output tokens moving on every write. |
 | `chunks=30` | `chunksPerSec` (1 to 240) | This many output chunks a second, one write each: an in-place spinner update (about 120 B), a reply line above the bottom block (about 1 KB), or a tool call with 12 result lines (about 2.3 KB), 20, 9 and 1 in every 30; about 14 KB a second at 30. |
 | `profile-mb=2.5,profile-every=10` | `profileJsonBytes`, `profileJsonEverySec` | Rewrites the profile home's `.claude.json` (USERPROFILE) at that size once every that many seconds, keeping its keys and adding synthetic history, through a temporary file and a rename. Every session on a profile shares that profile's file: the first of their CLIs to reach each period of the clock writes it and the rest leave it, so each profile's file changes once a period whatever N is (and as many files change as there are profiles in use). Only inside the staging root and only over a JSON object; the two go together. |
-| `hooks=2` | `hooksPerSec` (0.1 to 20) | Sends this many hook events a second (`PreToolUse`, then `PostToolUse` of the same tool call), 6 KB each, as the settings file the app passed (`--settings`) says: a POST to its http hook, with that hook's headers (loopback addresses only), or, for a session the session helper holds, one start of the helper's hook command with the event on its stdin. Nothing when the file names neither. |
+| `hooks=2` | `hooksPerSec` (0.1 to 20) | Sends this many hook events a second (`PreToolUse`, then `PostToolUse` of the same tool call, 6 KB each, and one event in forty a small `UserPromptSubmit`, `Stop`, `SubagentStart` or `SubagentStop` in turn), each to the entry of its own kind in the settings file the app passed (`--settings`): a POST to its http hook, with that hook's headers (loopback addresses only), or, for a session the session helper holds, one start of the helper's hook command (shell form through the shell, program form directly) with the event on its stdin. Nothing when the file names neither. Hooks off/on pairs use 0.54 and the day 2. |
 | `fill=10000` | `fillLines` | In `fill` mode (`--mode fill`): prints that many numbered, coloured lines once each time the mode begins, 500 to a write, then the prompt at rest. 10,000 without the key. |
 
 ### The counters
@@ -327,13 +327,25 @@ The fake CLI also sends hook events when `--load hooks=2` asks (`fake-claude.js`
 twice a second while busy, a 6 KB `PreToolUse` / `PostToolUse` body each, as the settings file the app
 passed (`--settings`) says. A session the app holds through its http gateway has an http hook: one POST
 each, to the address and with the headers of that hook, loopback addresses only. A session the session
-helper holds has the helper's hook command in its place (`switchHooksToHelper`): one start of that command
-each, with the event as JSON on its stdin, as Claude Code starts a command hook but directly, without the
-Git Bash it goes through. Only that command is started: the program called `aicc-helper` inside the staging
-root, in `hook` mode, with a store inside the root and a session id of the helper's pattern, read from the
-command the way a shell reads it, and anything a shell would act on is refused. At most eight of its
-processes run at once, an event that finds eight is dropped, and a start that fails is dropped. Off by
-default; off when the file names neither.
+helper holds has the helper's hook command in its place (`switchHooksToHelper`), in one of two forms, and
+the stand-in starts each as Claude Code does: the shell form (`<helper> hook --store <store> --session <id>`
+in one string, written for a Claude Code that is unknown or older than 2.1.139) through the shell, Git
+for Windows' `bash -c` on Windows (four processes an event: launcher, bash, helper, console host) and
+`/bin/sh -c` elsewhere, with the event as JSON on its stdin; and the program form (a `command` and its
+`args`, written for 2.1.139 and later) directly, with no shell (two processes an event). Only the app's own
+helper is started, whichever the form: the program called `aicc-helper` inside the staging root, in `hook`
+mode, with a store inside the root and a session id of the helper's pattern, the program form's
+arguments exactly `hook --store <store> --session <id>` (a path with a space, an apostrophe, `$` or `%` is
+taken as it is), the shell form read the way a shell reads it, and anything a shell would act on is
+refused. With no Git bash to start the shell form through, the event is dropped, not started some other way.
+Each event goes to the entry its own kind has in the file (a kind with no entry sends nothing), and one
+event in forty is a rare kind (`UserPromptSubmit`, `Stop`, `SubagentStart`, `SubagentStop` in turn),
+as a working session sends them. At most eight of its processes run at once, an event that finds eight is
+dropped, and a start that fails is dropped. The mode `busy-nohooks` (`gen-sessions.cjs --mode busy-nohooks`)
+is busy with the hook events held, and is the hooks off of the hooks pairs below. Each CLI writes a
+record of its own every 5 s once something changed (`<staging root>/hook-record/<pid>.json`): the events
+sent and the wait of each in whole milliseconds, by route (shell, program, http), the events dropped
+and the kinds. Off by default; off when the file names neither.
 
 ### The day (`run-matrix.cjs --day`)
 
@@ -370,6 +382,46 @@ reads **not measured**, never 0; a spread of a quarter of the mean or more is st
 quote. The runner draws terminals without a graphics card, so the window's figures compare builds and
 are not those of a desktop; Windows only.
 
+### The hooks off/on pairs (2.1.3-beta.40, OPT40 PR 8)
+
+The processor cells hold no hook event (the probes' load sends none) and the sampler never holds the short
+processes an event starts, so what the events cost was in no cell. The probes plan now includes one run for
+it (`--hooks-at`, default `10` with `--probes`, `none` otherwise, so the B1 grid and the day are unchanged and the CI probes
+leg carries it with no change to its arguments): `hooks-n10`, ten working tabs at 0.54 hook events a second
+each (`--hooks-rate`, the rate of a busy tab the day's readings showed), four windows each `--hooks-window`
+long (the probes' own window unless given, so that the run fits the 40 minutes a probes run has in the CI leg: about 9
+minutes, a switch of mode settling for 20 s), the order **off, on, on, off** (modes `busy-nohooks`, `busy`, `busy`,
+`busy-nohooks`): two pairs, the second with the order turned round, so a drift in the machine's own load
+reads as the spread between them and not as a cost. The load of that run is the probes' load plus
+`hooks=0.54`; every other run keeps the load it had, so the processor cells compare with older builds.
+
+Each window is read for the whole machine's busy time by `machine-cpu.ps1` (the system's kernel, user and idle
+times at its two ends, busy = kernel + user - idle, every process in it, the short ones the events start too;
+read-only, about 8 s inside the window) and for the events the stand-ins sent, between two readings of their
+records one lag (6 s) after each end of the window. A pair is the busy cores with hooks on less hooks off: times
+3600 it is the **processor seconds an hour** the events cost the machine, and over the events a second the
+stand-ins sent in the on window it is the **milliseconds of processor an event**. Two rows of the stable table
+carry them, as the mean of the pairs with the spread between them; "Processes started an hour under the app"
+says the rate it was read at (the day's 2 hook events a second a tab). A window that gave no reading, or a
+hooks off window that was not off (more than 0.05 events a second came to it), leaves its pair out; with no
+pair left the cell reads **not measured**, never 0. A line per build says whether Windows Defender's live check
+was on (it makes a short process dearer, and the figure is read with that stated; read from Defender's own live
+state, `RealTimeProtectionEnabled`, and from the setting only where that cannot be read), the machine's logical
+CPUs, and the **wait of an event at the CLI**: the time from the start of the stand-in's hook process to its end,
+on its own clock, the middle and the 95th percentile of the events sent in the two hooks on windows, by route
+(`shell`, `program`, `http`). The rows' label names the working tabs of the hooks run (`--hooks-at`), and the
+notes name its rate (`--hooks-rate`) as the run record holds it, or say it was not read. A single folder's
+`report.md` has the pairs and the waits in a section of its own.
+
+What it does not tell: the machine's times are the system's own accounting (charged by the kernel, not the cycle
+counter the per-process sampler uses), so a single process too short to be charged is counted statistically
+over many events, not one by one; the figures are read from a runner that varies from one dispatch to the next
+(below), so a pair compares only with the other builds' pairs of the same dispatch, and the spread between its
+two pairs is the reading's own error. The stand-in starts the helper as Claude Code does (the shell form through
+Git's bash, the program form directly), but it is not Claude Code: what a real Claude Code does around the
+start (its own bookkeeping) is in no figure, and the real-CLI check of the program form is
+`tests/integration/claude-cli-conformance.test.ts` (CI, `claude_rc_version`).
+
 ### What the CI measure does not tell
 
 - It is a GitHub-hosted runner: a shared VM that varies from one dispatch to the next, and from one runner to
@@ -395,8 +447,9 @@ are not those of a desktop; Windows only.
 - Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, 2.1.3-beta.39
   and the candidate, which hold a session through the session helper, as one start of the helper's hook
   command each. The same 20 events a second at 10 tabs should reach both, but the second route costs a process
-  start for each, and no processor cell holds that cost (above): the probes send no hook events, and the day
-  reads the app's processor only through the sampler's 5 s readings. What is counted is the number of
+  start for each, and no probes or day processor cell holds that cost (above): the probes send no hook events, and the day
+  reads the app's processor only through the sampler's 5 s readings. The hooks off/on pairs (above) are the reading
+  that does hold it, for the whole machine. What is counted is the number of
   processes started and the commonest names ("Processes started an hour under the app", and the commonest
   list under the table). The table says how many events reached the window (the "Hook events that reached
   the window a second" row) and, when a build got under half of what the busiest did, that its day's log,

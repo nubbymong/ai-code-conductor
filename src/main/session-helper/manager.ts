@@ -181,6 +181,7 @@ import {
 import { wireToolStreams, type HelperToolLink } from './tool-links'
 import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/decision-inbox'
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
+import { isClaudeVersion } from '../hooks/helper-hook-commands'
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
@@ -392,8 +393,17 @@ export interface HelperHookDeps {
    *  with no `hookKinds` in its launch. Not used with byLaunch.
    *  2.1.3-beta.34: asked just before the holder's launch (helper-pty.ts
    *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
-   *  for a launch the holder then does not take. */
-  useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void): HelperHooksResult
+   *  for a launch the holder then does not take.
+   *  2.1.3-beta.40: `claudeVersion` is the Claude Code version the tab will
+   *  run (claudeVersion below), null when it is not known: from 2.1.139 the
+   *  entries start the helper from a program and its arguments, with no shell. */
+  useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void, claudeVersion?: string | null): HelperHooksResult
+  /** 2.1.3-beta.40 (OPT40 PR 8): the version of the Claude Code a launch now
+   *  will run, as the app already knows it (read at once: it never waits for a
+   *  probe), null when it does not. The manager asks at each launch, passes
+   *  what reads as a version to useHelperHooks and null for anything else, and
+   *  logs once a run that it did not know it. Absent: always null, no line. */
+  claudeVersion?(): string | null
   /** 2.1.3-beta.18 (ADR-030 S12): the hook kinds the provider's package
    *  declares (SessionProvider.heldHookKinds), for every provider: the only
    *  kinds its sessions' connections report (ConnectionOptions.hookKinds),
@@ -1109,6 +1119,12 @@ export class SessionHelperManager implements MachinesSource {
 
   /** Plain terminals go through the helper (the first setting). */
   private plainOn = false
+  /** 2.1.3-beta.40: the line about a Claude Code version the app did not know
+   *  at a launch has been written (once a run, not once a tab). */
+  private claudeVersionUnknownLogged = false
+  /** The launches this run that went to the shell form because the version of Claude Code was not known, and how many of them a line has said. */
+  private claudeVersionUnknownLaunches = 0
+  private claudeVersionUnknownSaid = 0
   /** Agent sessions go through the helper (the second setting). */
   private agentsOn = false
   private started = false
@@ -2006,6 +2022,43 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
+   * 2.1.3-beta.40 (OPT40 PR 8): the version of Claude Code this launch will run,
+   * for the form of its hook entries (HelperHookDeps.claudeVersion): what the
+   * app reads at once, never waited for. Null when the app has no question,
+   * does not know the version, or its answer is no version; a version that is
+   * not known is one line a run (no path, store or session in it), and the
+   * entries are the command string, as before 2.1.139's program form. The
+   * launches it covered are counted: said once when the version is read
+   * (tabs restored before the boot probe answered keep the shell form for
+   * their whole life), and at the 10th, 100th, ... where it never is.
+   */
+  private claudeVersionFor(deps: HelperHookDeps): string | null {
+    let asked: unknown = null
+    try { asked = deps.claudeVersion?.() ?? null } catch { asked = null }
+    if (isClaudeVersion(asked)) {
+      // The version is read now: say once how many launches before it went through a shell for want of it (tabs restored at the start, before the
+      // boot probe answered, are the usual ones: each keeps the shell form for its whole life).
+      if (this.claudeVersionUnknownLaunches > this.claudeVersionUnknownSaid) {
+        const n = this.claudeVersionUnknownLaunches
+        this.claudeVersionUnknownSaid = n
+        this.deps.log(`[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read started through a shell; the later ones read it`)
+      }
+      return asked
+    }
+    if (deps.claudeVersion) {
+      const n = ++this.claudeVersionUnknownLaunches
+      if (!this.claudeVersionUnknownLogged) {
+        this.claudeVersionUnknownLogged = true
+        this.deps.log('[session-helper] hook events start through a shell: the version of Claude Code is not known (this line is written once a run)')
+      } else if (/^10+$/.test(String(n))) {
+        // A run that never learns the version says how far it reached at the 10th, 100th, ... launch, not at each.
+        this.deps.log(`[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each started through a shell`)
+      }
+    }
+    return null
+  }
+
+  /**
    * A Claude Code session's hooks through its holder (2.1.3-beta.8, plan
    * section A4), when the app wires them for its provider (deps.hooks: Claude
    * Code's, and Codex's by its launch, below; none for another provider's
@@ -2163,7 +2216,7 @@ export class SessionHelperManager implements MachinesSource {
         }
         if (!deps.useHelperHooks) return
         let back: (() => boolean) | null = null
-        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' }, (b) => { back = b })
+        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' }, (b) => { back = b }, this.claudeVersionFor(deps))
         if (r !== 'switched') {
           stays(HOOKS_STAY_BECAUSE[r])
           // 2.1.3-beta.31: `unsafe-path` and `not-written` leave the file's

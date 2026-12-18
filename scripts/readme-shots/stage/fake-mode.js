@@ -21,19 +21,29 @@
 //                        changes once a period whatever N is.
 //   fillLines            fill: the lines printed once on entering the mode
 //   hooksPerSec          busy: hook events sent this many times a second
-//                        (hookTarget, hookEvent), as Claude Code sends them: a
+//                        (hookTargets, hookEvent), as Claude Code sends them: a
 //                        POST to the http hook of its own settings file
 //                        (--settings), or, for a session the session helper
 //                        holds, one start of the helper's hook command with the
 //                        event on its stdin; a 6 KB event each, PreToolUse then
-//                        PostToolUse
+//                        PostToolUse, with one event in forty a rare kind
+//                        (UserPromptSubmit, Stop, SubagentStart, SubagentStop,
+//                        in turn), each sent by the entry its own kind has in
+//                        the file. A command hook is started as Claude Code
+//                        starts it (hookStart): the shell form through Git's
+//                        bash (-c) on Windows and /bin/sh elsewhere, so a
+//                        Windows event costs four processes; the program form
+//                        (Claude Code 2.1.139 and later: `command` and `args`)
+//                        directly, two.
+// The mode busy-nohooks is busy with no hook event sent: the hooks off of
+// a hooks off/on pair (scripts/perf/run-matrix.cjs, kind hooks).
 'use strict'
 
 const fs = require('fs')
 const path = require('path')
 
 /** The modes a harness CLI knows. */
-const MODES = Object.freeze(['idle', 'busy', 'fill'])
+const MODES = Object.freeze(['idle', 'busy', 'fill', 'busy-nohooks'])
 /** The lines fill prints when no knob says otherwise. */
 const FILL_LINES = 10000
 /** The most chunks one tick of the busy loop writes when it is behind. */
@@ -260,77 +270,167 @@ const HELPER_SID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$/
 /** The most seconds a hook command is given, as the app writes it (HELPER_HOOK_TIMEOUT_SECS). */
 const HOOK_TIMEOUT_MAX_SEC = 10
 
+const isHelperProgram = (program) => /^aicc-helper(\.exe)?$/i.test(program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1))
+
 /**
- * The helper's hook command, as the app writes it for a session the session helper holds
- * (hooks/helper-hook-commands.ts helperHookCommand: '<helper>' hook --store '<store>' --session <id>), as the
- * program and arguments Claude Code's shell would end up starting: only that shape, only a program called
- * aicc-helper (.exe) inside the staging root, a store inside it and a session id of the helper's own pattern.
- * Null for anything else, so the stand-in never starts a program a settings file merely names.
+ * The helper's hook command, as the app writes it for a session the session helper holds, in either form:
+ *  - the shell form (hooks/helper-hook-commands.ts helperHookCommand: '<helper>' hook --store '<store>'
+ *    --session <id>), as the program and arguments Claude Code's shell would end up starting: { form: 'shell' };
+ *  - the program form, for a Claude Code of 2.1.139 or later (helperHookEntry: `command` is the helper's path and
+ *    `args` are hook --store <store> --session <id>, no shell reads them): { form: 'program' }.
+ * Only that shape, only a program called aicc-helper (.exe) inside the staging root, a store inside it and a
+ * session id of the helper's own pattern. Null for anything else, so the stand-in never starts a program a
+ * settings file merely names: both forms are held to the same guard.
  */
 function commandTarget(entry, root, platform) {
   if (!root || typeof entry.command !== 'string') return null
+  const sec = Number(entry.timeout)
+  const timeoutMs = (Number.isFinite(sec) && sec >= 1 && sec <= HOOK_TIMEOUT_MAX_SEC ? sec : HOOK_TIMEOUT_MAX_SEC) * 1000
+  if (entry.args !== undefined) {
+    const a = entry.args
+    if (!Array.isArray(a) || a.length !== 5 || !a.every((x) => typeof x === 'string')) return null
+    const [mode, storeFlag, store, sessionFlag, sid] = a
+    if (mode !== 'hook' || storeFlag !== '--store' || sessionFlag !== '--session' || !HELPER_SID.test(sid)) return null
+    if (!isHelperProgram(entry.command) || !insideRoot(entry.command, root, platform) || !insideRoot(store, root, platform)) return null
+    return { kind: 'command', form: 'program', program: entry.command, args: ['hook', '--store', store, '--session', sid], timeoutMs }
+  }
   const w = shellWords(entry.command)
   if (!w || w.length !== 6) return null
   const [program, mode, storeFlag, store, sessionFlag, sid] = w
   if (mode !== 'hook' || storeFlag !== '--store' || sessionFlag !== '--session') return null
-  if (!/^aicc-helper(\.exe)?$/i.test(program.slice(Math.max(program.lastIndexOf('/'), program.lastIndexOf('\\')) + 1))) return null
+  if (!isHelperProgram(program)) return null
   if (!HELPER_SID.test(sid) || !insideRoot(program, root, platform) || !insideRoot(store, root, platform)) return null
-  const sec = Number(entry.timeout)
-  return { kind: 'command', program, args: ['hook', '--store', store, '--session', sid], timeoutMs: (Number.isFinite(sec) && sec >= 1 && sec <= HOOK_TIMEOUT_MAX_SEC ? sec : HOOK_TIMEOUT_MAX_SEC) * 1000 }
+  return { kind: 'command', form: 'shell', program, args: ['hook', '--store', store, '--session', sid], timeoutMs }
+}
+
+/** One hook of a settings file as a target: the helper's command (commandTarget), or an http hook to this machine. */
+function targetOfHook(h, root, platform) {
+  if (!h || typeof h !== 'object') return null
+  if (h.type === 'command') return commandTarget(h, root, platform)
+  if (h.type !== 'http' || typeof h.url !== 'string') return null
+  let u
+  try { u = new URL(h.url) } catch { return null }
+  if (u.protocol !== 'http:' || u.username || u.password || !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return null
+  const headers = {}
+  for (const [k, v] of Object.entries(h.headers && typeof h.headers === 'object' ? h.headers : {})) if (typeof v === 'string') headers[k] = v
+  return { kind: 'http', url: h.url, headers }
+}
+
+/** The settings file's hooks as [event kind, hook] pairs in the order the file gives them; none for a file that holds none. */
+function hookPairs(text) {
+  let doc
+  try { doc = JSON.parse(text) } catch { return [] }
+  const hooks = doc && typeof doc === 'object' ? doc.hooks : null
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return []
+  const out = []
+  for (const [kind, entries] of Object.entries(hooks)) {
+    if (!Array.isArray(entries)) continue
+    for (const entry of entries) for (const h of entry && Array.isArray(entry.hooks) ? entry.hooks : []) out.push([kind, h])
+  }
+  return out
 }
 
 /**
- * Where Claude Code would send a hook event, from the text of the settings file it was started with
- * (--settings): the first hook, in any event and in the order the file gives them, that is
- *  - of type http, whose address is plain http to this machine (localhost, 127.0.0.1 or [::1]; no
- *    credentials in it): { kind: 'http', url, headers } (string header values only); or
- *  - the helper's hook command inside the staging root `root` (commandTarget):
- *    { kind: 'command', program, args, timeoutMs }.
- * Null for anything else: a file that is not JSON, another command, another host, no root.
+ * Each event kind's own target: Claude Code starts the hooks of the event that happened, so a file
+ * that gives PreToolUse and Stop their own entries (a later step gives some kinds another route) is
+ * read for each kind apart: the first hook of that kind that is a target (targetOfHook: the helper's hook command inside the
+ * staging root, in the shell form or the program form, or an http hook to this machine). { [kind]: target }, in the file's order.
  */
-function hookTarget(text, root = '', platform = process.platform) {
-  let doc
-  try { doc = JSON.parse(text) } catch { return null }
-  const hooks = doc && typeof doc === 'object' ? doc.hooks : null
-  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null
-  for (const entries of Object.values(hooks)) {
-    if (!Array.isArray(entries)) continue
-    for (const entry of entries) {
-      const list = entry && Array.isArray(entry.hooks) ? entry.hooks : []
-      for (const h of list) {
-        if (!h || typeof h !== 'object') continue
-        if (h.type === 'command') {
-          const c = commandTarget(h, root, platform)
-          if (c) return c
-          continue
-        }
-        if (h.type !== 'http' || typeof h.url !== 'string') continue
-        let u
-        try { u = new URL(h.url) } catch { continue }
-        if (u.protocol !== 'http:' || u.username || u.password || !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) continue
-        const headers = {}
-        for (const [k, v] of Object.entries(h.headers && typeof h.headers === 'object' ? h.headers : {})) if (typeof v === 'string') headers[k] = v
-        return { kind: 'http', url: h.url, headers }
-      }
-    }
+function hookTargets(text, root = '', platform = process.platform) {
+  const out = {}
+  for (const [kind, h] of hookPairs(text)) {
+    if (out[kind]) continue
+    const t = targetOfHook(h, root, platform)
+    if (t) out[kind] = t
+  }
+  return out
+}
+
+/** A word as a POSIX shell reads it whole: in single quotes, each quote of its own closed, escaped and opened again. */
+const shellWord = (w) => `'${String(w).replace(/'/g, "'\\''")}'`
+
+/** The Git for Windows bash a Windows Claude Code runs a shell-form hook through, or null (CLAUDE_CODE_GIT_BASH_PATH, then the two usual places). */
+function gitBashPath(env, exists) {
+  for (const p of [env && env.CLAUDE_CODE_GIT_BASH_PATH, 'C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe']) {
+    if (typeof p === 'string' && p && exists(p)) return p
   }
   return null
 }
 
+/**
+ * The process Claude Code starts for a command target, { program, args }, or null when it cannot be started
+ * here: the shell form through the shell Claude Code uses (`bash -c <the command>`: Git for Windows' bash
+ * on Windows, /bin/sh elsewhere, the command rebuilt from the words commandTarget checked, each in single
+ * quotes), the program form directly, with no shell, as the file says.
+ */
+function hookStart(target, platform = process.platform, env = process.env, exists = () => false) {
+  if (!target || target.kind !== 'command') return null
+  if (target.form === 'program') return { program: target.program, args: target.args }
+  const line = [target.program, ...target.args].map(shellWord).join(' ')
+  if (platform === 'win32') {
+    const bash = gitBashPath(env, exists)
+    return bash ? { program: bash, args: ['-c', line] } : null
+  }
+  return { program: '/bin/sh', args: ['-c', line] }
+}
+
+/**
+ * What the hook sender counts, kept per route (`shell`, `program` or `http`): the events sent, and how long
+ * each took from its start to its end in milliseconds (the wait Claude Code would have made), as a histogram
+ * of whole milliseconds; the events it dropped (eight of the helper's processes already running, or no shell
+ * to start one through); and the events sent for each kind. `json(pid)` is the text written to its record file
+ * (hookRecordFile); a build's windows read the files' sums (scripts/perf/lib/hook-pairs.cjs, run-matrix.cjs).
+ */
+function hookRecord() {
+  const routes = {}
+  let dropped = 0
+  const byKind = {}
+  let dirty = false
+  const of = (route) => (routes[route] = routes[route] || { sent: 0, waits: {} })
+  return {
+    sent: (route, kind) => { of(route).sent++; byKind[kind] = (byKind[kind] || 0) + 1; dirty = true },
+    waited: (route, ms) => { const w = of(route).waits; const k = String(Math.max(0, Math.min(HOOK_WAIT_CAP_MS, Math.round(ms)))); w[k] = (w[k] || 0) + 1; dirty = true },
+    dropped: () => { dropped++; dirty = true },
+    changed: () => dirty,
+    wrote: () => { dirty = false },
+    json: (pid) => JSON.stringify({ pid, routes, dropped, byKind }),
+  }
+}
+/** The most milliseconds a wait is counted as: a start that took longer is counted at this. */
+const HOOK_WAIT_CAP_MS = 10000
+
+/** Where a CLI writes its hook record: a folder of the staging root, one file for each CLI process. */
+const hookRecordFile = (root, pid) => path.join(root, 'hook-record', `${pid}.json`)
+
 /** Letters, digits and plain punctuation a JSON writer leaves as they are: the filler of a hook body. */
 const HOOK_FILLER = 'const step = await runStep(context, options) // the module reads its callers; '
 
+/** The kinds that make up one event in RARE_HOOK_EVERY (UserPromptSubmit, Stop and the subagents' two), in turn. The
+ *  kinds that start toasts (Notification, SessionStart, StopFailure) are left out: a stand-in must not raise them. */
+const RARE_HOOK_KINDS = Object.freeze(['UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop'])
+const RARE_HOOK_EVERY = 40
+
 /**
- * Hook event `i` (from 0): a PreToolUse for an even `i`, the PostToolUse of the same tool call for the
- * odd one after it, each a JSON body of HOOK_BYTES in Claude Code's shape (session id, transcript,
- * working folder, event, tool and its input, and for PostToolUse the response). { kind, body }.
+ * Hook event `i` (from 0): one in forty (the last of each forty) a rare kind (RARE_HOOK_KINDS, in turn, a small
+ * body in Claude Code's shape); every other one a PreToolUse for an even `i`, the PostToolUse of the same tool
+ * call for the odd one after it, each a JSON body of HOOK_BYTES (session id, transcript, working folder, event,
+ * tool and its input, and for PostToolUse the response). { kind, body }.
  */
 function hookEvent(i, { sessionId, cwd, transcriptPath }) {
+  const common = { session_id: String(sessionId || ''), transcript_path: String(transcriptPath || ''), cwd: String(cwd || ''), permission_mode: 'default' }
+  if (i % RARE_HOOK_EVERY === RARE_HOOK_EVERY - 1) {
+    const kind = RARE_HOOK_KINDS[Math.floor(i / RARE_HOOK_EVERY) % RARE_HOOK_KINDS.length]
+    const o = { ...common, hook_event_name: kind }
+    if (kind === 'UserPromptSubmit') o.prompt = 'run the perf checks'
+    else if (kind === 'Stop') o.stop_hook_active = false
+    else { o.agent_id = `agent-${Math.floor(i / RARE_HOOK_EVERY)}`; o.agent_type = 'general-purpose' }
+    return { kind, body: JSON.stringify(o) }
+  }
   const kind = i % 2 === 0 ? 'PreToolUse' : 'PostToolUse'
   const call = Math.floor(i / 2)
   const n = String(call).padStart(5, '0')
   const o = {
-    session_id: String(sessionId || ''), transcript_path: String(transcriptPath || ''), cwd: String(cwd || ''), permission_mode: 'default', hook_event_name: kind,
+    ...common, hook_event_name: kind,
     tool_name: 'Read', tool_use_id: `toolu_perf_${n}`, tool_input: { file_path: `src/perf/module-${n}.ts` },
   }
   if (kind === 'PostToolUse') o.tool_response = { type: 'text', content: '' }
@@ -349,4 +449,4 @@ function fillLine(i) {
   return `\x1b[2m${n}\x1b[0m \x1b[38;2;205;214;244msrc/perf/fill-${n}.ts: const value${n} = computeTheNextValue(previous, options) // filler\x1b[0m`
 }
 
-module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, HOOK_BYTES, shellWords, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine, hookTarget, hookEvent }
+module.exports = { MODES, FILL_LINES, MAX_CHUNKS_PER_TICK, HOOK_BYTES, shellWords, modeReader, loadKnobs, chunksDue, chunkKind, insideRoot, profileFiller, profileJsonText, profileJsonRewriter, fillLine, hookTargets, hookStart, hookRecord, hookRecordFile, hookEvent, RARE_HOOK_KINDS, RARE_HOOK_EVERY, HOOK_WAIT_CAP_MS }

@@ -67,9 +67,10 @@ function appStatusLine(sid: string, withUrlFile: boolean, resources = h.resource
   return s
 }
 
-/** The hooks of a held Claude Code session: the helper's hook mode for its holder. */
-function heldHooks(sid: string, holderOf = sid): Record<string, unknown[]> {
-  const hooks = buildHelperHooksBlock({ helperPath: HELPER, store: STORE, sid: heldAgentSessionId(holderOf, 'claude'), launcher: 'git-bash' })
+/** The hooks of a held Claude Code session: the helper's hook mode for its holder
+ *  (`claudeVersion`: the Claude Code version its tab ran, for the program form). */
+function heldHooks(sid: string, holderOf = sid, claudeVersion?: string): Record<string, unknown[]> {
+  const hooks = buildHelperHooksBlock({ helperPath: HELPER, store: STORE, sid: heldAgentSessionId(holderOf, 'claude'), launcher: 'git-bash' }, claudeVersion)
   expect(hooks).not.toBeNull()
   return hooks as Record<string, unknown[]>
 }
@@ -142,6 +143,119 @@ describe('the start-up sweep removes a settings file this install\'s launch left
     expect(fs.existsSync(f)).toBe(false)
     expect(fs.existsSync(user)).toBe(true)
     expect(fs.readdirSync(claudeDir)).toEqual(['settings-work.json'])
+  })
+})
+
+// 2.1.3-beta.40 (OPT40 PR 8): a Claude Code of 2.1.139 or later starts the hook
+// mode from a program and its arguments, so a file an update of the app finds
+// may hold three forms: the shell form of an earlier build, the program form,
+// and (in a later step) one with both. Each is known as this install's for its
+// session by what it runs, never by a shell word.
+describe('the start-up sweep knows the program form of the hook mode too', () => {
+  const FROM = '2.1.139'
+  const own = (sid: string): { command: string; args: string[] } => (heldHooks(sid, sid, FROM).Stop[0] as { hooks: Array<{ command: string; args: string[] }> }).hooks[0]
+
+  // Mutation to prove this can fail: read the command only, as before.
+  it('a held session\'s file with the program form, with the app\'s status line and without it (the user\'s own)', () => {
+    expect(own(SID).args).toEqual(['hook', '--store', STORE, '--session', heldAgentSessionId(SID, 'claude')])
+    for (const statusLine of [appStatusLine(SID, true), { type: 'command', command: 'my-own-status-line' }, undefined]) {
+      const f = put(SID, { ...(statusLine === undefined ? {} : { statusLine }), hooks: heldHooks(SID, SID, FROM) })
+      expect(cleanupStaleHookEntries(new Set()), JSON.stringify(statusLine)).toBe(1)
+      expect(fs.existsSync(f), JSON.stringify(statusLine)).toBe(false)
+      h.logs.length = 0
+    }
+  })
+
+  it('the always-run pass removes it too (the hooks switched off)', () => {
+    const f = put(SID, { hooks: heldHooks(SID, SID, FROM) })
+    expect(cleanupStaleMcpConfigs(new Set())).toBe(1)
+    expect(fs.existsSync(f)).toBe(false)
+  })
+
+  it('a file with PreToolUse alone running the program form is this install\'s too', () => {
+    const f = put(SID, { hooks: { PreToolUse: [{ matcher: '', hooks: [own(SID)] }] } })
+    expect(cleanupStaleHookEntries(new Set())).toBe(1)
+    expect(fs.existsSync(f)).toBe(false)
+  })
+
+  // Mutation to prove this can fail: match the program form without the file's id.
+  it('the program form for another session\'s holder is not this file\'s: the file stays as it is', () => {
+    const body = { hooks: heldHooks(SID, OTHER, FROM) }
+    const f = put(SID, body)
+    expect(cleanupStaleHookEntries(new Set())).toBe(0)
+    expect(cleanupStaleMcpConfigs(new Set())).toBe(0)
+    expect(read(f)).toEqual(body)
+  })
+
+  it('an active session\'s file with the program form stays as it is', () => {
+    const body = { hooks: heldHooks(SID, SID, FROM) }
+    const f = put(SID, body)
+    expect(cleanupStaleHookEntries(new Set([SID]))).toBe(0)
+    expect(cleanupStaleMcpConfigs(new Set([SID]))).toBe(0)
+    expect(read(f)).toEqual(body)
+  })
+
+  // Mutation to prove this can fail: take any command with arguments for the hook mode.
+  it('a command hook of the user\'s own with arguments is left alone, even with the app\'s own words among them', () => {
+    const holder = heldAgentSessionId(SID, 'claude')
+    const users: Array<[string, unknown]> = [
+      ['a program with arguments of its own', { type: 'command', command: 'node', args: ['C:\\tools\\notify.js', '--quiet'] }],
+      ['another program with the helper\'s words', { type: 'command', command: 'C:\\tools\\notify.exe', args: ['hook', '--store', STORE, '--session', holder] }],
+      ['the helper\'s program with another mode', { type: 'command', command: HELPER, args: ['status', '--store', STORE, '--session', holder] }],
+      ['the helper\'s program with a word added', { type: 'command', command: HELPER, args: ['hook', '--store', STORE, '--session', holder, '--also'] }],
+      ['the helper\'s program with no arguments', { type: 'command', command: HELPER }],
+      ['arguments that are not text', { type: 'command', command: HELPER, args: ['hook', '--store', STORE, '--session', 7] }],
+      ['not a command hook', { type: 'http', url: 'http://localhost:1/x', command: HELPER, args: ['hook', '--store', STORE, '--session', holder] }],
+    ]
+    for (const [what, hook] of users) {
+      const body = { hooks: { Stop: [{ matcher: '', hooks: [hook] }] } }
+      const f = put(SID, body)
+      expect(cleanupStaleHookEntries(new Set()), what).toBe(0)
+      expect(cleanupStaleMcpConfigs(new Set()), what).toBe(0)
+      expect(read(f), what).toEqual(body)
+    }
+  })
+
+  it('a file an earlier build wrote (the shell form) is still known, beside the program form', () => {
+    const before = `'${HELPER.replace(/\\/g, '/')}' hook --store '${STORE.replace(/\\/g, '/')}' --session ${heldAgentSessionId(SID, 'claude')}`
+    const f = put(SID, { hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: before, timeout: 10 }] }] } })
+    expect(cleanupStaleHookEntries(new Set())).toBe(1)
+    expect(fs.existsSync(f)).toBe(false)
+  })
+
+  // Review finding (HOOK40 PR 1): the describe said a file may hold both forms, and no test wrote one. A file an update of the app finds can: a
+  // settings file the shell form wrote, with a kind switched to the program form after it (or the other way round).
+  describe('a file with both forms of the hook mode', () => {
+    const mixed = (shellHolder: string, programHolder: string, shellFirst: boolean): Record<string, unknown> => {
+      const shell = (heldHooks(SID, shellHolder).Stop[0] as { hooks: unknown[] }).hooks[0]
+      const program = (heldHooks(SID, programHolder, FROM).Stop[0] as { hooks: unknown[] }).hooks[0]
+      const entry = (hook: unknown) => [{ matcher: '', hooks: [hook] }]
+      return shellFirst ? { Stop: entry(shell), PreToolUse: entry(program) } : { Stop: entry(program), PreToolUse: entry(shell) }
+    }
+
+    it('is this install\'s whichever form comes first: the shell form on one kind and the program form on another', () => {
+      for (const shellFirst of [true, false]) {
+        const f = put(SID, { hooks: mixed(SID, SID, shellFirst) })
+        expect(cleanupStaleHookEntries(new Set()), String(shellFirst)).toBe(1)
+        expect(fs.existsSync(f), String(shellFirst)).toBe(false)
+      }
+    })
+
+    it('is this install\'s when one of the two forms is for this session\'s holder and the other is for another\'s', () => {
+      for (const [shellHolder, programHolder] of [[SID, OTHER], [OTHER, SID]]) {
+        const f = put(SID, { hooks: mixed(shellHolder, programHolder, true) })
+        expect(cleanupStaleHookEntries(new Set()), `${shellHolder}/${programHolder}`).toBe(1)
+        expect(fs.existsSync(f), `${shellHolder}/${programHolder}`).toBe(false)
+      }
+    })
+
+    it('is not this install\'s when both forms are for another session\'s holder: the file stays as it is', () => {
+      const body = { hooks: mixed(OTHER, OTHER, true) }
+      const f = put(SID, body)
+      expect(cleanupStaleHookEntries(new Set())).toBe(0)
+      expect(cleanupStaleMcpConfigs(new Set())).toBe(0)
+      expect(read(f)).toEqual(body)
+    })
   })
 })
 

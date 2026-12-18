@@ -2957,15 +2957,20 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     return text
   }
 
-  function hooksManager(over: Partial<ConstructorParameters<typeof SessionHelperManager>[0]> = {}): SessionHelperManager {
+  /** The Claude Code version each switch was given (2.1.3-beta.40): what the stand-in's dep answered, as the manager passed it on. */
+  const versionsGiven: Array<[string, string | null | undefined]> = []
+
+  function hooksManager(over: Partial<ConstructorParameters<typeof SessionHelperManager>[0]> = {}, claudeVersion?: () => string | null): SessionHelperManager {
     return makeManager({
       log: (m) => logs.push(m),
       hooks: {
         claude: {
           taking: () => taking,
-          useHelperHooks: (id, target, onSwitched) => {
+          ...(claudeVersion ? { claudeVersion } : {}),
+          useHelperHooks: (id, target, onSwitched, version) => {
             targets.push([id, target])
-            return switchHooksToHelper({ settingsPath: settingsOf(id), sessionId: id, target: onThisHost(target), onSwitched })
+            versionsGiven.push([id, version])
+            return switchHooksToHelper({ settingsPath: settingsOf(id), sessionId: id, target: onThisHost(target), onSwitched, claudeVersion: version })
           },
           event: (id, e) => { events.push([id, e as unknown as Record<string, unknown>]) },
           ended: (id) => { ended.push(id) },
@@ -2978,16 +2983,17 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   /** The per-user copy the holders run from. */
   const helperCopy = () => join(root, readdirSync(root).find((n) => /^0\.1\.0-/.test(n))!, 'aicc-helper.exe')
 
-  /** The helper form the session's file should hold. */
-  function helperForm(id: string): Record<string, unknown[]> {
+  /** The helper form the session's file should hold (for `claudeVersion`: the program form when it is 2.1.139 or later). */
+  function helperForm(id: string, claudeVersion?: string | null): Record<string, unknown[]> {
     const target: HelperHookTarget = { helperPath: helperCopy(), store: join(root, 'store'), sid: heldAgentSessionId(id, 'claude'), launcher: 'git-bash' }
-    return buildHelperHooksBlock(onThisHost(target))!
+    return buildHelperHooksBlock(onThisHost(target), claudeVersion)!
   }
 
   beforeEach(() => {
     settingsDir = join(dir, 'claude')
     mkdirSync(settingsDir, { recursive: true })
     targets.length = 0
+    versionsGiven.length = 0
     events.length = 0
     ended.length = 0
     logs.length = 0
@@ -3419,6 +3425,164 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       await expect(Promise.all(r.lists)).resolves.toEqual(['ok', 'ok'])
       expect(r.attached[1][1]).not.toBe(r.attached[0][1])
       expect(r.attached[1][1].adopted).toBe(false)
+    })
+  })
+
+  // 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1): the version of Claude Code the
+  // tab will run decides the form of its hook entries (a program and its
+  // arguments from 2.1.139, with no shell; the command string before it and
+  // wherever the version is not known). The manager asks for it at the launch,
+  // never waits for it, and says once per run, not once per tab, that it did not
+  // know it.
+  describe('the form of the hook entries follows the version of Claude Code the tab will run (2.1.3-beta.40)', () => {
+    const UNKNOWN_LINE = '[session-helper] hook events start through a shell: the version of Claude Code is not known (this line is written once a run)'
+    const launchTab = async (m: SessionHelperManager, id: string): Promise<void> => {
+      setSessionHelper(m)
+      spawnedSettings(id)
+      spawnAgentPty(claudeTab(id), SHELL, [], agentOpts()).write('claude\r')
+      const sid = heldAgentSessionId(id, 'claude')
+      await until(() => helper.holders.get(sid)?.input.length === 1, 'the launch line')
+    }
+    const onDisk = (id: string): Record<string, unknown[]> => JSON.parse(readFileSync(settingsOf(id), 'utf8')).hooks
+
+    it('2.1.139: the file holds the program form, and the switch was given that version', async () => {
+      const m = await startedWith(hooksManager({}, () => '2.1.139'), ON_AGENTS)
+      const id = 'abcdef0123456789abcdef81'
+      await launchTab(m, id)
+      expect(onDisk(id)).toEqual(helperForm(id, '2.1.139'))
+      expect(JSON.stringify(onDisk(id))).toContain('"args"')
+      expect(JSON.stringify(onDisk(id))).not.toContain(' hook --store ')
+      expect(versionsGiven).toEqual([[id, '2.1.139']])
+      expect(logs.filter((l) => l.includes('version of Claude Code'))).toEqual([])
+    })
+
+    it('2.1.138: the shell form, as before, and no line about it (an old version is a known one)', async () => {
+      const m = await startedWith(hooksManager({}, () => '2.1.138'), ON_AGENTS)
+      const id = 'abcdef0123456789abcdef82'
+      await launchTab(m, id)
+      expect(onDisk(id)).toEqual(helperForm(id))
+      expect(JSON.stringify(onDisk(id))).not.toContain('"args"')
+      expect(versionsGiven).toEqual([[id, '2.1.138']])
+      expect(logs).not.toContain(UNKNOWN_LINE)
+    })
+
+    it('the version is asked for at each launch: one tab gets the version it will run, the next its own', async () => {
+      let version: string | null = '2.1.139'
+      const m = await startedWith(hooksManager({}, () => version), ON_AGENTS)
+      const a = 'abcdef0123456789abcdef83'
+      const b = 'abcdef0123456789abcdef84'
+      await launchTab(m, a)
+      version = '2.1.138'
+      await launchTab(m, b)
+      expect(onDisk(a)).toEqual(helperForm(a, '2.1.139'))
+      expect(onDisk(b)).toEqual(helperForm(b))
+      expect(versionsGiven).toEqual([[a, '2.1.139'], [b, '2.1.138']])
+    })
+
+    it('not known (null): the shell form, and ONE line for the whole run however many tabs launch', async () => {
+      const m = await startedWith(hooksManager({}, () => null), ON_AGENTS)
+      const ids = ['abcdef0123456789abcdef85', 'abcdef0123456789abcdef86', 'abcdef0123456789abcdef87']
+      for (const id of ids) await launchTab(m, id)
+      for (const id of ids) expect(onDisk(id), id).toEqual(helperForm(id))
+      expect(versionsGiven).toEqual(ids.map((id) => [id, null]))
+      expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
+      // Only the one line: nothing about a path, a store or a session.
+      expect(logs.filter((l) => l.includes('version of Claude Code'))).toHaveLength(1)
+    })
+
+    it('a version check that fails is the same as not known: the shell form, one line, and the launch goes on', async () => {
+      const m = await startedWith(hooksManager({}, () => { throw new Error('the probe broke') }), ON_AGENTS)
+      const ids = ['abcdef0123456789abcdef88', 'abcdef0123456789abcdef89']
+      for (const id of ids) await launchTab(m, id)
+      for (const id of ids) expect(onDisk(id), id).toEqual(helperForm(id))
+      expect(versionsGiven).toEqual(ids.map((id) => [id, null]))
+      expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
+      expect(logs.some((l) => l.includes('probe broke'))).toBe(false)
+    })
+
+    it('a text that is no version is not known either, and nothing waits for the answer: the dep is read straight, no promise', async () => {
+      let asked = 0
+      const m = await startedWith(hooksManager({}, () => { asked += 1; return 'not a version' }), ON_AGENTS)
+      const id = 'abcdef0123456789abcdef8a'
+      await launchTab(m, id)
+      expect(asked).toBe(1)
+      expect(onDisk(id)).toEqual(helperForm(id))
+      expect(versionsGiven).toEqual([[id, null]])
+      expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
+    })
+
+    // Review finding (HOOK40 PR 1): tabs restored before the boot probe answers go to the shell form for their whole life, and the one line a run did
+    // not say how many; a count says how far the gain was cut, and when the version was read.
+    const BEFORE_LINE = (n: number): string => `[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read started through a shell; the later ones read it`
+    const COUNT_LINE = (n: number): string => `[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each started through a shell`
+
+    it('says how many launches the unknown version covered once it is read: tabs restored before the probe answers, then the version', async () => {
+      let version: string | null = null
+      const m = await startedWith(hooksManager({}, () => version), ON_AGENTS)
+      const first = ['abcdef0123456789abcdef90', 'abcdef0123456789abcdef91', 'abcdef0123456789abcdef92']
+      for (const id of first) await launchTab(m, id)
+      expect(logs.filter((l) => l.includes('launches before the version'))).toEqual([])
+      version = '2.1.139'
+      const later = ['abcdef0123456789abcdef93', 'abcdef0123456789abcdef94']
+      for (const id of later) await launchTab(m, id)
+      for (const id of first) expect(onDisk(id), id).toEqual(helperForm(id))
+      for (const id of later) expect(onDisk(id), id).toEqual(helperForm(id, '2.1.139'))
+      // One line, once, with the count of the launches before the version was read, and not repeated by the launch after it.
+      expect(logs.filter((l) => l.includes('launches before the version'))).toEqual([BEFORE_LINE(3)])
+      expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
+      // Nothing about a path, a store or a session in it.
+      expect(logs.filter((l) => l.includes('version of Claude Code')).every((l) => !/abcdef|\.json|store/.test(l))).toBe(true)
+    })
+
+    it('says nothing about a count when the version was known from the first launch', async () => {
+      const m = await startedWith(hooksManager({}, () => '2.1.139'), ON_AGENTS)
+      for (const id of ['abcdef0123456789abcdef95', 'abcdef0123456789abcdef96']) await launchTab(m, id)
+      expect(logs.filter((l) => l.includes('launches'))).toEqual([])
+    })
+
+    it('with the version never read, gives the count at the tenth launch (not at each), so a run that never learns it says how far it reached', async () => {
+      const m = await startedWith(hooksManager({}, () => null), ON_AGENTS)
+      const ids = Array.from({ length: 10 }, (_, i) => `abcdef0123456789abcdef${(0xa0 + i).toString(16)}`)
+      for (const id of ids.slice(0, 9)) await launchTab(m, id)
+      expect(logs.filter((l) => l.includes('launches this run'))).toEqual([])
+      await launchTab(m, ids[9])
+      expect(logs.filter((l) => l.includes('launches this run'))).toEqual([COUNT_LINE(10)])
+      expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
+    })
+
+    it('a manager given no version question counts nothing and says nothing about a count', async () => {
+      const m = await startedWith(hooksManager(), ON_AGENTS)
+      await launchTab(m, 'abcdef0123456789abcdef9a')
+      expect(logs.filter((l) => l.includes('launches'))).toEqual([])
+    })
+
+    it('a manager given no version question writes the shell form and says nothing (the question is the app\'s)', async () => {
+      const m = await startedWith(hooksManager(), ON_AGENTS)
+      const id = 'abcdef0123456789abcdef8b'
+      await launchTab(m, id)
+      expect(onDisk(id)).toEqual(helperForm(id))
+      expect(versionsGiven).toEqual([[id, null]])
+      expect(logs.filter((l) => l.includes('version of Claude Code'))).toEqual([])
+    })
+
+    it('the program form for a launch the holder refuses: the gateway hooks are back byte for byte, the program form gone, and the second switch finds the file as the gateway left it', async () => {
+      const m = await startedWith(hooksManager({}, () => '2.1.139'), ON_AGENTS)
+      setSessionHelper(m)
+      const id = 'abcdef0123456789abcdef8c'
+      let atUsual: string | null = null
+      ptySpawn.mockImplementation(() => {
+        atUsual = readFileSync(settingsOf(id), 'utf8')
+        return fakeDirect()
+      })
+      helper.holdBusy = true
+      const p = spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
+      const text = spawnedSettings(id)
+      await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+      expect((p as HelperPty).throughHelper).toBe(false)
+      expect(versionsGiven).toEqual([[id, '2.1.139']])
+      expect(atUsual).toBe(text)
+      expect(readFileSync(settingsOf(id), 'utf8')).toBe(text)
+      expect(readFileSync(settingsOf(id), 'utf8')).not.toContain('"args"')
     })
   })
 })

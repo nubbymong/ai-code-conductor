@@ -208,3 +208,87 @@ describe('a Windows machine whose local application data folder was moved', () =
     expect(settings.statusLine.command).toBe(`${AT.replace(/\\/g, '/')}/helper/${WINDOWS.helper.folder}/aicc-helper.exe status --store ${AT.replace(/\\/g, '/')}/store --session ${SID}`)
   })
 })
+
+// 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1): a host whose record says its
+// Claude Code is 2.1.139 or later is given the hook mode as a program and its
+// arguments, so the host starts the helper with no shell (on a Windows host two
+// processes in place of four). The record's own version is the one asked: no
+// new question goes to the host, and a record with none, an older one, or one a
+// container tab runs from (its Claude Code is the container's own) is given the
+// command string as before.
+describe('the form of the hook entries on a host follows the version its record says (2.1.3-beta.40)', () => {
+  const MAC: RemoteMachineRecord = {
+    ...POSIX, host: 'mac.lan', user: 'dev', label: 'Mac', os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', shellIsSh: false,
+    claudePath: '/Users/dev/.local/bin/claude', path: '/Users/dev/.local/bin:/usr/bin:/bin',
+  }
+  const OPTIONS: RemoteLaunchOptions = { model: 'opus[1m]', effortLevel: 'high', reconnect: false, cwd: '/work', settings: null, tools: true }
+  type Entry = { type: string; command: string; args?: string[]; timeout: number }
+  const hooksOf = (m: RemoteMachineRecord): Record<string, Array<{ matcher: string; hooks: Entry[] }>> => {
+    const helper = remoteHelperCommands(m, SID)
+    const launch = claudeRemoteLaunch.launch(OPTIONS, m, helper, [])
+    return (JSON.parse(launch.files[0].content) as { hooks: Record<string, Array<{ matcher: string; hooks: Entry[] }>> }).hooks
+  }
+  const statusOf = (m: RemoteMachineRecord): string => {
+    const helper = remoteHelperCommands(m, SID)
+    return (JSON.parse(claudeRemoteLaunch.launch(OPTIONS, m, helper, []).files[0].content) as { statusLine: { command: string } }).statusLine.command
+  }
+  const record = (base: RemoteMachineRecord, version?: string): RemoteMachineRecord => (version === undefined ? base : { ...base, claudeVersion: version })
+
+  it.each([['Windows', WINDOWS], ['macOS', MAC], ['Linux', POSIX]] as const)('%s at 2.1.139: all nine are the helper program and its arguments, nothing for a shell', (_name, base) => {
+    const m = record(base, '2.1.139')
+    const helper = remoteHelperCommands(m, SID)
+    const hooks = hooksOf(m)
+    expect(Object.keys(hooks).sort()).toEqual([...HELPER_HOOK_KINDS].sort())
+    for (const kind of HELPER_HOOK_KINDS) {
+      expect(hooks[kind], kind).toEqual([{ matcher: '', hooks: [{ type: 'command', command: helper.helperPath, args: ['hook', '--store', helper.store, '--session', SID], timeout: 10 }] }])
+    }
+    expect(JSON.stringify(hooks)).not.toMatch(/\bhook --store\b/)
+    // Only the hook entries change: the status line stays the command string it was.
+    expect(statusOf(m)).toBe(statusOf(base))
+    expect(statusOf(m)).toContain(' status ')
+  })
+
+  it('a newer version takes it too, and the Windows path goes in as the record gives it, backslashes and all', () => {
+    const m = record(WINDOWS, '2.1.290')
+    const helper = remoteHelperCommands(m, SID)
+    expect(helper.helperPath).toMatch(/^C:\\Users\\ops\\AppData\\Local\\aicc\\/)
+    expect(hooksOf(m).Stop[0].hooks[0]).toEqual({ type: 'command', command: helper.helperPath, args: ['hook', '--store', helper.store, '--session', SID], timeout: 10 })
+  })
+
+  it.each([['2.1.138'], ['2.0.0'], ['2.1.139-rc.1'], ['garbage']] as const)('a record that says %s, one that says nothing: the command string, as before', (version) => {
+    for (const base of [WINDOWS, MAC, POSIX]) {
+      const asBefore = hooksOf(base)
+      expect(JSON.stringify(hooksOf(record(base, version))), `${base.os} ${version}`).toBe(JSON.stringify(asBefore))
+      for (const kind of HELPER_HOOK_KINDS) {
+        expect(asBefore[kind][0].hooks[0].args, `${base.os} ${kind}`).toBeUndefined()
+        expect(asBefore[kind][0].hooks[0].command, `${base.os} ${kind}`).toContain(' hook --store ')
+      }
+    }
+  })
+
+  it('a record a container tab runs from gets the command string, whatever version it carries (the Claude Code there is the container\'s own)', () => {
+    const container = { engine: 'docker' as const, id: 'f'.repeat(12), sudo: 'plain' as const }
+    const inContainer = { ...POSIX, claudeVersion: '2.1.290', container }
+    expect(JSON.stringify(hooksOf(inContainer))).toBe(JSON.stringify(hooksOf(POSIX)))
+    expect(hooksOf(inContainer).Stop[0].hooks[0].args).toBeUndefined()
+  })
+
+  it('the host\'s own hooks stay first, in their order, and the helper\'s entry is the last of each event', () => {
+    const m = record(POSIX, '2.1.139')
+    const helper = remoteHelperCommands(m, SID)
+    const reads = [{ from: 'home' as const, path: '.claude/settings.json', content: JSON.stringify({ hooks: { Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'node', args: ['notify.js'] }] }], PreCompact: [{ matcher: '', hooks: [{ type: 'command', command: 'compact.sh' }] }] } }) }]
+    const settings = JSON.parse(claudeRemoteLaunch.launch(OPTIONS, m, helper, reads).files[0].content) as { hooks: Record<string, Array<{ hooks: Entry[] }>> }
+    expect(settings.hooks.Stop).toHaveLength(2)
+    expect(settings.hooks.Stop[0].hooks[0]).toEqual({ type: 'command', command: 'node', args: ['notify.js'] })
+    expect(settings.hooks.Stop[1].hooks[0].command).toBe(helper.helperPath)
+    expect(settings.hooks.Stop[1].hooks[0].args).toEqual(['hook', '--store', helper.store, '--session', SID])
+    expect(settings.hooks.PreCompact).toHaveLength(1)
+  })
+
+  it('a path the host\'s shells cannot take is still refused, so the tab starts nothing and says why', () => {
+    const odd: RemoteMachineRecord = { ...WINDOWS, claudeVersion: '2.1.139', home: 'C:\\Users\\o"ps' }
+    const helper = remoteHelperCommands(odd, SID)
+    expect(() => claudeRemoteSettings(helper, [], false, '2.1.139')).toThrow(/cannot be put in a status line or hook command safely/)
+    expect(() => claudeRemoteSettings(helper, [], false)).toThrow(/cannot be put in a status line or hook command safely/)
+  })
+})

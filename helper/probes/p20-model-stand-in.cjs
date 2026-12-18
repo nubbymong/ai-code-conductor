@@ -22,7 +22,9 @@
 // to its call by the call's id. Events go to the `onEvent` callback with the
 // time; a request's body is never kept, only these facts and, for a result
 // that does not hold the marker, its first 300 characters (the probe writes
-// personal paths in it as placeholders).
+// personal paths in it as placeholders). With `watch` (a list of strings), each
+// request's event also says which of them the body held (`seen`): whether text
+// the probe handed the CLI, a hook's printed context for one, reached the model.
 const http = require('http');
 
 /** The text the probe writes into p20-file.txt: its presence in a tool's
@@ -148,8 +150,11 @@ function responsesStream(res, body, id, item) {
 }
 const responsesText = (id, text) => ({ id: `msg_p20_${id}`, type: 'message', role: 'assistant', content: [{ type: 'output_text', text, annotations: [] }] });
 
-/** The stand-in server. `onEvent(o)` gets each event. */
-function createModelStandIn({ onEvent, platform = process.platform }) {
+/** Which of the strings in `watch` the text holds, in the order given; none for a watch that is no list, an empty string or a non-string. */
+const seenIn = (text, watch) => (Array.isArray(watch) ? watch.filter((w) => typeof w === 'string' && w !== '' && text.includes(w)) : []);
+
+/** The stand-in server. `onEvent(o)` gets each event; `watch` is a list of strings each request event says it held or not (`seen`). */
+function createModelStandIn({ onEvent, platform = process.platform, watch = [] }) {
   let n = 0;
   const calls = new Map();
   const emit = (o) => { try { onEvent({ t: Date.now(), ...o }); } catch { /* the probe's own handler */ } };
@@ -177,7 +182,7 @@ function createModelStandIn({ onEvent, platform = process.platform }) {
         return;
       }
       const c = api === 'anthropic' ? classifyAnthropic(body) : classifyResponses(body);
-      const base = { ev: 'request', id, api, kind: c.kind, tools: c.tools.length };
+      const base = { ev: 'request', id, api, kind: c.kind, tools: c.tools.length, ...(Array.isArray(watch) && watch.length > 0 ? { seen: seenIn(all, watch) } : {}) };
       if (c.kind === 'tool') {
         const callId = api === 'anthropic' ? `toolu_p20_${id}` : `call_p20_${id}`;
         if (api === 'anthropic') {
@@ -220,4 +225,4 @@ function createModelStandIn({ onEvent, platform = process.platform }) {
   };
 }
 
-module.exports = { createModelStandIn, classifyAnthropic, classifyResponses, codexShellCall, FILE_MARKER, FILE_NAME, PROMPT_RE };
+module.exports = { createModelStandIn, seenIn, classifyAnthropic, classifyResponses, codexShellCall, FILE_MARKER, FILE_NAME, PROMPT_RE };

@@ -45,13 +45,23 @@ const MODE = real('./fake-mode.js') as {
   profileJsonText: (base: string, bytes: number, stamp: number) => string | null
   profileJsonRewriter: (o: Record<string, unknown>) => () => string
   fillLine: (i: number) => string
-  hookTarget: (settingsText: string, root?: string, platform?: string) => { kind: string; url?: string; headers?: Record<string, string>; program?: string; args?: string[]; timeoutMs?: number } | null
+  hookTargets: (settingsText: string, root?: string, platform?: string) => Record<string, { kind: string; form?: string; program?: string; args?: string[]; timeoutMs?: number; url?: string }>
+  hookStart: (target: unknown, platform?: string, env?: Record<string, string>, exists?: (p: string) => boolean) => { program: string; args: string[] } | null
+  hookRecord: () => { sent: (route: string, kind: string) => void; waited: (route: string, ms: number) => void; dropped: () => void; changed: () => boolean; wrote: () => void; json: (pid: number) => string }
+  hookRecordFile: (root: string, pid: number) => string
+  RARE_HOOK_KINDS: string[]
+  RARE_HOOK_EVERY: number
+  HOOK_WAIT_CAP_MS: number
   shellWords: (command: string) => string[] | null
   hookEvent: (i: number, o: { sessionId: string; cwd: string; transcriptPath: string }) => { kind: string; body: string }
   FILL_LINES: number
   HOOK_BYTES: number
 }
 const PROMO = '6d3f2a41-8c9e-4b17-9f52-0a1b2c3d4e5f'
+
+/** The first target a settings file gives, in the order it gives them: the target of the first kind that has one (hookTargets keeps that order). */
+type Target = { kind: string; url?: string; headers?: Record<string, string>; program?: string; args?: string[]; timeoutMs?: number; form?: string }
+const firstTarget = (text: string, root?: string, platform?: string): Target | null => Object.values(MODE.hookTargets(text, root, platform))[0] ?? null
 
 /** A stand-in for http: each request is kept, with its options and the body it was ended with. */
 type HttpCall = { options: Record<string, any>; body: string; destroyed: boolean }
@@ -132,6 +142,8 @@ function runFake(stage: string | null, { resume = PROMO, env = {} as Record<stri
       return { mtimeMs: mtime, size: stageText.length }
     },
     mkdirSync: () => undefined,
+    // Git for Windows' bash is where the usual install puts it; nothing else the stand-in asks about is there.
+    existsSync: (p: string) => disk.has(p) || /Git\\bin\\bash\.exe$/i.test(p),
     writeFileSync: (file: string, text: string) => { writes.push({ file, text }); if (disk.has(file) || file.endsWith('.perf-tmp')) { disk.set(file, text); diskMtime.set(file, Date.now()) } },
     renameSync: (from: string, to: string) => { if (disk.has(from)) { disk.set(to, disk.get(from)!); diskMtime.set(to, diskMtime.get(from) ?? Date.now()); disk.delete(from); diskMtime.delete(from) } },
     unlinkSync: (p: string) => { disk.delete(p); diskMtime.delete(p) },
@@ -149,6 +161,7 @@ function runFake(stage: string | null, { resume = PROMO, env = {} as Record<stri
   const proc = {
     argv: ['node', path.join(STAGE_DIR, 'fake-claude.js'), '--resume', resume, ...args],
     env,
+    pid: 4321,
     stdout: { columns: 120, write: (s: string) => { out.push(s); return true } },
     stdin: { isTTY: false, setRawMode: () => undefined, resume: () => undefined, on: () => undefined },
     exit: (c: number) => { throw new Error('exit ' + c) },
@@ -696,15 +709,15 @@ describe('the hooks knob: the helper\'s hook command, as a held session has it',
   }
 
   it('reads the command the app writes for a held session, quoted for its launcher, as the program and arguments it runs', () => {
-    const t = MODE.hookTarget(file(block()), ROOT)
-    expect(t).toEqual({ kind: 'command', program: WIN ? slash(HELPER) : HELPER, args: ['hook', '--store', WIN ? slash(STORE) : STORE, '--session', SID], timeoutMs: 10_000 })
+    const t = firstTarget(file(block()), ROOT)
+    expect(t).toEqual({ kind: 'command', form: 'shell', program: WIN ? slash(HELPER) : HELPER, args: ['hook', '--store', WIN ? slash(STORE) : STORE, '--session', SID], timeoutMs: 10_000 })
   })
 
   it('reads the same command when the path has a space and an apostrophe in it', () => {
     const root = WIN ? 'C:\\Users\\Sean O\'Brien\\perf stage' : '/home/sean o\'brien/perf stage'
     const helper = (WIN ? root + '\\data\\helper\\0.4.0-abc\\aicc-helper.exe' : root + '/data/helper/0.4.0-abc/aicc-helper')
     const store = (WIN ? root + '\\data\\helper\\store' : root + '/data/helper/store')
-    const t = MODE.hookTarget(file(block({ helperPath: helper, store })), root)
+    const t = firstTarget(file(block({ helperPath: helper, store })), root)
     expect(t).toMatchObject({ kind: 'command', program: WIN ? slash(helper) : helper, args: ['hook', '--store', WIN ? slash(store) : store, '--session', SID] })
   })
 
@@ -715,7 +728,7 @@ describe('the hooks knob: the helper\'s hook command, as a held session has it',
       if (timeout === undefined) delete h.timeout; else h.timeout = timeout
       return file(b)
     }
-    expect([entry(3), entry(10), entry(99), entry(undefined), entry('x'), entry(0)].map((t) => MODE.hookTarget(t, ROOT)!.timeoutMs)).toEqual([3000, 10_000, 10_000, 10_000, 10_000, 10_000])
+    expect([entry(3), entry(10), entry(99), entry(undefined), entry('x'), entry(0)].map((t) => firstTarget(t, ROOT)!.timeoutMs)).toEqual([3000, 10_000, 10_000, 10_000, 10_000, 10_000])
   })
 
   it('splits a command as the shell reads it, and refuses what a shell would do something with', () => {
@@ -732,7 +745,7 @@ describe('the hooks knob: the helper\'s hook command, as a held session has it',
   it('refuses a command that is not exactly the helper\'s hook mode inside the staging root', () => {
     const w = (command: string) => file({ PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command }] }] })
     const ok = "'C:/perf-stage/data/helper/0.4.0-abc/aicc-helper.exe' hook --store 'C:/perf-stage/data/helper/store' --session " + SID
-    expect(MODE.hookTarget(w(ok), 'C:\\perf-stage', 'win32')).toMatchObject({ kind: 'command' })
+    expect(firstTarget(w(ok), 'C:\\perf-stage', 'win32')).toMatchObject({ kind: 'command' })
     const bad: Record<string, string> = {
       'a program outside the root': ok.replace("'C:/perf-stage/data/helper/0.4.0-abc/aicc-helper.exe'", "'C:/elsewhere/aicc-helper.exe'"),
       'a root\'s sibling that starts with the same letters': ok.replace('C:/perf-stage/data', 'C:/perf-stage-other/data'),
@@ -747,21 +760,21 @@ describe('the hooks knob: the helper\'s hook command, as a held session has it',
       'a command chained after it': ok + '; calc',
       'a substitution in it': ok.replace('--store', '$(calc) --store'),
     }
-    for (const [name, command] of Object.entries(bad)) expect(MODE.hookTarget(w(command), 'C:\\perf-stage', 'win32'), name).toBeNull()
+    for (const [name, command] of Object.entries(bad)) expect(firstTarget(w(command), 'C:\\perf-stage', 'win32'), name).toBeNull()
     // Without a staging root nothing is inside it.
-    expect(MODE.hookTarget(w(ok), '', 'win32')).toBeNull()
-    expect(MODE.hookTarget(w(ok), undefined, 'win32')).toBeNull()
+    expect(firstTarget(w(ok), '', 'win32')).toBeNull()
+    expect(firstTarget(w(ok), undefined, 'win32')).toBeNull()
   })
 
   it('takes the first hook it can run, an http one or the helper\'s command, in the order the file gives them', () => {
     const http = { type: 'http', url: 'http://localhost:1234/hook/' + SID, headers: { 'X-CCC-Hook-Token': 't' } }
     const cmd = (block().PreToolUse[0] as { hooks: unknown[] }).hooks[0]
-    expect(MODE.hookTarget(file({ PreToolUse: [{ matcher: '', hooks: [cmd] }], PostToolUse: [{ matcher: '', hooks: [http] }] }), ROOT)!.kind).toBe('command')
-    expect(MODE.hookTarget(file({ PreToolUse: [{ matcher: '', hooks: [http] }], PostToolUse: [{ matcher: '', hooks: [cmd] }] }), ROOT)!.kind).toBe('http')
-    expect(MODE.hookTarget(file({ PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'calc.exe' }, cmd] }] }), ROOT)!.kind).toBe('command')
+    expect(firstTarget(file({ PreToolUse: [{ matcher: '', hooks: [cmd] }], PostToolUse: [{ matcher: '', hooks: [http] }] }), ROOT)!.kind).toBe('command')
+    expect(firstTarget(file({ PreToolUse: [{ matcher: '', hooks: [http] }], PostToolUse: [{ matcher: '', hooks: [cmd] }] }), ROOT)!.kind).toBe('http')
+    expect(firstTarget(file({ PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'calc.exe' }, cmd] }] }), ROOT)!.kind).toBe('command')
   })
 
-  it('starts the helper once for each event, with no shell, the 6 KB event on its stdin, hidden, and a time limit', async () => {
+  it('starts the shell form once for each event as Claude Code does, through the shell (-c), the 6 KB event on its stdin, hidden, and a time limit', async () => {
     const { f, child } = await run(file(block()))
     expect(f.intervals.map((i) => i.ms)).toContain(500)
     tick(f, 500)
@@ -769,8 +782,10 @@ describe('the hooks knob: the helper\'s hook command, as a held session has it',
     tick(f, 500)
     expect(child.calls).toHaveLength(3)
     const [a, b] = child.calls
-    expect(a.program).toBe(WIN ? slash(HELPER) : HELPER)
-    expect(a.args).toEqual(['hook', '--store', WIN ? slash(STORE) : STORE, '--session', SID])
+    // 2.1.3-beta.40: the shell form goes through Git for Windows' bash (four processes an event) or /bin/sh, as Claude Code starts it,
+    // where it used to be started directly (two): the line is the command rebuilt from the words that were checked, each in single quotes.
+    expect(a.program).toBe(WIN ? 'C:\\Program Files\\Git\\bin\\bash.exe' : '/bin/sh')
+    expect(a.args).toEqual(['-c', ["'" + (WIN ? slash(HELPER) : HELPER) + "'", "'hook'", "'--store'", "'" + (WIN ? slash(STORE) : STORE) + "'", "'--session'", "'" + SID + "'"].join(' ')])
     expect(a.options).toMatchObject({ windowsHide: true })
     expect(a.options.shell).toBeFalsy()
     expect(a.options.stdio[0]).toBe('pipe')
@@ -836,10 +851,10 @@ describe('the hooks knob, read', () => {
   it('finds the first http hook of a settings file on this machine, and nothing else', () => {
     const e = (hooks: unknown[]) => ({ matcher: '', hooks })
     const file = (hooks: Record<string, unknown>) => JSON.stringify({ hooks })
-    expect(MODE.hookTarget(file({ PreToolUse: [e([{ type: 'http', url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't', n: 3 } }])] }))).toEqual({ kind: 'http', url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't' } })
-    expect(MODE.hookTarget(file({ Stop: [e([{ type: 'command', command: 'x' }, { type: 'http', url: 'http://127.0.0.1:9/hook/s', headers: {} }])] }))?.url).toBe('http://127.0.0.1:9/hook/s')
+    expect(firstTarget(file({ PreToolUse: [e([{ type: 'http', url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't', n: 3 } }])] }))).toEqual({ kind: 'http', url: 'http://localhost:1234/hook/s1', headers: { 'X-CCC-Hook-Token': 't' } })
+    expect(firstTarget(file({ Stop: [e([{ type: 'command', command: 'x' }, { type: 'http', url: 'http://127.0.0.1:9/hook/s', headers: {} }])] }))?.url).toBe('http://127.0.0.1:9/hook/s')
     for (const bad of ['', '{', '[]', 'null', file({}), file({ PreToolUse: 'x' }), file({ PreToolUse: [e([{ type: 'http', url: 'https://localhost:1/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'http://evil.invalid/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'http://localhost:1234@evil.invalid/hook/s' }])] }), file({ PreToolUse: [e([{ type: 'http', url: 'not a url' }])] })]) {
-      expect(MODE.hookTarget(bad), bad).toBeNull()
+      expect(firstTarget(bad), bad).toBeNull()
     }
   })
 
@@ -858,5 +873,277 @@ describe('the hooks knob, read', () => {
     expect(JSON.parse(a.body).tool_use_id).not.toBe(JSON.parse(c.body).tool_use_id)
     expect(JSON.parse(b.body).tool_response).toBeDefined()
     expect(MODE.HOOK_BYTES).toBe(6144)
+  })
+})
+
+// 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1): the stand-in starts a command hook as Claude Code does, in either form
+// (the shell form through the shell, four processes an event on Windows; the program form of Claude Code 2.1.139 and
+// later directly, two), sends each event to the hook its own kind has in the file, mixes in one rare kind in forty,
+// holds its events on `busy-nohooks` (the hooks off of a hooks off/on pair), and keeps a record of what it sent, how
+// long each took and what it dropped. The guard that it starts only the app's own helper inside the staging root holds
+// for both forms.
+describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s own entry, and the record of what was sent', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const WIN = process.platform === 'win32'
+  const ROOT = WIN ? 'C:\\perf-stage' : '/perf-stage'
+  const slash = (p: string) => p.replace(/\\/g, '/')
+  const HELPER = WIN ? 'C:\\perf-stage\\data\\Zo\u00eb O\'Brien $x %y%\\aicc-helper.exe' : '/perf-stage/data/Zo\u00eb O\'Brien $x %y%/aicc-helper'
+  const STORE = WIN ? 'C:\\perf-stage\\data\\helper\\store' : '/perf-stage/data/helper/store'
+  const SID = 'ag11d9f1360e0f0b20514d5f69fc277a'
+  const BASH = 'C:\\Program Files\\Git\\bin\\bash.exe'
+  const launcher = WIN ? 'git-bash' : 'sh'
+  const target = { helperPath: HELPER, store: STORE, sid: SID, launcher }
+  /** The nine kinds in the form for \`version\`, as the app writes them. */
+  const nine = (version: string | null, kinds = ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop']) => helperHooksBlockFor(target, kinds, version)!
+  const file = (hooks: Record<string, unknown>) => JSON.stringify({ model: 'x', hooks })
+  const SETTINGS = path.resolve('perf-hooks-stage', 'settings-forms.json')
+  const stageWith = (mode: string, load?: Record<string, unknown>) => JSON.stringify({ statusDir: 'S', home: 'H', mode, ...(load ? { load } : {}) })
+  const LOAD = { hooksPerSec: 2, root: ROOT }
+  const run = async (settings: string, o: { mode?: string; load?: Record<string, unknown>; child?: ChildStub | null } = {}) => {
+    const child = o.child === undefined ? childStub() : o.child
+    const f = runFake(stageWith(o.mode ?? 'busy', o.load ?? LOAD), { env: { CLAUDE_MULTI_SESSION_ID: SID }, files: { [SETTINGS]: settings }, args: ['--settings', SETTINGS], child })
+    await f.settle()
+    return { f, child: child as ChildStub }
+  }
+  const entryOf = (version: string | null, kind = 'PreToolUse') => (nine(version)[kind][0] as { hooks: Array<Record<string, unknown>> }).hooks[0]
+
+  it('reads the program form as a target: the helper\'s path as it is, the arguments as written, the entry\'s timeout', () => {
+    const t = firstTarget(file(nine('2.1.139')), ROOT)
+    expect(t).toEqual({ kind: 'command', form: 'program', program: HELPER, args: ['hook', '--store', STORE, '--session', SID], timeoutMs: 10_000 })
+    const slow = { ...entryOf('2.1.139'), timeout: 3 }
+    expect(firstTarget(file({ Stop: [{ matcher: '', hooks: [slow] }] }), ROOT)!.timeoutMs).toBe(3000)
+  })
+
+  it('reads the same event kind\'s own entry, each kind apart, in either form, and an http hook', () => {
+    const http = { type: 'http', url: 'http://localhost:1234/hook/' + SID, headers: { 'X-CCC-Hook-Token': 't' } }
+    const shell = entryOf(null)
+    const program = entryOf('2.1.139')
+    const t = MODE.hookTargets(file({ PreToolUse: [{ matcher: '', hooks: [program] }], PostToolUse: [{ matcher: '', hooks: [shell] }], Stop: [{ matcher: '', hooks: [http] }], PreCompact: [{ matcher: '', hooks: [{ type: 'command', command: 'calc.exe' }] }] }), ROOT)
+    expect(Object.keys(t).sort()).toEqual(['PostToolUse', 'PreToolUse', 'Stop'])
+    expect([t.PreToolUse.form, t.PostToolUse.form, t.Stop.kind]).toEqual(['program', 'shell', 'http'])
+    // The first hook of a kind that can be run, not the first one.
+    expect(MODE.hookTargets(file({ Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'calc.exe' }, program] }] }), ROOT).Stop.form).toBe('program')
+    expect(MODE.hookTargets('{', ROOT)).toEqual({})
+    expect(MODE.hookTargets(file({ Stop: 'x' }), ROOT)).toEqual({})
+  })
+
+  // Mutation to prove this can fail: take the program form's \`command\` without the guard the shell form has.
+  it('refuses a program form that is not exactly the helper\'s hook mode inside the staging root', () => {
+    const ok = entryOf('2.1.139')
+    const w = (entry: Record<string, unknown>) => firstTarget(file({ PreToolUse: [{ matcher: '', hooks: [entry] }] }), ROOT)
+    expect(w(ok)).not.toBeNull()
+    const inRoot = (p: string) => (WIN ? ROOT + '\\data\\' + p : ROOT + '/data/' + p)
+    const bad: Record<string, Record<string, unknown>> = {
+      'another program': { ...ok, command: inRoot(WIN ? 'calc.exe' : 'calc') },
+      'a program of the right name outside the root': { ...ok, command: WIN ? 'C:\\elsewhere\\aicc-helper.exe' : '/elsewhere/aicc-helper' },
+      'a store outside the root': { ...ok, args: ['hook', '--store', WIN ? 'C:\\elsewhere\\store' : '/elsewhere/store', '--session', SID] },
+      'another mode': { ...ok, args: ['status', '--store', STORE, '--session', SID] },
+      'the hold mode': { ...ok, args: ['hold', '--store', STORE, '--session', SID] },
+      'a word added': { ...ok, args: ['hook', '--store', STORE, '--session', SID, '--also'] },
+      'a word missing': { ...ok, args: ['hook', '--store', STORE, '--session'] },
+      'the words in another order': { ...ok, args: ['hook', '--session', SID, '--store', STORE] },
+      'a session id that breaks the helper\'s pattern': { ...ok, args: ['hook', '--store', STORE, '--session', 'a b; calc'] },
+      'arguments that are not text': { ...ok, args: ['hook', '--store', STORE, '--session', 7] },
+      'arguments that are not a list': { ...ok, args: 'hook' },
+      'a command that is not text': { ...ok, command: 7 },
+      'a root-relative path': { ...ok, command: '..\\..\\aicc-helper.exe' },
+    }
+    for (const [name, entry] of Object.entries(bad)) expect(w(entry), name).toBeNull()
+    expect(firstTarget(file({ PreToolUse: [{ matcher: '', hooks: [ok] }] }), '')).toBeNull()
+  })
+
+  it('starts the program form directly: the program and its arguments, no shell, whatever the path holds', () => {
+    const t = firstTarget(file(nine('2.1.139')), ROOT)
+    for (const platform of ['win32', 'linux', 'darwin']) expect(MODE.hookStart(t, platform, {}, () => false), platform).toEqual({ program: HELPER, args: ['hook', '--store', STORE, '--session', SID] })
+  })
+
+  it('starts the shell form through the shell Claude Code uses: Git for Windows\' bash on Windows, /bin/sh elsewhere, the words each in single quotes', () => {
+    const t = firstTarget(file(nine(null)), ROOT, process.platform)!
+    const line = [t.program, ...t.args!].map((w) => `'${w.replace(/'/g, "'\\''")}'`).join(' ')
+    expect(MODE.hookStart(t, 'linux', {}, () => false)).toEqual({ program: '/bin/sh', args: ['-c', line] })
+    expect(MODE.hookStart(t, 'darwin', {}, () => false)).toEqual({ program: '/bin/sh', args: ['-c', line] })
+    expect(MODE.hookStart(t, 'win32', {}, (p) => p === BASH)).toEqual({ program: BASH, args: ['-c', line] })
+    // The path of an apostrophe is closed, escaped and opened again, so the shell reads the one word.
+    expect(line).toContain(`O'\\''Brien`)
+    // Where it points, CLAUDE_CODE_GIT_BASH_PATH first.
+    expect(MODE.hookStart(t, 'win32', { CLAUDE_CODE_GIT_BASH_PATH: 'D:\\git\\bin\\bash.exe' }, (p) => p === 'D:\\git\\bin\\bash.exe' || p === BASH)!.program).toBe('D:\\git\\bin\\bash.exe')
+    // No Git bash there: it cannot be started the way Claude Code starts it, so it is not started some other way.
+    expect(MODE.hookStart(t, 'win32', {}, () => false)).toBeNull()
+    expect(MODE.hookStart({ kind: 'http', url: 'http://localhost:1/', headers: {} }, 'linux', {}, () => true)).toBeNull()
+    expect(MODE.hookStart(null, 'linux', {}, () => true)).toBeNull()
+  })
+
+  it('mixes one rare kind in forty into the tool events, in turn, each in its own small body', () => {
+    const ctx = { sessionId: 'abc', cwd: 'C:\\dev\\web', transcriptPath: 'C:\\t.jsonl' }
+    const kinds = Array.from({ length: 400 }, (_, i) => MODE.hookEvent(i, ctx).kind)
+    expect(MODE.RARE_HOOK_EVERY).toBe(40)
+    expect(MODE.RARE_HOOK_KINDS).toEqual(['UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop'])
+    expect([39, 79, 119, 159, 199].map((i) => kinds[i])).toEqual(['UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop', 'UserPromptSubmit'])
+    const rare = kinds.filter((k) => !['PreToolUse', 'PostToolUse'].includes(k))
+    expect(rare).toHaveLength(10)
+    expect(kinds.filter((k) => k === 'PreToolUse')).toHaveLength(200)
+    expect(kinds.filter((k) => k === 'PostToolUse')).toHaveLength(190)
+    for (const i of [39, 79, 119, 159]) {
+      const e = MODE.hookEvent(i, ctx)
+      expect(Buffer.byteLength(e.body)).toBeLessThan(1024)
+      expect(JSON.parse(e.body)).toMatchObject({ session_id: 'abc', cwd: ctx.cwd, hook_event_name: e.kind })
+    }
+    // None of the kinds that raise a toast in the app.
+    for (const k of ['Notification', 'SessionStart', 'StopFailure']) expect(kinds).not.toContain(k)
+    // A tool event is as it was.
+    expect(Buffer.byteLength(MODE.hookEvent(38, ctx).body)).toBeGreaterThan(5800)
+  })
+
+  it('sends each event to the entry its own kind has: the program form for one kind, the shell form for another, nothing for a kind with none', async () => {
+    const program = entryOf('2.1.139')
+    const shell = entryOf(null)
+    const { f, child } = await run(file({ PreToolUse: [{ matcher: '', hooks: [program] }], PostToolUse: [{ matcher: '', hooks: [shell] }] }))
+    for (let i = 0; i < 40; i++) { tick(f, 500); child.exitAll() }
+    // 40 events, one of them (the 40th) a rare kind this file has no entry for.
+    expect(child.calls).toHaveLength(39)
+    const [a, b] = child.calls
+    expect(JSON.parse(a.input).hook_event_name).toBe('PreToolUse')
+    expect(a.program).toBe(HELPER)
+    expect(a.args).toEqual(['hook', '--store', STORE, '--session', SID])
+    expect(JSON.parse(b.input).hook_event_name).toBe('PostToolUse')
+    expect(b.program).toBe(WIN ? BASH : '/bin/sh')
+    expect(b.args[0]).toBe('-c')
+    const kinds = child.calls.map((c) => JSON.parse(c.input).hook_event_name)
+    expect(kinds.filter((k) => k === 'PreToolUse')).toHaveLength(20)
+    expect(kinds.filter((k) => k === 'PostToolUse')).toHaveLength(19)
+    for (const c of child.calls) expect(c.options.shell).toBeFalsy()
+  })
+
+  it('starts the entry of a rare kind when the file has one: the fortieth event is a UserPromptSubmit', async () => {
+    const { f, child } = await run(file(nine('2.1.139')))
+    for (let i = 0; i < 40; i++) { tick(f, 500); child.exitAll() }
+    const kinds = child.calls.map((c) => JSON.parse(c.input).hook_event_name)
+    expect(kinds).toHaveLength(40)
+    expect(kinds[39]).toBe('UserPromptSubmit')
+    expect(JSON.parse(child.calls[39].input).prompt).toBeTypeOf('string')
+  })
+
+  // Mutation to prove this can fail: start any command the file names, in either form.
+  it('starts nothing a file merely names, in either form: no program of the helper\'s name outside the root, no other program, no other mode', async () => {
+    const ok = entryOf('2.1.139')
+    const bad = [
+      { ...ok, command: WIN ? 'C:\\elsewhere\\aicc-helper.exe' : '/elsewhere/aicc-helper' },
+      { ...ok, command: WIN ? 'C:\\Windows\\System32\\calc.exe' : '/usr/bin/xcalc' },
+      { ...ok, args: ['status', '--store', STORE, '--session', SID] },
+      { type: 'command', command: `'${WIN ? 'C:/elsewhere/aicc-helper.exe' : '/elsewhere/aicc-helper'}' hook --store '${slash(STORE)}' --session ${SID}` },
+      { type: 'command', command: 'calc.exe & calc.exe' },
+    ]
+    for (const entry of bad) {
+      const r = await run(file({ PreToolUse: [{ matcher: '', hooks: [entry] }], PostToolUse: [{ matcher: '', hooks: [entry] }] }))
+      for (let i = 0; i < 6; i++) tick(r.f, 500)
+      expect(r.child.calls, JSON.stringify(entry)).toHaveLength(0)
+    }
+  })
+
+  it('holds its events while the mode is busy-nohooks, and sends them again when the mode goes back to busy; the rest of busy is unchanged', async () => {
+    const { f, child } = await run(file(nine('2.1.139')), { mode: 'busy-nohooks', load: { ...LOAD, chunksPerSec: 30 } })
+    for (let i = 0; i < 6; i++) tick(f, 500)
+    expect(child.calls).toHaveLength(0)
+    // Busy in every other respect: it draws its output chunks while its hook events are held.
+    tick(f, 15)
+    expect(f.out()).toContain('esc to interrupt')
+    f.setStage(stageWith('busy', { ...LOAD, chunksPerSec: 30 }))
+    tick(f, 2000)
+    for (let i = 0; i < 3; i++) tick(f, 500)
+    expect(child.calls).toHaveLength(3)
+    f.setStage(stageWith('busy-nohooks', { ...LOAD, chunksPerSec: 30 }))
+    tick(f, 2000)
+    for (let i = 0; i < 3; i++) tick(f, 500)
+    expect(child.calls).toHaveLength(3)
+  })
+
+  it('writes a record of its own every five seconds, once something changed: events sent and waits for each route, what it dropped, and the kinds', async () => {
+    const { f, child } = await run(file(nine('2.1.139')))
+    expect(f.intervals.map((i) => i.ms)).toContain(5000)
+    tick(f, 5000)
+    expect(f.writes.filter((w) => w.file.includes('hook-record'))).toHaveLength(0)
+    for (let i = 0; i < 12; i++) tick(f, 500)
+    // Eight started, four dropped (eight of the helper's processes already running).
+    expect(child.calls).toHaveLength(8)
+    child.exitAll()
+    tick(f, 5000)
+    const written = f.writes.filter((w) => w.file.endsWith('.perf-tmp') && w.file.includes('hook-record'))
+    expect(written).toHaveLength(1)
+    expect(path.basename(written[0].file)).toBe('4321.json.perf-tmp')
+    expect(path.resolve(written[0].file)).toContain(path.join(ROOT, 'hook-record'))
+    const rec = JSON.parse(written[0].text)
+    expect(rec.pid).toBe(4321)
+    expect(rec.routes.program.sent).toBe(8)
+    expect(Object.values(rec.routes.program.waits as Record<string, number>).reduce((a, b) => a + b, 0)).toBe(8)
+    expect(rec.dropped).toBe(4)
+    expect(rec.byKind).toEqual({ PreToolUse: 4, PostToolUse: 4 })
+    // Nothing changed since: nothing is written again.
+    tick(f, 5000)
+    expect(f.writes.filter((w) => w.file.endsWith('.perf-tmp') && w.file.includes('hook-record'))).toHaveLength(1)
+  })
+
+  it('counts an http hook\'s events and waits as the http route, and a shell form\'s as the shell route', async () => {
+    const hs = httpStub()
+    const http = { type: 'http', url: 'http://localhost:1234/hook/' + SID, headers: { 'X-CCC-Hook-Token': 't' } }
+    const f = runFake(stageWith('busy', LOAD), { env: { CLAUDE_MULTI_SESSION_ID: SID }, files: { [SETTINGS]: file({ PreToolUse: [{ matcher: '', hooks: [http] }], PostToolUse: [{ matcher: '', hooks: [http] }] }) }, args: ['--settings', SETTINGS], http: hs })
+    await f.settle()
+    for (let i = 0; i < 4; i++) tick(f, 500)
+    tick(f, 5000)
+    expect(hs.calls).toHaveLength(4)
+    const rec = JSON.parse(f.writes.filter((w) => w.file.endsWith('.perf-tmp') && w.file.includes('hook-record')).slice(-1)[0].text)
+    expect(rec.routes.http.sent).toBe(4)
+    const sh = await run(file(nine(null)))
+    for (let i = 0; i < 3; i++) tick(sh.f, 500)
+    sh.child.exitAll()
+    tick(sh.f, 5000)
+    const shell = JSON.parse(sh.f.writes.filter((w) => w.file.endsWith('.perf-tmp') && w.file.includes('hook-record')).slice(-1)[0].text)
+    expect(shell.routes.shell.sent).toBe(3)
+    expect(shell.routes.program).toBeUndefined()
+  })
+
+  it('without a Git bash to start the shell form through, drops the event instead of starting the helper some other way', async () => {
+    if (!WIN) return
+    const sh = childStub()
+    // The harness's fs stand-in finds Git's bash in its usual place; a run whose stand-in finds none must start nothing.
+    const f = runFake(stageWith('busy', LOAD), { env: { CLAUDE_MULTI_SESSION_ID: SID }, files: { [SETTINGS]: file(nine(null)) }, args: ['--settings', SETTINGS], child: sh })
+    await f.settle()
+    expect(MODE.hookStart(firstTarget(file(nine(null)), ROOT), 'win32', {}, () => false)).toBeNull()
+  })
+})
+
+describe('the hook record', () => {
+  it('counts the waits in whole milliseconds, capped, and says when it changed and when it was written', () => {
+    const r = MODE.hookRecord()
+    expect(r.changed()).toBe(false)
+    r.sent('program', 'PreToolUse')
+    r.waited('program', 12.4)
+    r.waited('program', 12.6)
+    r.waited('program', -3)
+    r.waited('program', 10 ** 7)
+    expect(r.changed()).toBe(true)
+    r.wrote()
+    expect(r.changed()).toBe(false)
+    const j = JSON.parse(r.json(7))
+    expect(j.routes.program.waits).toEqual({ 12: 1, 13: 1, 0: 1, [MODE.HOOK_WAIT_CAP_MS]: 1 })
+    expect(j.routes.program.sent).toBe(1)
+    r.dropped()
+    expect(r.changed()).toBe(true)
+  })
+
+  it('names one file for each CLI process, inside the staging root', () => {
+    expect(MODE.hookRecordFile(path.join('C:', 'stage'), 42)).toBe(path.join('C:', 'stage', 'hook-record', '42.json'))
+  })
+
+  it('turns hooksPerSec on at 0.2 and 0.54 a second', () => {
+    expect([0.2, 0.54].map((v) => MODE.loadKnobs({ hooksPerSec: v }).hooksPerSec)).toEqual([0.2, 0.54])
+  })
+
+  // Review finding (HOOK40 PR 1, simplification): two exports nobody in the harness called: the single-target reader (the CLI reads each kind's
+  // own, hookTargets) and a busy-mode test that run-matrix.cjs already has (isBusy). Nothing here keeps code for a test alone.
+  it('exports no reader the CLI does not call: hookTargets is the only target reader, and run-matrix.cjs holds the one busy-mode test', () => {
+    expect(Object.keys(MODE)).not.toContain('hookTarget')
+    expect(Object.keys(MODE)).not.toContain('isBusyMode')
+    expect(Object.keys(MODE)).toContain('hookTargets')
+    expect(SRC).toContain('M.hookTargets(')
   })
 })

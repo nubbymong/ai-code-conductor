@@ -47,6 +47,7 @@ const path = require('path')
 const A = require('./lib/aggregate.cjs')
 const C = require('./lib/classify-process.cjs')
 const P = require('./lib/probes.cjs')
+const HP = require('./lib/hook-pairs.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
 
 /** A processor's name with its whitespace squeezed. */
@@ -425,7 +426,7 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
     dir, appVersion: record.options && record.options.appVersion, checkout: record.checkout || null, started: record.started, finished: record.finished,
     aborted: record.aborted || null, header: null, windows: [], profiles: [], ab: [], failed: failedRuns(record), cleanup: [],
     probes: !!(record.options && record.options.probes), label: record.label || null, app: record.app || null, load: (record.options && record.options.load) || null, probeSetup: [], starts: null,
-    kind: runKind(record), machine: record.machine || null, processor: null, day: null,
+    kind: runKind(record), machine: record.machine || null, processor: null, day: null, hooks: null,
   }
   // Each file is read once. The cycle counter's rate is one for the folder (one machine): the highest of the
   // sampler headers of every window's and A/B's sample file (A.cycleRate), read before any window is analysed.
@@ -447,6 +448,11 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
   for (const runRec of record.runs) {
     json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [], freezes: runRec.freezes || null })
     if (json.probes && runRec.kind !== 'starts') json.probeSetup.push({ id: runRec.id, reactHook: runRec.reactHook || null, mainProbe: runRec.mainProbe === undefined ? null : runRec.mainProbe, bridge: runRec.bridge || null })
+    // The hooks off/on pairs (OPT40 PR 8): a run of its own, read for what a hook event costs; its windows are in no other table.
+    if (runRec.kind === 'hooks') {
+      json.hooks = HP.hooksFigures(runRec, (tag) => { const ref = runRec.windows.find((x) => x.tag === tag); return ref ? readJson(ref.file) : null })
+      continue
+    }
     if (runRec.kind === 'starts') {
       json.starts = { n: runRec.n, ...P.startSummary((runRec.starts || []).map((x) => x && x.figures)), errors: (runRec.starts || []).filter((x) => x && x.error).map((x) => `start ${x.i}: ${x.error}`) }
       continue
@@ -843,6 +849,36 @@ function renderProbes(json) {
     if (st.shownUnmeasured) { md.push(''); md.push(`${st.shownUnmeasured} of the ${st.starts} starts found the window already shown at their first poll (main's inspector answered only after it showed): their time is only a bound, and the median leaves them out.`) }
     if (st.errors.length) { md.push(''); md.push('Starts that failed: ' + st.errors.join('; ') + '.') }
   }
+  if (json.hooks) md.push(...hooksSection(json.hooks))
+  return md
+}
+
+/** The waits of an event at the CLI as a sentence part: "program 20 and 31 ms (130 events); shell 38 and 61 ms (80 events)", or not measured where there are none. */
+function waitText(waits) {
+  const parts = Object.entries(waits || {}).map(([route, w]) => `${route} ${w.p50} and ${w.p95} ms (${w.n} events)`)
+  return parts.length ? parts.join('; ') : 'not measured'
+}
+
+/** The tabs the hooks run of the builds had: "10", or "4 or 10" where two runs differ; the plan's ten where no build has one. */
+function hookTabs(builds) {
+  const ns = [...new Set(builds.flatMap((b) => (b.hooks || []).map((h) => (h ? h.n : null))).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)
+  return ns.length ? ns.join(' or ') : '10'
+}
+
+/** The hooks off/on pairs of one folder (a run of its own): each pair's busy cores of the whole machine with the events held and sent, and what the events cost. */
+function hooksSection(h) {
+  const rows = h.pairs.map((p, i) => ({ label: i === 0 ? 'off then on' : 'on then off (turned round)', p }))
+  const md = ['', `### Hook events (N=${h.n} working tabs, ${h.rate === null ? '?' : h.rate} hook events a second each in the hooks on windows)`, '']
+  md.push(A.markdownTable([
+    { label: 'Pair', align: 'left', get: (r) => r.label },
+    { label: 'Machine busy, hooks held (cores)', get: (r) => (r.p ? figure(r.p.coresOff, 2) : 'not measured') },
+    { label: 'Machine busy, hooks sent (cores)', get: (r) => (r.p ? figure(r.p.coresOn, 2) : 'not measured') },
+    { label: 'Hook events a second sent', get: (r) => (r.p && r.p.eventsPerSec !== null ? figure(r.p.eventsPerSec, 2) : 'not measured') },
+    { label: 'Processor seconds an hour', get: (r) => (r.p ? figure(r.p.secPerHour, 0) : 'not measured') },
+    { label: 'Milliseconds an event', get: (r) => (r.p && r.p.msPerEvent !== null ? figure(r.p.msPerEvent, 1) : 'not measured') },
+  ], rows))
+  md.push('', `Windows of ${h.windowSec === null ? 'an unread length' : `about ${figure(h.windowSec, 0)} s`} on a machine of ${h.cpus === null ? 'an unread number of' : h.cpus} logical CPUs; Windows Defender's live check was ${h.defender === true ? 'on' : h.defender === false ? 'off' : 'not read'}. A pair that could not be read is left out, and where none could the cell says not measured.`)
+  md.push('', `Wait of an event at the stand-in CLI, from the start of its hook process to its end, middle and 95th percentile (the hooks on windows): ${waitText(h.waits)}.`)
   return md
 }
 
@@ -974,6 +1010,10 @@ const STABLE_ROWS = Object.freeze([
   { key: 'cpuRest', label: 'Processor at rest, 10 tabs open (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-idle')) },
   { key: 'cpu10', label: 'Processor with 10 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n10-busy')) },
   { key: 'cpu25', label: 'Processor with 25 working tabs (% of one core, the app)', digits: 1, from: 'probes', get: (j) => appCpuValue(windowOf(j, 'n25-busy')) },
+  // The hooks off/on pairs: the whole machine's busy time with hooks on less hooks off, ten working tabs at HOOKS_RATE hook events a second each. A pair whose window
+  // gave no reading is not measured, never 0.
+  { key: 'hookCpu', label: 'Processor seconds an hour for hook events (the whole machine, {tabs} working tabs)', digits: 0, from: 'hooks', pairs: (h) => h.pairs.map((p) => (p ? p.secPerHour : null)) },
+  { key: 'hookMs', label: 'Milliseconds of processor a hook event costs (the whole machine)', digits: 1, from: 'hooks', pairs: (h) => h.pairs.map((p) => (p ? p.msPerEvent : null)) },
   { key: 'memStart', label: 'Memory after start (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).startMb : null) },
   { key: 'memEnd', label: 'Memory after the day (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).endMb : null) },
   { key: 'mbPerHour', label: 'MB an hour from minute 30 to the end of the day', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).mbPerHour : null) },
@@ -987,7 +1027,7 @@ const EXTRA_ROWS = Object.freeze([
   { key: 'fileSyncMs', label: "Milliseconds an hour main's thread was held by file calls", digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).fileSyncMsPerHour : null) },
   { key: 'messages', label: 'Messages to the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).messagesPerSec : null) },
   { key: 'hookEvents', label: 'Hook events that reached the window a second', digits: 1, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).hookEventsPerSec : null) },
-  { key: 'started', label: 'Processes started an hour under the app (helpers and held sessions included)', digits: 1, from: 'day', get: (j) => (dayOf(j) && dayOf(j).processesStarted ? dayOf(j).processesStarted.perHour : null) },
+  { key: 'started', label: 'Processes started an hour under the app (helpers and held sessions included), at the day\'s load of 2 hook events a second a tab', digits: 1, from: 'day', get: (j) => (dayOf(j) && dayOf(j).processesStarted ? dayOf(j).processesStarted.perHour : null) },
   { key: 'memRest', label: 'Memory after 10 minutes at rest (private MB, the app)', digits: 0, from: 'day', get: (j) => (dayOf(j) ? dayOf(j).restMb : null) },
   { key: 'rendererHeapStart', label: "The window's heap after start, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j))[0]; return r ? r.rendererHeapMb : null } },
   { key: 'rendererHeapEnd', label: "The window's heap after the day, after a forced collection (MB)", digits: 0, from: 'day', get: (j) => { const r = workingReadings(dayOf(j)).slice(-1)[0]; return r ? r.rendererHeapMb : null } },
@@ -997,6 +1037,12 @@ const EXTRA_ROWS = Object.freeze([
 
 /** A build's cell for a row: its runs' summary and how many runs there should have been. */
 function stableCell(build, row) {
+  // A hooks row has one value for each pair of windows (two a run): spread between the pairs; a pair with no reading is expected and missing.
+  if (row.from === 'hooks') {
+    const vals = (build.hooks || []).flatMap((h) => row.pairs(h))
+    const s = summarise(vals)
+    return s ? { ...s, expected: vals.length } : null
+  }
   const runs = row.from === 'probes' ? build.probes : build.day
   const s = summarise((runs || []).map((j) => row.get(j)))
   return s ? { ...s, expected: (runs || []).length } : null
@@ -1006,8 +1052,9 @@ function stableCell(build, row) {
 function stableTable(builds) {
   const processorState = probesProcessorsState(builds)
   const unlike = processorState !== null
-  const mark = (row, c) => (unlike && row.from === 'probes' && c ? { ...c, unlike: true } : c)
-  const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
+  const mark = (row, c) => (unlike && (row.from === 'probes' || row.from === 'hooks') && c ? { ...c, unlike: true } : c)
+  const tabs = hookTabs(builds)
+  const rows = (list) => list.map((row) => ({ key: row.key, label: row.label.replace('{tabs}', tabs), digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
   return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
 }
 
@@ -1066,8 +1113,16 @@ function renderStable(builds, { quick = false } = {}) {
   const hookMost = Math.max(0, ...hookRates.filter((v) => v !== null))
   const hookLight = t.builds.filter((b, i) => hookRates[i] !== null && hookRates[i] < hookMost / 2).map((b) => b.label)
   if (hookMost > 0 && hookLight.length) md.push('', `The day's figures are not like for like: ${hookLight.join(', ')} got fewer than half the hook events a second that the busiest build did ("Hook events that reached the window a second" below), so its log, file and memory figures carry a lighter load. The stand-in sends its hook events as the settings file the build gives it says (a POST to an http hook, or one start of the helper's hook command for a held session), so a build that got fewer was given a file that names neither, or the events did not arrive.`)
-  md.push('', 'Each processor cell is the mean of the build\'s two probe runs (10 tabs at rest, 10 and 25 tabs working), with the spread between them (largest minus smallest), in % of one core. "The app" in a row is the Electron processes (main, the window, graphics, network and utility), the session helper and its holders, and the vision browser it starts; the shells, console hosts and CLIs of the sessions are not in it. Memory and the hourly counts come from the day: one run of 10 tabs working for two hours, each at 30 pieces of output, 2 status updates and 2 hook events a second. Memory is the private memory of those processes in a one-minute reading; the MB an hour and the hourly counts are from the end of the reading at minute 30 to the end of the last reading, counted from outside the app, the same way for every build. The stand-in CLI sends its hook events as its own settings file says (a POST to an http hook, or one start of the helper\'s hook command for a held session, as Claude Code starts a command hook but without the shell), so a build whose file names neither gets none.')
-  md.push('', 'The processor cells come from the probes, which send no hook events (their load is status updates and output only), so no processor cell holds what a hook event costs. The day\'s sampler reads every 5 s and counts a process only when two readings hold it, so the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed. A build whose hook route starts a process for each event (2.1.3-beta.39 and the candidate, which hold a session through the session helper) is therefore not charged for it in the processor rows.')
+  md.push('', 'Each processor cell is the mean of the build\'s two probe runs (10 tabs at rest, 10 and 25 tabs working), with the spread between them (largest minus smallest), in % of one core. "The app" in a row is the Electron processes (main, the window, graphics, network and utility), the session helper and its holders, and the vision browser it starts; the shells, console hosts and CLIs of the sessions are not in it. Memory and the hourly counts come from the day: one run of 10 tabs working for two hours, each at 30 pieces of output, 2 status updates and 2 hook events a second. Memory is the private memory of those processes in a one-minute reading; the MB an hour and the hourly counts are from the end of the reading at minute 30 to the end of the last reading, counted from outside the app, the same way for every build. The stand-in CLI sends its hook events as its own settings file says (a POST to an http hook, or one start of the helper\'s hook command for a held session: the shell form through the shell as Claude Code starts it, the program form directly), so a build whose file names neither gets none.')
+  // The hooks rows say what they are, and whether Defender's live check was on, for each build.
+  const hookNotes = builds.map((b) => ({ b, h: (b.hooks || [])[0] || null }))
+  const withRate = hookNotes.find((x) => x.h && typeof x.h.rate === 'number')
+  const withWindow = hookNotes.find((x) => x.h && x.h.windowSec)
+  const rateWords = withRate ? `${withRate.h.rate} hook events a second` : 'hook events at a rate that was not read'
+  const windowWords = withWindow ? `about ${A.fixed(withWindow.h.windowSec, 0)} s` : 'window as long as the run says'
+  md.push('', `The two hook rows come from a run of their own (kind hooks): ${hookTabs(builds)} working tabs, each sending ${rateWords} in a hooks on window and none in a hooks off window, two pairs of windows (off then on, then on then off: the order turned round), each ${windowWords}. A pair is the whole machine's busy time (kernel plus user less idle, every process in it, the short ones a hook event starts too) with hooks on less hooks off: times 3600 it is the processor seconds an hour, and over the events a second the stand-ins sent in the on window it is the milliseconds an event. The spread is between the two pairs; a window that gave no reading, or a hooks off window that was not off, leaves its pair out ("not measured", never 0). The stand-in starts a shell-form hook command through Git's bash (four processes an event on Windows) and a program-form one directly (two), as Claude Code does.`)
+  for (const { b, h } of hookNotes) md.push(`- ${b.label || b.version}: ${h ? `Defender's live check was ${h.defender === true ? 'on' : h.defender === false ? 'off' : 'not read'}; the machine has ${h.cpus || '?'} logical CPUs.${h.waits && Object.keys(h.waits).length ? ` Wait of an event at the CLI, middle and 95th percentile: ${waitText(h.waits)}.` : ''}` : 'no hooks off/on run.'}`)
+  md.push('', 'The processor cells come from the probes, which send no hook events (their load is status updates and output only), so no probes or day processor cell holds what a hook event costs. The day\'s sampler reads every 5 s and counts a process only when two readings hold it, so the short processes a hook event starts are in no processor cell: they are counted ("Processes started an hour under the app") and not costed there; their cost is in the two hook rows, the whole machine\'s processor with the hook events held and sent. A build whose hook route starts a process for each event (2.1.3-beta.39 and the candidate, which hold a session through the session helper) is charged for them there, and only there.')
   md.push('', 'A processor figure compares only with the other builds of the same probes leg (one runner, one dispatch), never with a table from another dispatch: the same build has read up to 30 % apart between dispatches, even at the same clock.')
   md.push('', 'The runner draws terminals without a graphics card, so the window\'s figures compare builds and are not those of a desktop; Windows only.')
   md.push('', '## Also counted by the day', '')
@@ -1099,6 +1154,8 @@ function readBuild(dir, serviceMap) {
     processors: { probes: distinctProcessors(analysed.filter((j) => j.kind === 'probes').map((j) => j.processor)), day: distinctProcessors(analysed.filter((j) => j.kind === 'day').map((j) => j.processor)) },
     probes: analysed.filter((j) => j.kind === 'probes'),
     day: analysed.filter((j) => j.kind === 'day'),
+    // The probes' hooks off/on pairs, where the run had them.
+    hooks: analysed.filter((j) => j.kind === 'probes' && j.hooks).map((j) => j.hooks),
     folders: subs,
   }
 }

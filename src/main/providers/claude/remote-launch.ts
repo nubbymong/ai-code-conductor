@@ -348,16 +348,21 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  is the session's effort (2.1.3-beta.18 fix round, item 2: without the copy
  *  a helper tab ran at the model's default effort, today's SSH tab at the
  *  user's). Throws when the helper's path or store cannot be put in a command
- *  safely: the tab then starts nothing and says why. `account` (2.1.3-beta.20
+ *  safely: the tab then starts nothing and says why. `claudeVersion`
+ *  (2.1.3-beta.40, OPT40 PR 8): the host's Claude Code version as its record
+ *  says it (never a question to the host), null or absent when it does not:
+ *  at 2.1.139 or later the nine hook entries start the helper from a program
+ *  and its arguments with no shell (helperHookEntry), otherwise the command
+ *  string; the status line is the command string either way. `account` (2.1.3-beta.20
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
  *  settings are its sanitised copy (claudeAccountSettingsText), as that
  *  folder's settings.json is: a --settings file must not carry back what the
  *  copy leaves out. */
-export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false): Record<string, unknown> {
+export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false, claudeVersion?: string | null): Record<string, unknown> {
   const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
   // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
-  const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS)
+  const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS, claudeVersion)
   if (statusCommand === null || own === null) throw new Error('the session helper\'s path on the host cannot be put in a status line or hook command safely')
   // Only the settings files' hooks (2.1.3-beta.21: the keybindings read is no settings file).
   const settingsReads = reads.filter((r) => CLAUDE_HOST_READS.some((s) => s.from === r.from && s.path === r.path))
@@ -367,6 +372,15 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const user = { ...settingsOfText(userText) }
   delete user.mcpServers
   return { ...user, statusLine: { type: 'command', command: statusCommand }, hooks }
+}
+
+/** The Claude Code version the host's record says, for a launch from a host's own
+ *  record (remote-helper/machines.ts RemoteMachineRecord `claudeVersion`: the
+ *  last Check's read of its CLI), and null for one a container tab runs from
+ *  (`container` is set only on that record: the Claude Code there is the
+ *  container's own, which the host's read does not name). */
+export function claudeRemoteHostVersion(m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }): string | null {
+  return m.container === undefined && typeof m.claudeVersion === 'string' ? m.claudeVersion : null
 }
 
 /** 2.1.3-beta.30 (plan step L6.3; L5's hand-off 2): what Claude Code on the
@@ -557,12 +571,12 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // 2.1.3-beta.21: a Claude Code tab asks for a review
   // on its machine, run there.
   reviewsOnMachine: true,
-  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
+  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
     program: claudeRemoteProgram(m),
     args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows')],
     env: claudeRemoteEnv(o),
     files: [
-      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir), null, 2)}\n` },
+      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m)), null, 2)}\n` },
       ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }] : []),
     ],
     statusKeep: CLAUDE_STATUS_KEEP,

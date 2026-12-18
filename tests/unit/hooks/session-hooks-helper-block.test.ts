@@ -33,7 +33,7 @@ import {
   switchHooksToHelper,
   type HelperHookTarget,
 } from '../../../src/main/hooks/session-hooks-writer'
-import { helperHookCommandForPowerShell, helperHookCommandFromEnv } from '../../../src/main/hooks/helper-hook-commands'
+import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHookCommandForPowerShell, helperHookCommandFromEnv, helperHookEntry, isClaudeVersion } from '../../../src/main/hooks/helper-hook-commands'
 
 const SID = 'ag0123456789abcdef0123456789abcd'
 const APP_ID = 'abcdef0123456789abcdef01'
@@ -304,5 +304,196 @@ describe('switchHooksToHelper: the per-session settings file, in place', () => {
     w.failWrites = true
     expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win })).toBe('not-written')
     expect(fs.readFileSync(file, 'utf8')).toBe(text)
+  })
+})
+
+// 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1): Claude Code 2.1.139 and later
+// starts a command hook from a program and a list of arguments with no shell
+// ("args"), so on Windows the helper's hook mode costs two processes (the
+// helper and its console host) in place of four (Git's launcher, Git's bash,
+// the helper and its console host). A Claude Code before that does not know
+// "args" and would start the helper with no mode, which exits 2 and REFUSES
+// every tool call: the new form is written only when the version this tab will
+// run is known and at least the floor, and every other case keeps the shell
+// form byte for byte.
+const SHELL_WORD_RE = /(^|\s)(bash|sh|cmd|powershell|pwsh)(\.exe)?(\s|$)|\s-c\s|\bhook --store\b/i
+
+/** The nine entries as the program form writes them, for `exe` and `store`. */
+function programEntries(exe: string, store: string): Record<string, unknown[]> {
+  const out: Record<string, unknown[]> = {}
+  for (const kind of MVP_EVENTS) out[kind] = [{ matcher: '', hooks: [{ type: 'command', command: exe, args: ['hook', '--store', store, '--session', SID], timeout: 10 }] }]
+  return out
+}
+
+describe('the hook mode as a program and its arguments (Claude Code 2.1.139 and later)', () => {
+  it('the floor is 2.1.139 and nothing under it is taken for new enough', () => {
+    expect(HOOK_ARGS_MIN_CLAUDE).toBe('2.1.139')
+    for (const v of ['2.1.139', '2.1.140', '2.1.290', '2.2.0', '3.0.0', '2.1.1000', '2.1.139+build.5']) expect(claudeStartsHookWithArgs(v), v).toBe(true)
+    for (const v of ['2.1.138', '2.1.0', '2.0.999', '1.9.9', '2.1.139-rc.1', '2.1.139-beta.2']) expect(claudeStartsHookWithArgs(v), v).toBe(false)
+    for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2', 'v', '2.1.139 (Claude Code)', '2.1.x', '2.1.139; rm -rf ~', 7 as unknown as string]) expect(claudeStartsHookWithArgs(v), String(v)).toBe(false)
+  })
+
+  it('a text is a version when it reads as one (an old one is a version; null and a text that is not one are not known)', () => {
+    for (const v of ['2.1.139', '2.1.138', '2.0.0', '2.1.139-rc.1', '2.1.290', 'v2.1.139']) expect(isClaudeVersion(v), v).toBe(true)
+    for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2.1.139 (Claude Code)', 7, {}]) expect(isClaudeVersion(v), String(v)).toBe(false)
+  })
+
+  it('with 2.1.139 the nine entries are the helper program with its arguments, a timeout of 10, and no shell word', () => {
+    for (const [target, exe, store] of [[win, WIN_EXE, WIN_STORE], [nix, NIX_EXE, NIX_STORE]] as const) {
+      const block = buildHelperHooksBlock(target, '2.1.139')!
+      expect(Object.keys(block)).toEqual(MVP_EVENTS)
+      expect(block).toEqual(programEntries(exe, store))
+      // The command is the program alone; every other word is an argument; no shell is named anywhere.
+      for (const kind of MVP_EVENTS) {
+        const hook = (block[kind][0] as { hooks: Array<Record<string, unknown>> }).hooks[0]
+        expect(Object.keys(hook), kind).toEqual(['type', 'command', 'args', 'timeout'])
+        expect(hook.command, kind).toBe(exe)
+        expect(hook.args, kind).toEqual(['hook', '--store', store, '--session', SID])
+      }
+      expect(JSON.stringify(block)).not.toMatch(SHELL_WORD_RE)
+      expect(JSON.stringify(block)).not.toContain('/hook/')
+      expect(JSON.stringify(block)).not.toContain('X-CCC-Hook-Token')
+    }
+  })
+
+  it('a newer Claude Code takes it too', () => {
+    for (const v of ['2.1.140', '2.1.290', '2.2.0', '3.0.0']) expect(buildHelperHooksBlock(win, v), v).toEqual(programEntries(WIN_EXE, WIN_STORE))
+  })
+
+  it('with 2.1.138, with null, with nothing and with a text that is no version, the shell form byte for byte as before', () => {
+    const before = buildHelperHooksBlock(win)!
+    // As this build wrote it before the program form: nine entries of the command string and a timeout of 10.
+    const command = helperHookCommand(win)
+    for (const kind of MVP_EVENTS) expect(JSON.stringify(before[kind]), kind).toBe(JSON.stringify([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }]))
+    for (const v of ['2.1.138', '2.0.0', null, undefined, '', 'not a version', '2.1', '2.1.139-rc.1', '2.1.139 (Claude Code)']) {
+      expect(JSON.stringify(buildHelperHooksBlock(win, v)), String(v)).toBe(JSON.stringify(before))
+      expect(JSON.stringify(buildHelperHooksBlock(nix, v)), String(v)).toBe(JSON.stringify(buildHelperHooksBlock(nix)))
+    }
+  })
+
+  it('a path with a space, an accent, an apostrophe, a dollar sign and a percent sign goes in as it is: no quoting, no forward slashes made', () => {
+    const hook = (helperHookEntry(win, '2.1.139') as { command: string; args: string[] })
+    expect(hook.command).toBe(WIN_EXE)
+    expect(hook.command).toContain("Zoë O'Brien $x %y%")
+    expect(hook.args[2]).toBe(WIN_STORE)
+    const nixHook = (helperHookEntry(nix, '2.1.139') as { command: string; args: string[] })
+    expect(nixHook.command).toBe(NIX_EXE)
+    expect(nixHook.args[2]).toBe(NIX_STORE)
+    // The second Windows path (brackets aside, everything a shell cares about) the same.
+    expect((helperHookEntry(win2, '2.1.139') as { command: string }).command).toBe(win2.helperPath)
+    // A bracket needs no refusal here: no shell reads the path, so PowerShell's wildcard reading never meets it.
+    const bracket: HelperHookTarget = { ...win2, helperPath: 'C:\\Users\\a[1]\\aicc-helper.exe' }
+    expect((helperHookEntry(bracket, '2.1.139') as { command: string }).command).toBe('C:\\Users\\a[1]\\aicc-helper.exe')
+  })
+
+  it('a path the launcher cannot take safely, or a session id that breaks its pattern, still gives null, in both forms', () => {
+    const bad: Array<[string, HelperHookTarget]> = [
+      ['a double quote (Git Bash)', { ...win, store: 'C:\\Users\\a"b\\store' }],
+      ['a line feed (Git Bash)', { ...win, helperPath: 'C:\\Users\\a\nb\\aicc-helper.exe' }],
+      ['a control character (Git Bash)', { ...win, store: 'C:\\Users\\a\u0007b\\store' }],
+      ['a C1 control character (Git Bash)', { ...win, store: 'C:\\Users\\a\u0085b\\store' }],
+      ['a network path (Git Bash)', { ...win, helperPath: '\\\\server\\share\\aicc-helper.exe' }],
+      ['a relative path (Git Bash)', { ...win, store: 'helper\\store' }],
+      ['an empty path', { ...win, helperPath: '' }],
+      ['a relative path (/bin/sh)', { ...nix, helperPath: 'helper/aicc-helper' }],
+      ['a control character (/bin/sh)', { ...nix, store: '/home/a\nb/store' }],
+      ['a Windows path given to /bin/sh', { ...nix, helperPath: WIN_EXE }],
+      ['a session id that breaks its pattern', { ...win, sid: 'ag 0123; rm -rf ~' }],
+    ]
+    for (const [what, t] of bad) {
+      for (const v of ['2.1.139', '2.1.138', null]) {
+        expect(helperHookEntry(t, v), `${what} / ${String(v)}`).toBeNull()
+        expect(buildHelperHooksBlock(t, v), `${what} / ${String(v)}`).toBeNull()
+      }
+    }
+  })
+
+  it('the entry a kind gets is the same for every kind of the nine (a later step gives two of them an address)', () => {
+    const entry = helperHookEntry(win, '2.1.139')
+    for (const kind of MVP_EVENTS) expect(((buildHelperHooksBlock(win, '2.1.139')![kind][0]) as { hooks: unknown[] }).hooks[0], kind).toEqual(entry)
+  })
+})
+
+describe('switchHooksToHelper with the program form', () => {
+  let dir: string
+  let file: string
+  const inherited = {
+    PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'user-guard.sh' }] }],
+    Stop: [{ matcher: '', hooks: [{ type: 'command', command: 'node', args: ['project-notify.js', '--quiet'] }] }],
+    PreCompact: [{ matcher: '', hooks: [{ type: 'command', command: 'compact.sh' }] }],
+  }
+  function writeAsSpawned(): string {
+    const gw = buildHooksBlock(APP_ID, PORT, SECRET)
+    const hooks: Record<string, unknown[]> = {}
+    for (const [k, v] of Object.entries(inherited)) hooks[k] = [...v]
+    for (const [k, v] of Object.entries(gw)) hooks[k] = [...(hooks[k] ?? []), ...v]
+    const text = JSON.stringify({ statusLine: { type: 'command', command: 'statusline.js' }, hooks }, null, 2)
+    fs.writeFileSync(file, text)
+    return text
+  }
+  beforeEach(() => {
+    w.failWrites = false
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-hooks-args-'))
+    file = path.join(dir, `settings-${APP_ID}.json`)
+  })
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+
+  it('the file holds the program form for all nine, the user\'s own hooks stay in their order (one of them with args of its own), and nothing of the gateway is left', () => {
+    writeAsSpawned()
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139' })).toBe('switched')
+    const text = fs.readFileSync(file, 'utf8')
+    const after = JSON.parse(text)
+    const block = programEntries(WIN_EXE, WIN_STORE)
+    expect(after.hooks.PreToolUse).toEqual([...inherited.PreToolUse, ...block.PreToolUse])
+    expect(after.hooks.Stop).toEqual([...inherited.Stop, ...block.Stop])
+    expect(after.hooks.PreCompact).toEqual(inherited.PreCompact)
+    for (const kind of MVP_EVENTS) expect(after.hooks[kind].slice(-1), kind).toEqual(block[kind])
+    expect(text).not.toContain('/hook/')
+    expect(text).not.toContain(SECRET)
+    expect(text).not.toContain('X-CCC-Hook-Token')
+    expect(after.statusLine).toEqual({ type: 'command', command: 'statusline.js' })
+  })
+
+  it('without a version, or with an old one, the file is as before: the shell form', () => {
+    writeAsSpawned()
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win })).toBe('switched')
+    const unknown = fs.readFileSync(file, 'utf8')
+    writeAsSpawned()
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.138' })).toBe('switched')
+    expect(fs.readFileSync(file, 'utf8')).toBe(unknown)
+    writeAsSpawned()
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: null })).toBe('switched')
+    expect(fs.readFileSync(file, 'utf8')).toBe(unknown)
+    expect(unknown).toContain(' hook --store ')
+    expect(unknown).not.toContain('"args": [\n              "hook"')
+  })
+
+  it('switching back after a launch the holder refused takes the program form out too, and the gateway\'s hooks return in the place the app put them', () => {
+    writeAsSpawned()
+    let back: (() => boolean) | undefined
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139', onSwitched: (b) => { back = b } })).toBe('switched')
+    expect(back).toBeTypeOf('function')
+    // Before it: the file held the program form.
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.slice(-1)).toEqual(programEntries(WIN_EXE, WIN_STORE).PreToolUse)
+    expect(back!()).toBe(true)
+    const text = fs.readFileSync(file, 'utf8')
+    const after = JSON.parse(text)
+    const gateway = buildHooksBlock(APP_ID, PORT, SECRET)
+    for (const kind of MVP_EVENTS) expect(after.hooks[kind].slice(-1), kind).toEqual(gateway[kind])
+    expect(after.hooks.PreToolUse).toEqual([...inherited.PreToolUse, ...gateway.PreToolUse])
+    expect(after.hooks.Stop).toEqual([...inherited.Stop, ...gateway.Stop])
+    expect(text).not.toContain(WIN_EXE.replace(/\\/g, '\\\\'))
+    expect(text).not.toContain('aicc-helper')
+    expect(text).not.toContain('"--store"')
+    // The user's own hook with arguments of its own is still there, untouched.
+    expect(after.hooks.Stop[0]).toEqual(inherited.Stop[0])
+  })
+
+  it('a second switch changes nothing: the file holds no gateway hooks any more', () => {
+    writeAsSpawned()
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139' })).toBe('switched')
+    const once = fs.readFileSync(file, 'utf8')
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139' })).toBe('no-gateway-hooks')
+    expect(fs.readFileSync(file, 'utf8')).toBe(once)
   })
 })

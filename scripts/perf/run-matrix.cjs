@@ -81,21 +81,28 @@ const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const STAGE_DIR = path.resolve(HERE, '..', 'readme-shots', 'stage')
 
-const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest'])
+const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--hooks-at', '--hooks-rate', '--hooks-window', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest'])
 const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day'])
 
 /** The defaults: the B1 service grid's, and the beta.33 probes' (--probes). '=n' is the --n list. */
 const DEFAULTS = Object.freeze({
-  b1: Object.freeze({ n: '1,10,25', settle: 300, window: 180, modeSettle: 300, profileAt: '25', abAt: '25', ablate: 'tokenomics,logging,hooks', load: 'off', focusAt: 'none', fillAt: 'none', starts: 0 }),
-  probes: Object.freeze({ n: '1,8,25', settle: 120, window: 60, modeSettle: 60, profileAt: '=n', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: '8', fillAt: '25', starts: 5 }),
+  b1: Object.freeze({ n: '1,10,25', settle: 300, window: 180, modeSettle: 300, profileAt: '25', abAt: '25', ablate: 'tokenomics,logging,hooks', load: 'off', focusAt: 'none', fillAt: 'none', starts: 0, hooksAt: 'none' }),
+  probes: Object.freeze({ n: '1,8,25', settle: 120, window: 60, modeSettle: 60, profileAt: '=n', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: '8', fillAt: '25', starts: 5, hooksAt: '10' }),
 })
 /** The day's own defaults (--day): the probes' counters, ten tabs, no profile, A/B, ablation, focus, fill or start. */
 const DAY = Object.freeze({
-  defaults: Object.freeze({ n: '10', settle: 300, window: 60, modeSettle: 60, profileAt: 'none', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,hooks=2', focusAt: 'none', fillAt: 'none', starts: 0 }),
+  defaults: Object.freeze({ n: '10', settle: 300, window: 60, modeSettle: 60, profileAt: 'none', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,hooks=2', focusAt: 'none', fillAt: 'none', starts: 0, hooksAt: 'none' }),
   minutes: 120,
   readAt: '5,30',
   restMinutes: 10,
 })
+/** The hooks off/on pairs (--hooks-at, OPT40 PR 8): the hook events a second each tab sends in a hooks on window (every other probe
+ *  window sends none), and the four windows of a run: a pair of off and on, then a pair with the order turned round. A window is the
+ *  probes' own (--hooks-window gives another), and a switch of mode settles for HOOKS_MODE_SETTLE seconds (the CLI reads its mode every
+ *  2 s): the run has to fit the 40 minutes a probes run is given in the CI leg (ci-measure.cjs), about ten of them to spare. */
+const HOOKS_RATE = 0.54
+const HOOKS_MODE_SETTLE = 20
+const HOOKS_ORDER = Object.freeze([['off', 'busy-nohooks'], ['on', 'busy'], ['on-2', 'busy'], ['off-2', 'busy-nohooks']])
 /** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
 const FOCUS_SETTLE = 30
 const FRAMES_SEC = 5
@@ -165,6 +172,9 @@ function parseOptions(argv) {
     abAt: at('--ab-at', D.abAt),
     abGap: num('--ab-gap', 15),
     ablate,
+    hooksAt: at('--hooks-at', D.hooksAt),
+    hooksRate: num('--hooks-rate', HOOKS_RATE, { min: 0.1 }),
+    hooksWindow: num('--hooks-window', num('--window', D.window, { min: 1 }), { min: 1 }),
     ablateN: counts('--ablate-n', '25')[0],
     ablateSettle: num('--ablate-settle', 300),
     sidecarMs: num('--sidecar-ms', 5000, { min: 200 }),
@@ -184,6 +194,8 @@ function parseOptions(argv) {
   if (!o.ns.length) throw new Error('--n names no session count')
   for (const [name, list] of [['--focus-at', o.focusAt], ['--fill-at', o.fillAt]]) for (const v of list) if (!o.ns.includes(v)) throw new Error(`${name}: ${v} is not one of the --n counts (${o.ns.join(', ')})`)
   if (o.window < 2 * o.interval) throw new Error(`--window (${o.window} s) must hold at least two --interval (${o.interval} s) samples`)
+  if (o.hooksAt.length && o.hooksRate > 20) throw new Error(`--hooks-rate is at most 20 hook events a second, not ${o.hooksRate}`)
+  if (o.hooksAt.length && o.hooksWindow < 2 * o.interval) throw new Error(`--hooks-window (${o.hooksWindow} s) must hold at least two --interval (${o.interval} s) samples`)
   if (o.ablate.length && !o.ablateN) throw new Error('--ablate-n names no session count')
   return o
 }
@@ -244,6 +256,10 @@ function planMatrix(o) {
     if ((o.fillAt || []).includes(n)) phases.push({ tag: `n${n}-fill`, mode: 'fill', settle: 0, window: o.window, profile: 0, ab: 0 })
     return { id: `n${n}`, kind: 'grid', n, off: 'none', phases }
   })
+  // The hooks off/on pairs: ten working tabs, hook events a second each in the on windows only, the same run for every build.
+  for (const n of o.hooksAt) {
+    runs.push({ id: `hooks-n${n}`, kind: 'hooks', n, off: 'none', hooks: o.hooksRate, phases: HOOKS_ORDER.map(([name, mode], i) => ({ tag: `n${n}-hooks-${name}`, mode, settle: i === 0 ? o.settle : Math.min(o.modeSettle, HOOKS_MODE_SETTLE), window: o.hooksWindow, profile: 0, ab: 0, machineCpu: true })) })
+  }
   if (o.ablate.length) {
     const offs = ['none', ...o.ablate, 'none']
     offs.forEach((off, i) => {
@@ -257,6 +273,13 @@ function planMatrix(o) {
   }
   return runs
 }
+
+/** Whether a mode is busy: busy-nohooks is busy with its hook events held (the hooks off of a hooks run). */
+const isBusy = (mode) => mode === 'busy' || mode === 'busy-nohooks'
+
+/** The load knobs a run's CLIs start with: the run's own (--load, off unless --load or --probes), and for a hooks run the hook
+ *  events a second each tab sends in its hooks on windows (every other run sends none). */
+const loadOf = (run, o) => (run.kind === 'hooks' ? [o.load, `hooks=${run.hooks}`].filter(Boolean).join(',') : o.load || 'off')
 
 /** Roughly how long one phase takes from its settle on, the sampler's last interval excluded. */
 const phaseSeconds = (p, o) => p.settle + p.window + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0) + (p.frames ? p.frames + 10 : 0)
@@ -346,7 +369,7 @@ async function coldStart(one, ops) {
   return ops.check()
 }
 
-module.exports = { parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
+module.exports = { isBusy, loadOf, newRunRec, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
@@ -356,9 +379,12 @@ const mainInspector = require('./main-inspector.cjs')
 const P = require('./lib/probes.cjs')
 const FRZ = require('./lib/freezes.cjs')
 const AL = require('./lib/applog.cjs')
+const HP = require('./lib/hook-pairs.cjs')
 const { traceEvents } = require('./lib/trace-events.cjs')
 
 let opts = null
+/** The staging root (set once the stage is resolved): where the stand-in CLIs write their hook records. */
+let stageRoot = null
 const PORT = Number(process.env.CCC_PERF_PORT) || 9333
 // launch.js starts main with its default inspector port; it takes no option for it.
 const INSPECT = 9229
@@ -529,6 +555,34 @@ async function framesOf(tag, seconds) {
 }
 
 /** One measured window's readings (nothing written: saveWindow writes them). */
+/** The whole machine's busy time over `seconds` (machine-cpu.ps1), or { error }. */
+async function machineCpu(seconds, tag) {
+  const file = path.join(OUT, `machine-cpu-${tag}.json`)
+  try {
+    const child = startChild('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(HERE, 'machine-cpu.ps1'), '-Seconds', String(seconds), '-Out', file], `machine-cpu ${tag}`, { killAfterMs: (seconds + 90) * 1000 })
+    record.harnessPids.push(child.pid)
+    const exit = await child.done
+    if (exit !== 0) return { error: `machine-cpu.ps1 exited ${exit}` }
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (e) { return { error: e.message } }
+}
+
+/** The sum of the stand-in CLIs' hook records now (their files in the staging root's hook-record folder). */
+function hookSum() {
+  const dir = path.join(stageRoot, 'hook-record')
+  const records = []
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue
+      try { records.push(JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))) } catch { /* caught half way: counted at the next reading */ }
+    }
+  } catch { /* no record yet */ }
+  return HP.sumRecords(records)
+}
+
+/** The seconds the CLIs' record files lag the events (they are written every 5 s), waited at both ends of a hooks window. */
+const HOOK_RECORD_LAG_MS = 6000
+
 async function windowReadings(run, phase, runRec) {
   const tag = phase.tag
   log(`window ${tag}: ${phase.window} s`)
@@ -536,10 +590,21 @@ async function windowReadings(run, phase, runRec) {
   const mainStart = await snap()
   const s = sampler(tag, phase.window)
   const from = Date.now()
+  // A hooks run's window also reads the whole machine's busy time (a few seconds shorter than the window: the reader starts and ends
+  // inside it) and the events the stand-ins sent, between two readings of their records one lag after each end of the window.
+  const cpu = phase.machineCpu ? machineCpu(Math.max(1, phase.window - 8), tag) : null
+  const firstSum = phase.machineCpu ? sleep(HOOK_RECORD_LAG_MS).then(() => ({ t: Date.now(), sum: hookSum() })) : null
   const [renderer, samplerExit] = await Promise.all([cdp.measureWindow(phase.window, PORT).catch((e) => ({ error: e.message })), s.child.done])
   const mainEnd = await snap()
   const w = { tag, run: run.id, kind: run.kind, n: run.n, mode: phase.mode, focus: phase.focus || null, off: run.off, appStartedAt: runRec.appStartedAt, from, to: Date.now(), samples: s.file, samplerExit, renderer, mainStart, mainEnd }
   if (logTally) w.log = { start: logStart, end: logTally.snapshot() }
+  if (phase.machineCpu) {
+    const last = await sleep(HOOK_RECORD_LAG_MS).then(() => ({ t: Date.now(), sum: hookSum() }))
+    const first = await firstSum
+    w.machineCpu = await cpu
+    w.hookRecord = { start: first.sum, end: last.sum, spanMs: last.t - first.t }
+    if (w.machineCpu.error) log('  machine reading failed: ' + w.machineCpu.error)
+  }
   return w
 }
 
@@ -621,9 +686,17 @@ async function abTest(phase, runRec) {
   save()
 }
 
+/**
+ * The record of one run, as run.json holds it and the report reads it. A hooks run carries the hook events a second each tab sent in its
+ * hooks on windows (run.hooks): the report names the rate from it, so a record without it reads "not read" there, never a guess.
+ */
+function newRunRec(run, started = Date.now()) {
+  return { id: run.id, kind: run.kind, n: run.n, off: run.off, started, windows: [], profiles: [], ab: [], errors: [], leftovers: [], ...(run.kind === 'hooks' ? { hooks: run.hooks } : {}) }
+}
+
 async function doRun(run, stage) {
   log(`== run ${run.id}: N=${run.n}, off: ${run.off}`)
-  const runRec = { id: run.id, kind: run.kind, n: run.n, off: run.off, started: Date.now(), windows: [], profiles: [], ab: [], errors: [], leftovers: [] }
+  const runRec = newRunRec(run)
   record.runs.push(runRec)
   save()
   let sidecar = null
@@ -641,7 +714,7 @@ async function doRun(run, stage) {
   }
   try {
     // The load knobs every run's CLIs start with (off unless --load or --probes).
-    gen(['--n', String(run.n), '--mode', run.phases[0].mode, '--off', run.off, '--load', opts.load || 'off'])
+    gen(['--n', String(run.n), '--mode', run.phases[0].mode, '--off', run.off, '--load', loadOf(run, opts)])
     launch(['start', '--port', String(PORT)])
     rec = S.readLaunchRecord(stage)
     runRec.appPid = rec.pid
@@ -688,13 +761,13 @@ async function doRun(run, stage) {
         holdFocus: () => cdp.holdFocus(PORT).catch((e) => ({ error: e.message, page: null, release: async () => null })),
         setFocus: async (want) => { runRec[`focus-${phase.tag}`] = await setFocus(want) },
         settle: async () => {
-          if (phase.mode === 'busy' && !sidecar) {
+          if (isBusy(phase.mode) && !sidecar) {
             // Ends on its own after the run's remaining phases and a margin, and with this runner (its input closes).
             const seconds = Math.ceil(writerSeconds(run, i, opts) + 300)
             sidecar = startChild(process.execPath, [path.join(HERE, 'load-sidecar.cjs'), '--every-ms', String(opts.sidecarMs), '--seconds', String(seconds), '--exit-on-stdin-close'], 'writer', { stdin: 'pipe' })
             record.harnessPids.push(sidecar.pid)
           }
-          if (phase.mode !== 'busy') await stopSidecar()
+          if (!isBusy(phase.mode)) await stopSidecar()
           log(`settle ${phase.settle} s (${phase.mode})${phase.at !== undefined ? `, the reading at ${phase.at} s of the day` : ''}`)
           if (phase.at !== undefined) {
             // The day's readings are on the clock from when its first settle began, so one that ran long
@@ -855,6 +928,7 @@ async function cli() {
   const refusal = G.testVmRefusal({ platform: process.platform, env: process.env, ...machine })
   if (refusal) throw new S.StageRefusal(refusal)
   const stage = S.resolveStage(process.env)
+  stageRoot = stage.ROOT
   if (!opts.prepare) S.ensureMarker(stage.ROOT, { create: false })
   // The build to measure: launch.js starts CCC_STAGE_APP_EXE when it is set.
   if (opts.appExe) {

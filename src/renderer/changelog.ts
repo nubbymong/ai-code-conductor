@@ -85,6 +85,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A long conversation opens at its end and loads older and newer pages as you scroll or press Older or Newer, in either view. A match from the search or a tick on the outline opens the page around its line, with lines above and below it.' },
       { type: 'improvement', description: 'A session\'s Logs pane opens the conversation of its tab, the same one the Logs page lists, and moves to the new one when the session is restarted or switched to another account.' },
       { type: 'improvement', description: 'The first start after this update builds the conversations once, in the background, and asks nothing. The list is grey bars while it runs and opens on the latest conversation when it ends; a search typed meanwhile waits for it, and if it stops on an error the list says Could not load, with Retry.' },
+      { type: 'improvement', description: 'Claude Code sessions do less in the background: on Windows each step of a tool call started four small processes to tell the app about it, and now starts two. Claude Code 2.1.139 and later start the app\'s small helper program themselves instead of going through a shell. A session on a Claude Code the app cannot identify, or an older one, keeps the way it had, so nothing stops working.' },
     ],
   },
   {
