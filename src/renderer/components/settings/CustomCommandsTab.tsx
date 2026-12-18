@@ -46,7 +46,7 @@ import { usePageKeep } from '../../stores/paneOcclusionStore'
 const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Logs', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
 const TOOL_NOTE: Partial<Record<CoreToolId, string>> = {
   snap: 'not in terminal-only sessions',
-  logs: 'also needs General → Index conversation logs',
+  logs: 'also needs General → Logs → Logging',
   artifacts: 'local sessions with an account only',
 }
 
@@ -173,7 +173,7 @@ export function CustomCommandsTab() {
           {CORE_TOOL_IDS.map((tool) => {
             const everywhere = hidden.everywhere.includes(tool)
             const inSessions = Object.entries(hidden.bySession).filter(([, tools]) => tools.includes(tool)).map(([id]) => id)
-            const note = tool === 'logs' && !loggingEnabled ? 'off — General → Index conversation logs is off' : TOOL_NOTE[tool]
+            const note = tool === 'logs' && !loggingEnabled ? 'off — General → Logs → Logging is off' : TOOL_NOTE[tool]
             return (
               <div key={tool} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface0/30 transition-colors" data-testid={`settings-core-${tool}`}>
                 <span className="text-sm text-text w-20 shrink-0">{TOOL_LABEL[tool]}</span>
