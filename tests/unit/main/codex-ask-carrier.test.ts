@@ -277,6 +277,27 @@ describe('the opening question', () => {
     }
   })
 
+  // LOGS40 PR 3 (the BLOCKER of its UX review): a Start from this tab on a Claude Code config opened empty, because this branch
+  // kept the opening text for an Ask launch only. It keeps it for a Start from this launch too, and for no other.
+  it('[host] Claude Code: a Start from this launch (startFrom) takes the opening text to its builder as an Ask launch does, and a plain launch keeps none', () => {
+    const text = 'Continuing an earlier conversation.'
+    try {
+      spawnPty(fakeWin, SID, { cwd: os.tmpdir(), cols: 100, rows: 30, startFrom: true, askPrompt: text })
+      expect(h.built[0].askPrompt).toBe(text)
+      expect(h.infos.join('\n')).not.toContain('is ignored')
+      killPty(SID)
+      spawnPty(fakeWin, SID, { cwd: os.tmpdir(), cols: 100, rows: 30, startFrom: false, askPrompt: 'type this PLANTEDWORD please' })
+      expect(h.built[1].askPrompt).toBeUndefined()
+      expect(h.infos).toContain(`[pty-manager] Claude ${SID}: an opening question on a launch that is not Ask Conductor's is ignored`)
+      expect(h.infos.join('\n')).not.toContain('PLANTEDWORD')
+      killPty(SID)
+      spawnPty(fakeWin, SID, { cwd: os.tmpdir(), cols: 100, rows: 30 })
+      expect(h.built[2].askPrompt).toBeUndefined()
+    } finally {
+      killPty(SID)
+    }
+  })
+
   it('[host] the logs name the question by its length only', async () => {
     const q = 'my project is called ORCHIDWORD'
     start({ isAsk: true, askPrompt: q })

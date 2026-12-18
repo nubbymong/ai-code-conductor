@@ -33,6 +33,13 @@ describe('Claude Code starts a local tab through its package', () => {
     expect(groups.size).toBe(Object.keys(packages).length)
   })
 
+  // LOGS40 PR 3: the Logs page offers Start from this on a harness only when its launch says it carries the opening text.
+  // Claude Code's does (the PTY manager keeps the text for a Start from this launch as for Ask), as the second harness's does.
+  it('its start declares that it carries the opening text of a Start from this', () => {
+    const { claude } = registered()
+    expect(claude.session.localLaunch?.carriesStartFrom).toBe(true)
+  })
+
   it('a start the PTY manager prepared nothing for is refused, not guessed at', () => {
     const { claude } = registered()
     const request = { sessionId: 's1', id: 'claude', provider: claude.session, options: undefined, resolvedCwd: '/work', cols: 80, rows: 24 } as unknown as LocalLaunchRequest
