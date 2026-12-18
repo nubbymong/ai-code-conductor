@@ -7,8 +7,8 @@ to 8 KB each (8 MB a session, 200 MB at 25 sessions): the gateway's ring
 `session-signals/hooks.ts`). The one reader of that history outside main was the Agent Canvas
 notice for the second provider, and it asked only "has this session sent any event?". All
 three rings go, with the merge of two rings and its arrival order, the overflow marks, the
-hand-over at fail-open (`seedBuffers`), `getBuffer`, and the channels `hooks:get-buffer`,
-`hooks:dropped` and `hooks:session-ended`. Nothing about the Hooks feed on screen changes: no
+hand-over at fail-open (`seedBuffers`), `getBuffer`, and the channels `hooks:getBuffer`,
+`hooks:dropped` and `hooks:sessionEnded`. Nothing about the Hooks feed on screen changes: no
 word, no look, no timer, no toast.
 
 In their place, one set (`heard`, `session-signals/hooks.ts`): the sessions an event was
@@ -49,37 +49,62 @@ Guards that only go down. `tests/wp1/session-contract.json`: five stores off
 (`HooksGateway.buffers`, `HooksGateway.overflowLatched`, `HooksGatewayProxy.buffers`,
 `helperRings`, `helperOverflowed`), one on (`heard`): stores 131 to 127, `notHeld` 121 to 117.
 Teardown ledger: the rows `gateway buffers`, `hooks helperRings` and `hooks helperOverflowed`
-go, `hooks heard` comes (a remote tab's holder ends it; the sweep of a tab with no token does
-not: `unregisterSession` tells the sink only for a token it held).
+go, `hooks heard` comes in both files: part 2 for a local session (klass token, a key of the
+Switch to another kind, let go with `gateway secrets`), the helpers file for a remote tab (its
+holder ends it; the sweep of a tab with no token does not: `unregisterSession` tells the sink
+only for a token it held).
 
 ADR-009 note (for the adversarial pass, which the author does not run). The hooks gateway and
-IPC/preload are listed paths. Surface: three channels go (`hooks:get-buffer`, `hooks:dropped`,
-`hooks:session-ended`), one comes (`hooks:heard`, a boolean, input validated: a non-empty
+IPC/preload are listed paths. Surface: three channels go (`hooks:getBuffer`, `hooks:dropped`,
+`hooks:sessionEnded`), one comes (`hooks:heard`, a boolean, input validated: a non-empty
 string of at most 256 characters), and `hooks:event` carries four fields where it carried the
 whole entry, so the window sees less. The gateway: redaction (`feedEntryOf`) is still in front
 of every reader; the fan-out is still after it, on both paths; the per-event bound is unchanged;
 no new listener, no new port, no new file.
 
 Behaviour that moved, so a reviewer does not find it by accident.
-- Services shows `Trimmed` from `metrics().dropsTotal`; nothing is trimmed now, so it reads 0
-  for good. Removing the counter is a visible change and is left to a decision (PR 5 or the
-  Services owner), not made here.
+- The Hooks gateway row on Services no longer has `Trimmed`: nothing keeps an event, so nothing
+  is trimmed, and a zero nobody counts would be a figure the panel's own rule says it never shows
+  (servicesModel.ts `COUNTERS_KEPT.hooks`; the Feature Guide says the same). The count goes
+  from the gateway's `metrics()`, the hooks process's health beat (service-transport.ts, the
+  supervisor's health patch) as well; `ServiceHealth.dropsTotal` stays, the logging row counts
+  its own. The row is shorter by one cell; a row the panel does not know still shows every counter.
 - The switch going off now forgets every session heard for all three gateway kinds; the proxy
   with its hooks process used to keep its mirror at a stop.
 - A gateway run end clears `heard` for that session whichever path set it (one set, as the
   plan says); a tab with no token is untouched.
-- `tests/e2e/remote-app-machine.spec.ts` `directHookArrived` asks `hooks.heard`: "any event
-  of the current run" in place of "a SessionStart since t"; the run's identity is carried by
-  the clear at the run's end. CI-only; not run on this PC.
-- Files outside the brief's list, each for a dead name or a comment: `service-transport.ts`
-  (the `dropped` message), `service-supervisor.ts` (its forward condition),
-  `bound-feed-payload.ts` (header), `session-contract.json` and the two ledger tests.
+- `tests/e2e/remote-app-machine.spec.ts` `directHookArrived` keeps its old question, "a
+  SessionStart of this tab at or after the press", asked of what the window is told: one
+  collector (`collectHookEvents`, installed once, before the first launch) keeps the session,
+  event and time of each `hooks:event` in the page. CI-only; not run on this PC.
+- Files outside the brief's list, each for a dead name, a type or a comment:
+  `service-transport.ts` (the `dropped` and `dropsTotal` message fields), `service-supervisor.ts`
+  (its forward condition and health patch), `bound-feed-payload.ts` (header), `session-signals/index.ts`
+  (the exports), `shared/hook-types.ts` (the window's event), `renderer/types/electron.d.ts` (the
+  window's type; the whole event is no longer a renderer type), `servicesModel.ts` (no Trimmed),
+  `app-knowledge.ts` (one sentence), `tests/wp1/session-contract.json` and the tests that named
+  the removed symbols or the old window event.
 
 What PR 4 leaves. `SessionSecretRecord` in `hooks-types.ts` is unused (PR 3 owns the secrets);
-the hooks-process `emit` option is optional now and carries nothing (PR 5, with the emit
-publisher); the Trimmed counter above; the changelog line sits last in the beta.40 entry, so
-a merge with the other PRs' lines may need a hand. The cloud agent engine question from the
+the hooks process passes the gateway an `emit` that does nothing, because it has no window (PR 5,
+with the emit publisher, may drop the option for that process); the changelog line sits last in
+the beta.40 entry, so a merge with the other PRs' lines may need a hand. PR 5 edits the same
+lines of `hooks-host-core.ts` (the health beat) and `service-supervisor.ts` (the health patch)
+that lose `dropsTotal` here: take this tip in, never the old line. The cloud agent engine question from the
 plan has no answer yet and the default stands (it stays), which PR 4 does not touch.
 
-User-facing surface sweep: changelog line (done). `app-knowledge.ts`, the tips library, the
-tour and the README need nothing: no feature, setting, screen or word changed.
+User-facing surface sweep: changelog line (done). `app-knowledge.ts` needed one sentence: a kept
+session's tab "keeps its hook history" when it is opened, and nothing keeps one now; it says
+the same session goes on. The Services panel lost one cell (Trimmed on the Hooks gateway row). The
+tips library, the tour and the README need nothing: no tip, screen or setting names a hook history.
+
+Review round (2026-12-18). An independent review found no blocker. Fixed in new commits: the
+constant Trimmed 0 (above); the Feature Guide sentence (above); the e2e check back to its old
+strength; the two channel names in the ADR-009 note and the list of files outside the brief; a
+`hooks heard` row in the teardown ledger's part 2 for a local session's end (the gateway's token
+release clears it, in step with `gateway secrets`; the wiring is the real gateway bound to the
+signals module in that file's setup); `emit` required again on the gateway; the whole event
+dropped from the renderer's types; the proxy's name-bound "keeps nothing" checks replaced by a
+reachability check that holds whatever a store is called. Not changed: the candidate row of the
+perf table (the dispatch had no windows installer; the orchestrator reads it from the beta.40
+integration branch's own run).
