@@ -98,8 +98,9 @@ export interface ClaudePackageDeps {
  *  to background and exit, 3. Stay) and waits, so the quit waited out its 5 s
  *  cap and killed the tab. Enter is the fourth key, its own write at 800 ms
  *  (a Claude Code that is going to end on its own has ended by 400 ms on a
- *  runner and by 1.3 s on a slow machine) and again at 1,600 and 2,400 ms,
- *  typed at most once, and only while the tab's held screen shows that
+ *  runner and by 1.3 s on a slow machine) and again at 1,600, 2,400, 3,200 and
+ *  4,000 ms (a Claude Code that ends by itself on a loaded quit took up to 4.5 s,
+ *  so the question can be drawn late), typed at most once, and only while the tab's held screen shows that
  *  question with choice 1 marked (readClaudeExitQuestion): choice 1 is the
  *  one that leaves nothing running (choice 2 hands the session to a
  *  background worker that outlives the app), and Enter into anything else
@@ -112,7 +113,7 @@ const CLAUDE_EXIT_KEYS: readonly ExitKey[] = [
   {
     data: '\r',
     atMs: 800,
-    retryAtMs: [1600, 2400],
+    retryAtMs: [1600, 2400, 3200, 4000],
     onScreen: readClaudeExitQuestion,
     typedBecause: 'asked about its background work at the quit: Exit and stop tasks',
   },

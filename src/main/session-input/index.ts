@@ -860,7 +860,7 @@ function exitKeysOf(agent: ProviderId | null | undefined): readonly ExitKey[] {
  * anything) at 100 ms, then /exit and Enter at 300 ms, as before; Codex's are
  * Escape at once, Ctrl-C at 30 ms and Ctrl-C again at 1,500 ms, and no /exit
  * (providers/codex/index.ts says why). Issue 803: Claude Code's also include
- * Enter at 800 ms (again at 1,600 and 2,400 ms), a key that waits for the
+ * Enter at 800 ms (again at 1,600, 2,400, 3,200 and 4,000 ms), a key that waits for the
  * run's screen (screenKey below): typed once, and only when the tab's held
  * screen shows the CLI's own "Background work is running" question with
  * "Exit and stop tasks" marked, which `/exit` leaves open. A session with no agent,
