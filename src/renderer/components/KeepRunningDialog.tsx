@@ -45,7 +45,9 @@ import { TAB_WHERE_WORDS, harnessName, tabHarness, tabMachine, type ChipHarness,
  * the activity store (lib/sessionSign.ts, never session.status, which nothing
  * sets to working); focus never moves by itself, and nothing proceeds by
  * itself. Close all and Keep running go on at once, rows or no rows: that is
- * "quit anyway", so there is no third button.
+ * "quit anyway", so there is no third button. Round 2: at an update Close all
+ * ends the sessions the update would keep too, so those are rows there; each
+ * button is tinted only for a working row it would end.
  * Keep running saves the sessions and goes on (what Save sessions did); Close
  * all closes them (Close sessions). A click on the dim does not close it;
  * Escape is Cancel. Its overlay and buttons keep CloseDialog's test ids
@@ -107,10 +109,15 @@ function useKeptHere(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTa
   return kept
 }
 
-/** Which tabs keep running: an SSH tab its machine keeps, and here, in an
- *  update, each kind whose every tab main says is kept. */
+/** The SSH tabs their machine keeps running: a quit, an update and Close all alike leave them running there. */
+function sshKeptIds(tabs: ReadonlyArray<KeepRunningTab>): Set<string> {
+  return new Set(tabs.filter((t) => t.sessionType === 'ssh' && sshKeepsRunning(t)).map((t) => t.id))
+}
+
+/** Which tabs Keep running keeps: an SSH tab its machine keeps, and here, in
+ *  an update, each kind whose every tab main says is kept. */
 export function keptTabIds(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>, here: UpdateKeepCounts): Set<string> {
-  const ids = new Set(tabs.filter((t) => t.sessionType === 'ssh' && sshKeepsRunning(t)).map((t) => t.id))
+  const ids = sshKeptIds(tabs)
   if (mode === 'update') {
     const q = updateKeepQuestion(tabs)
     if (q.agents.length > 0 && here.agents >= q.agents.length) for (const id of q.agents) ids.add(id)
@@ -141,10 +148,10 @@ function readSigns(tabs: ReadonlyArray<KeepRunningTab>): Signs {
 }
 
 /** What the open tabs say now: read once before the first paint, then every SIGN_READ_MS and on each change of the
- *  activity store. `ready` false (an update's question to main not answered): no tab is yet a row, as which tabs the
- *  update keeps is not known. */
-function useRowWatch(tabs: ReadonlyArray<KeepRunningTab>, kept: ReadonlySet<string>, ready: boolean): RowWatch {
-  const eligible = useMemo(() => (id: string) => ready && !kept.has(id), [ready, kept])
+ *  activity store. A tab in `keptByBoth` (one neither button ends) is never a row. `ready` false (an update's question
+ *  to main not answered): no tab is yet a row, as which of them Keep running keeps (the footer's tint) is not known. */
+function useRowWatch(tabs: ReadonlyArray<KeepRunningTab>, keptByBoth: ReadonlySet<string>, ready: boolean): RowWatch {
+  const eligible = useMemo(() => (id: string) => ready && !keptByBoth.has(id), [ready, keptByBoth])
   const [watch, setWatch] = useState<RowWatch>(() => stepWatch(NO_WATCH, readSigns(tabs), eligible))
   useEffect(() => {
     const read = () => {
@@ -172,10 +179,12 @@ function TickMark(): React.ReactElement {
 }
 
 /** A session the close would end that works or holds background tasks: its name and machine, its state chip, and
- *  Tell session and Go to tab. Tell types the closing heads-up into the session and does nothing else. */
-function SessionRow({ tab, machine, sign, theme, tellRef, autoFocusTell, onGoTo }: {
+ *  Tell session and Go to tab. Tell types the closing heads-up into the session and does nothing else. `kept`: Keep
+ *  running keeps it (an update's held session, which Close all ends): said in its title and label, as a kept chip's. */
+function SessionRow({ tab, machine, kept, sign, theme, tellRef, autoFocusTell, onGoTo }: {
   tab: KeepRunningTab
   machine: string
+  kept: boolean
   sign: SessionSign | undefined
   theme: 'dark' | 'light'
   tellRef?: React.Ref<HTMLButtonElement>
@@ -206,7 +215,7 @@ function SessionRow({ tab, machine, sign, theme, tellRef, autoFocusTell, onGoTo 
       timer.current = setTimeout(() => { timer.current = null; if (live.current) setNotTold(false) }, 5000)
     })
   }
-  const where = [harnessName(harness), machine].join(', ')
+  const where = [harnessName(harness), machine, ...(kept ? [KEEP_RUNNING_WORDS.kept] : [])].join(', ')
   return (
     <div
       role="listitem"
@@ -382,13 +391,21 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
     return () => { live = false }
   }, [mode])
   const kept = useMemo(() => (here ? keptTabIds(mode, open, here) : new Set<string>()), [here, mode, open])
+  // What Close all leaves running: only what its machine keeps, at a close and at an update alike. At an update main
+  // lets go of nothing for Close all and ends the held sessions at once (update-handlers.ts installAndRestart), so a
+  // session Keep running would keep there is still one Close all ends.
+  const keptByBoth = useMemo(() => sshKeptIds(open), [open])
   const keptN = here ? keptCount(mode, open, here) : null
   const many = open.length > CHIPS_MAX
-  // QWARN40: the sessions this close would end that work or hold background tasks.
-  const watch = useRowWatch(open, kept, here !== null)
+  // QWARN40: the sessions this close would end that work or hold background tasks; at an update, also those that
+  // only Close all would end (round 2: the orchestrator's decision on the check's MAJOR, D3 kept for a close).
+  const watch = useRowWatch(open, keptByBoth, here !== null)
   const rowTabs = open.filter((t) => watch.seen.has(t.id))
   const chipTabs = open.filter((t) => !watch.seen.has(t.id))
-  const working = rowTabs.some((t) => isWorking(watch.signs[t.id]))
+  // Each footer button takes the danger tint while a row it would end works: Close all ends every row; Keep running
+  // keeps the rows in `kept` (at a close those are none: a row is never a tab its machine keeps).
+  const closeAllEndsWork = rowTabs.some((t) => isWorking(watch.signs[t.id]))
+  const keepRunningEndsWork = rowTabs.some((t) => !kept.has(t.id) && isWorking(watch.signs[t.id]))
   // Opened with a row already there (a close: the first reading is before the first paint): it opens on that row's Tell session.
   const [openedOnRowAtMount] = useState(rowTabs.length > 0)
   const handledOpening = useRef(openedOnRowAtMount)
@@ -431,6 +448,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
                     key={t.id}
                     tab={t}
                     machine={machineOf(t)}
+                    kept={kept.has(t.id)}
                     sign={watch.signs[t.id]}
                     theme={theme}
                     tellRef={i === 0 ? firstTell : undefined}
@@ -466,9 +484,9 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
             running an outlined one in the brand colour (styles.css
             .kr-btn); Close all takes the danger tint while it is pointed at
             or has the keyboard. */}
-        <DialogFooter plain left={<KeepRunningButton data-danger={closingAll || working ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</KeepRunningButton>}>
+        <DialogFooter plain left={<KeepRunningButton data-danger={closingAll || closeAllEndsWork ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</KeepRunningButton>}>
           <KeepRunningButton onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</KeepRunningButton>
-          <KeepRunningButton ref={keepRef} className="kr-btn--go" data-danger={working ? '' : undefined} onClick={onKeepRunning} testId="close-dialog-save" autoFocus={!openedOnRowAtMount}>{KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
+          <KeepRunningButton ref={keepRef} className="kr-btn--go" data-danger={keepRunningEndsWork ? '' : undefined} onClick={onKeepRunning} testId="close-dialog-save" autoFocus={!openedOnRowAtMount}>{KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>
