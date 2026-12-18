@@ -133,4 +133,24 @@ describe('the Services spec uses it', () => {
     expect(body.indexOf('closeIsolatedApp(ctx)'), 'the first app is closed by the e2e quit first').toBeGreaterThan(0)
     expect(body.indexOf('closeIsolatedApp(ctx)')).toBeLessThan(body.indexOf('launchIsolatedApp('))
   })
+
+  // Run 50289043411 pressed Close all 2.7 s after the launch, with no tab's CLI started yet, and the app ended in 281 ms: the press
+  // proved nothing. The test now waits for a held-<pid> file, which only a stand-in running in a TAB writes (e2e-services-stand-in.test.ts),
+  // before it presses, and prints how many tabs held a CLI at that moment. Mutations to prove this can fail: press before the wait,
+  // drop the wait, or drop the line that prints the count.
+  it('presses Close all only once a tab holds the stand-in CLI: the held- poll comes after the launch, before the line that counts it and before the press', () => {
+    const at = spec.indexOf("test('Close all with a tab that does not end")
+    const body = spec.slice(at)
+    const launch = body.indexOf('launchIsolatedApp(')
+    const poll = body.indexOf("expect.poll(held, { message: 'a tab runs the stand-in that ignores its exit keys'")
+    const counted = body.indexOf('[quit-time] tabs holding a CLI that ignores its exit keys when Close all is pressed')
+    const press = body.indexOf("getByTestId('close-dialog-discard').click()")
+    expect(launch, 'the second app').toBeGreaterThan(0)
+    expect(body, 'held counts only the stand-in\'s own held- files').toContain("startsWith('held-')")
+    expect(poll, 'the poll for a held CLI').toBeGreaterThan(launch)
+    expect(body.slice(poll, poll + 400), 'it waits for more than none').toContain('toBeGreaterThan(0)')
+    expect(counted, 'the count is printed').toBeGreaterThan(poll)
+    expect(press, 'the press').toBeGreaterThan(counted)
+    expect(body.slice(launch, launch + 400), 'the second app runs the stubborn stand-in').toContain('installStandIn(path.join(dataDir, \'stand-in\'), true)')
+  })
 })
