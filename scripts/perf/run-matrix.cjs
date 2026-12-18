@@ -114,6 +114,8 @@ const DRAWING = Object.freeze({
  *  its frames; and the causes' trace, heavy itself, is this long. */
 const DRAW_SETTLE = 10
 const DRAW_COUNT_SEC = 4
+/** The probes' busy windows count the same frames for longer: the guard holds a build to a tenth of a figure that comes and goes. */
+const DRAW_PROBES_COUNT_SEC = 20
 const DRAW_CAUSES_SEC = 3
 /** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
 const FOCUS_SETTLE = 30
@@ -265,7 +267,7 @@ function planDay(o) {
  * readings of it as it is, so a switch is judged by the readings on either side of it.
  */
 function planDrawing(o, n) {
-  const phase = (tag, sw, trace) => ({ tag: `n${n}-${tag}`, mode: 'busy', settle: trace ? o.settle : DRAW_SETTLE, window: o.window, profile: 0, ab: 0, draw: { switch: sw, trace: trace ? o.drawTrace : 0 } })
+  const phase = (tag, sw, trace) => ({ tag: `n${n}-${tag}`, mode: 'busy', settle: trace ? o.settle : DRAW_SETTLE, window: o.window, profile: 0, ab: 0, draw: { switch: sw, trace: trace ? o.drawTrace : 0, count: DRAW_COUNT_SEC } })
   const phases = [phase('as-is-1', null, true)]
   o.drawSwitches.forEach((id, i) => phases.push(phase(id, id, false), phase(`as-is-${i + 2}`, null, false)))
   return { id: `draw-n${n}`, kind: 'drawing', n, off: 'none', phases }
@@ -279,7 +281,7 @@ function planMatrix(o) {
   if (o.drawing) return o.ns.map((n) => planDrawing(o, n))
   const runs = o.ns.map((n) => {
     // The probes' busy windows end with the drawing part's short trace: the frames a second are one of the counts a build is held to (report.cjs DRAW_ROWS).
-    const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0, ...(o.probes && mode === 'busy' ? { draw: { switch: null, trace: 0 } } : {}) }))
+    const phases = ['idle', 'busy'].map((mode, i) => ({ tag: `n${n}-${mode}`, mode, settle: i === 0 ? o.settle : o.modeSettle, window: o.window, profile: o.profileAt.includes(n) ? o.profile : 0, ab: o.abAt.includes(n) ? o.ab : 0, ...(o.probes && mode === 'busy' ? { draw: { switch: null, trace: 0, count: DRAW_PROBES_COUNT_SEC } } : {}) }))
     // The focus windows: the same busy load with the page focused, then unfocused, each with frames.
     if ((o.focusAt || []).includes(n)) for (const focus of ['focused', 'unfocused']) phases.push({ tag: `n${n}-busy-${focus}`, mode: 'busy', focus, settle: FOCUS_SETTLE, window: o.window, profile: 0, ab: 0, frames: FRAMES_SEC })
     // The fill window starts as the CLIs do: the lines are printed once, when fill begins.
@@ -301,7 +303,7 @@ function planMatrix(o) {
 }
 
 /** Roughly how long one phase takes from its settle on, the sampler's last interval excluded. */
-const phaseSeconds = (p, o) => p.settle + p.window + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0) + (p.frames ? p.frames + 10 : 0) + (p.draw ? DRAW_COUNT_SEC + 8 + (p.draw.trace ? p.draw.trace + DRAW_CAUSES_SEC + 30 : 0) : 0)
+const phaseSeconds = (p, o) => p.settle + p.window + (p.profile ? p.profile + 10 : 0) + (p.ab ? o.abGap + 3 * p.ab + 10 : 0) + (p.frames ? p.frames + 10 : 0) + (p.draw ? p.draw.count + 8 + (p.draw.trace ? p.draw.trace + DRAW_CAUSES_SEC + 30 : 0) : 0)
 
 /** Roughly how long the plan takes, in seconds (starts and stops at about a
  *  minute each, opening the sessions at about a minute more). */
@@ -605,7 +607,7 @@ async function drawReadings(phase) {
   const pid = s && !s.error ? (s.webContents.find((w) => /renderer[\\/]index\.html/.test(w.url)) || {}).pid : null
   if (!pid) return { error: `the window's process was not found${s && s.error ? ': ' + s.error : ''}` }
   const trace = (sec, kind) => cdp.traceWindow(sec, pid, kind, PORT).catch((e) => ({ error: e.message }))
-  const out = { switch: phase.draw.switch, counts: await trace(DRAW_COUNT_SEC, 'counts') }
+  const out = { switch: phase.draw.switch, counts: await trace(phase.draw.count, 'counts') }
   if (phase.draw.trace) {
     out.trace = await trace(phase.draw.trace, 'full')
     out.causes = await trace(DRAW_CAUSES_SEC, 'causes')
