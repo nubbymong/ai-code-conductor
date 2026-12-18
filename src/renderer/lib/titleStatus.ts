@@ -78,6 +78,15 @@ export function pinsOfChoice(choice: PinsChoice): Record<string, boolean> {
 }
 
 /**
+ * Whether these pins are exactly what the choice writes: the default alone, no pin of a group. A row that reads a choice over
+ * the groups that are on is not enough to say the default holds it: a group added later follows the default, not the pins.
+ */
+export function pinsAreChoice(pins: Pins, choice: PinsChoice): boolean {
+  if (!pins) return false
+  return Object.keys(pins).length === 1 && pins['*'] === pinsOfChoice(choice)['*']
+}
+
+/**
  * The choice these pins are over the groups the bar has (`groupIds`: statusGroupIdsOn), or null for a user's own mix. Each
  * group reads as the bar draws it (its own pin, else the default, else hidden): all on the bar is shown, none is hidden, and
  * anything else is neither. It is the groups that are read and not the keys the pins hold: the default is no group of its
