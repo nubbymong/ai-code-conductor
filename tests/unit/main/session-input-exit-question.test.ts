@@ -228,6 +228,56 @@ describe('noteQuitCapped: the one line a capped, unanswered tab leaves', () => {
     expect(said()[0]).toMatch(/2 tries, 2 reads failed/)
   })
 
+  // The check of the beta.40 quit merge (NIT): `tries` counts a read when it is started, so a slow holder, whose reads had
+  // no answer by the cap, looked like "a screen that never showed the question". The line counts the reads that answered.
+  it('a tab whose reads all answered says so: 5 tries, 5 reads answered', async () => {
+    const r = run(async () => PROMPT_ROWS)
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    noteQuitCapped(SID, r.proc)
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toMatch(/5 tries, 0 reads failed, the question's title was not on a screen read, 5 reads answered$/)
+  })
+
+  it('a tab whose holder answers none by the cap says 0 reads answered, which is not a screen that never showed the question', async () => {
+    const r = run(() => new Promise(() => { /* a holder that never answers */ }))
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    noteQuitCapped(SID, r.proc)
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toMatch(/5 tries, 0 reads failed, the question's title was not on a screen read, 0 reads answered$/)
+  })
+
+  it('a tab whose holder answers the first two reads and no other counts 2 reads answered of 5 tries', async () => {
+    let n = 0
+    const r = run(() => (++n <= 2 ? Promise.resolve(PROMPT_ROWS) : new Promise(() => { /* the holder is slow now */ })))
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    noteQuitCapped(SID, r.proc)
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toMatch(/5 tries, 0 reads failed, the question's title was not on a screen read, 2 reads answered$/)
+  })
+
+  it('a read that failed or threw is no answer, and a check that threw on an answered read is', async () => {
+    const r = run(() => Promise.reject(new Error('no connection')))
+    current = r.proc
+    sendExitKeys(SID, r.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(4999)
+    noteQuitCapped(SID, r.proc)
+    expect(said()[0]).toMatch(/5 tries, 5 reads failed, the question's title was not on a screen read, 0 reads answered$/)
+    h.logs.length = 0
+    h.keys = [{ data: '\r', atMs: 100, retryAtMs: [200], onScreen: () => { throw new Error('a reader that fails') } }]
+    const c = run(async () => QUESTION_ROWS)
+    current = c.proc
+    sendExitKeys(SID, c.proc, 'claude')
+    await vi.advanceTimersByTimeAsync(1000)
+    noteQuitCapped(SID, c.proc)
+    expect(said()[0]).toMatch(/2 tries, 2 reads failed, the question's title was not on a screen read, 2 reads answered$/)
+  })
+
   it('a tab that was answered leaves no line, and a tab asked twice leaves one', async () => {
     const answered = run(async () => QUESTION_ROWS)
     current = answered.proc
