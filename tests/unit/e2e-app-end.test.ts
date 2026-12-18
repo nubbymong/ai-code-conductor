@@ -60,6 +60,12 @@ describe('watchClose', () => {
     expect(c.listenerCount('close')).toBe(0)
   })
 
+  it('gives the list its room from the terms with the most slack: the close wait is short (healthy closes took 80 ms or less) and the list long (a full test part took it past 4 s)', () => {
+    // CI run 50190705036 (windows-2025, a full test part): the list ran past 4 s; idle it took 2 s. The sum below must hold with them.
+    expect(CLOSE_WAIT_MS).toBeLessThanOrEqual(2_000)
+    expect(END_LIST_LIMIT_MS).toBeGreaterThanOrEqual(7_000)
+  })
+
   it('leaves room in a hook of 30 s: the close race, the tree kill, the wait, the list and the data dir\'s retries, each at its own limit', () => {
     // Each limit is read from the code that holds it, so a change there is read here (a missing one throws, it is not taken for 0).
     const read = (file: string, from: string, re: RegExp): number[] => {
@@ -187,11 +193,23 @@ describe('readAppEnd', () => {
     expect(said[2]).toBe('[app-end]   others started since the app was: service.exe 1400')
   })
 
-  it('says the app itself still runs, and a list that cannot be read', async () => {
-    const { came, said } = await run(new Child(), async () => { throw new Error('secret list') })
+  it('says the app itself still runs, and a list that cannot be read, with how long it ran', async () => {
+    const { came, said } = await run(new Child(), async () => { await new Promise((r) => setTimeout(r, 20)); throw new Error('secret list') })
     expect(came).toBe(false)
     expect(said).toHaveLength(1)
-    expect(said[0]).toContain('has NOT exited; the process list could not be read: <x> list')
+    expect(said[0]).toMatch(/has NOT exited; the process list could not be read \(after (\d+) ms\): <x> list$/)
+    expect(Number(/after (\d+) ms/.exec(said[0])![1]), 'the time is measured, not a constant').toBeGreaterThanOrEqual(15)
+  })
+
+  it('says no answer in N s, not a failed command, for a list that was ended for time', async () => {
+    // execFile's error for a child its own timeout ended: killed, and the command line in the message (which is no reason).
+    const ended = Object.assign(new Error('Command failed: C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command ...'), { killed: true, signal: 'SIGTERM', code: null })
+    const { came, said } = await run(new Child(), async () => { await new Promise((r) => setTimeout(r, 20)); throw ended })
+    expect(came).toBe(false)
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain(`the process list gave no answer in ${END_LIST_LIMIT_MS / 1000} s (ended after `)
+    expect(said[0]).toMatch(/\(ended after (\d+) ms\)$/)
+    expect(said[0], 'the command that failed is not what is said').not.toContain('powershell')
   })
 
   it('says when no process can be the holder', () => {
@@ -212,11 +230,11 @@ describe('the close helper', () => {
 })
 
 describe('the real-process test', () => {
-  it('reads the process list with a limit of its own, well over the end\'s: a runner under 600 test workers took longer than the end\'s limit (CI run 50190705036, windows-2025)', () => {
+  it('reads the process list with a limit of its own, well over the end\'s: a runner under a full test part (about 600 test files) took longer than the end\'s limit then (CI run 50190705036, windows-2025)', () => {
     // tests/unit/e2e-app-end-processes.test.ts is host-quarantined, so only its text is read here. It pins what the reading names, not how fast the list answers.
     const src = readFileSync(resolve(__dirname, 'e2e-app-end-processes.test.ts'), 'utf8')
     const own = /list: \(\) => listRunning\((\d[\d_]*)\)/.exec(src)
     expect(own, 'the real-process test hands readAppEnd its own list').not.toBeNull()
-    expect(Number(own![1].replace(/_/g, ''))).toBeGreaterThanOrEqual(END_LIST_LIMIT_MS * 5)
+    expect(Number(own![1].replace(/_/g, ''))).toBeGreaterThanOrEqual(END_LIST_LIMIT_MS * 4)
   })
 })
