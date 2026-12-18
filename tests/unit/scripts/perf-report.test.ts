@@ -1275,6 +1275,22 @@ describe('a hooks run in a results folder', () => {
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
+  it('says "a rate that was not read" in the heading where the run record has none (a record from before newRunRec), never a "?"', () => {
+    const root = mkdtempSync(join(tmpdir(), 'perf-hooks-'))
+    try {
+      const dir = hooksFolder(root, four())
+      const rec = JSON.parse(readFileSync(join(dir, 'run.json'), 'utf8')) as { runs: Array<Record<string, unknown>> }
+      for (const r of rec.runs) delete r.hooks
+      writeFileSync(join(dir, 'run.json'), JSON.stringify(rec))
+      const { json } = F.analyseFolder(dir, { services: [] })
+      expect(json.hooks.rate).toBeNull()
+      expect(spawnSync(process.execPath, [join(PERF, 'report.cjs'), dir], { encoding: 'utf8' }).status).toBe(0)
+      const md = readFileSync(join(dir, 'report.md'), 'utf8')
+      expect(md).toContain('### Hook events (N=10 working tabs, hook events at a rate that was not read, in the hooks on windows)')
+      expect(md).not.toMatch(/\? hook events a second/)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
   it('leaves out a pair whose hooks off window was not off', () => {
     const root = mkdtempSync(join(tmpdir(), 'perf-hooks-'))
     try {
