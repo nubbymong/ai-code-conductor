@@ -12,7 +12,9 @@
 // With Logging off nothing is indexed, so the rows that would read as still working (the Index rows, Index
 // subagents, Keep for) are not drawn, as Session Watchdog does not draw its options when it is off. Size stays,
 // with Reclaim space and Delete all: the Logs page cannot be opened while Logging is off, and what was kept is
-// still on the disk.
+// still on the disk. When the app was STARTED with Logging off there is no log service at all (main answers with
+// `closed`): Size is the size of the index files, which main reads itself, Delete all empties them (its dialog says
+// All conversations: no count is known), and Reclaim space is not drawn, as there is nothing open to compact.
 //
 // Keep for a SHORTER time deletes index rows, so it always asks first, naming how many conversations (read when
 // the choice is made, not when the page opened; 0 is a count too), with Export first (exactly those), Delete
@@ -168,6 +170,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
       ask()
     } catch {
       setDeleting({ busy: false, failed: 'failed' })
+      ask() // (what a stopped delete left is the Size under the dialog when it closes: a file in use leaves a tail)
     }
   }
 
@@ -235,7 +238,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
             <span className="text-sm text-text tabular-nums" style={sizeBad ? BAD : undefined} data-tone={sizeBad ? 'bad' : undefined} data-testid="settings-logs-size">
               {read ? formatLogBytes(read.bytes) : sizeBad ? 'Unavailable' : ''}
             </span>
-            <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>
+            {!read?.closed && <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>}
             <button type="button" className={BUTTON} style={BAD} onClick={() => setDeleting({ busy: false, failed: null })} disabled={read === null || deleting !== null} data-testid="settings-logs-delete-all">Delete all</button>
             {/* the place for the word is always on the page, so a screen reader announces it when it comes */}
             <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-reclaimed">{said.word}</span>

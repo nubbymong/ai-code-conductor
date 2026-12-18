@@ -37,6 +37,10 @@ let _supervisor: LogSupervisor | null = null
 // discovery sources feed (hooks gateway + statusline watcher). Created alongside
 // the supervisor; null when logging is disabled.
 let _binder: TranscriptBinder | null = null
+// LOGSDEL40: the index's own path, kept ONLY for a start that took the Logging-off return below. While it is set the run is dark: no log
+// service exists or will, so main may measure and delete the index files itself (closed-index.ts). It is never set when a service was
+// built or a start failed (a worker may then hold the file), and it is cleared at quit.
+let _closedIndex: string | null = null
 
 /**
  * Boot the logging stack. Reads `loggingEnabled` from the 'settings' config with
@@ -45,7 +49,8 @@ let _binder: TranscriptBinder | null = null
  * it forks the transcripts worker and starts the supervisor (the worker closes
  * dangling runs + resumes transcript tails itself on open).
  *
- * Idempotent-safe: a second call while already initialised is a no-op.
+ * Idempotent-safe: a second call while already initialised is a no-op. A run that started with Logging off stays dark: turning
+ * Logging on later, or a second call, builds nothing until the app restarts (LOGSDEL40: the index files may be being deleted).
  */
 export function initLogging(opts: {
   emit: (channel: string, payload: unknown) => void
@@ -57,9 +62,12 @@ export function initLogging(opts: {
    *  A throw never reaches the binder. */
   onConversationMoved?: (sessionId: string) => void
 }): void {
-  if (_supervisor) return   // already initialised — do not double-fork
+  if (_supervisor || _closedIndex !== null) return   // already initialised, or dark for this run — do not double-fork
   const settings = readConfig<{ loggingEnabled?: boolean; loggingKeepDays?: unknown }>('settings') ?? {}
-  if (settings.loggingEnabled === false) return   // explicitly disabled → stay dark
+  if (settings.loggingEnabled === false) {   // explicitly disabled → stay dark, and say where the index is, for Size and Delete all
+    _closedIndex = opts.dbPath
+    return
+  }
   const sup = new LogSupervisor({
     forkChild: forkTranscriptsWorker,
     dbPath: opts.dbPath,
@@ -136,6 +144,14 @@ export function applyLogRetention(): void {
   sup.setRetention(savedKeepDays(readConfig<{ loggingKeepDays?: unknown }>('settings') ?? {}))
 }
 
+/**
+ * LOGSDEL40: the path of the index while this run started with Logging off (no log service, and none until the app restarts), or null.
+ * The only way main learns the path for Size and Delete all with no service: the renderer never sends one.
+ */
+export function closedLogIndex(): string | null {
+  return _closedIndex
+}
+
 /** The supervisor, for run lifecycle + diagnostics + the read path. Null when disabled. */
 export function getLogSupervisor(): LogSupervisor | null {
   return _supervisor
@@ -156,6 +172,7 @@ export function shutdownLogging(): void {
   _supervisor?.shutdown()
   _supervisor = null
   _binder = null
+  _closedIndex = null
   setCodexLogBinder(null)
 }
 
@@ -163,5 +180,6 @@ export function shutdownLogging(): void {
 export function _resetLoggingForTest(): void {
   _supervisor = null
   _binder = null
+  _closedIndex = null
   setCodexLogBinder(null)
 }
