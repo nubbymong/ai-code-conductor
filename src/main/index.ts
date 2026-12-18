@@ -162,7 +162,7 @@ import { peekSessionState, hasSavedSessionState, durableSavesSettled, SessionSta
 import { createAppSessionDurability } from './app-session-durability'
 import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
-import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
+import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser, refuseVisionStartsAtQuit } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
 import { exitOnSigterm, onHardExit } from './hard-exit'
 import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
@@ -1782,6 +1782,9 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     stopUpdateWatcher()
     stopUpdateServer()
     disableDebugMode()
+    // No browser start begins from here on: the boot's timers can still fire, and a
+    // start after the end below would start a browser nothing ends.
+    refuseVisionStartsAtQuit()
     stopGlobalVision()
     // stopGlobalVision is async + fire-and-forget here, so its trailing browser
     // teardown may not run before the process exits. killSpawnedBrowser is sync

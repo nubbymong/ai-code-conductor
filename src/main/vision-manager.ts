@@ -707,6 +707,21 @@ let startGeneration = 0
  *  at once, take a newer number, and cancel the user's own start. */
 let startsRunning = 0
 
+/** Set once the app has begun to quit (refuseVisionStartsAtQuit): no browser
+ *  start begins from then on. The boot's timers (index.ts startVisionOnce,
+ *  1.5 s after the window loads and an 8 s fallback) can fire after the quit's
+ *  end has run; a start then takes a number above the quit's, nothing
+ *  overtakes it, and it would start a browser nothing ends. */
+let quitting = false
+
+/** Called first by the quit (index.ts quitTeardown), before it stops vision and
+ *  ends the browser: no start begins after it. The app is on its way out, so
+ *  nothing sets it back. */
+export function refuseVisionStartsAtQuit(): void { quitting = true }
+
+/** Test seam: the flag outlives a test file otherwise. */
+export function _resetVisionQuitForTest(): void { quitting = false }
+
 /** The check for a browser in the place of one that exited at its start
  *  (trackBrowserInItsPlace), while it runs: the browser it is for, and its
  *  answer (the browser it tracked in its place, or null). A Stop that comes
@@ -1489,6 +1504,7 @@ async function endBrowserOfOvertakenStart(started: { pid: number; created: strin
  *  (maybeAutoRelaunchBrowser), so it never overtakes a start that is still
  *  making ready. */
 export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: number, url?: string, headless: boolean = true): Promise<{ pid: number; command: string }> {
+  if (quitting) throw startOvertaken('after the app began to quit')
   const mine = ++startGeneration
   startsRunning++
   try {
