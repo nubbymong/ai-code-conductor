@@ -125,6 +125,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: 
 
 const {
   launchBrowser, killSpawnedBrowser, stopGlobalVision, startGlobalVision, maybeAutoRelaunchBrowser, VisionManager,
+  refuseVisionStartsAtQuit, _resetVisionQuitForTest,
   _setVisionOwnerPortsForTest, _setCdpForTest, _resetAutoRelaunchForTest, resetVisionRelaunchBreaker,
 } = await import('../../../src/main/vision-manager')
 const { startVisionAtBoot, applyVisionSwitch, _resetVisionSwitchForTest } = await import('../../../src/main/vision-switch')
@@ -461,6 +462,51 @@ describe('Windows: an end that cannot tell, for the browser of a start that was 
     killSpawnedBrowser()
     expect(browsersRunning(), 'the quit ends the tracked one').toEqual([firstPid])
     expect(recordText()).toBeNull()
+  })
+})
+
+describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a start that begins after the quit began', (platform, chrome) => {
+  // The boot's timers (1.5 s after the window loads, and the 8 s fallback) can fire once the quit
+  // has begun and its end has run: a start then takes a number above the quit's, so nothing
+  // overtakes it, and it would start a browser nothing ends.
+  beforeEach(() => {
+    _resetVisionQuitForTest()
+    setPlatform(platform)
+    sys.present = new Set([HELPER, chrome])
+  })
+  afterEach(() => { _resetVisionQuitForTest() })
+
+  it('starts nothing, and says it was cancelled', async () => {
+    const stopping = stopGlobalVision()
+    refuseVisionStartsAtQuit()
+    killSpawnedBrowser()
+    await stopping
+    const outcome = await begin()
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(sys.execFiles).toEqual([])
+    expect(sys.spawns).toEqual([])
+    expect(browsersRunning()).toEqual([])
+    expect(recordText()).toBeNull()
+  })
+
+  it('is refused at once, before it takes a number or reads the port', async () => {
+    refuseVisionStartsAtQuit()
+    const gate = holdPort()
+    const outcome = await begin()
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(sys.parked, 'the debug port was not probed').toBe(0)
+    gate.release()
+  })
+
+  it('a start that began before the quit is overtaken as before', async () => {
+    const gate = holdPort()
+    const start = begin()
+    await until(() => sys.parked > 0)
+    refuseVisionStartsAtQuit()
+    killSpawnedBrowser()
+    gate.release()
+    expect(await start).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(browsersRunning()).toEqual([])
   })
 })
 
