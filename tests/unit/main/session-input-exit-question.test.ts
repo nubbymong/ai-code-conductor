@@ -60,7 +60,7 @@ const LIST = [
   { data: '\x1b', atMs: 0 },
   { data: '\x03', atMs: 100 },
   { data: '/exit\r', atMs: 300 },
-  { data: '\r', atMs: 800, retryAtMs: [1600, 2400], onScreen: (lines: never) => readClaudeExitQuestion(lines), typedBecause: 'asked about its background work at the quit: Exit and stop tasks' },
+  { data: '\r', atMs: 800, retryAtMs: [1600, 2400, 3200, 4000], onScreen: (lines: never) => readClaudeExitQuestion(lines), typedBecause: 'asked about its background work at the quit: Exit and stop tasks' },
 ]
 
 /** A terminal run that records what is written to it, with a holder screen read of its own, or none. */

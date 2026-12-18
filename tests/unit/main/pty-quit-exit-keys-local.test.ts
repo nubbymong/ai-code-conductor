@@ -320,8 +320,9 @@ describe('quitting the app with local sessions open', () => {
 // to background and exit, 3. Stay) and waits, so a quit waited out its 5 s cap
 // and killed the tab (CI run 50233665447: nothing ended within 8 s; every
 // other state ended 376-395 ms after the first key). The Claude Code package
-// now adds Enter as its own write at 800 ms, tried again at 1,600 and 2,400 ms,
-// typed at most once, and only when the tab's held screen (the holder's read,
+// now adds Enter as its own write at 800 ms, tried again at 1,600, 2,400, 3,200
+// and 4,000 ms (a Claude Code on a loaded quit ends 1.2-4.5 s after its first key
+// without a question, so a question can be drawn late), typed at most once, and only when the tab's held screen (the holder's read,
 // HelperPty.screenRead) shows that question with "Exit and stop tasks" marked.
 // A tab with no held screen, a read that fails and a run that has ended get
 // nothing more. Red on 05fa7f578: the three keys, never a fourth.
@@ -383,31 +384,30 @@ describe('quitting with a Claude Code that asks about its background work', () =
     expect(held.reads()).toBe(1)
   })
 
-  it('a held tab whose screen shows the prompt gets nothing more, and its screen is read at 800, 1,600 and 2,400 ms only', async () => {
+  it('a held tab whose screen shows the prompt gets nothing more, and its screen is read at 800, 1,600, 2,400, 3,200 and 4,000 ms only', async () => {
     spawnPty(win, 'quit-claude', { cwd: project })
     vi.advanceTimersByTime(1000)
     const held = hold(PROMPT)
-    expect(await typedAtAsync('quit-claude', [799, 800, 1600, 2400, 4999])).toEqual([
-      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
+    expect(await typedAtAsync('quit-claude', [799, 800, 1600, 2400, 3200, 4000, 4999])).toEqual([
+      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
     ])
-    expect(held.reads()).toBe(3)
+    expect(held.reads()).toBe(5)
   })
 
-  it('a held tab whose question comes late is answered at the retry that finds it (1,600 ms, then 2,400 ms)', async () => {
-    spawnPty(win, 'quit-claude', { cwd: project })
-    vi.advanceTimersByTime(1000)
-    hold(PROMPT, QUESTION)
-    expect(await typedAtAsync('quit-claude', [800, 1599, 1600, 2400, 4999])).toEqual([
-      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, WITH_ENTER, WITH_ENTER, WITH_ENTER,
-    ])
-    vi.clearAllTimers()
-    spawnPty(win, 'quit-claude', { cwd: project })
-    vi.advanceTimersByTime(1000)
-    const again = hold(PROMPT, PROMPT, QUESTION)
-    expect(await typedAtAsync('quit-claude', [1600, 2399, 2400, 4999])).toEqual([
-      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, WITH_ENTER, WITH_ENTER,
-    ])
-    expect(again.reads()).toBe(3)
+  it('a held tab whose question comes late is answered at the retry that finds it (1,600, 2,400, 3,200 or 4,000 ms), once', async () => {
+    // The question drawn at the 2nd, 3rd, 4th and 5th read: the 3.2 s and 4 s cases are what a loaded quit needs
+    // (tabs that ended by themselves took up to 4.5 s from their first key on the owner's PC).
+    const TRIES = [800, 1600, 2400, 3200, 4000]
+    for (const k of [1, 2, 3, 4]) {
+      vi.clearAllTimers()
+      spawnPty(win, 'quit-claude', { cwd: project })
+      vi.advanceTimersByTime(1000)
+      const held = hold(...Array<unknown>(k).fill(PROMPT), QUESTION)
+      expect(await typedAtAsync('quit-claude', [TRIES[k] - 1, TRIES[k], 4999]), `the question at read ${k + 1}`).toEqual([
+        CLAUDE_EXIT_KEYS, WITH_ENTER, WITH_ENTER,
+      ])
+      expect(held.reads(), `reads when the question is at read ${k + 1}`).toBe(k + 1)
+    }
   })
 
   it('the screen shows the question with another choice marked ("Move to background and exit", "Stay"): no Enter', async () => {
@@ -423,8 +423,8 @@ describe('quitting with a Claude Code that asks about its background work', () =
     spawnPty(win, 'quit-claude', { cwd: project })
     vi.advanceTimersByTime(1000)
     h.screenRead = undefined
-    expect(await typedAtAsync('quit-claude', [800, 1600, 2400, 4999])).toEqual([
-      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
+    expect(await typedAtAsync('quit-claude', [800, 1600, 2400, 3200, 4000, 4999])).toEqual([
+      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
     ])
   })
 
@@ -438,7 +438,7 @@ describe('quitting with a Claude Code that asks about its background work', () =
     gracefulExitPty('quit-claude', 5000).then(() => { outcome = 'ended' }, () => { outcome = 'failed' })
     await vi.advanceTimersByTimeAsync(4999)
     expect(pty.writes).toEqual(CLAUDE_EXIT_KEYS)
-    expect(held.reads()).toBe(3)
+    expect(held.reads()).toBe(5)
     expect(outcome).toBe('waiting')
     await vi.advanceTimersByTimeAsync(1)
     expect(outcome).toBe('ended')
