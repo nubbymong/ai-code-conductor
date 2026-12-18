@@ -35,6 +35,8 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 }))
 // The saved Chat or Plain choice: the store tells the pane when it changes, as the real one does.
 let logsView: 'chat' | 'plain' | undefined
+// The assistants Settings turned off (the Index rows of the Logs group): provider ids, as saved.
+let offProviders: string[] | undefined
 const updateSettings = vi.fn()
 const settingsListeners = new Set<() => void>()
 vi.mock('../../../src/renderer/stores/settingsStore', async () => {
@@ -42,8 +44,8 @@ vi.mock('../../../src/renderer/stores/settingsStore', async () => {
   let cache: any = null
   let cacheKey = ''
   const state = () => {
-    const key = `${globalLogging}|${logsView}`
-    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled: globalLogging, logsView }, updateSettings } }
+    const key = `${globalLogging}|${logsView}|${JSON.stringify(offProviders)}`
+    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled: globalLogging, logsView, loggingOffProviders: offProviders }, updateSettings } }
     return cache
   }
   const subscribe = (l: () => void) => { settingsListeners.add(l); return () => { settingsListeners.delete(l) } }
@@ -72,6 +74,7 @@ beforeEach(() => {
   config = { id: 'c1', label: 'APP', provider: 'claude', workingDirectory: 'C:/work', claudeOptions: {} }
   globalLogging = true
   logsView = undefined
+  offProviders = undefined
   hookScopes.length = 0
   updateSettings.mockReset()
   updateSettings.mockImplementation(async (patch: Record<string, unknown>) => {
@@ -224,6 +227,43 @@ describe('LogsPane (logs2)', () => {
     globalLogging = false
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(emptyReason(container)).toBe('logging-off')
+    cleanup()
+  })
+
+  // LOGS40 PR 4: main refuses a harness the Logs group's Index row turned off (shouldRegisterRun) and stops a run of it that is going
+  // (applyLoggingSwitches), so the pane's rule, which mirrors it, says the same: Logging is off, never a watch for a transcript that
+  // will not come, and never a Live mark over lines nothing follows.
+  it('a session whose harness is turned off in Settings shows the logging-off state, with a Turn on that turns that harness back on and keeps the others off', async () => {
+    offProviders = ['claude', 'some-later-one']
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(emptyReason(container)).toBe('logging-off')
+    expect(conversationForSession).not.toHaveBeenCalled()
+    expect(ingestStatus).not.toHaveBeenCalled()
+    expect(container.textContent).not.toMatch(/Watching/)
+    expect(container.querySelector('[title="Live-following the conversation"]')).toBeNull()
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
+    await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)) })
+    expect(updateSettings).toHaveBeenCalledWith({ loggingOffProviders: ['some-later-one'] })
+    cleanup()
+  })
+
+  it('a harness that is off holds back only its own sessions', async () => {
+    offProviders = ['some-other-harness']
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(emptyReason(container)).toBeUndefined()
+    expect(container.querySelector('[title="Live-following the conversation"]')).not.toBeNull()
+    cleanup()
+  })
+
+  it('a pane that shows the conversation gives way to the off state, with no Live mark, when its harness is turned off', async () => {
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(emptyReason(container)).toBeUndefined()
+    expect(container.querySelector('[title="Live-following the conversation"]')).not.toBeNull()
+    offProviders = ['claude']
+    await act(async () => { settingsListeners.forEach((l) => l()); await new Promise((r) => setTimeout(r, 10)) })
+    expect(emptyReason(container)).toBe('logging-off')
+    expect(container.querySelector('[title="Live-following the conversation"]')).toBeNull()
     cleanup()
   })
 

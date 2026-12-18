@@ -18,6 +18,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
+import { PROVIDER_ENABLED_SETTING } from '../../../src/renderer/stores/providerAccountsStore'
 import { formatPictureBytes } from '../../../src/shared/pictures'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -49,6 +50,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
 const api = vi.hoisted(() => ({
   storage: vi.fn(),
   reclaim: vi.fn(),
+  clearAll: vi.fn(),
   exportConversation: vi.fn(),
   onNewMessages: vi.fn(),
   off: vi.fn(),
@@ -59,7 +61,7 @@ if (typeof window !== 'undefined') {
   (window as any).electronAPI = {
     debug: { isEnabled: vi.fn().mockResolvedValue(false) },
     accountProfiles: { globalEmail: vi.fn().mockResolvedValue(null) },
-    logs2: { storage: api.storage, reclaim: api.reclaim, exportConversation: api.exportConversation, onNewMessages: api.onNewMessages },
+    logs2: { storage: api.storage, reclaim: api.reclaim, clearAll: api.clearAll, exportConversation: api.exportConversation, onNewMessages: api.onNewMessages },
   }
 }
 const scrolled = vi.fn()
@@ -71,6 +73,8 @@ const { default: SettingsPage, openSettingsHandler } = await import('../../../sr
 type PageProps = { initialTab?: string; initialSection?: string; tabRequest?: number }
 
 const [A, B] = PROVIDER_IDS
+/** The second assistant in use (the first is, unless turned off): the Index rows are those in use, by the settings' own rule. */
+const BOTH = { [PROVIDER_ENABLED_SETTING[B]]: true }
 const STORAGE = { bytes: 3_500_000, conversations: 600, ready: true, older: { 365: 12, 90: 412, 30: 530 } }
 /** What the index answers while its one-time conversation build is not done: no count is known, and a 0 is not a count. */
 const BUILDING = { bytes: 3_500_000, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } }
@@ -80,10 +84,11 @@ describe('Settings, General: the Logs group', () => {
   let root: Root
   beforeEach(() => {
     store.saved = []
-    store.settings = {}
+    store.settings = { ...BOTH }
     scrolled.mockClear()
     api.storage.mockReset().mockResolvedValue(STORAGE)
     api.reclaim.mockReset().mockResolvedValue({ before: 3_500_000, after: 1_200_000 })
+    api.clearAll.mockReset().mockResolvedValue({ deletedRuns: 5, deletedMessages: 100 })
     api.exportConversation.mockReset().mockResolvedValue({ written: 412, failed: 0 })
     api.off.mockReset()
     api.push = null
@@ -154,7 +159,7 @@ describe('Settings, General: the Logs group', () => {
     expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
     await press(switchOf('logging'))
     expect(store.saved).toEqual([{ loggingEnabled: false }])
-    store.settings = { loggingEnabled: false }
+    store.settings = { ...BOTH, loggingEnabled: false }
     await render()
     expect(switchOf('logging').getAttribute('aria-checked')).toBe('false')
     await press(switchOf('logging'))
@@ -166,20 +171,20 @@ describe('Settings, General: the Logs group', () => {
     for (const id of PROVIDER_IDS) expect(switchOf(id).getAttribute('aria-checked')).toBe('true')
     await press(switchOf(A))
     expect(store.saved).toEqual([{ loggingOffProviders: [A] }])
-    store.settings = { loggingOffProviders: [A] }
+    store.settings = { ...BOTH, loggingOffProviders: [A] }
     await render()
     expect(switchOf(A).getAttribute('aria-checked')).toBe('false')
     expect(switchOf(B).getAttribute('aria-checked')).toBe('true')
     await press(switchOf(B))
     expect(store.saved[1]).toEqual({ loggingOffProviders: [A, B] })
-    store.settings = { loggingOffProviders: [A, 'later-one'] }
+    store.settings = { ...BOTH, loggingOffProviders: [A, 'later-one'] }
     await render()
     await press(switchOf(A))
     expect(store.saved[2]).toEqual({ loggingOffProviders: ['later-one'] })
   })
 
   it('a saved value that is not a list reads as none turned off', async () => {
-    store.settings = { loggingOffProviders: 'oops' }
+    store.settings = { ...BOTH, loggingOffProviders: 'oops' }
     await render()
     for (const id of PROVIDER_IDS) expect(switchOf(id).getAttribute('aria-checked')).toBe('true')
     await press(switchOf(B))
@@ -191,7 +196,7 @@ describe('Settings, General: the Logs group', () => {
     expect(switchOf('subagents').getAttribute('aria-checked')).toBe('true')
     await press(switchOf('subagents'))
     expect(store.saved).toEqual([{ loggingSubagents: false }])
-    store.settings = { loggingSubagents: false }
+    store.settings = { ...BOTH, loggingSubagents: false }
     await render()
     expect(switchOf('subagents').getAttribute('aria-checked')).toBe('false')
     await press(switchOf('subagents'))
@@ -205,19 +210,19 @@ describe('Settings, General: the Logs group', () => {
     expect(select.getAttribute('aria-label')).toBe('Keep for')
     expect(select.value).toBe('')
     for (const [saved, shown] of [[null, ''], [90, '90'], [30, '30'], [365, '365'], [7, '']] as const) {
-      store.settings = { loggingKeepDays: saved }
+      store.settings = { ...BOTH, loggingKeepDays: saved }
       await render()
       expect((byId('settings-logs-keep') as HTMLSelectElement).value, String(saved)).toBe(shown)
     }
   })
 
   it('a longer time, or Forever, is saved at once, with no dialog', async () => {
-    store.settings = { loggingKeepDays: 30 }
+    store.settings = { ...BOTH, loggingKeepDays: 30 }
     await render()
     await choose('90')
     expect(store.saved).toEqual([{ loggingKeepDays: 90 }])
     expect(dialog()).toBeNull()
-    store.settings = { loggingKeepDays: 90 }
+    store.settings = { ...BOTH, loggingKeepDays: 90 }
     await render()
     await choose('')
     expect(store.saved[1]).toEqual({ loggingKeepDays: null })
@@ -232,6 +237,15 @@ describe('Settings, General: the Logs group', () => {
     expect(dialog()!.textContent).toContain('412 conversations')
     expect([...dialog()!.querySelectorAll('button')].map((b) => b.textContent?.trim()).filter((t) => t)).toEqual(expect.arrayContaining(['Export first', 'Delete', 'Cancel']))
     expect(store.saved).toEqual([])
+  })
+
+  it('the dialog says the time once (its title) and the count once, in one line', async () => {
+    await render()
+    await choose('90')
+    expect(dialog()!.querySelector('h2')!.textContent).toBe('Keep for 90 days')
+    expect(byId('settings-logs-keep-count').textContent).toBe('412 conversations older')
+    expect(dialog()!.textContent).not.toMatch(/Older than/)
+    expect(dialog()!.textContent!.match(/90 days/g)).toHaveLength(1)
   })
 
   it('the count is the one of the moment of the choice, not of when the page was opened', async () => {
@@ -250,7 +264,7 @@ describe('Settings, General: the Logs group', () => {
   })
 
   it('Cancel keeps the choice it had: nothing saved, the select back on it', async () => {
-    store.settings = { loggingKeepDays: 365 }
+    store.settings = { ...BOTH, loggingKeepDays: 365 }
     await render()
     await choose('30')
     expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('365')
@@ -316,7 +330,7 @@ describe('Settings, General: the Logs group', () => {
   })
 
   it('a count that cannot be read saves nothing and asks nothing: the time stays where it was', async () => {
-    store.settings = { loggingKeepDays: 365 }
+    store.settings = { ...BOTH, loggingKeepDays: 365 }
     await render()
     api.storage.mockRejectedValue(new Error('no worker'))
     await choose('30')
@@ -392,28 +406,48 @@ describe('Settings, General: the Logs group', () => {
     root = createRoot(container)
   })
 
-  it('a Size that cannot be read stays empty and breaks nothing', async () => {
+  it('a Size that cannot be read says Unavailable, and what needs it (Keep for, Reclaim space, Delete all) is off', async () => {
     api.storage.mockRejectedValue(new Error('no worker'))
     await render()
-    expect(byId('settings-logs-size').textContent).toBe('')
-    expect(byId('settings-logs-reclaim')).not.toBeNull()
+    expect(byId('settings-logs-size').textContent).toBe('Unavailable')
+    expect(byId('settings-logs-size').getAttribute('data-tone')).toBe('bad')
+    expect((byId('settings-logs-reclaim') as HTMLButtonElement).disabled).toBe(true)
+    expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(true)
+    expect((byId('settings-logs-keep') as HTMLSelectElement).disabled).toBe(true)
   })
 
-  it('Reclaim space asks once, is off while it works, and shows the size before and after', async () => {
+  it('before the first answer Size is empty and Reclaim space and Delete all wait for it', async () => {
+    api.storage.mockReturnValue(new Promise(() => {}))
+    await render()
+    expect(byId('settings-logs-size').textContent).toBe('')
+    expect((byId('settings-logs-reclaim') as HTMLButtonElement).disabled).toBe(true)
+    expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('Reclaim space asks once, is off and says Reclaiming while it works, then says what it freed once: the new size is the Size, not said twice', async () => {
     let done: (v: unknown) => void = () => {}
     api.reclaim.mockReturnValue(new Promise((r) => { done = r }))
     await render()
     const button = byId('settings-logs-reclaim') as HTMLButtonElement
+    const word = byId('settings-logs-reclaimed')
+    // the place for the word is on the page before there is a word, so a screen reader announces it when it comes
+    expect(word.getAttribute('role')).toBe('status')
+    expect(word.textContent).toBe('')
     expect(button.textContent).toBe('Reclaim space')
     await press(button)
     expect(api.reclaim).toHaveBeenCalledTimes(1)
     expect(button.disabled).toBe(true)
+    expect(byId('settings-logs-reclaimed')).toBe(word)
+    expect(word.textContent).toBe('Reclaiming')
+    expect(word.getAttribute('data-tone')).toBeNull()
     await press(button)
     expect(api.reclaim).toHaveBeenCalledTimes(1)
     await act(async () => { done({ before: 3_500_000, after: 1_200_000 }); await Promise.resolve() })
     await flush()
-    expect(byId('settings-logs-reclaimed').textContent).toBe(`${formatPictureBytes(3_500_000)} \u2192 ${formatPictureBytes(1_200_000)}`)
+    expect(word.textContent).toBe(`Freed ${formatPictureBytes(3_500_000 - 1_200_000)}`)
+    expect(word.getAttribute('data-tone')).toBeNull()
     expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(1_200_000))
+    expect(section().textContent).not.toContain('\u2192')
     expect((byId('settings-logs-reclaim') as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -422,6 +456,7 @@ describe('Settings, General: the Logs group', () => {
     await render()
     await press(byId('settings-logs-reclaim'))
     expect(byId('settings-logs-reclaimed').textContent).toBe(`Not enough room, needs ${formatPictureBytes(9_000_000)}`)
+    expect(byId('settings-logs-reclaimed').getAttribute('data-tone')).toBe('bad')
     expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(STORAGE.bytes))
   })
 
@@ -430,6 +465,185 @@ describe('Settings, General: the Logs group', () => {
     await render()
     await press(byId('settings-logs-reclaim'))
     expect(byId('settings-logs-reclaimed').textContent).toBe('Failed')
+    expect(byId('settings-logs-reclaimed').getAttribute('data-tone')).toBe('bad')
+  })
+
+  it('the buttons beside Size keep to one line, so a long word wraps under them and does not squeeze them', async () => {
+    await render()
+    for (const id of ['settings-logs-reclaim', 'settings-logs-delete-all']) expect(byId(id).className).toContain('whitespace-nowrap')
+    expect(byId('settings-logs-row-size').querySelector('.flex-wrap')).not.toBeNull()
+  })
+
+  // ---- Index rows: the assistants in use, as the Sentinel rows above are ----
+  it('only the assistants in use have an Index row; an assistant that is not shown and was turned off stays off', async () => {
+    store.settings = { loggingOffProviders: [B] }
+    await render()
+    expect(byId(`settings-logs-row-${A}`)).not.toBeNull()
+    expect(byId(`settings-logs-row-${B}`)).toBeNull()
+    await press(switchOf(A))
+    expect(store.saved).toEqual([{ loggingOffProviders: [B, A] }])
+  })
+
+  // ---- Logging off: the rows that would mislead go; Size, Reclaim space and Delete all stay ----
+  it('with Logging off the group keeps its Logging switch and Size, and takes off what would read as still working: the Index rows, Index subagents and Keep for', async () => {
+    store.settings = { ...BOTH, loggingEnabled: false }
+    await render()
+    const body = section().lastElementChild as HTMLElement
+    expect([...body.children].map((r) => r.getAttribute('data-testid'))).toEqual(['settings-logs-row-logging', 'settings-logs-row-size'])
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('false')
+    expect(byId('settings-logs-reclaim')).not.toBeNull()
+    expect(byId('settings-logs-delete-all')).not.toBeNull()
+  })
+
+  // ---- Delete all: Clear index left Security, and the Logs page is out of reach while Logging is off ----
+  const deleteDialog = () => document.querySelector('[data-testid="logs-delete-dialog"]') as HTMLElement | null
+  const inDialog = (text: string) => ([...(deleteDialog()?.querySelectorAll('button') ?? [])] as HTMLElement[]).find((b) => b.textContent?.trim() === text)
+
+  it('Delete all is in the group, and with Logging off too (the Logs page cannot be opened then)', async () => {
+    await render()
+    expect(byId('settings-logs-delete-all').textContent).toBe('Delete all')
+    store.settings = { ...BOTH, loggingEnabled: false }
+    await render()
+    expect(byId('settings-logs-delete-all').textContent).toBe('Delete all')
+  })
+
+  it('Delete all asks first, naming how many conversations; Cancel deletes nothing', async () => {
+    await render()
+    await press(byId('settings-logs-delete-all'))
+    expect(deleteDialog()).not.toBeNull()
+    expect(deleteDialog()!.querySelector('h2')!.textContent).toBe('Delete all conversations')
+    expect(deleteDialog()!.textContent).toContain('600 conversations')
+    expect(api.clearAll).not.toHaveBeenCalled()
+    await press(inDialog('Cancel')!)
+    expect(deleteDialog()).toBeNull()
+    expect(api.clearAll).not.toHaveBeenCalled()
+  })
+
+  it('confirming clears the index and reads Size again', async () => {
+    await render()
+    await press(byId('settings-logs-delete-all'))
+    api.storage.mockResolvedValue({ bytes: 90_000, conversations: 0, ready: true, older: { 365: 0, 90: 0, 30: 0 } })
+    await press(inDialog('Delete all')!)
+    expect(api.clearAll).toHaveBeenCalledTimes(1)
+    expect(deleteDialog()).toBeNull()
+    expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(90_000))
+  })
+
+  it('a Delete all that fails says Could not delete in the dialog, which stays; the buttons are off while it works', async () => {
+    let fail: (e: Error) => void = () => {}
+    api.clearAll.mockReturnValue(new Promise((_, rej) => { fail = rej }))
+    await render()
+    await press(byId('settings-logs-delete-all'))
+    await press(inDialog('Delete all')!)
+    expect((inDialog('Delete all') as HTMLButtonElement).disabled).toBe(true)
+    expect((inDialog('Cancel') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => { fail(new Error('worker gone')); await Promise.resolve() })
+    await flush()
+    expect(deleteDialog()).not.toBeNull()
+    expect(deleteDialog()!.querySelector('[data-testid="logs-delete-failed"]')!.textContent).toBe('Could not delete')
+    expect((inDialog('Cancel') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('while the conversations are being built Delete all names no count (the index cannot say, and 0 would be untrue)', async () => {
+    api.storage.mockResolvedValue(BUILDING)
+    await render()
+    await press(byId('settings-logs-delete-all'))
+    expect(deleteDialog()!.textContent).not.toContain('0 conversations')
+    expect(deleteDialog()!.textContent).toContain('All conversations')
+  })
+
+  // ---- the Keep for dialog is modal: a keyboard and a screen reader are put inside it and put back ----
+  it('the Keep for dialog takes focus on Cancel (never on the red Delete), keeps Tab inside it, and gives focus back to Keep for when it closes', async () => {
+    await render()
+    const select = byId('settings-logs-keep') as HTMLSelectElement
+    select.focus()
+    await choose('90')
+    expect(document.activeElement).toBe(dialogButton('Cancel'))
+    const del = dialogButton('Delete')!
+    del.focus()
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { del.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(true)
+    expect(dialog()!.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(del)
+    await press(dialogButton('Cancel')!)
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(select)
+  })
+
+  it('Escape gives focus back to Keep for as well', async () => {
+    await render()
+    const select = byId('settings-logs-keep') as HTMLSelectElement
+    select.focus()
+    await choose('30')
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(dialog()).toBeNull()
+    expect(document.activeElement).toBe(select)
+  })
+
+  it('while Export first runs, Cancel, the close glyph and Escape are off: the result of the export is not lost, and the dialog stays', async () => {
+    let done: (v: unknown) => void = () => {}
+    api.exportConversation.mockReturnValue(new Promise((r) => { done = r }))
+    await render()
+    await choose('90')
+    await press(dialogButton('Export first')!)
+    expect((dialogButton('Cancel') as HTMLButtonElement).disabled).toBe(true)
+    expect(dialog()!.querySelector('[aria-label="Close"]')).toBeNull()
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(dialog()).not.toBeNull()
+    await act(async () => { done({ written: 3 }); await Promise.resolve() })
+    await flush()
+    expect((dialogButton('Cancel') as HTMLButtonElement).disabled).toBe(false)
+    expect(dialog()!.querySelector('[aria-label="Close"]')).not.toBeNull()
+  })
+
+  it('what Export first did is said in the danger colour when it did not do it all, and in the plain one when it did', async () => {
+    api.exportConversation.mockResolvedValue({ written: 3, failed: 2 })
+    await render()
+    await choose('90')
+    await press(dialogButton('Export first')!)
+    const word = () => dialog()!.querySelector('[data-testid="settings-logs-keep-word"]') as HTMLElement
+    expect(word().textContent).toBe('3 saved, 2 failed')
+    expect(word().getAttribute('data-tone')).toBe('bad')
+    api.exportConversation.mockRejectedValue(new Error('x'))
+    await press(dialogButton('Export first')!)
+    expect(word().textContent).toBe('Failed')
+    expect(word().getAttribute('data-tone')).toBe('bad')
+    api.exportConversation.mockResolvedValue({ written: 412, failed: 0 })
+    await press(dialogButton('Export first')!)
+    expect(word().textContent).toBe('412 saved')
+    expect(word().getAttribute('data-tone')).toBeNull()
+  })
+
+  // ---- the closed select: an arrow must not commit ----
+  // On Windows each arrow on a closed select changes it and fires change at once, so going from Forever to 30 days asked about 1 year
+  // first (and Cancel put it back to Forever, so 30 days was never reachable by the arrow keys). The arrow opens the list instead; the
+  // list moves without a change until a choice is made.
+  it('an arrow on the closed Keep for opens its list and changes nothing; Alt+Arrow and other keys are left to the browser', async () => {
+    await render()
+    const select = byId('settings-logs-keep') as HTMLSelectElement
+    const showPicker = vi.fn()
+    ;(select as unknown as { showPicker: () => void }).showPicker = showPicker
+    const key = (init: KeyboardEventInit) => { const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }); act(() => { select.dispatchEvent(e) }); return e }
+    const down = key({ key: 'ArrowDown' })
+    expect(down.defaultPrevented).toBe(true)
+    expect(showPicker).toHaveBeenCalledTimes(1)
+    expect(key({ key: 'ArrowUp' }).defaultPrevented).toBe(true)
+    expect(showPicker).toHaveBeenCalledTimes(2)
+    expect(key({ key: 'ArrowDown', altKey: true }).defaultPrevented).toBe(false)
+    expect(key({ key: 'Enter' }).defaultPrevented).toBe(false)
+    expect(showPicker).toHaveBeenCalledTimes(2)
+    expect(store.saved).toEqual([])
+    expect(dialog()).toBeNull()
+  })
+
+  it('where the list cannot be opened by script an arrow is left alone, and one that throws is too', async () => {
+    await render()
+    const select = byId('settings-logs-keep') as HTMLSelectElement
+    const arrow = () => { const e = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }); act(() => { select.dispatchEvent(e) }); return e }
+    expect(arrow().defaultPrevented).toBe(false)
+    ;(select as unknown as { showPicker: () => void }).showPicker = () => { throw new Error('not allowed') }
+    expect(arrow().defaultPrevented).toBe(false)
   })
 
   const securityCard = () => ([...container.querySelectorAll('.settings-card')] as HTMLElement[]).find((c) => c.firstElementChild?.textContent === 'Security')!
@@ -482,6 +696,11 @@ describe('Settings: a link to the Logs group', () => {
     expect(scrolled).toHaveBeenCalledTimes(1)
     await render({ initialTab: 'general', initialSection: 'logs', tabRequest: 2 })
     expect(scrolled).toHaveBeenCalledTimes(2)
+  })
+
+  it('the link puts focus on the group\'s first control as well, so a keyboard or screen-reader user lands in it', async () => {
+    await render({ initialTab: 'general', initialSection: 'logs', tabRequest: 1 })
+    expect(document.activeElement).toBe(logs()!.querySelector('[data-testid="settings-logs-switch-logging"]'))
   })
 
   it('from another tab it opens General first, then scrolls to the group', async () => {

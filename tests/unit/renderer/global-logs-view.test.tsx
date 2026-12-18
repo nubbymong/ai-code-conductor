@@ -734,6 +734,25 @@ describe('GlobalLogsView: delete', () => {
     expect(deleteConversation).not.toHaveBeenCalled()
   })
 
+  // The dialog is modal: a keyboard or screen-reader user is put inside it (on Cancel, never on the red button), Tab stays in it, and
+  // Escape is Cancel. Without a trap the dialog's buttons came last in the tab order, behind the whole page.
+  it('the dialog takes focus on Cancel, not on Delete; Tab from its last control comes round to its first; Escape closes it', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await openMore(container)
+    await click(menuItem('Delete')!)
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement
+    expect(document.activeElement).toBe(button(dialog, 'Cancel'))
+    const del = button(dialog, 'Delete')!
+    del.focus()
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => { del.dispatchEvent(tab) })
+    expect(tab.defaultPrevented).toBe(true)
+    expect(dialog.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(del)
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(document.querySelector('[role="dialog"]')).toBeFalsy()
+  })
+
   it('confirming deletes it, reads the list again and opens the next latest', async () => {
     const { container } = await mount(<GlobalLogsView />)
     await openMore(container)
