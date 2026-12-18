@@ -23,6 +23,12 @@
  *   (where it ran, the chips with their counts, the facts with the cost Tokenomics
  *   answered), drawn as Chat, then as Plain with the same line at the top, then its Tools.
  *
+ * - logs-head.png, logs-conversation-more.png and logs-more.png (PR 3): the head with Resume (the one brand button,
+ *   on the config the conversation last ran on, a saved config of this app) and its Export menu open; the open
+ *   conversation's More (Rename, Open project folder, Open in Tokenomics, a rule, Delete); the page's More (Export
+ *   all, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
+ *   target, and the menus are shot open and closed again.
+ *
  * Every shot is at rest: the pointer is moved off everything and the focus is
  * off the rows, so no hover or focus fill is in it.
  *
@@ -41,6 +47,22 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+
+/** The config the open conversation last ran on: a saved config of the app, so Resume is on. */
+const CONFIG_ID = 'lgcfg-alpha'
+function seedConfig(dataDir: string): void {
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
+    { id: CONFIG_ID, label: 'Alpha site', workingDirectory: work, color: '', identityColorKey: 'indigo', sessionType: 'local', provider: 'claude' },
+  ], null, 2))
+  // The Allow Multi Spawn page is shown once over the whole app when a start finds saved configs: marked as offered.
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
+}
 
 const OUT = process.env.LOGS_E2E_OUT ?? path.resolve(__dirname, '../../test-results/logs-page')
 const HOUR = 3_600_000
@@ -170,6 +192,8 @@ const DETAIL = {
 }
 /** What Tokenomics answers for each of the conversation's files: a cost and a model id. */
 const COST = { costUsd: 1.84, model: 'claude-opus-4-8' }
+/** What main answers for the open conversation's resume target: its newest file is there, on the saved config above. */
+const TARGET = { uuid: '5b6f8f0e-3c1a-4f55-9d0e-2a7c1b9d4e11', cwd: '/work/alpha', configId: CONFIG_ID, provider: 'claude', machineId: null, fileThere: true }
 
 /** The window on the primary display at this size, shown; what was drawn is recorded. */
 async function size(width: number, height: number): Promise<void> {
@@ -199,12 +223,13 @@ async function takeOver(): Promise<void> {
       'logs2:conversationForSession': () => null,
       'logs2:conversation': () => data.detail,
       'tokenomics2:sessionDetail': () => data.cost,
+      'logs2:resumeTarget': () => data.target,
     }
     for (const [channel, answer] of Object.entries(answers)) {
       ipcMain.removeHandler(channel)
       ipcMain.handle(channel, (_e, args) => answer(args ?? {}))
     }
-  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, detail: DETAIL, cost: COST, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
+  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, detail: DETAIL, cost: COST, target: TARGET, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
 }
 
 /** The pointer off everything and the focus off the rows, so a shot shows no hover or focus fill. */
@@ -221,7 +246,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
   test.beforeAll(async () => {
     test.setTimeout(150_000)
     fs.mkdirSync(OUT, { recursive: true })
-    ctx = await launchIsolatedApp()
+    ctx = await launchIsolatedApp({ seedExtra: seedConfig })
     // Whatever the boot left open (a notice, a tour step), closed.
     for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
     await takeOver()
@@ -426,5 +451,65 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     expect(await topKey()).toBe(plainTop)
     await page().locator('[data-testid="logs-view-chat"]').click()
     await expect(messages).toHaveAttribute('data-mview', 'chat')
+
+    // A step and not a test of its own (the Snap e2e job's timeout is summed from the specs' tests): the head's
+    // Resume and Export, and the two More menus, each shot open and closed again with nothing pressed.
+    await test.step('the head: Resume and Export; the conversation\'s More and the page\'s More', async () => {
+      const head = open().locator('header')
+      const resume = page().locator('[data-testid="logs-resume"]')
+      // left to right: the title, the View switch, Resume, Export, More
+      await expect(resume).toBeEnabled({ timeout: 10_000 })
+      await expect(resume).toHaveText('Resume')
+      const x = async (loc: Locator): Promise<number> => (await loc.boundingBox())!.x
+      const order = [await x(head.locator('h2')), await x(page().locator('[data-testid="logs-view"]')), await x(resume), await x(page().locator('[data-testid="logs-export"]')), await x(page().locator('[data-testid="logs-conversation-more"]'))]
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+      const look = await resume.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { height: el.getBoundingClientRect().height, background: s.backgroundColor, color: s.color, radius: parseFloat(s.borderTopLeftRadius) }
+      })
+      expect(look.height).toBe(24)
+      const exportLook = await page().locator('[data-testid="logs-export"]').evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { height: el.getBoundingClientRect().height, border: parseFloat(s.borderTopWidth), radius: parseFloat(s.borderTopLeftRadius) }
+      })
+      expect(exportLook.height).toBe(24)
+      expect(exportLook.border).toBe(1)
+      // Export, open: Markdown, JSON, Copy text
+      await page().locator('[data-testid="logs-export"]').click()
+      const exportMenu = page().locator('[data-testid="logs-export-menu"]')
+      await expect(exportMenu).toBeVisible()
+      expect(await exportMenu.locator('[role="menuitem"]').allTextContents()).toEqual(['Markdown', 'JSON', 'Copy text'])
+      await page().mouse.move(2, 2)
+      await page().waitForTimeout(500)
+      record('head', { resume: look, export: exportLook })
+      await page().screenshot({ path: path.join(OUT, 'logs-head.png') })
+      await page().keyboard.press('Escape')
+      await expect(exportMenu).toHaveCount(0)
+      // The open conversation's More: Rename, Open project folder, Open in Tokenomics, a rule, Delete
+      await page().locator('[data-testid="logs-conversation-more"]').click()
+      const conversationMenu = page().locator('[data-testid="logs-conversation-menu"]')
+      await expect(conversationMenu).toBeVisible()
+      expect(await conversationMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
+        ['Rename…', 'Open project folder', 'Open in Tokenomics', '---', 'Delete'],
+      )
+      await page().mouse.move(2, 2)
+      await page().waitForTimeout(500)
+      await page().screenshot({ path: path.join(OUT, 'logs-conversation-more.png') })
+      await page().keyboard.press('Escape')
+      await expect(conversationMenu).toHaveCount(0)
+      // The page's More: Export all, a rule, Delete all
+      await page().locator('[data-testid="logs-more"]').click()
+      const pageMenu = page().locator('[data-testid="logs-menu"]')
+      await expect(pageMenu).toBeVisible()
+      expect(await pageMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
+        ['Export all', '---', 'Delete all'],
+      )
+      await page().mouse.move(2, 2)
+      await page().waitForTimeout(500)
+      await page().screenshot({ path: path.join(OUT, 'logs-more.png') })
+      await page().keyboard.press('Escape')
+      await expect(pageMenu).toHaveCount(0)
+      await atRest()
+    })
   })
 })

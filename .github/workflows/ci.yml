@@ -1945,7 +1945,7 @@ jobs:
   # services-app-usage.png, services-machine-usage.png,
   # services-in-titlebar.png, services-short.png, services-short-end.png,
   # services-chevron-off.png), then the Sentinel shots, the Logs shots
-  # (logs-page/: logs-list.png, logs-search.png, logs-outline.png), the command button
+  # (logs-page/: logs-list.png, logs-search.png, logs-outline.png, logs-head.png, logs-more.png), the command button
   # shots (command-buttons/), then the Cloud Agents page check's report (no
   # readings), then the sidebar group drag check's readings and its shot
   # (group-drag/: group-drag-readings.json, group-dragged.png), then the hang
