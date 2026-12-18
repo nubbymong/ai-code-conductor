@@ -119,6 +119,33 @@ describe(`${TEST_FILE}: it starts a real CLI, so it is marked and skipped by def
     expect(src).toMatch(/const LIVE = BIN\.length > 0 && process\.platform === 'win32'/)
     expect(src).toMatch(/describe\.skipIf\(!LIVE\)\(/)
   })
+  // Recheck of 78f5718cf: the cases ran with no statusLine and without the hooks every local app tab has, so a status row
+  // under the question's hint, or a hook's output on the screen, was unproved. The background shell case (and only it) now
+  // runs with the app's own status line stanza (its deployed script and buildStatuslineSetting) and the app's per-session
+  // hook set (buildHooksBlock, answered by the stand-in) written into its settings, and says so in its reading.
+  // Mutations to prove these can fail: drop either line from the case, or the reading's flag, or its assertion.
+  it('the background shell case runs with the app\'s status line stanza and the app\'s per-session hook set, and says so', () => {
+    expect(src).toMatch(/const \{ buildHooksBlock \} = await import\('\.\.\/\.\.\/src\/main\/hooks\/session-hooks-writer'\)/)
+    expect(src).toMatch(/const \{ buildStatuslineSetting \} = await import\('\.\.\/\.\.\/src\/main\/providers\/claude\/statusline-command'\)/)
+    expect(src).toMatch(/const \{ deployClaudeStatuslineScript \} = await import\('\.\.\/\.\.\/src\/main\/providers\/claude\/statusline'\)/)
+    const block = /if \(state === 'bg'\) \{\n([\s\S]*?)\n  \}\n/.exec(src)?.[1] ?? ''
+    expect(block, 'a block for the bg state alone').toMatch(/await deployClaudeStatuslineScript\(/)
+    expect(block).toMatch(/settings\.statusLine = buildStatuslineSetting\(/)
+    expect(block).toMatch(/settings\.hooks = buildHooksBlock\(SID, port, /)
+    expect(block).toMatch(/appSettings = true/)
+    // The stand-in answers the hooks the way the app's gateway does (an empty answer), so no hook reads as a failure.
+    expect(src).toMatch(/route\.startsWith\('\/hook\/'\)/)
+    // The case asserts it, and the idle, SessionEnd and control cases are not given them.
+    const bg = /it\('a background shell running:[\s\S]*?\n  \}, CASE_MS\)/.exec(src)?.[0] ?? ''
+    expect(bg).toMatch(/expect\(r\.appSettings, [^\n]*\)\.toBe\(true\)/)
+    expect(src.match(/appSettings = true/g)).toHaveLength(1)
+  })
+
+  it('counts the screen reads the quit makes, so a case can say whether the screen was read', () => {
+    expect(src).toMatch(/screenRead: \(\) => \{ screenReads\+\+; return heldRows\(pane\) \}/)
+    expect(src).toMatch(/out\.screenReads = screenReads/)
+  })
+
   it('holds the four cases of its header: idle, a background shell, a SessionEnd hook, and the control without Enter', () => {
     const titles = [...src.matchAll(/^ {2}it\('((?:[^'\\]|\\.)*)'/gm)].map((m) => m[1])
     expect(titles).toHaveLength(4)
