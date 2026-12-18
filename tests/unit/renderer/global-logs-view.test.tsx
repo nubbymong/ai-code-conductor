@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { Activity } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -754,6 +756,30 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     expect(renameConversation).toHaveBeenCalledWith({ conversationId: 2, name: 'My name' })
     expect(openTitle(container)).toBe('My name')
     expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
+  })
+
+  // The title's field in the head (2.1.3-beta.40 merge check): the title and the spacer both took a share of the free room, so the field
+  // was about 140 px wide, and a browser scrolls a field it selects to the end of the selection, which cut off the first letter.
+  it('the rename field opens with its start in view: the text is selected, then the field is scrolled back to its first letter', async () => {
+    const select = vi.spyOn(HTMLInputElement.prototype, 'select').mockImplementation(function (this: HTMLInputElement) { this.scrollLeft = 120 })
+    try {
+      const { container } = await mount(<GlobalLogsView />)
+      await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
+      await click(menuItem('Rename')!)
+      const input = container.querySelector('[data-testid="logs-conversation"] h2 input') as HTMLInputElement
+      expect(input).toBeTruthy()
+      expect(select).toHaveBeenCalled()
+      expect(input.scrollLeft).toBe(0)
+    } finally {
+      select.mockRestore()
+    }
+  })
+
+  it('while the title is a field the head\'s spacer takes no room, so the field has all of it (the title and the spacer each had flex: 1 and shared it)', () => {
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+    expect(css).toMatch(/^\.lg-sp \{ flex: 1;/m)
+    expect(css).toMatch(/^\.lg-ctitle:has\(\.lg-rename\) \{ flex: 1;/m)
+    expect(css).toMatch(/^\.lg-chead:has\(\.lg-rename\) \.lg-sp \{ display: none; \}/m)
   })
 
   it('Resume goes on to the sessions and Open in Tokenomics to Tokenomics: the page hands them on', async () => {
