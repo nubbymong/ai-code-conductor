@@ -17,8 +17,8 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    have **Exit**, which closes the window (and quits CCC on Windows and
    Linux). These screens and the pages after them (the onboarding pages, the
    release notes page, and the one-time pages shown after an upgrade, such as
-   the **Do you use Codex?** question, the **Multi Spawn** page and the Codex
-   introduction) all have the window's own minimize, maximize and close at the
+   the **Do you use Codex?** question, the **Multi Spawn** page, the **Title bar
+   statuses** page and the Codex introduction) all have the window's own minimize, maximize and close at the
    top right on Windows and Linux, and the bar along their top moves the
    window; on a Mac the window's usual buttons stay at the top left.
    While the beta channel is in effect (the default on a beta or rc build), the
@@ -432,6 +432,29 @@ are listed.
   **Machines** row's menu. The tab that runs the sign-in closes itself once
   it is done. A machine's bar lists the accounts signed in there, with
   **Sign out**.
+
+### The Statuses button
+
+The title bar's statuses are folded into one button, **Statuses**, just left of
+the theme toggle: a dot in the worst state that is not already on the bar, and a
+caret. Press it for a row for each group (the app's own, and each assistant you
+use), each with a **pin**; **Escape** closes it. A pinned group stays on the bar,
+as it was before the fold. A group that is not pinned is folded away, and one of
+its parts slides out beside the button only when it has news (Services Down,
+Degraded, Fallback or Slow; a machine whose link is lost while a tab is open on
+it; an assistant's status page that is not operational; a new breaking Sentinel
+finding), and goes back when the news clears. It is never a toast, and a screen
+reader is told once for each incident.
+
+You choose the starting point once, on the **Title bar statuses** page of setup:
+**Hidden** (every group folded) or **Always shown** (every group on the bar). The
+page opens on what you have: an install that is updated keeps every group on the
+bar, so it opens on Always shown, and a new install starts folded, so it opens on
+Hidden. The same two choices are in **Settings**, **General**, **Defaults**, under
+**Theme**. Pinning one group in the list leaves a mix, and then neither choice is
+pressed; pressing one writes it for every group again. The row reads the groups in
+the list: pin every one and it reads Always shown, un-pin every one and it reads
+Hidden, whatever you chose before.
 
 ### The Services overlay
 

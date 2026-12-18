@@ -2067,14 +2067,26 @@ jobs:
   # 113 = 204.8, rounded up). The Services spec's same lost-session part on a folded bar
   # (2.1.3-beta.40, STAT40 PR 2: a ninth test, bound 90 s: 1.5 min) makes the checks 114.5,
   # so 160, 192 and 207 (45 + 114.5 = 159.5, rounded up; 45 + 3.5 + 29 + 114.5 = 192;
-  # 45 + 46.8 + 114.5 = 206.3, rounded up).
+  # 45 + 46.8 + 114.5 = 206.3, rounded up). Three specs the job runs had not been
+  # counted (2.1.3-beta.40, the merge check of the title bar statuses fold): the title
+  # bar statuses shots (a start hook bound 150 s, and eight tests and a close hook at
+  # the describe's 90 s: 16 min), the Agent tools page shots (a start hook bound 180 s,
+  # a close hook and five tests bound 120 s: 15 min) and the strip layout check at 1280
+  # (seven slots with a bound of their own, four at the config's 30 s: 10 min). They
+  # make the checks 155.5, so 201, 233 and 248 (45 + 155.5 = 200.5, rounded up;
+  # 45 + 3.5 + 29 + 155.5 = 233; 45 + 46.8 + 155.5 = 247.3, rounded up). The title bar
+  # statuses spec's setup page and Settings row (2.1.3-beta.40, STAT40 PR 3: two more
+  # tests, one bound 240 s for the second start of the app and one 120 s, so ten tests
+  # and nine slots at the describe's 90 s: 22 min, not 16) make the checks 161.5, so
+  # 207, 239 and 254 (45 + 161.5 = 206.5, rounded up; 45 + 3.5 + 29 + 161.5 = 239;
+  # 45 + 46.8 + 161.5 = 253.3, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 207 || inputs.snap_e2e_paste == 'probe' && 192 || 160 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 254 || inputs.snap_e2e_paste == 'probe' && 239 || 207 }}
     permissions:
       contents: read
     strategy:

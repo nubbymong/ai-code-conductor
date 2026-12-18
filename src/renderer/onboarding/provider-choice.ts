@@ -49,6 +49,15 @@ export function onlyAssistantInUse(s: ProviderChoiceView): OnlyAssistant {
   return null
 }
 
+/** The harness id of each assistant in use, Claude Code's first: the id of the title bar's group for each (the pins are saved by
+ *  it, and the bar draws the groups in this order). */
+export function harnessesInUse(s: ProviderChoiceView): string[] {
+  const out: string[] = []
+  if (usesClaude(s)) out.push('claude')
+  if (usesCodex(s)) out.push('codex')
+  return out
+}
+
 /** Both keys a choice saves. */
 export function choiceSettings(choice: AssistantsChoice): { claudeEnabled: boolean; codexEnabled: boolean } {
   return { claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' }

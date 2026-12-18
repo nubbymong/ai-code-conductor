@@ -45,6 +45,12 @@ const APP_VERSION = JSON.parse(
  *    least one page, which the showcase test below needs. Moving PREV_VERSION
  *    to the release before the running one keeps that true.
  *
+ * 4. 2.1.3-beta.40 (STAT40, PR 3): the Title bar statuses page is a step that is new since 2.1.3-beta.40 and gated by nothing, so
+ *    every PREV_VERSION below it sees it after the notes, and no PREV_VERSION on this line can be at or past it while the
+ *    build is still below it. The notes are therefore no longer the last page of this run: the last test walks them, then the
+ *    page that follows (its Continue ends the run). Once a build after 2.1.3-beta.40 ships, PREV_VERSION can be set to
+ *    '2.1.3-beta.40' and the walk goes back to the notes alone.
+ *
  * Bump this when ANY trigger fires: a later step ships with a newer
  * `sinceVersion` (the frozen table in tests/unit/renderer/onboarding-registry.test.ts
  * is where you will see it change), OR this build crosses into a new release
@@ -193,13 +199,13 @@ test('the resume prompt does not paint over it', async () => {
   await expect(page.locator('#resume-sessions-heading')).toHaveCount(0)
 })
 
-test('paging to the last showcase page ends the run and hands over to resume', async () => {
+test('paging to the last showcase page, then the Title bar statuses page, ends the run and hands over to resume', async () => {
   // Advance through the showcase with the footer CTA. On every inner page it
-  // reads "Next →"; on the LAST page it becomes the run-ending label. Because
-  // PREV_VERSION leaves the notes as the only step, that label is "Continue"
-  // (the harness passes it when the page ends the run) — which is also the
-  // guard on PREV_VERSION's coupling: a setup step slipping in after the notes
-  // would make this read "Set it up →" instead.
+  // reads "Next →"; on the LAST page it says what follows. When the notes are
+  // the only page of the run that label is "Continue" (the harness passes it
+  // when the page ends the run); 2.1.3-beta.40 added the Title bar statuses
+  // page after them for every PREV_VERSION below it, so it reads "Set it up →"
+  // and the page that follows ends the run (see PREV_VERSION above).
   const cta = page.locator('.ob-root .cta')
   // Bound the walk by the actual page count (summary + showcases), not a magic
   // number, and settle each click with a web-first assertion so the read is
@@ -213,8 +219,10 @@ test('paging to the last showcase page ends the run and hands over to resume', a
     // state): wait for the page to actually advance, i.e. dot i+1 is now active.
     await expect(dots.nth(i + 1)).toHaveClass(/(^|\s)on(\s|$)/)
   }
-  await expect(cta).toHaveText('Continue')
+  await expect(cta).toHaveText('Set it up →')
   await cta.click()
+  await expect(page.locator('[data-ux-id="statuses-heading"]')).toHaveText('Title bar statuses')
+  await page.getByTestId('statuses-continue').click()
   await expect(page.locator('.ob-root')).toHaveCount(0, { timeout: 10000 })
   // The saved session seeded above is now the pending decision — and this is
   // also what proves the resume assertion above was not vacuous: the prompt DOES

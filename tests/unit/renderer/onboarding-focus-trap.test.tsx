@@ -32,6 +32,7 @@ import { resolve } from 'node:path'
 vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', async () => ({ WhatsNewV2Step: (await import('./onboarding-flow-stubs')).WhatsNewStub }))
 vi.mock('../../../src/renderer/onboarding/WelcomeStep', async () => ({ WelcomeStep: (await import('./onboarding-flow-stubs')).stub('welcome') }))
 vi.mock('../../../src/renderer/onboarding/CommandBarStep', async () => ({ CommandBarStep: (await import('./onboarding-flow-stubs')).stub('commandBar') }))
+vi.mock('../../../src/renderer/onboarding/StatusesStep', async () => ({ StatusesStep: (await import('./onboarding-flow-stubs')).stub('statuses') }))
 vi.mock('../../../src/renderer/onboarding/FindClaudeStep', async () => ({ FindClaudeStep: (await import('./onboarding-flow-stubs')).stub('findClaude') }))
 vi.mock('../../../src/renderer/onboarding/CompatibilityStep', async () => ({ CompatibilityStep: (await import('./onboarding-flow-stubs')).stub('compatibility') }))
 vi.mock('../../../src/renderer/onboarding/AccountsStep', async () => ({ AccountsStep: (await import('./onboarding-flow-stubs')).stub('accounts') }))

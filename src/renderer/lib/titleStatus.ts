@@ -18,6 +18,8 @@
  *    comes back.
  */
 
+import { harnessesInUse, type ProviderChoiceView } from '../onboarding/provider-choice'
+
 /** A part's state, by its dot: fine, checking, needs a look, down, or off (a ring: nothing to be well or not). */
 export type PartTone = 'ok' | 'wait' | 'warn' | 'down' | 'off'
 
@@ -51,6 +53,42 @@ export function isPinned(pins: Pins, id: string): boolean {
   if (typeof own === 'boolean') return own
   const rest = pins?.['*']
   return typeof rest === 'boolean' ? rest : false
+}
+
+/** The id of the app's own group (the lost session, Services, Sentinel): the first on the bar, and always there. */
+export const APP_STATUS_GROUP = 'aicc'
+
+/**
+ * The groups the bar has now, by id: the app's own, then one for each assistant in use, in the bar's order. The setup page and
+ * the Settings row read the pins over these (choiceOfPins), and the title bar draws exactly these.
+ */
+export function statusGroupIdsOn(settings: ProviderChoiceView): string[] {
+  return [APP_STATUS_GROUP, ...harnessesInUse(settings)]
+}
+
+/**
+ * The two answers the setup page and the Settings row give (2.1.3-beta.40, PR 3): every group on the bar, or every group
+ * folded into the Statuses button. Each is one default and no pin of a group (`pinsOfChoice`), so the pair names no group.
+ */
+export type PinsChoice = 'hidden' | 'shown'
+
+/** What a choice writes: the default alone, which replaces any pin of a group. */
+export function pinsOfChoice(choice: PinsChoice): Record<string, boolean> {
+  return { '*': choice === 'shown' }
+}
+
+/**
+ * The choice these pins are over the groups the bar has (`groupIds`: statusGroupIdsOn), or null for a user's own mix. Each
+ * group reads as the bar draws it (its own pin, else the default, else hidden): all on the bar is shown, none is hidden, and
+ * anything else is neither. It is the groups that are read and not the keys the pins hold: the default is no group of its
+ * own, and a pin kept for a group that is not on (an assistant since switched off) says nothing about the bar. A bar with no
+ * group reads as its default alone.
+ */
+export function choiceOfPins(pins: Pins, groupIds: readonly string[]): PinsChoice | null {
+  const pinned = (groupIds.length > 0 ? groupIds : ['*']).map((id) => isPinned(pins, id))
+  if (pinned.every((p) => p)) return 'shown'
+  if (pinned.every((p) => !p)) return 'hidden'
+  return null
 }
 
 /** Whether `part` of `group` is on the bar. A group that is off draws nothing anywhere. */

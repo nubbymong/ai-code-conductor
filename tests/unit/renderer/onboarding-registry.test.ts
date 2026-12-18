@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { STEPS } from '../../../src/renderer/onboarding/steps'
 
 describe('onboarding registry', () => {
-  it('has 15 steps in the locked order', () => {
+  it('has 16 steps in the locked order', () => {
     // github precedes statusline (user call 2026-07-01): the status-line
     // page's Copilot preview element only exists once the meter is enabled.
     // commandBar follows welcome (2026-08-22, #382): the one-row bar page,
@@ -11,8 +11,9 @@ describe('onboarding registry', () => {
     // account page and replaces the legacy codex and codexSignIn pages.
     // WP2 commit 6f: helloCodex, the Codex introduction, follows codexSetup.
     // 2.1.3-beta.38 (the upgrade migration): machinesMove, straight after the notes.
+    // 2.1.3-beta.40 (STAT40, PR 3): statuses, the Title bar statuses choice, follows commandBar: both are "what the bar does" pages.
     expect(STEPS.map((s) => s.id)).toEqual([
-      'whatsNewV2', 'machinesMove', 'welcome', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts',
+      'whatsNewV2', 'machinesMove', 'welcome', 'assistants', 'commandBar', 'statuses', 'findClaude', 'compatibility', 'accounts',
       'codexSetup', 'helloCodex', 'github', 'statusline', 'builtinTools',
       'transparency', 'finish',
     ])
@@ -46,6 +47,7 @@ describe('onboarding registry', () => {
       welcome: '2.0.0',
       assistants: '2.1.1',
       commandBar: '2.1.0-beta.17',
+      statuses: '2.1.3-beta.40',
       findClaude: '2.0.0',
       compatibility: '2.0.0',
       accounts: '2.0.0',
@@ -88,6 +90,16 @@ describe('onboarding registry', () => {
     // Codex introduction reaches upgraders as the one-time takeover instead.
     expect(STEPS.filter((s) => s.freshInstallOnly).map((s) => s.id)).toEqual(['assistants', 'codexSetup', 'helloCodex'])
     for (const s of STEPS.filter((x) => x.freshInstallOnly)) expect(s.requiresSetup, s.id).toBe(false)
+  })
+
+  it("the Title bar statuses page reaches upgraders too: not fresh-install only, and not a page that makes anyone due", () => {
+    // An upgrader's pins were migrated to the bar they know ({'*': true}) without asking; this page is the one place the
+    // choice is asked, so it must reach them (stepsNewSince leaves freshInstallOnly steps out), and, as every page that
+    // is new since a release, it must not re-open the flow for someone who finished it (requiresSetup false).
+    const step = STEPS.find((s) => s.id === 'statuses')!
+    expect(step.freshInstallOnly).toBeFalsy()
+    expect(step.requiresSetup).toBe(false)
+    expect(step.when).toBeUndefined()
   })
 
   it('the legacy Codex pages have left the flow', () => {

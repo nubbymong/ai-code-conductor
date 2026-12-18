@@ -83,7 +83,7 @@ afterEach(async () => {
 
 /** A terminal through one fake holder. `local`: a tab's own terminal on this
  *  computer (the driver restarts it when lost); not `local`: a tab's on another machine. */
-function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; attachThrows?: Error; adopt?: boolean; startsNothing?: boolean } = {}): Rig {
+function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; attachThrows?: Error; adopt?: boolean; startsNothing?: boolean; takenAfterAttachReply?: boolean } = {}): Rig {
   const store = mkdtempSync(join(tmpdir(), 'aicc-link-retry-'))
   folders.push(store)
   const app = `abcdef0123456789abcdef${String(n++ % 100).padStart(2, '0')}`
@@ -117,7 +117,16 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows
       ;(conn as unknown as { request: typeof request }).request = (msg, ...rest) => (
         fail.attach && msg.t === 'term.attach' ? Promise.reject(fail.attach)
           : fail.launch && msg.t === 'term.launch' ? Promise.reject(fail.launch)
-            : request(msg, ...rest)
+            // Another connection takes the terminal right after the holder's reply to the attach: its notice (the one the holder
+            // sends the older connection, which the connection hands up as a 'notice' of code 'replaced', so the terminal's own
+            // handler marks it taken, as in production) and the close come before the attach is read as done.
+            : o.takenAfterAttachReply && msg.t === 'term.attach'
+              ? request(msg, ...rest).then((reply) => {
+                (conn as unknown as { emit: (event: string, ...args: unknown[]) => boolean }).emit('notice', 'replaced', 'a newer connection attached to this terminal')
+                conn.close()
+                return reply
+              })
+              : request(msg, ...rest)
       )
       return conn
     },
@@ -135,7 +144,8 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows
     spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\work', env: { Path: 'C:\\Windows' }, cols: 80, rows: 24 },
     driver,
     // A tab restarted over the session its machine kept (Persistent): the terminal takes the holder over.
-    ...(o.adopt ? { adopt: (h.writeRecord(), h.record()) } : {}),
+    // An adopted holder that has launched its program (a holder that outlived the app), so its attach is answered.
+    ...(o.adopt ? { adopt: (o.takenAfterAttachReply && (h.launch = { t: 'term.launch' }, h.child = 'running'), h.writeRecord(), h.record()) } : {}),
   })
   const exits: number[] = []
   p.onData(() => {})
@@ -448,7 +458,7 @@ describe('a tab started again while its machine is down', () => {
   // still down. The old terminal is ending (it says nothing), and the new start starts nothing. Its retry is
   // still open for the tab: the new terminal says gaveup, so the bar reads Unreachable with Reconnect instead of
   // Reconnecting with no button until the tab is closed.
-  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; attachThrows?: Error; adopt?: boolean; startsNothing?: boolean }): Promise<{ said: Said[] }> {
+  async function restarted(second: { holdThrows?: Error; connectThrows?: Error; launchThrows?: Error; attachThrows?: Error; adopt?: boolean; startsNothing?: boolean; takenAfterAttachReply?: boolean }): Promise<{ said: Said[] }> {
     const said = listen()
     const first = rig({ local: false })
     await attached(first)
@@ -554,6 +564,27 @@ describe('a tab started again while its machine is down', () => {
   it('control: a launch whose first attach got no reply in time says gaveup', async () => {
     const { said } = await restarted({ attachThrows: new HolderError('timeout', 'no reply to the attach'), startsNothing: true })
     expect(words(said)).toEqual(['retrying', 'gaveup'])
+  })
+
+  // The merge check's finding: a launch or adopt terminal whose attach got its reply and was then taken by another connection ended
+  // through giveUp with no word, and closeRetry closes only this terminal's own retrying: the retry an earlier terminal of the tab
+  // opened stayed open, and the bar read Reconnecting with no button. Nothing attaches it on its own now: gaveup.
+  it.each([
+    ['launch', false],
+    ['adopt', true],
+  ])('a terminal that starts by %s and that another connection takes right after its attach reply closes the retry an earlier terminal opened: gaveup', async (_name, adopt) => {
+    const { said } = await restarted({ takenAfterAttachReply: true, adopt })
+    expect(words(said)).toEqual(['retrying', 'gaveup'])
+    expect(said[1].n).toBeGreaterThan(said[0].n)
+    expect(said[1].id).toBe(said[0].id)
+  })
+
+  it('control: a terminal taken right after its attach reply, with no retry open for the tab, says nothing', async () => {
+    const said = listen()
+    const r = rig({ local: false, takenAfterAttachReply: true })
+    await tick(120)
+    expect(r.p.isAttached).toBe(false)
+    expect(said).toEqual([])
   })
 
   it('control: a first start whose attach fails, with no retry open for the tab, says nothing (neither word opens one)', async () => {

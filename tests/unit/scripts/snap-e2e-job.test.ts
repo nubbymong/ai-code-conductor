@@ -219,15 +219,20 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const MIN = 60_000
     const config = Number(/^\s*timeout:\s*(\d[\d_]*)/m.exec(read('playwright.config.ts'))?.[1]?.replace(/_/g, ''))
     expect(config, 'the project timeout in playwright.config.ts').toBe(30_000)
-    // One spec file: its hooks and tests, and the bounds they set themselves.
+    // One spec file: its hooks and tests, and the bounds they set themselves. A spec may also bound its whole describe
+    // (`test.describe.configure({ mode: 'serial', timeout })`, once): that is the bound of every slot of the file with none
+    // of its own, a close hook included (a ceiling: a hook that sets none may take the project's, which is shorter).
     const slots = (file: string) => {
       const src = read(file)
-      expect(src, `${file}: a shape this count does not hold for`).not.toMatch(/test\.(beforeEach|afterEach|slow)\(|\.configure\(\{[^}]*timeout/)
+      expect(src, `${file}: a shape this count does not hold for`).not.toMatch(/test\.(beforeEach|afterEach|slow)\(/)
+      const described = [...src.matchAll(/\.configure\(\{[^}]*\btimeout:\s*(\d[\d_]*)/g)].map((m) => Number(m[1].replace(/_/g, '')))
+      expect(described.length, `${file}: more than one describe bound`).toBeLessThanOrEqual(1)
       const hooks = (src.match(/^\s*test\.(beforeAll|afterAll)\(/gm) ?? []).length
       const tests = (src.match(/^\s*test\(/gm) ?? []).length
       const own = [...src.matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
       expect(own.length, `${file}: more bounds than slots`).toBeLessThanOrEqual(hooks + tests)
-      return { hooks, tests, own, ms: own.reduce((a, b) => a + b, 0) + (hooks + tests - own.length) * config }
+      const described0 = described[0]
+      return { hooks, tests, own, described: described0, ms: own.reduce((a, b) => a + b, 0) + (hooks + tests - own.length) * (described0 ?? config) }
     }
     const accounts = slots('tests/e2e/accounts-page.spec.ts')
     expect({ hooks: accounts.hooks, tests: accounts.tests, own: accounts.own }, 'the Accounts spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
@@ -300,6 +305,21 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const crashKeepers = slots('tests/e2e/crash-keepers.spec.ts')
     expect({ hooks: crashKeepers.hooks, tests: crashKeepers.tests, own: crashKeepers.own }, 'the crash keepers spec: four tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 4, own: [480_000, 480_000, 480_000, 240_000] })
     expect(crashKeepers.ms / MIN).toBe(28)
+    // Three more specs the job runs, which the sum left out (found by the merge check of the title bar statuses fold):
+    // the title bar statuses shots (2.1.3-beta.40, STAT40 PR 2: a start hook of 150 s, eight tests and a close hook, the
+    // last ten at the describe's bound of 90 s; PR 3 adds two tests, the setup page's second start of the app with 240 s and
+    // the Settings row with 120 s, so ten tests, three bounds of its own and nine slots at the describe's), the Agent tools page shots (a start hook of 180 s, a close hook of
+    // 120 s, five tests of 120 s) and the strip layout check at 1280 (two hooks and nine tests, seven of them
+    // with a bound of their own: six of 60 s and one of 120 s; the other four slots take the config's).
+    const statuses = slots('tests/e2e/title-bar-statuses.spec.ts')
+    expect({ hooks: statuses.hooks, tests: statuses.tests, own: statuses.own, described: statuses.described }, 'the title bar statuses spec: its start hook with a bound of its own, ten tests (two of them with a bound of their own) and its close hook at the describe\'s bound').toEqual({ hooks: 2, tests: 10, own: [150_000, 240_000, 120_000], described: 90_000 })
+    expect(statuses.ms / MIN).toBe(22)
+    const agentTools = slots('tests/e2e/agent-tools.spec.ts')
+    expect({ hooks: agentTools.hooks, tests: agentTools.tests, own: agentTools.own }, 'the Agent tools spec: both hooks and its five tests, each with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [180_000, 120_000, 120_000, 120_000, 120_000, 120_000, 120_000] })
+    expect(agentTools.ms / MIN).toBe(15)
+    const strip = slots('tests/e2e/session-strip-1280.spec.ts')
+    expect({ hooks: strip.hooks, tests: strip.tests, own: strip.own }, 'the strip layout spec: both hooks and nine tests, seven slots with a bound of their own').toEqual({ hooks: 2, tests: 9, own: [60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 120_000] })
+    expect(strip.ms / MIN).toBe(10)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -334,12 +354,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms
-    expect(checks / MIN).toBe(114.5)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms
+    expect(checks / MIN).toBe(161.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([160, 192, 207])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([207, 239, 254])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -808,6 +828,12 @@ describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', 
     expect(spec).toContain("'title-bar-statuses-readings.json'")
     expect(spec).toContain("'title-bar-statuses-1600.png'")
     for (const prefix of ['statuses-rest', 'statuses-flyout', 'statuses-pinned', 'statuses-provider', 'statuses-sentinel']) expect(spec, prefix).toContain(`'${prefix}'`)
+    // PR 3: the setup page's frames and the Settings row's shots (dark, light, and with a mix of pins).
+    for (const shot of ['statuses-setup-in-1600.png', 'statuses-setup-out-1600.png', 'statuses-setup-out-light-1600.png', 'statuses-settings-row-1600.png', 'statuses-settings-row-light-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
+    // The row follows the groups the bar has: every group un-pinned over an Always shown default reads Hidden, every group pinned
+    // over a Hidden default reads Always shown (the built app's fly-out, not only the unit test's).
+    expect(spec).toContain('every group un-pinned in the fly-out reads Hidden')
+    expect(spec).toContain('every group pinned in the fly-out reads Always shown')
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
@@ -1190,7 +1216,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.
@@ -1228,6 +1254,7 @@ describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s
     expect(dirs).not.toContain(String(step(RUNS[10]).env?.HANG_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[11]).env?.CRASH_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[12]).env?.LOGS_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[13]).env?.STATUSES_E2E_OUT))
     for (const a of dirs.slice(1)) for (const b of dirs.slice(1)) if (a !== b) expect(a.startsWith(`${b}/`), `${a} in ${b}`).toBe(false)
   })
 

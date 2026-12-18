@@ -3294,13 +3294,15 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       opened = await openScriptStream(this.o.runner, this.target, 'bridge', this.values(nonce, record.session), nonce, BRIDGE_OPEN_MS, this.scriptHost)
     } catch (err) {
-      const e = err as Error & { final?: boolean; startError?: string; refused?: string }
+      const e = err as Error & { final?: boolean; startError?: string; refused?: string; sshStop?: boolean }
       if (typeof e.startError === 'string') this.o.log(notStartedLogLine(this.o.machine.host, e.startError))
       // The launcher on the machine refused to start (the folder
       // changed since the hold, or a link came back to one that changed): named
       // as a start names it, and final (openScriptStream).
       if (typeof e.refused === 'string') throw new FinalError(launcherRefusedText(this.o.machine.host, refusalText(e.refused)))
-      throw e.final ? new FinalError(e.message) : e
+      // What ssh itself ends on this computer (a bad line in its configuration, a sign-in refused or cancelled, a host key
+      // that does not match) is final and is no answer of the machine's: a reconnect it stops reads gaveup, as a launch does.
+      throw e.final ? new FinalError(e.message, e.sshStop !== true) : e
     }
     this.linkPid = opened.pid
     const asks = tabs ? this.signals?.asks : undefined

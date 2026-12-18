@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
 import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
+import { useSettingsStore, writePinsChoice, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
@@ -22,6 +22,7 @@ import { SectionLabel } from './ui/SectionLabel'
 import { resolveDefaultPanelTab, type PanelTab } from './sidebar/sessionsPanelState'
 import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
+import { choiceOfPins, statusGroupIdsOn, type PinsChoice } from '../lib/titleStatus'
 import { trackUsage } from '../stores/tipsStore'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
@@ -286,6 +287,7 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                     <option value="system">System -- follow OS preference</option>
                   </select>
                 </Field>
+                <TitleBarStatusesField />
                 <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
                 {/* Both of these are also switchable from the sidebar dock's own
                     right-click menu, which is how most people will turn them off.
@@ -1573,6 +1575,49 @@ function FontSizeTab({ settings, save }: {
         </Field>
       </Section>
     </>
+  )
+}
+
+/**
+ * Title bar statuses (2.1.3-beta.40, STAT40 PR 3): the setup page's choice, changed here: Hidden (every group folded into the
+ * Statuses button) or Always shown (every group on the bar). A press writes what the page writes (writePinsChoice), the one
+ * default over any pin of a group. It reads the pins as the page does: with a user's own mix of pins (a group pinned in the
+ * fly-out) neither choice is pressed, and a press still writes, which is how a mix is given up. It follows the settings, so a
+ * pin pressed in the fly-out moves it. The two choices are drawn as Settings draws its other pick-one choices (Cursor Style):
+ * two buttons that take the room their words need, the pressed one filled and tinted in the accent, neither for a mix.
+ */
+const STATUS_CHOICES: ReadonlyArray<{ value: PinsChoice; label: string }> = [
+  { value: 'hidden', label: 'Hidden' },
+  { value: 'shown', label: 'Always shown' },
+]
+
+function TitleBarStatusesField() {
+  const pins = useSettingsStore((s) => s.settings.statusPins)
+  const claudeEnabled = useSettingsStore((s) => s.settings.claudeEnabled)
+  const codexEnabled = useSettingsStore((s) => s.settings.codexEnabled)
+  const choice = choiceOfPins(pins, statusGroupIdsOn({ claudeEnabled, codexEnabled }))
+  return (
+    <Field label="Title bar statuses">
+      <div role="group" aria-label="Title bar statuses" className="flex gap-1" data-testid="settings-statuses">
+        {STATUS_CHOICES.map((o) => {
+          const on = choice === o.value
+          return (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => { if (!on) void writePinsChoice(o.value) }}
+              className={`px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors focus-ring-strong ${
+                on ? 'bg-blue/20 text-blue border border-blue/30' : 'bg-surface0/60 text-overlay1 border border-surface0/80 hover:text-text'
+              }`}
+              data-testid={`settings-statuses-${o.value}`}
+            >
+              {o.label}
+            </button>
+          )
+        })}
+      </div>
+    </Field>
   )
 }
 
