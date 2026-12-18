@@ -19,7 +19,8 @@ import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
 import LogState from './logs/LogState'
 import Skeleton from './logs/Skeleton'
 import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
-import { DotsButton, ItemMenu, type MenuEntry } from './ui/ItemMenu'
+import { exportNames, runExport, useFlash } from './logs/useConversationActions'
+import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
@@ -38,9 +39,13 @@ const logsIcon = (
 const SEARCH_WAIT_MS = 300
 const NO_HITS: PlacedHit[] = []
 
-/** Menu 43: the page's More. */
-export function logsMenu(act: { deleteAll: () => void }): MenuEntry[] {
-  return [{ id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true }]
+/** Menu 44: the page's More. */
+export function logsMenu(act: { exportAll: () => void; deleteAll: () => void }): MenuEntry[] {
+  return [
+    { id: 'export-all', label: 'Export all', run: act.exportAll },
+    menuRule('rule'),
+    { id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true },
+  ]
 }
 
 /** What the page knows of a conversation it has been shown: its title, and whether it is live now. */
@@ -66,9 +71,13 @@ const refusalOf = (res: DeleteConversationResult | null | undefined): DeleteRefu
 interface Props {
   initialSessionId?: string | null
   onInitialSessionConsumed?: () => void
+  /** Resume has opened a tab: go on to the sessions. */
+  onNavigateToSessions?: () => void
+  /** Open in Tokenomics has chosen a session: go on to Tokenomics. */
+  onOpenTokenomics?: () => void
 }
 
-export default function GlobalLogsView({ initialSessionId, onInitialSessionConsumed }: Props = {}) {
+export default function GlobalLogsView({ initialSessionId, onInitialSessionConsumed, onNavigateToSessions, onOpenTokenomics }: Props = {}) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   const accountAliases = useSettingsStore((s) => s.settings.accountAliases)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
@@ -93,6 +102,8 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const [busy, setBusy] = useState(false)
   const [askFailed, setAskFailed] = useState<DeleteRefusal | null>(null)
   const [linkTaken, setLinkTaken] = useState<string | null>(null)
+  // What the page's own Export all did, in a word (the open conversation says its own).
+  const [flash, say] = useFlash()
   // The page's clock moves once a minute while it is on screen (the age of a live row, Today and Yesterday).
   const [, setTick] = useState(0)
   const seq = useRef(0)
@@ -309,6 +320,12 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     }
   }
   const closeAsk = () => { if (!busy) { setAsk(null); setAskFailed(null) } }
+  // A rename gives the title main answered, at once; the list reads again for its row.
+  const onRenamed = (title: string) => {
+    if (openId === null) return
+    setKnown((k) => withKnown(k, [{ conversationId: openId, title, live: k[openId]?.live ?? false }]))
+    setVersion((v) => v + 1)
+  }
 
   if (loggingEnabled === false) {
     return (
@@ -350,9 +367,16 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           </button>
         )}
       </div>
+      <span className="lg-flash" role="status" data-testid="logs-flash">{flash}</span>
       <DotsButton label="More" expanded={moreAt !== null} onOpen={(el) => setMoreAt((x) => (x ? null : el))} testId="logs-more" className="lg-ib" />
       {moreAt && (
-        <ItemMenu label="Logs" items={logsMenu({ deleteAll: () => setAsk('all') })} at={moreAt} onClose={() => setMoreAt(null)} testId="logs-menu" />
+        <ItemMenu
+          label="Logs"
+          items={logsMenu({ exportAll: () => { void runExport({ all: true, format: 'markdown', names: exportNames() }, say) }, deleteAll: () => setAsk('all') })}
+          at={moreAt}
+          onClose={() => setMoreAt(null)}
+          testId="logs-menu"
+        />
       )}
     </div>
   )
@@ -395,6 +419,9 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
             jumpRequest={jump}
             accountName={accountName}
             onDelete={() => setAsk('one')}
+            onRenamed={onRenamed}
+            onNavigateToSessions={onNavigateToSessions}
+            onOpenTokenomics={onOpenTokenomics}
           />
         ) : (
           <div className="lg-conv">{pending && <Skeleton className="lg-rskel" />}</div>

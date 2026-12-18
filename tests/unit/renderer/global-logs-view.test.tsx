@@ -592,7 +592,7 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
   it('a rename changes the title in the head at once and reads the list again (its row has the new title)', async () => {
     const { container } = await mount(<GlobalLogsView />)
     const reads = groupsFn.mock.calls.length
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     await click(menuItem('Rename…')!)
     const input = container.querySelector('[data-testid="logs-conversation"] h2 input') as HTMLInputElement
     await act(async () => {
@@ -600,6 +600,8 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
       input.dispatchEvent(new Event('input', { bubbles: true }))
       await wait(5)
     })
+    // main now holds the name: the list's rows say it too
+    conversationsFn.mockImplementation(async ({ by, key }: { by: string; key: string }) => (rowsOf(by, key) as Array<{ conversationId: number }>).map((r) => (r.conversationId === 2 ? { ...r, title: 'My name' } : r)))
     await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(40) })
     expect(renameConversation).toHaveBeenCalledWith({ conversationId: 2, name: 'My name' })
     expect(openTitle(container)).toBe('My name')
@@ -616,7 +618,7 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     const selectSession = vi.fn(async () => {})
     useTokenomicsStore.setState({ selectSession } as any)
     const { container } = await mount(<GlobalLogsView onNavigateToSessions={goSessions} onOpenTokenomics={goTokenomics} />)
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     await click(menuItem('Open in Tokenomics')!)
     expect(selectSession).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333')
     expect(goTokenomics).toHaveBeenCalledTimes(1)
@@ -626,7 +628,7 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
 
 describe('GlobalLogsView: delete', () => {
   const openMore = async (container: HTMLElement) => {
-    const more = container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]') as HTMLElement
+    const more = container.querySelector('[data-testid="logs-conversation-more"]') as HTMLElement
     await click(more)
   }
 
@@ -871,7 +873,7 @@ describe('GlobalLogsView: what a match and a link carry', () => {
     await typeInto(searchBox(container), 'needle')
     await click(allById(container, 'log-hit')[0])
     expect(openTitle(container)).toBe('Working now')
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     expect(menuItem('Delete')!.getAttribute('aria-disabled')).toBe('true')
   })
 
@@ -880,7 +882,7 @@ describe('GlobalLogsView: what a match and a link carry', () => {
     const { container } = await mount(<GlobalLogsView initialSessionId="s77" />)
     expect(hook.scopes.at(-1)).toEqual({ conversationId: 77 })
     expect(openTitle(container)).toBe('Running session')
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     expect(menuItem('Delete')!.getAttribute('aria-disabled')).toBe('true')
   })
 
@@ -917,7 +919,7 @@ describe('GlobalLogsView: what a match and a link carry', () => {
 
 describe('GlobalLogsView: a delete that is refused', () => {
   const openDialog = async (container: HTMLElement) => {
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     await click(menuItem('Delete')!)
     return document.querySelector('[role="dialog"]') as HTMLElement
   }
