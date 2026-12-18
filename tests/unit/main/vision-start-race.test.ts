@@ -1,0 +1,416 @@
+/**
+ * A browser start that is overtaken (vision-manager launchBrowser). A start
+ * awaits the end of the previous browser, the freeing of the debug port and,
+ * on Windows, the session helper's answer, before it records its browser. A
+ * quit, a Stop or the Vision setting switched off that lands during those
+ * awaits finds nothing tracked to end, and the start then goes on and leaves a
+ * headless browser running. A newer start that overlaps it overwrote its
+ * tracking the same way.
+ *
+ * Here each of those lands at two points, with the awaits held open by the
+ * fake OS: while the start is still before the helper (nothing may be started),
+ * and, on Windows, while the helper has started the browser and its answer is
+ * not read yet (that browser must be ended at once, by its own pid and
+ * creation time, and no record may say it runs). A control lands nothing.
+ *
+ * child_process, fs, net and Electron are replaced and the OS is a fake process
+ * table behind the injected OwnerPorts: nothing here starts a program.
+ */
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import * as path from 'path'
+import * as nodeOs from 'os'
+import type { OwnerPorts } from '../../../src/main/vision-browser-owner'
+
+interface Gate { promise: Promise<void>; release: () => void }
+
+const sys = vi.hoisted(() => {
+  const makeGate = (): { promise: Promise<void>; release: () => void } => {
+    let release: () => void = () => {}
+    const promise = new Promise<void>((resolve) => { release = resolve })
+    return { promise, release }
+  }
+  return {
+    makeGate,
+    platform: 'win32' as NodeJS.Platform,
+    present: new Set<string>(),
+    /** Running processes: pid -> creation time. */
+    procs: new Map<number, string>(),
+    nextPid: 5000,
+    nextCreated: 134078000000000000,
+    /** The user data folder: a real temp folder of this test, where the record goes. */
+    userData: '',
+    /** Holds every probe of the debug port until released: the start waits before the helper. */
+    portGate: null as null | { promise: Promise<void>; release: () => void },
+    /** How many probes of the debug port are held. */
+    parked: 0,
+    /** Holds the helper's answer once it has started the browser. */
+    helperGate: null as null | { promise: Promise<void>; release: () => void },
+    /** Holds the Nth run of a program (the helper's end mode) until released. */
+    runGate: null as null | { promise: Promise<void>; release: () => void },
+    runGateAt: 0,
+    runCount: 0,
+    /** What the Vision switch reads. */
+    wanted: true,
+    execFiles: [] as Array<{ file: string; args: string[] }>,
+    spawns: [] as Array<{ executable: string; args: string[] }>,
+    runs: [] as Array<{ file: string; args: string[] }>,
+    signals: [] as Array<[number, string]>,
+  }
+})
+const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }))
+
+vi.mock('child_process', async () => {
+  const { EventEmitter: EE } = await import('events')
+  return {
+    // The helper's start mode: the browser runs from here on; the answer comes
+    // at once, or when a test lets it.
+    execFile: (file: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
+      sys.execFiles.push({ file, args })
+      const pid = sys.nextPid++
+      const created = String(sys.nextCreated += 10)
+      sys.procs.set(pid, created)
+      const answer = () => cb(null, `{"pid":${pid},"created":"${created}"}\r\n`, '')
+      if (sys.helperGate) void sys.helperGate.promise.then(answer)
+      else setImmediate(answer)
+      return new EE()
+    },
+    spawn: (executable: string, args: string[]) => {
+      sys.spawns.push({ executable, args })
+      const pid = sys.nextPid++
+      sys.procs.set(pid, String(sys.nextCreated += 10))
+      return Object.assign(new EE(), { pid, exitCode: null, signalCode: null, unref: () => {}, kill: () => { sys.procs.delete(pid); return true } })
+    },
+    execFileSync: () => { throw new Error('test: execFileSync must not run') },
+  }
+})
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>()
+  const existsSync = (p: string) => sys.present.has(p)
+  return { ...actual, existsSync, default: { ...actual, existsSync } }
+})
+// Nothing listens; the probe answers at once, or when a test lets it.
+vi.mock('net', () => ({
+  Socket: class {
+    private handlers: Record<string, (arg?: unknown) => void> = {}
+    setTimeout() { /* noop */ }
+    once(ev: string, cb: (arg?: unknown) => void) { this.handlers[ev] = cb; return this }
+    connect() {
+      const refused = () => this.handlers['error']?.(new Error('ECONNREFUSED'))
+      if (sys.portGate) { sys.parked++; void sys.portGate.promise.then(refused) } else queueMicrotask(refused)
+    }
+    destroy() { /* noop */ }
+  },
+}))
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: true,
+    getAppPath: () => 'C:\\AICC\\resources\\app.asar',
+    getPath: (name: string) => {
+      if (name !== 'userData' || sys.userData === '') throw new Error(`test: no ${name} folder`)
+      return sys.userData
+    },
+  },
+  BrowserWindow: class {},
+  nativeImage: {},
+}))
+vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 19333, startBrowserAtBoot: vi.fn(async () => {}) }))
+vi.mock('../../../src/main/conductor-tools-switch', () => ({
+  readConductorToolSwitches: () => ({ master: true, switches: {} }),
+  visionBrowserWanted: () => sys.wanted,
+}))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res' }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: log.error, logWarn: vi.fn() }))
+
+const {
+  launchBrowser, killSpawnedBrowser, stopGlobalVision, startGlobalVision, maybeAutoRelaunchBrowser,
+  _setVisionOwnerPortsForTest, _setCdpForTest, _resetAutoRelaunchForTest,
+} = await import('../../../src/main/vision-manager')
+const { startVisionAtBoot, applyVisionSwitch, _resetVisionSwitchForTest } = await import('../../../src/main/vision-switch')
+const { _forgetCheckedHelperCopyForTest } = await import('../../../src/main/session-helper/install')
+const realFs = await vi.importActual<typeof import('fs')>('fs')
+
+const RESOURCES = 'C:\\AICC\\resources'
+const HELPER = path.join(RESOURCES, 'helper', 'aicc-helper.exe')
+const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+const LINUX_CHROME = '/usr/bin/google-chrome'
+/** A process of another program that happens to be running: nothing may end it. */
+const BYSTANDER = 9001
+const BYSTANDER_CREATED = '134078999999999990'
+
+/** The fake OS. Only the helper's end mode runs; it ends the pid only while its creation time is the one it is given. */
+function answer(file: string, args: string[]): string {
+  sys.runs.push({ file, args })
+  expect(file, 'only the helper is run').toBe(HELPER)
+  expect(args[0], 'only the end mode is run').toBe('end')
+  const pid = Number(args[args.indexOf('--pid') + 1])
+  const want = args[args.indexOf('--created') + 1]
+  if (sys.procs.get(pid) === want) { sys.procs.delete(pid); return 'ended\r\n' }
+  return 'left\r\n'
+}
+const fakePorts: OwnerPorts = {
+  get platform() { return sys.platform },
+  systemRoot: 'C:\\Windows',
+  run: async (file, args) => {
+    const n = ++sys.runCount
+    if (sys.runGate && n === sys.runGateAt) await sys.runGate.promise
+    await new Promise((res) => setTimeout(res, 1))
+    return answer(file, args)
+  },
+  runSync: (file, args) => answer(file, args),
+  signal: (pid, sig) => { sys.signals.push([pid, sig]); sys.procs.delete(Math.abs(pid)) },
+  exists: () => true,
+  realpath: () => null,
+  sleep: async () => { await new Promise((r) => setTimeout(r, 0)) },
+  sleepSync: () => {},
+  profileLock: () => 'free',
+  pidGone: (pid) => !sys.procs.has(pid),
+}
+
+const realPlatform = process.platform
+const setPlatform = (p: NodeJS.Platform) => {
+  sys.platform = p
+  Object.defineProperty(process, 'platform', { value: p, configurable: true })
+}
+const INSTANCE_ROOTS = ['CCC_DEV_DATA_DIR', 'CCC_E2E_DATA_DIR'] as const
+const savedRoots = Object.fromEntries(INSTANCE_ROOTS.map((n) => [n, process.env[n]]))
+
+beforeAll(() => { (process as unknown as { resourcesPath: string }).resourcesPath = RESOURCES })
+afterAll(() => {
+  delete (process as unknown as { resourcesPath?: string }).resourcesPath
+  for (const name of INSTANCE_ROOTS) {
+    if (savedRoots[name] === undefined) delete process.env[name]
+    else process.env[name] = savedRoots[name]
+  }
+})
+
+beforeEach(async () => {
+  setPlatform('win32')
+  _setVisionOwnerPortsForTest(fakePorts)
+  killSpawnedBrowser() // drop anything tracked by an earlier test
+  _forgetCheckedHelperCopyForTest()
+  _resetVisionSwitchForTest()
+  _resetAutoRelaunchForTest()
+  for (const name of INSTANCE_ROOTS) delete process.env[name]
+  sys.userData = realFs.mkdtempSync(path.join(nodeOs.tmpdir(), 'aicc-vision-race-'))
+  sys.present = new Set([HELPER, CHROME, LINUX_CHROME])
+  sys.procs.clear()
+  sys.procs.set(BYSTANDER, BYSTANDER_CREATED)
+  sys.portGate = null
+  sys.helperGate = null
+  sys.runGate = null
+  sys.runCount = 0
+  sys.parked = 0
+  sys.wanted = true
+  sys.execFiles.length = 0
+  sys.spawns.length = 0
+  sys.runs.length = 0
+  sys.signals.length = 0
+  log.info.mockClear()
+  // The boot's start has been made: the Vision switch last acted on "wanted".
+  await startVisionAtBoot(() => null)
+})
+
+afterEach(() => {
+  sys.portGate?.release()
+  sys.helperGate?.release()
+  sys.runGate?.release()
+  sys.portGate = null
+  sys.helperGate = null
+  Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
+  _setVisionOwnerPortsForTest(null)
+  _setCdpForTest(null)
+  const made = sys.userData
+  sys.userData = ''
+  if (made !== '' && path.basename(made).startsWith('aicc-vision-race-')) realFs.rmSync(made, { recursive: true, force: true })
+})
+
+const recordText = (): string | null => {
+  try { return realFs.readFileSync(path.join(sys.userData, 'vision-started.json'), 'utf8') } catch { return null }
+}
+/** The browsers running now: every process but the bystander. */
+const browsersRunning = (): number[] => [...sys.procs.keys()].filter((pid) => pid !== BYSTANDER)
+
+type Outcome = { ok: true; pid: number } | { ok: false; name: string; message: string }
+/** A start, with its outcome kept as it settles (a rejection is never unhandled). */
+function begin(): Promise<Outcome> {
+  return launchBrowser('chrome', 9222, undefined, true).then(
+    (r): Outcome => ({ ok: true, pid: r.pid }),
+    (e: unknown): Outcome => ({ ok: false, name: String((e as Error)?.name), message: String((e as Error)?.message) }),
+  )
+}
+async function until(cond: () => boolean): Promise<void> {
+  for (let i = 0; i < 400 && !cond(); i++) await new Promise((r) => setImmediate(r))
+  expect(cond(), 'the awaited state came').toBe(true)
+}
+/** Park a start before the helper: its probe of the debug port is held. */
+function holdPort(): Gate { const g = sys.makeGate(); sys.portGate = g; sys.parked = 0; return g }
+/** Park a start at the helper: the browser is started, the answer is not read. */
+function holdHelper(): Gate { const g = sys.makeGate(); sys.helperGate = g; return g }
+
+/** What overtakes a start: each as the app makes it. */
+const OVERTAKES: Array<[string, () => Promise<void>]> = [
+  // before-quit: stopGlobalVision (not awaited) and the synchronous end, as index.ts does.
+  ['an app quit', async () => { const stopping = stopGlobalVision(); killSpawnedBrowser(); await stopping }],
+  // the exits that cannot wait (update install, SIGTERM): the synchronous end alone.
+  ['a hard exit', async () => { killSpawnedBrowser() }],
+  ['a Stop', async () => { await stopGlobalVision() }],
+  // The Vision switch turned off: the acting half of the switch stops the browser.
+  ['the Vision setting switched off', async () => { sys.wanted = false; await applyVisionSwitch(() => null) }],
+]
+
+describe('Windows: a start through the session helper that nothing overtakes (control)', () => {
+  it('starts the browser, tracks it and records it', async () => {
+    const outcome = await begin()
+    expect(outcome.ok).toBe(true)
+    expect(sys.execFiles).toHaveLength(1)
+    expect(browsersRunning()).toHaveLength(1)
+    expect(recordText()).toBe(`{"pid":${browsersRunning()[0]},"created":"${sys.procs.get(browsersRunning()[0])}"}\n`)
+    killSpawnedBrowser()
+    expect(browsersRunning()).toEqual([])
+  })
+})
+
+describe.each(OVERTAKES)('Windows: %s lands during the awaits of a start', (_name, land) => {
+  it('before the helper is asked: nothing is started, no record is made, and the start says it was cancelled', async () => {
+    const gate = holdPort()
+    const start = begin()
+    await until(() => sys.parked > 0)
+    await land()
+    gate.release()
+    const outcome = await start
+    expect(sys.execFiles).toEqual([])
+    expect(sys.spawns).toEqual([])
+    expect(browsersRunning()).toEqual([])
+    expect(recordText()).toBeNull()
+    expect(sys.procs.get(BYSTANDER)).toBe(BYSTANDER_CREATED)
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+  })
+
+  it('while the helper has started the browser and its answer is not read: that browser is ended at once, by its pid and creation time, and no record is made', async () => {
+    const gate = holdHelper()
+    const start = begin()
+    await until(() => sys.execFiles.length === 1)
+    const started = browsersRunning()
+    expect(started).toHaveLength(1)
+    await land()
+    gate.release()
+    const outcome = await start
+    expect(browsersRunning()).toEqual([])
+    expect(recordText()).toBeNull()
+    expect(sys.procs.get(BYSTANDER)).toBe(BYSTANDER_CREATED)
+    // Ended through the helper's end mode, for the pid and creation time this start made; never by its pid alone.
+    expect(sys.runs.filter((r) => r.args.includes('--pid')).every((r) => r.args[r.args.indexOf('--pid') + 1] === String(started[0]))).toBe(true)
+    expect(sys.signals).toEqual([])
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    // A quit after it has nothing left to end.
+    sys.runs.length = 0
+    killSpawnedBrowser()
+    expect(sys.runs).toEqual([])
+  })
+})
+
+describe('Windows: a newer start overtakes an older one', () => {
+  it('before the helper: only the newer one starts a browser, and the record names it', async () => {
+    const gate = holdPort()
+    const first = begin()
+    await until(() => sys.parked === 1)
+    const second = begin()
+    await until(() => sys.parked === 2)
+    gate.release()
+    const [a, b] = await Promise.all([first, second])
+    expect(b.ok).toBe(true)
+    expect(a).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(sys.execFiles).toHaveLength(1)
+    expect(browsersRunning()).toEqual([(b as { pid: number }).pid])
+    expect(recordText()).toBe(`{"pid":${(b as { pid: number }).pid},"created":"${sys.procs.get((b as { pid: number }).pid)}"}\n`)
+    killSpawnedBrowser()
+    expect(browsersRunning()).toEqual([])
+  })
+
+  it('while the older one waits for the helper: its browser is ended, the newer one runs, and the record names the newer one', async () => {
+    const gate = holdHelper()
+    const first = begin()
+    await until(() => sys.execFiles.length === 1)
+    const olderPid = browsersRunning()[0]
+    const second = begin()
+    await until(() => sys.execFiles.length === 2)
+    gate.release()
+    const [a, b] = await Promise.all([first, second])
+    expect(b.ok).toBe(true)
+    expect(a).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(browsersRunning()).toEqual([(b as { pid: number }).pid])
+    expect(browsersRunning()).not.toContain(olderPid)
+    expect(recordText()).toBe(`{"pid":${(b as { pid: number }).pid},"created":"${sys.procs.get((b as { pid: number }).pid)}"}\n`)
+    killSpawnedBrowser()
+    expect(browsersRunning()).toEqual([])
+  })
+})
+
+describe('Windows: a start that waits for the previous browser to end', () => {
+  // The older start's end of the previous browser is slow (a held answer); a
+  // newer start runs through and starts its browser, which the record names.
+  // The older one must not then go on to free the port: its end of the
+  // recorded browser would end the newer start's browser.
+  it('is overtaken by a newer start: it does not end the browser the newer start made', async () => {
+    const before = await begin()
+    expect(before.ok).toBe(true)
+    sys.runCount = 0
+    sys.runGate = sys.makeGate()
+    sys.runGateAt = 1
+    const older = begin()
+    await until(() => sys.runCount === 1)
+    const newer = await begin()
+    expect(newer.ok).toBe(true)
+    sys.runGate.release()
+    const outcome = await older
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    const made = (newer as { pid: number }).pid
+    expect(browsersRunning()).toEqual([made])
+    expect(recordText()).toBe(`{"pid":${made},"created":"${sys.procs.get(made)}"}\n`)
+    killSpawnedBrowser()
+    expect(browsersRunning()).toEqual([])
+  })
+})
+
+describe('the heartbeat relaunch that a Stop overtakes', () => {
+  it('a relaunch started by the heartbeat is cancelled by a Stop before it starts the browser', async () => {
+    _setCdpForTest(() => Promise.reject(new Error('no browser')))
+    await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
+    const gate = holdPort()
+    expect(maybeAutoRelaunchBrowser(9222)).toBe(true)
+    await until(() => sys.parked > 0)
+    await stopGlobalVision()
+    gate.release()
+    // Let the cancelled relaunch settle.
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+    expect(sys.execFiles).toEqual([])
+    expect(browsersRunning()).toEqual([])
+    expect(recordText()).toBeNull()
+  })
+})
+
+describe.each([['linux', LINUX_CHROME], ['darwin', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']] as const)('%s: the plain spawn', (platform, chrome) => {
+  beforeEach(() => {
+    setPlatform(platform)
+    sys.present = new Set([HELPER, chrome])
+  })
+
+  it('a start that nothing overtakes spawns the browser (control)', async () => {
+    const outcome = await begin()
+    expect(outcome.ok).toBe(true)
+    expect(sys.spawns).toHaveLength(1)
+    killSpawnedBrowser()
+  })
+
+  it.each(OVERTAKES)('%s lands during its awaits: nothing is spawned', async (_name, land) => {
+    const gate = holdPort()
+    const start = begin()
+    await until(() => sys.parked > 0)
+    await land()
+    gate.release()
+    const outcome = await start
+    expect(sys.spawns).toEqual([])
+    expect(browsersRunning()).toEqual([])
+    expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+  })
+})
