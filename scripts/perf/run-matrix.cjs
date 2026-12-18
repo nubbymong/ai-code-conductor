@@ -105,6 +105,9 @@ const DAY = Object.freeze({
   readAt: '5,30',
   restMinutes: 10,
 })
+/** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
+const FOCUS_SETTLE = 30
+const FRAMES_SEC = 5
 /** What draws the window (--drawing): the probes' load and counters, busy tabs only, nothing else of the probes' plan. */
 const DRAWING = Object.freeze({
   defaults: Object.freeze({ n: '1,10', settle: 60, window: 60, modeSettle: 60, profileAt: 'none', abAt: 'none', ablate: 'none', load: 'status=2,chunks=30,profile-mb=2.5,profile-every=10', focusAt: 'none', fillAt: 'none', starts: 0 }),
@@ -118,9 +121,6 @@ const DRAW_COUNT_SEC = 4
 /** The probes' busy windows count the same frames for longer: the guard holds a build to a tenth of a figure that comes and goes. */
 const DRAW_PROBES_COUNT_SEC = 20
 const DRAW_CAUSES_SEC = 3
-/** A focus window settles this long after the focus changes; then 5 s of frame tracing. */
-const FOCUS_SETTLE = 30
-const FRAMES_SEC = 5
 /** A cold start: the process-start watcher listens this long (the app's first 20 s, the launcher's
  *  own start before it, and a margin), and the app is stopped after it. */
 const START_WINDOW_SEC = 20
