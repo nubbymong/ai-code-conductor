@@ -23,7 +23,7 @@ import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunningNow, quitApp, readAppEnd, taskkillPids, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading } from './app-end'
+import { listRunningNow, noEndLines, quitApp, readAppEnd, taskkillPids, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading } from './app-end'
 import { appLogFromQuit } from './quit-reading'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
@@ -474,6 +474,8 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   } catch {
     /* no log to read: the quit's reading stands alone */
   }
+  // A close nothing ended (neither quit): where the teardown got to, once, so the next run names the step it stopped at.
+  if (quit.how === 'no end') for (const line of noEndLines(log)) console.warn(line)
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
   // Retry across the brief window where a just-killed shell's handle (or
   // Windows' own conhost teardown) hasn't released the directory yet; on final

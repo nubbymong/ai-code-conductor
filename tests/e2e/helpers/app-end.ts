@@ -159,13 +159,25 @@ export async function quitApp(q: AppQuit): Promise<QuitReading> {
   const ended = await q.watch.wait(QUIT_SECOND_WAIT_MS) || hasExited(child)
   const ms = since()
   if (!ended) {
-    q.say(`[app-end] quit: no end in ${ms} ms: the tree kill ends it`)
+    const first = sent.threw === undefined ? `was not answered in ${QUIT_FIRST_WAIT_MS} ms` : sent.threw ? 'threw' : 'was sent'
+    q.say(`[app-end] quit: no end in ${ms} ms (the first quit ${first}): the tree kill ends it`)
     return { how: 'no end', ms }
   }
   // The quit's own return comes a moment after the app's close; not waited for longer than that.
   await settled(second, QUIT_RETURN_WAIT_MS)
   q.say(`[app-end] quit: the first quit ${sent.threw === true ? 'did not go through' : `was held for ${held} ms`}; second quit, ended in ${ms} ms`)
   return { how: 'second quit', ms }
+}
+
+/**
+ * The app's log from its quit, as lines to print for a close nothing ended (the lines are scrubbed by the caller): whether the teardown began
+ * ('App quitting...') and how far it got. Printed for those closes only, so a run's log is not buried in a line for each close.
+ */
+export function noEndLines(log: { fromQuit: boolean; lines: readonly string[] }): string[] {
+  const rows = log.lines.map((l) => `[app-end]   ${l}`)
+  if (log.fromQuit) return [`[app-end] app.log from App quitting... (${log.lines.length} lines):`, ...rows]
+  if (log.lines.length === 0) return ['[app-end] app.log has no App quitting... line and none was read']
+  return [`[app-end] app.log has no App quitting... line: the quit never reached its teardown; the log's last line (${log.lines.length} lines):`, ...rows]
 }
 
 /** The processes `taskkill /T` named, ended or not: each line's process and its parent. Read by the numbers alone, as the words are the system's language. */
