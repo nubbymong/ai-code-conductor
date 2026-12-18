@@ -71,11 +71,15 @@ the exit.
   can count it.
 - The capped tab says why, in one line (`noteQuitCapped`, called from gracefulExitPty's cap before the kill),
   unless Enter was typed: `[quit-keys] <session>: the cap ended it without an answer to its background work
-  question: N tries, M reads failed, the question's title was|was not on a screen read`. N is the tries made
-  (at most 5); M the reads that failed (a read that threw, was refused or did not exist, and a check that threw);
-  the last is whether any read held the question's title row (claudeExitQuestionTitleShown). Read it so: every
-  try failed, a tab with no held screen; none failed and the title was on a read, the reader is to look at;
-  none failed and no title, a screen that never showed the question. Never a row of the screen.
+  question: N tries, M reads failed, the question's title was|was not on a screen read, K reads answered`. N is
+  the tries made (at most 5; a read counts when it is started); M the reads that failed (a read that threw, was
+  refused or did not exist, and a check that threw); then whether any read held the question's title row
+  (claudeExitQuestionTitleShown); K the reads that answered (a check that threw on an answered read still
+  counts; a read that failed or threw does not). Read it so: every try failed, a tab with no held screen; none
+  failed and the title was on a read, the reader is to look at; none failed, no title and K equal to N, a screen
+  that never showed the question; K below N with none failed, a holder that had not answered some read by the
+  cap (a loaded quit), which says nothing of the screen. Never a row of the screen. (K is the
+  integration check's NIT: without it, a holder that had not answered looked like a screen that never showed the question.)
 - Codex's keys, Terminal-only tabs (closed at once since 15 Nov), and the 5 s cap are unchanged.
 
 Owner decision (18 Dec): the app answers with choice 1. It also ends the session's scheduled tasks, so they
@@ -112,19 +116,21 @@ run again on resume. The changelog line says so.
 
 ### The quit time now
 
-CI run 50245461821 (head 9033436ef), job "Quit exit question, real Claude Code (windows-2025)", all four
-cases green, ms from the quit's start to the process's exit:
+Job "Quit exit question, real Claude Code (windows-2025)", all four cases green in each run, ms from the quit's
+start to the process's exit. Run 50245461821 (head 9033436ef) is this lane's own; run 50299732429 (head
+ec03119b1) is the aggregate's, after the check's changes (the screen read count, the app's status line and hook
+set for the background shell case):
 
-| case | before (today's keys) | now |
-| --- | --- | --- |
-| idle, no background work | 381 and 392 ms, code 0 (run 50233665447) | 407 ms, code 0; Enter not typed, the screen not read |
-| a background shell running | not within 8 s, killed (run 50233665447); this run's control: still up at the cap, question on screen, two bash processes and a sleep left running | 993 ms, code 0; Enter typed once; transcript whole; no `/exit` reached the model; the shell's process gone |
-| the same with a 1.2 s SessionEnd hook | - | 2,200 ms, code 0; the hook ran to its end |
+| case | before (today's keys) | run 50245461821 | run 50299732429 |
+| --- | --- | --- | --- |
+| idle, no background work | 381 and 392 ms, code 0 (run 50233665447) | 407 ms, code 0; Enter not typed; reads not counted yet | 428 ms; 0 screen reads (it ended before the first try at 800 ms) |
+| a background shell running | not within 8 s, killed (run 50233665447); this run's control: still up at the cap, question on screen, two bash processes and a sleep left running | 993 ms, code 0; Enter typed once; transcript whole; no `/exit` reached the model; the shell's process gone | 1,038 ms; 1 screen read; run with the app's status line and hook set |
+| the same with a 1.2 s SessionEnd hook | - | 2,200 ms, code 0; the hook ran to its end | 2,273 ms |
 
 So the capped case goes from 5 s plus a kill to about 1 s, ended by the CLI itself, with nothing left
 running. The idle row first said "the screen not read": the case did not count reads then. It does now
-(`screenReads`, printed in the case's line, not asserted), so that row's figure is the process gone at 407 ms,
-before the first try at 800 ms, with Enter not typed; how many reads the quit made is read from the next run. The real app's own number is for the next beta's logs: the quit's "Graceful exit timeout ... force
+(`screenReads`, printed in the case's line, not asserted), and the second run's idle figure is the process gone
+at 428 ms with 0 reads, before the first try at 800 ms. The real app's own number is for the next beta's logs: the quit's "Graceful exit timeout ... force
 killing" line should stop appearing for a tab with background work, and `[quit-keys] ... typed Enter` appears
 in its place.
 
@@ -158,7 +164,10 @@ whatever question is up (a permission question's "Yes"). By the fail-closed rule
 reader (src/shared/claude-screen.ts `readClaudeExitQuestion`) and the new key in `sendExitKeys` need the
 adversarial pass, and the beta.40 aggregate carries it before its pull request to beta. The SSH statusline
 live matrix is not needed: the key goes only to a CLI this computer started, and a tab on another machine is
-skipped by `isRemoteHelperTab`.
+skipped by `isRemoteHelperTab`. One edit is in a file of the matrix's blast radius: d7173231e edits
+pty-manager.ts (gracefulExitPty's cap calls `noteQuitCapped`). It is outside the SSH branch, the sentinel
+parsers and the statusline routing, it only logs, and it returns for an SSH tab, which has no tally; so it is
+outside the matrix's radius.
 
 The adversarial pass is not run by this lane or by the integration check that merged it: it runs on the beta.40
 aggregate before its pull request to beta, and its cut checklist names `readClaudeExitQuestion` and `screenKey`.
@@ -179,9 +188,11 @@ while the run is still the session's own (`live()`); a write that throws is drop
 | `/exit` and Enter (`/exit\r`) | 300 ms | nothing: blind, unchanged. This is the only Enter that is typed with no screen read, and it was there before the lane |
 | Enter (`\r`) through `screenKey` | 800, 1,600, 2,400, 3,200, 4,000 ms | the whole of Claude Code's exit question, read at that time off the tab's own held screen (below) |
 
-The screen-gated Enter is typed at most once per run (`typed` is set before the write; the tries are
+The screen-gated Enter is typed once per `sendExitKeys` call (`typed` is set before the write; the tries are
 independent timers and a read still on its way when the next try starts is not waited for, so two reads can be
-in flight, and the flag keeps the second from typing). Before the read it requires: the run is live, the tab is
+in flight, and the flag keeps the second from typing). A second `session:gracefulExit` call for the same run
+sends the keys again, each Enter still screen-gated; it also replaces the run's tally, so the cap's line then
+counts that call's reads. Before the read it requires: the run is live, the tab is
 not a tab through the session helper on ANOTHER machine, and the run has a holder read (`screenRead`); a tab
 node-pty started has none and is never typed to by this key. After the read it requires the run is still live.
 A read that fails or throws, a check that throws, and a screen of no rows type nothing.
@@ -208,6 +219,30 @@ draw the exact title row, three numbered choices with 1 marked and the hint as i
 question itself; (2) a program that is NOT Claude Code but draws those same rows last on the screen (the CLI
 gone back to a shell that prints them, a full-screen tool) would read true and get one Enter; for a shell that
 is an empty line, for anything else it is one Enter into what runs there, at the quit. What the worst case of a false "true" is: ONE Enter into Claude Code,
-confirming whatever is marked in the question that is up, at the quit, with the cap's kill at 5 s behind it. (2.1.3-beta.40, `npm run changelog` run) is the only surface
+confirming whatever is marked in the question that is up, at the quit, with the cap's kill at 5 s behind it.
+
+User-facing surface sweep: the changelog line (2.1.3-beta.40, `npm run changelog` run) is the only surface
 this needs. No known-issues entry (it was a bug, not a workaround), no tip, no tour or Feature Guide card, no
 README change.
+
+### The integration check's commits
+
+The check of the merged tip (d6b5b6c52 to 11c9dcf65), in order:
+
+- d6b5b6c52 test(quit): a Claude Code question drawn after 2.4 s is answered at the 3.2 s and 4 s tries (red)
+- 61490e4d4 fix(quit): the Claude Code exit question is read again at 3.2 s and 4 s, not only up to 2.4 s
+- bce737434 test(quit): a tab the 5 s cap kills without an answer logs one line of counts (red)
+- d7173231e fix(quit): a tab the 5 s cap kills without an answer logs one line of counts, never a screen row
+- f84b09c9b test(quit): the real-CLI background shell case must run with the app's status line and hook set (red)
+- 7d27336b6 test(quit): the real-CLI background shell case runs with the app's status line and hook set, and counts screen reads
+- b7d555bd0 test(quit): a lone marked Exit and stop tasks with no other choice drawn reads false (kills the >= 1 mutant)
+- 548040085 docs(quit): the 800 ms comment says the screen read decides, and the SSH sentence says no SSH tab is typed into
+- be30ec84d test(quit): pin that the Services stand-in writes held-<pid> only in a terminal and the press waits for it
+- 1e08925ee test(quit): a second session:gracefulExit call must not move the window's give-back later (red)
+- 8b8672be8 fix(quit): a second session:gracefulExit call keeps the first hide's deadline for the window's give-back
+- b9e29dbe1 test(quit): the AppImage relaunch makes no file system call at all (red)
+- 4ff309ab5 fix(quit): the AppImage relaunch names $APPIMAGE as it is and makes no file system call
+- 79401911e test(quit): a launch after the quit teardown ran makes the relaunch at once, not a flag nobody reads (red)
+- 5de818aca fix(quit): a launch after the quit teardown ran makes the relaunch at once, so it is not lost
+- ec03119b1 docs(context): the quit fragments, corrected against the merged tip and the checker's section (#803)
+- 11c9dcf65 fix(quit): pty-manager.ts is back at its line cap after the capped tab's one call
