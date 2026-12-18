@@ -85,28 +85,48 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
 
 - Pull request 4: the Logging settings item of the page's More, and the settings it opens.
 - LOGSR40: Resume of a conversation that ran on another machine (it is off here, with its title).
-- BLOCKED, to be placed by the orchestrator: a Start from this tab on a **Claude** config would open without its
-  words. The Claude branch of the spawn keeps the opening text only for an Ask session
-  (`src/main/pty-manager.ts:1605-1606`, `options?.isAsk === true ? options?.askPrompt : undefined` and the warn
-  beside it), and that file is in the live SSH matrix's blast radius, which this lane does not touch. So the
-  PAGE does not offer it: each harness's local launch declares `carriesStartFrom: true` (`ProviderLocalLaunch`,
-  `providers/types.ts`) when it types or passes the opening text; main reports `canStartFrom` in the resume
-  target (only for a local conversation whose file is gone, and it reads no rows otherwise); the page turns
-  Resume off with `File gone` when the file is gone and the harness does not carry it. The second harness
-  declares it (its argv/composer carriers and the ask-carrier test pin that); Claude's does not, and an
-  app-knowledge known-issues entry says so with a workaround (Export, Copy text, paste into a new tab).
-  **When the pty-manager patch lands** (`options?.isAsk === true || options?.startFrom === true` in both lines,
-  `startFrom?: boolean` on that file's spawn options type, live SSH matrix before merge) the orchestrator must
-  also add `carriesStartFrom: true` to `CLAUDE_LOCAL_LAUNCH` (`providers/claude/local-launch.ts`), delete the
-  known-issues paragraph, and drop "on a Claude Code config it is off" from the changelog line, the README, the
-  User Guide and the `pages` body of app-knowledge.
+- Follow-up, not this lane's (a recheck nit): on the second harness's typed route (the `.cmd` shim) a Start from this
+  tab is not an Ask session, but the ask door (`session-input/index.ts`, `askQuestion`, reached from that harness's local
+  launch) still raises Ask Conductor notices for it: `removed` when the text held emoji, which the door strips, and
+  `not-delivered` for a trust screen at first run or a timeout. They are worded for the Ask dock ("... removed from your
+  question", "Your question was not sent"). The one-line text removes the common refusal, so it is rare now. A Start from
+  this launch's notices should go to its own tab, or be dropped, rather than to the Ask dock; `session-input` is not one
+  of this lane's files.
 
-### ADR-009 note (security-sensitive paths touched; no adversarial pass run, as betas defer it)
+### The beta.40 merge round (what was settled when this lane joined the integration branch)
+
+- **Start from this on a Claude Code config now works** (the lane's BLOCKER, kept off by the lane with a known-issues
+  entry). The live SSH matrix that kept the lane out of `src/main/pty-manager.ts` is retired (the manager has no SSH
+  branch to guard), so the change is made here: the Claude branch keeps `askPrompt` when `options?.isAsk === true ||
+  options?.startFrom === true` (the same fixed sentence still drops it from any other launch), `startFrom?: boolean` is on
+  that file's spawn options type, and `CLAUDE_LOCAL_LAUNCH` (`providers/claude/local-launch.ts`) declares
+  `carriesStartFrom: true`. The words reach Claude by the session's environment (`CCC_ASK_PROMPT`), named by reference
+  after the config's own extra arguments, as an Ask question is. Pinned by `codex-ask-carrier.test.ts` (the builder is
+  given the text for `startFrom` and for no other launch), `claude-launch-seams.test.ts` (the declaration) and
+  `pty-extra-args-order.test.ts` (the launch line keeps the extra arguments and ends on the reference). The known-issues
+  paragraph, and "on a Claude Code config it is off and says File gone", are gone from the changelog line, the README,
+  the User Guide and the `pages` body of app-knowledge. `File gone` stays the state of a harness whose launch does not
+  carry the words (none today).
+- **Export all keeps the Logs page while it runs** (`usePageKeep(exporting)`, and `GlobalLogsView.tsx` is in the closed
+  list of `page-keep.test.tsx`): another page opening hides the page and does not close it, so the count is there on return.
+  A busy answer from main (a run a page opened earlier started) says Exporting for the usual moment and is not kept, so it
+  cannot say it after the run has ended.
+- **A join that merges the open conversation away no longer runs the reader's picked match again**: the page marks the
+  jump it holds `taken`, and the open conversation mounted afresh for the one that took it starts with that request taken.
+- **A conversation opened on a picked match opens its window on that line**: `useWindowedTurns(scope, opening)` reads the
+  jump's two windows as its first read and never the 200-row tail the jump used to throw away. A later match in the open
+  conversation still jumps. This moved `useWindowedTurns.ts:408` of the Logs reading fragment to `:422`.
+- Two test words changed: the Export all fixture is 1,234 saved (a figure that is no count of any install), and the title
+  of the chat transcript's first test says the name is the shared `harnessName` map's and the mark the registry's.
+
+### ADR-009 note (security-sensitive paths touched; no adversarial pass run in the lane, the beta.40 pass on the integration branch carries it)
 
 What changed on a path the policy names: new IPC handlers in main that touch the disk (export files, the
 folder the index holds), the shell (`shell.openPath` on a folder), the clipboard (`clipboard.writeText`) and
 the dialogs (save and open); the pty spawn schema gains `startFrom` (a boolean) and the rule that keeps
-`askPrompt` widens from "Ask" to "Ask or Start from this" (`pty-handlers.ts`, and the other harness's launch file under `src/main/providers/`);
+`askPrompt` widens from "Ask" to "Ask or Start from this" (`pty-handlers.ts`, the Claude branch of PTY spawn in
+`src/main/pty-manager.ts`, and the other harness's launch file under `src/main/providers/`; the last two are PTY spawn, which
+the policy names);
 `Open project folder` refuses a network path (`\\host\share`, `//host/share`), a relative path and a remote
 conversation. Every handler is behind the trusted-sender check, takes a strict schema, and takes an id, never
 a path. One value does travel main to renderer and back to a spawn: Resume's `{ uuid, cwd }` (the newest file's
@@ -114,15 +134,26 @@ session id and project folder, from the index) goes into the pty spawn's existin
 (`pty-handlers.ts`, `resume`) takes the uuid only in the canonical UUID form (it is put into the spawn command
 unquoted, so that regex is the guard) and the cwd as a bounded string used as the working directory, as for a
 restored tab; it is the one place a folder the renderer holds reaches a spawn. New result shapes on the existing channels: `busy` and `failed` (Export all),
-`otherMachine` (Open project folder), `canStartFrom` (resume target); none carries a path. The PTY argv is not built from any of it: the words travel as the existing `askPrompt`, which main
-already carries by environment or by typing through the submit primitive, never in a command line.
+`otherMachine` (Open project folder), `canStartFrom` (resume target); none carries a path.
+
+**The opening text of Start from this is transcript-derived, so untrusted, and it does reach a process command line on
+one route.** It is built in main (`startFromText`, `shared/logs-export.ts`) from the summary the harness kept, else the
+first prompt and the last 20 prompts and replies, flattened to ONE line (no line break or control character, no lone
+surrogate, at most 8,000 characters) and travels as the existing `askPrompt`. Where it goes: on the second harness's
+direct route it rides argv as ONE argument after `--` (`askPromptOnArgv`, `providers/codex/spawn.ts`: the existing Ask
+route, where `askQuestionForArgv` refuses what cannot ride and `askArgvSurvives` checks the quoting survives); on its
+`.cmd` route it is typed through the submit primitive, never in a command line; on Claude it goes by environment
+(`CCC_ASK_PROMPT`, the launch line names it by reference, with the config's own arguments before it). The line is why the
+text now passes `askQuestionForArgv` and reaches argv on the direct route: before the one-line rule it always held line
+breaks and was only ever typed. The guards are the existing Ask ones. This is the item for the pre-stable adversarial
+round: untrusted transcript text reaching a process command line.
 
 ### The user-facing surfaces
 
 The changelog (beta.40 entry, with CHANGELOG.md), `src/shared/app-knowledge.ts` (pages), the Logs step of
 `src/renderer/training-steps.ts`, `docs/USER_GUIDE.md` and the README's Logs section name the new actions. The
-tips library needs no tip (the buttons are in the head, Rename is in More beside what it renames). A known-issues
-entry is added for Start from this on a Claude Code config (see the block above for what to flip when it is fixed).
+tips library needs no tip (the buttons are in the head, Rename is in More beside what it renames). The lane's
+known-issues entry for Start from this on a Claude Code config is gone with the fix (see the merge round above).
 
 ### Proof
 
