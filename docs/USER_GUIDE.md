@@ -452,7 +452,9 @@ page opens on what you have: an install that is updated keeps every group on the
 bar, so it opens on Always shown, and a new install starts folded, so it opens on
 Hidden. The same two choices are in **Settings**, **General**, **Defaults**, under
 **Theme**. Pinning one group in the list leaves a mix, and then neither choice is
-pressed; pressing one writes it for every group again.
+pressed; pressing one writes it for every group again. The row reads the groups in
+the list: pin every one and it reads Always shown, un-pin every one and it reads
+Hidden, whatever you chose before.
 
 ### The Services overlay
 
