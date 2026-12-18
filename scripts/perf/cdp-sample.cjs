@@ -414,6 +414,9 @@ async function layersOf(p = port(), { open = null, waitMs = 1500 } = {}) {
   }, p, open)
 }
 
+/** How long putting a failed switch back may wait for a page that did not answer the switch (ms). */
+const UNDO_MS = 10000
+
 /**
  * One suspect taken away in the running window (lib/drawing.cjs SWITCHES), for as long as the hold lasts:
  * the reduced-motion setting is the session's, so the hold keeps one open. Returns how many nodes the
@@ -439,6 +442,11 @@ async function holdSwitch(id, p = port(), { open = null } = {}) {
     }
     return { id, nodes: on.nodes, hidden: on.hidden, release }
   } catch (e) {
+    // The page may have taken the switch before this failed (an evaluate that timed out after it ran, a mark that threw half way,
+    // the emulation): put it back before the run goes on to its next reading, or a stale suspect stays away through every one after.
+    // A failure of the clean-up is not why the switch failed, and the page may not answer it either: a short wait, and the first error stands.
+    if (s.reduce) await cdp.send('Emulation.setEmulatedMedia', { features: [] }, UNDO_MS).catch(() => {})
+    await cdp.send('Runtime.evaluate', { expression: PP.call(DRAW.unmarkParts, ['document'], [DRAW.STYLE_ID, DRAW.HIDDEN_ATTR]), awaitPromise: true, returnByValue: true }, UNDO_MS).catch(() => {})
     cdp.close()
     throw e
   }

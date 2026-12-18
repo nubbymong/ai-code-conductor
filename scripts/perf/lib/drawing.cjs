@@ -117,10 +117,10 @@ function markParts(doc, needs, hide, css, styleId, attr, whole) {
   return { nodes: found, hidden }
 }
 
-/** IN THE PAGE: takes whatever switch is on off again, every inline style as it was. */
+/** IN THE PAGE: takes whatever switch is on off again, every inline style as it was, and every sheet a switch wrote (a switch
+ *  that failed after its sheet went in leaves one behind, and the next switch writes a second with the same id). */
 function unmarkParts(doc, styleId, attr) {
-  const style = doc.getElementById(styleId)
-  if (style) style.remove()
+  for (const style of doc.querySelectorAll('style[id="' + styleId + '"]')) style.remove()
   let restored = 0
   for (const el of doc.querySelectorAll('[' + attr + '-whole]')) {
     delete el.style.width
