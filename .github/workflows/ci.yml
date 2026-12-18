@@ -2167,6 +2167,43 @@ jobs:
           SNAP_OUT: ${{ runner.temp }}/snap-e2e
         run: node scripts/ci/snap-basic-user.mjs --helper helper/target/release/aicc-helper.exe --out "$SNAP_OUT/basic-user"
 
+      # 2.1.3-beta.40 (lane SNAPD740): an app that dies by itself leaves a
+      # dump. Snap D7 lost the app twice to an exit of its own (0xC0000374,
+      # STATUS_HEAP_CORRUPTION) with nothing kept: closeIsolatedApp deletes the
+      # data dir. Windows Error Reporting's LocalDumps, for electron.exe, set on
+      # this runner only (never in the app or its installer): up to 3 dumps of
+      # the process's private memory (its heaps, threads, handles and modules,
+      # not its mapped files) in a folder of the runner's own temp, outside
+      # every app data dir; no dialog. Uploaded only when the job fails, and
+      # the job holds no secret, so no dump does. A process ended by taskkill
+      # (the hang record and crash keepers checks) leaves none.
+      - name: Keep a crash dump of the app (Windows Error Reporting, this runner only)
+        shell: pwsh
+        env:
+          APP_DUMPS: ${{ runner.temp }}/app-dumps
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:APP_DUMPS | Out-Null
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          $svc = Get-Service WerSvc
+          Write-Output "WER before: Disabled=$((Get-ItemProperty $wer -ErrorAction SilentlyContinue).Disabled) DontShowUI=$((Get-ItemProperty $wer -ErrorAction SilentlyContinue).DontShowUI) WerSvc=$($svc.Status)/$($svc.StartType)"
+          # New-Item -Force on a key that exists would empty it: made only when absent.
+          if (-not (Test-Path $wer)) { New-Item -Path $wer | Out-Null }
+          Set-ItemProperty -Path $wer -Name Disabled -Type DWord -Value 0
+          Set-ItemProperty -Path $wer -Name DontShowUI -Type DWord -Value 1
+          if ($svc.StartType -eq 'Disabled') { Set-Service WerSvc -StartupType Manual }
+          $key = "$wer\LocalDumps\electron.exe"
+          foreach ($k in @("$wer\LocalDumps", $key)) { if (-not (Test-Path $k)) { New-Item -Path $k | Out-Null } }
+          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value $env:APP_DUMPS -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 3 -Force | Out-Null
+          # A custom dump: data segments, handles, unloaded modules, thread and
+          # process data, private read-write memory (the heaps), memory
+          # referenced from the stacks, the full memory map, thread info, and
+          # inaccessible memory skipped (MINIDUMP_TYPE 0x21B65).
+          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 0 -Force | Out-Null
+          New-ItemProperty -Path $key -Name CustomDumpFlags -PropertyType DWord -Value 0x21B65 -Force | Out-Null
+          Get-ItemProperty -Path $key | Select-Object DumpFolder, DumpCount, DumpType, CustomDumpFlags | Format-List
+
       - name: Run the Snap end-to-end check
         shell: bash
         env:
@@ -2559,6 +2596,27 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/session-strip-1280-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # The dumps Windows Error Reporting kept (see the step that sets it),
+      # named in the log and uploaded only when the job failed.
+      - name: Name the app's crash dumps
+        if: failure()
+        shell: pwsh
+        env:
+          APP_DUMPS: ${{ runner.temp }}/app-dumps
+        run: |
+          $dumps = @(Get-ChildItem -Path $env:APP_DUMPS -Filter *.dmp -ErrorAction SilentlyContinue)
+          Write-Output "app crash dumps: $($dumps.Count)"
+          foreach ($d in $dumps) { Write-Output ("{0} {1:N0} bytes {2:o}" -f $d.Name, $d.Length, $d.LastWriteTimeUtc) }
+
+      - name: Upload the app's crash dumps
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-dumps-${{ matrix.os }}
+          path: ${{ runner.temp }}/app-dumps
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload the readings and the report
         if: always()
