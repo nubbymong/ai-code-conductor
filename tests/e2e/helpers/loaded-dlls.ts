@@ -20,7 +20,8 @@
  * only; anywhere else, and on any failure, the list is `null` (not read). A read
  * that fails, or answers no list, is made once more after 250 ms (a module
  * list can fail for a moment while the target's loader list changes), and no
- * more.
+ * more. A read that its own 30 s timeout ended (a PowerShell that hung) is not
+ * made again: it would block the worker another 30 s.
  */
 import { execFileSync } from 'child_process'
 import path from 'path'
@@ -77,12 +78,15 @@ export function loadedDlls(pid: number, deps: LoadedDllsDeps = realDeps): string
   }
   for (let attempt = 1; ; attempt++) {
     let list: string[] | null = null
+    let endedByTimeout = false
     try {
       list = parseLoadedDlls(deps.run(script))
-    } catch {
-      /* the read failed: no list */
+    } catch (e) {
+      /* the read failed: no list. One its own timeout ended is a PowerShell that hung (execFileSync sets killed and the signal). */
+      const err = e as { killed?: unknown; signal?: unknown } | null
+      endedByTimeout = Boolean(err?.killed) || Boolean(err?.signal)
     }
-    if (list || attempt >= 2) return list
+    if (list || endedByTimeout || attempt >= 2) return list
     deps.pause?.(READ_AGAIN_MS)
   }
 }
