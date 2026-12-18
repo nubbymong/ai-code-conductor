@@ -1472,6 +1472,26 @@ describe('transcripts-db', () => {
         expect(db.conversationDetail(fid)!.tools).toEqual([{ name: 'Edit', count: 3 }, { name: 'Bash', count: 1 }, { name: 'Write', count: 1 }])
       })
 
+      it('a subagent\'s tool call is a tool, as the Chat fold counts it: in the chip\'s count and in the list, and its words are not', () => {
+        const runId = db.insertRun({ sessionId: 'f9', configLabel: 'F9', projectCwd: '/work/delta', provider: 'claude', startedAt: at(10_000) })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(44), { confidence: 'exact', parserVersion: 3 })
+        const msgs = msgsOf([
+          [10_000, 'user', 'message', 'look into the build for me please'],
+          [10_060, 'assistant', 'tool_call', '', 'Agent', JSON.stringify({ description: 'look' })],
+          [10_120, 'assistant', 'sidechain', '', 'Read', JSON.stringify({ file_path: '/work/delta/src/a.ts' })],
+          [10_180, 'assistant', 'sidechain', '', 'Read', JSON.stringify({ file_path: '/work/delta/src/b.ts' })],
+          [10_240, 'assistant', 'sidechain', '', 'Grep', JSON.stringify({ pattern: 'x' })],
+          [10_300, 'assistant', 'sidechain', 'the subagent says something in words'],
+          [10_360, 'assistant', 'message', 'done'],
+        ])
+        db.appendBatch(runId, transcriptId, msgs, msgs.length, undefined, { fileKey: keyOf(fileOf(44)), facts: {} })
+        const d = db.conversationDetail(db.conversationForSession('f9')!.conversationId)!
+        // Agent 1 + Read 2 + Grep 1: the same four that Chat's fold counts (isToolRow); the subagent's words make no tool
+        expect(d.facts.nTool).toBe(4)
+        expect(d.tools).toEqual([{ name: 'Read', count: 2 }, { name: 'Agent', count: 1 }, { name: 'Grep', count: 1 }])
+        expect(d.tools.reduce((n, t) => n + t.count, 0)).toBe(d.facts.nTool)
+      })
+
       it('the files are the ones an edit tool touched, counted over the shown rows, most touched first, and counted once each', () => {
         const d = db.conversationDetail(fid)!
         expect(d.files).toEqual([{ path: '/work/delta/src/a.ts', count: 3 }, { path: '/work/delta/src/b.ts', count: 1 }])
