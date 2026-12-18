@@ -1236,6 +1236,32 @@ describe('GlobalLogsView: the list keeps what it shows, and the page keeps its c
     expect(hook.scopes.at(-1)).toEqual({ conversationId: 1 })
   })
 
+  // The open conversation is mounted again for the one that took it (the page keys it by conversation), and a match the
+  // reader picked earlier is still the page's jump: a jump is taken once, so it is not run again for the new mount.
+  it('a join that merged the open conversation away does not take the reader back to the match they picked: the jump is not run again', async () => {
+    search.mockResolvedValue([{
+      runId: 7, idx: 4, conversationId: 3, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null,
+      title: 'Finished yesterday', live: false, snippet: `a ${O}needle${C} here`,
+    }])
+    const { container } = await mount(<GlobalLogsView />)
+    await typeInto(searchBox(container), 'needle')
+    await click(allById(container, 'log-hit')[0])
+    expect(hook.scopes.at(-1)).toEqual({ conversationId: 3 })
+    expect(jumpToSpy).toHaveBeenCalledTimes(1)
+    await act(async () => { push({ sessionId: 's9', configId: null, count: 3, conversationId: 1, mergedFrom: 3 }); await wait(40) })
+    expect(hook.scopes.at(-1)).toEqual({ conversationId: 1 })
+    expect(jumpToSpy).toHaveBeenCalledTimes(1)
+    // a match picked after the join is still taken
+    search.mockResolvedValue([{
+      runId: 7, idx: 9, conversationId: 1, ts: YESTERDAY_TS, role: 'user', provider: 'claude', projectCwd: '/work/alpha', machineId: null,
+      title: 'Live one', live: true, snippet: `again ${O}needle${C}`,
+    }])
+    await typeInto(searchBox(container), 'needle2')
+    await click(allById(container, 'log-hit')[0])
+    expect(jumpToSpy).toHaveBeenCalledTimes(2)
+    expect(jumpToSpy).toHaveBeenLastCalledWith({ runId: 7, idx: 9 })
+  })
+
   it('the age of a live row and Today move on once a minute while the page is on screen', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     try {
