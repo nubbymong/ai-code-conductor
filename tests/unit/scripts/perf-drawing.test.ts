@@ -11,6 +11,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createRequire } from 'module'
+import { readFileSync } from 'fs'
 import { join, resolve } from 'path'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
@@ -342,5 +343,31 @@ describe('the drawing plan (--drawing)', () => {
     for (const argv of [[], ['--day']]) expect(draws(...argv), argv.join(' ')).toEqual([])
     // The probes count the frames of their busy windows with the same short trace, and take nothing away.
     expect(draws('--probes').map((p) => [p.tag, p.draw])).toEqual([1, 8, 25].map((n) => [`n${n}-busy`, { switch: null, trace: 0 }]))
+  })
+})
+
+// A lane beside this one (the hooks off/on pairs, HOOK40) edits the same three files of the harness and reads the options' own
+// defaults as `D` inside parseOptions (D.hooksAt, D.window). A merge that keeps both sides can only work if this lane holds
+// no top-level D or DEF and leaves that name to parseOptions.
+describe('the names a merge with the hooks lane keeps free', () => {
+  const lines = (file: string) => readFileSync(join(PERF, file), 'utf8').split(/\r?\n/)
+  const topLevel = (file: string) => lines(file).map((l) => /^(?:const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/.exec(l)?.[1]).filter((n): n is string => !!n)
+
+  it('has no top-level D or DEF in run-matrix.cjs, report.cjs or cdp-sample.cjs, and loads the drawing module as DRAW', () => {
+    for (const file of ['run-matrix.cjs', 'report.cjs', 'cdp-sample.cjs']) {
+      const names = topLevel(file)
+      expect(names, file).not.toContain('D')
+      expect(names, file).not.toContain('DEF')
+      expect(names, file).toContain('DRAW')
+      expect(lines(file).some((l) => /^const DRAW = require\('\.\/lib\/drawing\.cjs'\)/.test(l)), file).toBe(true)
+    }
+  })
+
+  it("keeps parseOptions's own defaults named D, which the hooks lane's lines read", () => {
+    const src = lines('run-matrix.cjs')
+    const from = src.findIndex((l) => /^function parseOptions\(/.test(l))
+    const body = src.slice(from, from + 120).join('\n')
+    expect(body).toMatch(/\n {2}const D = day \? DAY\.defaults : drawing \? DRAWING\.defaults : probes \? DEFAULTS\.probes : DEFAULTS\.b1\n/)
+    expect(body).not.toMatch(/\bDEF\b/)
   })
 })
