@@ -79,6 +79,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+import { readVisionRelaunches } from './helpers/vision-relaunch'
 
 const OUT = process.env.SERVICES_E2E_OUT ?? path.resolve(__dirname, '../../test-results/services-sentinel-v4')
 const MB = 1024 * 1024
@@ -795,5 +796,14 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await page().keyboard.press('Escape')
     await expect(flyout).toHaveCount(0, { timeout: 10_000 })
     record('lost-session-folded-bar', { sizes: [1600, 1280], themes: ['dark', 'light'] })
+
+    // The spec's end, a minute or so after the launch (2.1.3-beta.40, lane SNAPEND40): the app starts its vision browser at launch and, while it does not
+    // answer on its debug port, ends it and starts another every 30 s ("Browser gone on port 9322 - auto-relaunching"). Chrome answers only from a home that
+    // holds AppData\Local and AppData\Roaming, which the isolated home does (HOME_FOLDERS, helpers/isolated-env.ts); a later Chrome that needs another
+    // folder is red here on the first run, not as a worker teardown timeout in about one run in eight. In this test, not a test of its own: the Snap job's
+    // minutes count the spec's tests (snap-e2e-job.test.ts).
+    const relaunches = readVisionRelaunches(ctx!.dataDir)
+    expect(relaunches, 'the app wrote no log to read').not.toBeNull()
+    expect(relaunches, 'the vision browser was ended and started again').toEqual([])
   })
 })
