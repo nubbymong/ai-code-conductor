@@ -466,6 +466,12 @@ describe('logs2 IPC handlers: the sender (P3.12 round 1)', () => {
     [IPC.LOGS2_FOLLOW, [{ on: true }]],
     [IPC.LOGS2_WIPE_DETECT, []],
     [IPC.LOGS2_WIPE_CONFIRM, []],
+    // LOGS40 PR 3: the actions on a conversation (logs2-actions.test.ts has what each does); a conversation the worker does
+    // not know answers before a dialog, the shell or the clipboard is reached
+    [IPC.LOGS2_RESUME_TARGET, [{ conversationId: 7 }]],
+    [IPC.LOGS2_EXPORT, [{ conversationId: 7, format: 'markdown' }]],
+    [IPC.LOGS2_RENAME_CONVERSATION, [{ conversationId: 7, name: 'N' }]],
+    [IPC.LOGS2_OPEN_PROJECT_FOLDER, [{ conversationId: 7 }]],
   ]
   const knows = vi.fn((_sid: string) => true)
   const exactRollout = vi.fn((_sid: string) => ({ path: 'C:\\r\\sessions\\2026\\09\\29\\rollout-x.jsonl', sessionsDir: 'C:\\r\\sessions' }))

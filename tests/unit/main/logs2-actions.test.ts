@@ -17,7 +17,6 @@ const ui = vi.hoisted(() => ({
   clipboard: { writeText: vi.fn() },
 }))
 vi.mock('electron', () => ({
-  ipcMain: { handle: (ch: string, fn: (...a: any[]) => any) => handlers.set(ch, fn) },
   dialog: ui.dialog,
   shell: ui.shell,
   clipboard: ui.clipboard,
@@ -74,17 +73,10 @@ const fakeQuery = vi.fn(async (kind: string, args: Record<string, any>): Promise
       return answer([])
   }
 })
-vi.mock('../../../src/main/logging/logging-service', () => ({
-  getLogSupervisor: () => ({ query: fakeQuery, onNewMessages: () => () => undefined, renameRun: vi.fn(), setFollow: vi.fn() }),
-  getTranscriptBinder: () => null,
-}))
-vi.mock('../../../src/main/logging/session-name-sidecar', () => ({
-  rememberSessionName: vi.fn(), forgetSessionName: vi.fn(), writeNameSidecar: vi.fn(), nodeNameSidecarDeps: {}, writeRealmNameSidecar: vi.fn(), nodeRealmNameFs: {},
-}))
-vi.mock('../../../src/main/logging/codex-log-binder', () => ({ getCodexLogBinder: () => null }))
-vi.mock('../../../src/main/logging/logs-wipe', () => ({ detectOldLogArtifacts: vi.fn(), executeWipe: vi.fn() }))
 
-import { registerLogs2Handlers } from '../../../src/main/ipc/logs2-handlers'
+// The actions are registered as logs2-handlers.ts registers them (its trusted-sender wrap, which every channel there goes
+// through, is pinned for these four channels in logs2-ipc-handlers.test.ts): here each handler is called as the wrap calls it.
+import { registerLogs2Actions } from '../../../src/main/ipc/logs2-actions'
 
 const UUID_A = '019dd000-0001-7000-8000-00000000000a'
 const UUID_B = '019dd000-0002-7000-8000-00000000000b'
@@ -94,8 +86,7 @@ const harnessName = (p: string | undefined): string => (p ? (NAMES as Record<str
 
 let dir: string
 let project: string
-let trustedEvent: any
-const invoke = (ch: string, ...args: any[]) => handlers.get(ch)!(trustedEvent, ...args)
+const invoke = (ch: string, ...args: any[]) => handlers.get(ch)!({}, ...args)
 
 function rowsOf(count: number, over: (i: number) => Partial<LogRow> = () => ({})): LogRow[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -129,8 +120,7 @@ beforeEach(() => {
   ui.shell.openPath.mockReset().mockResolvedValue('')
   ui.clipboard.writeText.mockReset()
   const win = { isDestroyed: () => false, webContents: { send: vi.fn(), mainFrame: { name: 'main' } } }
-  trustedEvent = { sender: win.webContents, senderFrame: win.webContents.mainFrame }
-  registerLogs2Handlers(() => win as any, () => false)
+  registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, fakeQuery as any, () => win as any)
 })
 
 afterEach(() => {
@@ -287,9 +277,9 @@ describe('Export of one conversation', () => {
     fake.onRead = () => {
       if (!armed) return
       armed = false
-      // the page asks in the middle of the first step: its turn comes at the next pause
+      // the page asks in the middle of the first step (logs2-handlers.ts hands its read to the worker as this does): its turn comes at the next pause
       setImmediate(() => {
-        readDone = invoke(IPC.LOGS2_READ_MESSAGES, { scope: { conversationId: 1 }, limit: 5 }).then(() => order.push('read answered'))
+        readDone = fakeQuery('read-messages', { conversationId: 1, anchor: 'tail', dir: 'older', limit: 5 }).then(() => order.push('read answered'))
       })
     }
     await invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' }).then(() => order.push('export done'))
@@ -455,17 +445,6 @@ describe('Open project folder', () => {
     await expect(invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1, path: dir })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1, cwd: dir })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { path: dir })).rejects.toThrow()
-    expect(ui.shell.openPath).not.toHaveBeenCalled()
-  })
-})
-
-describe('who may ask', () => {
-  it('a request that does not come from the app window is refused before an argument is read', async () => {
-    fake.places.set(1, place())
-    for (const ch of [IPC.LOGS2_RESUME_TARGET, IPC.LOGS2_EXPORT, IPC.LOGS2_RENAME_CONVERSATION, IPC.LOGS2_OPEN_PROJECT_FOLDER]) {
-      await expect(handlers.get(ch)!({ sender: {}, senderFrame: {} }, { conversationId: 1 })).rejects.toThrow('not accepted')
-    }
-    expect(fake.calls).toEqual([])
     expect(ui.shell.openPath).not.toHaveBeenCalled()
   })
 })
