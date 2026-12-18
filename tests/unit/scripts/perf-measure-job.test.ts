@@ -62,8 +62,20 @@ describe('ci.yml: the perf measure runs only on a dispatch that names it', () =>
     expect(inputs.perf_parts).toMatchObject({ type: 'string', default: 'probes,day', required: false })
     expect(inputs.perf_quick).toMatchObject({ type: 'boolean', default: false, required: false })
     for (const n of ['perf_measure', 'perf_builds', 'perf_parts', 'perf_quick']) expect(inputs[n].description, n).toMatch(/\S/)
+    // The descriptions say what the dispatch does now: three parts, the drawing one only when named, and a quick check shortens each.
+    expect(inputs.perf_measure.description).toMatch(/what draws the window/)
+    expect(inputs.perf_parts.description).toMatch(/drawing \(what draws the window/)
+    expect(inputs.perf_quick.description).toMatch(/shorten each part/)
+    expect(inputs.perf_quick.description).not.toMatch(/both parts/)
     // GitHub allows 25 dispatch inputs.
     expect(Object.keys(inputs).length).toBeLessThanOrEqual(25)
+  })
+
+  it('says in the job comment that the plan has a drawing leg when it is named, and that the probes count frames too', () => {
+    const text = read('.github/workflows/ci.yml')
+    const comment = text.slice(text.indexOf('# 2.1.3-beta.40 (OPT40 PR 1, the proof in CI)'), text.indexOf('perf-report: the table, one column per build'))
+    expect(comment.replace(/\s*\n\s*#\s*/g, ' ')).toMatch(/ONE probes leg for every build, one day leg for each and, when named, one drawing leg/)
+    expect(comment.replace(/\s*\n\s*#\s*/g, ' ')).toMatch(/Their busy windows also count how often the window draws/)
   })
 
   it('never starts on a pull request or a push, whatever the action or the labels', () => {
