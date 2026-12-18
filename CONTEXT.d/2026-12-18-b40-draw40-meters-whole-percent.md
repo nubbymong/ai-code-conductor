@@ -62,3 +62,21 @@ name the context bar and the rate-limit meters but say nothing of how they move,
 
 Left for later PRs of the lane and other lanes: the card's effects (the next drawing run says what they still cost), the
 title bar (its statuses are STAT40's), the tab row and the output pieces, and the Copilot bars (beta.41).
+
+Run (the CI proof of this branch). Every dispatch below has the same inputs: `perf_measure` true, `perf_builds`
+`2.1.2,2.1.3-beta.39,candidate`, `perf_parts` `probes,drawing`, `windows_installer` true, `windows_tests` true, `snap_e2e` true.
+- Run 50194253039, head 7e5cdf3c1 (the code of this PR is the same as at the branch's tip; since then only a comment of
+  `meterWidth.ts`, the perf harness and the fragments changed). Outside the perf legs: Build and native tests, the four Windows
+  test parts on windows-2025 and on windows-11-arm, the test installer and its install and update jobs, and Changelog in sync all
+  succeeded; `window-motion.spec.ts` passed 2 of 2 in the Snap e2e job ("every test ran once and passed"). The same job failed
+  in `snap-windows.spec.ts` (D7 FORCED FAILURE run 1: Electron closed under the test), a spec this lane does not touch: the beta.40
+  aggregate's run 50198073622 fails the same job on another of that spec's tests (D2 RECTANGLE run 1). Its perf legs were still
+  running when this was written (a probes leg is two rounds of every build, about 3 hours; the drawing leg about 70 minutes a
+  build); GitHub serves no log of a running job.
+- The run dispatched on this branch's last commit after the second review (its id and result are in the lane's report).
+- The figures are NOT in this fragment yet: no perf figure of this PR has been read. They are read from the run's own
+  `stable-notes.md` and drawing tables, not from this text: the candidate's and 2.1.2's rows of "How often the window draws", the
+  guard line ("Draws more than 2.1.2" naming the candidate, or none), the share of the 10-tab trace in which the width
+  transition on `context-meter-fill` ran (99 % before), and the "whole meters" switch row. If a figure does not move, that is a
+  finding to report, not a reason to throttle anything. Until they are written here this PR is not to be merged
+  (the second review's major finding).
