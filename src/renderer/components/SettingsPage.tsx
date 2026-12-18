@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
 import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
+import { useSettingsStore, writePinsChoice, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
@@ -22,6 +22,8 @@ import { SectionLabel } from './ui/SectionLabel'
 import { resolveDefaultPanelTab, type PanelTab } from './sidebar/sessionsPanelState'
 import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
+import { Segmented } from './rows/RowParts'
+import { choiceOfPins, type PinsChoice } from '../lib/titleStatus'
 import { trackUsage } from '../stores/tipsStore'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
@@ -286,6 +288,7 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                     <option value="system">System -- follow OS preference</option>
                   </select>
                 </Field>
+                <TitleBarStatusesField />
                 <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
                 {/* Both of these are also switchable from the sidebar dock's own
                     right-click menu, which is how most people will turn them off.
@@ -1573,6 +1576,29 @@ function FontSizeTab({ settings, save }: {
         </Field>
       </Section>
     </>
+  )
+}
+
+/**
+ * Title bar statuses (2.1.3-beta.40, STAT40 PR 3): the setup page's choice, changed here: Hidden (every group folded into the
+ * Statuses button) or Always shown (every group on the bar). A press writes what the page writes (writePinsChoice), the one
+ * default over any pin of a group. It reads the pins as the page does: with a user's own mix of pins (a group pinned in the
+ * fly-out) neither choice is pressed, and a press still writes, which is how a mix is given up. It follows the settings, so a
+ * pin pressed in the fly-out moves it.
+ */
+function TitleBarStatusesField() {
+  const pins = useSettingsStore((s) => s.settings.statusPins)
+  const choice = choiceOfPins(pins)
+  return (
+    <Field label="Title bar statuses">
+      <Segmented<PinsChoice | 'mix'>
+        label="Title bar statuses"
+        options={[{ value: 'hidden', label: 'Hidden' }, { value: 'shown', label: 'Always shown' }]}
+        value={choice ?? 'mix'}
+        onChange={(v) => { if (v !== 'mix') void writePinsChoice(v) }}
+        testId="settings-statuses"
+      />
+    </Field>
   )
 }
 
