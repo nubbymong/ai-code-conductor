@@ -10,8 +10,10 @@
 //     the reduced-motion setting. Each is read between two readings of the window as it is, and
 //     compareSwitches says whether it moved the figure by more than those two differ.
 //
-// A node is named by its tag, its classes and its data-ux-id or data-testid only: never by its text, an id
-// or a title, so a summary holds nothing a session printed.
+// A node is named by its tag, its classes and its data-ux-id or data-testid only: never by its text, its own id
+// or its title, so a summary holds nothing a session printed. A data-ux-id or data-testid is a name the app gave the
+// element, and a few end in a label's slug or an id (a command bar chip, a memory row): on the runner those are
+// names of the staged data, which is made up.
 //
 // Pure, but for the functions that run in the page (markParts, unmarkParts, describeNode): those are given
 // to the page as text (page-probes.cjs `call`) and use only their arguments. The unit suite runs them in
@@ -174,8 +176,10 @@ function covered(spans) {
  * @param pid    the app window's renderer process
  * @param seconds how long the trace ran
  * @param nodes  node id -> describeNode's answer, for the ids nodeIdsOf named (optional)
+ * @param named  whether naming ran (cdp-sample.cjs traceWindow): a node it did not find is then one the terminal replaced.
+ *               Without it, naming is taken to have run when it found a node.
  */
-function summariseTrace(events, { pid, seconds, nodes = {} }) {
+function summariseTrace(events, { pid, seconds, nodes = {}, named: namingRan }) {
   if (!(seconds > 0)) throw new Error('a trace needs its length in seconds')
   const list = (events || []).filter((e) => e && typeof e === 'object')
   const threads = new Map()
@@ -192,6 +196,9 @@ function summariseTrace(events, { pid, seconds, nodes = {} }) {
   const rate = (evs) => ({ perSec: round(evs.length / seconds), msPerSec: round(evs.reduce((s, e) => s + (e.dur || 0), 0) / 1000 / seconds) })
   const named = (evs, names) => evs.filter((e) => names.includes(e.name) && e.ph === 'X')
 
+  // Frames drawn are the window's DrawFrame events, and frames made the commits of its main thread: lib/probes.cjs countFrames
+  // (the focus windows' counter) counts the same two, but a commit of any thread of the window. They agree on a trace where only
+  // the main thread commits (tests/unit/scripts/perf-drawing.test.ts), and this one is the guard's.
   const kinds = {
     frames: { perSec: round(mine.filter((e) => e.name === 'DrawFrame').length / seconds) },
     mainFrames: { perSec: round(mine.filter((e) => e.name === 'BeginMainThreadFrame').length / seconds) },
@@ -225,7 +232,7 @@ function summariseTrace(events, { pid, seconds, nodes = {} }) {
     forcedLayouts: { ...rate(forced), by: [...byScript].map(([script, evs]) => ({ script, ...rate(evs) })).sort((a, b) => b.perSec - a.perSec).slice(0, 12) },
     threads: [...byThread].map(([thread, us]) => ({ thread, msPerSec: round(us / 1000 / seconds) })).filter((t) => t.msPerSec >= 0.1).sort((a, b) => b.msPerSec - a.msPerSec),
     animations: animationsOf(main, seconds, nodes),
-    causes: causesOf(main, layouts, seconds, nodes),
+    causes: causesOf(main, layouts, seconds, nodes, namingRan === undefined ? Object.keys(nodes || {}).length > 0 : !!namingRan),
   }
 }
 
@@ -270,8 +277,7 @@ function animationsOf(main, seconds, nodes) {
  * that asked for a layout since the one before it. `perSec` is the layouts a cause had a part in,
  * `alonePerSec` the ones it was the only cause of, which are the ones that go when it goes.
  */
-function causesOf(main, layouts, seconds, nodes) {
-  const named = Object.keys(nodes || {}).length > 0
+function causesOf(main, layouts, seconds, nodes, named) {
   const asks = main.filter((e) => e.name === 'LayoutInvalidationTracking').sort((a, b) => a.ts - b.ts)
   if (!asks.length) return null
   const tally = new Map()
@@ -374,9 +380,9 @@ function renderDrawing(runs) {
     md.push(`### ${r.build}, ${r.n} busy tab${r.n === 1 ? '' : 's'}`, '')
     for (const e of r.errors || []) md.push(`Not complete: ${e}`, '')
     if (r.rows.length) {
-      md.push('| Taken away | Window and GPU process: as it is | without it | taken | spread | More than the spread | Window | GPU process | Layouts/s without it | Frames made/s without it |', '| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |')
+      md.push('| Taken away | Window and GPU process: as it is | without it | taken | spread | More than the spread | Window | GPU process | Layouts/s without it | Frames made/s without it | Frames drawn/s without it |', '| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |')
       const f = (row, key, part) => (row.figures[key] ? num(row.figures[key][part]) : 'not read')
-      for (const row of r.rows) md.push(`| ${row.label} | ${f(row, 'draw', 'asIs')} | ${f(row, 'draw', 'off')} | ${f(row, 'draw', 'taken')} | ${f(row, 'draw', 'spread')} | ${WORD[row.verdict]} | ${f(row, 'renderer', 'taken')} | ${f(row, 'gpu', 'taken')} | ${f(row, 'layouts', 'off')} | ${f(row, 'commits', 'off')} |`)
+      for (const row of r.rows) md.push(`| ${row.label} | ${f(row, 'draw', 'asIs')} | ${f(row, 'draw', 'off')} | ${f(row, 'draw', 'taken')} | ${f(row, 'draw', 'spread')} | ${WORD[row.verdict]} | ${f(row, 'renderer', 'taken')} | ${f(row, 'gpu', 'taken')} | ${f(row, 'layouts', 'off')} | ${f(row, 'commits', 'off')} | ${f(row, 'frames', 'off')} |`)
       md.push('')
     }
     if ((r.notApplied || []).length) md.push(`Not read, this build has nothing for it to take away: ${r.notApplied.map((id) => switchOf(id).label).join('; ')}.`, '')
@@ -390,6 +396,7 @@ function renderDrawing(runs) {
 function renderTrace(trace, causes) {
   const md = []
   if (trace && trace.error) md.push(`The trace could not be read: ${trace.error}`, '')
+  if (trace && trace.namingError) md.push(`The nodes of the trace could not be named (the trace's own names stand): ${trace.namingError}`, '')
   if (trace && trace.kinds) {
     const k = trace.kinds
     md.push(`The trace, ${trace.seconds} s of the window as it is (a trace costs time of its own: its milliseconds compare with another trace's, not with the table above).`, '', '| Work | a second | ms a second |', '| --- | ---: | ---: |')
@@ -401,6 +408,7 @@ function renderTrace(trace, causes) {
     if (trace.animations.by.length) md.push('| Transition or animation | part | started a second | ran, % of the time |', '| --- | --- | ---: | ---: |', ...trace.animations.by.slice(0, 12).map((a) => `| ${a.name} on ${a.node} | ${a.part || ''} | ${num(a.startsPerSec, 2)} | ${num(a.share * 100, 0)} |`), '')
   }
   if (causes && causes.error) md.push(`The causes' trace could not be read: ${causes.error}`, '')
+  if (causes && causes.namingError) md.push(`The causes' nodes could not be named (the trace's own names stand): ${causes.namingError}`, '')
   if (causes && causes.causes) md.push('| Asked for a layout | part | layouts a second it had a part in | alone |', '| --- | --- | ---: | ---: |', ...causes.causes.slice(0, 15).map((c) => `| ${c.cause} | ${c.part || ''} | ${num(c.perSec)} | ${num(c.alonePerSec)} |`), '')
   return md
 }

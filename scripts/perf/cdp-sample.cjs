@@ -77,7 +77,11 @@ class Cdp {
         for (const fn of this.listeners.get(m.method) || []) fn(m.params)
       }
     }
-    ws.onclose = () => { for (const p of this.pending.values()) p.reject(new Error('CDP: connection closed')); this.pending.clear() }
+    ws.onclose = () => {
+      for (const p of this.pending.values()) p.reject(new Error('CDP: connection closed'))
+      this.pending.clear()
+      for (const fn of this.listeners.get('closed') || []) fn()
+    }
   }
 
   send(method, params = {}, timeoutMs = 60000) {
@@ -315,6 +319,8 @@ async function reducedMotionAB(seconds, marks = {}, p = port()) {
  *  threads' tasks. `full`: the scripts' stacks and the animations too. `causes`: and every node that asked
  *  for a style or a layout, which costs enough of its own that it is never the trace a time is read from. */
 const TRACE_COUNTS = Object.freeze(['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame'])
+/** How long after Tracing.end the browser has to finish a trace and hand it over. */
+const TRACE_COMPLETE_MS = 60_000
 const TRACE_CATEGORIES = Object.freeze({
   counts: TRACE_COUNTS,
   full: Object.freeze([...TRACE_COUNTS, 'disabled-by-default-devtools.timeline.stack', 'blink.animations']),
@@ -339,27 +345,41 @@ async function readStream(cdp, handle) {
  * second (lib/drawing.cjs summariseTrace). The trace itself stays in this process's memory and is
  * dropped: only the summary is returned. `pid` is the window's renderer. `kind`: one of
  * TRACE_CATEGORIES. With animations or causes in it the nodes are named over the page's session, by
- * tag, class and data-ux-id or data-testid only. deps: the unit suite's stand-ins.
+ * tag, class and data-ux-id or data-testid only. A trace the browser does not complete within `completeMs` of the end, or
+ * whose port closes meanwhile, is an error of its own (a reading not read), never a wait for the job's time limit. deps: the
+ * unit suite's stand-ins.
  */
-async function traceWindow(seconds, pid, kind = 'counts', p = port(), { open = null, openBrowser = null } = {}) {
+async function traceWindow(seconds, pid, kind = 'counts', p = port(), { open = null, openBrowser = null, completeMs = TRACE_COMPLETE_MS } = {}) {
   const categories = TRACE_CATEGORIES[kind]
   if (!categories) throw new Error(`traceWindow: ${kind} is not one of ${Object.keys(TRACE_CATEGORIES).join(', ')}`)
   const browser = openBrowser ? await openBrowser() : await Cdp.connect((await getJson(`http://127.0.0.1:${p}/json/version`)).webSocketDebuggerUrl)
   let events
   try {
-    const complete = new Promise((resolve) => browser.on('Tracing.tracingComplete', resolve))
+    const complete = new Promise((resolve, reject) => {
+      browser.on('Tracing.tracingComplete', resolve)
+      browser.on('closed', () => reject(new Error('the browser closed the debug port during the trace')))
+    })
+    complete.catch(() => {})
     await browser.send('Tracing.start', { transferMode: 'ReturnAsStream', streamFormat: 'json', traceConfig: { recordMode: 'recordAsMuchAsPossible', includedCategories: [...categories] } })
     await sleep(seconds * 1000)
     await browser.send('Tracing.end')
-    const done = await complete
+    let timer
+    const late = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error(`the browser did not finish the trace within ${completeMs / 1000} s`)), completeMs) })
+    const done = await Promise.race([complete, late]).finally(() => clearTimeout(timer))
     if (!done || !done.stream) throw new Error('the browser gave no trace')
     const raw = JSON.parse((await readStream(browser, done.stream)).toString('utf8'))
     events = Array.isArray(raw) ? raw : raw.traceEvents
   } finally {
     browser.close()
   }
-  const nodes = kind === 'counts' ? {} : await withPage((cdp) => nameNodes(cdp, DRAW.nodeIdsOf(events, pid)), p, open).catch(() => ({}))
-  return { kind, events: events.length, ...DRAW.summariseTrace(events, { pid, seconds, nodes }) }
+  // Naming ran when it did not fail, whatever it found: a node it did not find is one the terminal has replaced since.
+  let nodes = {}
+  let named = false
+  let namingError = null
+  if (kind !== 'counts') {
+    try { nodes = await withPage((cdp) => nameNodes(cdp, DRAW.nodeIdsOf(events, pid)), p, open); named = true } catch (e) { namingError = e.message }
+  }
+  return { kind, events: events.length, ...DRAW.summariseTrace(events, { pid, seconds, nodes, named }), ...(namingError ? { namingError } : {}) }
 }
 
 /** lib/drawing.cjs describeNode for each of a trace's node ids that is still in the page. */
