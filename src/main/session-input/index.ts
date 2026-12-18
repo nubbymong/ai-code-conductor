@@ -890,7 +890,7 @@ export function sendExitKeys(sessionId: string, proc: IPty, agent: ProviderId | 
     const { data, atMs } = exitKey
     if (exitKey.onScreen) {
       // Issue 803: a key that waits for the run's own screen, at its time and at each retry.
-      const tally: ExitTally = { tries: 0, failed: 0, titleSeen: false, typed: false }
+      const tally: ExitTally = { tries: 0, failed: 0, answered: 0, titleSeen: false, typed: false }
       exitTallies.set(proc, tally)
       const tryKey = screenKey(sessionId, proc, exitKey, live, tally)
       for (const at of [atMs, ...(exitKey.retryAtMs ?? [])]) setTimeout(tryKey, at)
@@ -933,6 +933,7 @@ function screenKey(sessionId: string, proc: IPty, key: ExitKey, live: () => bool
       answer = Promise.resolve((read as () => Promise<HeldScreenRows>)())
     } catch { tally.failed++; return }
     answer.then((screen) => {
+      tally.answered++
       if (typed || !live()) return
       // For the cap's one line only: a yes or no, and a title check that throws says nothing.
       try { if (key.titleOnScreen?.(screen.lines) === true) tally.titleSeen = true } catch { /* nothing to count */ }
@@ -948,27 +949,31 @@ function screenKey(sessionId: string, proc: IPty, key: ExitKey, live: () => bool
 }
 
 /** What a run's screen-gated quit key has done so far, for the one line the cap logs (noteQuitCapped). */
-interface ExitTally { tries: number; failed: number; titleSeen: boolean; typed: boolean }
+interface ExitTally { tries: number; failed: number; answered: number; titleSeen: boolean; typed: boolean }
 /** By run, not by session: nothing here outlives its run, and no session's teardown has to clear it. */
 const exitTallies = new WeakMap<object, ExitTally>()
 
 /**
  * Issue 803: the 5 s cap of the quit is ending `proc` (gracefulExitPty's
  * forced kill). If a key of this run waited for its screen and was never
- * typed, say why in ONE line of counts: the tries made, the reads that failed
- * (a read that failed, threw or did not exist, and a check that threw), and
- * whether any read held the question's title row (a yes or no). Never a row of
- * the screen. The next health sweep reads it: tries all failed is a tab with no
- * held screen; none failed and the title seen is a reader to look at; none
- * failed and no title is a screen that never showed the question. Says nothing
- * for a run whose key typed, for one that has no such key, and the second time.
+ * typed, say why in ONE line of counts: the tries made (a read counts when it
+ * is started), the reads that failed (a read that failed, threw or did not
+ * exist, and a check that threw), whether any read held the question's title
+ * row (a yes or no), and the reads that answered. Never a row of the screen.
+ * The next health sweep reads it: tries all failed is a tab with no held
+ * screen; none failed and the title seen is a reader to look at; none failed,
+ * no title and every try answered is a screen that never showed the question;
+ * fewer reads answered than tried, without failures, is a holder that had not
+ * answered some read by the cap (a loaded quit), which says nothing of the
+ * screen. Says nothing for a run whose key typed, for one that has no such key,
+ * and the second time.
  */
 export function noteQuitCapped(sessionId: string, proc: object): void {
   const tally = exitTallies.get(proc)
   if (!tally) return
   exitTallies.delete(proc)
   if (tally.typed) return
-  logInfo(`[quit-keys] ${sessionId}: the cap ended it without an answer to its background work question: ${tally.tries} tries, ${tally.failed} reads failed, the question's title ${tally.titleSeen ? 'was' : 'was not'} on a screen read`)
+  logInfo(`[quit-keys] ${sessionId}: the cap ended it without an answer to its background work question: ${tally.tries} tries, ${tally.failed} reads failed, the question's title ${tally.titleSeen ? 'was' : 'was not'} on a screen read, ${tally.answered} reads answered`)
 }
 
 /** beta.34 S2.1.2: whether each of this module's
