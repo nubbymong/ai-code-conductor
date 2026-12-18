@@ -49,13 +49,13 @@ describe('with real processes', () => {
     app.stderr!.resume()
     app.kill('SIGKILL')
     const said: string[] = []
-    // The list gets a limit of its own: the end's (END_LIST_LIMIT_MS) is a share of the hook's 30 s, and among 600 test workers the list took longer than it
-    // (CI run 50190705036, windows-2025). This test pins what the reading names, not how fast the list answers.
+    // The list gets a limit of its own: the end's (END_LIST_LIMIT_MS) is a share of the hook's 30 s, and under a full test part (about 600 test files) the list
+    // took longer than the end's then (CI run 50190705036, windows-2025). This test pins what the reading names, not how fast the list answers.
     expect(await readAppEnd({ child: app, watch, since, ended: [], scrub: (s) => s, say: (l) => said.push(l), waitMs: 1_000, list: () => listRunning(30_000) })).toBe(false)
     expect(said[0]).toContain('has exited')
     // Windows keeps the ended parent's id (under the app); Linux and macOS hand the orphan to init, or to a nearer keeper of orphans.
     const line = said.find((l) => new RegExp(`\\b${held}\\b`).test(l))
-    expect(line).toBeDefined()
+    expect(line, said.join('\n')).toBeDefined()
     if (process.platform === 'win32') expect(line).toContain(`under the app: ${IMAGE} pid ${held}, parent ${app.pid},`)
     const closed = new Promise<void>((ok) => { app.once('close', () => ok()) })
     expect(await askToStop({ pid: held, stopFile, image: IMAGE }, 10_000)).toBe(true)

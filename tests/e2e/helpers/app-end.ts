@@ -24,13 +24,18 @@
 import { execFile } from 'child_process'
 import path from 'path'
 
-/** How long after the tree kill the app's `close` event is waited for. */
-export const CLOSE_WAIT_MS = 5_000
+/**
+ * How long after the tree kill the app's `close` event is waited for. A close that is going to come came in 80 ms or less
+ * (the healthy ends of the lane's runs), so 2 s is a wide margin, and the room goes to the list below.
+ */
+export const CLOSE_WAIT_MS = 2_000
 /**
  * The process list's own limit. With it, and the others of closeIsolatedApp each at its limit (the close's 5 s race, the tree kill's 10 s, the wait above,
  * the data dir's 10 retries of 500 ms), the end stays under the hook's 30 s: 29 s (tests/unit/e2e-app-end.test.ts reads each from its code).
+ * The list is read only at an end that is already losing, and it ran past 4 s there under a full test part (CI run 50190705036, windows-2025; 2 s idle),
+ * so it takes the room from the terms with the most slack: the wait above (5 s against closes of 80 ms) and not the tree kill's limit.
  */
-export const END_LIST_LIMIT_MS = 4_000
+export const END_LIST_LIMIT_MS = 7_000
 /** How much of a command line is kept, and how many of the other processes are named. */
 const COMMAND_MAX = 300
 const OTHERS_MAX = 30
@@ -193,11 +198,16 @@ export async function readAppEnd(end: AppEnd): Promise<boolean> {
   const waitMs = end.waitMs ?? CLOSE_WAIT_MS
   if (child.pid === undefined || await end.watch.wait(waitMs)) return true
   const exited = hasExited(child) ? `has exited (code ${child.exitCode ?? 'none'}, signal ${child.signalCode ?? 'none'})` : 'has NOT exited'
+  const began = Date.now()
   try {
     const rows = await (end.list ?? listRunning)(END_LIST_LIMIT_MS)
     for (const line of survivorLines(survivors(rows, { appPid: child.pid, ended: end.ended, since: end.since, self: process.pid, orphans: process.platform === 'win32' ? undefined : 1 }), exited, waitMs, end.scrub)) end.say(line)
   } catch (e) {
-    end.say(`[app-end] the app's output is still held ${(waitMs / 1000).toFixed(1)} s after its processes were ended; its own process ${exited}; the process list could not be read: ${end.scrub(e instanceof Error ? e.message : String(e)).slice(0, COMMAND_MAX)}`)
+    const held = `[app-end] the app's output is still held ${(waitMs / 1000).toFixed(1)} s after its processes were ended; its own process ${exited}`
+    const took = Date.now() - began
+    // A list its own limit ended: execFile says so (killed), and its message is the failed command line, which says nothing of why.
+    if ((e as { killed?: unknown } | null)?.killed === true) end.say(`${held}; the process list gave no answer in ${END_LIST_LIMIT_MS / 1000} s (ended after ${took} ms)`)
+    else end.say(`${held}; the process list could not be read (after ${took} ms): ${end.scrub(e instanceof Error ? e.message : String(e)).slice(0, COMMAND_MAX)}`)
   }
   return false
 }
