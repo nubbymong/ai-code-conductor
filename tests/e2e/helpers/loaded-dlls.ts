@@ -23,7 +23,12 @@ export interface LoadedDllsDeps {
   platform: NodeJS.Platform
   /** The base64 text the script prints for this pid. */
   run: (script: string) => string
+  /** A pause of `ms` before the one more read; none when absent. */
+  pause?: (ms: number) => void
 }
+
+/** How long a failed read waits before the one more read. */
+export const READ_AGAIN_MS = 250
 
 /** The PowerShell that prints a process's loaded files, for a pid that is a positive whole number. */
 export function loadedDllsScript(pid: number): string {
@@ -52,14 +57,26 @@ const POWERSHELL = path.win32.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell',
 const realDeps: LoadedDllsDeps = {
   platform: process.platform,
   run: (script) => execFileSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', timeout: 30_000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }),
+  pause: (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) },
 }
 
-/** The files process `pid` has loaded, read from outside it; null when not read. */
+/** The files process `pid` has loaded, read from outside it (twice at most); null when not read. */
 export function loadedDlls(pid: number, deps: LoadedDllsDeps = realDeps): string[] | null {
   if (deps.platform !== 'win32') return null
+  let script: string
   try {
-    return parseLoadedDlls(deps.run(loadedDllsScript(pid)))
+    script = loadedDllsScript(pid)
   } catch {
     return null
+  }
+  for (let attempt = 1; ; attempt++) {
+    let list: string[] | null = null
+    try {
+      list = parseLoadedDlls(deps.run(script))
+    } catch {
+      /* the read failed: no list */
+    }
+    if (list || attempt >= 2) return list
+    deps.pause?.(READ_AGAIN_MS)
   }
 }

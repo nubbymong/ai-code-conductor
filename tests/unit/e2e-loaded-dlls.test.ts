@@ -70,6 +70,14 @@ describe('loaded-dlls: a read that fails for a moment', () => {
     expect(waited).toEqual([250])
   })
 
+  it('reads once more for an empty answer as well, the loader list not yet filled', () => {
+    let reads = 0
+    const waited: number[] = []
+    const deps: LoadedDllsDeps = { platform: 'win32', run: () => (++reads === 1 ? b64([]) : b64([ELECTRON, ADDON])), pause: (ms) => { waited.push(ms) } }
+    expect(loadedDlls(4242, deps)).toEqual([ELECTRON, ADDON])
+    expect([reads, waited]).toEqual([2, [250]])
+  })
+
   it('is null when the second read fails too, after two reads and no more', () => {
     const waited: number[] = []
     const f = flaky(5, waited)
