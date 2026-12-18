@@ -72,6 +72,13 @@ describe('the environment the step rows give a Windows shell', () => {
     expect(env.AICC_X).toBe('1')
   })
 
+  it('names exactly these fourteen variables, so a name added or taken out of the list turns this red', () => {
+    expect([...STEP_ENV_KEEP]).toEqual([
+      'SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles', 'ProgramData', 'PATHEXT', 'ComSpec',
+      'PSModuleAnalysisCachePath', 'PSModulePath',
+    ])
+  })
+
   it('names no variable twice', () => {
     expect(new Set(STEP_ENV_KEEP).size).toBe(STEP_ENV_KEEP.length)
   })
