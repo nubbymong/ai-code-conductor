@@ -3,7 +3,7 @@
 // main finds the files, the folder and the config from the index, and writes only where its own dialog says.
 // The worker is a fake that answers one macrotask later, as the forked process does; the folders are made up under this test's own temp dir.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, promises as fsPromises } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { IPC } from '../../../src/shared/ipc-channels'
@@ -34,7 +34,7 @@ const fake = vi.hoisted(() => ({
   rows: new Map<number, any[]>(),
   list: [] as Array<{ conversationId: number; title: string; firstTs: number }>,
   /** run in the middle of a read of messages (a test's own doing, one macrotask later) */
-  onRead: null as null | (() => void),
+  onRead: null as null | ((args: Record<string, any>) => void),
   /** how the answer comes back: a macrotask later (the forked process), or at once (a microtask) */
   slow: true,
 }))
@@ -51,7 +51,7 @@ const fakeQuery = vi.fn(async (kind: string, args: Record<string, any>): Promise
     case 'rename-conversation':
       return answer([{ title: String(args.name).trim() === '' ? 'First words' : String(args.name).trim() }])
     case 'read-messages': {
-      fake.onRead?.()
+      fake.onRead?.(args)
       const all = fake.rows.get(args.conversationId) ?? []
       // a page holds `limit` rows; the dividers a run change makes (idx -1) are on top of them, as the database gives them
       const take = (from: number): any[] => {
@@ -86,6 +86,12 @@ const harnessName = (p: string | undefined): string => (p ? (NAMES as Record<str
 
 let dir: string
 let project: string
+const win = { isDestroyed: () => false, webContents: { send: vi.fn(), mainFrame: { name: 'main' } } }
+/** The actions registered as logs2-handlers.ts does: `carries` says whether a harness's launch keeps the opening text of a Start from this. */
+function register(carries: (provider: string) => boolean): void {
+  handlers.clear()
+  registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, fakeQuery as any, () => win as any, carries)
+}
 const invoke = (ch: string, ...args: any[]) => handlers.get(ch)!({}, ...args)
 
 function rowsOf(count: number, over: (i: number) => Partial<LogRow> = () => ({})): LogRow[] {
@@ -119,8 +125,7 @@ beforeEach(() => {
   ui.dialog.showOpenDialog.mockReset()
   ui.shell.openPath.mockReset().mockResolvedValue('')
   ui.clipboard.writeText.mockReset()
-  const win = { isDestroyed: () => false, webContents: { send: vi.fn(), mainFrame: { name: 'main' } } }
-  registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, fakeQuery as any, () => win as any)
+  register(() => true)
 })
 
 afterEach(() => {
@@ -172,6 +177,28 @@ describe('Resume: what a new tab needs', () => {
     expect(startText).not.toContain('prompt 0 ')
     // the read is one page from the end, not the whole conversation
     expect(reads().every((r) => r.anchor === 'tail' && r.limit <= EXPORT_STEP_ROWS)).toBe(true)
+  })
+
+  it('the file gone: a new tab can start from the words only where the harness of the conversation carries them, and the head is told which', async () => {
+    fake.places.set(1, place({ summary: 'We added the form.' }))
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).toMatchObject({ fileThere: false, canStartFrom: true })
+    register((provider) => provider !== 'claude')
+    // not carried: said without reading a row, and with no text even when it is asked for (a tab could not open with it)
+    fake.calls = []
+    const head = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })
+    expect(head).toMatchObject({ fileThere: false, canStartFrom: false })
+    const press = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: true })
+    expect(press).toMatchObject({ fileThere: false, canStartFrom: false })
+    expect(press).not.toHaveProperty('startText')
+    expect(reads()).toEqual([])
+  })
+
+  it('the file there says nothing of starting from the words (it is resumed); one of another machine neither', async () => {
+    writeFileSync(join(dir, 'a.jsonl'), '')
+    fake.places.set(1, place())
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).not.toHaveProperty('canStartFrom')
+    fake.places.set(2, place({ conversationId: 2, machineId: 'machine-1' }))
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 2 })).not.toHaveProperty('canStartFrom')
   })
 
   it('the head asks without the text: a file that is gone is told and nothing of the conversation is read (the text is for the press)', async () => {
@@ -241,6 +268,20 @@ describe('Export of one conversation', () => {
     expect(doc).toMatchObject({ title: 'Add a login form', provider: 'claude' })
     expect(doc.messages.map((m: any) => [m.role, m.kind, m.content])).toEqual(rowsOf(6).map((r) => [r.role, r.kind, r.content]))
     expect(ui.dialog.showSaveDialog.mock.calls[0][1].defaultPath.endsWith('.json')).toBe(true)
+  })
+
+  it('a file names the year of every day (it is read years later), and holds no mark the page made up', async () => {
+    const rows = rowsOf(6)
+    rows.splice(3, 0, { runId: 2, idx: -1, ts: rows[3].ts, role: 'system', kind: 'relaunch', content: '', toolName: null, toolMeta: null, provider: 'claude' })
+    fake.rows.set(1, rows)
+    chosen('out.md')
+    await invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown', names: NAMES })
+    expect(readFileSync(join(dir, 'out.md'), 'utf8')).toMatch(/^## [A-Z][a-z]{2} 1 Dec 2026$/m)
+    chosen('out.json')
+    await invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'json' })
+    const doc = JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8'))
+    expect(doc.messages).toHaveLength(6)
+    expect(doc.messages.some((m: any) => m.kind === 'relaunch')).toBe(false)
   })
 
   it('Copy text puts on the clipboard exactly the lines Plain shows, and asks no dialog', async () => {
@@ -323,6 +364,9 @@ describe('Export of one conversation', () => {
 describe('Export all', () => {
   const TITLES = ['Plain title', '../../escape', '..\\..\\escape', 'con', ':', 'a'.repeat(200), 'Same', 'Same']
   let target: string
+  /** The folder this export made inside the one the dialog picked (named of the day it was made). */
+  const made = (): string[] => readdirSync(target)
+  const inside = (): string => join(target, made()[0])
 
   beforeEach(() => {
     target = join(dir, 'exports')
@@ -335,23 +379,39 @@ describe('Export all', () => {
     ui.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [target] })
   })
 
-  it('writes one Markdown file a conversation into the folder the dialog picked, and nothing outside it', async () => {
+  it('writes one Markdown file a conversation into a new folder of its own inside the folder the dialog picked, and nothing outside it', async () => {
     const before = readdirSync(dir).sort()
     expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
     expect(readdirSync(dir).sort()).toEqual(before)
-    const files = readdirSync(target)
+    // the picked folder holds that one folder, named of the day the export was made, and the files are in it
+    expect(made()).toHaveLength(1)
+    expect(made()[0]).toMatch(/^Logs \d{4}-\d{2}-\d{2}$/)
+    const files = readdirSync(inside())
     expect(files).toHaveLength(TITLES.length)
     for (const f of files) {
       expect(f.endsWith('.md')).toBe(true)
       expect(f.startsWith('2026-12-14 ')).toBe(true)
-      expect(readFileSync(join(target, f), 'utf8').startsWith('# ')).toBe(true)
+      expect(readFileSync(join(inside(), f), 'utf8').startsWith('# ')).toBe(true)
     }
-    expect(dirname(join(target, files[0]))).toBe(target)
+    expect(dirname(join(inside(), files[0]))).toBe(inside())
+  })
+
+  it('a second export into the same folder gets a folder of its own: nothing is doubled with a number, nothing written over', async () => {
+    await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
+    const first = made()[0]
+    writeFileSync(join(target, first, '2026-12-14 Plain title.md'), 'mine')
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
+    expect(made()).toHaveLength(2)
+    const second = made().find((f) => f !== first)!
+    expect(second).toMatch(/^Logs \d{4}-\d{2}-\d{2} \(2\)$/)
+    expect(readdirSync(join(target, second))).toHaveLength(TITLES.length)
+    expect(readdirSync(join(target, second)).some((f) => /\(2\)\.md$/.test(f) && !f.startsWith('2026-12-14 Same'))).toBe(false)
+    expect(readFileSync(join(target, first, '2026-12-14 Plain title.md'), 'utf8')).toBe('mine')
   })
 
   it('the name is the day and the title cleaned; a name that is taken gets a number', async () => {
     await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
-    const files = readdirSync(target)
+    const files = readdirSync(inside())
     expect(files).toContain('2026-12-14 Plain title.md')
     expect(files).toContain('2026-12-14 con.md')
     expect(files).toContain('2026-12-14 Conversation.md')
@@ -360,11 +420,45 @@ describe('Export all', () => {
     expect(files.every((f) => f.length <= 80 + ' (2).md'.length)).toBe(true)
   })
 
-  it('a file that is already in the folder is not written over', async () => {
-    writeFileSync(join(target, '2026-12-14 Plain title.md'), 'mine')
-    await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
-    expect(readFileSync(join(target, '2026-12-14 Plain title.md'), 'utf8')).toBe('mine')
-    expect(readFileSync(join(target, '2026-12-14 Plain title (2).md'), 'utf8').startsWith('# Plain title')).toBe(true)
+  it('a file that appears between the check for its name and its write is not written over: the next number is taken, by construction', async () => {
+    const real = fsPromises.open
+    let planted = false
+    const spy = vi.spyOn(fsPromises, 'open').mockImplementation(((path: any, flags?: any, mode?: any) => {
+      if (!planted && String(path).endsWith('2026-12-14 escape.md')) { planted = true; writeFileSync(path, 'mine') }
+      return real.call(fsPromises, path, flags, mode)
+    }) as any)
+    try {
+      expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(planted).toBe(true)
+    expect(readFileSync(join(inside(), '2026-12-14 escape.md'), 'utf8')).toBe('mine')
+    expect(readdirSync(inside())).toContain('2026-12-14 escape (2).md')
+  })
+
+  it('a conversation that cannot be written is skipped and counted: the rest are written, and no half file is left', async () => {
+    fake.onRead = (a) => { if (a.conversationId === 3) throw new Error('worker gone') }
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length - 1, failed: 1 })
+    expect(readdirSync(inside())).toHaveLength(TITLES.length - 1)
+    expect(readdirSync(inside()).every((f) => readFileSync(join(inside(), f), 'utf8').startsWith('# '))).toBe(true)
+  })
+
+  it('one Export all at a time: a second while one runs is told so and starts nothing; the next after it is let in', async () => {
+    const one = invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
+    const two = await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
+    expect(two).toEqual({ busy: true })
+    expect(ui.dialog.showOpenDialog).toHaveBeenCalledTimes(1)
+    expect(await one).toEqual({ written: TITLES.length })
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
+  })
+
+  it('the flag is let go by a cancel and by a failure too', async () => {
+    ui.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ cancelled: true })
+    ui.dialog.showOpenDialog.mockRejectedValueOnce(new Error('no dialog'))
+    await expect(invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).rejects.toThrow()
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
   })
 
   it('a folder that is cancelled writes nothing and reads nothing', async () => {
@@ -423,7 +517,8 @@ describe('Open project folder', () => {
 
   it('a conversation of another machine is never opened here, even where a folder of that name is on this one', async () => {
     fake.places.set(1, place({ machineId: 'machine-1' }))
-    expect(await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 })).toEqual({ missing: true })
+    // told apart from a folder that is gone: the folder is not gone, it is not on this computer
+    expect(await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 })).toEqual({ otherMachine: true })
     expect(ui.shell.openPath).not.toHaveBeenCalled()
   })
 
