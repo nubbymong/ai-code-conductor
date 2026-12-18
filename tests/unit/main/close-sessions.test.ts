@@ -317,6 +317,23 @@ describe('a relaunch a second launch asked is the app\'s to take back', () => {
   })
 })
 
+describe('relaunchOnce: the relaunch is made once however many ask for it', () => {
+  it('makes it the first time and not again, and answers whether it made it now', () => {
+    const make = vi.fn()
+    expect(mod.relaunchOnce(make)).toBe(true)
+    expect(mod.relaunchOnce(make)).toBe(false)
+    expect(make).toHaveBeenCalledTimes(1)
+  })
+
+  it('a relaunch that threw was not made: it throws out to the caller, and a later ask tries again', () => {
+    const make = vi.fn(() => { throw new Error('no') })
+    expect(() => mod.relaunchOnce(make)).toThrow('no')
+    const ok = vi.fn()
+    expect(mod.relaunchOnce(ok)).toBe(true)
+    expect(ok).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('relaunchOptions: an AppImage relaunches the file, not the path inside its mount', () => {
   // app.relaunch() with no execPath starts process.execPath, which for an AppImage is inside the squashfs mount that is gone once the app exits (the
   // relaunch silently did not happen). $APPIMAGE is the file the AppImage runtime started (it sets it to the real file, as github-update.ts
@@ -370,7 +387,10 @@ describe("index.ts hands the handler's body to endSessionsForClose, and a new wi
     const teardown = src.indexOf('quitTeardown = () => {')
     expect(teardown, 'the quit teardown').toBeGreaterThan(0)
     const body = src.slice(teardown, src.indexOf("app.on('before-quit'", teardown))
-    expect(body).toMatch(/if \(relaunchWanted\(\)\) \{[\s\S]{0,200}app\.relaunch\(relaunchOptions\(process\.env, process\.argv\)\)/)
+    expect(body).toMatch(/if \(relaunchWanted\(\)\) \{[\s\S]{0,200}makeRelaunch\(/)
+    // The one place app.relaunch is called, once however many ask (the quit's flag and a launch after the teardown).
+    expect(src.match(/app\.relaunch\(/g), 'one call of app.relaunch in index.ts').toHaveLength(1)
+    expect(src).toMatch(/relaunchOnce\(\(\) => app\.relaunch\(relaunchOptions\(process\.env, process\.argv\)\)\)/)
     const listener = src.slice(src.indexOf("app.on('second-instance'"), src.indexOf('\n    })', src.indexOf("app.on('second-instance'")))
     expect(listener, 'asking is a flag; Electron cannot take a relaunch back').not.toContain('app.relaunch(')
     expect(listener).toContain('relaunch: () => askRelaunch()')

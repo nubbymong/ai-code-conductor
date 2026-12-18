@@ -136,6 +136,70 @@ describe('a second launch while the window is hidden for the user\'s close (2.1.
   })
 })
 
+describe('a second launch after the quit teardown ran (check of the merged tip, QUITTIME40)', () => {
+  // The relaunch flag is read once, early in the synchronous quit teardown. A launch that arrives while the teardown runs, or in the will-quit hold of
+  // the session helper after it, is queued until the teardown returns and so lands after that read: with the window still hidden it asked a relaunch
+  // that nobody read, and the launch was lost (the log line could not be written either: the logger is closed by then). Once the teardown has run the
+  // quit cannot be taken back, so the reason for a flag no longer applies: the relaunch is made at once.
+  const after = (over: Partial<{ tornDown: () => boolean; relaunchNow: () => void; closing: () => boolean; relaunch: () => void }> = {}) => ({
+    closing: () => true, relaunch: vi.fn(), tornDown: () => true, relaunchNow: vi.fn(), ...over,
+  })
+
+  it('makes the relaunch now, asks no flag and touches the window not at all, whether or not the window is still hidden for a close', async () => {
+    vi.resetModules()
+    const { focusExistingWindow: focus } = await import('../../../src/main/second-instance')
+    for (const closing of [true, false]) {
+      const win = fakeWindow({ minimized: true })
+      const d = after({ closing: () => closing })
+      focus(win, d)
+      expect(d.relaunchNow, `closing ${closing}`).toHaveBeenCalledTimes(1)
+      expect(d.relaunch, 'the flag is for a quit that can still be taken back').not.toHaveBeenCalled()
+      expect(win.calls).toEqual([])
+    }
+  })
+
+  it('a window that is gone, or none, is left the same way: the relaunch is still made', async () => {
+    vi.resetModules()
+    const { focusExistingWindow: focus } = await import('../../../src/main/second-instance')
+    const d = after()
+    focus(fakeWindow({ destroyed: true }), d)
+    focus(null, d)
+    expect(d.relaunchNow).toHaveBeenCalledTimes(2)
+  })
+
+  it('before the teardown it changes nothing: the flag is asked while the window is hidden for a close, and the window is brought forward otherwise', async () => {
+    vi.resetModules()
+    const { focusExistingWindow: focus } = await import('../../../src/main/second-instance')
+    const hidden = after({ tornDown: () => false })
+    focus(fakeWindow(), hidden)
+    expect(hidden.relaunch).toHaveBeenCalledTimes(1)
+    expect(hidden.relaunchNow).not.toHaveBeenCalled()
+    const up = after({ tornDown: () => false, closing: () => false })
+    const win = fakeWindow({ minimized: true })
+    focus(win, up)
+    expect(up.relaunch).not.toHaveBeenCalled()
+    expect(up.relaunchNow).not.toHaveBeenCalled()
+    expect(win.calls).toEqual(['isDestroyed', 'isMinimized', 'restore', 'focus'])
+  })
+
+  it('a relaunch that throws, or a read of the teardown state that throws, never throws out of the listener', async () => {
+    vi.resetModules()
+    const { focusExistingWindow: focus } = await import('../../../src/main/second-instance')
+    expect(() => focus(fakeWindow(), after({ relaunchNow: vi.fn(() => { throw new Error('no') }) }))).not.toThrow()
+    const win = fakeWindow()
+    expect(() => focus(win, after({ tornDown: () => { throw new Error('no') }, closing: () => false }))).not.toThrow()
+    expect(win.calls, 'a state that cannot be read is no teardown: the window is brought forward').toEqual(['isDestroyed', 'isMinimized', 'focus'])
+  })
+
+  it('says it in one line, with no path and no argument of the launch', async () => {
+    vi.resetModules()
+    const { focusExistingWindow: focus } = await import('../../../src/main/second-instance')
+    focus(fakeWindow(), after())
+    expect(logged).toHaveLength(1)
+    expect(logged[0]).toMatch(/after its quit teardown ran/)
+  })
+})
+
 describe("index.ts hands the close to the second-instance listener", () => {
   const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
   it('the listener passes whether the window is hidden for a close that ends the app, and the relaunch; it never relaunches on its own', () => {
@@ -145,6 +209,9 @@ describe("index.ts hands the close to the second-instance listener", () => {
     expect(body).toContain('windowHiddenForClose()')
     expect(body).toContain('relaunch: () => askRelaunch()')
     expect(body, 'app.relaunch cannot be taken back: it is called at the quit (close-sessions.test.ts)').not.toContain('app.relaunch(')
+    // Once the quit teardown has run the quit cannot be taken back: the launch makes the relaunch at once, through the one place that makes it.
+    expect(body).toContain('tornDown: () => closeCoordinator.state().tornDown')
+    expect(body).toMatch(/relaunchNow: \(\) => makeRelaunch\(/)
     // macOS keeps the app up after a window's red button: a relaunch asked there would fire at the user's next quit. Only a close that ends the app counts.
     expect(body).toMatch(/process\.platform !== 'darwin' \|\| closeCoordinator\.state\(\)\.quitRequested/)
   })
