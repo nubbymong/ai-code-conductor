@@ -394,6 +394,22 @@ describe('quitApp: the close ends the app by its own quit, and says which quit d
     expect(r.second).not.toHaveBeenCalled()
   })
 
+  it('the close\'s 5 s are split 2.5 s and 2.5 s: the second quit goes at 2.5 s, where the probe (CI run 50221260618) ended all 9 closes with tabs 232-538 ms after it', async () => {
+    // The 1.5 s split of the first version put the second quit 1 s earlier, and the two closes with the most tabs (8 and 4) were the ones that did not end
+    // in 5 s (CI runs 50226136044 and 50231240331); the probe's second quit at 2.5 s ended those same two specs in 538 and 354 ms.
+    expect(QUIT_FIRST_WAIT_MS).toBe(2_500)
+    expect(QUIT_SECOND_WAIT_MS).toBe(2_500)
+    vi.useFakeTimers()
+    const c = new Child()
+    const r = begin(c, { second: async () => { ends(c, 538) } })
+    await vi.advanceTimersByTimeAsync(2_499)
+    expect(r.second, 'not before 2.5 s').not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.second).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(await r.done).toEqual({ how: 'second quit', ms: 2_500 + 538 })
+  })
+
   it('leaves no timer behind, whichever way it ends', async () => {
     vi.useFakeTimers()
     const c = new Child()
