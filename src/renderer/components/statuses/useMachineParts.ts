@@ -1,21 +1,28 @@
 import { useMemo } from 'react'
+import { useStoreWithEqualityFn } from 'zustand/traditional'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useConfigStore } from '../../stores/configStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useHeldLinkStore } from '../../utils/heldLink'
 import { sidebarSessionOrder } from '../../lib/sessionOrder'
 import { machinePartsOf, useLinkRetryStore, type MachinePart } from '../../lib/linkRetry'
+import { MACHINE_PART_SESSION_FIELDS, sessionsEqualOn } from '../../lib/sessionsOn'
 import { useLatestHelperCards } from '../services/latestHelperCards'
 
 /**
  * 2.1.3-beta.40 (lane STAT40): the machine parts of the title bar, those machines whose link is news while a session of the
  * user's is open on them (lib/linkRetry.ts machinePartsOf: what is news, and for which machines). One place reads them: the
  * part draws them (MachineOutPart) and the bar's feed hands their summary to the fold (a part that is news is out on the bar).
+ *
+ * The sessions are read through the fields the parts show (lib/sessionsOn.ts), not whole: a status line replaces the list on
+ * every tick, and a line that changes none of them must not run the parts again, here or in either of the two readers.
  */
+const SAME_PART_SESSIONS = sessionsEqualOn(MACHINE_PART_SESSION_FIELDS)
+
 export function useMachineParts(): MachinePart[] {
   const incidents = useLinkRetryStore((s) => s.incidents)
   const pressed = useLinkRetryStore((s) => s.pressed)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useStoreWithEqualityFn(useSessionStore, (s) => s.sessions, SAME_PART_SESSIONS)
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
   const sections = useConfigStore((s) => s.sections)
