@@ -43,8 +43,8 @@ passed); `session-helper-app-wiring.test.ts` 2 failed (34 passed); `windows-prov
 failed (20 passed); `hook-program-lib.test.ts` could not import its module; the harness
 `perf-fake-claude.test.ts` 16 failed against the old stand-in (2 baseline rows that move, 14 new);
 `perf-plan.test.ts` 15, `perf-report.test.ts` 11 failed and `perf-hook-pairs.test.ts` had no module
-against the old scripts. The real Claude Code case (`claude-cli-conformance.test.ts`, "2.1.139 and
-later: a hook entry of a program and its arguments is started by the CLI itself") with
+against the old scripts. The real Claude Code case (`claude-cli-conformance.test.ts`, "at the floor and
+later: a hook entry of a program and its arguments is started by the CLI itself, with the arguments as written and no shell between"; it was titled "2.1.139 and later: ..." when this was run) with
 `conformance_prove_red` went red in 6 of 6 legs (minimum and newest, Windows, macOS, Linux), each
 naming `the hook program form (prove red)`; without it all 6 legs are green: the CLI started the
 program, parent the CLI's own pid, the arguments as written, for SessionStart, UserPromptSubmit,
