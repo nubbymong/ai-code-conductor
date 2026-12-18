@@ -222,6 +222,41 @@ describe('the start-up sweep knows the program form of the hook mode too', () =>
     expect(cleanupStaleHookEntries(new Set())).toBe(1)
     expect(fs.existsSync(f)).toBe(false)
   })
+
+  // Review finding (HOOK40 PR 1): the describe said a file may hold both forms, and no test wrote one. A file an update of the app finds can: a
+  // settings file the shell form wrote, with a kind switched to the program form after it (or the other way round).
+  describe('a file with both forms of the hook mode', () => {
+    const mixed = (shellHolder: string, programHolder: string, shellFirst: boolean): Record<string, unknown> => {
+      const shell = (heldHooks(SID, shellHolder).Stop[0] as { hooks: unknown[] }).hooks[0]
+      const program = (heldHooks(SID, programHolder, FROM).Stop[0] as { hooks: unknown[] }).hooks[0]
+      const entry = (hook: unknown) => [{ matcher: '', hooks: [hook] }]
+      return shellFirst ? { Stop: entry(shell), PreToolUse: entry(program) } : { Stop: entry(program), PreToolUse: entry(shell) }
+    }
+
+    it('is this install\'s whichever form comes first: the shell form on one kind and the program form on another', () => {
+      for (const shellFirst of [true, false]) {
+        const f = put(SID, { hooks: mixed(SID, SID, shellFirst) })
+        expect(cleanupStaleHookEntries(new Set()), String(shellFirst)).toBe(1)
+        expect(fs.existsSync(f), String(shellFirst)).toBe(false)
+      }
+    })
+
+    it('is this install\'s when one of the two forms is for this session\'s holder and the other is for another\'s', () => {
+      for (const [shellHolder, programHolder] of [[SID, OTHER], [OTHER, SID]]) {
+        const f = put(SID, { hooks: mixed(shellHolder, programHolder, true) })
+        expect(cleanupStaleHookEntries(new Set()), `${shellHolder}/${programHolder}`).toBe(1)
+        expect(fs.existsSync(f), `${shellHolder}/${programHolder}`).toBe(false)
+      }
+    })
+
+    it('is not this install\'s when both forms are for another session\'s holder: the file stays as it is', () => {
+      const body = { hooks: mixed(OTHER, OTHER, true) }
+      const f = put(SID, body)
+      expect(cleanupStaleHookEntries(new Set())).toBe(0)
+      expect(cleanupStaleMcpConfigs(new Set())).toBe(0)
+      expect(read(f)).toEqual(body)
+    })
+  })
 })
 
 describe('the start-up sweep keeps every other settings file', () => {
