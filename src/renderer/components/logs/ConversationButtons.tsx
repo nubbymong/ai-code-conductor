@@ -37,7 +37,7 @@ export function ExportButton({ exportAs }: { exportAs: (format: ExportFormat) =>
         data-ux-id="logs-export"
       >
         Export
-        <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>
+        <svg className="lg-chev" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M1.5 3l2.5 2.5L6.5 3" /></svg>
       </button>
       {at && <ItemMenu label="Export" items={exportMenu({ exportAs })} at={at} onClose={() => setAt(null)} testId="logs-export-menu" />}
     </>
