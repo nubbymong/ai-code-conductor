@@ -145,6 +145,117 @@ describe('a window made while the give-back is armed', () => {
   })
 })
 
+describe('the give-back never depends on the session wait settling', () => {
+  // gracefulExitPty's forced-kill timeout calls killPty() and unbindLaunchFiles() before it resolves; if either throws while a CLI never ends, the wait
+  // never settles. The window must still come back: an app nobody can see, holding the single-instance lock, is the worst outcome of this change.
+  it('gives the window back SESSION_CAP_MS + GIVE_BACK_MS after the hide when the wait never settles, and not before', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS - 1)
+    expect(show).not.toHaveBeenCalled()
+    expect(mod.windowHiddenForClose()).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(show).toHaveBeenCalledTimes(1)
+    expect(mod.windowHiddenForClose()).toBe(false)
+  })
+
+  it('a wait that settles after the cap (a slow forced kill) does not move the give-back past SESSION_CAP_MS + GIVE_BACK_MS after the hide', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    const late = 3_000
+    const p = mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>((r) => setTimeout(r, mod.SESSION_CAP_MS + late)) })
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + late)
+    await p
+    await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS - late - 1)
+    expect(show).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(show, 'the bound is counted from the hide, not from the late end').toHaveBeenCalledTimes(1)
+  })
+
+  it('a window made while the wait runs is not shown by the bound the hide armed', async () => {
+    vi.useFakeTimers()
+    const show = vi.fn()
+    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
+    mod.windowMade()
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS * 2)
+    expect(show).not.toHaveBeenCalled()
+  })
+
+  it('the bound the hide armed is unref\'d too: it never keeps the quitting app alive', async () => {
+    vi.useFakeTimers()
+    const unref = vi.fn()
+    const made = globalThis.setTimeout
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      const t = made(fn, ms) as unknown as { unref?: () => unknown }
+      const real = t.unref?.bind(t)
+      t.unref = () => { unref(); return real?.() }
+      return t
+    }) as unknown as typeof setTimeout
+    try {
+      void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => new Promise<void>(() => {}) })
+    } finally { globalThis.setTimeout = made }
+    expect(unref).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a relaunch a second launch asked is the app\'s to take back', () => {
+  // app.relaunch() cannot be undone once called (it starts the relauncher), so the ask is a flag and index.ts calls app.relaunch at the quit.
+  it('is not wanted until asked, is wanted once asked (any number of times), and is dropped when the window is given back', async () => {
+    vi.useFakeTimers()
+    expect(mod.relaunchWanted()).toBe(false)
+    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+    mod.askRelaunch()
+    mod.askRelaunch()
+    expect(mod.relaunchWanted()).toBe(true)
+    await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS)
+    expect(mod.relaunchWanted(), 'the user can see the window again: a relaunch at their next quit would be a surprise').toBe(false)
+  })
+
+  it('is dropped when a window is made (the macOS dock reopen), and can be asked again for a later close', async () => {
+    vi.useFakeTimers()
+    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+    mod.askRelaunch()
+    mod.windowMade()
+    expect(mod.relaunchWanted()).toBe(false)
+    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+    mod.askRelaunch()
+    expect(mod.relaunchWanted()).toBe(true)
+  })
+
+  it('is dropped when the bound gives the window back with the wait never settled', async () => {
+    vi.useFakeTimers()
+    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => new Promise<void>(() => {}) })
+    mod.askRelaunch()
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS)
+    expect(mod.relaunchWanted()).toBe(false)
+  })
+})
+
+describe('relaunchOptions: an AppImage relaunches the file, not the path inside its mount', () => {
+  // app.relaunch() with no execPath starts process.execPath, which for an AppImage is inside the squashfs mount that is gone once the app exits (the
+  // relaunch silently did not happen). $APPIMAGE is read as github-update.ts prepareLinuxAppImageUpdate reads it: resolved through symlinks, and only
+  // a regular file named *.AppImage is used.
+  const file = (over: Partial<{ realpath: (p: string) => string; isFile: (p: string) => boolean }> = {}) => ({ realpath: (p: string) => p, isFile: () => true, ...over })
+  const argv = ['/tmp/.mount_CCC/ccc', '--flag', 'value']
+
+  it('is nothing without $APPIMAGE: the default relaunch is right for an installed app', () => {
+    expect(mod.relaunchOptions({}, argv, file())).toBeUndefined()
+    expect(mod.relaunchOptions({ APPIMAGE: '' }, argv, file())).toBeUndefined()
+  })
+
+  it('names the real AppImage file as execPath, with the running app\'s own arguments and none from the second launch', () => {
+    const got = mod.relaunchOptions({ APPIMAGE: '/home/u/bin/ccc' }, argv, file({ realpath: () => '/opt/CCC-2.1.3.AppImage' }))
+    expect(got).toEqual({ execPath: '/opt/CCC-2.1.3.AppImage', args: ['--flag', 'value'] })
+  })
+
+  it('is nothing for a $APPIMAGE that is not a regular *.AppImage file, or cannot be resolved (a wrapper could point it anywhere)', () => {
+    expect(mod.relaunchOptions({ APPIMAGE: '/usr/bin/sh' }, argv, file())).toBeUndefined()
+    expect(mod.relaunchOptions({ APPIMAGE: '/opt/dir.AppImage' }, argv, file({ isFile: () => false }))).toBeUndefined()
+    expect(mod.relaunchOptions({ APPIMAGE: '/gone.AppImage' }, argv, file({ realpath: () => { throw new Error('ENOENT') } }))).toBeUndefined()
+  })
+})
+
 describe("index.ts hands the handler's body to endSessionsForClose, and a new window starts over", () => {
   // index.ts cannot be imported in a unit test (it boots the app): this pins the handler's shape.
   const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
@@ -156,9 +267,19 @@ describe("index.ts hands the handler's body to endSessionsForClose, and a new wi
     expect(body).toContain('endSessionsForClose(')
     expect(body).toMatch(/hideWindow: \(\) => \{[^}]*mainWindow[^}]*\.hide\(\)/)
     expect(body).toMatch(/showWindow: \(\) => \{[^}]*isDestroyed\(\)[^}]*\.show\(\)/)
-    expect(body).toContain('gracefulExitAllPty(5000)')
+    expect(body).toContain('gracefulExitAllPty(SESSION_CAP_MS)')
     expect(body, 'the wait is not made in the handler itself, ahead of the hide').not.toMatch(/await gracefulExitAllPty/)
-    expect(src).toMatch(/import \{ endSessionsForClose, windowHiddenForClose, windowMade \} from '\.\/close-sessions'/)
+    expect(src).toMatch(/import \{[^}]*\bendSessionsForClose\b[^}]*\bSESSION_CAP_MS\b[^}]*\} from '\.\/close-sessions'/)
+  })
+
+  it('the quit asks the relaunch a second launch left, and only then: app.relaunch is called in the quit teardown, never in the second-instance listener', () => {
+    const teardown = src.indexOf('quitTeardown = () => {')
+    expect(teardown, 'the quit teardown').toBeGreaterThan(0)
+    const body = src.slice(teardown, src.indexOf("app.on('before-quit'", teardown))
+    expect(body).toMatch(/if \(relaunchWanted\(\)\)[^\n]*app\.relaunch\(relaunchOptions\(/)
+    const listener = src.slice(src.indexOf("app.on('second-instance'"), src.indexOf('\n    })', src.indexOf("app.on('second-instance'")))
+    expect(listener, 'asking is a flag; Electron cannot take a relaunch back').not.toContain('app.relaunch(')
+    expect(listener).toContain('relaunch: () => askRelaunch()')
   })
 
   it('a window made afterwards (the macOS dock reopen) is not a window in a close', () => {

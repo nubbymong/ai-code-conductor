@@ -103,14 +103,16 @@ describe('a second launch while the window is hidden for the user\'s close (2.1.
     expect(logged[0]).toMatch(/relaunch/)
   })
 
-  it('asks once for any number of launches during the close (each relaunch would start another copy)', async () => {
+  it('asks on each launch during the close, and never touches a window: the ask is a flag in close-sessions.ts, so any number of launches is one relaunch', async () => {
     vi.resetModules()
     const { focusExistingWindow: focus } = await import('../../../src/main/second-instance')
     const d = during()
-    focus(fakeWindow(), d)
-    focus(fakeWindow(), d)
+    const win = fakeWindow()
+    focus(win, d)
+    focus(win, d)
     focus(null, d)
-    expect(d.relaunch).toHaveBeenCalledTimes(1)
+    expect(d.relaunch).toHaveBeenCalledTimes(3)
+    expect(win.calls).toEqual([])
   })
 
   it('a window that is not in a close is brought forward as before, and no relaunch is asked', async () => {
@@ -123,13 +125,14 @@ describe('a second launch while the window is hidden for the user\'s close (2.1.
     expect(win.calls).toEqual(['isDestroyed', 'isMinimized', 'restore', 'focus'])
   })
 
-  it('a relaunch that throws does not throw out of the listener, and is not asked twice', async () => {
+  it('a relaunch that throws does not throw out of the listener, and the window is still left alone', async () => {
     vi.resetModules()
     const { focusExistingWindow: focus } = await import('../../../src/main/second-instance')
     const d = during({ relaunch: vi.fn(() => { throw new Error('no') }) })
-    expect(() => focus(fakeWindow(), d)).not.toThrow()
-    expect(() => focus(fakeWindow(), d)).not.toThrow()
-    expect(d.relaunch).toHaveBeenCalledTimes(1)
+    const win = fakeWindow()
+    expect(() => focus(win, d)).not.toThrow()
+    expect(() => focus(win, d)).not.toThrow()
+    expect(win.calls).toEqual([])
   })
 })
 
@@ -140,7 +143,8 @@ describe("index.ts hands the close to the second-instance listener", () => {
     const body = src.slice(at, src.indexOf('\n    })', at))
     expect(body).toMatch(/focusExistingWindow\(mainWindow, \{/)
     expect(body).toContain('windowHiddenForClose()')
-    expect(body).toContain('app.relaunch()')
+    expect(body).toContain('relaunch: () => askRelaunch()')
+    expect(body, 'app.relaunch cannot be taken back: it is called at the quit (close-sessions.test.ts)').not.toContain('app.relaunch(')
     // macOS keeps the app up after a window's red button: a relaunch asked there would fire at the user's next quit. Only a close that ends the app counts.
     expect(body).toMatch(/process\.platform !== 'darwin' \|\| closeCoordinator\.state\(\)\.quitRequested/)
   })
