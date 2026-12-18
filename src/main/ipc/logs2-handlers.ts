@@ -24,7 +24,8 @@ import { ipcMain, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
 import { CONVERSATION_BY, CONVERSATIONS_PAGE_MAX } from '../../shared/logs-conversations'
-import { getLogSupervisor, getTranscriptBinder } from '../logging/logging-service'
+import { closedLogIndex, getLogSupervisor, getTranscriptBinder } from '../logging/logging-service'
+import { closedIndexBytes, deleteClosedIndex } from '../logging/closed-index'
 import { rememberSessionName, forgetSessionName, writeNameSidecar, nodeNameSidecarDeps, writeRealmNameSidecar, nodeRealmNameFs } from '../logging/session-name-sidecar'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
 import { detectOldLogArtifacts, executeWipe } from '../logging/logs-wipe'
@@ -93,6 +94,8 @@ const followSchema = z.object({ on: z.boolean() }).strict()
 
 /** LOGS40 PR 4: Size and Reclaim space take no argument at all: main reads and compacts its own file. */
 const noArgs = z.tuple([])
+/** LOGSDEL40: what Size answers with no log service: the bytes of the index files, no count (nothing is open to count), and `closed`. */
+const CLOSED_STORAGE = { conversations: 0, ready: false, closed: true as const, older: { 365: 0, 90: 0, 30: 0 } }
 /** Reclaim space compacts the whole file in the worker: given its own time, not the usual 15 s. */
 const RECLAIM_TIMEOUT_MS = 10 * 60_000
 
@@ -106,6 +109,30 @@ async function q(kind: string, args: Record<string, unknown>): Promise<unknown[]
   const sup = getLogSupervisor()
   if (!sup) throw new Error('logging service not running')
   return sup.query(kind, args)
+}
+
+/** LOGSDEL40: a list of file names for app.log (names only, from main's own error: never a path, never the system's message). */
+const namesOf = (v: unknown): string => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').join(', ') : '') || '(none)'
+
+/** Delete all with no log service: the index files of main's own path. Stops at a file in use; the answer to the renderer carries no path. */
+async function clearClosedIndex(dbPath: string): Promise<void> {
+  try {
+    const { removed } = await deleteClosedIndex(dbPath)
+    logInfo(`[logs2] Delete all with no log service removed: ${namesOf(removed)}`)
+  } catch (err) {
+    const e = err as { reason?: unknown; code?: unknown; removed?: unknown; left?: unknown } | null
+    logError(`[logs2] Delete all with no log service stopped (${typeof e?.reason === 'string' ? e.reason : 'failed'}${typeof e?.code === 'string' ? ` ${e.code}` : ''}): removed ${namesOf(e?.removed)}; left ${namesOf(e?.left)}`)
+    throw new Error('The index could not be deleted.')
+  }
+}
+
+/** Size with no log service: the bytes of the index files of main's own path. A refusal rejects, and says no path. */
+async function closedStorage(dbPath: string): Promise<{ bytes: number } & typeof CLOSED_STORAGE> {
+  try {
+    return { bytes: await closedIndexBytes(dbPath), ...CLOSED_STORAGE }
+  } catch {
+    throw new Error('The size of the index could not be read.')
+  }
 }
 
 /**
@@ -185,7 +212,15 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     return rows[0] ?? { deleted: false }
   })
 
-  handle(IPC.LOGS2_CLEAR_ALL, async () => {
+  // No argument (LOGSDEL40): with no log service main deletes the files of ITS OWN path, so a path, an age or anything else is refused
+  // before a file is touched. With a service it is the worker's own clear, as before.
+  handle(IPC.LOGS2_CLEAR_ALL, async (_e, ...args: unknown[]) => {
+    noArgs.parse(args)
+    const closed = closedLogIndex()
+    if (closed !== null) {
+      await clearClosedIndex(closed)
+      return { deletedRuns: 0, deletedMessages: 0 }
+    }
     const rows = await q('clear-all', {})
     return rows[0] ?? { deletedRuns: 0, deletedMessages: 0 }
   })
@@ -193,6 +228,8 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   // LOGS40 PR 4 (Settings, Logs group): the index's size and the counts Keep for names, and Reclaim space. No argument.
   handle(IPC.LOGS2_STORAGE, async (_e, ...args: unknown[]) => {
     noArgs.parse(args)
+    const closed = closedLogIndex()
+    if (closed !== null) return closedStorage(closed)
     const rows = await q('storage', {})
     return rows[0] ?? { bytes: 0, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } }
   })

@@ -49,12 +49,15 @@ export function savedKeepDays(settings: { loggingKeepDays?: unknown }): KeepDays
 /** What Size reads: the index file's size, the conversations the Logs page lists, and how many of them
  *  (never a live one) are older than each age. `ready` says the counts are real: while the one-time conversation
  *  build is not done the index cannot count them, answers 0 for each, and ready is false. A 0 with ready false is
- *  not a count, so nothing may be saved or deleted on it. */
+ *  not a count, so nothing may be saved or deleted on it. `closed` (LOGSDEL40) says the app was started with Logging off: no log
+ *  service runs, so `bytes` is the size of the index files read by main alone, there is no count (ready is false), and Reclaim space
+ *  cannot run (it needs the index open). Delete all still works: main deletes those files. */
 export interface LogsStorage {
   bytes: number
   conversations: number
   ready: boolean
   older: Record<KeepDays, number>
+  closed?: true
 }
 
 /** What Reclaim space answers: the file's size before and after, or that the drive has no room for it

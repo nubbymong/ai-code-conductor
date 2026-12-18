@@ -11,11 +11,12 @@
 //
 // With Logging off nothing is indexed, so the rows that would read as still working (the Index rows, Index
 // subagents, Keep for) are not drawn, as Session Watchdog does not draw its options when it is off. Size stays,
-// with Reclaim space and Delete all, and they work when Logging was turned off in THIS run (the index service keeps
-// running until the app quits). After the app STARTS with Logging off there is no index service: the read is
-// refused, so Size says Off (plain: it is a state the user chose, not a failure) and Reclaim space and Delete all
-// stay off until Logging is on and the app has been restarted. A refused read while Logging is on is a failure and
-// says Unavailable in the danger colour.
+// with Reclaim space and Delete all: the Logs page cannot be opened while Logging is off, and what was kept is
+// still on the disk. They work when Logging was turned off in THIS run (the log service keeps running until the app
+// quits). When the app was STARTED with Logging off there is no log service at all (main answers with `closed`): Size is
+// the size of the index files, which main reads itself, Delete all empties them (its dialog says All conversations:
+// no count is known), and Reclaim space is not drawn, as there is nothing open to compact. That run stays dark
+// whatever the Logging switch says, so a failed read is a real failure and says Unavailable in the danger colour.
 //
 // Keep for a SHORTER time deletes index rows, so it always asks first, naming how many conversations (read when
 // the choice is made, not when the page opened; 0 is a count too), with Export first (exactly those), Delete
@@ -171,12 +172,11 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
       ask()
     } catch {
       setDeleting({ busy: false, failed: 'failed' })
+      ask() // (what a stopped delete left is the Size under the dialog when it closes: a file in use leaves a tail)
     }
   }
 
-  // A refused read: while Logging is off it is the state the user chose (there is no index service after a start with it off); while it is on, it is a failure.
-  const sizeOff = storage === 'failed' && !loggingOn
-  const sizeBad = storage === 'failed' && loggingOn
+  const sizeBad = storage === 'failed'
   return (
     <>
       <Section ref={sectionRef} title="Logs" testId="settings-logs" icon={<path d="M2 3h12M2 6h10M2 9h12M2 12h8" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" />}>
@@ -238,9 +238,9 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
         <Field label="Size" testId="settings-logs-row-size">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="text-sm text-text tabular-nums" style={sizeBad ? BAD : undefined} data-tone={sizeBad ? 'bad' : undefined} data-testid="settings-logs-size">
-              {read ? formatLogBytes(read.bytes) : sizeOff ? 'Off' : sizeBad ? 'Unavailable' : ''}
+              {read ? formatLogBytes(read.bytes) : sizeBad ? 'Unavailable' : ''}
             </span>
-            <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>
+            {!read?.closed && <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>}
             <button type="button" className={BUTTON} style={BAD} onClick={() => setDeleting({ busy: false, failed: null })} disabled={read === null || deleting !== null} data-testid="settings-logs-delete-all">Delete all</button>
             {/* the place for the word is always on the page, so a screen reader announces it when it comes */}
             <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-reclaimed">{said.word}</span>

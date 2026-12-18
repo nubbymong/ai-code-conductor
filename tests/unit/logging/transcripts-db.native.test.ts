@@ -5,7 +5,7 @@
  *
  * A fresh tmp dir per test (mkdtempSync) — NEVER touches real paths.
  */
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
@@ -1602,5 +1602,49 @@ describe('transcripts-db', () => {
         expect(db.readMessagesPage({ conversationId: a }, { anchor: 'head', dir: 'older', limit: 3 })).toEqual([])
       })
     })
+  })
+})
+
+// LOGSDEL40 (characterisation, true of the bundled SQLite and pinned here, not of our code): with no log service, Delete all removes
+// transcripts.db first and the -wal / -shm / -journal files after it. If a process holding one of those keeps a -wal in place for a
+// moment, the next open of the index must NOT bring the old rows back from it: SQLite drops a WAL it finds beside a database file that
+// is empty or missing (pagerOpenWalIfPresent). If an SQLite upgrade ever changes that rule, the order of that delete has to change.
+describe('transcripts-db: a stale -wal beside a removed database is dropped, never read back (LOGSDEL40)', () => {
+  let dir: string
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'transcripts-stale-wal-')) })
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+
+  const runCount = (dbFile: string): number => {
+    const raw = new Database(dbFile)
+    try {
+      return (raw.prepare('SELECT COUNT(*) AS n FROM runs').get() as { n: number }).n
+    } finally {
+      raw.close()
+    }
+  }
+
+  it('opening a new index file beside a copy of the old -wal finds no old rows', () => {
+    const dbPath = join(dir, 'transcripts.db')
+    const walPath = dbPath + '-wal'
+    let db = openTranscriptsDb(dbPath)
+    try {
+      db.insertRun({ sessionId: 's1', configLabel: 'APP_DEV', provider: 'claude', startedAt: 100 })
+      db.insertRun({ sessionId: 's2', configLabel: 'APP_DEV', provider: 'claude', startedAt: 200 })
+      // The rows live in the WAL while the connection is open (no checkpoint yet): keep a copy of it, as a holder that survived would.
+      const stale = readFileSync(walPath)
+      expect(stale.length).toBeGreaterThan(0)
+      db.close()
+      // The index is deleted: the database file first (the -wal is dropped by the close of the last connection).
+      rmSync(dbPath, { force: true })
+      rmSync(walPath, { force: true })
+      rmSync(dbPath + '-shm', { force: true })
+      writeFileSync(walPath, stale)
+      expect(existsSync(dbPath)).toBe(false)
+      db = openTranscriptsDb(dbPath)
+      db.close()
+      expect(runCount(dbPath)).toBe(0)
+    } finally {
+      try { db.close() } catch { /* closed */ }
+    }
   })
 })

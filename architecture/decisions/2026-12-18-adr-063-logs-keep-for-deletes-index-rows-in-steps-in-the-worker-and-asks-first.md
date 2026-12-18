@@ -101,3 +101,27 @@ Three things make the obvious answer wrong:
 - Review round (same pull request): Delete all is also in the Settings group's Size row (shared dialog, asks
   first), because Clear index left Security and the Logs page cannot be opened with Logging off; the group draws
   only Logging and Size then. The `LOGS2_STORAGE` answer gains one boolean, `ready` (no new channel or argument).
+
+### Addendum (LOGSDEL40): Size and Delete all with no log service
+
+The review round above left a gap: after a start with Logging off no log service runs, so Size and Delete all had
+nothing to ask and the group said they were off. This addendum closes it, and it is part of the ADR-009 surface of the
+beta.40 aggregate (a deletion path in main that the renderer can reach).
+
+- With no log service, main measures and deletes the index itself: four fixed names beside each other (the database,
+  then its `-wal`, `-shm` and `-journal`), with plain file calls (`lstat`, `unlink`). No database library is loaded, no
+  process is started.
+- The path comes from `initLogging` only, which keeps it for a start that took the Logging-off return, and clears it at
+  quit. The two channels (`LOGS2_STORAGE`, `LOGS2_CLEAR_ALL`) take no argument, on this route as on the other: the renderer
+  sends no path, age or name.
+- Symlinks and junctions are refused (the data folder, and each of the four names), and so are a hard link, a directory
+  where a file is expected, and anything at or under `~/.claude`. Every check runs for every name before the first delete,
+  so a refusal deletes nothing. Other reparse points read as plain folders on Windows and give no more reach: the worker
+  would open the same path.
+- A run that started dark stays dark: turning Logging on later, or a second start call, builds no service until the app
+  restarts, so no worker can start while the files are being deleted. A start that failed sets no path (a worker may hold
+  the file).
+- The `LOGS2_STORAGE` answer gains `closed: true` on this route (with no count: `ready` is false), as it gained `ready`
+  above. Reclaim space has nothing to compact and rejects; the group does not draw it then.
+- A file in use (Windows) stops the delete at that name and says which names were removed and which are left, names only;
+  the group then reads Size again and a second Delete all finishes the job. No error carries a path.

@@ -1417,9 +1417,10 @@ freed, or says **Not enough room** with how much it needs, and **Delete all**,
 which empties the index after a dialog. A row is shown for the assistants you use.
 With **Logging** off the group keeps only Logging and Size, with Reclaim space and
 Delete all: the Logs page cannot be opened then. They work when Logging is on, or
-was turned off during the same run. After the app starts with Logging off the
-index is not opened: Size says **Off** and Reclaim space and Delete all are off.
-To delete the index then, turn Logging on, restart the app, then use Delete all.
+was turned off during the same run. After the app is started with Logging off there
+is no index to open, so Size is read from the stored index files, **Reclaim space**
+is not shown (nothing is open to compact), and Delete all removes those files
+without turning Logging on or restarting.
 
 **Keep for** (same group) removes the conversations older than 1 year, 90 days
 or 30 days from the index; **Forever**, the default, removes none. Choosing a
