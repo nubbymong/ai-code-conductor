@@ -18,6 +18,8 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { execFileSync } from 'child_process'
+import { appExitWithin, EXIT_SEEN_MS } from './app-exit'
+import { endVisionLeftovers, visionLineKeeper, visionStarts } from './vision-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
@@ -318,6 +320,7 @@ export async function launchIsolatedApp(opts?: {
       ...(probe?.launchTimeoutMs !== undefined ? { timeout: probe.launchTimeoutMs } : {}),
     })
     reach('launched')
+    keepVisionLines(app)
     const output = probe?.output
     if (output) {
       const child = app.process()
@@ -419,6 +422,12 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   // failure, warn with the leaked path and its size instead of swallowing it --
   // a silent catch here is exactly what let a leaked dir go unnoticed and
   // accumulate forever (#487 audit).
+  //
+  // First, an app that did not quit (it crashed, or was ended above) never
+  // ended its vision browser, which holds the app's output (Playwright waits
+  // for it at the worker's end) and what it opened under the isolated home:
+  // that one browser is ended (vision-leftover.ts).
+  await endLeftoverVisionBrowser(a.app)
   try {
     fs.rmSync(a.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
   } catch (err) {
@@ -452,5 +461,34 @@ function dirSizeBestEffort(dir: string): number | null {
     return total
   } catch {
     return null
+  }
+}
+
+/** Each launched app's vision browser start lines, read from its own output
+ *  from its launch on (vision-leftover.ts). */
+const visionLines = new WeakMap<ElectronApplication, ReturnType<typeof visionLineKeeper>>()
+
+function keepVisionLines(app: ElectronApplication): void {
+  try {
+    const keeper = visionLineKeeper()
+    app.process().stdout?.on('data', (b: Buffer) => keeper.add(b.toString('utf8')))
+    visionLines.set(app, keeper)
+  } catch {
+    /* no output to read: nothing is ended for it at its close */
+  }
+}
+
+/** After the close: the vision browser of an app that did not quit with code 0
+ *  (a crash, or the tree kill above), ended by the start its own output named.
+ *  An app that quit ended its browser itself, and nothing is asked. Never throws. */
+async function endLeftoverVisionBrowser(app: ElectronApplication): Promise<void> {
+  try {
+    const kept = visionLines.get(app)
+    if (!kept) return
+    const exit = await appExitWithin(app.process(), EXIT_SEEN_MS)
+    if (exit && exit.code === 0 && exit.signal === null) return
+    endVisionLeftovers(visionStarts(kept.lines()), (line) => console.warn(line))
+  } catch {
+    /* diagnostics and clean-up only */
   }
 }
