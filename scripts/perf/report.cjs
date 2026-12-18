@@ -1081,10 +1081,16 @@ function stableTable(builds) {
   const unlike = processorState !== null
   const mark = (row, c) => (unlike && row.from === 'probes' && c ? { ...c, unlike: true } : c)
   const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
-  const named = builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null }))
-  // The counts carry no mark for builds on two processors (they follow the load); the guard over them says so itself (renderStable).
-  const draws = rows(DRAW_ROWS).map((r) => ({ ...r, cells: r.cells.map((c) => { if (!c) return c; const { unlike: _, ...rest } = c; return rest }) }))
-  return { builds: named, processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), draws, drawGuard: drawGuard(draws, named), extras: rows(EXTRA_ROWS) }
+  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), extras: rows(EXTRA_ROWS) }
+}
+
+/** The table for stable and, beside it, how often the window draws and the guard over those counts (drawGuard). Built from stableTable's
+ *  table, not inside it: a lane beside this one (the hooks off/on pairs) edits stableTable's lines, and each keeps its own. The counts carry
+ *  no processor mark (they follow the load); the guard over them says so itself (renderDrawGuard). */
+function stableTableDrawn(builds) {
+  const table = stableTable(builds)
+  const draws = DRAW_ROWS.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => stableCell(b, row)) }))
+  return { ...table, draws, drawGuard: drawGuard(draws, table.builds) }
 }
 
 /** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
@@ -1126,7 +1132,7 @@ function renderDrawGuard(t, count) {
 
 /** stable-notes.md: the table, and beside it what it is and is not. */
 function renderStable(builds, { quick = false } = {}) {
-  const t = stableTable(builds)
+  const t = stableTableDrawn(builds)
   const md = ['# Stable notes: the app\'s processor, memory, log and file calls, build against build', '']
   if (quick) md.push('**A quick check of the harness: these figures are not to be quoted.** The plan was shortened to see that it runs.', '')
   md.push(machineLine(builds), '')
@@ -1213,7 +1219,7 @@ function buildsCli(argv) {
   if (drawing.length) md.push('', ...DRAW.renderDrawing(drawing))
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
-  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTable(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...DRAW.compareSwitches(r.readings) })) } : {}) }, null, 1))
+  fs.writeFileSync(out.replace(/\.md$/, '') + '.json', JSON.stringify({ table: stableTableDrawn(builds), builds: builds.map((b) => ({ label: b.label, version: b.version, machines: b.machines, processors: b.processors, folders: b.folders })), ...(drawing.length ? { drawing: drawing.map((r) => ({ ...r, ...DRAW.compareSwitches(r.readings) })) } : {}) }, null, 1))
   console.log(md.join('\n'))
 }
 
@@ -1248,7 +1254,7 @@ function main() {
   })
 }
 
-module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, drawGuard, drawingFigures, renderStable }
+module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, stableTableDrawn, drawGuard, drawingFigures, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }

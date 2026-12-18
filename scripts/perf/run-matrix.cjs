@@ -90,8 +90,12 @@ const HERE = __dirname
 const REPO = path.resolve(HERE, '..', '..')
 const STAGE_DIR = path.resolve(HERE, '..', 'readme-shots', 'stage')
 
-const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest', '--drawing', '--draw-switches', '--draw-trace'])
-const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day', '--drawing'])
+const OPTIONS = Object.freeze(['--prepare', '--dry-run', '--app-version', '--n', '--settle', '--window', '--mode-settle', '--interval', '--profile', '--profile-at', '--ab', '--ab-at', '--ab-gap', '--ablate', '--ablate-n', '--ablate-settle', '--sidecar-ms', '--out', '--app-exe', '--label', '--probes', '--load', '--focus-at', '--fill-at', '--starts', '--day', '--day-minutes', '--day-read-at', '--day-rest'])
+const FLAGS = Object.freeze(['--prepare', '--dry-run', '--probes', '--day'])
+// The drawing run's own words (DRAW40), apart from the two lists above: a lane beside this one adds to those very lines (--hooks-at and
+// the rest), and a merge that keeps both sides has nothing to settle when neither touches the other's line.
+const DRAW_OPTIONS = Object.freeze(['--drawing', '--draw-switches', '--draw-trace'])
+const DRAW_FLAGS = Object.freeze(['--drawing'])
 
 /** The defaults: the B1 service grid's, and the beta.33 probes' (--probes). '=n' is the --n list. */
 const DEFAULTS = Object.freeze({
@@ -135,8 +139,8 @@ const ARM_WAIT_SEC = 150
 function parseOptions(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (!OPTIONS.includes(a)) throw new Error(`unknown option ${a}`)
-    if (!FLAGS.includes(a)) { if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${a} needs a value`); i++ }
+    if (!OPTIONS.includes(a) && !DRAW_OPTIONS.includes(a)) throw new Error(`unknown option ${a}`)
+    if (!FLAGS.includes(a) && !DRAW_FLAGS.includes(a)) { if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${a} needs a value`); i++ }
   }
   const opt = (name, d) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : d }
   const num = (name, d, { min = 0, int = false } = {}) => {
