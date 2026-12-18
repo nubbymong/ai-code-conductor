@@ -17,7 +17,9 @@
  *     app nobody can see or end). A page that answers makes the window go within milliseconds, and the
  *     timer then finds it gone (index.ts showWindow). The bound is armed at the hide, for the session cap plus
  *     GIVE_BACK_MS, and the end of the wait only moves it earlier: a wait that never settles (a forced kill
- *     that threw while a CLI never ended) gives the window back all the same.
+ *     that threw while a CLI never ended) gives the window back all the same. A second session:gracefulExit
+ *     call while a close is under way keeps the first hide's deadline too: a later call may only move it
+ *     earlier, so a page that keeps calling the channel cannot keep the window hidden.
  *   - A launch during the wait is not lost: while the window is hidden for a close, focusExistingWindow
  *     (second-instance.ts) asks for a relaunch instead of focusing a window that is closing. The ask is a
  *     flag (`askRelaunch`): Electron cannot take app.relaunch() back once it is called, so index.ts calls it
@@ -45,6 +47,8 @@ export interface EndSessionsDeps {
 
 let hidden = false
 let giveBack: NodeJS.Timeout | null = null
+/** When the armed give-back fires (ms since the epoch); null with no give-back armed. */
+let giveBackAt: number | null = null
 /** A second launch asked the app to start again once it has ended. */
 let relaunch = false
 /** Counts the windows made: a close that began before a window was made does not act on the new one. */
@@ -71,6 +75,7 @@ export function windowMade(): void {
   hidden = false
   relaunch = false
   if (giveBack) { clearTimeout(giveBack); giveBack = null }
+  giveBackAt = null
 }
 
 /** What app.relaunch() is given. */
@@ -125,11 +130,19 @@ export async function endSessionsForClose(deps: EndSessionsDeps): Promise<true> 
   return true
 }
 
-/** (Re)arm the one give-back: the window is shown again, the close is no longer under way, and a relaunch asked meanwhile is dropped. */
+/**
+ * (Re)arm the one give-back: the window is shown again, the close is no longer under way, and a relaunch asked meanwhile is dropped. While a close is
+ * under way the deadline only moves EARLIER: a second session:gracefulExit call (a page that keeps calling the channel) arms its own bound from its own
+ * hide, which is later than the first one's, and must not give a hung page more time with the window hidden and the single-instance lock held.
+ */
 function armGiveBack(deps: EndSessionsDeps, ms: number): void {
+  const at = Date.now() + ms
+  if (giveBack && giveBackAt !== null && giveBackAt <= at) return
   if (giveBack) clearTimeout(giveBack)
+  giveBackAt = at
   giveBack = setTimeout(() => {
     giveBack = null
+    giveBackAt = null
     hidden = false
     relaunch = false
     try { deps.showWindow() } catch { /* the window went in the meantime: the close was allowed */ }
