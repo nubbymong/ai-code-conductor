@@ -99,12 +99,15 @@ export interface Survivors {
 
 /**
  * The processes still running that the app may have left, from the platform's list. `since` is when the app started (a second is let for the two clocks); `ended`
- * the ids the tree kill named; `self` this test process, whose own other children (the list's reader is one) are left out. A listed parent that started after its child is another
+ * the ids the tree kill named (this test process among them: its line for the app names it as the app's parent); `self` this test process, whose
+ * own other children (the list's reader, a second app) are left out, and are never read as the app's. A listed parent that started after its child is another
  * process with the parent's old id, so that parent is gone. `orphans` (1 on Linux and macOS) is the process an orphan is handed to, so a parent of that id is gone too.
  */
 export function survivors(rows: readonly Running[], of: { appPid: number; ended: readonly number[]; since: number; self: number; orphans?: number }): Survivors {
   const byPid = new Map(rows.map((r) => [r.pid, r]))
   const apps = new Set([of.appPid, ...of.ended])
+  // taskkill's line for the app names the app's parent, the test worker, which is this process: its other children are not the app's.
+  apps.delete(of.self)
   const parentOf = (r: Running): Running | null => {
     const p = byPid.get(r.ppid)
     return p && p.pid !== r.pid && p.pid !== of.orphans && !(p.at > 0 && r.at > 0 && p.at > r.at) ? p : null
