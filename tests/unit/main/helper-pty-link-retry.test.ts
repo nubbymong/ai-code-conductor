@@ -139,7 +139,8 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows
     spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\work', env: { Path: 'C:\\Windows' }, cols: 80, rows: 24 },
     driver,
     // A tab restarted over the session its machine kept (Persistent): the terminal takes the holder over.
-    ...(o.adopt ? { adopt: (h.writeRecord(), h.record()) } : {}),
+    // An adopted holder that has launched its program (a holder that outlived the app), so its attach is answered.
+    ...(o.adopt ? { adopt: (o.takenAfterAttachReply && (h.launch = { t: 'term.launch' }, h.child = 'running'), h.writeRecord(), h.record()) } : {}),
   })
   const exits: number[] = []
   p.onData(() => {})

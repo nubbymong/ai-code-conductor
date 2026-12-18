@@ -1203,8 +1203,13 @@ export class HelperPty implements IPty {
     if (this.ending) { if (!this.endStarted) void this.endHolder(null); return }
     if (conn.isClosed) {
       // It closed right after its reply: what the close found waiting is decided here.
-      if (this.replaced) this.giveUp('another connection took this terminal', false)
-      else void this.reconnect('the connection closed')
+      if (this.replaced) {
+        // Nothing attaches it on its own: a retry still open for the tab (this terminal's own, or the one an earlier terminal
+        // of the tab opened, which closeRetry does not know) says gaveup, here, before the terminal ends. Nothing is said
+        // while no retry is open for the tab.
+        this.endOpenRetry(false)
+        this.giveUp('another connection took this terminal', false)
+      } else void this.reconnect('the connection closed')
       return
     }
     this.attached = true
