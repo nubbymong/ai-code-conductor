@@ -21,12 +21,13 @@
  * environment block leave which one wins to chance. `undefined` removes one.
  *
  * The home also holds AppData\Local and AppData\Roaming (2.1.3-beta.40, lane
- * SNAPEND40). Windows finds a user's folders under %USERPROFILE%, and Chrome and
- * Edge 159 started with a USERPROFILE that has neither never open their debug
- * port (0 answers in 32 s, against 0.25 s with them; CI run 50165767509). The
- * app's vision browser then never answered, so the app ended it and started
- * another every 30 s, and a start that met the test's tree kill outlived the app
- * holding its output (CONTEXT.d/2026-12-17-b40-app-end.md).
+ * SNAPEND40). Windows finds a user's folders under %USERPROFILE%, and Chrome 159
+ * started with a USERPROFILE that has neither never opens its debug port (0
+ * answers in 32 s, CI run 50164016608, against 0.25 s with them, run 50165767509;
+ * Edge was not measured with the folders). The app's vision browser then never
+ * answered, so the app ended it and started another every 30 s, and a start that
+ * met the test's tree kill outlived the app holding its output
+ * (CONTEXT.d/2026-12-17-b40-app-end.md).
  *
  * No Playwright import, so the unit suite reads this directly
  * (tests/unit/e2e-isolated-env.test.ts).
@@ -34,7 +35,7 @@
 import path from 'path'
 import fs from 'fs'
 
-/** The folders made in the instance's home: Claude Code's, and the two of a Windows home that Chrome and Edge need (see the head of this file). */
+/** The folders made in the instance's home: Claude Code's, and the two of a Windows home that Chrome needs (see the head of this file). */
 export const HOME_FOLDERS: readonly string[] = ['.claude', path.join('AppData', 'Local'), path.join('AppData', 'Roaming')]
 
 /** The instance's own home: inside its data dir. */

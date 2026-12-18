@@ -38,7 +38,7 @@ describe('the e2e launch environment (P3.16, M7)', () => {
     expect(env.HOME).toBe(home)
     expect(relative(d, home)).toBe('home')
     expect(statSync(join(home, '.claude')).isDirectory()).toBe(true)
-    // A Windows home's two AppData folders: without them Chrome and Edge never open the vision browser's debug port (SNAPEND40).
+    // A Windows home's two AppData folders: without them Chrome never opens the vision browser's debug port (SNAPEND40).
     expect(statSync(join(home, 'AppData', 'Local')).isDirectory()).toBe(true)
     expect(statSync(join(home, 'AppData', 'Roaming')).isDirectory()).toBe(true)
     expect(env.CCC_E2E_DATA_DIR).toBe(d)
