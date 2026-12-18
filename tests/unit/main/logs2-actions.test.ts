@@ -166,7 +166,7 @@ describe('Resume: what a new tab needs', () => {
   it('the file gone: not there, and the text a new tab opens with is the summary the harness kept', async () => {
     fake.places.set(1, place({ summary: 'We added the login form and its tests.' }))
     fake.rows.set(1, rowsOf(10))
-    const target = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })
+    const target = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: true })
     expect(target).toMatchObject({ uuid: UUID_A, cwd: project, configId: 'cfg-1', fileThere: false })
     expect(target.startText).toContain('We added the login form and its tests.')
     expect(target.startText).not.toContain('reply 1')
@@ -175,7 +175,7 @@ describe('Resume: what a new tab needs', () => {
   it('the file gone and no summary: the first prompt and the last 20 prompts and replies, at most 8,000 characters', async () => {
     fake.places.set(1, place())
     fake.rows.set(1, rowsOf(60, (i) => ({ content: `${i % 2 === 0 ? 'prompt' : 'reply'} ${i} ${'w'.repeat(500)}` })))
-    const { startText } = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })
+    const { startText } = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: true })
     expect(startText.length).toBeLessThanOrEqual(START_FROM_MAX)
     expect(startText).toContain('Please add a login form')
     expect(startText).toContain('reply 59 ')
@@ -184,13 +184,25 @@ describe('Resume: what a new tab needs', () => {
     expect(reads().every((r) => r.anchor === 'tail' && r.limit <= EXPORT_STEP_ROWS)).toBe(true)
   })
 
+  it('the head asks without the text: a file that is gone is told and nothing of the conversation is read (the text is for the press)', async () => {
+    fake.places.set(1, place({ summary: null }))
+    fake.rows.set(1, rowsOf(60))
+    const target = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })
+    expect(target).toMatchObject({ uuid: UUID_A, fileThere: false })
+    expect(target).not.toHaveProperty('startText')
+    expect(reads()).toEqual([])
+    const asked = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: false })
+    expect(asked).not.toHaveProperty('startText')
+    expect(reads()).toEqual([])
+  })
+
   it('a file that is a folder, or a key that is not a harness id, is not a file to resume', async () => {
     mkdirSync(join(dir, 'a.jsonl'))
     fake.places.set(1, place())
     expect((await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).fileThere).toBe(false)
     writeFileSync(join(dir, 'c.jsonl'), '')
     fake.places.set(2, place({ conversationId: 2, files: [{ key: 'not-an-id', path: join(dir, 'c.jsonl') }] }))
-    const t = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 2 })
+    const t = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 2, text: true })
     expect(t).toMatchObject({ uuid: null, fileThere: false })
     expect(typeof t.startText).toBe('string')
   })
@@ -207,6 +219,8 @@ describe('Resume: what a new tab needs', () => {
     await expect(invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, cwd: dir })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, uuid: UUID_A })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 0 })).rejects.toThrow()
+    // the one thing it may add is whether the text is wanted, and that is a yes or a no
+    for (const text of ['true', 1, {}, null]) await expect(invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text })).rejects.toThrow()
   })
 })
 
