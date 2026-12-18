@@ -1237,3 +1237,53 @@ describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s
     expect(upload).toContain(String(step(RUNS[0]).env?.SNAP_E2E_OUT))
   })
 })
+
+// 2.1.3-beta.40 (lane SNAPD740): Snap D7 lost the app twice to an exit of its
+// own (0xC0000374) and nothing was kept, as closeIsolatedApp deletes the data
+// dir. Windows Error Reporting keeps a dump of electron.exe, set on the runner
+// only, and the dumps are uploaded only when the job fails.
+describe('ci.yml: the Snap e2e job keeps a crash dump of the app, on the runner only', () => {
+  const arm = () => step('Keep a crash dump of the app')
+  const dumps = '${{ runner.temp }}/app-dumps'
+
+  it('sets LocalDumps for electron.exe before the first Playwright run, into a folder of the runner\'s own temp', () => {
+    expect(arm().shell).toBe('pwsh')
+    expect(arm().if, 'it runs whatever came before').toBeUndefined()
+    expect(arm().env?.APP_DUMPS).toBe(dumps)
+    const run = String(arm().run)
+    expect(run).toContain('$key = "$wer\\LocalDumps\\electron.exe"')
+    expect(run).toMatch(/-Name DumpFolder -PropertyType ExpandString -Value \$env:APP_DUMPS/)
+    expect(run).toMatch(/-Name DumpCount -PropertyType DWord -Value 3 /)
+    expect(run).toMatch(/-Name DumpType -PropertyType DWord -Value 0 /)
+    // Private read-write memory (0x200, the heaps) and no mapped files (0x2, full memory, is not asked for).
+    const flags = Number(/-Name CustomDumpFlags -PropertyType DWord -Value (0x[0-9A-Fa-f]+)/.exec(run)?.[1])
+    expect(flags & 0x200, 'the heaps').toBe(0x200)
+    expect(flags & 0x2, 'no full memory').toBe(0)
+    // No dialog to wait on, and no key that exists emptied by New-Item -Force.
+    expect(run).toContain('-Name DontShowUI -Type DWord -Value 1')
+    expect(run).not.toMatch(/New-Item -Path \$(wer|key) -Force/)
+    expect(names().indexOf(String(arm().name))).toBeLessThan(names().indexOf('Run the Snap end-to-end check'))
+  })
+
+  it('names and uploads the dumps only when the job failed, after the last check and before the readings\' upload', () => {
+    const name = step('Name the app\'s crash dumps')
+    const upload = step('Upload the app\'s crash dumps')
+    for (const s of [name, upload]) expect(s.if, String(s.name)).toBe('failure()')
+    expect(name.env?.APP_DUMPS).toBe(dumps)
+    expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
+    expect(upload.with?.path).toBe(dumps)
+    expect(upload.with?.name).toBe('app-dumps-${{ matrix.os }}')
+    expect(upload.with?.['if-no-files-found']).toBe('ignore')
+    const at = names().indexOf(String(upload.name))
+    expect(at).toBeGreaterThan(names().indexOf('Fail a strip layout run Playwright retried or reported flaky'))
+    expect(at).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is set nowhere else: not in another job, not in the app or its installer', () => {
+    const others = Object.entries(ci.jobs).filter(([id]) => id !== 'snap-e2e').map(([, j]) => JSON.stringify(j))
+    for (const j of others) expect(j).not.toContain('LocalDumps')
+    for (const f of ['src/main/index.ts', 'electron-builder.yml', 'build/installer.nsh']) {
+      if (existsSync(resolve(ROOT, f))) expect(read(f), f).not.toContain('LocalDumps')
+    }
+  })
+})

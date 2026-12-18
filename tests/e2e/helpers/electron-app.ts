@@ -18,12 +18,13 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { execFileSync } from 'child_process'
+import { browserProcesses, endVisionLeftovers, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunningNow, readAppEnd, taskkillPids, visionBrowsersUnder, watchClose, type EndedChild } from './app-end'
+import { listRunning, listRunningNow, readAppEnd, taskkillPids, visionBrowsersUnder, watchClose, type EndedChild, type Running } from './app-end'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
   pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
@@ -345,6 +346,7 @@ export async function launchIsolatedApp(opts?: {
       ...(probe?.launchTimeoutMs !== undefined ? { timeout: probe.launchTimeoutMs } : {}),
     })
     reach('launched')
+    keepVisionLines(app)
     const output = probe?.output
     if (output) {
       const child = app.process()
@@ -448,7 +450,11 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   // (app-end.ts). Before the data dir goes, as a program holding it holds that too.
   if (child && watch) {
     const scrub = localEvidenceScrub(a.dataDir, REPO_ROOT)
-    await readAppEnd({ child, watch, since: startedAbout(a.dataDir), ended, scrub: (s) => scrubEvidence(s, scrub), say: (line) => console.warn(line) })
+    // The one list the reading makes is kept: when the output stayed held, the app's own vision browser (a crashed
+    // app never ended it) is ended from that list, in what is left of the list's limit (vision-leftover.ts).
+    const listed = keepList()
+    const came = await readAppEnd({ child, watch, since: startedAbout(a.dataDir), ended, scrub: (s) => scrubEvidence(s, scrub), say: (line) => console.warn(line), list: listed.list })
+    if (!came) endLeftoverVisionBrowser(a.app, listed)
   }
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
   // Retry across the brief window where a just-killed shell's handle (or
@@ -489,5 +495,72 @@ function dirSizeBestEffort(dir: string): number | null {
     return total
   } catch {
     return null
+  }
+}
+
+/** Each launched app's vision browser start lines, read from its own output
+ *  from its launch on (vision-leftover.ts). */
+const visionLines = new WeakMap<ElectronApplication, ReturnType<typeof visionLineKeeper>>()
+
+function keepVisionLines(app: ElectronApplication): void {
+  try {
+    const keeper = visionLineKeeper()
+    app.process().stdout?.on('data', (b: Buffer) => keeper.add(b.toString('utf8')))
+    visionLines.set(app, keeper)
+  } catch {
+    /* no output to read: nothing is ended for it at its close */
+  }
+}
+
+/** The one process list the close reads (app-end.ts readAppEnd), kept for the end of the app's own vision browser. */
+interface KeptList {
+  /** What the list answered; none when it could not be read. */
+  rows: readonly Running[]
+  /** Why it could not be read. */
+  error: unknown
+  /** What was left of the list's limit when it answered: the end's own limit (the close's sum counts the two as one, END_LIST_LIMIT_MS). */
+  leftMs: number
+  list: (limitMs: number) => Promise<Running[]>
+}
+
+function keepList(): KeptList {
+  const kept: KeptList = {
+    rows: [],
+    error: null,
+    leftMs: 0,
+    list: async (limitMs) => {
+      const began = Date.now()
+      try {
+        const rows = await listRunning(limitMs)
+        kept.rows = rows
+        return rows
+      } catch (err) {
+        kept.error = err
+        throw err
+      } finally {
+        kept.leftMs = limitMs - (Date.now() - began)
+      }
+    },
+  }
+  return kept
+}
+
+/** After the tree kill, for an app whose output stayed held (a crash: it never ended its vision browser, which was given
+ *  that output): the browser its own output named, ended by that start, from the list the close read. Windows only; Linux
+ *  and macOS end theirs before the group kill (killProcessTree). Never throws. */
+function endLeftoverVisionBrowser(app: ElectronApplication, listed: KeptList): void {
+  try {
+    const kept = visionLines.get(app)
+    if (!kept) return
+    endVisionLeftovers(visionStarts(kept.lines()), (line) => console.warn(line), {
+      platform: process.platform,
+      browsers: () => {
+        if (listed.error) throw listed.error
+        return browserProcesses(listed.rows)
+      },
+      endTree: taskkillTree(listed.leftMs),
+    })
+  } catch {
+    /* diagnostics and clean-up only */
   }
 }
