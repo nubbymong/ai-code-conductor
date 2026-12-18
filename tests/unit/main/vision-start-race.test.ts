@@ -49,6 +49,8 @@ const sys = vi.hoisted(() => {
     runGate: null as null | { promise: Promise<void>; release: () => void },
     runGateAt: 0,
     runCount: 0,
+    /** Every run of the helper's end mode fails, so an end cannot tell. */
+    failRun: false,
     /** What the Vision switch reads. */
     wanted: true,
     execFiles: [] as Array<{ file: string; args: string[] }>,
@@ -153,6 +155,7 @@ const fakePorts: OwnerPorts = {
   run: async (file, args) => {
     const n = ++sys.runCount
     if (sys.runGate && n === sys.runGateAt) await sys.runGate.promise
+    if (sys.failRun) throw new Error('test: the end could not run')
     await new Promise((res) => setTimeout(res, 1))
     return answer(file, args)
   },
@@ -199,6 +202,7 @@ beforeEach(async () => {
   sys.helperGate = null
   sys.runGate = null
   sys.runCount = 0
+  sys.failRun = false
   sys.parked = 0
   sys.wanted = true
   sys.execFiles.length = 0
@@ -369,6 +373,75 @@ describe('Windows: a start that waits for the previous browser to end', () => {
     expect(recordText()).toBe(`{"pid":${made},"created":"${sys.procs.get(made)}"}\n`)
     killSpawnedBrowser()
     expect(browsersRunning()).toEqual([])
+  })
+})
+
+describe('Windows: an end that cannot tell, for the browser of a start that was overtaken', () => {
+  // The helper's end fails, so it is not known whether the browser still runs. It is then
+  // tracked and recorded as any started browser is, so the quit or the next start ends it,
+  // unless a browser of a NEWER start is tracked: that one is the wanted one.
+  const recordOf = (pid: number): string => `{"pid":${pid},"created":"${sys.procs.get(pid)}"}\n`
+
+  it('is tracked and recorded, and the quit ends it by its pid and creation time', async () => {
+    const gate = holdHelper()
+    const start = begin()
+    await until(() => sys.execFiles.length === 1)
+    const [started] = browsersRunning()
+    const expected = recordOf(started)
+    sys.failRun = true
+    await stopGlobalVision()
+    gate.release()
+    expect(await start).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(browsersRunning(), 'its end could not tell, so it may still run').toEqual([started])
+    expect(recordText()).toBe(expected)
+    sys.failRun = false
+    sys.runs.length = 0
+    killSpawnedBrowser()
+    expect(browsersRunning()).toEqual([])
+    expect(recordText()).toBeNull()
+    expect(sys.runs.every((r) => r.args[r.args.indexOf('--pid') + 1] === String(started))).toBe(true)
+    expect(sys.procs.get(BYSTANDER)).toBe(BYSTANDER_CREATED)
+  })
+
+  it('is neither tracked nor recorded over the browser of a newer start', async () => {
+    const gate = holdHelper()
+    const older = begin()
+    await until(() => sys.execFiles.length === 1)
+    const [olderPid] = browsersRunning()
+    sys.helperGate = null // the newer start's answer comes at once
+    const newer = await begin()
+    expect(newer.ok).toBe(true)
+    const newerPid = (newer as { pid: number }).pid
+    sys.failRun = true
+    gate.release()
+    expect(await older).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(browsersRunning().sort()).toEqual([olderPid, newerPid].sort())
+    expect(recordText(), 'the record names the newer start\'s browser').toBe(recordOf(newerPid))
+    sys.failRun = false
+    killSpawnedBrowser()
+    expect(browsersRunning(), 'the quit ends the newer one, the tracked one').toEqual([olderPid])
+    expect(recordText()).toBeNull()
+  })
+
+  it('takes the place of an older browser whose own end could not tell either', async () => {
+    const first = await begin()
+    expect(first.ok).toBe(true)
+    const firstPid = (first as { pid: number }).pid
+    sys.failRun = true
+    await stopGlobalVision() // the first browser's end cannot tell: it stays tracked and recorded
+    expect(recordText()).toBe(recordOf(firstPid))
+    const gate = holdHelper()
+    const start = begin() // cannot end the first either, then asks the helper
+    await until(() => sys.execFiles.length === 2)
+    const startedPid = browsersRunning().find((pid) => pid !== firstPid)!
+    await stopGlobalVision() // overtakes it: its end cannot tell
+    gate.release()
+    expect(await start).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(recordText(), 'the newest browser that may still run is the one recorded').toBe(recordOf(startedPid))
+    sys.failRun = false
+    killSpawnedBrowser()
+    expect(browsersRunning(), 'the quit ends the tracked one').toEqual([firstPid])
+    expect(recordText()).toBeNull()
   })
 })
 
