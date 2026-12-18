@@ -797,8 +797,9 @@ describe('the stable-notes table: three builds side by side', () => {
 
     it('holds the build against 2.1.2 when it is in the table, wherever it stands, and against the first build when it is not', () => {
       const flipped = table([draws('candidate', [72, 64], [78, 64]), draws('2.1.2', [31, 30], [39, 34])])
-      expect(lineOf(flipped, '**Draws more')).toBeUndefined()
-      expect(lineOf(flipped, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      // The candidate stands first, and it is the candidate that is named, against 2.1.2.
+      expect(lineOf(flipped, '**Draws more than 2.1.2:**')).toContain('candidate, layouts a second, 1 working tab: 72.0 against 31.0')
+      expect(lineOf(flipped, 'No build draws')).toBeUndefined()
       const named = table([draws('2.1.3-beta.39', [31, 30], [39, 34]), draws('2.1.2', [30, 30], [38, 34]), draws('candidate', [72, 64], [78, 64])])
       expect(lineOf(named, '**Draws more than 2.1.2:**')).toContain('candidate, layouts a second, 1 working tab: 72.0 against 30.0')
       expect(lineOf(named, '**Draws more than 2.1.2:**')).not.toContain('2.1.3-beta.39,')

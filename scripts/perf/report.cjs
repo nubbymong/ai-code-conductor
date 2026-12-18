@@ -1022,13 +1022,35 @@ const DRAW_ROWS = Object.freeze([1, 10].flatMap((n) => [
   { key: `drawn${n}`, label: `Frames the window draws a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => c.framesDrawnPerSec) },
   { key: `layouts${n}`, label: `Layouts a second, ${n} working tab${n === 1 ? '' : 's'}`, digits: 1, from: 'probes', get: (j) => drawCell(j, `n${n}-busy`, (c) => (c.renderer ? c.renderer.layoutsPerSec : null)) },
 ]))
-/** A build draws more than the first one of the table when a count is over it by a tenth and by two a second. */
+/** A build draws more than the one it is held against when a count is over it by a tenth and by two a second, and by
+ *  more than the spread of either build's runs (a figure that comes and goes by that much does not tell a build from
+ *  another). It is held against 2.1.2 when that is in the table, wherever it stands, else against the first build. */
 const DRAWS_MORE = Object.freeze({ share: 1.1, perSec: 2 })
-function drawsMore(rows, builds) {
-  return rows.flatMap((r) => {
-    const base = r.cells[0]
-    return base ? r.cells.slice(1).map((c, i) => (c && c.mean > base.mean * DRAWS_MORE.share && c.mean > base.mean + DRAWS_MORE.perSec ? { label: r.label, build: builds[i + 1].label, mean: c.mean, base: base.mean } : null)).filter(Boolean) : []
-  })
+const DRAW_BASELINE = '2.1.2'
+/**
+ * The guard over the counts of a table: { against, more, unread, judged }. `more` is each count of a build that is over
+ * the one it is held against; `unread` is each row some build has no reading for (its builds named): a pair with a
+ * missing side is not judged, which is not the same as drawing no more; `judged` is how many pairs were.
+ */
+function drawGuard(rows, builds) {
+  const found = builds.findIndex((b) => b.label === DRAW_BASELINE || b.version === DRAW_BASELINE)
+  const at = found < 0 ? 0 : found
+  const more = []
+  const unread = []
+  let judged = 0
+  for (const r of rows) {
+    const missing = builds.filter((b, i) => !r.cells[i]).map((b) => b.label)
+    if (missing.length) unread.push({ label: r.label, builds: missing })
+    const base = r.cells[at]
+    if (!base) continue
+    r.cells.forEach((c, i) => {
+      if (i === at || !c) return
+      judged++
+      const gap = c.mean - base.mean
+      if (c.mean > base.mean * DRAWS_MORE.share && gap > DRAWS_MORE.perSec && gap > Math.max(base.spread || 0, c.spread || 0)) more.push({ label: r.label, build: builds[i].label, mean: c.mean, base: base.mean })
+    })
+  }
+  return { against: builds[at] ? builds[at].label : null, more, unread, judged }
 }
 /** What else the day counted, beside the table. */
 const EXTRA_ROWS = Object.freeze([
@@ -1058,7 +1080,10 @@ function stableTable(builds) {
   const unlike = processorState !== null
   const mark = (row, c) => (unlike && row.from === 'probes' && c ? { ...c, unlike: true } : c)
   const rows = (list) => list.map((row) => ({ key: row.key, label: row.label, digits: row.digits, cells: builds.map((b) => mark(row, stableCell(b, row))) }))
-  return { builds: builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null })), processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), draws: rows(DRAW_ROWS).map((r) => ({ ...r, cells: r.cells.map((c) => { if (!c) return c; const { unlike: _, ...rest } = c; return rest }) })), extras: rows(EXTRA_ROWS) }
+  const named = builds.map((b) => ({ label: b.label || b.version || '?', version: b.version || null, processors: b.processors || null }))
+  // The counts carry no mark for builds on two processors (they follow the load); the guard over them says so itself (renderStable).
+  const draws = rows(DRAW_ROWS).map((r) => ({ ...r, cells: r.cells.map((c) => { if (!c) return c; const { unlike: _, ...rest } = c; return rest }) }))
+  return { builds: named, processorsDiffer: unlike, processorState, rows: rows(STABLE_ROWS), draws, drawGuard: drawGuard(draws, named), extras: rows(EXTRA_ROWS) }
 }
 
 /** A cell as the table shows it: "not measured" for none; the mean with the spread of two or more runs,
@@ -1081,6 +1106,23 @@ function machineLine(builds) {
   return `Measured on: ${kinds.join(', ')} (the builds were not all measured on the same kind of machine: their figures do not compare).`
 }
 
+/** How often the window draws, as the table for stable shows it: the counts, and the guard over them (drawGuard) in words:
+ *  who draws more, who it could not judge, or that none draws more of the figures it read. */
+function renderDrawGuard(t, count) {
+  const lower = (label) => label.charAt(0).toLowerCase() + label.slice(1)
+  const md = ['', '## How often the window draws', '', 'Counts, not times: they follow the load and the display\'s refresh rate rather than the processor, so compare them across the builds of this table. A table from another dispatch is a pointer only.', '', A.markdownTable([
+    { label: 'Figure', align: 'left', get: (r) => r.label },
+    ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
+  ], t.draws)]
+  const g = t.drawGuard
+  if (!t.draws.some((r) => r.cells.some(Boolean))) return [...md, '', "The window's drawing was not read in any build, so the guard could not run."]
+  if (g.more.length) md.push('', `**Draws more than ${g.against}:** ${g.more.map((m) => `${m.build}, ${lower(m.label)}: ${A.fixed(m.mean, 1)} against ${A.fixed(m.base, 1)}`).join('; ')}. The drawing part (\`perf_parts: drawing\`) says what asks for it.`)
+  else if (g.judged > 0) md.push('', g.unread.length ? `No build draws more than ${g.against} by a tenth in the figures that were read.` : `No build draws more than ${g.against} by a tenth.`)
+  if (g.unread.length) md.push('', `Not read, so not judged: ${g.unread.map((u) => `${lower(u.label)} (${u.builds.join(', ')})`).join('; ')}.`)
+  if (count > 1 && t.processorState !== null) md.push('', "(!) The guard above compares builds whose probes ran on processors that differ or cannot be shown to be the same, and a count also follows the processor when the window's main thread cannot keep up: read it as a pointer to the drawing part, not as a verdict.")
+  return md
+}
+
 /** stable-notes.md: the table, and beside it what it is and is not. */
 function renderStable(builds, { quick = false } = {}) {
   const t = stableTable(builds)
@@ -1095,16 +1137,8 @@ function renderStable(builds, { quick = false } = {}) {
     { label: 'Figure', align: 'left', get: (r) => r.label },
     ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
   ], t.rows))
-  if (t.draws.some((r) => r.cells.some(Boolean))) {
-    md.push('', '## How often the window draws', '', 'Counts, not times: they do not depend on the processor, so they also compare with a table from another dispatch.', '', A.markdownTable([
-      { label: 'Figure', align: 'left', get: (r) => r.label },
-      ...t.builds.map((b, i) => ({ label: b.label, get: (r) => stableText(r.cells[i], r.digits) })),
-    ], t.draws))
-    const more = drawsMore(t.draws, t.builds)
-    md.push('', more.length
-      ? `**Draws more than ${t.builds[0].label}:** ${more.map((m) => `${m.build}, ${m.label.charAt(0).toLowerCase()}${m.label.slice(1)}: ${A.fixed(m.mean, 1)} against ${A.fixed(m.base, 1)}`).join('; ')}. The drawing part (\`perf_parts: drawing\`) says what asks for it.`
-      : t.builds.length > 1 ? `No build draws more than ${t.builds[0].label} by a tenth.` : '')
-  }
+  // The section is in every table whose builds ran the probes, with the counts as they were read: a table that read none says the guard could not run.
+  if (builds.some((b) => (b.probes || []).length)) md.push(...renderDrawGuard(t, builds.length))
   if (t.processorState === 'differ') md.push('', `(!) The builds' probes did not all run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   if (t.processorState === 'unproven') md.push('', `(!) The builds' probes cannot be shown to have run on the same processor (${builds.map((b) => `${b.label || b.version} ${processorPhrase(b.processors && b.processors.probes)}`).join('; ')}): a processor whose name was not recorded is known by its clock only, and two processors can report the same clock (an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz), so their processor cells do not compare: the same build under the same load has read up to 30 % apart between dispatches, even at the same clock (scripts/perf/README.md), and the spread beside a cell is two runs on one runner, which cannot show it.`)
   const noisy = t.rows.flatMap((r) => r.cells.map((c, i) => (tooNoisy(c) ? `${r.label} (${t.builds[i].label})` : null))).filter(Boolean)
@@ -1213,7 +1247,7 @@ function main() {
   })
 }
 
-module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, drawsMore, renderStable }
+module.exports = { analyseFolder, rateSentence, sessionsLiveOf, sessionsLiveWord, tabsAllLive, renderCleanup, groupOf, isElectronRole, roleFunction, analyseSamples, appCpu, cpuOf, groupCpu, markCpu, markGroup, failedRuns, expectedSweeps, abParts, ablationSummary, pooledAblation, verdictWord, mainProfileSplit, repeatSpread, profileRates, cellProbeFigures, renderProbes, compareFolders, renderCompare, PROBE_FUNCTIONS, runKind, appCpuValue, appPrivateMb, summarise, stableTable, drawGuard, renderStable }
 
 if (require.main === module) {
   try { main() } catch (e) { console.error(e && e.stack ? e.stack : e); process.exit(1) }
