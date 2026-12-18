@@ -81,6 +81,8 @@ const WITH_NOTICE = [RULE, PROMPT, RULE, footer(`  ? for shortcuts      Update i
 const WITHOUT_NOTICE = [RULE, PROMPT, RULE, footer('  ? for shortcuts')]
 // Claude Code mid-turn: its busy row ("esc to interrupt") above the prompt box.
 const BUSY_SCREEN = S.BUSY
+// Codex mid-turn: its composer with the queue hint under it.
+const CODEX_BUSY_SCREEN = [footer('  Tip: New Build faster with Codex.'), footer(''), { text: `${String.fromCharCode(0x203a)} Ask Codex to do anything`, typed: String.fromCharCode(0x203a) }, footer(''), footer(`  gpt-5.5 medium ${DOT} ~/work`), footer('  tab to queue message')]
 const DID = 'a'.repeat(32)
 const MACHINE = { did: DID, label: 'Pi', name: 'Pi', target: 'dev@pi.lan:22', checked: true, lastCheck: { at: 1, ok: true }, claudeVersion: '2.1.300', codexVersion: '0.170.0' }
 
@@ -406,7 +408,7 @@ describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
     const s = makeSession({ provider: 'codex' })
     renderWith(s)
     await restartFromWarning()
-    screen = BUSY_SCREEN
+    screen = CODEX_BUSY_SCREEN
     await act(async () => { notice()!.menu![0].run() })
     await settle()
     expect(warning()).not.toBeNull()

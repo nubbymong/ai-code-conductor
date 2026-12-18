@@ -44,7 +44,7 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: vi.fn(() => false),
   markSpawned: vi.fn(),
 }))
-vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))
+vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null, readSessionTitle: () => null }))
 
 const { RestartControl } = await import('../../../src/renderer/components/RestartControl')
 const { heldLinkWord, reconnectHeldTab, useHeldLinkStore, _resetHeldLinksForTest, HELD_LINK_WHY, HELD_LINK_ORIGIN, listenForHeldLinks } = await import('../../../src/renderer/utils/heldLink')
