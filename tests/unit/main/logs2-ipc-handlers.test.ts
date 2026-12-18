@@ -327,15 +327,15 @@ describe('logs2 IPC handlers', () => {
   // -------------------------------------------------------------------------
 
   it('storage routes to query(storage) with no argument and unwraps the single row', async () => {
-    const row = { bytes: 8192, conversations: 4, older: { 365: 0, 90: 1, 30: 2 } }
+    const row = { bytes: 8192, conversations: 4, ready: true, older: { 365: 0, 90: 1, 30: 2 } }
     querySpy.mockResolvedValue([row])
     expect(await invoke(IPC.LOGS2_STORAGE)).toEqual(row)
     expect(querySpy).toHaveBeenCalledWith('storage', {})
   })
 
-  it('storage with nothing answered says nothing is stored; and it takes no argument (a path, an age, anything is refused before the worker)', async () => {
+  it('storage with nothing answered says nothing is stored and the counts are not known; and it takes no argument (a path, an age, anything is refused before the worker)', async () => {
     querySpy.mockResolvedValue([])
-    expect(await invoke(IPC.LOGS2_STORAGE)).toEqual({ bytes: 0, conversations: 0, older: { 365: 0, 90: 0, 30: 0 } })
+    expect(await invoke(IPC.LOGS2_STORAGE)).toEqual({ bytes: 0, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } })
     querySpy.mockClear()
     for (const arg of [{}, { path: 'C:/x' }, { days: 30 }, 'x', 1, null]) await expect(invoke(IPC.LOGS2_STORAGE, arg)).rejects.toThrow()
     expect(querySpy).not.toHaveBeenCalled()

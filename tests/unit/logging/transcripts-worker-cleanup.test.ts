@@ -87,7 +87,7 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
     checkpoint: () => { fake.checkpoints++ },
     pruneOlderThan: (cutoff: number, max: number) => { fake.pruneCalls.push({ cutoff, max }); return fake.prune(cutoff, max) },
     exportList: (cutoff?: number) => { fake.exportCutoffs.push(cutoff); return [] },
-    storage: (now: number) => { fake.storageNows.push(now); return { bytes: 4096, conversations: 3, older: { 365: 0, 90: 1, 30: 2 } } },
+    storage: (now: number) => { fake.storageNows.push(now); return { bytes: 4096, conversations: 3, ready: true, older: { 365: 0, 90: 1, 30: 2 } } },
     close: () => {},
   }),
 }))
@@ -801,7 +801,7 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
   it('storage: the file\'s size and the counts, read at the time of the question', () => {
     const { send, out } = bootBuilt()
     const at = Date.now()
-    expect(ask(send, out, 1, 'storage', {}).rows).toEqual([{ bytes: 4096, conversations: 3, older: { 365: 0, 90: 1, 30: 2 } }])
+    expect(ask(send, out, 1, 'storage', {}).rows).toEqual([{ bytes: 4096, conversations: 3, ready: true, older: { 365: 0, 90: 1, 30: 2 } }])
     expect(fake.storageNows).toEqual([at])
   })
 

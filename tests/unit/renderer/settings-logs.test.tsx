@@ -71,7 +71,9 @@ const { default: SettingsPage, openSettingsHandler } = await import('../../../sr
 type PageProps = { initialTab?: string; initialSection?: string; tabRequest?: number }
 
 const [A, B] = PROVIDER_IDS
-const STORAGE = { bytes: 3_500_000, conversations: 600, older: { 365: 12, 90: 412, 30: 530 } }
+const STORAGE = { bytes: 3_500_000, conversations: 600, ready: true, older: { 365: 12, 90: 412, 30: 530 } }
+/** What the index answers while its one-time conversation build is not done: no count is known, and a 0 is not a count. */
+const BUILDING = { bytes: 3_500_000, conversations: 0, ready: false, older: { 365: 0, 90: 0, 30: 0 } }
 
 describe('Settings, General: the Logs group', () => {
   let container: HTMLDivElement
@@ -302,19 +304,57 @@ describe('Settings, General: the Logs group', () => {
     expect((dialogButton('Export first') as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('a time with nothing older to keep from is saved at once: there is nothing to delete', async () => {
+  it('a shorter time with nothing older still asks, naming 0 conversations: the age is a rule that deletes at every later start, so it is never saved unasked', async () => {
     api.storage.mockResolvedValue({ ...STORAGE, older: { 365: 0, 90: 0, 30: 0 } })
     await render()
     await choose('30')
-    expect(dialog()).toBeNull()
+    expect(dialog()).not.toBeNull()
+    expect(dialog()!.textContent).toContain('0 conversations')
+    expect(store.saved).toEqual([])
+    await press(dialogButton('Delete')!)
     expect(store.saved).toEqual([{ loggingKeepDays: 30 }])
   })
 
-  it('a count that cannot be read still asks: it never saves a shorter time unasked', async () => {
+  it('a count that cannot be read saves nothing and asks nothing: the time stays where it was', async () => {
+    store.settings = { loggingKeepDays: 365 }
     await render()
     api.storage.mockRejectedValue(new Error('no worker'))
     await choose('30')
-    expect(dialog()).not.toBeNull()
+    expect(dialog()).toBeNull()
+    expect(store.saved).toEqual([])
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('365')
+  })
+
+  // The build that makes the conversations runs once after an update, and until it is done the index cannot say how many are older
+  // than a time (it answers 0 for each, and ready false). A shorter time chosen then would be saved with 0 named, and the worker would
+  // delete every conversation older than it the moment the build ended: the count never shown, Export first offering nothing.
+  it('while the conversations are still being built the counts are not known: Keep for is off, and a shorter time is not saved, not even by a change event', async () => {
+    api.storage.mockResolvedValue(BUILDING)
+    await render()
+    expect((byId('settings-logs-keep') as HTMLSelectElement).disabled).toBe(true)
+    await choose('30')
+    expect(dialog()).toBeNull()
+    expect(store.saved).toEqual([])
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('')
+  })
+
+  it('when the build ends the group reads again and Keep for is on, naming the real count', async () => {
+    api.storage.mockResolvedValue(BUILDING)
+    await render()
+    expect((byId('settings-logs-keep') as HTMLSelectElement).disabled).toBe(true)
+    api.storage.mockResolvedValue(STORAGE)
+    await act(async () => { api.push!({ sessionId: '', count: 0, built: true }) })
+    await flush()
+    expect((byId('settings-logs-keep') as HTMLSelectElement).disabled).toBe(false)
+    await choose('90')
+    expect(dialog()!.textContent).toContain('412 conversations')
+  })
+
+  it('a count that was ready when the page opened but is not when the time is chosen (a build started again) asks nothing and saves nothing', async () => {
+    await render()
+    api.storage.mockResolvedValue(BUILDING)
+    await choose('30')
+    expect(dialog()).toBeNull()
     expect(store.saved).toEqual([])
   })
 

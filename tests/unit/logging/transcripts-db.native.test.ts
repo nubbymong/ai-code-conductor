@@ -1197,14 +1197,17 @@ describe('transcripts-db', () => {
         // r1, r3, r4 (live), r5, r6, r7: six listed; r7's second conversation has no reply and is in no list
         expect(s.conversations).toBe(6)
         expect(s.older).toEqual({ 365: 1, 90: 2, 30: 3 })
-        expect(Object.keys(s).sort()).toEqual(['bytes', 'conversations', 'older'])
+        // the counts are known: the build is done (a count of 0 is then a real nothing)
+        expect(s.ready).toBe(true)
+        expect(Object.keys(s).sort()).toEqual(['bytes', 'conversations', 'older', 'ready'])
       })
 
-      it('storage on a file whose build is not done counts nothing', () => {
+      it('storage on a file whose build is not done says the counts are not known: zero conversations older is not the same as not counted', () => {
         const fresh = join(dir, 'fresh-storage.db')
         const f = openTranscriptsDb(fresh)
         try {
-          expect(f.storage(NOW)).toMatchObject({ conversations: 0, older: { 365: 0, 90: 0, 30: 0 } })
+          expect(f.storage(NOW)).toMatchObject({ ready: false, conversations: 0, older: { 365: 0, 90: 0, 30: 0 } })
+          expect(f.storage(NOW).bytes).toBeGreaterThan(0)
         } finally {
           f.close()
         }

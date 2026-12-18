@@ -1748,6 +1748,7 @@ describe('transcripts-worker', () => {
       }
       const size = q(1, 'storage')
       expect(size.bytes).toBeGreaterThan(0)
+      expect(typeof size.ready).toBe('boolean')
       const r = q(2, 'reclaim')
       expect(r).toMatchObject({ before: expect.any(Number), after: expect.any(Number) })
       expect(r.after as number).toBeLessThanOrEqual(r.before as number)
