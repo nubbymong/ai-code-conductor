@@ -1091,8 +1091,7 @@ export function createTranscriptsWorker(
 
   function scopeFromArgs(args: Record<string, unknown>): TranscriptScope {
     if (typeof args.conversationId === 'number') return { conversationId: args.conversationId }
-    if (typeof args.sessionId === 'string') return { sessionId: args.sessionId }
-    throw new Error('query args must include conversationId or sessionId')
+    throw new Error('query args must include conversationId')
   }
 
   const BY_KINDS: readonly ConversationBy[] = ['recent', 'projects', 'machines', 'accounts', 'dates']
@@ -1158,6 +1157,21 @@ export function createTranscriptsWorker(
         rows = detail === null ? [] : [{ ...detail, facts: withHome([detail.facts])[0] }]
         break
       }
+      // The actions on a conversation: where it lives (main reads the files and the folder from it, and none
+      // of it goes on to a page), its name, and the list Export all walks.
+      case 'conversation-place': {
+        const place = db!.conversationPlace(typeof args.conversationId === 'number' ? args.conversationId : -1, codexConversationKey)
+        rows = place === null ? [] : [place]
+        break
+      }
+      case 'rename-conversation': {
+        const res = db!.renameConversation(typeof args.conversationId === 'number' ? args.conversationId : -1, typeof args.name === 'string' ? args.name : '')
+        rows = res === null ? [] : [res]
+        break
+      }
+      case 'export-list':
+        rows = db!.exportList()
+        break
       case 'conversation-for-session': {
         const ref = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
         rows = ref === null ? [] : [ref]
@@ -1180,7 +1194,8 @@ export function createTranscriptsWorker(
           typeof (a as Record<string, unknown>).runId === 'number' &&
           typeof (a as Record<string, unknown>).idx === 'number'
             ? { runId: (a as { runId: number }).runId, idx: (a as { idx: number }).idx }
-            : ('tail' as const)
+            // 'head': the first rows of the conversation (an export's first step); main asks it, a page never does
+            : a === 'head' ? ('head' as const) : ('tail' as const)
         const dir = args.dir === 'newer' ? ('newer' as const) : ('older' as const)
         const limit = typeof args.limit === 'number' ? args.limit : 200
         rows = db!.readMessagesPage(scope, { anchor, dir, limit })

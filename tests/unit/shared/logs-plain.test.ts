@@ -1,7 +1,7 @@
 // logs-plain.ts: the lines of the Plain view, and the walk both views share (LOGS40 PR 2).
 // Times are built in local time, as the lines read them, so the cases hold in any time zone.
 import { describe, it, expect } from 'vitest'
-import { buildPlainLines, clockTime, dayLabel, toolInputLine, walkRows, type LogRow } from '../../../src/shared/logs-plain'
+import { buildPlainLines, clockTime, dayLabel, plainLineText, plainText, toolInputLine, walkRows, type LogRow } from '../../../src/shared/logs-plain'
 
 const at = (d: number, h: number, m: number, month = 11): number => new Date(2026, month, d, h, m, 0).getTime()
 const NOW = at(17, 12, 0)
@@ -21,6 +21,7 @@ describe('clockTime, dayLabel, toolInputLine', () => {
   it('a day is weekday, day and month; the year only when it is not this one', () => {
     expect(dayLabel(at(13, 9, 5), NOW)).toBe('Sun 13 Dec')
     expect(dayLabel(new Date(2025, 11, 13, 9, 5).getTime(), NOW)).toBe('Sat 13 Dec 2025')
+    expect(dayLabel(at(13, 9, 5), NOW, true)).toBe('Sun 13 Dec 2026')
   })
 
   it('the first line of a tool input: the command, else the path, else the other words it has', () => {
@@ -193,5 +194,55 @@ describe('the lines of Plain', () => {
     const t = row({ ts: at(13, 9, 26), kind: 'tool_call', toolName: 'Bash' })
     const out = lines([a, t])
     expect(out.map((l) => l.key)).toEqual([expect.stringMatching(/^day:/), `${a.runId}:${a.idx}`, `${t.runId}:${t.idx}`])
+  })
+})
+
+describe('the walk can go on from a day that is already told (a long conversation read in parts)', () => {
+  it('a part that begins on the day the one before ended on has no day line of its own', () => {
+    const rows = [row({ ts: at(13, 9, 0), role: 'user', content: 'a' }), row({ ts: at(13, 9, 1), content: 'b' }), row({ ts: at(14, 9, 0), role: 'user', content: 'c' })]
+    const whole = buildPlainLines(rows, { harnessName: names, now: NOW }).map((l) => l.text)
+    const first = buildPlainLines(rows.slice(0, 2), { harnessName: names, now: NOW })
+    const second = buildPlainLines(rows.slice(2), { harnessName: names, now: NOW, afterDay: dayKeyOf(first[first.length - 1].ts) })
+    expect([...first, ...second].map((l) => l.text)).toEqual(whole)
+    const same = buildPlainLines(rows.slice(1, 2), { harnessName: names, now: NOW, afterDay: dayKeyOf(rows[0].ts) })
+    expect(same.map((l) => l.type)).toEqual(['reply'])
+  })
+})
+
+function dayKeyOf(ts: number): string {
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+describe('Copy text: the lines of Plain as text', () => {
+  it('a line is its time, who or what, and the words, two spaces apart; a boundary is its own words', () => {
+    const l = lines([
+      row({ ts: at(13, 9, 5), role: 'user', content: 'fix it' }),
+      row({ ts: at(13, 9, 6), content: 'done' }),
+      row({ ts: at(13, 9, 7), kind: 'tool_call', toolName: 'Bash', toolMeta: JSON.stringify({ command: 'ls -la' }) }),
+      row({ ts: at(13, 9, 8), kind: 'tool_call', toolName: 'Task' }),
+      row({ ts: at(13, 9, 9), role: 'user', kind: 'command', content: '<command-name>/x</command-name>' }),
+      row({ ts: at(13, 9, 10), kind: 'relaunch', role: 'system', idx: -1 }),
+    ])
+    expect(l.map(plainLineText)).toEqual([
+      'Sun 13 Dec',
+      '09:05  You  fix it',
+      '09:06  Claude  done',
+      '09:07  Bash  ls -la',
+      '09:08  Task',
+      '09:09  Command',
+      'Resumed 09:10',
+    ])
+  })
+
+  it('the words of a message keep their line breaks, each line after the first indented by two spaces', () => {
+    const [, line] = lines([row({ ts: at(13, 9, 5), role: 'user', content: 'one\ntwo\n\nfour' })])
+    expect(plainLineText(line)).toBe('09:05  You  one\n  two\n  \n  four')
+  })
+
+  it('the text of lines is one line after the other', () => {
+    const l = lines([row({ ts: at(13, 9, 5), role: 'user', content: 'a' }), row({ ts: at(13, 9, 6), content: 'b' })])
+    expect(plainText(l)).toBe('Sun 13 Dec\n09:05  You  a\n09:06  Claude  b')
+    expect(plainText([])).toBe('')
   })
 })

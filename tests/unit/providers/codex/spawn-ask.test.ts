@@ -22,6 +22,9 @@ import * as os from 'os'
 import * as path from 'path'
 import { createRequire } from 'module'
 import { flatLaunch } from '../../../helpers/flat-launch'
+import { buildPlainLines } from '../../../../src/shared/logs-plain'
+import { START_FROM_MAX, startFromText } from '../../../../src/shared/logs-export'
+import { submitTextRefusal } from '../../../../src/main/providers/codex/composer-submit'
 
 // The resources folder: none, except where a case stages the picker script.
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => (globalThis as any).__askResDir ?? '', getDataDirectory: () => '' }))
@@ -405,5 +408,34 @@ describe('the question and the Windows command line (ADR-009 round 1)', () => {
       expect(splitWindowsCommandLine(line), JSON.stringify(q)).toEqual(splitLikeCodex(line))
     }
     expect(splitWindowsCommandLine(`codex.exe ${Q}a${Q}${Q}b${Q}`)).toBeNull()
+  })
+})
+
+// LOGS40 PR 3: the opening text of "Start from this" is built by main from a conversation whose harness file is gone,
+// and rides the question's route. The real text (many lines, tabs, a lone half of an emoji in a prompt, the summary on
+// several lines) must be a question this route takes: on argv, whole, as ONE argument; and where it is typed instead (the
+// npm .cmd route, an exact resume), through the composer's own rule, which refuses a line break at the first one.
+describe('the opening text of Start from this (LOGS40)', () => {
+  const at = (m: number): number => new Date(2026, 11, 14, 9, m, 0).getTime()
+  const row = (i: number, role: string, content: string) => ({ runId: 1, idx: i, ts: at(i), role, kind: 'message', content, toolName: null, toolMeta: null, provider: 'x' })
+  const lines = buildPlainLines(
+    Array.from({ length: 30 }, (_, i) => row(i, i % 2 === 0 ? 'user' : 'assistant', `message ${i}\n\n\tindented line\n\`\`\`ts\nconst a = ${i}\n\`\`\`\u2028end ${String.fromCharCode(0xd83d)}`)),
+    { harnessName: () => 'Codex' },
+  )
+  const texts = {
+    'a summary on several lines': startFromText({ summary: 'We did A.\n\n- one\n- two\n\nThen B.', firstPrompt: 'x', lines: [] }),
+    'the first prompt and the last messages': startFromText({ summary: null, firstPrompt: 'Please add a form\nwith a field\tand a button', lines }),
+  }
+
+  it.each(Object.entries(texts))('[host] %s: one line, and it rides argv whole as ONE argument', (_name, text) => {
+    expect(text).not.toBe('')
+    expect(text.length).toBeLessThanOrEqual(START_FROM_MAX)
+    const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: STANDARD, askPrompt: text })
+    expect(out.askPromptOnArgv).toBe(true)
+    expect(out.args.slice(-2)).toEqual(['--', text])
+  })
+
+  it.each(Object.entries(texts))('[host] %s: where it is typed instead, the composer takes it (no refusal at a line break)', (_name, text) => {
+    expect(submitTextRefusal(text)).toBeNull()
   })
 })

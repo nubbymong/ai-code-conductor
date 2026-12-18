@@ -1,5 +1,6 @@
-// The open conversation of the Logs page (LOGS40): its title and one More menu (Delete), the
-// view switch (Chat or Plain), where it ran, the chips Messages / Tools / Files with the facts
+// The open conversation of the Logs page (LOGS40): its title (a field while it is renamed), the
+// view switch (Chat or Plain), Resume and Export, one More menu (Rename, Open project folder, Open in
+// Tokenomics, Delete) and the word of what the last press did, where it ran, the chips Messages / Tools / Files with the facts
 // beside them, then the transcript with the outline, or the Tools or Files list. It owns the
 // page's ONE useWindowedTurns instance and shares it across the transcript and the outline's
 // jumps, so they drive one window and never a second subscription. The page keys it by
@@ -8,21 +9,52 @@
 // landed (and again when this conversation moved on), and the cost only where Tokenomics knows
 // it. The messages and the outline stay where they are while the Tools or the Files list shows
 // (the list lies over them), so a reader who looks and comes back finds the line they left.
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ChatTranscriptView from './ChatTranscriptView'
+import { ExportButton, ResumeButton } from './ConversationButtons'
+import { FlashWord } from './FlashWord'
+import { useConversationActions } from './useConversationActions'
 import { ConversationFacts, ConversationMeta, FilesList, ToolsList } from './ConversationParts'
 import { Outline, type OutlineHit, type OutlineView } from './Outline'
 import ViewSwitch from './ViewSwitch'
 import { numOf } from './list-words'
 import { Chip } from '../accounts/Contexts'
-import { DotsButton, ItemMenu, type MenuEntry } from '../ui/ItemMenu'
+import { DotsButton, ItemMenu, menuRule, type MenuEntry } from '../ui/ItemMenu'
+import { MENU_WORDS } from '../ui/menuWords'
 import { useConversationCost, useConversationDetail } from '../../hooks/useConversationFacts'
 import { useLogsView } from '../../hooks/useLogsView'
 import { useWindowedTurns } from '../../hooks/useWindowedTurns'
 
-/** Menu 44: the open conversation's. A live one is refused, with its reason. */
-export function conversationMenu(act: { live: boolean; remove: () => void }): MenuEntry[] {
-  return [{ id: 'delete', label: 'Delete', run: act.remove, red: true, why: act.live ? 'Live' : null }]
+/**
+ * Menu 45: the open conversation's. A live one is refused Delete, with its reason; a conversation of another machine
+ * (or with no folder on record) is refused Open project folder, and one Tokenomics has no record of is refused Open in
+ * Tokenomics, each with its reason (`why`), rather than after the press.
+ */
+export function conversationMenu(act: {
+  live: boolean; remove: () => void; rename: () => void; openFolder: () => void; openInTokenomics: () => void
+  folderWhy?: string | null; tokenomicsWhy?: string | null
+}): MenuEntry[] {
+  return [
+    { id: 'rename', label: MENU_WORDS.rename, run: act.rename },
+    { id: 'open-folder', label: 'Open project folder', run: act.openFolder, why: act.folderWhy ?? null },
+    { id: 'open-tokenomics', label: 'Open in Tokenomics', run: act.openInTokenomics, why: act.tokenomicsWhy ?? null },
+    menuRule('rule'),
+    { id: 'delete', label: 'Delete', run: act.remove, red: true, why: act.live ? 'Live' : null },
+  ]
+}
+
+/** The name field takes the focus and its text as it opens (a callback ref: it runs at the mount, not at every render). */
+function takeFocus(el: HTMLInputElement | null) {
+  if (el) { el.focus(); el.select() }
+}
+
+/** The rename asked of main by the conversation's id and the name; none when main has no such conversation or could not be asked. */
+async function askRename(conversationId: number, name: string): Promise<{ title: string } | null> {
+  try {
+    return (await window.electronAPI.logs2.renameConversation({ conversationId, name })) ?? null
+  } catch {
+    return null
+  }
 }
 
 export interface JumpRequest { runId: number; idx: number; seq: number }
@@ -31,7 +63,7 @@ export interface JumpRequest { runId: number; idx: number; seq: number }
 type Show = 'messages' | 'tools' | 'files'
 const NO_KEYS: readonly string[] = []
 
-export default function OpenConversation({ conversationId, title, live, changed, hits, jumpRequest, accountName, onDelete }: {
+export default function OpenConversation({ conversationId, title, live, changed, hits, jumpRequest, accountName, onDelete, onRenamed, onNavigateToSessions, onOpenTokenomics }: {
   conversationId: number
   title: string
   live: boolean
@@ -44,6 +76,12 @@ export default function OpenConversation({ conversationId, title, live, changed,
   /** An account's name as the Accounts page gives it; null for none. */
   accountName: (email: string) => string | null
   onDelete: () => void
+  /** The title main answered for a rename (the page shows it, and reads its list again). */
+  onRenamed?: (title: string) => void
+  /** Resume has opened the tab: the page goes on to the sessions. */
+  onNavigateToSessions?: () => void
+  /** Open in Tokenomics has chosen the session: the page goes on to Tokenomics. */
+  onOpenTokenomics?: () => void
 }) {
   const win = useWindowedTurns({ conversationId })
   const [mview, chooseView] = useLogsView()
@@ -60,6 +98,33 @@ export default function OpenConversation({ conversationId, title, live, changed,
   const detail = useConversationDetail(conversationId, changed * 2 + (live ? 1 : 0), pageIn)
   const facts = detail.kind === 'ready' ? detail.detail.facts : null
   const cost = useConversationCost(facts?.fileKeys ?? NO_KEYS, facts)
+  // What the buttons and the menu do on a press. Its one read, the resume target, waits for the first page as the facts do (and is sent after them).
+  const actions = useConversationActions({
+    conversationId, stamp: changed * 2 + (live ? 1 : 0), enabled: pageIn, live, inTokenomics: cost.usd !== null || cost.model !== null, onNavigateToSessions, onOpenTokenomics,
+  })
+
+  // Rename: the title is a field until Enter or the field is left (Escape puts it back). A title left as it was asks nothing
+  // (it would turn the title the page gave into a name); an empty one clears the name. The last name asked wins.
+  const [draft, setDraft] = useState<string | null>(null)
+  const naming = useRef(false)
+  const nameSeq = useRef(0)
+  const moreButton = useRef<HTMLElement | null>(null)
+  const startRename = useCallback(() => { naming.current = true; setDraft(title) }, [title])
+  // `byKey`: the field was closed by Enter or Escape, and the focus goes back to More, where the reader came from
+  const endRename = (text: string, keep: boolean, byKey = false) => {
+    if (!naming.current) return
+    naming.current = false
+    setDraft(null)
+    if (byKey) moreButton.current?.focus()
+    if (!keep || text.trim() === title.trim()) return
+    const mine = ++nameSeq.current
+    // a name main did not take (no answer, or the call failed) is said, not left as a title that did not change
+    void askRename(conversationId, text).then((res) => {
+      if (mine !== nameSeq.current) return
+      if (res) onRenamed?.(res.title)
+      else actions.say('Failed')
+    })
+  }
 
   // A jump is taken once: a page that was hidden has this effect set up again when
   // it is shown (PageHost), and the reader is not taken back to a place they left.
@@ -76,14 +141,38 @@ export default function OpenConversation({ conversationId, title, live, changed,
   return (
     <article className="lg-conv" data-testid="logs-conversation" aria-labelledby="logs-conversation-title">
       <header className="lg-chead">
-        <h2 id="logs-conversation-title" className="lg-ctitle" title={title}>{title}</h2>
+        <h2 id="logs-conversation-title" className="lg-ctitle" title={draft === null ? title : undefined}>
+          {draft === null ? title : (
+            <input
+              ref={takeFocus}
+              className="lg-rename"
+              aria-label="Name"
+              value={draft}
+              maxLength={200}
+              spellCheck={false}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                // an Enter that confirms a word of an input method is not the end of the name
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); endRename(draft, true, true) }
+                else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(draft, false, true) }
+              }}
+              onBlur={() => endRename(draft, true)}
+            />
+          )}
+        </h2>
         <span className="lg-sp" />
+        <FlashWord flash={actions.flash} onDismiss={actions.dismissFlash} />
         {show === 'messages' && <ViewSwitch view={mview} onView={chooseView} />}
-        <DotsButton label="More" expanded={menuAt !== null} onOpen={(el) => setMenuAt((x) => (x ? null : el))} testId="logs-conversation-more" />
+        <ResumeButton label={actions.resumeLabel} off={actions.resumeOff} why={actions.resumeWhy} onPress={actions.resume} />
+        <ExportButton exportAs={actions.exportAs} />
+        <DotsButton label="More" expanded={menuAt !== null} onOpen={(el) => { moreButton.current = el; setMenuAt((x) => (x ? null : el)) }} testId="logs-conversation-more" />
         {menuAt && (
           <ItemMenu
             label="Conversation"
-            items={conversationMenu({ live, remove: onDelete })}
+            items={conversationMenu({
+              live, remove: onDelete, rename: startRename, openFolder: actions.openFolder, openInTokenomics: actions.openInTokenomics,
+              folderWhy: actions.folderOff, tokenomicsWhy: actions.tokenomicsOff,
+            })}
             at={menuAt}
             onClose={() => setMenuAt(null)}
             testId="logs-conversation-menu"

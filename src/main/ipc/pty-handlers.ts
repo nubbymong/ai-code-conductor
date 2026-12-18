@@ -439,6 +439,10 @@ export const spawnOptionsSchema = z.object({
   // handler builds its options from the raw object and discards the parse
   // result, so a `.transform()` here would read as a sanitiser and do nothing.
   askPrompt: z.string().max(8000).optional(),
+  // LOGS40: "Start from this", a new tab opened on a conversation whose harness file is gone, with the text main built
+  // from the log (askPrompt, by the route above). A flag and nothing else: it makes the opening text stay (below) and
+  // sets no coordinate of the spawn. Only a boolean.
+  startFrom: z.boolean().optional(),
   // 2.1.3-beta.19 section 1.2: the tab's saved mark, its session kept by the
   // session helper until it is ended (session-persistence.ts SavedSession.remoteVia).
   // It lets the tab skip the two checks made
@@ -1092,6 +1096,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     askPrompt?: string
     /** An Ask Conductor session (session.kind === 'ask'; spawnOptionsSchema.isAsk). */
     isAsk?: boolean
+    /** A new tab that starts from a conversation's text (spawnOptionsSchema.startFrom): askPrompt stays. */
+    startFrom?: boolean
     loggingEnabled?: boolean
     useResumePicker?: boolean
     /** Plan D32: start a new conversation; resume none. */
@@ -1397,10 +1403,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       if (resolvedOptions) {
         for (const mainInternal of MAIN_INTERNAL_SPAWN_FIELDS) delete (resolvedOptions as Record<string, unknown>)[mainInternal]
         // Review R-3: an opening question rides only a launch made as Ask
-        // Conductor, on either assistant (each branch of pty-manager holds
-        // the same rule); on any other it is dropped here, and the log says
-        // so in a fixed sentence, never the question.
-        if (resolvedOptions.askPrompt !== undefined && resolvedOptions.isAsk !== true) {
+        // Conductor, or one that starts from a conversation's text (startFrom),
+        // on either assistant (each branch holds the same rule); on any other it
+        // is dropped here, and the log says so in a fixed sentence, never the question.
+        if (resolvedOptions.askPrompt !== undefined && resolvedOptions.isAsk !== true && resolvedOptions.startFrom !== true) {
           logWarn(`[pty] Session ${sessionId}: an opening question on a launch that is not Ask Conductor's is dropped`)
           delete (resolvedOptions as Record<string, unknown>).askPrompt
         }

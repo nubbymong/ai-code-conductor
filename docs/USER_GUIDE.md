@@ -1359,9 +1359,12 @@ has an outline beside it: a tick for each of your prompts, a longer one where
 it was resumed and a line for each new day; click a tick to jump to it. Search
 (press **/** to put the cursor in the field) shows its matches in the list, with
 the word marked; they stay until you clear the field. **More** on the page has
-**Delete all**, and **More** on an open conversation has **Delete**, which is
-off while the conversation is live; both ask first, and delete the app's index
-only, never the conversation's own files. The first start after an update that
+**Export all** (one Markdown file for each conversation, in a folder you pick,
+never over a file already there) and **Delete all**, and **More** on an open
+conversation has **Rename** (the title becomes a field; an empty name puts the
+title back), **Open project folder**, **Open in Tokenomics** and **Delete**,
+which is off while the conversation is live; both Deletes ask first, and delete
+the app's index only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
 grey bars in the list until it ends.
 
@@ -1376,6 +1379,24 @@ where it was when you switch, and your choice is kept. A session's Logs pane
 opens the conversation of its tab, drawn the same way. A long conversation
 loads older and newer pages as you scroll, or when you press **Older** or
 **Newer**.
+
+**Resume**, in the head of an open conversation, opens a tab on the config the
+conversation last ran on and carries on in that conversation. When the
+conversation's file is gone and the harness carries the opening text it reads
+**Start from this** and opens a new tab on that config, with the conversation's
+summary (or its first prompt and its last 20 messages, on one line) as the
+tab's first message; on a Claude Code config it is off and says **File gone**
+for now, because that tab would open empty (see Known issues). It is off
+before you press it, with its reason beside the button: **No config**,
+**Other machine**, **Live**, **Already running** (a config that runs one
+session at a time), or **No folder**. **Export**, beside it, saves the
+conversation as **Markdown** or **JSON** through the save dialog, or **Copy
+text** copies exactly what Plain shows; the page keeps answering while an
+export runs. **Export all**, in the page's More, writes a Markdown file for
+each conversation into a new folder named Logs and the day, inside the folder
+you pick, says **Exporting** while it works, then how many it saved and how
+many failed. A word that says a press did not do what it said (**Failed**,
+**Gone**) is red and stays until your next press or until you dismiss it.
 
 Logs follows a running conversation live only while a Logs view is on screen,
 the Logs tab or a session's Logs pane. With none on screen the app reads a

@@ -109,6 +109,10 @@ let push: (e: Record<string, unknown>) => void = () => {}
 
 const conversationFn = vi.fn()
 const sessionDetail = vi.fn()
+const resumeTarget = vi.fn()
+const exportConversation = vi.fn()
+const renameConversation = vi.fn()
+const openProjectFolder = vi.fn()
 const jumpToSpy = vi.fn().mockResolvedValue(undefined)
 const hook = vi.hoisted(() => {
   const page = [{ runId: 7, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'hi', toolName: null, toolMeta: null }]
@@ -203,7 +207,11 @@ beforeEach(() => {
   logsView = undefined
   hook.state = { loading: false, messages: hook.page }
   hook.scopes = []
-  for (const f of [groupsFn, conversationsFn, outlineFn, conversationFn, sessionDetail, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, updateSettings, jumpToSpy]) f.mockReset()
+  for (const f of [groupsFn, conversationsFn, outlineFn, conversationFn, sessionDetail, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, updateSettings, jumpToSpy, resumeTarget, exportConversation, renameConversation, openProjectFolder]) f.mockReset()
+  resumeTarget.mockResolvedValue(null)
+  exportConversation.mockResolvedValue({ written: 3 })
+  renameConversation.mockImplementation(async (a: { name: string }) => ({ title: a.name === '' ? 'Derived title' : a.name }))
+  openProjectFolder.mockResolvedValue({ opened: true })
   jumpToSpy.mockResolvedValue(undefined)
   groupsFn.mockImplementation(async ({ by }: { by: string }) => ({ recent: recentGroups, projects: projectGroups, machines: machineGroups, accounts: accountGroups, dates: recentGroups }[by]!()))
   conversationsFn.mockImplementation(async ({ by, key }: { by: string; key: string }) => rowsOf(by, key))
@@ -224,7 +232,7 @@ beforeEach(() => {
   ;(globalThis as any).confirm = vi.fn(() => true)
   ;(globalThis as any).window.confirm = (globalThis as any).confirm
   ;(globalThis as any).window.electronAPI = {
-    logs2: { conversationGroups: groupsFn, conversations: conversationsFn, outline: outlineFn, conversation: conversationFn, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, readMessages: vi.fn().mockResolvedValue([]) },
+    logs2: { conversationGroups: groupsFn, conversations: conversationsFn, outline: outlineFn, conversation: conversationFn, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, readMessages: vi.fn().mockResolvedValue([]), resumeTarget, exportConversation, renameConversation, openProjectFolder },
     tokenomics: { sessionDetail },
   }
 })
@@ -246,7 +254,7 @@ describe('GlobalLogsView: the conversations', () => {
     expect(openTitle(container)).toBe('Live one')
   })
 
-  it('the head: Logs, the count, a labelled search field and a More menu with Delete all', async () => {
+  it('the head: Logs, the count, a labelled search field and a More menu: Export all, a rule, Delete all', async () => {
     const { container } = await mount(<GlobalLogsView />)
     expect(container.textContent).toContain('Logs')
     expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations')
@@ -257,6 +265,8 @@ describe('GlobalLogsView: the conversations', () => {
     expect(more.getAttribute('aria-label')).toBe('More')
     await click(more)
     expect(menuItem('Delete all')).toBeTruthy()
+    const rows = Array.from(byId(document.body, 'logs-menu')!.querySelectorAll('[role="menuitem"], [role="separator"]')).map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim()))
+    expect(rows).toEqual(['Export all', '---', 'Delete all'])
   })
 
   it('the count says one conversation in the singular', async () => {
@@ -544,9 +554,153 @@ describe('GlobalLogsView: search', () => {
   })
 })
 
+describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resume and Tokenomics go to', () => {
+  it('Export all asks main for every conversation as Markdown, by nothing but that and the harnesses\' names, and says Saved', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(exportConversation).toHaveBeenCalledTimes(1)
+    const arg = exportConversation.mock.calls[0][0]
+    expect(Object.keys(arg).sort()).toEqual(['all', 'format', 'names'])
+    expect(arg.all).toBe(true)
+    expect(arg.format).toBe('markdown')
+    expect(arg.names.claude).toBe('Claude')
+    // the count of what it wrote (the mock answers 3), which stays until it is dismissed or the next press
+    expect(byId(container, 'logs-flash')?.textContent).toBe('3 saved')
+  })
+
+  it('Export all says how many it saved with thousands apart, and the count stays (the clock does not take it)', async () => {
+    exportConversation.mockResolvedValueOnce({ written: 2491 })
+    const { container } = await mount(<GlobalLogsView />)
+    // the page's helpers wait on real timers: the clock is taken over after the page is up, and the presses go through it
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await vi.advanceTimersByTimeAsync(5) }) }
+      await press(container.querySelector('[data-testid="logs-more"]')!)
+      await press(menuItem('Export all')!)
+      expect(byId(container, 'logs-flash')?.textContent).toBe('2,491 saved')
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+      expect(byId(container, 'logs-flash')?.textContent).toBe('2,491 saved')
+      await press(byId(container, 'logs-flash-dismiss')!)
+      expect(byId(container, 'logs-flash')?.textContent ?? '').toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('conversations that could not be written are counted beside those that were, in red', async () => {
+    exportConversation.mockResolvedValueOnce({ written: 7, failed: 3 })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('7 saved, 3 failed')
+    expect(byId(container, 'logs-flash')?.getAttribute('data-tone')).toBe('bad')
+  })
+
+  it('nothing to export is its own word, not Saved', async () => {
+    exportConversation.mockResolvedValueOnce({ written: 0 })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Nothing to export')
+  })
+
+  it('while Export all runs the word says so and the item is off with Exporting: a second press starts nothing', async () => {
+    let finish: (v: unknown) => void = () => {}
+    exportConversation.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Exporting')
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    const item = menuItem('Export all')!
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Exporting')
+    await click(item)
+    expect(exportConversation).toHaveBeenCalledTimes(1)
+    await act(async () => { finish({ written: 5 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(byId(container, 'logs-flash')?.textContent).toBe('5 saved')
+    // the menu was left open by the refused press, and the item is on again the moment the export ends
+    expect(menuItem('Export all')!.getAttribute('aria-disabled')).not.toBe('true')
+  })
+
+  it('main telling it that an Export all is already running (a page opened again meanwhile) says Exporting', async () => {
+    exportConversation.mockResolvedValueOnce({ busy: true })
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Exporting')
+  })
+
+  it('Export all that is cancelled says nothing; one that fails says Failed', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    exportConversation.mockResolvedValueOnce({ cancelled: true })
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent ?? '').toBe('')
+    exportConversation.mockRejectedValueOnce(new Error('disk'))
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Failed')
+  })
+
+  it('Export all is asked only by the press: opening the page and the menu asks nothing of the channels of the actions but the target', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    expect(exportConversation).not.toHaveBeenCalled()
+    expect(renameConversation).not.toHaveBeenCalled()
+    expect(openProjectFolder).not.toHaveBeenCalled()
+    expect(resumeTarget).toHaveBeenCalledWith({ conversationId: 2 })
+  })
+
+  it('a rename changes the title in the head at once and reads the list again (its row has the new title)', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    const reads = groupsFn.mock.calls.length
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
+    await click(menuItem('Rename')!)
+    const input = container.querySelector('[data-testid="logs-conversation"] h2 input') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'My name')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await wait(5)
+    })
+    // main now holds the name: the list's rows say it too
+    conversationsFn.mockImplementation(async ({ by, key }: { by: string; key: string }) => (rowsOf(by, key) as Array<{ conversationId: number }>).map((r) => (r.conversationId === 2 ? { ...r, title: 'My name' } : r)))
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(40) })
+    expect(renameConversation).toHaveBeenCalledWith({ conversationId: 2, name: 'My name' })
+    expect(openTitle(container)).toBe('My name')
+    expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
+  })
+
+  it('Resume goes on to the sessions and Open in Tokenomics to Tokenomics: the page hands them on', async () => {
+    const goSessions = vi.fn()
+    const goTokenomics = vi.fn()
+    resumeTarget.mockResolvedValue({ uuid: '33333333-3333-4333-8333-333333333333', cwd: '/work/alpha', configId: 'cfg-a', provider: 'claude', machineId: null, fileThere: true })
+    const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+    const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
+    useConfigStore.setState({ configs: [{ id: 'cfg-a', label: 'Alpha', workingDirectory: '/work/alpha', color: '#fff', sessionType: 'local', provider: 'claude' }] as any })
+    // Tokenomics has a record of it (a cost, read for the files the head names), or the item is off
+    conversationFn.mockResolvedValue({
+      facts: { conversationId: 2, provider: 'claude', projectCwd: '/work/alpha', machineId: null, sessionId: 's2', live: false, firstTs: TODAY_TS - 2 * HOUR, lastTs: TODAY_TS, nPrompt: 4, nReply: 6, nTool: 0, nFile: 0, activeMs: HOUR, runs: 1, accounts: [], fileKeys: ['k1'] },
+      tools: [], files: [],
+    })
+    sessionDetail.mockResolvedValue({ sessionId: '33333333-3333-4333-8333-333333333333', costUsd: 1.5, model: 'm', lastTs: 1 })
+    const selectSession = vi.fn(async () => {})
+    useTokenomicsStore.setState({ selectSession, pendingSession: null } as any)
+    const { container } = await mount(<GlobalLogsView onNavigateToSessions={goSessions} onOpenTokenomics={goTokenomics} />)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
+    await click(menuItem('Open in Tokenomics')!)
+    // the page opens fresh and lets go of a pick: it is asked, once, to open on this session (the pick is not made here)
+    expect(useTokenomicsStore.getState().pendingSession?.id).toBe('33333333-3333-4333-8333-333333333333')
+    expect(selectSession).not.toHaveBeenCalled()
+    expect(goTokenomics).toHaveBeenCalledTimes(1)
+    expect(goSessions).not.toHaveBeenCalled()
+  })
+})
+
 describe('GlobalLogsView: delete', () => {
   const openMore = async (container: HTMLElement) => {
-    const more = container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]') as HTMLElement
+    const more = container.querySelector('[data-testid="logs-conversation-more"]') as HTMLElement
     await click(more)
   }
 
@@ -791,7 +945,7 @@ describe('GlobalLogsView: what a match and a link carry', () => {
     await typeInto(searchBox(container), 'needle')
     await click(allById(container, 'log-hit')[0])
     expect(openTitle(container)).toBe('Working now')
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     expect(menuItem('Delete')!.getAttribute('aria-disabled')).toBe('true')
   })
 
@@ -800,7 +954,7 @@ describe('GlobalLogsView: what a match and a link carry', () => {
     const { container } = await mount(<GlobalLogsView initialSessionId="s77" />)
     expect(hook.scopes.at(-1)).toEqual({ conversationId: 77 })
     expect(openTitle(container)).toBe('Running session')
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     expect(menuItem('Delete')!.getAttribute('aria-disabled')).toBe('true')
   })
 
@@ -837,7 +991,7 @@ describe('GlobalLogsView: what a match and a link carry', () => {
 
 describe('GlobalLogsView: a delete that is refused', () => {
   const openDialog = async (container: HTMLElement) => {
-    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     await click(menuItem('Delete')!)
     return document.querySelector('[role="dialog"]') as HTMLElement
   }

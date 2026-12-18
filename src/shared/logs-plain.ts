@@ -6,7 +6,7 @@
  * a day line before the first row and wherever the day changes, and a line for each resume,
  * rotation and compaction, with its time. Plain's lines are built here too, as data: the
  * view draws them as text nodes, never as Markdown (a prompt and a reply are shown whole, as
- * typed), and "Copy text" (a later pull request) reads the same lines.
+ * typed), and "Copy text" reads the same lines (plainText).
  *
  * Pure: no Node module, no Electron, no DOM. Times are local time, as the reader sees them.
  */
@@ -65,10 +65,10 @@ export function dayKey(ts: number): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 }
 
-/** "Sun 13 Dec", with the year ("Sat 13 Dec 2025") when it is not the year of `now`. */
-export function dayLabel(ts: number, now: number = Date.now()): string {
+/** "Sun 13 Dec", with the year ("Sat 13 Dec 2025") when it is not the year of `now`, or always (`yearAlways`: a file read years later). */
+export function dayLabel(ts: number, now: number = Date.now(), yearAlways = false): string {
   const d = new Date(ts)
-  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`
+  const year = !yearAlways && d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`
   return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${year}`
 }
 
@@ -121,6 +121,10 @@ const isDrawn = (row: LogRow): boolean =>
 export interface WalkOptions {
   /** The window holds the last row of the conversation: a rotation that ends it has nothing after it, so it says nothing. */
   atEnd?: boolean
+  /** The day (as dayKey gives it) the rows before these ended on: a part of a long conversation that goes on from it has no day line of its own for it. */
+  afterDay?: string | null
+  /** Every day line names its year (an export is read years later); the page leaves it out for this year. */
+  yearAlways?: boolean
 }
 
 /**
@@ -133,14 +137,14 @@ export interface WalkOptions {
  */
 export function walkRows(rows: readonly LogRow[], now: number = Date.now(), opts: WalkOptions = {}): WalkItem[] {
   const out: WalkItem[] = []
-  let day: string | null = null
+  let day: string | null = opts.afterDay ?? null
   let pending: Array<{ item: Extract<WalkItem, { type: 'divider' }>; seq: number }> = []
   const dayLine = (ts: number, seq: number): void => {
     const k = dayKey(ts)
     if (k === day) return
     day = k
     // the row's place in the key: rows that step back across midnight read the same day twice, and no two items may share a key
-    out.push({ type: 'day', key: `day:${k}#${seq}`, label: dayLabel(ts, now), ts })
+    out.push({ type: 'day', key: `day:${k}#${seq}`, label: dayLabel(ts, now, opts.yearAlways === true), ts })
   }
   const flush = (): void => {
     for (const d of pending) {
@@ -196,13 +200,17 @@ export interface PlainOptions {
   now?: number
   /** The rows end with the end of the conversation (see walkRows). */
   atEnd?: boolean
+  /** The day the rows before these ended on (see walkRows). */
+  afterDay?: string | null
+  /** Every day line names its year (see walkRows). */
+  yearAlways?: boolean
 }
 
 /** The lines of Plain for these rows: one a prompt or a reply, one a tool call, one a quiet kind, one a boundary. */
 export function buildPlainLines(rows: readonly LogRow[], opts: PlainOptions): PlainLine[] {
   const picked = opts.picked ? rowKey(opts.picked) : null
   const out: PlainLine[] = []
-  for (const it of walkRows(rows, opts.now, { atEnd: opts.atEnd })) {
+  for (const it of walkRows(rows, opts.now, { atEnd: opts.atEnd, afterDay: opts.afterDay, yearAlways: opts.yearAlways })) {
     if (it.type === 'day') {
       out.push({ key: it.key, type: 'boundary', time: '', who: '', text: it.label, boundary: 'day', marked: false, ts: it.ts })
       continue
@@ -226,4 +234,21 @@ export function buildPlainLines(rows: readonly LogRow[], opts: PlainOptions): Pl
     }
   }
   return out
+}
+
+/**
+ * One line of Plain as text, as Copy text writes it: the time, then who said it (or the tool, or the kind),
+ * then the words, two spaces apart. A boundary is its own words. A message keeps its line breaks, each
+ * line after the first indented by two spaces.
+ */
+export function plainLineText(line: PlainLine): string {
+  if (line.type === 'boundary') return line.text
+  const words = line.text.replace(/\r\n?/g, '\n').split('\n').join('\n  ')
+  const name = line.type === 'prompt' || line.type === 'reply' ? line.who : (line.label ?? '')
+  return `${line.time}  ${name}${words === '' ? '' : `  ${words}`}`
+}
+
+/** The lines of Plain as text, one after the other: what Copy text puts on the clipboard. */
+export function plainText(lines: readonly PlainLine[]): string {
+  return lines.map(plainLineText).join('\n')
 }

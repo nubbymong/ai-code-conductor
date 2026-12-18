@@ -167,6 +167,13 @@ export const IPC = {
   // window's main frame; true makes the log worker read live transcripts every
   // second, false once a minute. The renderer leaving sends false for itself.
   LOGS2_FOLLOW: 'logs2:follow',
+  // LOGS40 actions on a conversation, each by its id alone: main finds the files, the folder and the config
+  // in the index and never takes a path from the page. Resume's target, Export (a save dialog or a folder
+  // dialog in main, or the clipboard), a name, and the folder opened in the shell.
+  LOGS2_RESUME_TARGET: 'logs2:resumeTarget',
+  LOGS2_EXPORT: 'logs2:export',
+  LOGS2_RENAME_CONVERSATION: 'logs2:renameConversation',
+  LOGS2_OPEN_PROJECT_FOLDER: 'logs2:openProjectFolder',
 
   // Updates
   UPDATE_CHECK: 'update:check',

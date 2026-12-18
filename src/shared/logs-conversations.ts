@@ -167,6 +167,67 @@ export interface PlacedHit {
 }
 
 /**
+ * Where a conversation lives and what the actions on it read (main's, and the log worker's: a path
+ * of a file is in it, so it is never sent on to a page). files: the harness files the conversation
+ * is made of, the newest first, each with the key the harness gives it (its id).
+ */
+export interface ConversationPlace {
+  conversationId: number
+  title: string
+  provider: string
+  projectCwd: string | null
+  machineId: string | null
+  live: boolean
+  firstTs: number
+  lastTs: number
+  /** The summary the harness wrote, if it kept one. */
+  summary: string | null
+  firstPrompt: string | null
+  /** The config the conversation's last run ran on (null when that run had none). */
+  configId: string | null
+  files: Array<{ key: string; path: string }>
+}
+
+/** One conversation Export all writes. */
+export interface ExportListEntry { conversationId: number; title: string; firstTs: number }
+
+/**
+ * What a page needs to resume a conversation, from main (never a path of a file). uuid: the id of
+ * the newest file (null when there is none, or it is not an id a harness resumes by); cwd: the
+ * folder it lives in; configId: the config its last run ran on; fileThere: the file is still on
+ * this computer. startText: only when it is gone, what a new tab opens with instead.
+ */
+export interface ResumeTarget {
+  uuid: string | null
+  cwd: string | null
+  configId: string | null
+  provider: string
+  machineId: string | null
+  fileThere: boolean
+  /** Only when the file is gone and the conversation is on this computer: whether the harness's launch keeps the opening text of a Start from this (it does not on every harness yet). */
+  canStartFrom?: boolean
+  startText?: string
+}
+
+/** The format of an export: Markdown or JSON through a save dialog, or the text on the clipboard (the lines Plain shows). */
+export type ExportFormat = 'markdown' | 'json' | 'text'
+
+/** What an export asks: one conversation by its id, or all of them (Markdown, into a folder). names: the harnesses' names for the lines of a reply (a provider id to its name). */
+export type ExportRequest =
+  | { conversationId: number; format: ExportFormat; names?: Record<string, string> }
+  | { all: true; format: 'markdown'; names?: Record<string, string> }
+
+/**
+ * What an export did: files written (one, or one for each conversation of an Export all, with the number
+ * that could not be written when there were some), text copied, the dialog cancelled, no such conversation,
+ * or an Export all already running (one at a time).
+ */
+export type ExportResult = { written: number; failed?: number } | { copied: true } | { cancelled: true } | { missing: true } | { busy: true }
+
+/** Open project folder: opened, the folder is gone (or is not one this computer can open), or the conversation is on another machine. */
+export type OpenFolderResult = { opened: true } | { missing: true } | { otherMachine: true }
+
+/**
  * The answer to deleting a conversation: it went (deleted), or it was refused because
  * it is being written (live), or there was none.
  */

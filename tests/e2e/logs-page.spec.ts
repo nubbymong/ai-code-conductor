@@ -23,6 +23,17 @@
  *   (where it ran, the chips with their counts, the facts with the cost Tokenomics
  *   answered), drawn as Chat, then as Plain with the same line at the top, then its Tools.
  *
+ * - logs-head.png, logs-conversation-more.png and logs-more.png (PR 3): the head with Resume (the one brand button,
+ *   on the config the conversation last ran on, a saved config of this app) and its Export menu open; the open
+ *   conversation's More (Rename, Open project folder, Open in Tokenomics, a rule, Delete); the page's More (Export
+ *   all, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
+ *   target, and the menus are shot open and closed again.
+ *
+ * - logs-resume-off.png, logs-resume-start.png and logs-rename.png (PR 3, the same test): the head of a live conversation with
+ *   Resume off and its reason (Live) beside it; the head of one whose file is gone where the harness carries the opening
+ *   text (the button says Start from this); the title as a field. The field is closed with Escape. (Light mode is not
+ *   shot: it waits for the light-mode pass.)
+ *
  * Every shot is at rest: the pointer is moved off everything and the focus is
  * off the rows, so no hover or focus fill is in it.
  *
@@ -41,6 +52,22 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+
+/** The config the open conversation last ran on: a saved config of the app, so Resume is on. */
+const CONFIG_ID = 'lgcfg-alpha'
+function seedConfig(dataDir: string): void {
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
+    { id: CONFIG_ID, label: 'Alpha site', workingDirectory: work, color: '', identityColorKey: 'indigo', sessionType: 'local', provider: 'claude' },
+  ], null, 2))
+  // The Allow Multi Spawn page is shown once over the whole app when a start finds saved configs: marked as offered.
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
+}
 
 const OUT = process.env.LOGS_E2E_OUT ?? path.resolve(__dirname, '../../test-results/logs-page')
 const HOUR = 3_600_000
@@ -170,6 +197,16 @@ const DETAIL = {
 }
 /** What Tokenomics answers for each of the conversation's files: a cost and a model id. */
 const COST = { costUsd: 1.84, model: 'claude-opus-4-8' }
+/** What main answers for the open conversation's resume target: its newest file is there, on the saved config above. */
+const TARGET = { uuid: '5b6f8f0e-3c1a-4f55-9d0e-2a7c1b9d4e11', cwd: '/work/alpha', configId: CONFIG_ID, provider: 'claude', machineId: null, fileThere: true }
+
+/** From now on main answers this resume target (the head reads it again when a conversation is opened). */
+async function answerTarget(target: Record<string, unknown>): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }, t) => {
+    ipcMain.removeHandler('logs2:resumeTarget')
+    ipcMain.handle('logs2:resumeTarget', () => t)
+  }, target)
+}
 
 /** The window on the primary display at this size, shown; what was drawn is recorded. */
 async function size(width: number, height: number): Promise<void> {
@@ -199,12 +236,13 @@ async function takeOver(): Promise<void> {
       'logs2:conversationForSession': () => null,
       'logs2:conversation': () => data.detail,
       'tokenomics2:sessionDetail': () => data.cost,
+      'logs2:resumeTarget': () => data.target,
     }
     for (const [channel, answer] of Object.entries(answers)) {
       ipcMain.removeHandler(channel)
       ipcMain.handle(channel, (_e, args) => answer(args ?? {}))
     }
-  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, detail: DETAIL, cost: COST, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
+  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, detail: DETAIL, cost: COST, target: TARGET, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
 }
 
 /** The pointer off everything and the focus off the rows, so a shot shows no hover or focus fill. */
@@ -221,7 +259,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
   test.beforeAll(async () => {
     test.setTimeout(150_000)
     fs.mkdirSync(OUT, { recursive: true })
-    ctx = await launchIsolatedApp()
+    ctx = await launchIsolatedApp({ seedExtra: seedConfig })
     // Whatever the boot left open (a notice, a tour step), closed.
     for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
     await takeOver()
@@ -426,5 +464,115 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     expect(await topKey()).toBe(plainTop)
     await page().locator('[data-testid="logs-view-chat"]').click()
     await expect(messages).toHaveAttribute('data-mview', 'chat')
+
+    // A step and not a test of its own (the Snap e2e job's timeout is summed from the specs' tests): the head's
+    // Resume and Export, and the two More menus, each shot open and closed again with nothing pressed.
+    await test.step('the head: Resume and Export; the conversation\'s More and the page\'s More', async () => {
+      const head = open().locator('header')
+      const resume = page().locator('[data-testid="logs-resume"]')
+      // left to right: the title, the View switch, Resume, Export, More
+      await expect(resume).toBeEnabled({ timeout: 10_000 })
+      await expect(resume).toHaveText('Resume')
+      const x = async (loc: Locator): Promise<number> => (await loc.boundingBox())!.x
+      const order = [await x(head.locator('h2')), await x(page().locator('[data-testid="logs-view"]')), await x(resume), await x(page().locator('[data-testid="logs-export"]')), await x(page().locator('[data-testid="logs-conversation-more"]'))]
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+      const look = await resume.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { height: el.getBoundingClientRect().height, background: s.backgroundColor, color: s.color, radius: parseFloat(s.borderTopLeftRadius) }
+      })
+      expect(look.height).toBe(24)
+      const exportLook = await page().locator('[data-testid="logs-export"]').evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { height: el.getBoundingClientRect().height, border: parseFloat(s.borderTopWidth), radius: parseFloat(s.borderTopLeftRadius) }
+      })
+      expect(exportLook.height).toBe(24)
+      expect(exportLook.border).toBe(1)
+      // Export, open: Markdown, JSON, Copy text
+      await page().locator('[data-testid="logs-export"]').click()
+      const exportMenu = page().locator('[data-testid="logs-export-menu"]')
+      await expect(exportMenu).toBeVisible()
+      expect(await exportMenu.locator('[role="menuitem"]').allTextContents()).toEqual(['Markdown', 'JSON', 'Copy text'])
+      await page().mouse.move(2, 2)
+      await page().waitForTimeout(500)
+      record('head', { resume: look, export: exportLook })
+      await page().screenshot({ path: path.join(OUT, 'logs-head.png') })
+      await page().keyboard.press('Escape')
+      await expect(exportMenu).toHaveCount(0)
+      // The open conversation's More: Rename, Open project folder, Open in Tokenomics, a rule, Delete
+      await page().locator('[data-testid="logs-conversation-more"]').click()
+      const conversationMenu = page().locator('[data-testid="logs-conversation-menu"]')
+      await expect(conversationMenu).toBeVisible()
+      expect(await conversationMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
+        ['Rename', 'Open project folder', 'Open in Tokenomics', '---', 'Delete'],
+      )
+      await page().mouse.move(2, 2)
+      await page().waitForTimeout(500)
+      await page().screenshot({ path: path.join(OUT, 'logs-conversation-more.png') })
+      await page().keyboard.press('Escape')
+      await expect(conversationMenu).toHaveCount(0)
+      // The page's More: Export all, a rule, Delete all
+      await page().locator('[data-testid="logs-more"]').click()
+      const pageMenu = page().locator('[data-testid="logs-menu"]')
+      await expect(pageMenu).toBeVisible()
+      expect(await pageMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
+        ['Export all', '---', 'Delete all'],
+      )
+      await page().mouse.move(2, 2)
+      await page().waitForTimeout(500)
+      await page().screenshot({ path: path.join(OUT, 'logs-more.png') })
+      await page().keyboard.press('Escape')
+      await expect(pageMenu).toHaveCount(0)
+      await atRest()
+    })
+
+    // The head where Resume cannot be pressed (the reason is beside it, not on hover only), where the file is gone and the
+    // harness carries the opening text (Start from this), and the title as a field. Nothing that does something is pressed:
+    // the target is a made-up answer and the field is closed with Escape.
+    await test.step('the head: Resume off with its reason, Start from this, the rename field', async () => {
+      const resume = page().locator('[data-testid="logs-resume"]')
+      const why = page().locator('[data-testid="logs-resume-why"]')
+      const row = (name: string): Locator => list().locator('[data-testid="log-conversation"]', { hasText: name })
+      // a live conversation: Resume is off, and says Live beside the button
+      await row('Plan the cache migration').click()
+      await expect(open().locator('h2')).toHaveText('Plan the cache migration')
+      await expect(resume).toHaveAttribute('aria-disabled', 'true', { timeout: 10_000 })
+      await expect(why).toHaveText('Live')
+      await expect(resume).toHaveAttribute('aria-describedby', 'logs-resume-why')
+      const offWidth = (await resume.boundingBox())!.width
+      await atRest()
+      await page().screenshot({ path: path.join(OUT, 'logs-resume-off.png') })
+      // its file gone, on a harness that carries the opening text: the button says Start from this and is on
+      await answerTarget({ ...TARGET, uuid: null, cwd: null, fileThere: false, canStartFrom: true })
+      await row('Draft the release notes').click()
+      await expect(open().locator('h2')).toHaveText('Draft the release notes')
+      await expect(resume).toHaveText('Start from this', { timeout: 10_000 })
+      await expect(resume).toBeEnabled()
+      await expect(why).toHaveCount(0)
+      const startWidth = (await resume.boundingBox())!.width
+      record('resume-width', { off: offWidth, start: startWidth })
+      await atRest()
+      await page().screenshot({ path: path.join(OUT, 'logs-resume-start.png') })
+      // its file gone where the opening text is not carried: off, with File gone beside it
+      await answerTarget({ ...TARGET, uuid: null, cwd: null, fileThere: false, canStartFrom: false })
+      await row('Fix the flaky retry test').click()
+      await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
+      await expect(why).toHaveText('File gone', { timeout: 10_000 })
+      // the title as a field: focus is in it, and Escape closes it and puts the focus back on More
+      await page().locator('[data-testid="logs-conversation-more"]').click()
+      await page().locator('[data-testid="logs-conversation-menu"] [role="menuitem"]', { hasText: 'Rename' }).click()
+      const field = open().locator('h2 input')
+      await expect(field).toBeFocused()
+      // (not atRest: it takes the focus off, and leaving the field sets the name)
+      await page().mouse.move(2, 2)
+      await page().waitForTimeout(500)
+      await expect(field).toBeFocused()
+      await page().screenshot({ path: path.join(OUT, 'logs-rename.png') })
+      await page().keyboard.press('Escape')
+      await expect(field).toHaveCount(0)
+      await expect(page().locator('[data-testid="logs-conversation-more"]')).toBeFocused()
+      // as it was for the shots that follow
+      await answerTarget(TARGET)
+      await atRest()
+    })
   })
 })

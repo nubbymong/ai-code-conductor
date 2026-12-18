@@ -53,6 +53,9 @@ function IndexingProgress() {
 /** No account left out: one value, so the page does not re-render for it. */
 const NONE_LEFT_OUT: string[] = []
 
+/** How long a page's ask to open on a session (the store's pendingSession) stands before the page was shown. */
+const PENDING_SESSION_MS = 10_000
+
 /** Shown in place of the dashboard while Tokenomics is off (2.1.3-beta.4):
  *  switched off in Settings, where nothing is asked of main, or main says
  *  it is off although the settings here say on (a save that did not reach
@@ -193,6 +196,11 @@ export default function TokenomicsPage() {
   useEffect(() => {
     const opening = ranEnabled.current !== enabled
     ranEnabled.current = enabled
+    // A session another page asked this page to open on (Logs: Open in Tokenomics) is taken here, once, whether the page
+    // is opening or shown again; one that is old (the page never opened) or Tokenomics being off lets it go.
+    const asked = useTokenomicsStore.getState().pendingSession
+    if (asked) useTokenomicsStore.setState({ pendingSession: null })
+    const wanted = asked && enabled && Date.now() - asked.at < PENDING_SESSION_MS ? asked.id : null
     if (!enabled) return
     const s = useTokenomicsStore.getState()
     // 2.1.3-beta.4: the store outlives the page. Before it asks for
@@ -212,6 +220,7 @@ export default function TokenomicsPage() {
     })
     // A show after a hide keeps the rows the reader loaded; an open starts from the first page.
     s.init({ keepList: !opening })
+    if (wanted) void s.selectSession(wanted)
     return () => s.dispose()
   }, [enabled])
 

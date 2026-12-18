@@ -123,7 +123,7 @@ export const PageBody = memo(function PageBody({ page, shown, actions, logsSessi
   // sat one above the other and did different things).
   const closeThis = (): void => { if (page !== 'sessions') actions.onClosePage(page) }
   switch (page) {
-    case 'logs': return <GlobalLogsView initialSessionId={logsSession} onInitialSessionConsumed={actions.onLogsSessionConsumed} />
+    case 'logs': return <GlobalLogsView initialSessionId={logsSession} onInitialSessionConsumed={actions.onLogsSessionConsumed} onNavigateToSessions={actions.onNavigateToSessions} onOpenTokenomics={actions.onOpenTokenomics} />
     case 'settings': return <SettingsPage initialTab={settingsTab?.tab} tabRequest={settingsTab?.n} onNavigateToSessions={actions.onNavigateToSessions} onUpdateRequested={actions.onUpdateRequested} updateBusy={updateBusy} />
     case 'insights': return <InsightsPage onNavigateToSessions={actions.onNavigateToSessions} />
     case 'cloud-agents': return <CloudAgentsPage onClose={closeThis} />

@@ -645,6 +645,8 @@ export interface LocalLaunchOptions {
   readonly useResumePicker?: boolean
   readonly isAsk?: boolean
   readonly askPrompt?: string
+  /** LOGS40: a new tab that starts from a conversation's text; askPrompt is kept for it as for Ask. */
+  readonly startFrom?: boolean
   readonly codexOptions?: CodexOptions
   readonly codexLaunch?: LocalAccountLaunch
 }
@@ -853,6 +855,10 @@ export interface LocalLaunchPrepared {
  *  started and let go of what it took. */
 export interface ProviderLocalLaunch {
   start(request: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted
+  /** True when the launch keeps the opening text of a Start from this (the Logs page: a new tab on a conversation whose
+   *  file is gone; spawn option startFrom) and delivers it as the Ask question is. A launch that does not say so drops
+   *  the text, so the Logs page offers no Start from this on this harness's conversations. */
+  readonly carriesStartFrom?: true
 }
 
 /** A kept session as the session helper's record gives it to a take-over

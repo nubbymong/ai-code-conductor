@@ -1,0 +1,290 @@
+/**
+ * logs2-actions.ts: the actions on a conversation (LOGS40): what Resume needs, Export, Rename and
+ * Open project folder.
+ *
+ * Every one names the conversation by its id and nothing else. Main finds the files, the folder and
+ * the config from the index (the log worker's conversation-place), and never takes a path, a folder
+ * or a command from the page: every request here is a strict schema that has no such field. A file is
+ * written only where main's own dialog says; the folder opened is only the one the index holds, and
+ * only while it is still a folder on this computer.
+ *
+ * An export is read in steps (EXPORT_STEP_ROWS rows a step) with a pause between, because the worker
+ * answers one question at a time: a page read waits behind one step, never behind a whole export.
+ *
+ * Like logs2-handlers.ts, this file never imports transcripts-db: it reaches the worker through the
+ * supervisor's query (the `query` it is given).
+ *
+ * No default export (project convention).
+ */
+import { dialog, shell, clipboard, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { z } from 'zod'
+import { promises as fsp } from 'fs'
+import { relative, resolve, isAbsolute } from 'path'
+import { IPC } from '../../shared/ipc-channels'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import type { ConversationPlace, ExportFormat, ExportListEntry, ExportResult, OpenFolderResult, ResumeTarget } from '../../shared/logs-conversations'
+import { buildPlainLines, dayKey, plainText, type LogRow, type PlainLine } from '../../shared/logs-plain'
+import {
+  EXPORT_STEP_ROWS, JSON_TAIL, exportFileName, jsonHead, jsonRows, markdownBody, markdownHead, startFromText,
+} from '../../shared/logs-export'
+
+type HandleFn = (channel: string, fn: (e: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void
+type QueryFn = (kind: string, args: Record<string, unknown>) => Promise<unknown[]>
+
+// ---------------------------------------------------------------------------
+// Requests: the id, the format, and the names of the harnesses; nothing that is a path
+// ---------------------------------------------------------------------------
+
+const idSchema = z.object({ conversationId: z.number().int().positive() }).strict()
+/** A provider id to the name its replies carry ('Claude'); the page's own names, so Copy text reads as Plain does. */
+const namesSchema = z.record(z.string().min(1).max(40), z.string().max(40)).refine((o) => Object.keys(o).length <= 8)
+const exportSchema = z.union([
+  z.object({ conversationId: z.number().int().positive(), format: z.enum(['markdown', 'json', 'text']), names: namesSchema.optional() }).strict(),
+  z.object({ all: z.literal(true), format: z.literal('markdown'), names: namesSchema.optional() }).strict(),
+])
+/** The resume target of a conversation: its id, and whether the text a new tab opens with is wanted (the press asks for it, the head does not). */
+const targetSchema = z.object({ conversationId: z.number().int().positive(), text: z.boolean().optional() }).strict()
+const renameSchema = z.object({ conversationId: z.number().int().positive(), name: z.string().max(200) }).strict()
+
+/** The canonical form of an id a harness resumes a conversation by (the spawn schema's own). */
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+
+/** The pause between two steps: the turn of whatever else is waiting. */
+const pause = (): Promise<void> => new Promise((r) => setImmediate(r))
+
+/** A whole path on this computer: with its drive on Windows, from the root elsewhere, and never one on the network. */
+function isLocalAbsolute(path: string): boolean {
+  if (/^[\\/]{2}/.test(path)) return false
+  return process.platform === 'win32' ? /^[A-Za-z]:[\\/]/.test(path) : path.startsWith('/')
+}
+
+/** `child` is inside `folder` (never `folder` itself). */
+function isInside(folder: string, child: string): boolean {
+  const rel = relative(folder, child)
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+const isDivider = (r: LogRow): boolean => r.kind === 'relaunch' && r.idx < 0
+
+/** A file or folder of that name is already there. */
+const isExists = (err: unknown): boolean => (err as NodeJS.ErrnoException | null)?.code === 'EEXIST'
+
+/**
+ * `carriesStartFrom`: whether a harness's launch keeps the opening text of a Start from this (a launch that does
+ * not drops it, and the new tab opens empty); logs2-handlers.ts answers it from the harness packages' own declaration.
+ */
+export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow: () => BrowserWindow | null, carriesStartFrom: (provider: string) => boolean = () => false): void {
+  const placeOf = async (conversationId: number): Promise<ConversationPlace | null> => ((await query('conversation-place', { conversationId }))[0] as ConversationPlace | undefined) ?? null
+
+  const harnessNamer = (names: Record<string, string> | undefined) => (provider: string | undefined): string => {
+    const id = provider ?? DEFAULT_PROVIDER_ID
+    return names?.[id] ?? id
+  }
+
+  /** The rows of a conversation from its start, a step at a time; `onPart` gets each step, and says whether it is the last. */
+  async function eachPart(conversationId: number, onPart: (rows: LogRow[], atEnd: boolean) => Promise<void> | void): Promise<void> {
+    let anchor: 'head' | { runId: number; idx: number } = 'head'
+    let held: LogRow[] | null = null
+    for (;;) {
+      const rows = (await query('read-messages', { conversationId, anchor, dir: 'newer', limit: EXPORT_STEP_ROWS })) as LogRow[]
+      if (rows.length === 0) break
+      // a step is held until the next is read, so the last one can be told (a rotation that ends the conversation says nothing)
+      if (held) await onPart(held, false)
+      held = rows
+      if (rows.filter((r) => !isDivider(r)).length < EXPORT_STEP_ROWS) break
+      const last = rows[rows.length - 1]
+      anchor = { runId: last.runId, idx: last.idx }
+      await pause()
+    }
+    if (held) await onPart(held, true)
+  }
+
+  /** The lines of Plain for each step of a conversation, the day told once however many steps it takes. */
+  async function eachLines(conversationId: number, harnessName: (p: string | undefined) => string, now: number, onLines: (lines: PlainLine[], rows: LogRow[]) => Promise<void> | void, yearAlways = false): Promise<void> {
+    let afterDay: string | null = null
+    await eachPart(conversationId, async (rows, atEnd) => {
+      const lines = buildPlainLines(rows, { harnessName, now, atEnd, afterDay, yearAlways })
+      if (lines.length > 0) afterDay = dayKey(lines[lines.length - 1].ts)
+      await onLines(lines, rows)
+    })
+  }
+
+  /**
+   * One conversation, written to `file` in steps; a file that could not be finished is not left behind. `exclusive`:
+   * the file is made by the open itself and never over one that is there (EEXIST, before anything is written or removed).
+   * A file names the year of each day: it is read years later.
+   */
+  async function writeFile(file: string, format: 'markdown' | 'json', target: { conversationId: number; title: string; provider?: string }, harnessName: (p: string | undefined) => string, exclusive = false): Promise<void> {
+    const fh = await fsp.open(file, exclusive ? 'wx' : 'w')
+    let open = true
+    try {
+      let first = true
+      await fh.write(format === 'json' ? jsonHead(target.title, target.provider) : markdownHead(target.title))
+      await eachLines(target.conversationId, harnessName, Date.now(), async (lines, rows) => {
+        const text = format === 'json' ? jsonRows(rows, first) : markdownBody(lines)
+        if (text === '') return
+        first = false
+        await fh.write(text)
+      }, true)
+      if (format === 'json') await fh.write(JSON_TAIL)
+      open = false
+      await fh.close()
+    } catch (err) {
+      if (open) await fh.close().catch(() => undefined)
+      await fsp.unlink(file).catch(() => undefined)
+      throw err
+    }
+  }
+
+  const showSave = (opts: Electron.SaveDialogOptions): Promise<Electron.SaveDialogReturnValue> => {
+    const win = getWindow()
+    return win && !win.isDestroyed() ? dialog.showSaveDialog(win, opts) : dialog.showSaveDialog(opts)
+  }
+  const showOpen = (opts: Electron.OpenDialogOptions): Promise<Electron.OpenDialogReturnValue> => {
+    const win = getWindow()
+    return win && !win.isDestroyed() ? dialog.showOpenDialog(win, opts) : dialog.showOpenDialog(opts)
+  }
+
+  async function exportOne(conversationId: number, format: ExportFormat, names: Record<string, string> | undefined): Promise<ExportResult> {
+    const place = await placeOf(conversationId)
+    if (!place) return { missing: true }
+    const harnessName = harnessNamer(names)
+    if (format === 'text') {
+      // Copy text: exactly the lines Plain shows
+      const parts: string[] = []
+      await eachLines(conversationId, harnessName, Date.now(), (lines) => {
+        if (lines.length > 0) parts.push(plainText(lines))
+      })
+      clipboard.writeText(parts.join('\n'))
+      return { copied: true }
+    }
+    const ext = format === 'json' ? 'json' : 'md'
+    const picked = await showSave({
+      defaultPath: `${exportFileName(place.firstTs, place.title)}.${ext}`,
+      filters: [format === 'json' ? { name: 'JSON', extensions: ['json'] } : { name: 'Markdown', extensions: ['md'] }],
+    })
+    if (picked.canceled || !picked.filePath) return { cancelled: true }
+    await writeFile(picked.filePath, format, { conversationId, title: place.title, provider: place.provider }, harnessName)
+    return { written: 1 }
+  }
+
+  /** One Export all at a time: a second press (a page opened again meanwhile) is told so and starts nothing. */
+  let exportingAll = false
+
+  /** A folder of its own for one Export all inside `parent`: named of the day, a number added when that name is taken. */
+  async function makeExportFolder(parent: string): Promise<string> {
+    const stem = `Logs ${dayKey(Date.now())}`
+    for (let n = 1; ; n++) {
+      const folder = resolve(parent, n === 1 ? stem : `${stem} (${n})`)
+      if (!isInside(parent, folder)) throw new Error('export folder outside the chosen one')
+      try {
+        await fsp.mkdir(folder)
+        return folder
+      } catch (err) {
+        if (!isExists(err)) throw err
+      }
+    }
+  }
+
+  async function exportAll(names: Record<string, string> | undefined): Promise<ExportResult> {
+    if (exportingAll) return { busy: true }
+    exportingAll = true
+    try {
+      return await exportAllRun(names)
+    } finally {
+      exportingAll = false
+    }
+  }
+
+  async function exportAllRun(names: Record<string, string> | undefined): Promise<ExportResult> {
+    const list = (await query('export-list', {})) as ExportListEntry[]
+    if (list.length === 0) return { written: 0 }
+    const picked = await showOpen({ properties: ['openDirectory', 'createDirectory'] })
+    const chosen = picked.filePaths?.[0]
+    if (picked.canceled || !chosen) return { cancelled: true }
+    // a folder of its own inside the one picked: the files of this export are together, and a second export is not doubled into the first
+    const folder = await makeExportFolder(resolve(chosen))
+    const harnessName = harnessNamer(names)
+    let written = 0
+    let failed = 0
+    for (const c of list) {
+      // a name that is taken gets a number: the file is made by the open itself (wx), so none is written over, whoever made it and when
+      const stem = exportFileName(c.firstTs, c.title)
+      try {
+        for (let n = 1; ; n++) {
+          const file = resolve(folder, n === 1 ? `${stem}.md` : `${stem} (${n}).md`)
+          if (!isInside(folder, file)) throw new Error('export file outside the folder') // the name is cleaned of every separator; this is the guard behind it
+          try {
+            await writeFile(file, 'markdown', { conversationId: c.conversationId, title: c.title }, harnessName, true)
+            written++
+            break
+          } catch (err) {
+            if (!isExists(err)) throw err
+          }
+        }
+      } catch {
+        // one that cannot be written (the worker, the drive) does not stop the rest; it is counted
+        failed++
+      }
+      await pause()
+    }
+    return failed > 0 ? { written, failed } : { written }
+  }
+
+  async function resumeTarget(conversationId: number, wantText: boolean): Promise<ResumeTarget | null> {
+    const place = await placeOf(conversationId)
+    if (!place) return null
+    const newest = place.files[0]
+    const uuid = newest && UUID_RE.test(newest.key) ? newest.key : null
+    const base = { uuid, cwd: place.projectCwd, configId: place.configId, provider: place.provider, machineId: place.machineId }
+    // a conversation of another machine is resumed there (the page turns it off): nothing of this computer is looked at
+    if (place.machineId !== null) return { ...base, fileThere: false }
+    let fileThere = false
+    if (uuid && newest) {
+      try { fileThere = (await fsp.stat(newest.path)).isFile() } catch { /* gone */ }
+    }
+    if (fileThere) return { ...base, fileThere }
+    // the file is gone: a new tab can open with its words only on a harness whose launch keeps them (the head is told, and reads nothing)
+    const canStartFrom = carriesStartFrom(place.provider)
+    if (!wantText || !canStartFrom) return { ...base, fileThere, canStartFrom }
+    // the press asked: the words a new tab opens with (the summary the harness kept, else its first prompt and the last messages)
+    let lines: PlainLine[] = []
+    if ((place.summary?.trim() ?? '') === '') {
+      const tail = (await query('read-messages', { conversationId, anchor: 'tail', dir: 'older', limit: EXPORT_STEP_ROWS })) as LogRow[]
+      lines = buildPlainLines(tail, { harnessName: () => 'Assistant', atEnd: true })
+    }
+    const startText = startFromText({ summary: place.summary, firstPrompt: place.firstPrompt, lines })
+    return { ...base, fileThere, canStartFrom, ...(startText === '' ? {} : { startText }) }
+  }
+
+  async function openProjectFolder(conversationId: number): Promise<OpenFolderResult> {
+    const place = await placeOf(conversationId)
+    if (place && place.machineId !== null) return { otherMachine: true }
+    const cwd = place?.projectCwd
+    // only the folder the index holds, only on this computer, only while it is a folder
+    if (!place || !cwd || !isLocalAbsolute(cwd)) return { missing: true }
+    try {
+      if (!(await fsp.stat(cwd)).isDirectory()) return { missing: true }
+    } catch {
+      return { missing: true }
+    }
+    return (await shell.openPath(cwd)) === '' ? { opened: true } : { missing: true }
+  }
+
+  handle(IPC.LOGS2_RESUME_TARGET, async (_e, args: unknown) => {
+    const { conversationId, text } = targetSchema.parse(args)
+    return resumeTarget(conversationId, text === true)
+  })
+
+  handle(IPC.LOGS2_EXPORT, async (_e, args: unknown) => {
+    const req = exportSchema.parse(args)
+    return 'all' in req ? exportAll(req.names) : exportOne(req.conversationId, req.format, req.names)
+  })
+
+  handle(IPC.LOGS2_RENAME_CONVERSATION, async (_e, args: unknown) => {
+    const { conversationId, name } = renameSchema.parse(args)
+    return (await query('rename-conversation', { conversationId, name }))[0] ?? null
+  })
+
+  handle(IPC.LOGS2_OPEN_PROJECT_FOLDER, async (_e, args: unknown) => openProjectFolder(idSchema.parse(args).conversationId))
+}

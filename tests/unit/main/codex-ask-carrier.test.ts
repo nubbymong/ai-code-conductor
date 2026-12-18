@@ -235,6 +235,34 @@ describe('the opening question', () => {
     }
   })
 
+  // LOGS40 PR 3: "Start from this" (a new tab opened with the text main built from a conversation whose harness file is gone)
+  // takes the question's route under its own flag. It is not an Ask session: no help folder scope.
+  it('[host] a Start from this launch (startFrom): the text goes to the builder, and is typed through the pane as Ask\'s question is; no Ask scope', async () => {
+    h.carried = true
+    start({ startFrom: true, askPrompt: 'Continuing an earlier conversation.' })
+    expect(h.built[0].askPrompt).toBe('Continuing an earlier conversation.')
+    expect(h.built[0]).not.toHaveProperty('askProjectDocMaxBytes')
+    expect(h.infos.join('\n')).not.toContain('is ignored')
+    await tick(20)
+    expect(h.submits).toEqual([])
+    killPty(SID)
+    h.carried = false
+    h.built = []
+    start({ startFrom: true, askPrompt: 'Continuing an earlier conversation.' })
+    await tick(20)
+    expect(h.submits).toEqual([{ sessionId: SID, text: 'Continuing an earlier conversation.', readyWaitMs: ASK_READY_WAIT_MS }])
+    expect(h.ptyWrites.join('')).not.toContain('Continuing')
+    expect(await handOffAskQuestion(fakeWin, SID, 'and this')).toEqual({ delivered: false, reason: 'session-gone' })
+    killPty(SID)
+  })
+
+  it('[host] startFrom false is not a Start from this: the text is ignored, with the fixed sentence', () => {
+    start({ startFrom: false, askPrompt: 'type this PLANTEDWORD please' })
+    expect(h.built[0]).not.toHaveProperty('askPrompt')
+    expect(h.infos).toContain(`[pty-manager] Codex ${SID}: an opening question on a launch that is not Ask Conductor's is ignored`)
+    killPty(SID)
+  })
+
   it('[host] Claude Code the same: an opening question reaches its builder only on an Ask launch, else a fixed sentence (review R-3)', () => {
     try {
       spawnPty(fakeWin, SID, { cwd: os.tmpdir(), cols: 100, rows: 30, askPrompt: 'type this PLANTEDWORD please' })

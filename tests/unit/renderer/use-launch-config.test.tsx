@@ -34,6 +34,8 @@ vi.mock('../../../src/renderer/utils/resumePicker', () => ({
 }))
 
 import { useLaunchConfig, buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
+import { markSessionForResumePicker as markMock } from '../../../src/renderer/utils/resumePicker'
+const markSessionForResumePicker = markMock as unknown as ReturnType<typeof vi.fn>
 import { useConfigAccountsStore, _resetConfigAccountsStoreForTest } from '../../../src/renderer/stores/configAccountsStore'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
@@ -206,5 +208,57 @@ describe('useLaunchConfig: a fresh start on a machine finds its record with no t
     await useConfigAccountsStore.getState().hydrate()
     await vi.waitFor(() => expect(useHostAccountsStore.getState().loaded).toBe(true))
     expect(buildLaunchSession(M as any)!.providerAccountId).toBe(ACCT_B)
+  })
+})
+
+describe('a launch from the Logs page carries the conversation to resume, or the words to open with (LOGS40)', () => {
+  const cfg = { id: 'cfgL', label: 'Alpha', workingDirectory: '/work/alpha', color: '#fff', sessionType: 'local' as const, provider: 'claude' as const }
+  const UUID = '44444444-4444-4444-8444-444444444444'
+  const launchAs = (opening?: { resume?: { uuid: string; cwd: string }; startFrom?: string }): any => {
+    addSession.mockClear()
+    markSessionForResumePicker.mockClear()
+    function Harness() {
+      const launch = useLaunchConfig()
+      React.useEffect(() => { launch(cfg as any, opening) }, [])
+      return null
+    }
+    const root: Root = createRoot(document.createElement('div'))
+    act(() => { root.render(React.createElement(Harness)) })
+    const session = addSession.mock.calls[0]?.[0]
+    act(() => { root.unmount() })
+    return session
+  }
+
+  it('a resume names the conversation and the folder it ran in, and the tab is not marked for the resume picker', () => {
+    const s = launchAs({ resume: { uuid: UUID, cwd: '/work/alpha' } })
+    expect(s.resumeUuid).toBe(UUID)
+    expect(s.resumeCwd).toBe('/work/alpha')
+    expect(s.askPrompt).toBeUndefined()
+    expect(s.startFrom).toBeUndefined()
+    expect(markSessionForResumePicker).not.toHaveBeenCalled()
+  })
+
+  it('Start from this carries its words as the opening text under its own flag, and is not marked for the picker either', () => {
+    const s = launchAs({ startFrom: 'Continuing an earlier conversation.' })
+    expect(s.askPrompt).toBe('Continuing an earlier conversation.')
+    expect(s.startFrom).toBe(true)
+    expect(s.resumeUuid).toBeUndefined()
+    expect(s.kind).toBeUndefined()
+    expect(markSessionForResumePicker).not.toHaveBeenCalled()
+  })
+
+  it('no words, no opening: the flag is never set without the text', () => {
+    const s = launchAs({ startFrom: '' })
+    expect(s.askPrompt).toBeUndefined()
+    expect(s.startFrom).toBeUndefined()
+  })
+
+  it('a plain launch carries none of it and is marked for the picker, as it was', () => {
+    const s = launchAs()
+    expect(s.resumeUuid).toBeUndefined()
+    expect(s.resumeCwd).toBeUndefined()
+    expect(s.askPrompt).toBeUndefined()
+    expect(s.startFrom).toBeUndefined()
+    expect(markSessionForResumePicker).toHaveBeenCalledTimes(1)
   })
 })

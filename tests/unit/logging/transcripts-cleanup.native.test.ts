@@ -101,8 +101,11 @@ describe('the one-time clean-up of the logs index (LOG1)', () => {
     expect(d.conversationsBuilt()).toBe(true)
   }
 
-  /** Every page of a scope, tail first then each older page, flattened oldest first. */
-  const allPages = (d: TranscriptsDb, scope: { sessionId: string }): string[] => {
+  /** Every page of a session's conversation, tail first then each older page, flattened oldest first. */
+  const allPages = (d: TranscriptsDb, session: { sessionId: string }): string[] => {
+    const conversationId = d.conversationForSession(session.sessionId)?.conversationId
+    if (conversationId === undefined) return []
+    const scope = { conversationId }
     const out: string[] = []
     let page = d.readMessagesPage(scope, { anchor: 'tail', dir: 'older', limit: 100 })
     for (let guard = 0; guard < 200 && page.length > 0; guard++) {

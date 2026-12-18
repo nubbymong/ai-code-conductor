@@ -1490,7 +1490,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // main carries it on argv after `--` on the direct route, or types it
             // through its submit primitive at Codex's first ready prompt.
             const askPrompt = !shellOnly ? session?.askPrompt : undefined
-            if (askPrompt) updateSession(sessionId, { askPrompt: undefined })
+            // The Logs page's Start from this: the same one-shot text, opening a new conversation
+            // (not a question): main keeps it for a session that is not Ask only under this flag.
+            const startFrom = !!askPrompt && session?.startFrom === true
+            if (askPrompt) updateSession(sessionId, { askPrompt: undefined, startFrom: undefined })
             // A transient tab's command (commandTerminal: an install the user
             // confirmed) runs once. Consumed the same way, so a Restart, which
             // re-runs this spawn from the store record, opens a plain shell.
@@ -1544,7 +1547,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off

@@ -263,4 +263,30 @@ describe('an opening question reaches a spawn only when it is made as Ask Conduc
     await spawn({}, SID, { cwd: 'C:/res/help', isAsk: true, askPrompt: 'how do I add an account?', ...extra })
     expect(h.spawned[0]?.askPrompt).toBe('how do I add an account?')
   })
+
+  // LOGS40 PR 3: "Start from this" opens a new tab on a conversation whose harness file is gone, with the text main built
+  // from the log. It rides the same route as Ask's question (the spawn env, never the command text) under its own flag.
+  it.each(ASSISTANTS)('[host] %s: a Start from this launch keeps its text, and is not an Ask launch', async (_name, extra) => {
+    const warned = (await import('../../../src/main/debug-logger')).logWarn
+    vi.mocked(warned).mockClear()
+    await spawn({}, SID, { cwd: 'C:/dev/project', startFrom: true, askPrompt: 'Continuing an earlier conversation.', ...extra })
+    expect(h.spawned).toHaveLength(1)
+    expect(h.spawned[0]?.askPrompt).toBe('Continuing an earlier conversation.')
+    expect(h.spawned[0]?.startFrom).toBe(true)
+    expect(h.spawned[0]).not.toHaveProperty('isAsk')
+    expect(vi.mocked(warned).mock.calls.map((c) => String(c[0])).join('\n')).not.toContain('is dropped')
+  })
+
+  it.each(ASSISTANTS)('[host] %s: startFrom false, or none, is not a Start from this: the text is dropped as before', async (_name, extra) => {
+    const warned = (await import('../../../src/main/debug-logger')).logWarn
+    vi.mocked(warned).mockClear()
+    await spawn({}, SID, { cwd: 'C:/dev/project', startFrom: false, askPrompt: 'type this PLANTEDWORD', ...extra })
+    expect(h.spawned[0]).not.toHaveProperty('askPrompt')
+    expect(vi.mocked(warned).mock.calls.map((c) => String(c[0]))).toContain(`[pty] Session ${SID}: an opening question on a launch that is not Ask Conductor's is dropped`)
+  })
+
+  it.each([['the word true', 'true'], ['a number', 1], ['an object', {}], ['null', null]])('[host] startFrom is a boolean and nothing else (%s is refused)', async (_name, bad) => {
+    await expect(spawn({}, SID, { cwd: 'C:/dev/project', startFrom: bad, askPrompt: 'x' })).rejects.toThrow()
+    expect(h.spawned).toEqual([])
+  })
 })

@@ -139,10 +139,13 @@ describe('transcripts-worker', () => {
     // new-messages carries the session + config attribution and the row count.
     expect(h.newMessages()).toEqual([{ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 2 }])
 
-    // Rows reached the DB in order.
+    // Rows reached the DB in order (read through the conversation the build and the upkeep made of them).
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    h.send({ type: 'query', id: 90, kind: 'conversation-for-session', args: { sessionId: 's1' } })
+    const conversationId = (h.out.find((m) => m.type === 'query-result' && m.id === 90) as { rows: Array<{ conversationId: number }> }).rows[0].conversationId
     h.send({
       type: 'query', id: 1, kind: 'read-messages',
-      args: { sessionId: 's1', anchor: 'tail', dir: 'older', limit: 10 },
+      args: { conversationId, anchor: 'tail', dir: 'older', limit: 10 },
     })
     const res = h.out.find((m) => m.type === 'query-result' && m.id === 1) as { rows: { content: string }[] }
     expect(res.rows.map((r) => r.content)).toEqual(['hello', 'world'])
@@ -700,6 +703,45 @@ describe('transcripts-worker', () => {
     expect(ask(4, 'conversation-detail', { conversationId: 'x' })).toEqual([])
   })
 
+  it('serves what the actions read: where a conversation lives, its name, the list Export all walks, and its rows from the start', () => {
+    const h = makeWorker()
+    bootWithRun(h)
+    const ID = '019dd000-0001-7000-8000-00000000000a'
+    const tPath = join(dir, `rollout-${ID}.jsonl`)
+    writeFileSync(tPath, jl('user', 'please summarise the open questions in the notes') + jl('assistant', 'two remain') + jl('user', 'and the third one too') + jl('assistant', 'later'))
+    h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+    h.worker.tickNow()
+    h.send({ type: 'run-end', sessionId: 's1', ts: 200, status: 'exited' })
+    const ask = (id: number, kind: string, args: Record<string, unknown>): unknown[] => {
+      h.send({ type: 'query', id, kind, args })
+      return (h.out.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] }).rows
+    }
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    const convId = (ask(1, 'conversation-for-session', { sessionId: 's1' }) as Array<{ conversationId: number }>)[0].conversationId
+
+    // where it lives: the harness's own key of the file (the id in its name), its path, the config of its last run
+    expect(ask(2, 'conversation-place', { conversationId: convId })).toMatchObject([{
+      conversationId: convId, provider: 'claude', machineId: null, live: false, configId: 'cfg1',
+      title: 'please summarise the open questions in the notes', files: [{ key: ID, path: tPath }],
+    }])
+    expect(ask(3, 'conversation-place', { conversationId: convId + 1000 })).toEqual([])
+    expect(ask(4, 'conversation-place', { conversationId: 'x' })).toEqual([])
+
+    // the name: kept, and cleared by an empty one
+    expect(ask(5, 'rename-conversation', { conversationId: convId, name: ' Mine ' })).toEqual([{ title: 'Mine' }])
+    expect(ask(6, 'conversation-for-session', { sessionId: 's1' })).toMatchObject([{ title: 'Mine' }])
+    expect(ask(7, 'rename-conversation', { conversationId: convId, name: '' })).toEqual([{ title: 'please summarise the open questions in the notes' }])
+    expect(ask(8, 'rename-conversation', { conversationId: convId + 1000, name: 'x' })).toEqual([])
+    expect(ask(9, 'rename-conversation', { conversationId: convId, name: 5 })).toEqual([{ title: 'please summarise the open questions in the notes' }])
+
+    // the list Export all walks, and the rows read from the start
+    expect(ask(10, 'export-list', {})).toMatchObject([{ conversationId: convId, title: 'please summarise the open questions in the notes' }])
+    const head = ask(11, 'read-messages', { conversationId: convId, anchor: 'head', dir: 'newer', limit: 3 }) as Array<{ idx: number; content: string }>
+    expect(head.map((r) => r.idx)).toEqual([0, 1, 2])
+    const next = ask(12, 'read-messages', { conversationId: convId, anchor: { runId: 1, idx: 2 }, dir: 'newer', limit: 3 }) as Array<{ idx: number }>
+    expect(next.map((r) => r.idx)).toEqual([3])
+  })
+
   it('the project groups mark the home folder, and a question that names no grouping is answered with an error', () => {
     const h = makeWorker()
     h.send({ type: 'open', dbPath })
@@ -920,7 +962,10 @@ describe('transcripts-worker', () => {
     const st = statSync(rollout, { bigint: true })
     h.send({ type: 'transcript-bind', sessionId: 'cx1', path: rollout, confidence: 'exact', sourceFormat: 'codex-rollout', sourceIdentity: `${st.dev}:${st.ino}` })
     h.worker.tickNow()
-    h.send({ type: 'query', id: 31, kind: 'read-messages', args: { sessionId: 'cx1', anchor: 'tail', dir: 'older', limit: 50 } })
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    h.send({ type: 'query', id: 30, kind: 'conversation-for-session', args: { sessionId: 'cx1' } })
+    const cxConversation = (h.out.find((m) => m.type === 'query-result' && m.id === 30) as { rows: Array<{ conversationId: number }> }).rows[0].conversationId
+    h.send({ type: 'query', id: 31, kind: 'read-messages', args: { conversationId: cxConversation, anchor: 'tail', dir: 'older', limit: 50 } })
     const page = h.out.find((m) => m.type === 'query-result' && m.id === 31) as { rows: Array<{ role: string; kind: string; content: string; toolName: string | null; provider: string }> }
     expect(page.rows.map((r) => [r.role, r.kind, r.kind === 'tool_call' ? r.toolName : r.content, r.provider])).toEqual([
       ['user', 'message', 'codexNeedle please', 'codex'],
