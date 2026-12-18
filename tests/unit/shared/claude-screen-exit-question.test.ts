@@ -129,6 +129,19 @@ describe('readClaudeExitQuestion: every other screen reads false (Enter is typed
     expect(readClaudeExitQuestion(screen([...CONVERSATION, ...lines]))).toBe(false)
   })
 
+  // Mutation to prove this can fail: `choices >= 2` changed to `choices >= 1` in readClaudeExitQuestion (all the other cases
+  // stayed green with it, recheck of 78f5718cf): a screen with one marked "1. Exit and stop tasks" and no other choice is not
+  // the question, which always draws three.
+  it('reads false for a lone marked "1. Exit and stop tasks" with no other choice drawn (the question always draws three)', () => {
+    const lone = question(1).filter((l) => !/^ {4}[23]\. /.test(l))
+    expect(lone.filter((l) => /^ {2}> 1\./.test(l))).toHaveLength(1)
+    expect(lone.filter((l) => /^ {4}\d\. /.test(l))).toHaveLength(0)
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...lone]))).toBe(false)
+    // With a second choice drawn it reads, so the case is not false for another reason.
+    const two = question(1).filter((l) => !/^ {4}3\. /.test(l))
+    expect(readClaudeExitQuestion(screen([...CONVERSATION, ...two]))).toBe(true)
+  })
+
   it('reads false for a listing longer than the question is drawn with (tasks past the bound, choices past the bound)', () => {
     const tasks = Array.from({ length: 26 }, (_, i) => `  shell ${DOT} task ${i}`)
     const long = question(1)
