@@ -55,8 +55,14 @@ describe('the vision browser\'s relaunch, read from the app\'s log', () => {
 
   it('is read at the end of the Services shots spec, after every shot', () => {
     const spec = readFileSync(resolve(__dirname, '../e2e/services-sentinel-v4.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
-    const last = spec.slice(spec.lastIndexOf('\n  test(\''))
-    expect(last).toContain('readVisionRelaunches(')
     expect(spec.split('readVisionRelaunches(')).toHaveLength(2)
+    // The tests are the pieces between the spec's `test('` openers. The read is in the last one that takes a shot; a test after it
+    // takes none (the user's Close all test of 2.1.3-beta.40, lane QUITTIME40, closes the first app and reads the quit instead).
+    const tests = spec.split('\n  test(\'').slice(1)
+    const reads = tests.findIndex((t) => t.includes('readVisionRelaunches('))
+    const lastShot = tests.map((t, i) => (/\.screenshot\(/.test(t) ? i : -1)).reduce((a, b) => Math.max(a, b), -1)
+    expect(reads, 'the read is in a test').toBeGreaterThanOrEqual(0)
+    expect(reads, 'no shot is taken after the read').toBeGreaterThanOrEqual(lastShot)
+    for (const after of tests.slice(reads + 1)) expect(after, 'a test after the read takes no shot').not.toMatch(/\.screenshot\(/)
   })
 })
