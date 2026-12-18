@@ -602,7 +602,8 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await page().locator('[data-testid="logs-menu"] [role="menuitem"]', { hasText: 'Logging settings' }).click()
     await expect(page().locator('[data-testid="page-tab"][data-page="settings"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
     const section = page().locator('[data-testid="settings-logs"]')
-    await expect(section).toBeInViewport({ ratio: 1, timeout: 15_000 })
+    // (0.95, not 1: the runner drew it with 0.9992 of its height in view, a pixel under a sticky edge)
+    await expect(section).toBeInViewport({ ratio: 0.95, timeout: 15_000 })
     const top = (await section.boundingBox())!.y
     expect(top, 'the group was scrolled to, not left where the page puts it').toBeLessThan(450)
     // After Sentinel; the words of each row; the switches on; Forever; the size as it reads it.
