@@ -595,7 +595,7 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
   })
 
   it('Export all says how many it saved with thousands apart, and the count stays (the clock does not take it)', async () => {
-    exportConversation.mockResolvedValueOnce({ written: 2491 })
+    exportConversation.mockResolvedValueOnce({ written: 1234 })
     const { container } = await mount(<GlobalLogsView />)
     // the page's helpers wait on real timers: the clock is taken over after the page is up, and the presses go through it
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -603,9 +603,9 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
       const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await vi.advanceTimersByTimeAsync(5) }) }
       await press(container.querySelector('[data-testid="logs-more"]')!)
       await press(menuItem('Export all')!)
-      expect(byId(container, 'logs-flash')?.textContent).toBe('2,491 saved')
+      expect(byId(container, 'logs-flash')?.textContent).toBe('1,234 saved')
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-      expect(byId(container, 'logs-flash')?.textContent).toBe('2,491 saved')
+      expect(byId(container, 'logs-flash')?.textContent).toBe('1,234 saved')
       await press(byId(container, 'logs-flash-dismiss')!)
       expect(byId(container, 'logs-flash')?.textContent ?? '').toBe('')
     } finally {

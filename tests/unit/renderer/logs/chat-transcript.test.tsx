@@ -86,7 +86,7 @@ describe('ChatTranscriptView (presentational)', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 11, 17, 12, 0, 0)) })
   afterEach(() => { vi.useRealTimers() })
 
-  it('your prompt is a raised block under You with its time; a reply is plain text under the harness\'s registry name, with its mark; a tool call is not drawn until its fold opens; an unknown kind draws nothing (LOG1)', async () => {
+  it('your prompt is a raised block under You with its time; a reply is plain text under the harness\'s name from the shared harnessName map, with the mark the registry gives it; a tool call is not drawn until its fold opens; an unknown kind draws nothing (LOG1)', async () => {
     await act(async () => { root.render(React.createElement(ChatTranscriptView, viewProps(WINDOW))) })
     await flush()
     const you = container.querySelector('[data-role="user"]') as HTMLElement
