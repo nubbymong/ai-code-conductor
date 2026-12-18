@@ -109,6 +109,10 @@ let push: (e: Record<string, unknown>) => void = () => {}
 
 const conversationFn = vi.fn()
 const sessionDetail = vi.fn()
+const resumeTarget = vi.fn()
+const exportConversation = vi.fn()
+const renameConversation = vi.fn()
+const openProjectFolder = vi.fn()
 const jumpToSpy = vi.fn().mockResolvedValue(undefined)
 const hook = vi.hoisted(() => {
   const page = [{ runId: 7, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'hi', toolName: null, toolMeta: null }]
@@ -203,7 +207,11 @@ beforeEach(() => {
   logsView = undefined
   hook.state = { loading: false, messages: hook.page }
   hook.scopes = []
-  for (const f of [groupsFn, conversationsFn, outlineFn, conversationFn, sessionDetail, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, updateSettings, jumpToSpy]) f.mockReset()
+  for (const f of [groupsFn, conversationsFn, outlineFn, conversationFn, sessionDetail, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, updateSettings, jumpToSpy, resumeTarget, exportConversation, renameConversation, openProjectFolder]) f.mockReset()
+  resumeTarget.mockResolvedValue(null)
+  exportConversation.mockResolvedValue({ written: 3 })
+  renameConversation.mockImplementation(async (a: { name: string }) => ({ title: a.name === '' ? 'Derived title' : a.name }))
+  openProjectFolder.mockResolvedValue({ opened: true })
   jumpToSpy.mockResolvedValue(undefined)
   groupsFn.mockImplementation(async ({ by }: { by: string }) => ({ recent: recentGroups, projects: projectGroups, machines: machineGroups, accounts: accountGroups, dates: recentGroups }[by]!()))
   conversationsFn.mockImplementation(async ({ by, key }: { by: string; key: string }) => rowsOf(by, key))
@@ -224,7 +232,7 @@ beforeEach(() => {
   ;(globalThis as any).confirm = vi.fn(() => true)
   ;(globalThis as any).window.confirm = (globalThis as any).confirm
   ;(globalThis as any).window.electronAPI = {
-    logs2: { conversationGroups: groupsFn, conversations: conversationsFn, outline: outlineFn, conversation: conversationFn, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, readMessages: vi.fn().mockResolvedValue([]) },
+    logs2: { conversationGroups: groupsFn, conversations: conversationsFn, outline: outlineFn, conversation: conversationFn, conversationForSession, search, deleteConversation, clearAll, onNewMessages, setFollow, readMessages: vi.fn().mockResolvedValue([]), resumeTarget, exportConversation, renameConversation, openProjectFolder },
     tokenomics: { sessionDetail },
   }
 })
@@ -246,7 +254,7 @@ describe('GlobalLogsView: the conversations', () => {
     expect(openTitle(container)).toBe('Live one')
   })
 
-  it('the head: Logs, the count, a labelled search field and a More menu with Delete all', async () => {
+  it('the head: Logs, the count, a labelled search field and a More menu: Export all, a rule, Delete all', async () => {
     const { container } = await mount(<GlobalLogsView />)
     expect(container.textContent).toContain('Logs')
     expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations')
@@ -257,6 +265,8 @@ describe('GlobalLogsView: the conversations', () => {
     expect(more.getAttribute('aria-label')).toBe('More')
     await click(more)
     expect(menuItem('Delete all')).toBeTruthy()
+    const rows = Array.from(byId(document.body, 'logs-menu')!.querySelectorAll('[role="menuitem"], [role="separator"]')).map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim()))
+    expect(rows).toEqual(['Export all', '---', 'Delete all'])
   })
 
   it('the count says one conversation in the singular', async () => {
@@ -541,6 +551,76 @@ describe('GlobalLogsView: search', () => {
     expect(document.activeElement).toBe(rows[1])
     await act(async () => { rows[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })) })
     expect(document.activeElement).toBe(rows[0])
+  })
+})
+
+describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resume and Tokenomics go to', () => {
+  it('Export all asks main for every conversation as Markdown, by nothing but that and the harnesses\' names, and says Saved', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(exportConversation).toHaveBeenCalledTimes(1)
+    const arg = exportConversation.mock.calls[0][0]
+    expect(Object.keys(arg).sort()).toEqual(['all', 'format', 'names'])
+    expect(arg.all).toBe(true)
+    expect(arg.format).toBe('markdown')
+    expect(arg.names.claude).toBe('Claude')
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Saved')
+  })
+
+  it('Export all that is cancelled says nothing; one that fails says Failed', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    exportConversation.mockResolvedValueOnce({ cancelled: true })
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent ?? '').toBe('')
+    exportConversation.mockRejectedValueOnce(new Error('disk'))
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    expect(byId(container, 'logs-flash')?.textContent).toBe('Failed')
+  })
+
+  it('Export all is asked only by the press: opening the page and the menu asks nothing of the channels of the actions but the target', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    expect(exportConversation).not.toHaveBeenCalled()
+    expect(renameConversation).not.toHaveBeenCalled()
+    expect(openProjectFolder).not.toHaveBeenCalled()
+    expect(resumeTarget).toHaveBeenCalledWith({ conversationId: 2 })
+  })
+
+  it('a rename changes the title in the head at once and reads the list again (its row has the new title)', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    const reads = groupsFn.mock.calls.length
+    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(menuItem('Rename…')!)
+    const input = container.querySelector('[data-testid="logs-conversation"] h2 input') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'My name')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await wait(5)
+    })
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(40) })
+    expect(renameConversation).toHaveBeenCalledWith({ conversationId: 2, name: 'My name' })
+    expect(openTitle(container)).toBe('My name')
+    expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
+  })
+
+  it('Resume goes on to the sessions and Open in Tokenomics to Tokenomics: the page hands them on', async () => {
+    const goSessions = vi.fn()
+    const goTokenomics = vi.fn()
+    resumeTarget.mockResolvedValue({ uuid: '33333333-3333-4333-8333-333333333333', cwd: '/work/alpha', configId: 'cfg-a', provider: 'claude', machineId: null, fileThere: true })
+    const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+    const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
+    useConfigStore.setState({ configs: [{ id: 'cfg-a', label: 'Alpha', workingDirectory: '/work/alpha', color: '#fff', sessionType: 'local', provider: 'claude' }] as any })
+    const selectSession = vi.fn(async () => {})
+    useTokenomicsStore.setState({ selectSession } as any)
+    const { container } = await mount(<GlobalLogsView onNavigateToSessions={goSessions} onOpenTokenomics={goTokenomics} />)
+    await click(container.querySelector('[data-testid="logs-conversation"] [aria-haspopup="menu"]')!)
+    await click(menuItem('Open in Tokenomics')!)
+    expect(selectSession).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333')
+    expect(goTokenomics).toHaveBeenCalledTimes(1)
+    expect(goSessions).not.toHaveBeenCalled()
   })
 })
 
