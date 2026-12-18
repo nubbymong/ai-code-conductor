@@ -27,9 +27,11 @@
  *   Always shown (the migrated pins), its strip plays by itself (every group inside, then the lost-machine part slides
  *   out of the app's group, then it goes back), each frame shot once it has settled and only if it is still that frame
  *   after the shot; Hidden then Continue saves the one default and the bar is folded.
- * - statuses-settings-row-1600.png and statuses-settings-row-mix-1600.png: Settings, General, Defaults, the Title bar
- *   statuses row under Theme with Hidden pressed; Always shown puts the app's group on the bar and is saved; a pin pressed
- *   in the fly-out leaves neither pressed; Hidden gives the mix up and folds the bar again.
+ * - statuses-settings-row-1600.png, statuses-settings-row-light-1600.png and statuses-settings-row-mix-1600.png: Settings,
+ *   General, Defaults, the Title bar statuses row under Theme with Hidden pressed (dark, then light); Always shown puts the
+ *   app's group on the bar and is saved; a pin pressed in the fly-out leaves neither pressed; every group un-pinned in the
+ *   fly-out reads Hidden (over a default that still says Always shown) and pinned again reads Always shown; Hidden gives the
+ *   mix up and folds the bar again; every group pinned in the fly-out reads Always shown (over a default that says Hidden).
  *
  * The lost-machine part is shot by services-sentinel-v4.spec.ts, the step before this one in the same job: on the PINNED bar
  * (that spec's app starts as an upgrader, which the seed reads as one: statuses-lost-*.png, dark and light, each at 1600 and
@@ -580,6 +582,12 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await away()
     await page().waitForTimeout(500)
     await card.screenshot({ path: path.join(OUT, 'statuses-settings-row-1600.png') })
+    // The same row in the light theme (the attribute the app stamps on the document; the tokens flip).
+    await page().evaluate(() => { document.documentElement.dataset.theme = 'light' })
+    await page().waitForTimeout(500)
+    await card.screenshot({ path: path.join(OUT, 'statuses-settings-row-light-1600.png') })
+    await page().evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+    await page().waitForTimeout(300)
 
     // Always shown: the app's group is on the bar, and the default is saved alone.
     await rowChoice('shown').click()
@@ -599,9 +607,35 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await page().waitForTimeout(500)
     await card.screenshot({ path: path.join(OUT, 'statuses-settings-row-mix-1600.png') })
 
-    // Hidden gives the mix up: the default alone, the bar folded again.
+    // The row reads the groups the bar has, not the keys the pins hold: every group un-pinned in the fly-out reads Hidden over a
+    // default that still says Always shown, and pinned again reads Always shown.
+    await openFlyout()
+    for (const id of [A, B]) await pin(id).click()
+    await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': true, aicc: false, [A]: false, [B]: false })
+    await expect(rowChoice('hidden')).toHaveAttribute('aria-pressed', 'true')
+    await expect(rowChoice('shown')).toHaveAttribute('aria-pressed', 'false')
+    for (const id of ['aicc', A, B]) await expectFolded(id)
+    for (const id of ['aicc', A, B]) await pin(id).click()
+    await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': true, aicc: true, [A]: true, [B]: true })
+    await expect(rowChoice('shown')).toHaveAttribute('aria-pressed', 'true')
+    await expect(rowChoice('hidden')).toHaveAttribute('aria-pressed', 'false')
+    await closeFlyout()
+
+    // Hidden gives it up: the default alone, the bar folded again.
     await rowChoice('hidden').click()
     await expect(rowChoice('hidden')).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': false })
+    for (const id of ['aicc', A, B]) await expectFolded(id)
+
+    // The other way: every group pinned in the fly-out reads Always shown over a default that says Hidden.
+    await openFlyout()
+    for (const id of ['aicc', A, B]) await pin(id).click()
+    await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': false, aicc: true, [A]: true, [B]: true })
+    await expect(rowChoice('shown')).toHaveAttribute('aria-pressed', 'true')
+    await expect(rowChoice('hidden')).toHaveAttribute('aria-pressed', 'false')
+    for (const id of ['aicc', A, B]) await expectOut(id)
+    await closeFlyout()
+    await rowChoice('hidden').click()
     await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': false })
     for (const id of ['aicc', A, B]) await expectFolded(id)
     record('settings-row', { labels, pins: savedPins() })
