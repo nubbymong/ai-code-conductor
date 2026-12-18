@@ -22,9 +22,8 @@
  *    cleaned up automatically).
  *
  * Stitching semantics:
- *  - Stitched order over a session = runs ordered by (startedAt, runId), messages
- *    by idx within each run. Over a conversation = its shown spans ordered by
- *    (startTs, runId), messages by idx within each (a copy is never read).
+ *  - Stitched order over a conversation = its shown spans ordered by (startTs, runId),
+ *    messages by idx within each (a copy is never read).
  *  - Whenever a returned page spans a run boundary, a synthesized
  *    { idx: -1, kind: 'relaunch' } row is inserted between the two runs. It is
  *    never stored in the DB and never counts against the page limit.
@@ -99,8 +98,8 @@ export interface NewMessage {
   toolMeta?: string
 }
 
-/** A conversation, or the runs of one session. */
-export type TranscriptScope = { conversationId: number } | { sessionId: string }
+/** What a page is read from: a conversation (by its id; a session or a config is not a scope). */
+export type TranscriptScope = { conversationId: number }
 
 /**
  * LOGS40: what a transcript says of the conversation itself, beside its rows:
@@ -999,34 +998,17 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
            r.startedAt AS runStartedAt, r.provider AS provider
     FROM messages m JOIN runs r ON r.runId = m.runId
   `
-  const orderAsc = `ORDER BY r.startedAt ASC, r.runId ASC, m.idx ASC`
-  const orderDesc = `ORDER BY r.startedAt DESC, r.runId DESC, m.idx DESC`
-  // Row-value comparison against the stitched-order key of the anchor pair.
-  const beforeAnchor = `(r.startedAt, r.runId, m.idx) < (@aKey, @aRunId, @aIdx)`
-  const afterAnchor = `(r.startedAt, r.runId, m.idx) > (@aKey, @aRunId, @aIdx)`
-
   // LOG1: a stored row of kind 'unknown' (one an older build wrote: empty
   // content, the record's line in raw) is never part of a page, so a page holds
   // the real rows it was asked for even where the one-time clean-up has not
   // reached yet.
   const realRow = `m.kind <> 'unknown'`
-  interface PageParams { scope: number | string; aKey: number; aRunId: number; aIdx: number; limit: number }
-  /** How a scope reads a page: from its tail, before an anchor (nearest first, the caller reverses) and after one (ascending). */
+  interface PageParams { scope: number; aKey: number; aRunId: number; aIdx: number; limit: number }
+  /** How a conversation reads a page: from its tail, before an anchor (nearest first, the caller reverses) and after one (ascending). */
   interface PageStmts {
-    tail: (p: { scope: number | string; limit: number }) => PageRow[]
+    tail: (p: { scope: number; limit: number }) => PageRow[]
     older: (p: PageParams) => PageRow[]
     newer: (p: PageParams) => PageRow[]
-  }
-  const sTail = sqlite.prepare(`${pageSelect} WHERE r.sessionId = @scope AND ${realRow} ${orderDesc} LIMIT @limit`)
-  const sOlder = sqlite.prepare(`${pageSelect} WHERE r.sessionId = @scope AND ${realRow} AND ${beforeAnchor} ${orderDesc} LIMIT @limit`)
-  const sNewer = sqlite.prepare(`${pageSelect} WHERE r.sessionId = @scope AND ${realRow} AND ${afterAnchor} ${orderAsc} LIMIT @limit`)
-  const sessionPage: PageStmts = {
-    // tail: last @limit rows, fetched DESC then reversed to ASC by the caller
-    tail: (p) => sTail.all(p) as PageRow[],
-    // older: nearest @limit rows strictly before the anchor, DESC then reversed
-    older: (p) => sOlder.all(p) as PageRow[],
-    // newer: first @limit rows strictly after the anchor, already ASC
-    newer: (p) => sNewer.all(p) as PageRow[],
   }
 
   // A conversation reads through its shown spans, in (startTs, runId, idx) order;
@@ -1092,7 +1074,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   /** One page, from the tail or from an anchor pair; `keyOf` is where the anchor stands in the scope's order. */
   const readPage = (
     stmts: PageStmts,
-    scope: number | string,
+    scope: number,
     keyOf: (runId: number, idx: number) => number | null,
     page: { anchor: 'tail' | { runId: number; idx: number }; dir: 'older' | 'newer'; limit: number },
   ): StitchedMessage[] => {
@@ -2042,16 +2024,13 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
 
     readMessagesPage(scope, page) {
       if (page.limit <= 0) return []
-      if ('conversationId' in scope) {
-        const convId = scope.conversationId
-        return readPage(conversationPage, convId, (runId, idx) => {
-          const at = (idx < 0
-            ? stmtFirstSpanOfRun.get(convId, runId)
-            : (stmtAnchorSpan.get({ convId, runId, idx }) ?? stmtNextShownSpan.get({ convId, runId, idx }))) as { startTs: number } | undefined
-          return at ? at.startTs : null
-        }, page)
-      }
-      return readPage(sessionPage, scope.sessionId, (runId) => (stmtGetRunStartedAt.get(runId) as { startedAt: number } | undefined)?.startedAt ?? null, page)
+      const convId = scope.conversationId
+      return readPage(conversationPage, convId, (runId, idx) => {
+        const at = (idx < 0
+          ? stmtFirstSpanOfRun.get(convId, runId)
+          : (stmtAnchorSpan.get({ convId, runId, idx }) ?? stmtNextShownSpan.get({ convId, runId, idx }))) as { startTs: number } | undefined
+        return at ? at.startTs : null
+      }, page)
     },
 
     searchMessages(query, limit = 50) {

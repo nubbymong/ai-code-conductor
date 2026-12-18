@@ -139,10 +139,13 @@ describe('transcripts-worker', () => {
     // new-messages carries the session + config attribution and the row count.
     expect(h.newMessages()).toEqual([{ type: 'new-messages', sessionId: 's1', configId: 'cfg1', count: 2 }])
 
-    // Rows reached the DB in order.
+    // Rows reached the DB in order (read through the conversation the build and the upkeep made of them).
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    h.send({ type: 'query', id: 90, kind: 'conversation-for-session', args: { sessionId: 's1' } })
+    const conversationId = (h.out.find((m) => m.type === 'query-result' && m.id === 90) as { rows: Array<{ conversationId: number }> }).rows[0].conversationId
     h.send({
       type: 'query', id: 1, kind: 'read-messages',
-      args: { sessionId: 's1', anchor: 'tail', dir: 'older', limit: 10 },
+      args: { conversationId, anchor: 'tail', dir: 'older', limit: 10 },
     })
     const res = h.out.find((m) => m.type === 'query-result' && m.id === 1) as { rows: { content: string }[] }
     expect(res.rows.map((r) => r.content)).toEqual(['hello', 'world'])
@@ -920,7 +923,10 @@ describe('transcripts-worker', () => {
     const st = statSync(rollout, { bigint: true })
     h.send({ type: 'transcript-bind', sessionId: 'cx1', path: rollout, confidence: 'exact', sourceFormat: 'codex-rollout', sourceIdentity: `${st.dev}:${st.ino}` })
     h.worker.tickNow()
-    h.send({ type: 'query', id: 31, kind: 'read-messages', args: { sessionId: 'cx1', anchor: 'tail', dir: 'older', limit: 50 } })
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    h.send({ type: 'query', id: 30, kind: 'conversation-for-session', args: { sessionId: 'cx1' } })
+    const cxConversation = (h.out.find((m) => m.type === 'query-result' && m.id === 30) as { rows: Array<{ conversationId: number }> }).rows[0].conversationId
+    h.send({ type: 'query', id: 31, kind: 'read-messages', args: { conversationId: cxConversation, anchor: 'tail', dir: 'older', limit: 50 } })
     const page = h.out.find((m) => m.type === 'query-result' && m.id === 31) as { rows: Array<{ role: string; kind: string; content: string; toolName: string | null; provider: string }> }
     expect(page.rows.map((r) => [r.role, r.kind, r.kind === 'tool_call' ? r.toolName : r.content, r.provider])).toEqual([
       ['user', 'message', 'codexNeedle please', 'codex'],

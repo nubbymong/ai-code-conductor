@@ -1085,8 +1085,7 @@ export function createTranscriptsWorker(
 
   function scopeFromArgs(args: Record<string, unknown>): TranscriptScope {
     if (typeof args.conversationId === 'number') return { conversationId: args.conversationId }
-    if (typeof args.sessionId === 'string') return { sessionId: args.sessionId }
-    throw new Error('query args must include conversationId or sessionId')
+    throw new Error('query args must include conversationId')
   }
 
   const BY_KINDS: readonly ConversationBy[] = ['recent', 'projects', 'machines', 'accounts', 'dates']
