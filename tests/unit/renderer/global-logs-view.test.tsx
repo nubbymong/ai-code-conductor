@@ -7,7 +7,7 @@
 // search, a delete). The windowed transcript hook is a stand-in that records the
 // scope it was asked for.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import React from 'react'
+import React, { Activity } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
 
@@ -169,8 +169,9 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
 
 import GlobalLogsView from '../../../src/renderer/components/GlobalLogsView'
 import { LIST_REFRESH_MS } from '../../../src/renderer/components/logs/list-words'
+import { FLASH_MS } from '../../../src/renderer/components/logs/useConversationActions'
 import { useSentinelStore } from '../../../src/renderer/stores/sentinelStore'
-import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
+import { PageCloseScope, TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../src/shared/logs-conversations'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -624,12 +625,56 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     expect(menuItem('Export all')!.getAttribute('aria-disabled')).not.toBe('true')
   })
 
-  it('main telling it that an Export all is already running (a page opened again meanwhile) says Exporting', async () => {
+  it('main telling it that an Export all is already running (a page opened again meanwhile) says Exporting, and the word goes by itself: the run is not this page\'s to wait for', async () => {
     exportConversation.mockResolvedValueOnce({ busy: true })
     const { container } = await mount(<GlobalLogsView />)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await vi.advanceTimersByTimeAsync(5) }) }
+      await press(container.querySelector('[data-testid="logs-more"]')!)
+      await press(menuItem('Export all')!)
+      expect(byId(container, 'logs-flash')?.textContent).toBe('Exporting')
+      expect(byId(container, 'logs-flash-dismiss')).toBeNull()
+      // a word that stayed would say Exporting for ever after the run it names has ended
+      await act(async () => { await vi.advanceTimersByTimeAsync(FLASH_MS + 100) })
+      expect(byId(container, 'logs-flash')?.textContent ?? '').toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // The page that is replaced in the page tab is closed, and an export answers to nothing once it is: while one runs the page
+  // holds unfinished work (usePageKeep, as a form half filled does), so another page opening hides this one and its count is
+  // there on return.
+  it('Export all holds the page while it runs: another page opening hides it, and its count is there when it is shown again', async () => {
+    let finish: (v: unknown) => void = () => {}
+    exportConversation.mockImplementationOnce(() => new Promise((r) => { finish = r }))
+    const told: boolean[] = []
+    const page = (shown: boolean) => (
+      <PageCloseScope shown={shown} onKept={(on) => { told.push(on) }}>
+        <Activity mode={shown ? 'visible' : 'hidden'}><TabOnScreen shown={shown}><GlobalLogsView /></TabOnScreen></Activity>
+      </PageCloseScope>
+    )
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    roots.push(() => { root.unmount(); container.remove() })
+    await act(async () => { root.render(page(true)) })
+    await act(async () => { await wait(40) })
+    expect(told).toEqual([])
     await click(container.querySelector('[data-testid="logs-more"]')!)
     await click(menuItem('Export all')!)
     expect(byId(container, 'logs-flash')?.textContent).toBe('Exporting')
+    expect(told).toEqual([true])
+    // another page opens: this one is hidden, not closed, and still holds the work
+    await act(async () => { root.render(page(false)) })
+    await act(async () => { await wait(20) })
+    expect(told.at(-1)).toBe(true)
+    await act(async () => { finish({ written: 5 }); await wait(20) })
+    await act(async () => { root.render(page(true)) })
+    await act(async () => { await wait(40) })
+    expect(byId(container, 'logs-flash')?.textContent).toBe('5 saved')
+    expect(told.at(-1)).toBe(false)
   })
 
   it('Export all that is cancelled says nothing; one that fails says Failed', async () => {
