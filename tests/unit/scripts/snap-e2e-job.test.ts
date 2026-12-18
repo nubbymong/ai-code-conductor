@@ -307,12 +307,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(crashKeepers.ms / MIN).toBe(28)
     // Three more specs the job runs, which the sum left out (found by the merge check of the title bar statuses fold):
     // the title bar statuses shots (2.1.3-beta.40, STAT40 PR 2: a start hook of 150 s, eight tests and a close hook, the
-    // last ten at the describe's bound of 90 s), the Agent tools page shots (a start hook of 180 s, a close hook of
+    // last ten at the describe's bound of 90 s; PR 3 adds two tests, the setup page's second start of the app with 240 s and
+    // the Settings row with 120 s, so ten tests, three bounds of its own and nine slots at the describe's), the Agent tools page shots (a start hook of 180 s, a close hook of
     // 120 s, five tests of 120 s) and the strip layout check at 1280 (two hooks and nine tests, seven of them
     // with a bound of their own: six of 60 s and one of 120 s; the other four slots take the config's).
     const statuses = slots('tests/e2e/title-bar-statuses.spec.ts')
-    expect({ hooks: statuses.hooks, tests: statuses.tests, own: statuses.own, described: statuses.described }, 'the title bar statuses spec: its start hook with a bound of its own, eight tests and its close hook at the describe\'s bound').toEqual({ hooks: 2, tests: 8, own: [150_000], described: 90_000 })
-    expect(statuses.ms / MIN).toBe(16)
+    expect({ hooks: statuses.hooks, tests: statuses.tests, own: statuses.own, described: statuses.described }, 'the title bar statuses spec: its start hook with a bound of its own, ten tests (two of them with a bound of their own) and its close hook at the describe\'s bound').toEqual({ hooks: 2, tests: 10, own: [150_000, 240_000, 120_000], described: 90_000 })
+    expect(statuses.ms / MIN).toBe(22)
     const agentTools = slots('tests/e2e/agent-tools.spec.ts')
     expect({ hooks: agentTools.hooks, tests: agentTools.tests, own: agentTools.own }, 'the Agent tools spec: both hooks and its five tests, each with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [180_000, 120_000, 120_000, 120_000, 120_000, 120_000, 120_000] })
     expect(agentTools.ms / MIN).toBe(15)
@@ -354,11 +355,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms
-    expect(checks / MIN).toBe(155.5)
+    expect(checks / MIN).toBe(161.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([201, 233, 248])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([207, 239, 254])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -827,6 +828,8 @@ describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', 
     expect(spec).toContain("'title-bar-statuses-readings.json'")
     expect(spec).toContain("'title-bar-statuses-1600.png'")
     for (const prefix of ['statuses-rest', 'statuses-flyout', 'statuses-pinned', 'statuses-provider', 'statuses-sentinel']) expect(spec, prefix).toContain(`'${prefix}'`)
+    // PR 3: the setup page's frames and the Settings row's two shots.
+    for (const shot of ['statuses-setup-in-1600.png', 'statuses-setup-out-1600.png', 'statuses-setup-out-light-1600.png', 'statuses-settings-row-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
