@@ -267,7 +267,8 @@ describe('Export of one conversation', () => {
     expect(r[1].anchor).toEqual({ runId: 1, idx: EXPORT_STEP_ROWS - 1 })
   })
 
-  it('a page read posted while an export runs is answered before the export ends', async () => {
+  // Markdown and JSON also wait on the drive at every step; Copy text has nothing but its own pauses to let a read in
+  it.each(['text', 'markdown', 'json'] as const)('a page read posted while a %s export runs is answered before the export ends', async (format) => {
     fake.slow = false // the worker answers at once: only the export\'s own pauses let anything else in
     fake.rows.set(1, rowsOf(3000))
     chosen('out.md')
@@ -282,7 +283,7 @@ describe('Export of one conversation', () => {
         readDone = fakeQuery('read-messages', { conversationId: 1, anchor: 'tail', dir: 'older', limit: 5 }).then(() => order.push('read answered'))
       })
     }
-    await invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' }).then(() => order.push('export done'))
+    await invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format }).then(() => order.push('export done'))
     await readDone
     expect(order).toEqual(['read answered', 'export done'])
   })
