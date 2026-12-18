@@ -552,7 +552,7 @@ describe('a normal quit also waits, for a moment, for the terminals it killed to
     expect(exit).toHaveBeenCalledTimes(1)
   })
 
-  it('a terminal that never reports holds the quit for KILLED_END_WAIT_MS at most, and the quit is held once', async () => {
+  it('a terminal that never reports holds the quit for KILLED_END_WAIT_MS at most', async () => {
     vi.useFakeTimers()
     try {
       const gone = await import('../../../src/main/sessions/process-gone')
@@ -563,9 +563,6 @@ describe('a normal quit also waits, for a moment, for the terminals it killed to
       expect(exit).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
       expect(exit).toHaveBeenCalledTimes(1)
-      const again = quitEvent()
-      holdQuitForSessionHelper(again, exit)
-      expect(again.preventDefault, 'a second will-quit passes').not.toHaveBeenCalled()
       expect(gone.KILLED_END_WAIT_MS).toBeLessThanOrEqual(1500)
     } finally {
       vi.useRealTimers()

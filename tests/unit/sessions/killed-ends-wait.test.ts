@@ -20,10 +20,13 @@ const dir = await import('../../../src/main/sessions/session-directory')
 const gone = await import('../../../src/main/sessions/process-gone')
 
 let n = 0
+/** Each terminal a test made: ended after the test, so a test that failed leaves none ending for the next. */
+const made: Array<() => void> = []
 /** A terminal that records its exit listeners; `exit` reports an exit to each, as node-pty does. `pid` 0 is a helper tab's. */
-function stand(pid = 7_100_000 + ++n, canListen = true) {
+function stand(pid = 7_100_000 + ++n, canListen = true, more: Record<string, unknown> = {}) {
   const cbs: Array<(e: { exitCode: number }) => void> = []
   const proc = {
+    ...more,
     pid,
     onExit: (cb: (e: { exitCode: number }) => void) => {
       if (!canListen) throw new Error('no listener can be added')
@@ -34,11 +37,12 @@ function stand(pid = 7_100_000 + ++n, canListen = true) {
   return { proc: proc as never, exit: (exitCode = 0) => { for (const cb of [...cbs]) cb({ exitCode }) } }
 }
 /** A run of a fresh tab with its session's exit point armed. `kill` then drops it as a kill does: it is `ending`, its exit not yet heard. */
-function run(pid?: number, canListen = true) {
+function run(pid?: number, canListen = true, more: Record<string, unknown> = {}) {
   const id = `killed-${++n}`
-  const p = stand(pid, canListen)
+  const p = stand(pid, canListen, more)
   const r = dir.adoptRun(id, { ptyProcess: p.proc, window: {} as never, agent: null, appStartedCli: false })
   if (canListen) gone.armSessionExit(r, () => {})
+  made.push(p.exit)
   return { id, run: r, exit: p.exit, kill: () => dir.dropRun(id, 'ending') }
 }
 /** Whether a promise has settled by now (a real timer turn is let by, which every microtask chain finishes within). Real timers only. */
@@ -51,6 +55,7 @@ async function settled(p: Promise<unknown>): Promise<boolean> {
 
 afterEach(() => {
   vi.useRealTimers()
+  for (const exit of made.splice(0)) { try { exit() } catch { /* already ended */ } }
   h.lines.length = 0
 })
 
@@ -120,6 +125,24 @@ describe('killedEndsWait: what the will-quit hold waits on', () => {
     r.kill()
     expect(gone.killedEndsWait()).toBeNull()
     r.exit()
+  })
+
+  // The session helper's own terminals (HelperPty) report their end through the helper, which the will-quit hold's other wait covers, and node-pty has
+  // no call of its own for them; a HelperPty that fell back to a terminal of the app's own (\`throughHelper\` false) is a node-pty process like any other.
+  it('does not wait for a terminal that runs through the session helper (throughHelper): the helper\'s own wait covers it', () => {
+    const r = run(undefined, true, { throughHelper: true })
+    r.kill()
+    expect(gone.killedEndsWait()).toBeNull()
+    r.exit()
+  })
+
+  it('waits for a helper-kind terminal that fell back to the app\'s own (throughHelper false): node-pty ends it', async () => {
+    const r = run(undefined, true, { throughHelper: false })
+    r.kill()
+    const wait = gone.killedEndsWait() as Promise<void>
+    expect(wait).not.toBeNull()
+    r.exit()
+    expect(await settled(wait)).toBe(true)
   })
 
   it('does not wait for a terminal whose exit cannot be heard (no listener could be added): it would only run to the bound', () => {
