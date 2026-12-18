@@ -16,6 +16,8 @@
  * screen reads a ready prompt; the sub-flow flag counted as working while a count is read; a terminal tab read.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import * as S from '../shared/claude-screens'
 import { stateChipWords } from '../../../src/renderer/lib/restartControl'
 
@@ -91,6 +93,24 @@ describe('signOf: Codex', () => {
   it('a ready composer is idle, with no title or a plain one', () => {
     expect(live(signOf(codex, { ...NONE, lines: codexScreen(), title: null })).working).toBe(false)
     expect(live(signOf(codex, { ...NONE, lines: codexScreen(), title: 'work' })).working).toBe(false)
+  })
+})
+
+// Round 2 (the check's NIT 9): the Codex descriptor handed its rows on with `as never`, which hid from the type checker
+// that its rule took a mutable array of Codex's own rows. The rule now takes a readonly array of them, which the
+// descriptor's rows are, and the call is typed (npm run typecheck reads it; this pins that no cast comes back).
+describe('signOf: the Codex rule is called as typed, with no cast', () => {
+  it('the descriptor hands its rows to codexTurnOnScreen with no cast', () => {
+    const src = readFileSync(resolve(__dirname, '../../../src/renderer/providers/codex/index.ts'), 'utf8')
+    const line = src.split(/\r?\n/).find((l) => /^\s*turnOnScreen:/.test(l))
+    expect(line, 'the descriptor gives a turn rule').toBeDefined()
+    expect(line).toContain('codexTurnOnScreen(')
+    expect(line).not.toMatch(/\bas\s+(never|any|unknown)\b/)
+  })
+
+  it('a frozen array of rows is read as given (the rule copies, never writes, the rows it is handed)', () => {
+    const rows = Object.freeze(codexScreen([plain('  tab to queue message')]))
+    expect(live(signOf(codex, { ...NONE, lines: rows })).working).toBe(true)
   })
 })
 
