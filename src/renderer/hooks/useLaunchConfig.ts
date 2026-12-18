@@ -195,7 +195,16 @@ export interface LaunchSessionOptions {
    *  this machine (a 'helper' entry's device id): the tab is marked, so its
    *  spawn attaches to it and never takes the usual SSH path. */
   keptOn?: string
+  /** The Logs page (LOGS40): the conversation this tab carries on, by the id of its newest file and the folder
+   *  it ran in. Read by TerminalView at the first spawn only, as a restored tab's target is. */
+  resume?: { uuid: string; cwd: string }
+  /** The Logs page's "Start from this": the words a NEW conversation on the config opens with, carried as the
+   *  one-shot opening text under its own flag. Empty words open nothing. */
+  startFrom?: string
 }
+
+/** What a launch from the Logs page adds to a plain launch of a config: the conversation to resume, or the words to open with. */
+export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom'>
 
 /**
  * Build the Session object for a config launch, or `null` when the config is
@@ -279,6 +288,13 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
     session.remoteVia = 'helper'
     session.remoteDid = opts.keptOn
   }
+  if (opts?.resume) {
+    session.resumeUuid = opts.resume.uuid
+    session.resumeCwd = opts.resume.cwd
+  } else if (opts?.startFrom) {
+    session.askPrompt = opts.startFrom
+    session.startFrom = true
+  }
   return session
 }
 
@@ -294,8 +310,10 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
     const session = buildLaunchSession(config, opts)
     if (!session) return ''
     // Resume-picker only for a FRESH local Claude session — never a reattach
-    // (which reuses an id and is SSH, so this is inert there anyway).
-    if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local') {
+    // (which reuses an id and is SSH, so this is inert there anyway), and never
+    // one that already knows what it opens on (a conversation to resume, or words
+    // to start from): a picker would stand between it and its first spawn.
+    if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local' && !session.resumeUuid && !session.askPrompt) {
       markSessionForResumePicker(session.id)
     }
     addSession(session)
@@ -316,14 +334,14 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
  * a path this hook's Multi Spawn backstop deliberately does NOT sit on, because
  * a reattach re-adopts a session that already exists rather than making a copy.
  */
-export function useLaunchConfig(): (config: TerminalConfig) => string {
+export function useLaunchConfig(): (config: TerminalConfig, opening?: LaunchOpening) => string {
   const launch = useLaunchSessionAction()
-  return useCallback((config: TerminalConfig) => {
+  return useCallback((config: TerminalConfig, opening?: LaunchOpening) => {
     if (isConfigLaunchBlocked(config)) return ''
     // Allow Multi Spawn backstop: a surface that missed the blocked affordance
     // (a group/section launch-all, a keyboard path, a stale render) still
     // cannot spawn the second copy of a one-at-a-time config.
     if (isMultiSpawnLaunchBlocked(config, liveCountForConfig(config.id))) return ''
-    return launch(config)
+    return launch(config, opening)
   }, [launch])
 }

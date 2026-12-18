@@ -295,6 +295,8 @@ export interface ElectronAPI {
        *  CCC_ASK_PROMPT; the launch line carries only the env reference, never
        *  the text. Claude + local + non-shell only. */
       askPrompt?: string
+      /** The Logs page's Start from this: `askPrompt` is the opening text of a new conversation, not a question. */
+      startFrom?: boolean
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
       resume?: { uuid: string; cwd: string }

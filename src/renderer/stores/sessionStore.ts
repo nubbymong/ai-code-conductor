@@ -53,6 +53,11 @@ export interface Session {
    *  cleared the moment the spawn is issued, and is NEVER persisted -- see the
    *  allowlist in session-persistence.ts. */
   askPrompt?: string
+  /** The Logs page's "Start from this" (LOGS40): `askPrompt` is the opening text of a NEW conversation on the
+   *  config, not a question to Ask Conductor. One-shot with it (TerminalView sends it as `startFrom` at the
+   *  spawn, which is what lets main keep the text for a session that is not Ask), cleared with it, never
+   *  persisted (the allowlist in session-persistence.ts). */
+  startFrom?: true
   /** A tab the app opened for one job (commandTerminal: an install command
    *  the user confirmed). Never saved or restored with the session set, and
    *  its terminal-only command runs ONCE: consumed at the first spawn, so a
@@ -612,6 +617,7 @@ export const NEW_RUN_CLEARED = {
   // this is the second fence, because forceRemount merges the CAPTURED
   // session on top of nothing when the store read races.
   askPrompt: undefined,
+  startFrom: undefined,
   linesAdded: undefined,
   linesRemoved: undefined,
   inputTokens: undefined,
