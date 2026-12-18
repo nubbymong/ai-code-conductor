@@ -26,13 +26,19 @@
  * - logs-head.png, logs-conversation-more.png and logs-more.png (PR 3): the head with Resume (the one brand button,
  *   on the config the conversation last ran on, a saved config of this app) and its Export menu open; the open
  *   conversation's More (Rename, Open project folder, Open in Tokenomics, a rule, Delete); the page's More (Export
- *   all, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
+ *   all, Logging settings, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
  *   target, and the menus are shot open and closed again.
  *
  * - logs-resume-off.png, logs-resume-start.png and logs-rename.png (PR 3, the same test): the head of a live conversation with
  *   Resume off and its reason (Live) beside it; the head of one whose file is gone where the harness carries the opening
  *   text (the button says Start from this); the title as a field. The field is closed with Escape. (Light mode is not
  *   shot: it waits for the light-mode pass.)
+ *
+ * - settings-logs.png and settings-logs-keep.png (PR 4, the fourth test): the page's More, Logging settings, opens Settings on
+ *   General with the Logs group scrolled into view; the group after Sentinel (Logging, an Index row for each assistant,
+ *   Index subagents, Keep for, Size with Reclaim space), shot as it is; then Keep for 90 days, which asks first (the count,
+ *   Export first, Delete, Cancel), shot with the dialog open, and closed again with Escape with nothing saved. Nothing that
+ *   does something is pressed: the sizes are a made-up answer.
  *
  * Every shot is at rest: the pointer is moved off everything and the focus is
  * off the rows, so no hover or focus fill is in it.
@@ -52,6 +58,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+import { PROVIDER_IDS } from '../../src/shared/providers'
+import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
+import { formatPictureBytes } from '../../src/shared/pictures'
 
 /** The config the open conversation last ran on: a saved config of the app, so Resume is on. */
 const CONFIG_ID = 'lgcfg-alpha'
@@ -244,6 +253,9 @@ async function takeOver(): Promise<void> {
     }
   }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, detail: DETAIL, cost: COST, target: TARGET, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
 }
+
+/** What the Settings Logs group reads: a made-up size and counts (nothing older than a year is two hundred and more). */
+const STORAGE = { bytes: 412_000_000, conversations: 2493, older: { 365: 31, 90: 412, 30: 988 } }
 
 /** The pointer off everything and the focus off the rows, so a shot shows no hover or focus fill. */
 async function atRest(): Promise<void> {
@@ -510,12 +522,12 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       await page().screenshot({ path: path.join(OUT, 'logs-conversation-more.png') })
       await page().keyboard.press('Escape')
       await expect(conversationMenu).toHaveCount(0)
-      // The page's More: Export all, a rule, Delete all
+      // The page's More: Export all, Logging settings, a rule, Delete all
       await page().locator('[data-testid="logs-more"]').click()
       const pageMenu = page().locator('[data-testid="logs-menu"]')
       await expect(pageMenu).toBeVisible()
       expect(await pageMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
-        ['Export all', '---', 'Delete all'],
+        ['Export all', 'Logging settings', '---', 'Delete all'],
       )
       await page().mouse.move(2, 2)
       await page().waitForTimeout(500)
@@ -574,5 +586,56 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       await answerTarget(TARGET)
       await atRest()
     })
+  })
+
+  // PR 4. The sizes the group reads are a made-up answer; nothing is pressed that does something (Export first and Delete
+  // are not, and the dialog is closed with Escape).
+  test('Settings, Logs: the link from the Logs page, the group after Sentinel, and Keep for asking first', async () => {
+    await ctx!.app.evaluate(({ ipcMain }, s) => {
+      ipcMain.removeHandler('logs2:storage')
+      ipcMain.handle('logs2:storage', () => s)
+    }, STORAGE)
+    // The page's More, Logging settings: Settings opens on General with the group scrolled into view.
+    await page().locator('aside [data-tour="nav-logs"]').click()
+    await expect(page().locator('[data-testid="page-tab"][data-page="logs"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
+    await page().locator('[data-testid="logs-more"]').click()
+    await page().locator('[data-testid="logs-menu"] [role="menuitem"]', { hasText: 'Logging settings' }).click()
+    await expect(page().locator('[data-testid="page-tab"][data-page="settings"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
+    const section = page().locator('[data-testid="settings-logs"]')
+    await expect(section).toBeInViewport({ ratio: 1, timeout: 15_000 })
+    const top = (await section.boundingBox())!.y
+    expect(top, 'the group was scrolled to, not left where the page puts it').toBeLessThan(450)
+    // After Sentinel; the words of each row; the switches on; Forever; the size as it reads it.
+    await expect(page().locator('[data-testid="settings-sentinel"] + [data-testid="settings-logs"]')).toHaveCount(1)
+    await expect(section.locator('[data-testid="settings-logs-row-logging"]')).toHaveText('Logging')
+    for (const id of PROVIDER_IDS) {
+      await expect(section.locator(`[data-testid="settings-logs-row-${id}"]`)).toHaveText(`Index ${PROVIDER_NAMES[id]}`)
+      await expect(section.locator(`[data-testid="settings-logs-switch-${id}"]`)).toHaveAttribute('aria-checked', 'true')
+    }
+    await expect(section.locator('[data-testid="settings-logs-row-subagents"]')).toHaveText('Index subagents')
+    for (const name of ['logging', 'subagents']) await expect(section.locator(`[data-testid="settings-logs-switch-${name}"]`)).toHaveAttribute('aria-checked', 'true')
+    const keep = section.locator('[data-testid="settings-logs-keep"]')
+    expect(await keep.locator('option').allTextContents()).toEqual(['Forever', '1 year', '90 days', '30 days'])
+    await expect(keep).toHaveValue('')
+    await expect(section.locator('[data-testid="settings-logs-size"]')).toHaveText(formatPictureBytes(STORAGE.bytes))
+    await expect(section.locator('[data-testid="settings-logs-reclaim"]')).toHaveText('Reclaim space')
+    // Security no longer holds the switch or Clear index.
+    await expect(page().getByText('Index conversation logs')).toHaveCount(0)
+    await expect(page().getByText('Clear index')).toHaveCount(0)
+    await atRest()
+    await section.screenshot({ path: path.join(OUT, 'settings-logs.png') })
+    // Keep for a shorter time asks first: how many, Export first, Delete, Cancel. Escape is Cancel and saves nothing.
+    await keep.selectOption('90')
+    const dialog = page().locator('[data-testid="settings-logs-keep-dialog"]')
+    await expect(dialog).toBeVisible({ timeout: 15_000 })
+    await expect(dialog.locator('h2')).toHaveText('Keep for 90 days')
+    await expect(dialog.locator('[data-testid="settings-logs-keep-count"]')).toHaveText(`${STORAGE.older[90]} conversations`)
+    expect((await dialog.locator('button').allTextContents()).map((t) => t.trim()).filter((t) => t)).toEqual(['Export first', 'Cancel', 'Delete'])
+    await atRest()
+    await page().screenshot({ path: path.join(OUT, 'settings-logs-keep.png') })
+    await page().keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(keep).toHaveValue('')
+    record('settings-logs', { top, size: formatPictureBytes(STORAGE.bytes) })
   })
 })
