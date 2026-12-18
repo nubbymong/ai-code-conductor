@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   ptys: [] as StandInPty[],
   /** Any program a child-process call asked for (refused, never run). */
   otherChildren: [] as string[],
+  /** The holder's screen read of a tab the session helper holds (HelperPty.screenRead), or none: a tab node-pty started has none. */
+  screenRead: undefined as (() => Promise<unknown>) | undefined,
 }))
 
 vi.mock('electron', () => ({
@@ -45,6 +47,7 @@ vi.mock('node-pty', () => ({
     const rec: StandInPty = { writes: [], kills: 0, exits: [] }
     h.ptys.push(rec)
     return { pid: 4747, cols: 80, rows: 24, process: file,
+      get screenRead() { return h.screenRead },
       onData: () => ({ dispose() {} }),
       onExit: (cb: (e: { exitCode: number }) => void) => { rec.exits.push(cb); return { dispose() {} } },
       write(d: string) { rec.writes.push(String(d)) }, resize() {}, kill() { rec.kills++ }, pause() {}, resume() {}, clear() {} }
@@ -193,6 +196,7 @@ beforeEach(() => {
   fs.mkdirSync(project, { recursive: true })
   h.ptys.length = 0
   h.otherChildren.length = 0
+  h.screenRead = undefined
   registerClaude()
 })
 afterEach(() => {
@@ -308,5 +312,187 @@ describe('quitting the app with local sessions open', () => {
     const { typed, kills } = quit('quit-tab-command')
     expect(typed).toEqual([])
     expect(kills).toBe(1)
+  })
+})
+
+// Issue 803: a Claude Code with background work running does not end on
+// /exit. It asks "Background work is running" (1. Exit and stop tasks, 2. Move
+// to background and exit, 3. Stay) and waits, so a quit waited out its 5 s cap
+// and killed the tab (CI run 50233665447: nothing ended within 8 s; every
+// other state ended 376-395 ms after the first key). The Claude Code package
+// now adds Enter as its own write at 800 ms, tried again at 1,600 and 2,400 ms,
+// typed at most once, and only when the tab's held screen (the holder's read,
+// HelperPty.screenRead) shows that question with "Exit and stop tasks" marked.
+// A tab with no held screen, a read that fails and a run that has ended get
+// nothing more. Red on 05fa7f578: the three keys, never a fourth.
+// Mutations to prove these can fail: type Enter without reading the screen
+// (the prompt case goes red), read it once only (the late question goes red),
+// drop the once-only guard (the repeat case goes red), drop the live check
+// after the read (the ended-run case goes red).
+describe('quitting with a Claude Code that asks about its background work', () => {
+  const POINTER = String.fromCharCode(0x276f)
+  const NBSP = String.fromCharCode(0xa0)
+  const DOT = String.fromCharCode(0xb7)
+  const rule = String.fromCharCode(0x2500).repeat(60)
+  const heldRows = (text: string[]): unknown => ({
+    cols: 120, rows: 30, cut: false, title: '', cursor: { row: 0, col: 0 },
+    lines: Array.from({ length: 30 }, (_, i) => { const t = text[i] ?? ''; return { text: t, typed: t, inverse: '', width: 120, end: t.length } }),
+  })
+  const marked = (n: 1 | 2 | 3): string[] => [
+    '  Ran 1 shell command',
+    `  ${String.fromCharCode(0x273b)} Baked for 0s ${DOT} 1 shell still running`,
+    String.fromCharCode(0x2594).repeat(60),
+    '  Background work is running',
+    '  The following will stop when you exit:',
+    `  shell ${DOT} qx background`,
+    n === 1 ? `  ${POINTER}${NBSP}1. Exit and stop tasks` : '    1. Exit and stop tasks',
+    n === 2 ? `  ${POINTER}${NBSP}2. Move to background and exit` : '    2. Move to background and exit',
+    n === 3 ? `  ${POINTER}${NBSP}3. Stay` : '    3. Stay',
+    `  enter to confirm ${DOT} esc to cancel`,
+  ]
+  const QUESTION = heldRows(marked(1))
+  const PROMPT = heldRows(['  Ran 1 shell command', rule, '>', rule, `  ${String.fromCharCode(0x23f5).repeat(2)} auto mode on`])
+  /** A held tab whose screen read answers `answers` in turn (the last one again after), counting its reads. */
+  function hold(...answers: unknown[]): { reads: () => number } {
+    let n = 0
+    h.screenRead = () => { const a = answers[Math.min(n, answers.length - 1)]; n++; return a instanceof Error ? Promise.reject(a) : Promise.resolve(a) }
+    return { reads: () => n }
+  }
+  /** `typedAt` for a quit whose keys read the screen: each mark awaits what the timers asked for. */
+  async function typedAtAsync(id: string, marks: number[]): Promise<string[][]> {
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    void gracefulExitPty(id, 5000)
+    let now = 0
+    const seen: string[][] = []
+    for (const at of marks) { await vi.advanceTimersByTimeAsync(at - now); now = at; seen.push([...pty.writes]) }
+    expect(pty.kills).toBe(0)
+    for (const cb of pty.exits.slice()) cb({ exitCode: 0 })
+    return seen
+  }
+  const WITH_ENTER = [...CLAUDE_EXIT_KEYS, '\r']
+
+  it('a held tab whose screen shows the question gets Enter as its own write at 800 ms, once, and its screen is read once', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    expect(await typedAtAsync('quit-claude', [0, 299, 300, 799, 800, 1599, 1600, 2400, 4999])).toEqual([
+      ['\x1b'], ['\x1b', '\x03'], CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, WITH_ENTER, WITH_ENTER, WITH_ENTER, WITH_ENTER, WITH_ENTER,
+    ])
+    // Not read before its time, and not again once Enter was typed.
+    expect(held.reads()).toBe(1)
+  })
+
+  it('a held tab whose screen shows the prompt gets nothing more, and its screen is read at 800, 1,600 and 2,400 ms only', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(PROMPT)
+    expect(await typedAtAsync('quit-claude', [799, 800, 1600, 2400, 4999])).toEqual([
+      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
+    ])
+    expect(held.reads()).toBe(3)
+  })
+
+  it('a held tab whose question comes late is answered at the retry that finds it (1,600 ms, then 2,400 ms)', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    hold(PROMPT, QUESTION)
+    expect(await typedAtAsync('quit-claude', [800, 1599, 1600, 2400, 4999])).toEqual([
+      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, WITH_ENTER, WITH_ENTER, WITH_ENTER,
+    ])
+    vi.clearAllTimers()
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    const again = hold(PROMPT, PROMPT, QUESTION)
+    expect(await typedAtAsync('quit-claude', [1600, 2399, 2400, 4999])).toEqual([
+      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, WITH_ENTER, WITH_ENTER,
+    ])
+    expect(again.reads()).toBe(3)
+  })
+
+  it('the screen shows the question with another choice marked ("Move to background and exit", "Stay"): no Enter', async () => {
+    for (const n of [2, 3] as const) {
+      spawnPty(win, 'quit-claude', { cwd: project })
+      vi.advanceTimersByTime(1000)
+      hold(heldRows(marked(n)))
+      expect(await typedAtAsync('quit-claude', [4999])).toEqual([CLAUDE_EXIT_KEYS])
+    }
+  })
+
+  it('a tab with no held screen (node-pty started it) gets nothing more, at any time up to the timeout', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    h.screenRead = undefined
+    expect(await typedAtAsync('quit-claude', [800, 1600, 2400, 4999])).toEqual([
+      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
+    ])
+  })
+
+  it('a screen read that fails is no error and no Enter, at each try, and the quit still ends at its timeout', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(new Error('no connection reads its holder\'s screen now'))
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    let outcome = 'waiting'
+    gracefulExitPty('quit-claude', 5000).then(() => { outcome = 'ended' }, () => { outcome = 'failed' })
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(pty.writes).toEqual(CLAUDE_EXIT_KEYS)
+    expect(held.reads()).toBe(3)
+    expect(outcome).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcome).toBe('ended')
+    expect(pty.kills).toBe(1)
+  })
+
+  it('a run that ended before 800 ms gets no read and no Enter', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    void gracefulExitPty('quit-claude', 5000)
+    await vi.advanceTimersByTimeAsync(500)
+    for (const cb of pty.exits.slice()) cb({ exitCode: 0 })
+    await vi.advanceTimersByTimeAsync(4400)
+    expect(pty.writes).toEqual(CLAUDE_EXIT_KEYS)
+    expect(held.reads()).toBe(0)
+  })
+
+  it('a run that ended while its screen was being read gets no Enter', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    let answer: (rows: unknown) => void = () => {}
+    h.screenRead = () => new Promise((resolve) => { answer = resolve })
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    void gracefulExitPty('quit-claude', 5000)
+    await vi.advanceTimersByTimeAsync(800)
+    for (const cb of pty.exits.slice()) cb({ exitCode: 0 })
+    answer(QUESTION)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(pty.writes).toEqual(CLAUDE_EXIT_KEYS)
+  })
+
+  it('a Codex session is not given Enter, whatever its held screen shows', async () => {
+    registerCodex()
+    spawnPty(win, 'quit-codex', { cwd: project, provider: 'codex', codexOptions: { permissionsPreset: 'standard' }, codexLaunch: preparedLaunch() } as never)
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    expect(await typedAtAsync('quit-codex', [4999])).toEqual([CODEX_EXIT_KEYS])
+    expect(held.reads()).toBe(0)
+  })
+
+  it('a terminal tab is closed with nothing typed and its screen never read', async () => {
+    spawnPty(win, 'quit-tab', { shellOnly: true, cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    void gracefulExitPty('quit-tab', 5000)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(pty.writes).toEqual([])
+    expect(pty.kills).toBe(1)
+    expect(held.reads()).toBe(0)
   })
 })
