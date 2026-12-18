@@ -665,6 +665,29 @@ describe('Settings, General: the Logs group', () => {
       expect((byId('settings-logs-keep') as HTMLSelectElement).disabled).toBe(true)
     })
 
+    // A run that started dark answers through the closed route whatever the switch says (main keeps the route for the whole run), so the
+    // group that was drawn with Logging off and has Logging turned on under it has nothing to read again and nothing to draw as an error.
+    it('Logging turned on while the group is open, in a run that started dark: Size stays, Delete all still works, and nothing turns red or says Unavailable', async () => {
+      await render()
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(1_300_000))
+      store.settings = { ...BOTH, loggingEnabled: true }
+      await render()
+      expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(1_300_000))
+      expect(byId('settings-logs-size').getAttribute('data-tone')).toBeNull()
+      expect((byId('settings-logs-size') as HTMLElement).style.color).toBe('')
+      expect(section().textContent).not.toContain('Unavailable')
+      expect(byId('settings-logs-reclaim')).toBeNull()
+      expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(false)
+      await press(byId('settings-logs-delete-all'))
+      expect(deleteDialog()!.textContent).toContain('All conversations')
+      api.storage.mockResolvedValue({ ...CLOSED, bytes: 0 })
+      await press(inDialog('Delete all')!)
+      expect(api.clearAll).toHaveBeenCalledTimes(1)
+      expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(0))
+      expect(byId('settings-logs-size').getAttribute('data-tone')).toBeNull()
+    })
+
     it('a Size that cannot be read is still a failure with Logging off: red Unavailable, and Delete all is off (nothing says it is fine)', async () => {
       api.storage.mockRejectedValue(new Error('refused'))
       await render()
