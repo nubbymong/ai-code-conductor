@@ -253,6 +253,28 @@ describe('focus, tint, and what is live', () => {
     expect(active()).toBe('close-dialog-save')
   })
 
+  it('a read that gets no screen keeps each row\'s last sign: its chip and the footer\'s tint do not flip, until the screen reads again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    show('a', TWO_TASKS)
+    show('b', S.BUSY)
+    await open('close', [A, B])
+    expect([part('a', 'state').textContent, part('b', 'state').textContent]).toEqual(['idle + 2 background tasks', 'working'])
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+    // Neither screen reads now (a hidden tab's batch not yet parsed), and output moves on a: without the last sign, a
+    // would say working and b idle.
+    show('a', null)
+    show('b', null)
+    await act(async () => { useActiveStore.setState({ activeIds: new Set(['a']) }) })
+    await tick(3000)
+    expect([part('a', 'state').textContent, part('b', 'state').textContent]).toEqual(['idle + 2 background tasks', 'working'])
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+    show('a', S.READY)
+    show('b', S.READY)
+    await tick(3000)
+    expect([part('a', 'state').textContent, part('b', 'state').textContent]).toEqual(['idle', 'idle'])
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+  })
+
   it('a tab whose link is not up (re-attaching) is no row for what its terminal last drew; once up, it is read again', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
     show('a', S.BUSY)

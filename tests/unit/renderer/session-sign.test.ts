@@ -148,6 +148,36 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
     expect(live(readSign({ id: 'lk', ...claude }))).toMatchObject({ working: true, background: 3, screen: true })
   })
 
+  // Round 2 (the check's NIT 7; the design: "A read of 'no screen' keeps the last sign"). A hidden tab read between a
+  // batch's hand-over and its parse answers no screen; without the last sign its chip would flip to output moving
+  // (working, or idle) for a moment, the footer's tint with it.
+  it('a read that gets no screen keeps the last sign that read one; a link not up, or a screen back, is read as it is', () => {
+    let rows: unknown = readyWith('  ? for shortcuts   2 background tasks')
+    unregister.push(registerScreenReader('pv', () => rows as never))
+    const first = readSign({ id: 'pv', ...claude })
+    expect(first).toEqual({ kind: 'live', working: false, background: 2, screen: true })
+    rows = null
+    useActiveStore.setState({ activeIds: new Set(['pv']), subflowIds: new Set() })
+    expect(readSign({ id: 'pv', ...claude }, { prev: first }), 'kept: the same sign').toBe(first)
+    rows = []
+    expect(readSign({ id: 'pv', ...claude }, { prev: first }), 'an empty screen is no screen too').toBe(first)
+    rows = null
+    // With no last sign, or one that read no screen itself, output moving says it, as before.
+    const moving = readSign({ id: 'pv', ...claude })
+    expect(moving).toEqual({ kind: 'live', working: true, background: 0, screen: false })
+    useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() })
+    expect(readSign({ id: 'pv', ...claude }, { prev: moving })).toEqual({ kind: 'live', working: false, background: 0, screen: false })
+    // A link that is not up is never covered by the last sign (MINOR 4).
+    useTabLinkStore.getState().set('pv', 'attaching')
+    expect(readSign({ id: 'pv', ...claude }, { prev: first })).toEqual({ kind: 'live', working: false, background: 0, screen: false })
+    useTabLinkStore.getState().set('pv', null)
+    // An ended process is ended, whatever the last sign.
+    expect(readSign({ id: 'pv', ...claude, ptyExited: true }, { prev: first })).toEqual({ kind: 'ended' })
+    // The screen back: what it reads now.
+    rows = S.READY
+    expect(readSign({ id: 'pv', ...claude }, { prev: first })).toEqual({ kind: 'live', working: false, background: 0, screen: true })
+  })
+
   it('another tab\'s link does not change this one\'s read', () => {
     unregister.push(registerScreenReader('mine', () => S.BUSY))
     useTabLinkStore.getState().set('theirs', 'off')
