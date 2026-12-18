@@ -17,8 +17,9 @@
 // A page the view asks for BY ITSELF (what is drawn does not fill the view, so no scroll can bring the row in)
 // is a FILL: `{ fill: true }`. A fill only fills. With every page held, another would let the other end go, and
 // the other end may be where the reader is (the end of a live conversation, or the line a jump landed them on):
-// the hook reads nothing then, however the view asks. A page the READER asks for (a press, a scroll to an edge)
-// is never refused: it may let the far end go, as it always has.
+// the hook reads nothing then, however the view asks. A page the READER asks for (a press, or a scroll that moved
+// them toward an edge: a scroll the view or the browser made is not theirs, see ChatTranscriptView) is never
+// refused: it may let the far end go, as it always has.
 //
 // The held window is an ordered list of pages. `messages` is the pages flattened in the
 // order the database gave them, with (runId, idx) dedup so a boundary message is never
@@ -376,13 +377,13 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     loadingOlderRef.current = true
     setLoadingOlder(true)
     const myGen = genRef.current
-    // A fourth page lets the newest go: the end is no longer held, and a reader who followed it does not.
-    const losesEnd = cur.atEnd && cur.pages.length >= MAX_PAGES
     try {
       const older = await read({ runId: oldest.runId, idx: oldest.idx }, 'older')
       if (genRef.current !== myGen) return
       // A page read: its own failure is over, and so is a jump's (it said where the reader asked to go, not which page).
       setPageError((e) => (e === 'older' || e === 'jump' ? null : e))
+      // The window the page lands on, not the one it was asked for (it may have been formed again meanwhile).
+      const before = heldRef.current
       setHeld((prev) => {
         // The window was formed again while this was on its way (a live refresh let its oldest page go): the page would not meet it.
         const now = prev.pages[0] && firstReal(prev.pages[0])
@@ -397,10 +398,14 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
         while (pages.length > MAX_PAGES) { pages.pop(); atEnd = false; behind = false }
         return { pages, atStart: older.length < PAGE_SIZE, atEnd, behind }
       })
+      // Was the page taken? A page the window did not take (formed again meanwhile, or a fill met three pages) left it as it
+      // was, and then moved nothing: no place to keep, and no end let go.
+      const taken = heldRef.current !== before
       // Signal the component to preserve scroll position on this prepend.
-      if (older.length > 0) {
+      if (taken && older.length > 0) {
         setPrependToken((t) => t + 1)
-        if (losesEnd) { setFollowState(false); followRef.current = false }
+        // A fourth page lets the newest go: the end is no longer held, and a reader who followed it does not.
+        if (before.atEnd && before.pages.length >= MAX_PAGES) { setFollowState(false); followRef.current = false }
       }
     } catch {
       // The window is as it was; the Older row says it could not read, and Retry asks again.
@@ -428,7 +433,6 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     loadingNewerRef.current = true
     setLoadingNewer(true)
     const myGen = genRef.current
-    const willTrim = cur.pages.length >= MAX_PAGES
     // Did the window only miss rows (it ended where the conversation did)? Read now: the page below may replace the window.
     const wasBehind = cur.behind === true
     try {
@@ -453,7 +457,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
       // Was the page taken? A page the window did not take (it was formed again meanwhile, or a fill met three pages) left it
       // as it was, and then moved nothing: no place to keep, and no follow.
       const taken = heldRef.current !== before
-      if (taken && willTrim && newer.length > 0) setTrimToken((t) => t + 1)
+      // The oldest page goes when the window the page LANDS on holds three (it may have grown or shrunk since it was asked for).
+      if (taken && before.pages.length >= MAX_PAGES && newer.length > 0) setTrimToken((t) => t + 1)
       // The reader who asked from the bottom is still there, and what they reach is the live end: a window that only missed
       // rows has them now, or the end turned out to be where they are. They follow again. Reading forward into the last page
       // of a window that never held the end is reading: nothing moves, and the scroll to the bottom turns the follow on.

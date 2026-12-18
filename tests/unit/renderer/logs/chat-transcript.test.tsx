@@ -1005,23 +1005,25 @@ describe('ChatTranscriptView — the second review round', () => {
       geo = { scrollHeight: 5000, clientHeight: 300 }
       const loadOlder = vi.fn(async () => {})
       const loadNewer = vi.fn(async () => {})
-      await draw({ ...viewProps(rowsOf(10, 22)), atStart, atEnd, loadOlder, loadNewer })
+      const props = { ...viewProps(rowsOf(10, 22)), atStart, atEnd, loadOlder, loadNewer }
+      await draw(props)
       await flush()
       loadOlder.mockClear()
       loadNewer.mockClear()
-      return { loadOlder, loadNewer }
+      return { loadOlder, loadNewer, props }
     }
 
     it('an event that moved nothing asks for nothing, wherever the scroller stands: the view put the reader there', async () => {
-      const { loadOlder, loadNewer } = await asked(false, false)
+      // (the same props drawn again: only a commit follows, and the self-load, which keys on the rows, has nothing new to say)
+      const { loadOlder, loadNewer, props } = await asked(false, false)
       // the view moves the reader to the top of what is drawn (a place kept), as the next commit sees it...
       scrollerOf().scrollTop = 20
-      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      await draw(props)
       // ...and the scroll event that move owes arrives with the scroller still where it was put
       await act(async () => { scrollerOf().dispatchEvent(new Event('scroll', { bubbles: true })) })
       expect(loadOlder).not.toHaveBeenCalled()
       scrollerOf().scrollTop = 4690
-      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      await draw(props)
       await act(async () => { scrollerOf().dispatchEvent(new Event('scroll', { bubbles: true })) })
       expect(loadNewer).not.toHaveBeenCalled()
     })

@@ -19,12 +19,15 @@
 // Responsibilities:
 //   - bottom-anchored initial render (opens at the tail),
 //   - an Older row at the top and a Newer row at the bottom, each a button that loads its
-//     page and also loads when the reader scrolls to that edge (grey bars while it is on
-//     its way; "Could not load" and Retry in the same place when it failed). When what is drawn
-//     does not fill the view the view asks by itself, as a FILL: the window then reads only
-//     while it holds fewer than three pages, so no ask of the view's own trades one end for the
-//     other (useWindowedTurns). A jump that could not be read says so at the top of what the
-//     reader sees (sticky), whatever they have scrolled to,
+//     page and also loads when the reader scrolls TOWARD that edge and reaches it (grey bars
+//     while it is on its way; "Could not load" and Retry in the same place when it failed). A
+//     scroll event is the reader's only if it moved the scroller toward the edge from where the
+//     view last left it: the view moves the scroller itself (a page that lands, the bottom
+//     anchor, a jump) and so does the browser (a clamp where rows went), and those events ask for
+//     nothing. When what is drawn does not fill the view the view asks by itself, as a FILL: the
+//     window then reads only while it holds fewer than three pages, so no ask of the view's own
+//     trades one end for the other (useWindowedTurns). A jump that could not be read says so at
+//     the top of what the reader sees (sticky), whatever they have scrolled to,
 //   - scroll-position detection that toggles live-follow (at the bottom of the END of the
 //     conversation = follow),
 //   - scroll-position PRESERVATION when an older page prepends, and when the oldest page
@@ -385,6 +388,12 @@ export function ChatTranscriptView({
   const inFlightNewerRef = useRef(false)
   // True until the first bottom-anchor has been applied for the current window.
   const didInitialAnchor = useRef(false)
+  // Where the view last left the reader, or last saw them. A scroll event reaches for an edge only when it MOVED TOWARD
+  // that edge from here. A scroll the view made (the place kept as a page lands, the bottom anchor, a jump, a switch of
+  // view) or the browser made for it (the clamp where rows went, its own anchoring) has not moved from here, because
+  // the last layout effect after every commit puts it where the scroller stands; and the follow's own scroll to the bottom
+  // moves away from the top and ends at the bottom of the END, where there is no Newer row.
+  const seenTop = useRef(0)
 
   // ---- The reader's place when the rows move under them ----------------------
   // A switch of view draws the same rows another way; a page that comes puts rows above the
@@ -529,7 +538,7 @@ export function ChatTranscriptView({
   // The Older page: asked once while one is on its way (a press and a scroll to the top are one ask).
   // `fill`: the view asks by itself (what is drawn does not fill the view, so no scroll can bring the row in). The window then
   // only fills: with three pages held it reads nothing, rather than let the other end go. A press, Retry and a scroll that
-  // reaches one edge are the reader's own ask, and always read.
+  // moved the reader toward one edge and reached it are the reader's own ask, and always read.
   const askOlder = (fill: boolean) => {
     const el = scrollerRef.current
     if (!el || loadingOlder || inFlightOlderRef.current) return
@@ -556,6 +565,16 @@ export function ChatTranscriptView({
       .finally(() => { inFlightNewerRef.current = false })
   }
 
+  // Following is the end of the conversation. Where the end is held and everything drawn fits the view, nothing can scroll, so
+  // no scroll event will ever say the reader is at the bottom: the view says it (a reader who pressed Newer to the end, a jump
+  // into a window that holds it all), and a live row is then drawn where it comes, not behind a Newer row. A box with no size
+  // is not in view. Keyed on what changes the answer, so it runs once per change and never because a hidden page was shown.
+  useOnChangeLayout(() => {
+    const el = scrollerRef.current
+    if (!el || loading || !atEnd || follow || messages.length === 0 || el.clientHeight === 0) return
+    if (el.scrollHeight <= el.clientHeight) setFollow(true)
+  }, [atEnd, messages, view, loading])
+
   // Older and Newer also load themselves as they come into view: when what is drawn does not fill the view (Chat folds
   // two hundred calls into a line), or an older page folds into the line at the top, no scroll can bring the row in. A
   // box with no size is not in view (a hidden page, a pane that is not shown), and a page that failed is asked for again by Retry only.
@@ -578,22 +597,37 @@ export function ChatTranscriptView({
     target?.focus({ preventScroll: true })
   }, [loadingOlder, loadingNewer, atStart, atEnd, pageError, messages])
 
-  // Scroll handler: toggle follow + load the page at the edge the reader reached.
+  // After every commit, and after every layout effect that moves the scroller (the place kept, the anchor, the follow, the jump):
+  // where the reader is is where the view left them. Reading the position lays the new rows out, so the browser's own clamp is
+  // in it. No state, no scroll, no focus: a read.
+  useLayoutEffect(() => {
+    const el = scrollerRef.current
+    if (el) seenTop.current = el.scrollTop
+  })
+
+  // Scroll handler: toggle follow + load the page at the edge the reader moved toward.
   const onScroll = () => {
     const el = scrollerRef.current
     if (!el) return
     askView()
+    const top = el.scrollTop
+    // Which way the scroller moved, from where the view last left or saw it. A scroll event the view made (the place kept
+    // as a page lands, a jump, the bottom anchor) or the browser made (the clamp where rows went, a pane made taller)
+    // has not moved from there: it is not the reader reaching an edge, and a page asked for it traded one end of the
+    // window for the other, for as long as it was parked there.
+    const up = top < seenTop.current
+    const down = top > seenTop.current
+    seenTop.current = top
     const atBottom = atBottomNow()
     // Only the end of the conversation is followed: the bottom of a window that stops short of it is not.
     const want = atBottom && atEnd
     if (want !== follow) setFollow(want)
-    const nearTop = !atStart && el.scrollTop <= TOP_THRESHOLD
-    const nearBottom = !atEnd && atBottom
-    // Both edges within reach: what is drawn does not fill the view, so this is the view filling itself and not a reader who
-    // reached one edge. Its asks are fills, as the self-load's are: a scroll event must not trade one end for the other either.
-    const fill = nearTop && nearBottom
-    if (nearTop) askOlder(fill)
-    if (nearBottom) askNewer(fill)
+    const atTop = top <= TOP_THRESHOLD
+    // Both ENDS of what is drawn within reach (whatever edge rows there are): what is drawn does not fill the view, so the
+    // ask is a fill, as the self-load's is. A window that holds the end, or the start, is no exception.
+    const fill = atTop && atBottom
+    if (!atStart && atTop && up) askOlder(fill)
+    if (!atEnd && atBottom && down) askNewer(fill)
   }
 
   // What the rows read as, for the view that is drawn.

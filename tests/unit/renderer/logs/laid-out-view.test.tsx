@@ -54,6 +54,7 @@ const isScroller = (el: Element): boolean => el.getAttribute('data-testid') === 
 const linesOf = (el: Element): HTMLElement[] => Array.from(el.querySelectorAll<HTMLElement>('[data-seq]')).filter((n) => !n.querySelector('[data-seq]'))
 function heightOf(n: HTMLElement): number {
   if (n.hasAttribute('data-fold')) return 32
+  if (n.closest('.lg-calls')) return 24 // a call inside a fold that is open
   const k = n.getAttribute('data-msgkey')
   return k ? high(Number(k.split(':')[1])) : 0
 }
@@ -323,25 +324,25 @@ describe('the view and the window on a laid-out scroller (LOGS40 PR 2, third rev
   })
 
   it('a jump into a window that holds the whole conversation, all of it in view, follows: a live row must show', async () => {
-    DATA = messageFirst(100)
+    DATA = Array.from({ length: 8 }, (_, i) => message(i)) // eight messages of 68 px: 560 px with the edges, in a 700 px view
     high = () => 68
     await mount()
-    await jump(10)
+    await jump(3)
     expect(win().atStart).toBe(true)
     expect(win().atEnd).toBe(true)
     expect(win().follow).toBe(true)
     const n = reads.length
-    live(100)
+    live(8)
     await settle()
     expect(reads.slice(n)).toEqual(['tail'])
-    expect(lastIdx()).toBe(100)
+    expect(lastIdx()).toBe(8)
   })
 
   it('a jump into a window that holds the end but does not fit the view does not follow: the reader stays on the line (control)', async () => {
     DATA = messageFirst(300)
     high = () => 1968
     await mount()
-    await jump(220) // 100 rows before it and the 80 that remain: the window holds the end, and it is far taller than the view
+    await jump(200) // the 100 rows before it and the 99 after it: the window holds the end, and it is far taller than the view
     expect(win().atEnd).toBe(true)
     expect(win().follow).toBe(false)
   })
@@ -390,22 +391,19 @@ const LENGTHS = [
   { name: 'ends on a full page', n: PAGE_SIZE * 12 },
   { name: 'ends part-way into a page', n: PAGE_SIZE * 10 + 50 },
 ]
-/** Where it opens: at the end (the first read), or on a jump (a search hit, an outline tick, the deep link). */
-const openings = (n: number): Array<{ name: string; jumpTo: number | null }> => [
-  { name: 'opened at the end', jumpTo: null },
-  { name: 'a jump near the start (row 50)', jumpTo: 50 },
-  { name: 'a jump early (row 450)', jumpTo: 450 },
-  { name: 'a jump in the middle (row 1200)', jumpTo: 1200 },
-  { name: 'a jump where tall pages end (row 1700)', jumpTo: 1700 },
-  { name: 'a jump late (row 1800)', jumpTo: 1800 },
-  { name: 'a jump late (row 1950)', jumpTo: 1950 },
-  { name: `a jump near the end (row ${n - 100})`, jumpTo: n - 100 },
-]
+/** Which of the conversation's messages a jump lands on, by place among them: a search hit and an outline tick are on a message. */
+const AT = [0, 2, 6, 8, 9, 10, Number.POSITIVE_INFINITY]
 
 describe('with NO input from the reader, whatever the pages and wherever it opens (the class guard)', () => {
   for (const len of LENGTHS) {
     for (const p of PROFILES) {
-      for (const o of openings(len.n)) {
+      const messagesOf = p.data(len.n).filter((m) => m.kind === 'message')
+      const targets = [...new Set(AT.map((k) => messagesOf[Math.min(k, messagesOf.length - 1)].idx))]
+      const openings: Array<{ name: string; jumpTo: number | null }> = [
+        { name: 'opened at the end', jumpTo: null },
+        ...targets.map((idx) => ({ name: `a jump to row ${idx}`, jumpTo: idx })),
+      ]
+      for (const o of openings) {
         it(`${len.name}, ${p.name}, ${o.name}: at most 4 reads after the landing, three pages at most, the end or the line kept, and then it stands still`, async () => {
           DATA = p.data(len.n)
           high = p.high
