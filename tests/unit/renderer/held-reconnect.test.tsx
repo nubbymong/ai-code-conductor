@@ -151,6 +151,15 @@ describe('Reconnect on a tab this computer\'s session helper holds', () => {
     expect(ptyKill).not.toHaveBeenCalled()
   })
 
+  // 2.1.3-beta.40 (issue 805, review NIT 5): Disconnected is said on the tab's session
+  // run alone, so a restart of its partner terminal does not resolve it while the link is off.
+  it('the Disconnected toast is said on the session\'s run alone (created at, session generation), not on its partners\'', () => {
+    useSessionStore.setState({ sessions: [makeSession({ sessionGeneration: 2, partnerGeneration: 5, herePartnerGeneration: 1 })], activeSessionId: ID, isRestoring: false })
+    word('up')
+    word('off')
+    expect(toast()!.run).toBe('1/2')
+  })
+
   it('the toast\'s Reconnect is the same press', async () => {
     word('up')
     word('off')

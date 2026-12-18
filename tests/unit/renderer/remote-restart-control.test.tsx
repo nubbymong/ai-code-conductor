@@ -622,6 +622,39 @@ describe('Restart on a far helper tab that has ended', () => {
     expect(restartProgram).toHaveBeenCalledWith('rs1')
   })
 
+  /**
+   * Review MINOR 3 (round 2): an ended far tab's session may still be kept on
+   * its machine (it only lost its transport), and the plain restart's start
+   * then attaches to the CLI that runs there, which the update did not reach
+   * (main ends the CLI only for a tab that runs). Restart to Update installed
+   * the update and must not say Updated for a start that may attach. A tab
+   * that runs ends its CLI first, and still says it.
+   */
+  for (const [what, over] of [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const) {
+    it(`Restart to Update on a tab that is ${what}: the update installs, the tab restarts plainly, and Updated is not said`, async () => {
+      screen = WITH_NOTICE
+      renderWith(makeSession(over))
+      await restartFromWarning()
+      expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'claude' })
+      expect(restartProgram).not.toHaveBeenCalled()
+      expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
+      // The new start's first output: nothing says the update is applied.
+      act(() => { useTabLinkStore.getState().set('rs1', null) })
+      await settle()
+      expect(notice()?.text).not.toBe('Updated')
+      expect(notice()?.hint).not.toEqual(['Claude Code'])
+    })
+  }
+
+  it('Restart to Update on a tab that runs still says Updated once it restarted', async () => {
+    screen = WITH_NOTICE
+    renderWith(makeSession({ ptyExited: false }))
+    await restartFromWarning()
+    expect(restartProgram).toHaveBeenCalledWith('rs1')
+    act(() => { useTabLinkStore.getState().set('rs1', null) })
+    expect(notice()?.text).toBe('Updated')
+  })
+
   it('restartProgramOnMachine itself: no door asked for an ended tab, the Restart handed the pick, and a refusal said', async () => {
     const ask = vi.fn(async () => ({ ok: true as const, message: 'Restarting.' }))
     const restart = vi.fn(() => true)

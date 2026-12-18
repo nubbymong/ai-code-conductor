@@ -370,7 +370,10 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     let out = ''
     pty.onData((d) => { out += d })
     await until('the note', () => out.includes('could not start through the session helper'))
-    expect(out).toContain('Press Check on the Machines page, then Restart')
+    // Reconnect is the one live control of a tab whose link is off, and a Reconnect that finds the machine
+    // still down ends here: the notice names it, never a Restart that is held back (issue 805, review MAJOR 1).
+    expect(out).toContain('. Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.]')
+    expect(out).not.toContain('then Restart')
     expect(out).not.toContain('usual SSH path')
     forgetRemoteHelperTab(id)
   })

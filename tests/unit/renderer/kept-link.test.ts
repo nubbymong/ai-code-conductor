@@ -19,14 +19,20 @@
  *   tab refuses leaves it Disconnected with Reconnect live. A Reconnect that
  *   finds the machine still down ends at Disconnected again (a later
  *   terminal's `gaveup`).
- * - The terminal's own exit of the loss (-1) writes no line while it is off.
+ * - The exit of the terminal whose `gaveup` set the tab off writes no line, whatever
+ *   its code (a NoticePty of main's, naming the steps, ends with 1; a lost
+ *   link ends with -1), while the tab is Disconnected.
+ * - The toast is said on the tab's session run alone (created at, session
+ *   generation): a restart of its partner terminal does not resolve it.
  *
  * Mutants this must catch: `gaveup` taken for a tab that is not kept, a local
  * one or a Terminal only one; the toast without Reconnect or with a time; the
  * link not set; `back` that leaves the toast or the link; `back` that clears
  * a link it did not set; an earlier terminal's word taken; a press that asks
  * twice or drops the partner's keep; a refused Restart that loses Reconnect;
- * a stale off entry taking a press; every -1 exit taken as the loss.
+ * a stale off entry taking a press; an exit taken as the loss only when its
+ * code is -1; the exit of a tab that is not Disconnected taken as quiet; the
+ * toast stamped with the partners' runs too.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
@@ -209,20 +215,31 @@ describe('Reconnect', () => {
     expect(restartSessionNow).toHaveBeenCalledTimes(2)
   })
 
-  it('the toast of an earlier run goes with the tab\'s Restart (it is said on the tab\'s run)', () => {
+  it('the toast is said on the tab\'s session run alone (created at, session generation), so its partner terminal\'s restart does not resolve it', () => {
+    useSessionStore.setState({ sessions: [farTab({ sessionGeneration: 3, partnerGeneration: 2, herePartnerGeneration: 1 })] })
     say('gaveup')
-    expect(toast()!.run).toBe(tabRunStamp(farTab()))
+    expect(toast()!.run).toBe('1/3')
+    expect(tabRunStamp(farTab({ sessionGeneration: 3, partnerGeneration: 2 })).startsWith(`${toast()!.run}/`)).toBe(true)
   })
 })
 
 describe('the exit of the loss', () => {
-  it('is quiet only for the lost exit (-1) of a tab that is Disconnected', () => {
-    expect(keptLinkEndsExit(ID, -1)).toBe(false)
+  it('is quiet, whatever its code, for a tab that is Disconnected here, and for no other', () => {
+    expect(keptLinkEndsExit(ID)).toBe(false)
     say('gaveup')
-    expect(keptLinkEndsExit(ID, -1)).toBe(true)
-    expect(keptLinkEndsExit(ID, 0)).toBe(false)
-    expect(keptLinkEndsExit(ID, 130)).toBe(false)
-    expect(keptLinkEndsExit('other', -1)).toBe(false)
+    // Its first loss ends with -1; a Reconnect that finds the machine down ends with the notice's 1.
+    expect(keptLinkEndsExit(ID)).toBe(true)
+    expect(keptLinkEndsExit('other')).toBe(false)
+  })
+
+  it('is an exit like any other once the tab is not Disconnected: a press, or its link back', () => {
+    say('gaveup')
+    reconnectKeptTab(ID)
+    expect(keptLinkEndsExit(ID)).toBe(false)
+    say('gaveup', 2)
+    expect(keptLinkEndsExit(ID)).toBe(true)
+    say('back', 3)
+    expect(keptLinkEndsExit(ID)).toBe(false)
   })
 })
 
