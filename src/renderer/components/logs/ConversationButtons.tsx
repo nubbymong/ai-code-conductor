@@ -14,12 +14,31 @@ export function exportMenu(act: { exportAs: (format: ExportFormat) => void }): M
   ]
 }
 
-/** Resume, or Start from this; off with its reason as its title ('' for none). */
-export function ResumeButton({ label, off, onPress }: { label: string; off: string | null; onPress: () => void }) {
+/**
+ * Resume, or Start from this. `off`: null when it can be pressed; '' while the target is not read (a real disabled
+ * button: nothing to say); else the reason, which is the button's title AND is said beside it in the word `why`
+ * (nothing appears on hover alone). A button that is off for a reason is aria-disabled and stays in the tab order,
+ * with the word as its description, so a keyboard reader can learn why.
+ */
+export function ResumeButton({ label, off, why, onPress }: { label: string; off: string | null; why: string; onPress: () => void }) {
+  const reasoned = off !== null && off !== ''
   return (
-    <button type="button" className="lg-go" disabled={off !== null} title={off || undefined} onClick={onPress} data-testid="logs-resume" data-ux-id="logs-resume">
-      {label}
-    </button>
+    <>
+      {reasoned && why !== '' && <span className="lg-why" id="logs-resume-why" data-testid="logs-resume-why">{why}</span>}
+      <button
+        type="button"
+        className="lg-go"
+        disabled={off === ''}
+        aria-disabled={reasoned ? true : undefined}
+        aria-describedby={reasoned && why !== '' ? 'logs-resume-why' : undefined}
+        title={off || undefined}
+        onClick={() => { if (off === null) onPress() }}
+        data-testid="logs-resume"
+        data-ux-id="logs-resume"
+      >
+        {label}
+      </button>
+    </>
   )
 }
 

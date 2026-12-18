@@ -156,9 +156,12 @@ export function flattenPopoverCopy(copy: { headline: string; body: string }): st
  *  `runningConfigCounts` (the Ask session is config-less and skipped) but reads
  *  the store directly so the launch backstop needs no props. */
 function liveCountForConfig(configId: string): number {
-  return useSessionStore
-    .getState()
-    .sessions.filter((s) => s.kind !== 'ask' && !s.neverStarted && s.configId === configId).length
+  return liveSessionCount(useSessionStore.getState().sessions, configId)
+}
+
+/** The same count over a list of sessions, for a surface that subscribes to the store and says before a press that the config is running. */
+export function liveSessionCount(sessions: readonly Pick<Session, 'kind' | 'neverStarted' | 'configId'>[], configId: string): number {
+  return sessions.filter((s) => s.kind !== 'ask' && !s.neverStarted && s.configId === configId).length
 }
 
 /**

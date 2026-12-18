@@ -124,6 +124,8 @@ const byId = (c: ParentNode, id: string) => c.querySelector(`[data-testid="${id}
 const click = async (el: Element, ms = 30) => { await act(async () => { (el as HTMLElement).click(); await wait(ms) }) }
 const menuItems = () => (Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLElement[])
 const menuItem = (text: string) => menuItems().find((b) => b.textContent?.trim() === text)
+/** The reason a refused menu item gives: the line its aria-describedby names. */
+const whyOf = (item: HTMLElement): string => document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent ?? ''
 const openMenu = async (c: ParentNode, id: string) => { await click(byId(c, id)!) }
 const resume = (c: ParentNode) => byId(c, 'logs-resume') as HTMLButtonElement
 /** Off, either way: a real disabled button (nothing to say yet) or aria-disabled (the reason beside it). */
@@ -448,6 +450,7 @@ describe('Export', () => {
     roots.push(() => { act(() => root.unmount()); container.remove() })
     const draw = async (shown: boolean) => { await act(async () => { root.render(<Activity mode={shown ? 'visible' : 'hidden'}><OpenConversation {...propsOf()} /></Activity>); await wait(60) }) }
     await draw(true)
+    exportConversation.mockResolvedValueOnce({ copied: true })
     await openMenu(container, 'logs-export')
     await click(menuItem('Copy text')!)
     expect(status(container)?.textContent).toBe('Copied')
@@ -484,7 +487,7 @@ describe('More: Rename, Open project folder, Open in Tokenomics, Delete', () => 
     await openMenu(c, 'logs-conversation-more')
     const item = menuItem('Open project folder')!
     expect(item.getAttribute('aria-disabled')).toBe('true')
-    expect(item.textContent).toContain('Other machine')
+    expect(whyOf(item)).toBe('Other machine')
     await click(item)
     expect(openProjectFolder).not.toHaveBeenCalled()
   })
@@ -494,7 +497,7 @@ describe('More: Rename, Open project folder, Open in Tokenomics, Delete', () => 
     const c = await mount()
     await openMenu(c, 'logs-conversation-more')
     expect(menuItem('Open project folder')!.getAttribute('aria-disabled')).toBe('true')
-    expect(menuItem('Open project folder')!.textContent).toContain('No folder')
+    expect(whyOf(menuItem('Open project folder')!)).toBe('No folder')
   })
 
   it('main telling it is another machine says so, not Gone', async () => {
@@ -530,7 +533,7 @@ describe('More: Rename, Open project folder, Open in Tokenomics, Delete', () => 
     await openMenu(c, 'logs-conversation-more')
     const item = menuItem('Open in Tokenomics')!
     expect(item.getAttribute('aria-disabled')).toBe('true')
-    expect(item.textContent).toContain('No data')
+    expect(whyOf(item)).toBe('No data')
     await click(item)
     expect(openTokenomics).not.toHaveBeenCalled()
     expect(useTokenomicsStore.getState().pendingSession).toBeNull()
@@ -550,7 +553,7 @@ describe('More: Rename, Open project folder, Open in Tokenomics, Delete', () => 
 
 describe('Rename: an inline field on the title', () => {
   const field = (c: ParentNode) => c.querySelector('h2 input') as HTMLInputElement | null
-  const startRename = async (c: ParentNode) => { await openMenu(c, 'logs-conversation-more'); await click(menuItem('Rename…')!) }
+  const startRename = async (c: ParentNode) => { await openMenu(c, 'logs-conversation-more'); await click(menuItem('Rename')!) }
   const type = async (input: HTMLInputElement, value: string) => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)

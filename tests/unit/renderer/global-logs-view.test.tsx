@@ -615,12 +615,12 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     await click(container.querySelector('[data-testid="logs-more"]')!)
     const item = menuItem('Export all')!
     expect(item.getAttribute('aria-disabled')).toBe('true')
-    expect(item.textContent).toContain('Exporting')
+    expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Exporting')
     await click(item)
     expect(exportConversation).toHaveBeenCalledTimes(1)
     await act(async () => { finish({ written: 5 }); await new Promise((r) => setTimeout(r, 20)) })
     expect(byId(container, 'logs-flash')?.textContent).toBe('5 saved')
-    await click(container.querySelector('[data-testid="logs-more"]')!)
+    // the menu was left open by the refused press, and the item is on again the moment the export ends
     expect(menuItem('Export all')!.getAttribute('aria-disabled')).not.toBe('true')
   })
 
@@ -679,12 +679,20 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
     const { useTokenomicsStore } = await import('../../../src/renderer/stores/tokenomicsStore')
     useConfigStore.setState({ configs: [{ id: 'cfg-a', label: 'Alpha', workingDirectory: '/work/alpha', color: '#fff', sessionType: 'local', provider: 'claude' }] as any })
+    // Tokenomics has a record of it (a cost, read for the files the head names), or the item is off
+    conversationFn.mockResolvedValue({
+      facts: { conversationId: 2, provider: 'claude', projectCwd: '/work/alpha', machineId: null, sessionId: 's2', live: false, firstTs: TODAY_TS - 2 * HOUR, lastTs: TODAY_TS, nPrompt: 4, nReply: 6, nTool: 0, nFile: 0, activeMs: HOUR, runs: 1, accounts: [], fileKeys: ['k1'] },
+      tools: [], files: [],
+    })
+    sessionDetail.mockResolvedValue({ sessionId: '33333333-3333-4333-8333-333333333333', costUsd: 1.5, model: 'm', lastTs: 1 })
     const selectSession = vi.fn(async () => {})
-    useTokenomicsStore.setState({ selectSession } as any)
+    useTokenomicsStore.setState({ selectSession, pendingSession: null } as any)
     const { container } = await mount(<GlobalLogsView onNavigateToSessions={goSessions} onOpenTokenomics={goTokenomics} />)
     await click(container.querySelector('[data-testid="logs-conversation-more"]')!)
     await click(menuItem('Open in Tokenomics')!)
-    expect(selectSession).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333')
+    // the page opens fresh and lets go of a pick: it is asked, once, to open on this session (the pick is not made here)
+    expect(useTokenomicsStore.getState().pendingSession?.id).toBe('33333333-3333-4333-8333-333333333333')
+    expect(selectSession).not.toHaveBeenCalled()
     expect(goTokenomics).toHaveBeenCalledTimes(1)
     expect(goSessions).not.toHaveBeenCalled()
   })

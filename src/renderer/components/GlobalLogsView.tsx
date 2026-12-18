@@ -20,6 +20,7 @@ import LogState from './logs/LogState'
 import Skeleton from './logs/Skeleton'
 import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
 import { exportNames, runExport, useFlash } from './logs/useConversationActions'
+import { FlashWord } from './logs/FlashWord'
 import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -39,10 +40,10 @@ const logsIcon = (
 const SEARCH_WAIT_MS = 300
 const NO_HITS: PlacedHit[] = []
 
-/** Menu 44: the page's More. */
-export function logsMenu(act: { exportAll: () => void; deleteAll: () => void }): MenuEntry[] {
+/** Menu 44: the page's More. Export all is off while one is running (it can take minutes), with its reason. */
+export function logsMenu(act: { exportAll: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
   return [
-    { id: 'export-all', label: 'Export all', run: act.exportAll },
+    { id: 'export-all', label: 'Export all', run: act.exportAll, why: act.exporting ? 'Exporting' : null },
     menuRule('rule'),
     { id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true },
   ]
@@ -103,7 +104,8 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const [askFailed, setAskFailed] = useState<DeleteRefusal | null>(null)
   const [linkTaken, setLinkTaken] = useState<string | null>(null)
   // What the page's own Export all did, in a word (the open conversation says its own).
-  const [flash, say] = useFlash()
+  const [flash, say, dismissFlash] = useFlash()
+  const [exporting, setExporting] = useState(false)
   // The page's clock moves once a minute while it is on screen (the age of a live row, Today and Yesterday).
   const [, setTick] = useState(0)
   const seq = useRef(0)
@@ -367,12 +369,20 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           </button>
         )}
       </div>
-      <span className="lg-flash" role="status" data-testid="logs-flash">{flash}</span>
+      <FlashWord flash={flash} onDismiss={dismissFlash} />
       <DotsButton label="More" expanded={moreAt !== null} onOpen={(el) => setMoreAt((x) => (x ? null : el))} testId="logs-more" className="lg-ib" />
       {moreAt && (
         <ItemMenu
           label="Logs"
-          items={logsMenu({ exportAll: () => { void runExport({ all: true, format: 'markdown', names: exportNames() }, say) }, deleteAll: () => setAsk('all') })}
+          items={logsMenu({
+            exportAll: () => {
+              if (exporting) return
+              setExporting(true)
+              void runExport({ all: true, format: 'markdown', names: exportNames() }, say).finally(() => setExporting(false))
+            },
+            deleteAll: () => setAsk('all'),
+            exporting,
+          })}
           at={moreAt}
           onClose={() => setMoreAt(null)}
           testId="logs-menu"

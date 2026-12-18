@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ChatTranscriptView from './ChatTranscriptView'
 import { ExportButton, ResumeButton } from './ConversationButtons'
+import { FlashWord } from './FlashWord'
 import { useConversationActions } from './useConversationActions'
 import { ConversationFacts, ConversationMeta, FilesList, ToolsList } from './ConversationParts'
 import { Outline, type OutlineHit, type OutlineView } from './Outline'
@@ -19,17 +20,24 @@ import ViewSwitch from './ViewSwitch'
 import { numOf } from './list-words'
 import { Chip } from '../accounts/Contexts'
 import { DotsButton, ItemMenu, menuRule, type MenuEntry } from '../ui/ItemMenu'
-import { MENU_WORDS, asks } from '../ui/menuWords'
+import { MENU_WORDS } from '../ui/menuWords'
 import { useConversationCost, useConversationDetail } from '../../hooks/useConversationFacts'
 import { useLogsView } from '../../hooks/useLogsView'
 import { useWindowedTurns } from '../../hooks/useWindowedTurns'
 
-/** Menu 45: the open conversation's. A live one is refused Delete, with its reason. */
-export function conversationMenu(act: { live: boolean; remove: () => void; rename: () => void; openFolder: () => void; openInTokenomics: () => void }): MenuEntry[] {
+/**
+ * Menu 45: the open conversation's. A live one is refused Delete, with its reason; a conversation of another machine
+ * (or with no folder on record) is refused Open project folder, and one Tokenomics has no record of is refused Open in
+ * Tokenomics, each with its reason (`why`), rather than after the press.
+ */
+export function conversationMenu(act: {
+  live: boolean; remove: () => void; rename: () => void; openFolder: () => void; openInTokenomics: () => void
+  folderWhy?: string | null; tokenomicsWhy?: string | null
+}): MenuEntry[] {
   return [
-    { id: 'rename', label: asks(MENU_WORDS.rename), run: act.rename },
-    { id: 'open-folder', label: 'Open project folder', run: act.openFolder },
-    { id: 'open-tokenomics', label: 'Open in Tokenomics', run: act.openInTokenomics },
+    { id: 'rename', label: MENU_WORDS.rename, run: act.rename },
+    { id: 'open-folder', label: 'Open project folder', run: act.openFolder, why: act.folderWhy ?? null },
+    { id: 'open-tokenomics', label: 'Open in Tokenomics', run: act.openInTokenomics, why: act.tokenomicsWhy ?? null },
     menuRule('rule'),
     { id: 'delete', label: 'Delete', run: act.remove, red: true, why: act.live ? 'Live' : null },
   ]
@@ -91,21 +99,31 @@ export default function OpenConversation({ conversationId, title, live, changed,
   const facts = detail.kind === 'ready' ? detail.detail.facts : null
   const cost = useConversationCost(facts?.fileKeys ?? NO_KEYS, facts)
   // What the buttons and the menu do on a press. Its one read, the resume target, waits for the first page as the facts do (and is sent after them).
-  const actions = useConversationActions({ conversationId, stamp: changed * 2 + (live ? 1 : 0), enabled: pageIn, onNavigateToSessions, onOpenTokenomics })
+  const actions = useConversationActions({
+    conversationId, stamp: changed * 2 + (live ? 1 : 0), enabled: pageIn, live, inTokenomics: cost.usd !== null || cost.model !== null, onNavigateToSessions, onOpenTokenomics,
+  })
 
   // Rename: the title is a field until Enter or the field is left (Escape puts it back). A title left as it was asks nothing
   // (it would turn the title the page gave into a name); an empty one clears the name. The last name asked wins.
   const [draft, setDraft] = useState<string | null>(null)
   const naming = useRef(false)
   const nameSeq = useRef(0)
+  const moreButton = useRef<HTMLElement | null>(null)
   const startRename = useCallback(() => { naming.current = true; setDraft(title) }, [title])
-  const endRename = (text: string, keep: boolean) => {
+  // `byKey`: the field was closed by Enter or Escape, and the focus goes back to More, where the reader came from
+  const endRename = (text: string, keep: boolean, byKey = false) => {
     if (!naming.current) return
     naming.current = false
     setDraft(null)
+    if (byKey) moreButton.current?.focus()
     if (!keep || text.trim() === title.trim()) return
     const mine = ++nameSeq.current
-    void askRename(conversationId, text).then((res) => { if (res && mine === nameSeq.current) onRenamed?.(res.title) })
+    // a name main did not take (no answer, or the call failed) is said, not left as a title that did not change
+    void askRename(conversationId, text).then((res) => {
+      if (mine !== nameSeq.current) return
+      if (res) onRenamed?.(res.title)
+      else actions.say('Failed')
+    })
   }
 
   // A jump is taken once: a page that was hidden has this effect set up again when
@@ -123,7 +141,7 @@ export default function OpenConversation({ conversationId, title, live, changed,
   return (
     <article className="lg-conv" data-testid="logs-conversation" aria-labelledby="logs-conversation-title">
       <header className="lg-chead">
-        <h2 id="logs-conversation-title" className="lg-ctitle" title={title}>
+        <h2 id="logs-conversation-title" className="lg-ctitle" title={draft === null ? title : undefined}>
           {draft === null ? title : (
             <input
               ref={takeFocus}
@@ -134,23 +152,27 @@ export default function OpenConversation({ conversationId, title, live, changed,
               spellCheck={false}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); endRename(draft, true) }
-                else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(draft, false) }
+                // an Enter that confirms a word of an input method is not the end of the name
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); endRename(draft, true, true) }
+                else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endRename(draft, false, true) }
               }}
               onBlur={() => endRename(draft, true)}
             />
           )}
         </h2>
         <span className="lg-sp" />
-        <span className="lg-flash" role="status" data-testid="logs-flash">{actions.flash}</span>
+        <FlashWord flash={actions.flash} onDismiss={actions.dismissFlash} />
         {show === 'messages' && <ViewSwitch view={mview} onView={chooseView} />}
-        <ResumeButton label={actions.resumeLabel} off={actions.resumeOff} onPress={actions.resume} />
+        <ResumeButton label={actions.resumeLabel} off={actions.resumeOff} why={actions.resumeWhy} onPress={actions.resume} />
         <ExportButton exportAs={actions.exportAs} />
-        <DotsButton label="More" expanded={menuAt !== null} onOpen={(el) => setMenuAt((x) => (x ? null : el))} testId="logs-conversation-more" />
+        <DotsButton label="More" expanded={menuAt !== null} onOpen={(el) => { moreButton.current = el; setMenuAt((x) => (x ? null : el)) }} testId="logs-conversation-more" />
         {menuAt && (
           <ItemMenu
             label="Conversation"
-            items={conversationMenu({ live, remove: onDelete, rename: startRename, openFolder: actions.openFolder, openInTokenomics: actions.openInTokenomics })}
+            items={conversationMenu({
+              live, remove: onDelete, rename: startRename, openFolder: actions.openFolder, openInTokenomics: actions.openInTokenomics,
+              folderWhy: actions.folderOff, tokenomicsWhy: actions.tokenomicsOff,
+            })}
             at={menuAt}
             onClose={() => setMenuAt(null)}
             testId="logs-conversation-menu"
