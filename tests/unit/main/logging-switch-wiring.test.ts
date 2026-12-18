@@ -105,9 +105,11 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
   it('P3.12 round 2 (W4): every text about the switch says off stops indexing at once and on applies to sessions started after it', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
     // The config editor's hover on the Index logs row lives in its hints table.
-    for (const [name, src] of Object.entries({ settingsPageSource, editorHintsSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
+    for (const [name, src] of Object.entries({ editorHintsSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
       expect(flat(src), name).toMatch(/sessions started after/)
     }
+    // LOGS40 PR 4: the switch moved to the Logs group in Settings, which says it in no sentence; Security holds none of it.
+    expect(flat(settingsPageSource)).not.toMatch(/Index conversation logs|sessions started after|Clear index/)
     expect(flat(editorGroupsSource + editorHintsSource)).not.toMatch(/They keep the settings they launched with; your edits apply/)
   })
 

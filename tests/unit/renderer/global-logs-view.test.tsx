@@ -254,7 +254,7 @@ describe('GlobalLogsView: the conversations', () => {
     expect(openTitle(container)).toBe('Live one')
   })
 
-  it('the head: Logs, the count, a labelled search field and a More menu: Export all, a rule, Delete all', async () => {
+  it('the head: Logs, the count, a labelled search field and a More menu: Export all, Logging settings, a rule, Delete all', async () => {
     const { container } = await mount(<GlobalLogsView />)
     expect(container.textContent).toContain('Logs')
     expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations')
@@ -266,7 +266,22 @@ describe('GlobalLogsView: the conversations', () => {
     await click(more)
     expect(menuItem('Delete all')).toBeTruthy()
     const rows = Array.from(byId(document.body, 'logs-menu')!.querySelectorAll('[role="menuitem"], [role="separator"]')).map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim()))
-    expect(rows).toEqual(['Export all', '---', 'Delete all'])
+    expect(rows).toEqual(['Export all', 'Logging settings', '---', 'Delete all'])
+  })
+
+  it('Logging settings opens Settings on General at the Logs group (the app:openSettings link), and closes the menu', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    const heard: unknown[] = []
+    const listen = (e: Event) => { heard.push((e as CustomEvent).detail) }
+    window.addEventListener('app:openSettings', listen)
+    try {
+      await click(container.querySelector('[data-testid="logs-more"]')!)
+      await click(menuItem('Logging settings')!)
+    } finally {
+      window.removeEventListener('app:openSettings', listen)
+    }
+    expect(heard).toEqual([{ tab: 'general', section: 'logs' }])
+    expect(byId(document.body, 'logs-menu')).toBeNull()
   })
 
   it('the count says one conversation in the singular', async () => {
