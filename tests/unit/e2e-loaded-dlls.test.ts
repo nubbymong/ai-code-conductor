@@ -86,6 +86,34 @@ describe('loaded-dlls: a read that fails for a moment', () => {
     expect(waited).toEqual([250])
   })
 
+  // The one more read is for the quick ERROR_PARTIAL_COPY failure. A read that its own 30 s timeout ended (execFileSync sets
+  // killed and the signal on the error) is a PowerShell that hung; it would block the worker another 30 s, so it is read once.
+  it('reads once, and waits for nothing, when the first read was ended by its own timeout', () => {
+    for (const ended of [{ killed: true, signal: 'SIGTERM', code: 'ETIMEDOUT' }, { killed: true }, { signal: 'SIGTERM' }]) {
+      let reads = 0
+      const waited: number[] = []
+      const deps: LoadedDllsDeps = {
+        platform: 'win32',
+        run: () => { reads++; throw Object.assign(new Error('spawnSync powershell.exe ETIMEDOUT'), ended) },
+        pause: (ms) => { waited.push(ms) },
+      }
+      expect(loadedDlls(4242, deps), JSON.stringify(ended)).toBeNull()
+      expect([reads, waited], JSON.stringify(ended)).toEqual([1, []])
+    }
+  })
+
+  it('still reads once more when the first read failed quickly, with no kill or signal on the error', () => {
+    let reads = 0
+    const waited: number[] = []
+    const deps: LoadedDllsDeps = {
+      platform: 'win32',
+      run: () => { reads++; if (reads === 1) throw Object.assign(new Error('Only part of a request was completed.'), { killed: false, signal: null, status: 1 }); return b64([ELECTRON, ADDON]) },
+      pause: (ms) => { waited.push(ms) },
+    }
+    expect(loadedDlls(4242, deps)).toEqual([ELECTRON, ADDON])
+    expect([reads, waited]).toEqual([2, [250]])
+  })
+
   it('reads once and waits for nothing when the first read answers; reads nothing for a pid that is none, or off Windows', () => {
     const waited: number[] = []
     const ok = flaky(0, waited)
