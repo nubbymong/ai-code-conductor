@@ -803,6 +803,21 @@ describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', 
   const RUN = 'Run the title bar statuses shots'
   const CHECK = 'Fail a title bar statuses run Playwright retried or reported flaky'
 
+  /** Whether the spec drives the Settings row with every group un-pinned in the fly-out and with every group pinned. */
+  const rowDrivesAllPins = (spec: string) => ({
+    unPinAll: spec.includes('every group un-pinned in the fly-out reads Hidden'),
+    pinAll: spec.includes('every group pinned in the fly-out reads Always shown'),
+  })
+  /** The spec with every line of code between the line holding `from` and the line holding `to` taken out; the comments stay. */
+  const codeBetweenRemoved = (spec: string, from: string, to: string) => {
+    const lines = spec.split('\n')
+    const a = lines.findIndex((l) => l.includes(from))
+    const b = lines.findIndex((l, i) => i > a && l.includes(to))
+    expect(a, `a line holds "${from}"`).toBeGreaterThan(-1)
+    expect(b, `a line after it holds "${to}"`).toBeGreaterThan(a)
+    return lines.filter((l, i) => i <= a || i >= b || /^\s*\/\//.test(l)).join('\n')
+  }
+
   it('runs that one spec with retries off and one worker, after the Sentinel shots, whatever the checks before it answered', () => {
     const run = step(RUN)
     const cmd = String(run.run).trim()
@@ -832,8 +847,19 @@ describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', 
     for (const shot of ['statuses-setup-in-1600.png', 'statuses-setup-out-1600.png', 'statuses-setup-out-light-1600.png', 'statuses-settings-row-1600.png', 'statuses-settings-row-light-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
     // The row follows the groups the bar has: every group un-pinned over an Always shown default reads Hidden, every group pinned
     // over a Hidden default reads Always shown (the built app's fly-out, not only the unit test's).
-    expect(spec).toContain('every group un-pinned in the fly-out reads Hidden')
-    expect(spec).toContain('every group pinned in the fly-out reads Always shown')
+    expect(rowDrivesAllPins(spec)).toEqual({ unPinAll: true, pinAll: true })
+  })
+
+  // The two steps are told apart from the words the spec's comments hold: a copy of the spec with the steps' code taken out
+  // (their comments left) must read as driving neither.
+  it('reads the un-pin all and pin all steps from the spec\'s code, not from the words its comments hold', () => {
+    const spec = read(STATUSES_SPEC)
+    const noUnPin = codeBetweenRemoved(spec, 'The row reads the groups the bar has, not the keys the pins hold', "// Hidden gives it up")
+    expect(rowDrivesAllPins(noUnPin)).toEqual({ unPinAll: false, pinAll: true })
+    const noPin = codeBetweenRemoved(spec, '// The other way: every group pinned in the fly-out', "record('settings-row'")
+    expect(rowDrivesAllPins(noPin)).toEqual({ unPinAll: true, pinAll: false })
+    expect(noUnPin, 'the comments of the removed steps are still there').toContain('every group un-pinned in the fly-out reads Hidden')
+    expect(noPin, 'the comments of the removed steps are still there').toContain('every group pinned in the fly-out reads Always shown')
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
