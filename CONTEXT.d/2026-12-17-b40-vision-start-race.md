@@ -208,6 +208,23 @@ so it is outside this change.
 
 ### Review gates
 
-vision-manager.ts starts and ends a process, so ADR-009 applies in spirit: the adversarial pass is
-deferred in betas and the pre-stable round covers it. No file of the SSH statusline blast radius is
-touched, so the live SSH matrix does not apply.
+No adversarial pass is run in a beta; this is the note, and the pass is due in the pre-stable round (ADR-009).
+The paths of the adversarial-review table that this lane touches, and how:
+
+- **`src/main/vision-manager.ts` (`src/main/vision*`).** It starts and ends a browser process. A start now
+  takes a number and is overtaken by a stop, a quit or a newer start at each of its awaits; it then starts
+  nothing, or ends the one browser it had started. A browser the session helper started is ended by the pid
+  and the creation time the helper reported (the helper's end mode, `endStartedBrowser`), never by its pid
+  alone, so a pid that another program has since taken ends nothing. The record of that browser
+  (`vision-started.json`) is written atomically and owner-only (`atomicWriteFileSync`, mode 0o600), holds a
+  pid and a creation time and nothing else, and is read back only when it is exactly that; one that does not
+  read is removed and ends nothing. No program, argument, port, URL or listener of a started browser changes.
+- **`src/main/vision-browser-owner.ts` (`src/main/vision*`).** One new error class,
+  `VisionStartCancelledError`; nothing else in the file.
+- **`src/main/conductor-mcp-server.ts`.** The boot start's catch only: a cancelled start is logged and Vision
+  is not started. No route, listener, token or argument changes.
+- **Not on the table:** `src/main/index.ts` is touched in `quitTeardown` (it calls `refuseVisionStartsAtQuit`
+  before `stopGlobalVision`), which is not a path of the table. No IPC channel, preload file, PTY argv,
+  credential or keychain code, updater, or `webPreferences` is touched.
+
+No file of the SSH statusline blast radius is touched, so the live SSH matrix does not apply.
