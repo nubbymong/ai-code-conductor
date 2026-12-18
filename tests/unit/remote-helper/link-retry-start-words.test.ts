@@ -325,3 +325,39 @@ describe('a container tab whose step is the start: the step\'s own end says what
     await r.pty.ended
   }, 20_000)
 })
+
+describe('ssh stops a reconnect on this computer: nothing reached the machine, so its word is not an answer', () => {
+  // The merge check's finding: every `final` failure of the bridge exec became a FinalError, and a FinalError says the machine
+  // ANSWERED. That is right for the machine's own no (no holder runs for the session) and wrong for what ssh itself ends on
+  // this computer: a bad line in its configuration (before it connects to anything), a sign-in that was refused or cancelled,
+  // a host key that does not match. With a machine that is DOWN, the first of these read `back` and cleared the bar. The tab
+  // reads the same on a launch (startHolder: failWith, unanswered), so a reconnect must too.
+  const STOPS: Array<[string, string]> = [
+    ['a bad line in the ssh configuration of this computer', 'C:\\Users\\dev/.ssh/config line 3: Bad configuration option: Foo'],
+    ['a sign-in the machine refused', 'dev@rocky.lan: Permission denied (publickey).'],
+    ['a host key that does not match the one known', 'Host key verification failed.'],
+  ]
+
+  async function reconnectStopped(id: string, host: FakeHost): Promise<string[]> {
+    const pty = start(id)
+    await until(() => launchOf() !== null, 8000, 'the first launch')
+    ssh.host = host
+    holder.vanish()
+    await until(() => wordsOf(id).length >= 2, 20_000, 'the second word')
+    await pause(250)
+    const words = wordsOf(id)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+    return words
+  }
+
+  it.each(STOPS)('%s: gaveup, so the bar reads Unreachable with Reconnect', async (_name, stderr) => {
+    const words = await reconnectStopped(`words-ssh-stop-${STOPS.findIndex((s) => s[1] === stderr)}`, { answer: () => DOWN, bridgeCut: () => ({ code: 255, stderr }) } as never)
+    expect(words).toEqual(['retrying', 'gaveup'])
+  }, 40_000)
+
+  it('control: the machine ANSWERED the bridge (no holder runs for the session, exit 3): back', async () => {
+    const words = await reconnectStopped('words-ssh-answered', { answer, bridge: () => null } as never)
+    expect(words).toEqual(['retrying', 'back'])
+  }, 40_000)
+})

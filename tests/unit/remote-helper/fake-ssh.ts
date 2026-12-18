@@ -122,9 +122,10 @@ export interface FakeHost {
   bridge?: (call: ExecCall, child: FakeChild) => Duplex | null
   bridgeExit?: number
   /** A bridge exec whose ssh ends on this computer before the launcher's
-   *  hash line (a cut link: ssh killed), with this exit code or signal;
+   *  hash line (a cut link: ssh killed), with this exit code or signal, and
+   *  the words ssh said on this computer before it ended (stderr);
    *  undefined: the bridge runs as `bridge` says. */
-  bridgeCut?: (call: ExecCall) => { code: number | null; signal?: string } | undefined
+  bridgeCut?: (call: ExecCall) => { code: number | null; signal?: string; stderr?: string } | undefined
   /** A bridge exec whose launcher refuses before its hash line (scripts.ts
    *  EXISTING: a folder that is not private, an install that is not this
    *  one's): the script's own end line with this word, then the exec ends
@@ -166,7 +167,7 @@ export class FakeSsh implements SshRunner {
       const nonce = values[0]
       setImmediate(() => {
         const cut = this.host.bridgeCut?.(call)
-        if (cut) { child.finish(cut.code, cut.signal ?? null); return }
+        if (cut) { if (cut.stderr) child.stderr.write(cut.stderr); child.finish(cut.code, cut.signal ?? null); return }
         const refused = this.host.bridgeRefused?.(call)
         if (refused) {
           child.stdout.write(`some rc file text\nAICC-RESULT ${nonce} end refused ${refused}\n`)
