@@ -729,14 +729,14 @@ describe('the stable-notes table: three builds side by side', () => {
 
     it('says so when none does, and says none of what it could not judge', () => {
       const all = table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [30, 31], [38, 33])])
-      expect(lineOf(all, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      expect(lineOf(all, 'No build draws')).toBe('No build draws more than 2.1.2 by more than a tenth, two a second and the spread of either build\'s runs.')
       expect(unreadLine(all)).toBeUndefined()
     })
 
     it('never takes a cell that was not read for one that draws less: the line names what was not judged and claims no clean result', () => {
       const md = table([draws('2.1.2', [31, 30], [39, 34]), draws('candidate', [30, 31], [null, null])])
       expect(rowOf(md, 'Layouts a second, 10 working tabs')).toContain('| not measured |')
-      expect(lineOf(md, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth in the figures that were read.')
+      expect(lineOf(md, 'No build draws')).toBe('No build draws more than 2.1.2 by more than a tenth, two a second and the spread of either build\'s runs, in the figures that were read.')
       expect(unreadLine(md)).toBe('Not read, so not judged: frames the window makes a second, 10 working tabs (candidate); frames the window draws a second, 10 working tabs (candidate); layouts a second, 10 working tabs (candidate).')
     })
 
@@ -779,7 +779,7 @@ describe('the stable-notes table: three builds side by side', () => {
       // 2.1.2 read 40 and 60 frames a second at 10 tabs (mean 50, spread 20): a build at 59 is over a tenth and 2, not over its spread.
       const within = table([perRun('2.1.2', [[40, 40], [60, 60]]), perRun('candidate', [[58, 58], [60, 60]])])
       expect(lineOf(within, '**Draws more')).toBeUndefined()
-      expect(lineOf(within, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      expect(lineOf(within, 'No build draws')).toBe('No build draws more than 2.1.2 by more than a tenth, two a second and the spread of either build\'s runs.')
       // At 71 it is.
       const over = table([perRun('2.1.2', [[40, 40], [60, 60]]), perRun('candidate', [[70, 70], [72, 72]])])
       expect(lineOf(over, '**Draws more than 2.1.2:**')).toContain('candidate, frames the window makes a second, 10 working tabs: 71.0 against 50.0')
@@ -790,7 +790,7 @@ describe('the stable-notes table: three builds side by side', () => {
 
     it('holds a build to a tenth AND two a second, so a small count is not named for a small step', () => {
       const small = table([draws('2.1.2', [10, 10], [10, 10]), draws('candidate', [11.5, 11.5], [11.5, 11.5])])
-      expect(lineOf(small, 'No build draws')).toBe('No build draws more than 2.1.2 by a tenth.')
+      expect(lineOf(small, 'No build draws')).toBe('No build draws more than 2.1.2 by more than a tenth, two a second and the spread of either build\'s runs.')
       const over = table([draws('2.1.2', [25, 25], [25, 25]), draws('candidate', [28, 28], [28, 28])])
       expect(lineOf(over, '**Draws more than 2.1.2:**')).toContain('candidate, layouts a second, 1 working tab: 28.0 against 25.0')
     })
