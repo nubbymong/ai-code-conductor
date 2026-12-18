@@ -3175,6 +3175,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-flash-x:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .lg-xi { width: 8px; height: 8px; }
 .lg-ctitle:has(.lg-rename) { flex: 1; overflow: visible; }
+/* the spacer also has flex: 1: while the title is a field it gives its room up, or the two would share it and the field would be about 140 px wide */
+.lg-chead:has(.lg-rename) .lg-sp { display: none; }
 .lg-rename { width: 100%; min-width: 0; height: 24px; padding: 0 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--brand) 60%, var(--card-line)); background: var(--surface-panel); font: inherit; color: var(--text-primary); outline: none; }
 /* the messages and the outline stay where they are while Tools or Files shows (the reader's place is kept): unseen, in the same box, and the list lies over them */
 .lg-stack { position: relative; flex: 1; min-height: 0; display: flex; }

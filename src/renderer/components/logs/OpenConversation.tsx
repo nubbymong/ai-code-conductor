@@ -43,9 +43,13 @@ export function conversationMenu(act: {
   ]
 }
 
-/** The name field takes the focus and its text as it opens (a callback ref: it runs at the mount, not at every render). */
+/**
+ * The name field takes the focus and its text as it opens (a callback ref: it runs at the mount, not at every render). A browser
+ * scrolls a field it selects to the end of the selection, which cuts the first letter off a title wider than the field: the
+ * field goes back to its start, the selection stays.
+ */
 function takeFocus(el: HTMLInputElement | null) {
-  if (el) { el.focus(); el.select() }
+  if (el) { el.focus(); el.select(); el.scrollLeft = 0 }
 }
 
 /** The rename asked of main by the conversation's id and the name; none when main has no such conversation or could not be asked. */
