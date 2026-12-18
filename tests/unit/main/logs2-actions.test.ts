@@ -54,13 +54,20 @@ const fakeQuery = vi.fn(async (kind: string, args: Record<string, any>): Promise
     case 'read-messages': {
       fake.onRead?.()
       const all = fake.rows.get(args.conversationId) ?? []
-      let out: any[]
-      if (args.anchor === 'head') out = all.slice(0, args.limit)
-      else if (args.anchor === 'tail') out = all.slice(-args.limit)
-      else {
-        const i = all.findIndex((r) => r.runId === args.anchor.runId && r.idx === args.anchor.idx)
-        out = args.dir === 'newer' ? all.slice(i + 1, i + 1 + args.limit) : all.slice(Math.max(0, i - args.limit), Math.max(0, i))
+      // a page holds `limit` rows; the dividers a run change makes (idx -1) are on top of them, as the database gives them
+      const take = (from: number): any[] => {
+        const out: any[] = []
+        let real = 0
+        for (let i = from; i < all.length && real < args.limit; i++) {
+          out.push(all[i])
+          if (!(all[i].kind === 'relaunch' && all[i].idx < 0)) real++
+        }
+        return out
       }
+      let out: any[]
+      if (args.anchor === 'head') out = take(0)
+      else if (args.anchor === 'tail') out = all.slice(-args.limit)
+      else out = take(all.findIndex((r) => r.runId === args.anchor.runId && r.idx === args.anchor.idx) + 1)
       return answer(out.map((r) => ({ ...r })))
     }
     default:

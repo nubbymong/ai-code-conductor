@@ -34,7 +34,7 @@ import { normaliseFolder } from './folder-key'
 import { isToolRow } from '../../shared/logs-plain'
 import { CONVERSATIONS_PAGE_MAX, CONVERSATION_FILES_MAX, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '../../shared/logs-conversations'
 import type {
-  ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationRef, ConversationRow, DeleteConversationResult, OutlineItem, PlacedHit,
+  ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationPlace, ConversationRef, ConversationRow, DeleteConversationResult, ExportListEntry, OutlineItem, PlacedHit,
 } from '../../shared/logs-conversations'
 import {
   JOIN_SCAN_ROWS, SUMMARY_MAX_CHARS, chooseTitle, decideJoin, isClearRow, isNamingPrompt, isRotationDivider, labelText, leadingCopies, pairParts, rowKey, splitParts,
@@ -82,7 +82,7 @@ export interface ResumableTranscript {
 
 // LOGS40: the shapes the page and the worker share live in shared/logs-conversations.ts.
 export { CONVERSATIONS_PAGE_MAX }
-export type { ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationRef, ConversationRow, DeleteConversationResult, OutlineItem }
+export type { ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationPlace, ConversationRef, ConversationRow, DeleteConversationResult, ExportListEntry, OutlineItem }
 
 /** Shape returned by searchMessages(): a hit placed in the conversation it is read in. */
 export type TranscriptSearchHit = PlacedHit
@@ -97,28 +97,6 @@ export interface NewMessage {
   toolName?: string
   toolMeta?: string
 }
-
-/** LOGS40: where a conversation lives (see conversationPlace). */
-export interface ConversationPlace {
-  conversationId: number
-  title: string
-  provider: string
-  projectCwd: string | null
-  machineId: string | null
-  live: boolean
-  firstTs: number
-  lastTs: number
-  /** The summary the harness wrote, if it kept one. */
-  summary: string | null
-  firstPrompt: string | null
-  /** The config the conversation's last run ran on (null when that run had none). */
-  configId: string | null
-  /** The harness files the conversation is made of, the newest first. */
-  files: Array<{ key: string; path: string }>
-}
-
-/** LOGS40: one conversation Export all writes. */
-export interface ExportListEntry { conversationId: number; title: string; firstTs: number }
 
 /** What a page is read from: a conversation (by its id; a session or a config is not a scope). */
 export type TranscriptScope = { conversationId: number }

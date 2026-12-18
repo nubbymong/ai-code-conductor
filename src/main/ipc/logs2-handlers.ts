@@ -10,8 +10,9 @@
  * The kinds map onto the worker's handleQuery() switch (transcripts-worker.ts):
  *   conversation-groups, conversations, outline, conversation-for-session,
  *   read-messages, search, delete-conversation, clear-all, ingest-stats. Scope is
- *   flattened into args ({conversationId} | {sessionId}) because the worker's
- *   scopeFromArgs() reads args.conversationId / args.sessionId directly.
+ *   flattened into args ({conversationId}) because the worker's scopeFromArgs()
+ *   reads args.conversationId directly. The actions on a conversation (Resume,
+ *   Export, Rename, Open project folder) are in logs2-actions.ts.
  *
  * LOGS2_NEW_MESSAGES is a PUSH: at registration we subscribe to the supervisor's
  * new-messages fan-out and forward each event to the renderer's webContents
@@ -29,6 +30,7 @@ import { getCodexLogBinder } from '../logging/codex-log-binder'
 import { detectOldLogArtifacts, executeWipe } from '../logging/logs-wipe'
 import { logInfo, logError } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
+import { registerLogs2Actions } from './logs2-actions'
 import { onRendererLeave } from './renderer-leave'
 
 // ---------------------------------------------------------------------------
@@ -180,6 +182,9 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     const rows = await q('clear-all', {})
     return rows[0] ?? { deletedRuns: 0, deletedMessages: 0 }
   })
+
+  // The actions on a conversation: what Resume needs, Export, Rename, Open project folder (each by the id alone).
+  registerLogs2Actions(handle, q, getWindow)
 
   // Session rename: update the display label on the session's latest run so the
   // logs/history tab reflects the custom work name durably. Fire-and-forget post

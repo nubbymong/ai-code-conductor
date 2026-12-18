@@ -18,7 +18,7 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
-import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../shared/logs-conversations'
+import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, PlacedHit, ResumeTarget } from '../shared/logs-conversations'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -488,6 +488,10 @@ export interface ElectronAPI {
   logs2: {
     conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => Promise<ConversationGroups>
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
+    resumeTarget: (args: { conversationId: number }) => Promise<ResumeTarget | null>
+    exportConversation: (args: ExportRequest) => Promise<ExportResult>
+    renameConversation: (args: { conversationId: number; name: string }) => Promise<{ title: string } | null>
+    openProjectFolder: (args: { conversationId: number }) => Promise<OpenFolderResult>
     outline: (args: { conversationId: number }) => Promise<ConversationOutline>
     conversation: (args: { conversationId: number }) => Promise<ConversationDetail | null>
     conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
@@ -1437,6 +1441,10 @@ const electronAPI: ElectronAPI = {
     conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_GROUPS, args),
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) =>
       ipcRenderer.invoke(IPC.LOGS2_CONVERSATIONS, args),
+    resumeTarget: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_RESUME_TARGET, args),
+    exportConversation: (args: ExportRequest) => ipcRenderer.invoke(IPC.LOGS2_EXPORT, args),
+    renameConversation: (args: { conversationId: number; name: string }) => ipcRenderer.invoke(IPC.LOGS2_RENAME_CONVERSATION, args),
+    openProjectFolder: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, args),
     outline: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_OUTLINE, args),
     conversation: (args: { conversationId: number }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION, args),
     conversationForSession: (args: { sessionId: string }) => ipcRenderer.invoke(IPC.LOGS2_CONVERSATION_FOR_SESSION, args),

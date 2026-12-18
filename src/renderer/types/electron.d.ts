@@ -62,8 +62,8 @@ import type {
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 import type { AgentToolsInUse } from '../../shared/agent-tools'
-import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, PlacedHit } from '../../shared/logs-conversations'
-export type { ConversationBy, ConversationDetail, ConversationDetailFacts, ConversationFileCount, ConversationToolCount, ConversationGroup, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, LogsNewMessages, OutlineItem, PlacedHit } from '../../shared/logs-conversations'
+import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, PlacedHit, ResumeTarget } from '../../shared/logs-conversations'
+export type { ConversationBy, ConversationDetail, ConversationDetailFacts, ConversationFileCount, ConversationToolCount, ConversationGroup, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportFormat, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, OutlineItem, PlacedHit, ResumeTarget } from '../../shared/logs-conversations'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -513,6 +513,14 @@ export interface ElectronAPI {
     conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => Promise<ConversationGroups>
     /** One page of a group, newest first; `before` is the last row of the page before. */
     conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
+    /** What a new tab needs to resume the conversation (never a path of a file); null when there is no such conversation. */
+    resumeTarget: (args: { conversationId: number }) => Promise<ResumeTarget | null>
+    /** Markdown or JSON through main's save dialog, Copy text on the clipboard, or every conversation as Markdown into a folder main asks for. */
+    exportConversation: (args: ExportRequest) => Promise<ExportResult>
+    /** The reader's own name for the conversation (empty clears it); the title it has now, or null when there is none. */
+    renameConversation: (args: { conversationId: number; name: string }) => Promise<{ title: string } | null>
+    /** Opens the folder the conversation lives in, when it is still one on this computer. */
+    openProjectFolder: (args: { conversationId: number }) => Promise<OpenFolderResult>
     /** Where one conversation's prompts stand, and where a run took it up again, each in reading order. */
     outline: (args: { conversationId: number }) => Promise<ConversationOutline>
     /** The facts (counted over the rows that are shown), the Tools and the Files of one conversation; null when there is none. */
