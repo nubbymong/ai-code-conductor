@@ -5,7 +5,7 @@
 // the fall-back), by the proxy's mirror of the child in main, and by the signals
 // module's ring for a session its holder passes events for. At most 8 MB a
 // session, 200 MB at 25 sessions, for one reader whose only question is "has this
-// session sent any event?" (CodexCanvasNotices). Every event also went whole to
+// session sent any event?" (the canvas page's turn-events notice). Every event also went whole to
 // the window, where the only reader wants three fields.
 //
 // After: nothing keeps an event. One set in the signals module answers the one
@@ -342,14 +342,14 @@ describe('has this session sent any event: the one question (hooksHeard)', () =>
 describe('what the parts of main that act on an event still get: it whole, redacted first, on both paths', () => {
   /** The payload field each reader of main uses (attention-source: notification_type;
    *  effort-tracker: effort.level, transcript_path; channel-rules: notification_type;
-   *  the Watchdog: the StopFailure's error; the Codex start: source + transcript_path),
+   *  the Watchdog: the StopFailure's error; the second provider's start: source + transcript_path),
    *  with a secret beside it that must never arrive. */
   const CASES: Array<{ reader: string; body: Record<string, unknown>; field: (p: Record<string, unknown>) => unknown; want: unknown }> = [
     { reader: 'the attention source and the rules engine (notification_type)', body: { hook_event_name: 'Notification', notification_type: 'permission_prompt' }, field: (p) => p.notification_type, want: 'permission_prompt' },
     { reader: 'the effort tracker (effort.level)', body: { hook_event_name: 'UserPromptSubmit', effort: { level: 'high' } }, field: (p) => (p.effort as { level?: string })?.level, want: 'high' },
     { reader: "the effort tracker's session start (transcript_path)", body: { hook_event_name: 'SessionStart', transcript_path: 'C:\\Users\\someone\\.claude\\projects\\x\\abc.jsonl' }, field: (p) => p.transcript_path, want: 'C:\\Users\\someone\\.claude\\projects\\x\\abc.jsonl' },
     { reader: "the Watchdog's StopFailure (error)", body: { hook_event_name: 'StopFailure', error: 'overloaded_error' }, field: (p) => p.error, want: 'overloaded_error' },
-    { reader: "the Codex start (source and transcript_path)", body: { hook_event_name: 'SessionStart', source: 'startup', transcript_path: 'C:\\codex\\rollout-1.jsonl' }, field: (p) => [p.source, p.transcript_path], want: ['startup', 'C:\\codex\\rollout-1.jsonl'] },
+    { reader: "the second provider's start (source and transcript_path)", body: { hook_event_name: 'SessionStart', source: 'startup', transcript_path: 'C:\\other\\rollout-1.jsonl' }, field: (p) => [p.source, p.transcript_path], want: ['startup', 'C:\\other\\rollout-1.jsonl'] },
   ]
 
   for (const path of ['the gateway', 'the session helper'] as const) {
