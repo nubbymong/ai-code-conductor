@@ -415,7 +415,9 @@ are not those of a desktop; Windows only.
 ## What draws the window (2.1.3-beta.40, DRAW40)
 
 `run-matrix.cjs --drawing` (or `perf_parts: drawing` in a CI dispatch: one leg for every build in turn on one
-runner, once) says why the window draws while tabs work. It runs the probes' load at 1 and at 10 busy tabs and reads:
+runner, once) says why the window draws while tabs work. The drawing part runs only on a GitHub-hosted Windows runner
+(it changes the running window and takes minutes of a runner: the Hyper-V test VM that runs the rest of the harness is
+refused). It runs the probes' load at 1 and at 10 busy tabs and reads:
 
 - the window as it is, with a trace of it: `cdp-sample.cjs traceWindow` records Chromium's own trace over the debug
   port for 10 seconds, and `lib/drawing.cjs` turns it into counts and milliseconds a second by kind (frames, style,
@@ -424,24 +426,35 @@ runner, once) says why the window draws while tabs work. It runs the probes' loa
   read from it. The trace itself is never written: only the summary is kept, and a node is named by its tag, its
   classes and its `data-ux-id` or `data-testid`, never by its text, its id or its title;
 - then one suspect taken away at a time in the running app, each for one window between two readings of the window as it
-  is: the cards' context meters held still, no transitions and animations, reduced motion, no shadows, filters, blends
-  and masks, and the terminal, the sidebar, the title bar, the tab row, or the command bar and status strip hidden (the part keeps its
-  size, so the terminal keeps its grid). The page is put back as it was after each. A build without the part is said to
-  have none, and that switch is not read.
+  is: the cards' context meters held still, the meters kept to a whole percent, no transitions and animations, reduced
+  motion, no shadows, filters, blends and masks, and the terminal, the sidebar, the title bar, the tab row, or the command bar
+  and status strip hidden (the part keeps its size, so the terminal keeps its grid). The page is put back as it was after
+  each. A build without the part is said to have none, and that switch is not read; a switch that could not be put on is an
+  error of its run, and the run goes on with the next.
 
 A switch counts only when it moves the window's and the GPU process's processor together by more than the two readings
 on either side of it differ, and by more than a point. The table at the top of the output puts the builds side by side
 at each count of tabs. Its processor figures compare only within one leg, like the probes'; its counts, the frames and
-layouts a second, do not depend on the processor and compare with any run of the same load, so they are the ones a later
+layouts a second, follow the load and the display's refresh rate rather than the processor, so they are the ones a later
 build is held to. A frame made is one the window's main thread styled, laid out, painted and committed; a frame drawn is
-one whose picture differed. A change too small to move a pixel makes frames and draws none, so both are in the table.
+one whose picture differed. A change too small to move a pixel makes frames and draws none, so both are in the table (and
+both are columns of the switch table: taking the card effects away halved the frames drawn and left the frames made).
 
-The probes count the same two things in their busy windows, so every table for stable has a section "How often the window
-draws": the frames made and the layouts a second at 1 and 10 working tabs, with a line that names each build that is over
-the first one by more than a tenth. That line is the sign to run this part.
+The probes count the same things in their busy windows (a 20 second trace after each; the drawing part's own readings are
+4 seconds, set against the readings either side), so every table for stable whose builds ran the probes has a section
+"How often the window draws": the frames made, the frames drawn and the layouts a second at 1 and 10 working tabs, with a
+guard under it. The guard holds each build to 2.1.2 when it is in the table (else to the first build) and names a count
+that is over it by more than a tenth, by more than two a second and by more than the spread of either build's runs. A
+pair with no reading on either side is not judged, and the line says so ("Not read, so not judged"): "No build draws more"
+is said only of the pairs that were read, and a table that read no count says the guard could not run. The result is also
+in stable-notes.json (`table.drawGuard`: against, more, unread, judged). Counts follow the load and the display's refresh
+rate rather than the processor, so they compare across the builds of one table; where the builds' probes ran on different
+processors the guard says it is a pointer, not a verdict. That line is the sign to run this part.
 
-    node scripts/perf/run-matrix.cjs --drawing --app-version <v>                    # about 70 minutes
-    node scripts/perf/run-matrix.cjs --drawing --draw-switches none --app-version <v>  # the counts and the traces only
+It is run from a dispatch, never by hand on a desktop:
+
+    gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_parts=drawing -f perf_builds=2.1.2,candidate -f windows_installer=true
+    (add -f perf_quick=true to see that it runs: about 35 minutes for one build, and not to be quoted)
 
 ## Reading a closed page (2.1.3-beta.39, TK1)
 
