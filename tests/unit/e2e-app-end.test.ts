@@ -210,3 +210,13 @@ describe('the close helper', () => {
     expect(readFileSync(resolve(__dirname, '../e2e/helpers/app-end.ts'), 'utf8')).not.toMatch(/process\.kill|\.kill\(|Stop-Process/)
   })
 })
+
+describe('the real-process test', () => {
+  it('reads the process list with a limit of its own, well over the end\'s: a runner under 600 test workers took longer than the end\'s limit (CI run 50190705036, windows-2025)', () => {
+    // tests/unit/e2e-app-end-processes.test.ts is host-quarantined, so only its text is read here. It pins what the reading names, not how fast the list answers.
+    const src = readFileSync(resolve(__dirname, 'e2e-app-end-processes.test.ts'), 'utf8')
+    const own = /list: \(\) => listRunning\((\d[\d_]*)\)/.exec(src)
+    expect(own, 'the real-process test hands readAppEnd its own list').not.toBeNull()
+    expect(Number(own![1].replace(/_/g, ''))).toBeGreaterThanOrEqual(END_LIST_LIMIT_MS * 5)
+  })
+})
