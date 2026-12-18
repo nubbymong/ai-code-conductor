@@ -3,13 +3,14 @@
 **What changed.** The settings file of a held Claude Code session (`switchHooksToHelper`, local and
 on a host) now names the helper's hook mode as a program and its arguments (`command` = the
 helper, `args` = `hook --store <store> --session <id>`, no shell) when the Claude Code the tab will
-run is known to be 2.1.139 or later. Claude Code 2.1.139 and later start such an entry themselves;
+run is known to be at least `HOOK_ARGS_MIN_CLAUDE` (2.1.278: the larger of 2.1.139, from which Claude Code starts such an entry itself,
+and the oldest Claude Code the app has proved). Claude Code 2.1.139 and later start such an entry themselves;
 on Windows that takes a hook event from four processes (Git's launcher, Git's bash, the helper, its
 console host) to two, and on macOS and Linux from two to one. Anything else keeps the command string
 byte for byte: a Claude Code the app has not read yet, one that does not read as a version, an older one,
 and a container tab (its Claude Code is the container's own). A Claude Code before 2.1.139 does not know
 `args`: it would start the helper with no mode, which exits 2 and refuses every tool call, so the program
-form is written only for a version known to be at least 2.1.139 (`HOOK_ARGS_MIN_CLAUDE`,
+form is written only for a version known to be at least that floor (`HOOK_ARGS_MIN_CLAUDE`,
 `helper-hook-commands.ts`; `compareVersions` counts a text that is no version as older than all).
 The status line command and the other provider's hook path are not touched.
 
@@ -80,13 +81,19 @@ exists is the SSH radius (not touched); a cached older version errs to the safe 
 host is its record's, so a host whose Claude Code was downgraded after its last Check would get a
 program form it cannot read: the Check refreshes the record. The local side has the same window:
 `peekClaudeCliVersion` keeps the version it first read for the whole run (`ensureClaudeCliVersion` returns
-at once when it holds one), so a Claude Code downgraded below 2.1.139 while the app runs gets a held tab the
+at once when it holds one), so a Claude Code downgraded below 2.1.139 while the app runs (after the run read 2.1.278 or later) gets a held tab the
 program form from a CLI that does not know `args` (the helper starts with no mode and exits 2, which refuses
 every tool call on macOS and Linux; on Windows the path fails in bash with 127 and the events are lost).
-The app's own preflight blocks versions under 2.1.278 (`CLAUDE_MIN_MANAGED_CLI_VERSION`), and the real CLI
-is proved in CI at 2.1.278 and at the newest only, so 2.1.139 to 2.1.277 rests on Claude Code's
-documentation. Setting `HOOK_ARGS_MIN_CLAUDE` to the larger of 2.1.139 and 2.1.278 would cost nothing and
-close that gap; it changes a constant the plan names, so it is left for the orchestrator's decision. No other case reaches the program form from a CLI that cannot read it: no launch uses a
+**Decided at the merge (the orchestrator):** `HOOK_ARGS_MIN_CLAUDE` is the larger of 2.1.139 and the app's
+proved minimum (`CLAUDE_MIN_MANAGED_CLI_VERSION`, 2.1.278: the app's preflight blocks versions under it and the
+real CLI is run in CI at 2.1.278 and at the newest only), so a Claude Code between the two, which knows `args` by
+its documentation and which the app has not proved, gets the shell form. The value is written out in
+`helper-hook-commands.ts`, not imported: the WP1 boundaries refuse the import (R4, a new deep import into the Claude
+package; R2, Codex's hook path reaches that file, so Codex would then reach the Claude package), so
+`session-hooks-helper-block.test.ts` pins it to the larger of the two, and a raise of the app's minimum fails that test
+until the constant follows. Red first: that pin and the new test of a version between the two (2.1.139 to 2.1.277)
+failed against 2.1.139 and went green with 2.1.278; the tests that wrote the program form with 2.1.139 now use the
+floor. The downgrade window above is unchanged (the version is read once a run). No other case reaches the program form from a CLI that cannot read it: no launch uses a
 legacy pin (`pinnedCli` is never set), an unread or unparseable version gets the shell form, and a container
 tab's record has no version. `RemoteLaunchMachine` is left alone: the
 launch takes the record's two fields through a local intersection type. The hooks window of the pairs is the
@@ -99,7 +106,7 @@ Windows only (machine-cpu.ps1).
 and the README screenshots need nothing: no screen, no setting and no workaround is added.
 
 **Left for PR 2 and PR 3.** The process start itself: each event still starts the helper once (two
-processes on Windows, one elsewhere). A Claude Code before 2.1.139 and one the app has not read yet keep the shell form
+processes on Windows, one elsewhere). A Claude Code before 2.1.278 and one the app has not read yet keep the shell form
 (four processes an event on Windows, two elsewhere); a container tab keeps it too (its Claude Code is the container's own,
 in Linux: a shell and the helper, two). Tabs restored at the app's start, before the boot `--version` probe has answered,
 are the usual case of "not read yet": each keeps the shell form for its whole life, so the gain is cut by as many tabs as
@@ -111,7 +118,7 @@ probes (below), which is where PR 2 and PR 3 are judged.
 **Measured: run 50149882376 (head 1a1ff14d3), three builds: 2.1.2, 2.1.3-beta.39 and this candidate.** Each build ran
 two probes runs and one day on windows-2025 runners, in one dispatch; the probes of the three builds ran on one processor
 type (AMD EPYC 7763, 2445 MHz, 4 logical CPUs), so their processor figures compare with each other and with nothing from another
-dispatch. Defender's setting read off (the run's reading was the setting, `Get-MpPreference`; its live state was not read) in every hooks window. The stable table's rows are starred: the spread of each is a quarter
+dispatch. Defender's setting read off (the run's reading was the setting, `Get-MpPreference`; its live state was not read) in every hooks window; with Defender's live check off, the per-event costs here read lower than on a user's PC (P16 put Defender at about 20 ms an event), and the GO verdict below holds either way, since Defender only adds cost. The stable table's rows are starred: the spread of each is a quarter
 of its mean or more, so they are readings, not figures to quote in public text. Every number below is from that run's files
 (the stable notes, each folder's `report.json`, the hooks windows' `machine-cpu`, `samples` and `window` files, the day's start trace).
 
@@ -163,7 +170,7 @@ holder 4.0 and 3.9 (2.1.2 has none); main 20.0, 21.5 and 20.4 (+0 to +1.5). That
 The candidate reads 737 (every pair 319 or more), over the line by a factor of four to sixteen on any pair taken (ten on the mean): **GO for PR 2 and PR 3.** (The estimate in the brief was about 410.)
 
 **Open points from the measurement (named, not fixed here).**
-- A. The window and graphics gap at ten working tabs with no hook event: about +62 points of one core over 2.1.2, equal in beta.39 and the candidate (so not from the hook route). Not read further here; it needs its own lane (a per-process comparison of 2.1.2 against beta.39 at the probes' load).
+- A. The window and graphics gap at ten working tabs with no hook event: about +62 points of one core over 2.1.2, equal in beta.39 and the candidate (so not from the hook route). Not read further here; it needs its own lane (a per-process comparison of 2.1.2 against beta.39 at the probes' load). Cause and fix since, in that lane: DRAW40 found the sidebar meters' transitions restarting on every status line, and its PR 2 makes them move by whole percents, building on `perf/b40-meter-whole-percent`; the figure for it is DRAW40's to publish, not this fragment's.
 - B. In beta.39 the window process rose with the hook events on in all four pairs (+0.08 to +0.24 cores, and the other Electron processes +0.05 to +0.15); in 2.1.2 the window read -0.04 to +0.04 (the other Electron processes -0.01 to +0.07) and in the candidate -0.07 to +0.20 with mixed signs (the others -0.02 to +0.03). Whether the window does extra work for each hook event in beta.39 (what `hooks:event` costs it), and why the candidate does not show it, is not read.
 - C. The start trace under-counts (above), so the day's "processes started an hour" is a floor. A trace that does not lose events (or the stand-in's own count of the processes it started) is needed before that row is quoted as a count.
 - D. The 2.1.2 probes 1 window at 10 working tabs holds the app's own figure, not cycle counts (`a`); its spread (9.0) is the largest of the three builds'.
@@ -179,4 +186,13 @@ change no number and no code the run measured.**
 - Promise P8 on the new route: the real-CLI case now has the program print, for a prompt only, the one line the hook mode prints to hand decisions over, and the stand-in model says whether it reached the model
   (`tests/integration/hook-handover-lib.ts`; the stand-in's `watch` option, test-only code). In a prove-red dispatch the program prints nothing and the check goes red naming itself.
 - The boot sweep's tests write a file with both forms.
-- Not changed, with the reason: `HOOK_ARGS_MIN_CLAUDE` (a constant the plan names; see the defaults). The hook mode's own answer to a start with no mode (exit 0 instead of 2) is PR 2's.
+- `HOOK_ARGS_MIN_CLAUDE` was not changed by the fix round (a constant the plan names); it was changed at the merge, by the orchestrator's decision (see the defaults). The hook mode's own answer to a start with no mode (exit 0 instead of 2) is PR 2's.
+
+**What the merge changed (the recheck's findings and the orchestrator's rulings).**
+- `HOOK_ARGS_MIN_CLAUDE` is 2.1.278, the larger of 2.1.139 and the app's proved minimum (see the defaults); the What's New line and `CHANGELOG.md` say 2.1.278.
+- The folder report's heading says `hook events at a rate that was not read` where the run record has no rate (it printed `?`; only a record from before `newRunRec` reaches it). The manager's count lines say the launches were `written without the program form`: the count is of the launches asked while the version was not known, so one whose switch was then refused, and which stayed on the gateway, is in it too.
+- Defender's live check: the reading above now says the per-event costs read lower than on a user's PC where it is off (the recheck's finding).
+- Open point A has its cause and its fix (DRAW40, above).
+- DRAW40 PR 1 (the drawing part of the measurement: `scripts/perf` `run-matrix.cjs`, `report.cjs`, `README.md` and `lib/probes.cjs`) is not in this branch yet. It merges later with its PR 2 and resolves against this lane's changes to the same files then; nothing of it was taken here.
+
+**CI at the tip (ee43541b3), which run to read.** Run 50198965632 is the full plan the orchestrator dispatched on the tip (windows_tests, remote_helper_e2e, perf_measure and claude_rc_version 2.1.352): green in every job that ran (35 passed, 21 skipped by the workflow's own conditions, none failed): Test parts 1 to 4 on windows-2025 and on windows-11-arm, Build and native tests on both, Remote helper e2e on all six systems, Claude Code CLI minimum and rc on Windows, macOS and Linux, Codex CLI minimum and pinned, Changelog in sync, and the Perf measure plan, day legs, probes leg and table. Its perf legs measured the two baseline builds only (2.1.2 and 2.1.3-beta.39: the plan's matrix names no candidate), so the tip's harness (`newRunRec`, `machine-cpu.ps1`) ran in the probes leg's four hooks-n10 runs (two builds, two rounds); the candidate's own figures are the reading of run 50149882376 below. Run 50195929745 is the tests alone (windows_tests and claude_rc_version 2.1.352) and is green. Run 50195998807 is the deliberate prove-red of the real-CLI case (all six legs red, by design) and is not a result: a reader that takes the newest run on the branch sees red.
