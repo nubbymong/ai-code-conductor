@@ -1206,6 +1206,33 @@ describe('useWindowedTurns: fills, and where following comes back (LOGS40 second
     expect(result.current.loadingOlder).toBe(false)
   })
 
+  it('an older page asked for at two pages that lands on three lets the newest go: the end is no longer held, and following ends with it', async () => {
+    DATA = rowsTo(500)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.loadOlder() })
+    await flush()
+    expect(result.current.pageCount).toBe(2)
+    expect(result.current.follow).toBe(true)
+    const slow = held()
+    readMessages.mockImplementationOnce(() => slow.answer)
+    let older: Promise<void> = Promise.resolve()
+    act(() => { older = result.current.loadOlder() }) // asked at two pages: nothing would go
+    // while it is on its way, live rows come and the window joins them: three pages, the same oldest row
+    DATA = rowsTo(650)
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 150, conversationId: 1 }) })
+    await flush()
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(idxs(result)[0]).toBe(100)
+    expect(result.current.follow).toBe(true)
+    await act(async () => { slow.release(DATA.slice(0, 100)); await older })
+    await flush()
+    expect(idxs(result)[0]).toBe(0)
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(result.current.atEnd).toBe(false) // a fourth page: the newest went
+    expect(result.current.follow).toBe(false) // so the reader no longer follows an end the window does not hold
+  })
+
   it('a newer page asked for at two pages that lands after an older page made three lets the oldest go, and says so', async () => {
     DATA = rowsTo(1000)
     const { result } = renderHook(() => useWindowedTurns(SCOPE))
