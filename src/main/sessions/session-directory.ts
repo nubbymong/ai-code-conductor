@@ -709,6 +709,8 @@ export function runEndSettled(run: Run): void {
 export function awaitedEndOf(id: string): AwaitedEnd | null { return records.get(id)?.awaitedEnd ?? null }
 /** The runs of the tab that are no longer its process and have not reported their exit. */
 export function endingRuns(id: string): Run[] { return [...(records.get(id)?.ending ?? [])] }
+/** The same, for every tab: what a quit's wait for the killed processes' exits reads (process-gone.ts, killedEndsWait). */
+export function allEndingRuns(): Run[] { return [...records.values()].flatMap((r) => [...r.ending]) }
 /** Its process's exit was walked: the run's `ended` is true, a run that is
  *  not its session's any more is `ended` and leaves `ending`, and the record
  *  goes when nothing else holds it. */

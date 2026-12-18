@@ -22,6 +22,7 @@ import type { LocalHandover } from '../../shared/update-handover'
 import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
+import { killedEndsWait } from '../sessions/process-gone'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
 /** The settings (Settings, General, Terminal). The plain terminals' is off
@@ -478,13 +479,23 @@ export function shutdownSessionHelper(): void {
  * answer their ends, then the app exits. Nothing is held when the helper was
  * never switched on this run. Anything still not ended (a terminal that was
  * still starting) ends by its away clock, and the next start ends it too.
+ *
+ * 2.1.3-beta.40 (QSTALL40, issue 808): the same hold also waits, for at most
+ * KILLED_END_WAIT_MS, for the terminals the quit killed on this computer (not
+ * through the helper) to report that they ended, so node-pty's exit call does
+ * not run while Node frees its environment (process-gone.ts, killedEndsWait).
+ * The app exits when both have answered; `killed` is the second wait, given
+ * only by the unit test.
  */
-export function holdQuitForSessionHelper(e: { preventDefault(): void }, exit: () => void = () => app.exit(0)): void {
-  const wait = quitWait
-  if (!wait) return
+export function holdQuitForSessionHelper(e: { preventDefault(): void }, exit: () => void = () => app.exit(0), killed: () => Promise<void> | null = killedEndsWait): void {
+  const waits: Array<Promise<void>> = []
+  if (quitWait) waits.push(quitWait)
   quitWait = null
+  const ends = killed()
+  if (ends) waits.push(ends)
+  if (waits.length === 0) return
   e.preventDefault()
-  void wait.then(exit, exit)
+  void Promise.all(waits).then(exit, exit)
 }
 
 /** The Services row's reading; null when the helper was never switched on this run. */

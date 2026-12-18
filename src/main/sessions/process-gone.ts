@@ -41,10 +41,10 @@
  * table's one question and the main log.
  */
 import type { IPty } from 'node-pty'
-import { logWarn } from '../debug-logger'
+import { logInfo, logWarn } from '../debug-logger'
 import { processGone } from '../process-alive'
 import { heldRows, SESSION_END_BLOCKS, walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
-import { awaitRunEnd, keysHeldBy, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
+import { allEndingRuns, awaitRunEnd, keysHeldBy, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
 /** A killed process's end is waited for this long when its exit is never
  *  reported (node-pty closes the pseudo-console, then kills its processes; on
@@ -267,4 +267,48 @@ export function onQuitGone(proc: IPty, wait: () => void): void {
   const end = processEnd(proc)
   listen(end)
   end.quitWaits.push(wait)
+}
+
+/** 2.1.3-beta.40 (QSTALL40): how long the will-quit hold waits at most for the terminals the quit killed to report their ends. A shell ends 5-50 ms
+ *  after its pseudo-console is closed, so the wait is a moment; one that does not (a process node-pty never reports) must not hold a quit, so the
+ *  hold lets go at this bound, the session helper's own wait (1.5 s) being the longer. */
+export const KILLED_END_WAIT_MS = 1_000
+
+/**
+ * What the will-quit hold waits on: the terminals this quit killed (their runs are `ending`: killed, their exit not yet reported). Null when none is
+ * left, so a quit with nothing to wait for is not held. Otherwise a promise that settles when each of them has reported its end, or `limitMs` after
+ * the call, never rejecting.
+ *
+ * Why: node-pty reports a Windows process's end from a thread of its own, queued as a call into JS. A shell that ends just as the app quits has its
+ * call run while Node frees its environment, when JS can no longer run; the call fails, node-addon-api's rethrow fails too, and the process aborts
+ * (exit code c0000409; the same stack in two dumps of one Snap run and a third close of the next). The app cannot change node-pty's C++, and does not
+ * need to: with every killed terminal's exit already reported, no such call is left to run.
+ *
+ * Not waited for: a terminal that runs through the session helper (`throughHelper`, or process id 0 for a remote machine's): its holder reports its end,
+ * within the session helper's own wait, and node-pty has no call of its own for it; and one whose exit cannot be heard (no listener could be added),
+ * which would only run to the bound. Two lines at most are written, at a quit: that it holds, and how it ended.
+ */
+export function killedEndsWait(limitMs: number = KILLED_END_WAIT_MS): Promise<void> | null {
+  const ends = allEndingRuns().map((run) => run.end).filter((end) => !!end.proc.pid && (end.proc as { throughHelper?: boolean }).throughHelper !== true)
+  const exits: Array<Promise<void>> = []
+  let reported = 0
+  for (const end of ends) {
+    let heard!: () => void
+    const exit = new Promise<void>((resolve) => { heard = resolve })
+    try {
+      onQuitGone(end.proc, () => { reported++; heard() })
+      exits.push(exit)
+    } catch { /* its exit cannot be heard: not waited for */ }
+  }
+  if (exits.length === 0) return null
+  const began = Date.now()
+  logInfo(`[quit] holding the quit for ${exits.length} killed terminal(s) to report their ends (at most ${limitMs} ms)`)
+  let timer: NodeJS.Timeout | undefined
+  const bound = new Promise<void>((resolve) => { timer = setTimeout(resolve, limitMs) })
+  return Promise.race([Promise.all(exits).then(() => undefined), bound]).finally(() => {
+    clearTimeout(timer)
+    logInfo(reported === exits.length
+      ? `[quit] all ${exits.length} reported their ends after ${Date.now() - began} ms`
+      : `[quit] ${exits.length - reported} of ${exits.length} had not reported their ends after ${Date.now() - began} ms`)
+  })
 }
