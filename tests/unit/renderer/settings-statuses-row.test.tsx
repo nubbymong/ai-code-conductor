@@ -226,26 +226,30 @@ describe('what a press writes', () => {
 
   // The row reads the choice over the groups that are on, so it can read Always shown while the saved default is still Hidden
   // (the fly-out pinned every group the bar has). A press of the choice it shows writes then, as the page's Continue does in the
-  // same state: the default is what covers a group added later (Codex turned on), so it must follow the row.
+  // same state: the default is what covers a group added later (an assistant switched on), so it must follow the row.
+  const firstAssistant = (on: boolean) => act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, claudeEnabled: on }, isLoaded: true }) })
+
   it('writes the default when the choice it shows is not the default alone, so a group added later follows it', () => {
-    setPins({ '*': false, aicc: true, claude: true })
+    setPins({ '*': false, aicc: true })
+    firstAssistant(false)
     renderGeneral()
     expect(pressed('shown')).toBe('true')
     press('shown')
     expect(pinsNow()).toEqual({ '*': true })
-    act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, codexEnabled: true }, isLoaded: true }) })
-    expect(isPinned(pinsNow(), 'codex'), 'the group Codex adds is on the bar').toBe(true)
+    firstAssistant(true)
+    expect(isPinned(pinsNow(), 'claude'), 'the group an assistant adds is on the bar').toBe(true)
     expect(pressed('shown')).toBe('true')
   })
 
   it('writes Hidden the same way over a default that still says Always shown', () => {
-    setPins({ '*': true, aicc: false, claude: false })
+    setPins({ '*': true, aicc: false })
+    firstAssistant(false)
     renderGeneral()
     expect(pressed('hidden')).toBe('true')
     press('hidden')
     expect(pinsNow()).toEqual({ '*': false })
-    act(() => { useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, codexEnabled: true }, isLoaded: true }) })
-    expect(isPinned(pinsNow(), 'codex'), 'the group Codex adds is folded').toBe(false)
+    firstAssistant(true)
+    expect(isPinned(pinsNow(), 'claude'), 'the group an assistant adds is folded').toBe(false)
     expect(pressed('hidden')).toBe('true')
   })
 
@@ -352,6 +356,6 @@ describe('what the row selects from the store', () => {
     expect(start, 'TitleBarStatusesField is in SettingsPage.tsx').toBeGreaterThan(-1)
     const body = src.slice(start, src.indexOf('\n}\n', start))
     expect(body).toMatch(/statusGroupIdsOn\(s\.settings\)\.join\(','\)/)
-    expect(body).not.toMatch(/claudeEnabled|codexEnabled/)
+    expect(body).not.toMatch(/\w+Enabled\b/)
   })
 })
