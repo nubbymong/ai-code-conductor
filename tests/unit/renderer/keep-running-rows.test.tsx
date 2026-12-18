@@ -1,0 +1,501 @@
+// @vitest-environment jsdom
+/**
+ * QWARN40 (the owner's decision of 18 Dec 2026): "Users should be ending their own sessions gracefully via a prompt ...
+ * We should detect its running and warn the user they should end it first." The close dialog (KeepRunningDialog: Close
+ * the app, Update and restart) lists each session that is working or holds background tasks, and that the close would
+ * end, as a full-width row: its name and machine, its state chip (the Restart warning's words), Tell session (the
+ * approved Restart v2 action, its words adapted to closing) and Go to tab. Nothing waits on Tell; the rows stay live;
+ * Close all and Keep running go on at once, rows or no rows (that is "quit anyway": no third button).
+ *
+ * The rows are built from lib/sessionSign.ts (the screen, the footer's count, output moving, the Watchdog's flag),
+ * never from session.status, which nothing in the app ever sets to 'working'.
+ *
+ * Mutants this must catch: a row built from session.status; a kept tab listed; Tell awaited before a close, or a
+ * close made by Tell; the closing text changed by a word; focus moved on a live change; a row that goes away when its
+ * session goes idle; Tell writing the Restart control's told mark; a third "Quit anyway" button; a sentence on screen.
+ */
+import React from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { sentenceProblems } from '../../helpers/no-sentence'
+import * as S from '../shared/claude-screens'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as any).__APP_VERSION__ = '2.1.3-beta.40'
+
+const h = React.createElement
+const { default: KeepRunningDialog, KEEP_RUNNING_WORDS, CHIPS_MAX } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
+const { useActiveStore } = await import('../../../src/renderer/stores/activeStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useRestartFlowStore } = await import('../../../src/renderer/stores/restartFlowStore')
+const { useCloseTellStore } = await import('../../../src/renderer/stores/closeTellStore')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+const { RESTART_WORDS, tellWords } = await import('../../../src/renderer/lib/restartControl')
+const { MACHINE_ACTIONS } = await import('../../../src/shared/machine-reason-words')
+const { GO_TO_SESSION_EVENT } = await import('../../../src/renderer/lib/goToSession')
+composeRendererProviders()
+
+const CLOSING_TEXT = 'Closing soon: stop background agents, write a resume prompt, then say ready.'
+const POINTER = String.fromCharCode(0x276f)
+const RULE = S.plain(String.fromCharCode(0x2500).repeat(100))
+const readyWith = (...footer: string[]) => [S.plain(`${POINTER} add a hello script`), S.plain(''), RULE, S.plain(POINTER), RULE, ...footer.map(S.plain), S.plain('')]
+const TWO_TASKS = readyWith('  ? for shortcuts   2 background tasks')
+
+const A = { id: 'a', createdAt: 1, sessionType: 'local', provider: 'claude', label: 'App Dev', identityColorKey: 'mauve' }
+const B = { id: 'b', createdAt: 2, sessionType: 'local', provider: 'claude', label: 'Docs', identityColorKey: 'rose' }
+const C = { id: 'c', createdAt: 3, sessionType: 'local', provider: 'codex', label: 'Review', identityColorKey: 'pink' }
+const DID = 'd'.repeat(32)
+const KEPT = { id: 'k', createdAt: 4, sessionType: 'ssh', provider: 'claude', label: 'Voice Harness', customName: 'Voice', identityColorKey: 'slate-blue', remoteDid: DID, sshConfig: { host: 'rocky.lan', port: 22, username: 'ops', detachable: true }, remoteVia: 'helper' }
+const SHELL = { id: 's', createdAt: 5, sessionType: 'local', shellOnly: true, label: 'Shell' }
+
+/** What each tab's terminal shows now; a test changes it and the dialog's next read sees it. */
+const screens: Record<string, unknown> = {}
+const unregister: Array<() => void> = []
+const registered = new Set<string>()
+function show(id: string, rows: unknown): void {
+  screens[id] = rows
+  if (registered.has(id)) return
+  registered.add(id)
+  unregister.push(registerScreenReader(id, () => (screens[id] as never) ?? null))
+}
+
+const calls = { submit: vi.fn(), cancelClose: vi.fn(), allowClose: vi.fn(), gracefulExit: vi.fn(), sessionsKept: vi.fn() }
+let container: HTMLDivElement
+let root: Root
+let on: { keep: ReturnType<typeof vi.fn>; all: ReturnType<typeof vi.fn>; cancel: ReturnType<typeof vi.fn> }
+
+beforeEach(() => {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  ;(window as any).matchMedia = (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+  for (const k of Object.keys(screens)) delete screens[k]
+  registered.clear()
+  Object.values(calls).forEach((f) => f.mockReset())
+  calls.submit.mockResolvedValue({ outcome: 'sent' })
+  calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+  ;(window as any).electronAPI = {
+    pty: { submitPrompt: calls.submit },
+    window: { cancelClose: calls.cancelClose, allowClose: calls.allowClose },
+    session: { gracefulExit: calls.gracefulExit },
+    update: { getVersion: async () => '2.1.3-beta.40', sessionsKept: calls.sessionsKept },
+  }
+  useActiveStore.setState({ activeIds: new Set(), subflowIds: new Set() })
+  useHostAccountsStore.setState({ machines: [{ did: DID, name: 'rocky-box (ops@rocky.lan:22)', target: 'ops@rocky.lan:22', label: 'rocky-box' }], loaded: true } as never)
+  useRestartFlowStore.setState({ told: {}, warning: {} })
+  useCloseTellStore.setState({ told: {} })
+  useSessionStore.setState({ sessions: [A, B, C, KEPT, SHELL] } as never)
+  on = { keep: vi.fn(), all: vi.fn(), cancel: vi.fn() }
+})
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  document.body.innerHTML = ''
+  for (const u of unregister.splice(0)) u()
+  vi.useRealTimers()
+  delete (window as any).electronAPI
+})
+
+async function open(mode: 'close' | 'update', tabs: unknown[]): Promise<void> {
+  await act(async () => { root.render(h(KeepRunningDialog, { mode, tabs: tabs as never, onKeepRunning: on.keep, onCloseAll: on.all, onCancel: on.cancel })) })
+  await act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve() })
+}
+const byTest = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const all = (id: string) => [...container.querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[]
+const rows = () => all('keep-running-row')
+const rowOf = (id: string) => rows().find((r) => r.getAttribute('data-session-id') === id)!
+const part = (id: string, what: string) => rowOf(id).querySelector(`[data-testid="keep-running-row-${what}"]`) as HTMLElement
+const active = () => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? null
+const click = (el: HTMLElement) => act(() => { el.click() })
+const tick = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms) }) }
+
+describe('no row: today\'s dialog', () => {
+  it('a close with nothing working is exactly today\'s: no rows, Keep running focused, no danger tint', async () => {
+    show('a', S.READY)
+    await open('close', [A, B])
+    expect(byTest('keep-running-rows')).toBeNull()
+    expect(rows()).toHaveLength(0)
+    expect(all('keep-running-chip')).toHaveLength(2)
+    expect(active()).toBe('close-dialog-save')
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(false)
+    expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Close all', 'Cancel', 'Keep running'])
+  })
+
+  it('session.status "working" alone makes no row', async () => {
+    useSessionStore.setState({ sessions: [{ ...A, status: 'working' }, B, C, KEPT, SHELL] } as never)
+    show('a', S.READY)
+    await open('close', [{ ...A, status: 'working' }, B])
+    expect(rows()).toHaveLength(0)
+  })
+
+  it('a Terminal only tab is never a row, whatever moves in it', async () => {
+    useActiveStore.setState({ activeIds: new Set(['s']) })
+    await open('close', [A, SHELL])
+    expect(rows()).toHaveLength(0)
+  })
+})
+
+describe('a session that works, or holds background tasks, is a row', () => {
+  it('working: a full-width row with its name, machine and state chip, and Tell session and Go to tab; the chip is toned', async () => {
+    show('a', S.BUSY)
+    show('b', S.READY)
+    await open('close', [A, B])
+    expect(rows()).toHaveLength(1)
+    expect(byTest('keep-running-rows')!.getAttribute('role')).toBe('list')
+    expect(rows()[0].getAttribute('role')).toBe('listitem')
+    expect(part('a', 'name').textContent).toBe('App Dev')
+    expect(part('a', 'machine').textContent).toBe('Local')
+    const chip = part('a', 'state')
+    expect(chip.textContent).toBe('working')
+    expect(chip.classList.contains('restart-chip')).toBe(true)
+    expect(chip.getAttribute('data-kind')).toBe('state')
+    expect(chip.getAttribute('data-tone')).toBe('working')
+    expect(part('a', 'tell').textContent).toBe('Tell session')
+    expect(part('a', 'goto').textContent).toBe('Go to tab')
+    // The session that is not a row is a chip, as today; the row is not also a chip.
+    expect(all('keep-running-chip').map((c) => c.querySelector('[data-testid="keep-running-chip-name"]')!.textContent)).toEqual(['Docs'])
+  })
+
+  it('idle with background tasks: the chip says so, untoned, and the row is the same', async () => {
+    show('a', TWO_TASKS)
+    await open('close', [A, B])
+    expect(rows()).toHaveLength(1)
+    expect(part('a', 'state').textContent).toBe('idle + 2 background tasks')
+    expect(part('a', 'state').hasAttribute('data-tone')).toBe(false)
+  })
+
+  it('a Codex session that works is a row that says working and never a count', async () => {
+    const P = String.fromCharCode(0x203a)
+    const DOT = String.fromCharCode(0xb7)
+    const codexBusy = [{ text: `${P} Ask Codex to do anything`, typed: P }, { text: '', typed: '' }, { text: `  gpt-5.5 medium ${DOT} C:\\dev\\demo`, typed: `  gpt-5.5 medium ${DOT} C:\\dev\\demo` }, { text: '  tab to queue message', typed: '  tab to queue message' }]
+    show('c', codexBusy)
+    await open('close', [C, A])
+    expect(rows()).toHaveLength(1)
+    expect(part('c', 'state').textContent).toBe('working')
+  })
+
+  it('output moving, with no screen to read, is working; the Watchdog\'s flag too', async () => {
+    useActiveStore.setState({ activeIds: new Set(['a']), subflowIds: new Set(['b']) })
+    await open('close', [A, B])
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
+    expect(part('a', 'state').textContent).toBe('working')
+    expect(part('b', 'state').textContent).toBe('working')
+  })
+
+  it('the first reading is before the first paint: the dialog never opens on Keep running and then moves', async () => {
+    show('a', S.BUSY)
+    act(() => { root.render(h(KeepRunningDialog, { mode: 'close', tabs: [A, B] as never, onKeepRunning: on.keep, onCloseAll: on.all, onCancel: on.cancel })) })
+    // No awaited microtask, no timer: the render's own commit already has the row, and the focus is on its Tell.
+    expect(rows()).toHaveLength(1)
+    expect(active()).toBe('keep-running-row-tell')
+  })
+})
+
+describe('focus, tint, and what is live', () => {
+  it('opens on the first row\'s Tell session; both footer buttons take the danger tint while a row works', async () => {
+    show('a', S.BUSY)
+    show('b', TWO_TASKS)
+    await open('close', [A, B])
+    expect(active()).toBe('keep-running-row-tell')
+    expect(document.activeElement).toBe(part('a', 'tell'))
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(true)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+  })
+
+  it('rows with none working: focus on the first Tell, no tint', async () => {
+    show('a', TWO_TASKS)
+    await open('close', [A, B])
+    expect(active()).toBe('keep-running-row-tell')
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(false)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+  })
+
+  it('every 3 s the rows are read again: a session that goes idle says idle, its row stays, the tint leaves, focus is not moved', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    show('a', S.BUSY)
+    show('b', S.READY)
+    await open('close', [A, B])
+    expect(part('a', 'state').textContent).toBe('working')
+    // The user has moved on to Cancel; a change in the rows must not take the keyboard back.
+    act(() => { byTest('close-dialog-cancel')!.focus() })
+    show('a', S.READY)
+    await tick(3000)
+    expect(part('a', 'state').textContent).toBe('idle')
+    expect(rows()).toHaveLength(1)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(false)
+    expect(active()).toBe('close-dialog-cancel')
+    // And it works again: the row is there to say so.
+    show('a', S.BUSY)
+    await tick(3000)
+    expect(part('a', 'state').textContent).toBe('working')
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+    expect(active()).toBe('close-dialog-cancel')
+  })
+
+  it('a session that starts working after the dialog opened becomes a row, nothing else moves', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    show('a', S.READY)
+    show('b', S.READY)
+    await open('close', [A, B])
+    expect(rows()).toHaveLength(0)
+    expect(active()).toBe('close-dialog-save')
+    show('b', S.BUSY)
+    await tick(3000)
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['b'])
+    expect(active()).toBe('close-dialog-save')
+  })
+
+  it('output that starts moving is a row at once, without waiting for the 3 s read', async () => {
+    await open('close', [A, B])
+    expect(rows()).toHaveLength(0)
+    await act(async () => { useActiveStore.setState({ activeIds: new Set(['a']) }) })
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a'])
+  })
+
+  it('its process ended: the chip says ended, there is no Tell, Go to tab stays, and the tint goes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    expect(part('a', 'tell')).not.toBeNull()
+    useSessionStore.setState({ sessions: [{ ...A, ptyExited: true }, B, C, KEPT, SHELL] } as never)
+    await tick(3000)
+    expect(part('a', 'state').textContent).toBe('ended')
+    expect(part('a', 'tell')).toBeNull()
+    expect(part('a', 'goto').textContent).toBe('Go to tab')
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+  })
+
+  it('the dialog reads nothing and sets no timer once it is gone', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('Tell session', () => {
+  it('types the closing text into that session once, and does nothing else: no close, no cancel, no wait', async () => {
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(calls.submit).toHaveBeenCalledTimes(1)
+    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT })
+    for (const f of [calls.gracefulExit, calls.allowClose, calls.cancelClose, on.keep, on.all, on.cancel]) expect(f).not.toHaveBeenCalled()
+    // Still there, still live: the dialog stays until the user closes it.
+    expect(rows()).toHaveLength(1)
+  })
+
+  it('the closing text is the approved Restart sentence with one word changed', () => {
+    expect(CLOSING_TEXT).toBe(tellWords(null).replace('Restarting soon', 'Closing soon'))
+  })
+
+  it('told: the tick and Told, and the button reads Tell again; the Restart control\'s own told mark is not written', async () => {
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    expect(part('a', 'told')).toBeNull()
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(part('a', 'told').textContent).toBe('Told')
+    expect(part('a', 'tell').textContent).toBe('Tell again')
+    expect(useRestartFlowStore.getState().told).toEqual({})
+    // Again: told again, still one row, and a second prompt is typed.
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(calls.submit).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['typed', 'dropped'])('a prompt %s counts as told (Restart\'s own rule)', async (outcome) => {
+    calls.submit.mockResolvedValue({ outcome })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(part('a', 'told').textContent).toBe('Told')
+  })
+
+  it('not told: a refusal says Not told in the danger colour for 5 s, the button is still Tell session, and nothing else happens', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    calls.submit.mockResolvedValue({ outcome: 'refused' })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(part('a', 'told').textContent).toBe('Not told')
+    expect(part('a', 'told').hasAttribute('data-bad')).toBe(true)
+    expect(part('a', 'tell').textContent).toBe('Tell session')
+    await tick(4999)
+    expect(part('a', 'told')).not.toBeNull()
+    await tick(1)
+    expect(part('a', 'told')).toBeNull()
+    expect(useRestartFlowStore.getState().told).toEqual({})
+    for (const f of [calls.gracefulExit, calls.allowClose, calls.cancelClose, on.keep, on.all, on.cancel]) expect(f).not.toHaveBeenCalled()
+  })
+
+  it('a throw is Not told too', async () => {
+    calls.submit.mockRejectedValue(new Error('no door'))
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(part('a', 'told').textContent).toBe('Not told')
+  })
+
+  it('nothing waits on Tell: Close all and Keep running go at once while a Tell is still on its way', async () => {
+    let finish: (r: unknown) => void = () => {}
+    calls.submit.mockReturnValue(new Promise((r) => { finish = r }))
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    expect(calls.submit).toHaveBeenCalledTimes(1)
+    click(byTest('close-dialog-discard')!)
+    click(byTest('close-dialog-save')!)
+    expect(on.all).toHaveBeenCalledTimes(1)
+    expect(on.keep).toHaveBeenCalledTimes(1)
+    finish({ outcome: 'sent' })
+    await act(async () => { await Promise.resolve() })
+  })
+
+  it('a tab told stays told for its run when the dialog is opened again, and a new run of the tab is not', async () => {
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await open('close', [A, B])
+    expect(part('a', 'told').textContent).toBe('Told')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    useSessionStore.setState({ sessions: [{ ...A, sessionGeneration: 1 }, B, C, KEPT, SHELL] } as never)
+    await open('close', [A, B])
+    expect(part('a', 'told')).toBeNull()
+  })
+})
+
+describe('Go to tab, Close all and Keep running', () => {
+  it('Go to tab cancels the close once, then goes to that session; the dialog is gone', async () => {
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    const seen: unknown[] = []
+    const listener = (e: Event) => { seen.push((e as CustomEvent).detail) }
+    window.addEventListener(GO_TO_SESSION_EVENT, listener)
+    click(part('a', 'goto'))
+    window.removeEventListener(GO_TO_SESSION_EVENT, listener)
+    expect(on.cancel).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual([{ sessionId: 'a', partner: false }])
+    expect(on.all).not.toHaveBeenCalled()
+    expect(on.keep).not.toHaveBeenCalled()
+    expect(calls.submit).not.toHaveBeenCalled()
+  })
+
+  it('Close all and Keep running with rows are today\'s calls, once each, at once; Cancel and Escape are today\'s', async () => {
+    show('a', S.BUSY)
+    show('b', TWO_TASKS)
+    await open('close', [A, B])
+    click(byTest('close-dialog-discard')!)
+    expect([on.all.mock.calls.length, on.keep.mock.calls.length, on.cancel.mock.calls.length]).toEqual([1, 0, 0])
+    click(byTest('close-dialog-save')!)
+    expect([on.all.mock.calls.length, on.keep.mock.calls.length, on.cancel.mock.calls.length]).toEqual([1, 1, 0])
+    click(byTest('close-dialog-cancel')!)
+    expect([on.all.mock.calls.length, on.keep.mock.calls.length, on.cancel.mock.calls.length]).toEqual([1, 1, 1])
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(on.cancel.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(calls.submit).not.toHaveBeenCalled()
+  })
+})
+
+describe('only sessions the close would end are rows', () => {
+  it('a Close the app never lists a session its machine keeps (SSH persistent through the helper), working or not', async () => {
+    show('k', S.BUSY)
+    show('a', S.READY)
+    await open('close', [KEPT, A])
+    expect(rows()).toHaveLength(0)
+    expect(all('keep-running-chip')).toHaveLength(2)
+    expect(byTest('keep-running-chips')).not.toBeNull()
+  })
+
+  it('Update and restart: a session the update keeps is not a row; one it ends is', async () => {
+    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    show('a', S.BUSY)
+    show('b', S.BUSY)
+    await open('update', [A, B])
+    // Both local agents are kept by the update (main says so): no row, and the footer is not tinted.
+    expect(rows()).toHaveLength(0)
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(false)
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    await open('update', [A, B])
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
+    expect(container.querySelector('h2')!.textContent).toBe('Update and restart')
+  })
+
+  it('Update and restart: the rows are drawn when main has answered; focus goes to the first Tell then, if the keyboard was left where it opened', async () => {
+    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    show('a', S.BUSY)
+    await open('update', [A, B])
+    expect(active()).toBe('keep-running-row-tell')
+  })
+
+  it('an update asks the same rows the same Tell: the closing text', async () => {
+    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    show('a', S.BUSY)
+    await open('update', [A])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT })
+  })
+
+  it('more than 8 tabs: the rows first, then today\'s counts', async () => {
+    const many = [A, ...Array.from({ length: CHIPS_MAX + 1 }, (_, i) => ({ id: `m${i}`, createdAt: 10 + i, sessionType: 'local', provider: 'claude', label: `M${i}` }))]
+    show('a', S.BUSY)
+    await open('close', many)
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a'])
+    const rowsAt = byTest('keep-running-rows')!
+    const counts = byTest('keep-running-counts')!
+    expect(counts).not.toBeNull()
+    expect(rowsAt.compareDocumentPosition(counts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('more than 4 rows: the list scrolls, nothing is cut', async () => {
+    const five = Array.from({ length: 5 }, (_, i) => ({ id: `w${i}`, createdAt: 20 + i, sessionType: 'local', provider: 'claude', label: `W${i}` }))
+    for (const t of five) show(t.id, S.BUSY)
+    await open('close', five)
+    expect(rows()).toHaveLength(5)
+    expect(byTest('keep-running-rows')!.style.maxHeight).not.toBe('')
+    expect(byTest('keep-running-rows')!.style.overflowY).toBe('auto')
+  })
+})
+
+describe('its words', () => {
+  it('the row\'s words are the approved ones: RESTART_WORDS and the Machines page\'s Go to tab, by identity', async () => {
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    expect(part('a', 'tell').textContent).toBe(RESTART_WORDS.tell)
+    expect(part('a', 'goto').textContent).toBe(MACHINE_ACTIONS.goToTab)
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(part('a', 'told').textContent).toBe(RESTART_WORDS.told)
+    expect(part('a', 'tell').textContent).toBe(RESTART_WORDS.tellAgain)
+  })
+
+  it('the footer\'s and the title\'s words are unchanged, there is no Quit anyway, and no sentence is drawn', async () => {
+    expect(KEEP_RUNNING_WORDS).toMatchObject({ update: 'Update and restart', close: 'Close the app', closeAll: 'Close all', cancel: 'Cancel', keepRunning: 'Keep running', running: 'running', kept: 'kept' })
+    show('a', S.BUSY)
+    show('b', TWO_TASKS)
+    await open('close', [A, B, KEPT])
+    expect(container.textContent).not.toMatch(/quit anyway/i)
+    expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Tell session', 'Go to tab', 'Tell session', 'Go to tab', 'Close all', 'Cancel', 'Keep running'])
+    expect(container.querySelector('h2')!.textContent).toBe('Close the app')
+    expect(byTest('keep-running-summary')!.textContent).toBe('3 running1 kept')
+    expect(sentenceProblems(container, { data: '[data-testid="keep-running-row-name"], [data-testid="keep-running-row-machine"], [data-testid="keep-running-chip-name"], [data-testid="keep-running-chip-machine"]' })).toEqual([])
+  })
+})
