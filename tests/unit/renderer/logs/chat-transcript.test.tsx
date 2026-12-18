@@ -527,7 +527,10 @@ describe('ChatTranscriptView — top-sentinel load-older dedup (race guard)', ()
     // jsdom has no layout: force the geometry so onScroll's top-sentinel branch fires.
     Object.defineProperty(scroller, 'scrollHeight', { value: 1000, configurable: true })
     Object.defineProperty(scroller, 'clientHeight', { value: 200, configurable: true })
-    scroller.scrollTop = 0 // at the very top → under TOP_THRESHOLD
+    scroller.scrollTop = 500 // the reader is somewhere in the middle first (a scroll asks for a page only toward the edge they MOVED to)
+    await act(async () => { scroller.dispatchEvent(new Event('scroll', { bubbles: true })) })
+    expect(loadOlder).not.toHaveBeenCalled()
+    scroller.scrollTop = 0 // and goes to the very top → under TOP_THRESHOLD
 
     // Fire two scroll events back-to-back (coalesced before the prop can flip).
     await act(async () => {
@@ -970,10 +973,114 @@ describe('ChatTranscriptView — the second review round', () => {
       await flush()
       loadOlder.mockClear()
       loadNewer.mockClear()
-      await scrollTo(20)
+      await scrollTo(20) // toward the top: Older only, and as a fill
       expect(loadOlder.mock.calls).toEqual([[{ fill: true }]])
+      expect(loadNewer).not.toHaveBeenCalled()
+      loadOlder.mockClear()
+      await scrollTo(40) // toward the bottom: Newer only, and as a fill
+      expect(loadOlder).not.toHaveBeenCalled()
       expect(loadNewer).toHaveBeenCalledTimes(1)
       expect((loadNewer.mock.calls[0] as unknown[])[0]).toMatchObject({ fill: true })
+    })
+
+    it('a window that holds the end, with both ends of what is drawn within reach, asks Older as a fill (there is no Newer row to make it so)', async () => {
+      geo = { scrollHeight: 340, clientHeight: 300 }
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: false, atEnd: true, loadOlder, loadNewer })
+      await flush()
+      loadOlder.mockClear()
+      loadNewer.mockClear()
+      await scrollTo(20)
+      expect(loadOlder.mock.calls).toEqual([[{ fill: true }]])
+      expect(loadNewer).not.toHaveBeenCalled()
+    })
+  })
+
+  // A scroll event is the reader's only when it MOVED them toward an edge. The view moves the scroller itself (the place kept as a
+  // page lands, the bottom anchor, a jump, the follow, a pane made taller) and so does the browser (it clamps the position where
+  // rows went): each sends a scroll event too, and an ask made for it traded one end of the window for the other, for ever.
+  describe('a scroll event asks for a page only when the reader moved toward that edge', () => {
+    const asked = async (atStart: boolean, atEnd: boolean) => {
+      geo = { scrollHeight: 5000, clientHeight: 300 }
+      const loadOlder = vi.fn(async () => {})
+      const loadNewer = vi.fn(async () => {})
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart, atEnd, loadOlder, loadNewer })
+      await flush()
+      loadOlder.mockClear()
+      loadNewer.mockClear()
+      return { loadOlder, loadNewer }
+    }
+
+    it('an event that moved nothing asks for nothing, wherever the scroller stands: the view put the reader there', async () => {
+      const { loadOlder, loadNewer } = await asked(false, false)
+      // the view moves the reader to the top of what is drawn (a place kept), as the next commit sees it...
+      scrollerOf().scrollTop = 20
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      // ...and the scroll event that move owes arrives with the scroller still where it was put
+      await act(async () => { scrollerOf().dispatchEvent(new Event('scroll', { bubbles: true })) })
+      expect(loadOlder).not.toHaveBeenCalled()
+      scrollerOf().scrollTop = 4690
+      await draw({ ...viewProps(rowsOf(10, 22)), atStart: false, atEnd: false, loadOlder, loadNewer })
+      await act(async () => { scrollerOf().dispatchEvent(new Event('scroll', { bubbles: true })) })
+      expect(loadNewer).not.toHaveBeenCalled()
+    })
+
+    it('near the top but moving down asks for nothing; moving up asks for Older, as the reader\'s own ask', async () => {
+      const { loadOlder } = await asked(false, false)
+      await scrollTo(1000) // up from the bottom anchor, and away from both edges: nothing
+      await scrollTo(60) // up, near the top
+      expect(loadOlder.mock.calls).toEqual([[{ fill: false }]])
+      loadOlder.mockClear()
+      await scrollTo(90) // still near the top, but moving down
+      expect(loadOlder).not.toHaveBeenCalled()
+    })
+
+    it('near the bottom but moving up asks for nothing; moving down asks for Newer, as the reader\'s own ask', async () => {
+      const { loadNewer } = await asked(false, false)
+      await scrollTo(1000)
+      await scrollTo(4700) // down, to the bottom
+      expect(loadNewer).toHaveBeenCalledTimes(1)
+      expect((loadNewer.mock.calls[0] as unknown[])[0]).toMatchObject({ fill: false })
+      loadNewer.mockClear()
+      await scrollTo(4690) // still at the bottom, but moving up
+      expect(loadNewer).not.toHaveBeenCalled()
+    })
+
+    it('at the end of the conversation the Older ask stays the reader\'s when only the top is in reach, and a window that holds the end never asks Newer', async () => {
+      const { loadOlder, loadNewer } = await asked(false, true)
+      await scrollTo(1000)
+      await scrollTo(0)
+      expect(loadOlder.mock.calls).toEqual([[{ fill: false }]])
+      await scrollTo(4700)
+      expect(loadNewer).not.toHaveBeenCalled()
+    })
+  })
+
+  // Where the end is held and everything drawn fits the view, nothing can scroll: no scroll event will ever say the reader is at
+  // the bottom, so the view says it, and a live row is then drawn instead of a Newer row.
+  describe('following comes back at an end that does not overflow the view', () => {
+    const fits = async (extra: Record<string, unknown> = {}) => {
+      const setFollow = vi.fn()
+      await draw({ ...viewProps(rowsOf(10, 13)), atStart: true, atEnd: true, follow: false, setFollow, ...extra })
+      await flush()
+      return setFollow
+    }
+
+    it('the end is held, follow is off and everything fits: the view follows', async () => {
+      geo = { scrollHeight: 300, clientHeight: 300 }
+      const setFollow = await fits()
+      expect(setFollow).toHaveBeenCalledWith(true)
+    })
+
+    it('not when it overflows, when the end is not held, when it already follows, or in a box with no size (controls)', async () => {
+      geo = { scrollHeight: 5000, clientHeight: 300 }
+      expect(await fits()).not.toHaveBeenCalledWith(true)
+      geo = { scrollHeight: 300, clientHeight: 300 }
+      expect(await fits({ atEnd: false, loadNewer: vi.fn(async () => {}) })).not.toHaveBeenCalledWith(true)
+      expect(await fits({ follow: true })).not.toHaveBeenCalled()
+      geo = { scrollHeight: 0, clientHeight: 0 }
+      expect(await fits()).not.toHaveBeenCalledWith(true)
     })
   })
 

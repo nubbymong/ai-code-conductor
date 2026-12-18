@@ -472,8 +472,13 @@ describe('a page shown again keeps what the user had open', () => {
     await mountShown(c)
     expect(msgKeys()).toHaveLength(200)
     expect(msgKeys()[0]).toBe('1:201')
-    // The reader is at the top (jsdom lays nothing out: every offset is 0): the next older page is read.
-    await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll')) })
+    // The reader scrolls up to the top (jsdom lays nothing out: every offset is 0, and a scroll asks for a page only toward the edge
+    // the reader MOVED to, so they are first somewhere below it): the next older page is read.
+    const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+    scroller.scrollTop = 500
+    await act(async () => { scroller.dispatchEvent(new Event('scroll')) })
+    scroller.scrollTop = 0
+    await act(async () => { scroller.dispatchEvent(new Event('scroll')) })
     await settle(0)
     expect(msgKeys()).toHaveLength(400)
     expect(msgKeys()[0]).toBe('1:1')

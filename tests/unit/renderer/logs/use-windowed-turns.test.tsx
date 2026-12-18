@@ -1177,6 +1177,58 @@ describe('useWindowedTurns: fills, and where following comes back (LOGS40 second
     expect(result.current.follow).toBe(false)
   })
 
+  it('an older page that was let go as formed again takes no part: no prepend token, and a reader who follows still follows', async () => {
+    DATA = rowsTo(1000)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    for (let i = 0; i < 2; i++) { await act(async () => { await result.current.loadOlder() }); await flush() }
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.follow).toBe(true)
+    const slow = held()
+    readMessages.mockImplementationOnce(() => slow.answer)
+    let older: Promise<void> = Promise.resolve()
+    act(() => { older = result.current.loadOlder() }) // a fourth page would let the newest go
+    // while it is on its way, a live push is read: the window joins the tail, and its oldest page goes
+    DATA = rowsTo(1050)
+    act(() => { onNewCb!({ sessionId: 's1', configId: null, count: 50, conversationId: 1 }) })
+    await flush()
+    expect(idxs(result)[0]).toBe(450)
+    expect(result.current.follow).toBe(true)
+    const prepend = result.current.prependToken
+    await act(async () => { slow.release(DATA.slice(200, 400)); await older })
+    await flush()
+    expect(result.current.prependToken).toBe(prepend) // nothing came in above the reader
+    expect(result.current.follow).toBe(true) // and the newest page did not go
+    expect(idxs(result)[0]).toBe(450)
+    expect(idxs(result)[idxs(result).length - 1]).toBe(1049)
+    expect(result.current.atEnd).toBe(true)
+    expect(result.current.loadingOlder).toBe(false)
+  })
+
+  it('a newer page asked for at two pages that lands after an older page made three lets the oldest go, and says so', async () => {
+    DATA = rowsTo(1000)
+    const { result } = renderHook(() => useWindowedTurns(SCOPE))
+    await flush()
+    await act(async () => { await result.current.jumpTo({ runId: RUN, idx: 700 }) })
+    await flush()
+    expect(result.current.pageCount).toBe(2)
+    const slow = held()
+    readMessages.mockImplementationOnce(() => slow.answer)
+    let newer: Promise<void> = Promise.resolve()
+    act(() => { newer = result.current.loadNewer() }) // asked at two pages: nothing would go
+    await act(async () => { await result.current.loadOlder() }) // meanwhile the window comes to three
+    await flush()
+    expect(result.current.pageCount).toBe(MAX_PAGES)
+    expect(idxs(result)[0]).toBe(400)
+    const trim = result.current.trimToken
+    await act(async () => { slow.release(DATA.slice(801, 1000)); await newer })
+    await flush()
+    expect(idxs(result)[0]).toBe(600) // the oldest page went to make room
+    expect(idxs(result)[idxs(result).length - 1]).toBe(999)
+    expect(result.current.trimToken).toBe(trim + 1) // so the view puts the reader's line back
+  })
+
   describe('a jump that could not be read is let go by any later read that succeeds', () => {
     const failedJump = async () => {
       const t = renderHook(() => useWindowedTurns(SCOPE))
