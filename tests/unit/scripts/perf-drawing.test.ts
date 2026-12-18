@@ -119,6 +119,18 @@ describe('a trace of the window, in counts and milliseconds a second', () => {
     expect(s.animations.anyShare).toBe(0.95)
   })
 
+  it('counts a transition that was already running when the trace began from the trace\'s first event, once', () => {
+    const anim = (ph: string, id: string, ts: number) => ({ ph, name: 'Animation', id2: { local: id }, ts, pid: WIN, tid: MAIN, args: {} })
+    // The first event is at 0 and the only transition's end is at 400 ms, with no begin: it ran for the first 400 ms of 10 s.
+    const s = D.summariseTrace([...meta, x('Paint', 0, 1), anim('e', '1', 400_000)], { pid: WIN, seconds: 10 })
+    expect(s.animations.anyShare).toBe(0.04)
+    expect(s.animations.by).toHaveLength(1)
+    // A second end of an animation that began and ended in the trace is not one that was running before it.
+    const twice = D.summariseTrace([...meta, x('Paint', 0, 1), anim('b', '2', 1_000_000), anim('e', '2', 1_500_000), anim('e', '2', 2_000_000)], { pid: WIN, seconds: 10 })
+    expect(twice.animations.anyShare).toBe(0.05)
+    expect(twice.animations.by).toHaveLength(1)
+  })
+
   it('says which nodes asked for each layout, the ones that were its only cause apart, and the terminal as one cause', () => {
     const inv = (ts: number, nodeId: number, nodeName: string, reason = 'Style changed') => ({ ph: 'I', name: 'LayoutInvalidationTracking', ts, pid: WIN, tid: MAIN, args: { data: { nodeId, nodeName, reason } } })
     const s = D.summariseTrace([
@@ -281,6 +293,23 @@ describe('whether a switch moved the figure', () => {
     expect(md).toContain("| the cards' context meters do not move | 91.0 | 50.0 | 41.0 | 2.0 | yes | 41.0 | 0.0 | 30.0 | 60.0 | 18.0 |")
     expect(md).toContain('Not read, this build has nothing for it to take away: tab row hidden.')
     expect(md).toContain('### As it is, 10 busy tabs')
+  })
+
+  it('says above the causes the length of the trace they come from and the share of it a transition ran, which are not the long trace\'s', () => {
+    const trace = { seconds: 10, kinds: { frames: { perSec: 40 } }, forcedLayouts: { perSec: 0, msPerSec: 0, by: [] }, threads: [], animations: { anyShare: 0.23, by: [] } }
+    const cause = { cause: 'the terminal (or a node since replaced)', part: 'terminal', perSec: 33.3, alonePerSec: 27.3 }
+    const run = (causes: Rec) => ({ build: 'candidate', n: 10, readings: [at(null, 90), at('still-meters', 50), at(null, 92)], notApplied: [], errors: [], trace, causes })
+    const lines = D.renderDrawing([run({ seconds: 3, animations: { anyShare: 0.34, by: [] }, causes: [cause] })]).join('\n').split('\n')
+    // The long trace's own share, and above the causes' table a line of the causes' trace's own length and share.
+    expect(lines).toContain('Some transition or animation ran for 23 % of the trace.')
+    const said = lines.findIndex((l) => /\b3 s\b/.test(l) && /\b34 %/.test(l))
+    expect(said).toBeGreaterThan(-1)
+    expect(said).toBeLessThan(lines.findIndex((l) => l.startsWith('| Asked for a layout')))
+    // A causes' trace that holds no share still says its length, and never a made-up share.
+    const bare = D.renderDrawing([run({ seconds: 3, causes: [cause] })]).join('\n').split('\n')
+    const length = bare.findIndex((l) => /\b3 s\b/.test(l) && !/The trace, 10 s/.test(l))
+    expect(length).toBeGreaterThan(-1)
+    expect(bare[length]).not.toMatch(/NaN|undefined|%/)
   })
 })
 
