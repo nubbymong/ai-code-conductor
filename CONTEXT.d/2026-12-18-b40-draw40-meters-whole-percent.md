@@ -6,7 +6,7 @@ take the whole percent their figure shows, held to 0 to 100, instead of the exac
 `SessionRow.tsx` (the `context-meter-fill` span), `SessionStatusStrip.tsx` (the span in `strip-context-track`) and
 `terminal/RateLimitBar.tsx` (the fill in the progressbar). The `.meter-fill` width transition in `styles.css`, the
 rate-limit bar's transition class, `shownPct`, the colours, the aria values and `contextPercent.ts` are as they were. One
-line in the existing beta.40 entry of the changelog.
+line in the existing beta.40 entry of the changelog (in the middle of the entry, so a lane that appends to it has nothing to settle).
 
 Why. Found by PR 1's drawing part (run 50152256698: one GitHub-hosted Windows runner, no graphics card). A bar with a
 width transition restarts it on every change of its width. The card's context meter has a 500 ms transition and its
@@ -26,7 +26,8 @@ layouts a second at 1 and 10 busy tabs from 71.9 and 77.2 to 45 or fewer; frames
 whole-meters switch reading "no more than the spread". If a figure does not move, that is a finding to report, not a
 reason to throttle anything. The figures of this PR's own dispatch are written in the "Run" section at the end, after the run.
 
-Defaults taken (the owner's answers of the plan). Bars move by whole percents. The card's effects (gradient, masked edge,
+Defaults taken (the plan's defaults, confirmed by the orchestrator; the plan's three questions to the owner stay open and can be
+answered later). Bars move by whole percents. The card's effects (gradient, masked edge,
 shadow) keep their look and are read again after this PR, when the drawing run shows what is left of the 21.3 and 62.6 points
 they took in the candidate. The Copilot chip bar is left to beta.41.
 
@@ -34,7 +35,9 @@ Other fed widths in the renderer, looked at and left (a `git grep` of inline wid
 `transition: width`, `transition-all`): `components/github/AiUsageChip.tsx` (the Copilot chip, `transition-[width]`),
 `AiUsagePopover.tsx`, `settings/CopilotMeterSettings.tsx` and `tokenomics/GitHubCopilotCard.tsx` (the Copilot pools'
 bars): their figures come from GitHub's poll, not from a status line, so they are not on the status line's path, and the
-chip bar is beta.41's by the owner's answer. `tokenomics/CostByConfig.tsx`, `IndexingState.tsx`, `KpiRow.tsx`,
+chip bar is beta.41's by the plan's default. `command-bar/chips.tsx` (`ReservedLabel`, `transition: 'width 150ms ease'`; the grep for
+`transition: width` did not match its quoted form, which the second review found): a measured label width, fed by the label's text
+and not by a share, so not on the status line's path. `tokenomics/CostByConfig.tsx`, `IndexingState.tsx`, `KpiRow.tsx`,
 `memory/ProjectsRankedList.tsx` and `TrainingWalkthrough.tsx`: fed by the page's own data or by a step, not by a status line.
 `Sidebar.tsx` and `AgentCanvasPane.tsx` widths, `services/servicesCss.ts` and `styles.css` (`.canvas-resume-dot`,
 `.restart-word`, `.q2-line`): fixed or chosen widths, not a share.
