@@ -45,7 +45,7 @@ describe('ServiceSupervisor lifecycle', () => {
     sup = new ServiceSupervisor({ forkChild: fork, defaultPort: 0, emit: () => {}, maxRestarts: 1 })
     sup.start()
     curT!.emitToParent({ type: 'bound', port: 19430, pid: 4242 })
-    curT!.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 5, dropsTotal: 0, stallsLastMin: 3 })
+    curT!.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 5, stallsLastMin: 3 })
     const live = sup.getDiagnosticsSnapshot().services[0]
     expect([live.pid, live.childLoopStallsLastMin]).toEqual([4242, 3])
     for (let i = 0; i < 2; i++) { exitCb?.(); vi.advanceTimersByTime(5000) }   // -> fallback
@@ -78,7 +78,7 @@ describe('ServiceSupervisor lifecycle', () => {
     it('a crash leaves no pid, uptime or stalls; the next bound starts the uptime over', () => {
       build()
       bound(4242)
-      curT!.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 5, dropsTotal: 0, stallsLastMin: 3 })
+      curT!.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 5, stallsLastMin: 3 })
       expect([row().pid, row().startedAt, row().childLoopStallsLastMin]).toEqual([4242, 1000, 3])
       clock = 9000
       exitCb?.()

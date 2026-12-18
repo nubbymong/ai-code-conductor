@@ -293,7 +293,7 @@ describe('HooksGateway.ingest', () => {
       })
     }
     expect(Object.keys(gw.storesForTest('sid-a'))).toEqual(['secrets'])
-    expect(gw.metrics()).toMatchObject({ eventsTotal: 1050, dropsTotal: 0 })
+    expect(gw.metrics()).toEqual({ inFlight: expect.any(Number), eventsTotal: 1050 })
     expect(emitted.filter((e) => e.channel === 'hooks:event')).toHaveLength(1050)
     expect(emitted.filter((e) => e.channel !== 'hooks:event')).toEqual([])
   })

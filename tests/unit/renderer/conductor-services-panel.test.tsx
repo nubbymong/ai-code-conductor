@@ -284,7 +284,8 @@ describe('ConductorServicesPanel: the App section', () => {
     })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    expect(counterLabels(r.container, 'hooks')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Trimmed', 'Rate', 'Jank'])
+    // No Trimmed on the hooks row: nothing keeps a hook event (2.1.3-beta.40), so nothing is trimmed and a zero would be a figure nobody counts.
+    expect(counterLabels(r.container, 'hooks')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Rate', 'Jank'])
     expect(counterValue(r.container, 'hooks', 'Jank')).toBe('0/0')
     expect(counterLabels(r.container, 'logging')).toEqual(['PID', 'Up', 'Flight', 'Restarts', 'Events', 'Trimmed', 'Rate', 'Jank'])
     expect(counterValue(r.container, 'logging', 'Jank')).toBe('0')
@@ -313,7 +314,7 @@ describe('ConductorServicesPanel: the App section', () => {
     mockApi({ capturedAt: 1, services: [hooks], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
-    expect(counterLabels(r.container, 'hooks')).toEqual(['Up', 'Flight', 'Restarts', 'Events', 'Trimmed', 'Rate', 'Jank'])
+    expect(counterLabels(r.container, 'hooks')).toEqual(['Up', 'Flight', 'Restarts', 'Events', 'Rate', 'Jank'])
     expect(counterValue(r.container, 'hooks', 'Jank')).toBe('2')
     expect(row(r.container, 'hooks').textContent).not.toMatch(/PID|4242|2\/3/)
   })

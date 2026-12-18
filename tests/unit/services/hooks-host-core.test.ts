@@ -13,7 +13,7 @@ function stubGateway(start: HooksGatewayHostFace['start']): HooksGatewayHostFace
     unregisterSession: () => {},
     start,
     stop: async () => {},
-    metrics: () => ({ inFlight: 0, eventsTotal: 0, dropsTotal: 0 }),
+    metrics: () => ({ inFlight: 0, eventsTotal: 0 }),
     hasSecret: () => false,
     subscribe: () => () => {},
     _handleRequestForTest: async () => ({ status: 200, body: '' }),
@@ -114,7 +114,7 @@ describe('createHooksHost: the heartbeat across a stop and a start', () => {
 
   function beatingHost() {
     const t = new FakeChildTransport()
-    const counters = { inFlight: 0, eventsTotal: 0, dropsTotal: 0 }
+    const counters = { inFlight: 0, eventsTotal: 0 }
     const gw = stubGateway(async () => ({ enabled: true, listening: true, port: 19430 }))
     gw.metrics = () => ({ ...counters })
     createHooksHost(t.asHostTransport(), { createGateway: () => gw })
@@ -135,7 +135,9 @@ describe('createHooksHost: the heartbeat across a stop and a start', () => {
     counters.eventsTotal = 30
     vi.advanceTimersByTime(2000)
     expect(beats()).toHaveLength(3)            // one a second again
-    expect(beats().at(-1)).toMatchObject({ inFlight: 2, eventsTotal: 30, dropsTotal: 0 })
+    expect(beats().at(-1)).toMatchObject({ inFlight: 2, eventsTotal: 30 })
+    // The beat carries no figure of trimmed events: nothing trims one (2.1.3-beta.40).
+    expect(beats().at(-1)).not.toHaveProperty('dropsTotal')
     t.post({ type: 'stop' })
   })
 

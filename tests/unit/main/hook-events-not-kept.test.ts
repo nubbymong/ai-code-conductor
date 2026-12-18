@@ -16,12 +16,15 @@
 // and after 25 sessions x 2,000 events of ~8 KB (the ring's cap is 1,000, so the
 // old code is full and trimming), through each of the three places that kept them.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
+import nodePath from 'node:path'
 import v8 from 'node:v8'
 import vm from 'node:vm'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { HookEvent } from '../../../src/shared/hook-types'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { logTrace, logWarn, logInfo } from '../../../src/main/debug-logger'
+import { appKnowledgeMarkdown } from '../../../src/shared/app-knowledge'
 
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
 // The hooks master switch's handler reads the live sessions; none here.
@@ -377,5 +380,31 @@ describe('what the parts of main that act on an event still get: it whole, redac
     helperHookEvent(SID, { kind: 'PostToolUse', payload: { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_response: { output: 'z'.repeat(500_000) } } })
     expect(seenByMain).toHaveLength(2)
     for (const e of seenByMain) expect(Buffer.byteLength(JSON.stringify(e.payload))).toBeLessThanOrEqual(8192)
+  })
+})
+
+describe('what the change leaves in the types, the options and the Feature Guide', () => {
+  const read = (rel: string): string => fs.readFileSync(nodePath.join(process.cwd(), rel), 'utf8')
+
+  it("the renderer's types name the event the window gets, not the whole one it no longer gets", () => {
+    const types = read('src/renderer/types/electron.d.ts')
+    expect(types).toContain('HookEventSignal')
+    expect(types.match(/\bHookEvent\b/g) ?? [], 'the whole event is not a type the renderer can name').toEqual([])
+  })
+
+  it("a gateway cannot be made without the place the window's view of an event goes", () => {
+    // The send is in a try that drops errors: a construction that forgot `emit` would send the window nothing, and say nothing. Required
+    // in the type, the typecheck refuses it for every construction in src; this reads the source, as the unit tests are not typechecked.
+    const src = read('src/main/hooks/hooks-gateway.ts')
+    expect(src).toMatch(/^\s*emit: \(channel: string, payload: unknown\) => void$/m)
+    expect(src).not.toMatch(/\bemit\?:/)
+    expect(src).not.toMatch(/this\.emit\?\./)
+  })
+
+  it('the Feature Guide does not tell a user that a session keeps a hook history: nothing keeps one', () => {
+    const guide = appKnowledgeMarkdown()
+    expect(guide).not.toMatch(/hook history/i)
+    // What is still true of a kept session's tab, said without it.
+    expect(guide).toContain('when you open the tab, the same session goes on.')
   })
 })

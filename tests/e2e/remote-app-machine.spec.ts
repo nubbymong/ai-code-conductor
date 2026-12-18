@@ -2886,16 +2886,29 @@ async function directReady(page: Page, id: string, run: string, ms: number): Pro
   return null
 }
 
-/** Whether a hook event of tab `id`'s current run (its SessionStart, the only one the fake CLI's hook or the POST made here sends) reached the app,
- *  waited for up to `ms`: the app's answer to "has this session sent any event in its run" (hooks.heard; since 2.1.3-beta.40 nothing keeps
- *  the events, so there is no feed to read back). A run's end clears the answer, so an event of the run before cannot answer for this one. */
-async function directHookArrived(page: Page, id: string, ms: number): Promise<boolean> {
+/** Since 2.1.3-beta.40 main keeps no hook event, so there is no feed to read back (the old check read `hooks.getBuffer`): the window is told each
+ *  event as it arrives, so one collector in the page, installed before the first launch, keeps what this test needs of each (a HookEventSignal:
+ *  session, event, agent, time). Once per app. */
+async function collectHookEvents(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    type Seen = { sessionId: string; event: string; ts: number }
+    const w = window as unknown as { __hooksSeen?: Seen[]; electronAPI: { hooks: { onEvent: (cb: (e: Seen) => void) => () => void } } }
+    if (w.__hooksSeen) return
+    const seen: Seen[] = []
+    w.__hooksSeen = seen
+    w.electronAPI.hooks.onEvent((e) => { seen.push({ sessionId: e.sessionId, event: e.event, ts: e.ts }) })
+  })
+}
+
+/** Whether a SessionStart hook event of tab `id` reached the app's window at or after `since`, waited for up to `ms` (the collector above): the
+ *  same question as before the change, "a SessionStart of this tab since the press", asked of what the window was told. */
+async function directHookArrived(page: Page, id: string, since: number, ms: number): Promise<boolean> {
   const until = Date.now() + ms
   for (;;) {
-    const seen = await page.evaluate(async (sid) => {
-      const api = (window as unknown as { electronAPI: { hooks: { heard: (s: string) => Promise<boolean> } } }).electronAPI
-      return (await api.hooks.heard(sid)) === true
-    }, id)
+    const seen = await page.evaluate(([sid, t]) => {
+      const w = window as unknown as { __hooksSeen?: Array<{ sessionId: string; event: string; ts: number }> }
+      return (w.__hooksSeen ?? []).some((e) => e.sessionId === sid && e.event === 'SessionStart' && e.ts >= t)
+    }, [id, since] as const)
     if (seen || Date.now() >= until) return seen
     await sleep(250)
   }
@@ -2997,9 +3010,10 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
     if (!hook) await sleep(100)
   }
   // The event reaching the app. A hook the fake CLI runs (the holder's) sends one. The gateway's http hook it does not send: the POST Claude Code
-  // would make is made from the run's own --settings, and the app must hear the tab's event.
+  // would make is made from the run's own --settings, and the event must reach the app's window for the tab.
+  const postedAt = Date.now()
   const hookPosted = !holderHooks && rec ? await directPostHttpHook(rec.args, rec.session) : null
-  const hookArrived = holderHooks ? await directHookArrived(page, id, 30_000) : hookPosted === '200' ? await directHookArrived(page, id, 15_000) : false
+  const hookArrived = holderHooks ? await directHookArrived(page, id, pressed, 30_000) : hookPosted === '200' ? await directHookArrived(page, id, postedAt, 15_000) : false
   return {
     i, want,
     way: way ? (way[1].startsWith('directly') ? 'direct' : 'powershell') : null,
@@ -3080,6 +3094,7 @@ async function directPhase(held: boolean): Promise<void> {
   directDataDirs.push(directApp.dataDir)
   directApp.app.on('console', (m) => { directLines.push(m.text()) })
   const page = directApp.page
+  await collectHookEvents(page)
   // The profile reading main does once at its start (login-env.ts): its one line, before the first tab is launched.
   reading.profile = await directProfileLine(directApp.dataDir, 60_000)
 
@@ -3149,7 +3164,7 @@ async function directPhase(held: boolean): Promise<void> {
     else {
       expect(s.hookAs, `${phase}, ${as}: the run was not given the hooks gateway's SessionStart hook`).toBe('given http')
       expect(s.hookPosted, `${phase}, ${as}: the hooks gateway did not take the SessionStart posted from the run's --settings (${s.hookPosted ?? 'not posted'})`).toBe('200')
-      expect(s.hookArrived, `${phase}, ${as}: the SessionStart the gateway took did not reach the tab's feed in the app`).toBe(true)
+      expect(s.hookArrived, `${phase}, ${as}: the SessionStart the gateway took did not reach the app's window for the tab`).toBe(true)
     }
     expect(s.cwd?.toLowerCase(), `${phase}, ${as}: the run's folder`).toBe(directFolder.toLowerCase())
     expect(s.args, `${phase}, ${as}: the run's own argument list differs from the launch's`).toEqual(starts[0].args)

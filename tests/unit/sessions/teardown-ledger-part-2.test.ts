@@ -178,7 +178,7 @@ vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
 // Vision starts a browser: stood in, its end recorded (a row by call).
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: (id: string) => { h.journal.push(`teardownVisionSession ${id}`) } }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null, canvasSkillFiles: () => [] }))
-// The Hooks gateway is the REAL one (its secrets and buffers are read as state), said to be listening; it starts no server.
+// The Hooks gateway is the REAL one (its secrets are read as state, and the signals module's mark that a session was heard), said to be listening; it starts no server.
 vi.mock('../../../src/main/hooks', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/hooks')>()
   const { HooksGateway } = await import('../../../src/main/hooks/hooks-gateway')
@@ -306,6 +306,8 @@ const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/rele
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
+const { setGateway } = await import('../../../src/main/hooks')
+const { startHookSignals, hookSignalStoresForTest, _resetHookSignalsForTest } = await import('../../../src/main/session-signals/hooks')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -370,7 +372,10 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'integrity count': { store: 'services/pty-integrity-monitor.ts:74 (its byte count)', klass: 'run', how: 'state', read: (id) => integrity.storesForTest(id).counted, fixed: 'integrityCount' },
   'integrity ended': { store: 'services/pty-integrity-monitor.ts:83', klass: 'bounded', how: 'state', read: (id) => integrity.storesForTest(id).ended, fixed: 'integrityEnd' },
   // Tokens
-  'gateway secrets': { store: 'hooks/hooks-gateway.ts:180', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).secrets },
+  'gateway secrets': { store: 'hooks/hooks-gateway.ts:188', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).secrets },
+  // 2.1.3-beta.40: the one thing kept of a hook event, that the session was heard (session-signals/hooks.ts heard). Let go by the gateway's
+  // unregisterSession of a token it held, as the ring it replaced was (the token's own release points).
+  'hooks heard': { store: 'session-signals/hooks.ts heard', klass: 'token', how: 'state', read: (id) => hookSignalStoresForTest(id).heard },
   'mcp sessionRecords': { store: 'conductor-mcp-server.ts:175', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionRecords, fixed: 'registrations' },
   'mcp review opt-in': { store: 'conductor-mcp-server.ts:764', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).claudeReviewOptedIn },
   'mcp second review opt-in': { store: 'conductor-mcp-server.ts:759', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).reviewOptedIn },
@@ -496,10 +501,10 @@ const NOT_HELD: Partial<Record<Fact, string>> = {
 }
 
 interface Hole { id: string; fact: string; kinds: RegExp; endings: RegExp; point: RegExp; why: string }
-/** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token,
+/** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token and that it was heard,
  *  the three files, the binder's run): an older run's stale exit lets go of those still its own. A Switch to a terminal
  *  (P4.1x) takes none again. */
-const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'gateway secrets', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
+const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'gateway secrets', 'hooks heard', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
 /** The facts only the session's end lets go: the token and the three files are not among them in P7.2 and P7.3, whose sweep lets them go itself. */
 const END_FACTS = [...CORE_FACTS.filter((f) => CORE[f] === 'end' && NOT_HELD[f] === undefined), ...N_FACTS.filter((f) => ['end', 'endLoud', 'endOrFailedStart'].includes(NEIGHBOURS[f].klass))]
 const HOLES: Hole[] = [
@@ -749,6 +754,12 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('integrity count', () => { lastRun().feed('ok\r\n') })
   take('integrity sessions', () => {})
   if (!kind.second) take('gateway secrets', () => { (h.gateway as { registerSession(id: string): string }).registerSession(id) })
+  // One hook event through the gateway's own ingest, with the token the tab holds now (this seed's, or the second provider's launch's):
+  // the session is heard. (The ingest answers at once: it has nothing to wait for.)
+  take('hooks heard', () => {
+    const g = h.gateway as { secrets: Map<string, string>; _handleRequestForTest(a: unknown): Promise<unknown> }
+    void g._handleRequestForTest({ remoteAddress: '127.0.0.1', url: `/hook/${id}`, headers: { 'x-ccc-hook-token': g.secrets.get(id) }, body: '', parsedBody: { hook_event_name: 'Notification' } })
+  })
   take('mcp sessionRecords', () => { recordHeldToolSession(id, DEFAULT_PROVIDER_ID as never) })
   // Each session is offered the OTHER provider's review: the second provider's session the default's, any other the second's.
   if (kind.second) take('mcp review opt-in', () => { registerClaudeReviewSession(id, project) })
@@ -1032,12 +1043,16 @@ beforeAll(() => {
   carries = makeLocalJournalCarries(() => path.join(h.root, 'projects'))
   _setLocalJournalCarriesForTest(carries)
   startCanvasMarkerQueue({ write: () => new Promise(() => {}), subscribe: (cb: (sessionId: string, event: string) => void) => { markerTurn = cb } } as never)
+  // The hooks signals hear the real gateway, so an event it takes marks the session heard, and its run's end clears the mark.
+  setGateway(h.gateway as never)
+  startHookSignals()
   registerPtyHandlers(() => win)
   killHandler = handlers.get('pty:kill')!
   registerStandIns()
   logBinders[named('set{W}LogBinder')](logBinder)
 })
 afterAll(() => {
+  _resetHookSignalsForTest()
   logBinders[named('set{W}LogBinder')](null)
   setSessionHelper(null)
   setWatchdogManagerForTest(null)
@@ -1403,7 +1418,7 @@ const OUT: Record<string, string> = {
   'remote-helper/session.ts:1212 endings': HELPERS,
   'remote-helper/index.ts:235 signInTabs, :282 freshAsked, :397 programRestarts, :1235 statusModels, :1239 promptsSeen': HELPERS,
   'remote-helper/index.ts:240 lastPath, :249 keptOn, :251 keptShown, :258 clockShown, :268 conversations': HELPERS,
-  'session-signals/hooks.ts:120-124': HELPERS,
+  'session-signals/hooks.ts helperLostLogged': HELPERS,
   'session-helper/manager.ts:892-943 (13 maps, keptForTabs among them)': HELPERS,
 }
 

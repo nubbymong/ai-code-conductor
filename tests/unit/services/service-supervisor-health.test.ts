@@ -33,15 +33,17 @@ describe('ServiceSupervisor health', () => {
   it('a child health beat updates counters and lastHeartbeat', () => {
     const { sup, t } = makeSup()
     sup.start()
-    t.emitToParent({ type: 'health', inFlight: 2, eventsTotal: 10, dropsTotal: 0, stallsLastMin: 0 })
+    t.emitToParent({ type: 'health', inFlight: 2, eventsTotal: 10, stallsLastMin: 0 })
     const h = sup.getDiagnosticsSnapshot().services[0]
     expect(h.inFlight).toBe(2); expect(h.eventsTotal).toBe(10)
+    // A beat carries no trimmed-event figure (nothing keeps an event to trim, 2.1.3-beta.40): the row's own stays 0, never undefined.
+    expect(h.dropsTotal).toBe(0)
     expect(h.lastHeartbeatAt).toBeGreaterThan(0)
   })
   it('child stallsLastMin is recorded as childLoopStallsLastMin; throughput starts at 0', () => {
     const { sup, t } = makeSup()
     sup.start()
-    t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 5, dropsTotal: 0, stallsLastMin: 3 })
+    t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 5, stallsLastMin: 3 })
     const h = sup.getDiagnosticsSnapshot().services[0]
     expect(h.childLoopStallsLastMin).toBe(3)
     // First beat has no prior sample -> honest 0, never a spike.
@@ -57,10 +59,10 @@ describe('ServiceSupervisor health', () => {
       now: () => clock,
     })
     sup.start()
-    t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 0, dropsTotal: 0, stallsLastMin: 0 })
+    t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 0, stallsLastMin: 0 })
     expect(sup.getDiagnosticsSnapshot().services[0].throughputPerSec).toBe(0)
     clock += 2000
-    t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 10, dropsTotal: 0, stallsLastMin: 0 })
+    t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 10, stallsLastMin: 0 })
     // +10 events over 2s -> 5/s.
     expect(sup.getDiagnosticsSnapshot().services[0].throughputPerSec).toBe(5)
   })
