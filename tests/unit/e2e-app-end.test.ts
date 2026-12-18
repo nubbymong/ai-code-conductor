@@ -60,8 +60,22 @@ describe('watchClose', () => {
     expect(c.listenerCount('close')).toBe(0)
   })
 
-  it('leaves room in a hook of 30 s: the close race, the tree kill, the wait and the list', () => {
-    expect(5_000 + CLOSE_WAIT_MS + END_LIST_LIMIT_MS).toBeLessThanOrEqual(20_000)
+  it('leaves room in a hook of 30 s: the close race, the tree kill, the wait, the list and the data dir\'s retries, each at its own limit', () => {
+    // Each limit is read from the code that holds it, so a change there is read here (a missing one throws, it is not taken for 0).
+    const read = (file: string, from: string, re: RegExp): number[] => {
+      const text = readFileSync(resolve(__dirname, '../e2e', file), 'utf8').replace(/\r\n/g, '\n')
+      const at = text.indexOf(from)
+      const m = at >= 0 ? re.exec(text.slice(at)) : null
+      if (!m) throw new Error(`${file}: ${from}: ${re} not found`)
+      return m.slice(1).map(Number)
+    }
+    const [closeRace] = read('helpers/electron-app.ts', 'export async function closeIsolatedApp', /setTimeout\(resolve, (\d+)\)/)
+    const [treeKill] = read('helpers/electron-app.ts', 'function killProcessTree', /taskkill[^\n]*timeout: (\d+)/)
+    const [retries, delay] = read('helpers/electron-app.ts', 'export async function closeIsolatedApp', /maxRetries: (\d+), retryDelay: (\d+)/)
+    const [hook] = read('../../playwright.config.ts', 'defineConfig', /\n {2}timeout: (\d+),/)
+    // The data dir's retries are counted at their options' own bound, the waits they name; they are a wait only while a program holds the folder.
+    const worst = closeRace + treeKill + CLOSE_WAIT_MS + END_LIST_LIMIT_MS + retries * delay
+    expect(worst).toBeLessThan(hook)
   })
 })
 
