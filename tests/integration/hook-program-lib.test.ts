@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { hookRecorderSource, readHookRecords, hookProgramProblems, isShellName, type HookRecord } from './hook-program-lib'
+import { HANDOVER_MARKER, handOverLine } from './hook-handover-lib'
 
 const ARGS = ['hook', '--store', "/tmp/Zoë O'Brien $x %y%/store", '--session', 'agconf0123456789abcdef']
 const PROGRAM = process.execPath
@@ -58,6 +59,36 @@ describe('the hook recorder (the program the CLI starts)', () => {
     fs.writeFileSync(script, hookRecorderSource(records))
     spawnSync(PROGRAM, [script, ...ARGS], { input: 'not json', encoding: 'utf8', windowsHide: true, shell: false, timeout: 30_000 })
     expect(readHookRecords(records).map((x) => [x.event, x.stdin])).toEqual([['unknown', 'not json']])
+  })
+
+  // Review finding (HOOK40 PR 1, promise P8): the recorder printed nothing in any form, so nothing showed that the CLI reads what a program prints.
+  it('prints the line it was given for a UserPromptSubmit and nothing for any other event, always exits 0, and records them all', () => {
+    const dir = scratch()
+    const script = path.join(dir, 'rec.cjs')
+    const records = path.join(dir, 'records')
+    fs.mkdirSync(records)
+    const line = handOverLine(HANDOVER_MARKER)
+    fs.writeFileSync(script, hookRecorderSource(records, line))
+    const run = (event: string) => spawnSync(PROGRAM, [script, ...ARGS], { input: JSON.stringify({ hook_event_name: event }), encoding: 'utf8', windowsHide: true, shell: false, timeout: 30_000 })
+    const prompt = run('UserPromptSubmit')
+    expect(prompt.status).toBe(0)
+    expect(prompt.stdout).toBe(line)
+    expect(prompt.stderr).toBe('')
+    for (const event of ['PreToolUse', 'PostToolUse', 'Stop', 'SessionStart']) {
+      const r = run(event)
+      expect([event, r.status, r.stdout, r.stderr]).toEqual([event, 0, '', ''])
+    }
+    expect(readHookRecords(records).map((x) => x.event).sort()).toEqual(['PostToolUse', 'PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit'])
+  })
+
+  it('prints nothing for a prompt when it was given no line', () => {
+    const dir = scratch()
+    const script = path.join(dir, 'rec.cjs')
+    const records = path.join(dir, 'records')
+    fs.mkdirSync(records)
+    fs.writeFileSync(script, hookRecorderSource(records))
+    const r = spawnSync(PROGRAM, [script, ...ARGS], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }), encoding: 'utf8', windowsHide: true, shell: false, timeout: 30_000 })
+    expect([r.status, r.stdout]).toEqual([0, ''])
   })
 
   it('the script names the folder it writes to, and starts nothing else but the one lookup of its parent\'s name', () => {

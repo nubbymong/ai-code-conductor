@@ -34,17 +34,20 @@ export interface HookRecord {
 }
 
 /** The recorder's script, writing one JSON file per start into `recordDir`:
- *  reads its input to the end, never prints, always exits 0 (as the helper's
- *  hook mode does: a hook that exits 2 refuses a tool call). Its one lookup of
- *  the parent's name starts a system program with a constant argument list and
- *  no shell. */
-export function hookRecorderSource(recordDir: string): string {
+ *  reads its input to the end, always exits 0 (as the helper's hook mode does:
+ *  a hook that exits 2 refuses a tool call), and prints nothing, except that
+ *  with `promptLine` it prints that one line for a UserPromptSubmit and for no
+ *  other event (as the helper's hook mode prints the context it hands over:
+ *  hook-handover-lib.ts). Its one lookup of the parent's name starts a system
+ *  program with a constant argument list and no shell. */
+export function hookRecorderSource(recordDir: string, promptLine?: string): string {
   return [
     "'use strict'",
     "const fs = require('fs')",
     "const path = require('path')",
     "const cp = require('child_process')",
     `const DIR = ${JSON.stringify(recordDir)}`,
+    `const PROMPT_LINE = ${JSON.stringify(promptLine ?? '')}`,
     'function nameOf(pid) {',
     '  try {',
     "    if (process.platform === 'linux') return fs.readFileSync('/proc/' + pid + '/comm', 'utf8').trim()",
@@ -68,6 +71,11 @@ export function hookRecorderSource(recordDir: string): string {
     "  try { const j = JSON.parse(input); if (j && typeof j.hook_event_name === 'string') event = j.hook_event_name } catch (e) { /* not JSON: recorded as it is */ }",
     '  const rec = { event, args: process.argv.slice(2), execPath: process.execPath, ppid: process.ppid, parent: nameOf(process.ppid), stdin: input.slice(0, 20000) }',
     "  try { fs.writeFileSync(path.join(DIR, Date.now() + '-' + process.pid + '-' + event.replace(/[^A-Za-z0-9_-]/g, '_') + '.json'), JSON.stringify(rec)) } catch (e) { /* the test finds no record */ }",
+    "  if (PROMPT_LINE && event === 'UserPromptSubmit') {",
+    '    setTimeout(() => process.exit(0), 3000)',
+    '    process.stdout.write(PROMPT_LINE, () => process.exit(0))',
+    '    return',
+    '  }',
     '  process.exit(0)',
     '}',
     "process.stdin.setEncoding('utf8')",

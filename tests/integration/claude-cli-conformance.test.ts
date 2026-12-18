@@ -58,8 +58,12 @@
 //      recorder (hook-program-lib.ts) that writes the arguments it was given,
 //      its input, its program and its parent. The arguments must be exactly
 //      the ones written, the tool call's two events must arrive, and the parent
-//      must be the CLI and no shell. At the floor and at the newest the leg
-//      runs (both are 2.1.139 or later).
+//      must be the CLI and no shell. The recorder also prints, for the prompt's
+//      event only, the one JSON line the helper's hook mode prints to hand a
+//      session's canvas decisions over (hook-handover-lib.ts; promise P8), and
+//      the stand-in model is asked whether that text reached it: the CLI reads
+//      the standard output of a program-form hook as it reads a shell form's.
+//      At the floor and at the newest the leg runs (both are 2.1.139 or later).
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
@@ -85,6 +89,7 @@ import { endSpawned } from '../helpers/started-processes'
 import { claudeStartsHookWithArgs, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../src/main/session-helper/protocol'
 import { hookProgramProblems, hookRecorderSource, readHookRecords } from './hook-program-lib'
+import { HANDOVER_MARKER, handOverLine, handOverProblems } from './hook-handover-lib'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -149,7 +154,7 @@ function run(args: readonly string[], timeoutMs: number = RUN_MS): { exit: numbe
 const HOOK_PREFIX = 'ccc-claude-conformance-hook-'
 /** The stand-in model of probe P20: a loopback endpoint that answers a prompt "p20 tool <run> <turn>: read <file>" with a Read tool call. */
 const standIn = createRequire(path.join(__dirname, 'x.cjs'))('../../helper/probes/p20-model-stand-in.cjs') as {
-  createModelStandIn(o: { onEvent: (e: Record<string, unknown>) => void }): { listen(): Promise<number>; close(): Promise<void> }
+  createModelStandIn(o: { onEvent: (e: Record<string, unknown>) => void; watch?: string[] }): { listen(): Promise<number>; close(): Promise<void> }
   FILE_MARKER: string
   FILE_NAME: string
 }
@@ -285,7 +290,9 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
     const tmp = fs.realpathSync.native(os.tmpdir())
     const root = fs.mkdtempSync(path.join(tmp, HOOK_PREFIX))
     const events: Array<Record<string, unknown>> = []
-    const model = standIn.createModelStandIn({ onEvent: (e) => { events.push(e) } })
+    // The stand-in model says, for each request, whether the marker the program prints for a prompt was in it. In a prove-red dispatch the program prints
+    // nothing, so the hand-over check below must go red, naming itself: the check is shown able to fail against the real CLI.
+    const model = standIn.createModelStandIn({ onEvent: (e) => { events.push(e) }, watch: [HANDOVER_MARKER] })
     try {
       expect(/\s/.test(root), 'the stand-in model reads the file name out of the prompt up to a space, so the run folder must have none').toBe(false)
       const work = path.join(root, 'work')
@@ -301,7 +308,7 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       fs.copyFileSync(process.execPath, program)
       if (process.platform !== 'win32') fs.chmodSync(program, 0o755)
       const script = path.join(root, 'rec.cjs')
-      fs.writeFileSync(script, hookRecorderSource(records))
+      fs.writeFileSync(script, hookRecorderSource(records, PROVE_RED ? undefined : handOverLine(HANDOVER_MARKER)))
       // The entries as the app writes them for this version; then the recorder's script goes first among the
       // arguments (a node copy takes its script first), and the arguments the helper would get follow it as written.
       const sid = 'agconf0123456789abcdef0123456789'
@@ -355,12 +362,15 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       const read = (f: string): string => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
       const got = readHookRecords(records)
       const problems = hookProgramProblems(got, { args: written.args, program, cliPid })
+      const handOver = handOverProblems(events, HANDOVER_MARKER)
       const result = events.find((e) => e.ev === 'request' && e.kind === 'result')
-      console.log(`[claude-conformance] hook program form (${version}, ${process.platform}): CLI exit ${exit}, tool call sent ${events.some((e) => e.ev === 'tool-call-sent')}, tool ran ${result?.ran === true}${result?.ran === true ? '' : ` (${JSON.stringify(String(result?.excerpt ?? 'no result').slice(0, 200))})`}; the program started for ${got.map((r) => r.event).join(', ') || 'no event'}; parents ${[...new Set(got.map((r) => `${r.parent} (${r.ppid === cliPid ? 'the CLI\'s pid' : 'another pid'})`))].join(', ') || 'none'}; problems ${JSON.stringify(problems)}`)
+      console.log(`[claude-conformance] hook program form (${version}, ${process.platform}): CLI exit ${exit}, tool call sent ${events.some((e) => e.ev === 'tool-call-sent')}, tool ran ${result?.ran === true}${result?.ran === true ? '' : ` (${JSON.stringify(String(result?.excerpt ?? 'no result').slice(0, 200))})`}; the program started for ${got.map((r) => r.event).join(', ') || 'no event'}; parents ${[...new Set(got.map((r) => `${r.parent} (${r.ppid === cliPid ? 'the CLI\'s pid' : 'another pid'})`))].join(', ') || 'none'}; problems ${JSON.stringify(problems)}; hand-over (the printed context reached the model) ${JSON.stringify(handOver)}`)
       if (problems.length > 0 || result?.ran !== true) console.log(`[claude-conformance] hook program form, what the CLI printed: ${JSON.stringify((read(outFile) + read(errFile)).slice(0, 800))}`)
       expect(events.some((e) => e.ev === 'tool-call-sent'), 'the stand-in model never sent the tool call: the CLI did not reach a turn').toBe(true)
       expect(result?.ran, 'the Read tool did not run, so no hook event for it was to be had').toBe(true)
       expect(problems).toEqual([])
+      // Promise P8: what a program-form hook prints for a prompt reaches the model, as a shell form's does.
+      expect.soft(handOver, `the hook program's printed context reaches the model${PROVE_RED ? ' (prove red: the program printed nothing)' : ''}`).toEqual([])
       expect(PROVE_RED ? 'prove red' : '', 'the hook program form (prove red)').toBe('')
     } finally {
       await model.close().catch(() => { /* already closed */ })
