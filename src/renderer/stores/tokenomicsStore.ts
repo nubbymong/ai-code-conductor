@@ -66,6 +66,10 @@ interface TokenomicsState {
   setSearch: (search: string) => void
   loadMore: () => Promise<void>
   selectSession: (id: string) => Promise<void>
+  /** A session another page (Logs: Open in Tokenomics) asked the page to open on. One shot, read by the page's start. */
+  pendingSession: { id: string; at: number } | null
+  /** Ask for the page to open on this session: the page opens fresh when it is shown, so the pick is kept for its start. */
+  openSessionWhenPageOpens: (id: string) => void
   /** 2.1.3-beta.4: the open session's detail asked for again (the accounts
    *  left out changed); closed when main has none for it now, or the
    *  question fails. An answer for a session no longer open changes nothing. */
@@ -213,6 +217,7 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
   indexStatus: null,
   filter: { range: 'all' },
   selected: null,
+  pendingSession: null,
   loadingSummary: false,
   loadingSessions: false,
   loadingMore: false,
@@ -434,6 +439,8 @@ export const useTokenomicsStore = create<TokenomicsState>((set, get) => ({
     if (get().selected?.sessionId !== id) return
     set({ selected: detail })
   },
+
+  openSessionWhenPageOpens: (id) => set({ pendingSession: { id, at: Date.now() } }),
 
   clearSelected: () => set({ selected: null }),
 
