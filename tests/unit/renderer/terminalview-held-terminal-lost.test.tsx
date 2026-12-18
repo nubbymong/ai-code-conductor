@@ -71,7 +71,7 @@ const H = vi.hoisted(() => {
   const tokens = new Map<string, number>()
   const counter = { last: 0 }
   /** Each channel's callback the view or the listener subscribed. */
-  const subs: { exit?: (code: number) => void; lost?: (id: string) => void } = {}
+  const subs: { exit?: (code: number) => void; lost?: (id: string) => void; retry?: (w: { sessionId: string; terminal: number; word: string }) => void } = {}
   const restartSessionNow = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)
   const restartPartnerNow = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)
   return { MockTerminal, calls, updates, sessionState, spawned, tokens, counter, subs, restartSessionNow, restartPartnerNow }
@@ -165,6 +165,7 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.res
     onExit: vi.fn((_id: string, cb: (code: number) => void) => { H.subs.exit = cb; return () => { if (H.subs.exit === cb) H.subs.exit = undefined } }),
     onReplayAtHolderSize: vi.fn(() => () => {}),
     onHeldTerminalLost: vi.fn((cb: (id: string) => void) => { H.subs.lost = cb; return () => {} }),
+    onLinkRetry: vi.fn((cb: (w: { sessionId: string; terminal: number; word: string }) => void) => { H.subs.retry = cb; return () => {} }),
   },
   logsdb: { getResumeTarget: vi.fn(async () => null) },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
@@ -195,6 +196,7 @@ const { default: TerminalView } = await import('../../../src/renderer/components
 const { _resetLostTerminalsForTest, LOST_AGAIN_NOTES } = await import('../../../src/renderer/utils/heldTerminalLost')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { _resetKeptLinksForTest } = await import('../../../src/renderer/utils/keptLink')
 const { TabToast } = await import('../../../src/renderer/components/TabToast')
 /** The tab's toast notice. */
 const toast = () => usePasteHintStore.getState().notices['s-1']
@@ -264,7 +266,9 @@ beforeEach(() => {
   H.MockTerminal.last = null
   H.subs.exit = undefined
   H.subs.lost = undefined
+  H.subs.retry = undefined
   _resetLostTerminalsForTest()
+  _resetKeptLinksForTest()
   usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
   useTabLinkStore.setState({ links: {} })
   H.sessionState.activeSessionId = 's-1'
@@ -441,5 +445,89 @@ describe('a terminal view and a held terminal that could not be attached again',
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
     expect(exitLines().some((c) => c.includes('[Process exited with code 0]'))).toBe(true)
     expect(H.spawned.has('s-1')).toBe(false)
+  })
+})
+
+/**
+ * 2.1.3-beta.40 (issue 805): a terminal of a tab on another machine, kept by
+ * its machine's session helper, whose re-attach gave up says `gaveup` on
+ * pty:linkRetry and then exits with -1 (the loss). The view sets up the one
+ * listener (utils/keptLink.ts), the tab is Disconnected (link off, the
+ * toast), and the exit of that loss writes no `[Process exited with code -1]`
+ * line: main's own line, which says Reconnect, is the terminal's only words.
+ * An exit of -1 with no such word before it is an exit like any other.
+ */
+describe('a kept far tab whose re-attach gave up', () => {
+  const farTab = () => ({
+    id: 's-1', label: 'far', workingDirectory: '~/work', color: '#89b4fa', createdAt: 1, sessionType: 'ssh', provider: 'claude', remoteVia: 'helper',
+    sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' },
+  })
+  const gaveUp = (terminal = 1) => act(() => { H.subs.retry!({ sessionId: 's-1', terminal, word: 'gaveup' }) })
+  const lineOfExit = (code: number) => exitLines().some((c) => c.includes(`[Process exited with code ${code}]`))
+
+  it('the view listens; gaveup then the exit of the loss: the tab is Disconnected with Reconnect, and no exit line is written', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    expect(H.subs.retry).toBeTypeOf('function')
+    gaveUp()
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    expect(H.updates).toContainEqual(['s-1', { ptyExited: true }])
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
+    // Nothing starts by itself: Reconnect is the user's.
+    expect(H.restartSessionNow).not.toHaveBeenCalled()
+    expect(H.spawned.has('s-1')).toBe(false)
+  })
+
+  it('an exit of -1 with no word before it ends the terminal as it always did: its exit line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(-1)).toBe(true)
+    expect(useTabLinkStore.getState().links['s-1']).toBeUndefined()
+    expect(toast()).toBeUndefined()
+  })
+
+  it('a tab its machine does not keep says nothing of Disconnected: its exit line stays', async () => {
+    H.sessionState.sessions = [{ ...farTab(), remoteNotKept: true }]
+    await mounted()
+    gaveUp()
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(-1)).toBe(true)
+    expect(toast()).toBeUndefined()
+  })
+
+  it('an exit that is not the loss keeps its line, whatever the word before it', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp()
+    exitOf(0)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(0)).toBe(true)
+  })
+
+  it('a Reconnect that finds its machine still down ends at Disconnected again, Reconnect live, with no line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp(1)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    act(() => { toast()!.action!.run() })
+    expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
+    expect(H.restartSessionNow.mock.calls[0][2]).toEqual({ keepPartner: true })
+    // The Restart's kill clears the tracker, and its remount mounts a new view, whose first attach fails too.
+    H.spawned.clear()
+    H.calls.length = 0
+    await mounted()
+    gaveUp(2)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
   })
 })
