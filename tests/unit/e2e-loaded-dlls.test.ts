@@ -51,6 +51,46 @@ describe('loaded-dlls: the answer', () => {
   })
 })
 
+describe('loaded-dlls: a read that fails for a moment', () => {
+  // EnumProcessModules can fail for a moment (ERROR_PARTIAL_COPY) while the target's loader list changes; D6 then
+  // fails on 'read from outside it' for a list that was there a moment later. One more read, after about 250 ms.
+  const flaky = (failures: number, waited: number[] = []): { deps: LoadedDllsDeps; reads: () => number } => {
+    let reads = 0
+    return {
+      deps: { platform: 'win32', run: () => { reads++; if (reads <= failures) throw new Error('Only part of a ReadProcessMemory or WriteProcessMemory request was completed.'); return b64([ELECTRON, ADDON]) }, pause: (ms) => { waited.push(ms) } },
+      reads: () => reads,
+    }
+  }
+
+  it('reads once more, after 250 ms, when the first read fails, and answers what the second read says', () => {
+    const waited: number[] = []
+    const f = flaky(1, waited)
+    expect(loadedDlls(4242, f.deps)).toEqual([ELECTRON, ADDON])
+    expect(f.reads()).toBe(2)
+    expect(waited).toEqual([250])
+  })
+
+  it('is null when the second read fails too, after two reads and no more', () => {
+    const waited: number[] = []
+    const f = flaky(5, waited)
+    expect(loadedDlls(4242, f.deps)).toBeNull()
+    expect(f.reads()).toBe(2)
+    expect(waited).toEqual([250])
+  })
+
+  it('reads once and waits for nothing when the first read answers; reads nothing for a pid that is none, or off Windows', () => {
+    const waited: number[] = []
+    const ok = flaky(0, waited)
+    expect(loadedDlls(4242, ok.deps)).toEqual([ELECTRON, ADDON])
+    expect(ok.reads()).toBe(1)
+    const none = flaky(0, waited)
+    expect(loadedDlls(0, none.deps)).toBeNull()
+    const linux = flaky(0, waited)
+    expect(loadedDlls(4242, { ...linux.deps, platform: 'linux' })).toBeNull()
+    expect([none.reads(), linux.reads(), waited]).toEqual([0, 0, []])
+  })
+})
+
 describe('snap-windows.spec.ts reads main\'s loaded add-ons from outside main', () => {
   const spec = readFileSync(resolve(__dirname, '../e2e/snap-windows.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
   const reader = spec.slice(spec.indexOf('const loadedModules = '), spec.indexOf('/** A saved JPEG as main reads it'))
