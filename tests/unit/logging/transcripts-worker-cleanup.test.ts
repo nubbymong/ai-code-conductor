@@ -662,7 +662,8 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
     const bad = out.find((m) => m.type === 'error' && m.id === id) as { message: string } | undefined
     return { error: bad?.message }
   }
-  /** A worker whose conversation build is over (the prune waits for it), with the clock at NOW. */
+  /** A worker whose conversation build is over (the prune waits for it), with the clock at NOW. The fake clock moves with
+   *  the timers: a cutoff is read from it where the worker reads it (the moment of the word), as `cutoffAt`. */
   function bootBuilt() {
     vi.useFakeTimers()
     vi.setSystemTime(NOW)
@@ -670,6 +671,7 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
     vi.advanceTimersByTime(1)
     return b
   }
+  const cutoffAt = (days: number): number => Date.now() - days * DAY
 
   it('with no word nothing is pruned, however long the worker runs (never on a timer)', () => {
     bootBuilt()
@@ -679,11 +681,12 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
 
   it('a word of 90 days: the first step is the next turn, with the cutoff of now minus 90 days and a few conversations', () => {
     const { send } = bootBuilt()
+    const expected = cutoffAt(90)
     send({ type: 'retention', days: 90 })
     expect(fake.pruneCalls).toEqual([])
-    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)
     expect(fake.pruneCalls).toHaveLength(1)
-    expect(fake.pruneCalls[0].cutoff).toBe(NOW - 90 * DAY)
+    expect(fake.pruneCalls[0].cutoff).toBe(expected)
     expect(fake.pruneCalls[0].max).toBeGreaterThan(0)
     expect(fake.pruneCalls[0].max).toBeLessThanOrEqual(16)
   })
@@ -693,18 +696,19 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
     const answers = [{ deleted: 2, deletedMessages: 40, more: true }, { deleted: 2, deletedMessages: 10, more: true }, { deleted: 1, deletedMessages: 5, more: false }]
     fake.prune = () => answers.shift() ?? { deleted: 0, deletedMessages: 0, more: false }
     const beatsBefore = out.filter((m) => m.type === 'health').length
+    const expected = cutoffAt(90)
     send({ type: 'retention', days: 90 })
-    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)
     expect(fake.pruneCalls).toHaveLength(1)
     expect(fake.checkpoints).toBe(0)
-    vi.setSystemTime(NOW + 3_600_000)
+    vi.setSystemTime(Date.now() + 3_600_000)
     vi.advanceTimersByTime(1)
     expect(fake.pruneCalls).toHaveLength(2)
     expect(fake.checkpoints).toBe(0)
     expect(builtNotices(out)).toHaveLength(0)
     vi.advanceTimersByTime(1)
     expect(fake.pruneCalls).toHaveLength(3)
-    expect(new Set(fake.pruneCalls.map((c) => c.cutoff))).toEqual(new Set([NOW - 90 * DAY]))
+    expect(new Set(fake.pruneCalls.map((c) => c.cutoff))).toEqual(new Set([expected]))
     expect(fake.checkpoints).toBe(1)
     expect(builtNotices(out)).toHaveLength(1)
     expect(retentionLogs(out)).toEqual(['[retention] removed 5 conversations older than 90 days'])
@@ -718,7 +722,7 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
   it('nothing older: no checkpoint, no notice, no line', () => {
     const { send, out } = bootBuilt()
     send({ type: 'retention', days: 30 })
-    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)
     expect(fake.pruneCalls).toHaveLength(1)
     expect(fake.checkpoints).toBe(0)
     expect(builtNotices(out)).toHaveLength(0)
@@ -729,7 +733,7 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
     const { send } = bootBuilt()
     fake.prune = () => ({ deleted: 1, deletedMessages: 1, more: true })
     send({ type: 'retention', days: 30 })
-    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)
     expect(fake.pruneCalls).toHaveLength(1)
     send({ type: 'retention', days: null })
     vi.advanceTimersByTime(60_000)
@@ -742,14 +746,16 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
   it('a shorter word while a chain is going starts it again from the new cutoff, and the old one is not called again', () => {
     const { send } = bootBuilt()
     fake.prune = () => ({ deleted: 1, deletedMessages: 1, more: true })
+    const first = cutoffAt(365)
     send({ type: 'retention', days: 365 })
-    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)
+    const second = cutoffAt(30)
     send({ type: 'retention', days: 30 })
-    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)
     vi.advanceTimersByTime(1)
     const cutoffs = fake.pruneCalls.map((c) => c.cutoff)
-    expect(cutoffs[0]).toBe(NOW - 365 * DAY)
-    expect(cutoffs.slice(1).every((c) => c === NOW - 30 * DAY)).toBe(true)
+    expect(cutoffs[0]).toBe(first)
+    expect(cutoffs.slice(1).every((c) => c === second)).toBe(true)
     expect(cutoffs.length).toBeGreaterThanOrEqual(3)
   })
 
@@ -769,13 +775,14 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
     const { send } = boot({ dbPath: DB })
     vi.advanceTimersByTime(1)
     send({ type: 'retention', days: 90 })
-    vi.advanceTimersByTime(5_000)
+    vi.advanceTimersByTime(20)
     expect(fake.pruneCalls).toEqual([])
     ended = true
     vi.advanceTimersByTime(5)
-    vi.advanceTimersByTime(5)
     expect(fake.pruneCalls.length).toBeGreaterThanOrEqual(1)
-    expect(fake.pruneCalls[0].cutoff).toBe(NOW - 90 * DAY)
+    // the cutoff is read when the chain starts, a few fake milliseconds after the word
+    expect(fake.pruneCalls[0].cutoff).toBeGreaterThanOrEqual(NOW - 90 * DAY)
+    expect(fake.pruneCalls[0].cutoff).toBeLessThan(NOW - 90 * DAY + 1_000)
   })
 
   it('a step that throws is logged once and ends the chain; the next word starts it again', () => {
@@ -787,21 +794,23 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
     expect(retentionLogs(out)).toEqual(['[retention] stopped: disk I/O error'])
     fake.prune = () => ({ deleted: 0, deletedMessages: 0, more: false })
     send({ type: 'retention', days: 30 })
-    vi.advanceTimersByTime(1)
+    vi.advanceTimersByTime(0)
     expect(fake.pruneCalls).toHaveLength(2)
   })
 
   it('storage: the file\'s size and the counts, read at the time of the question', () => {
     const { send, out } = bootBuilt()
+    const at = Date.now()
     expect(ask(send, out, 1, 'storage', {}).rows).toEqual([{ bytes: 4096, conversations: 3, older: { 365: 0, 90: 1, 30: 2 } }])
-    expect(fake.storageNows).toEqual([NOW])
+    expect(fake.storageNows).toEqual([at])
   })
 
   it('Export first: the list is the one the delete takes (the same cutoff); with no age it is the whole list; an age that is no choice is refused', () => {
     const { send, out } = bootBuilt()
+    const expected = cutoffAt(90)
     ask(send, out, 1, 'export-list', { olderThanDays: 90 })
     ask(send, out, 2, 'export-list', {})
-    expect(fake.exportCutoffs).toEqual([NOW - 90 * DAY, undefined])
+    expect(fake.exportCutoffs).toEqual([expected, undefined])
     expect(ask(send, out, 3, 'export-list', { olderThanDays: 45 }).error).toMatch(/olderThanDays/)
     expect(fake.exportCutoffs).toHaveLength(2)
   })

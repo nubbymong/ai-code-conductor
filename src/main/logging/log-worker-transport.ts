@@ -85,6 +85,11 @@ export type ToTranscriptsWorker =
    *  not an event: main keeps it and sends it again at every start, and it is never
    *  buffered with the lifecycle messages. */
   | { type: 'follow'; on: boolean }
+  /** LOGS40 PR 4: Keep for, the age saved in Settings (1 year, 90 or 30 days) or null for Forever. State, not
+   *  an event, as follow is: main keeps it and sends it again at every start (an age only), and it is never
+   *  buffered. The worker deletes the conversations older than the age in steps, now and at each start, never
+   *  on a timer; null (or a value that is none of the three) stops what is going and starts nothing. */
+  | { type: 'retention'; days: number | null }
   | { type: 'shutdown' }
 
 /** Transcripts worker -> main */
@@ -104,7 +109,8 @@ export type FromTranscriptsWorker =
       conversationId?: number | null
       /** LOGS40: the conversation these rows joined into an older one (it is gone: a page that had it open follows). */
       mergedFrom?: number | null
-      /** LOGS40: the one-time conversation build has ended, built or stopped on an error (sessionId '', count 0). */
+      /** LOGS40: the one-time conversation build has ended, built or stopped on an error, or (LOGS40 PR 4) Keep for
+       *  has deleted conversations: the list is read again (sessionId '', count 0). */
       built?: true
     }
   | { type: 'error'; id?: number; message: string }

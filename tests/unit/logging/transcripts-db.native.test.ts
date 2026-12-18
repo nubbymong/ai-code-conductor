@@ -1250,9 +1250,10 @@ describe('transcripts-db', () => {
 
       it('it goes in steps: at most the number asked for a call, the oldest first, and the answer says whether more are left', () => {
         const cutoff = NOW - 30 * DAY
+        const [r1, r3, r5] = [conv('r1'), conv('r3'), conv('r5')] // read before the delete takes their spans
         expect(db.pruneOlderThan(cutoff, 2)).toMatchObject({ deleted: 2, more: true })
-        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId IN (?, ?)', conv('r1'), conv('r3'))).toBe(0)
-        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', conv('r5'))).toBe(1)
+        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId IN (?, ?)', r1, r3)).toBe(0)
+        expect(stored('SELECT COUNT(*) AS c FROM conversations WHERE convId = ?', r5)).toBe(1)
         expect(db.pruneOlderThan(cutoff, 2)).toMatchObject({ deleted: 1, more: false })
         expect(db.pruneOlderThan(cutoff, 2)).toMatchObject({ deleted: 0, more: false })
       })

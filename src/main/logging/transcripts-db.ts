@@ -32,6 +32,7 @@ import Database from 'better-sqlite3'
 import { createHash } from 'crypto'
 import { normaliseFolder } from './folder-key'
 import { isToolRow } from '../../shared/logs-plain'
+import { keepCutoff, KEEP_DAYS, type LogsStorage } from '../../shared/logs-retention'
 import { CONVERSATIONS_PAGE_MAX, CONVERSATION_FILES_MAX, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '../../shared/logs-conversations'
 import type {
   ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationPlace, ConversationRef, ConversationRow, DeleteConversationResult, ExportListEntry, OutlineItem, PlacedHit,
@@ -177,9 +178,8 @@ export interface CleanupStepResult {
 /** LOG1: what reclaimSpace answers. */
 export interface ReclaimResult {
   /** 'done' compacted now; 'no-room' the free-space check said no (nothing
-   *  changed, the state stays 'vacuum'); 'idle' nothing to compact (the state
-   *  is not 'vacuum'). */
-  state: 'done' | 'no-room' | 'idle'
+   *  changed). */
+  state: 'done' | 'no-room'
   /** The logical size of the file (pages x page size) before and after. */
   bytesBefore: number
   bytesAfter: number
@@ -381,8 +381,26 @@ export interface TranscriptsDb {
    */
   renameConversation(conversationId: number, name: string): { title: string } | null
 
-  /** LOGS40: the conversations a reader sees (the ones a list shows), oldest first: what Export all walks. */
-  exportList(): ExportListEntry[]
+  /** LOGS40: the conversations a reader sees (the ones a list shows), oldest first: what Export all walks.
+   *  LOGS40 PR 4: with `olderThan` (a time, ms), only those older than it that are not live: the set
+   *  `pruneOlderThan` takes, which Export first writes before Keep for deletes them. */
+  exportList(olderThan?: number): ExportListEntry[]
+
+  /**
+   * LOGS40 PR 4 (Settings, Logs group): the index file's size (pages x page size, the size Reclaim space
+   * reports), the conversations a list shows, and how many are older than 1 year, 90 and 30 days at `now`
+   * (none live, none with no reply: the set the delete takes). Zeros while the conversation build is not done.
+   */
+  storage(now: number): LogsStorage
+
+  /**
+   * LOGS40 PR 4: Keep for. One step of the delete of the conversations older than `cutoff` (a time, ms): at
+   * most `maxConversations`, the oldest first, each through deleteConversation (its rows, the runs that
+   * leaves empty, its search entries), so a conversation that is live is never taken. Index rows only: a
+   * harness's own transcript file is not touched. `more` says another call may find some left. Never called
+   * by a timer: the worker steps it after the age is set, and checkpoints the file when it ends.
+   */
+  pruneOlderThan(cutoff: number, maxConversations: number): { deleted: number; deletedMessages: number; more: boolean }
 
   /**
    * LOGS40: delete a conversation: every row of its spans (the copies too), the
@@ -451,13 +469,13 @@ export interface TranscriptsDb {
   cleanupStep(maxIds: number): CleanupStepResult
 
   /**
-   * LOG1: when the state is 'vacuum', give the freed pages back and mark the
-   * clean-up 'done'. A file already set to give space back (auto_vacuum 2) runs
-   * incremental_vacuum and asks for no room. Any other asks hasRoom(needBytes)
-   * first (needBytes = twice the kept data + 64 MiB, which a VACUUM needs next
-   * to the file, in the folder and in the temp folder), and with no room
-   * returns 'no-room' having changed nothing; with room it sets the mode,
-   * VACUUMs, marks 'done' and flushes the log (checkpoint TRUNCATE).
+   * LOG1: give the freed pages back; when the clean-up state is 'vacuum' also mark it 'done'. A file
+   * already set to give space back (auto_vacuum 2) runs incremental_vacuum and asks for no room. Any other
+   * asks hasRoom(needBytes) first (needBytes = twice the kept data + 64 MiB, which a VACUUM needs next
+   * to the file, in the folder and in the temp folder), and with no room returns 'no-room' having changed
+   * nothing; with room it sets the mode, VACUUMs and flushes the log (checkpoint TRUNCATE).
+   * LOGS40 PR 4: may be asked in any state (Settings, Reclaim space, after a delete); only a call at
+   * 'vacuum' marks the clean-up done, because only the clean-up's own step may.
    */
   reclaimSpace(hasRoom: (needBytes: number) => boolean): ReclaimResult
 
@@ -1749,6 +1767,26 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     FROM conversations c LEFT JOIN runs r ON r.runId = c.lastRunId
     WHERE c.nReply > 0 AND c.lastTs >= 0 ORDER BY c.firstTs, c.convId
   `)
+  // LOGS40 PR 4: the conversations older than a time. ONE rule for the count (storage), Export first (exportList) and the
+  // delete (pruneOlderThan): listed by the page (a reply, a time), last written before the cutoff, and not live.
+  const olderWhere = `c.nReply > 0 AND c.lastTs >= 0 AND c.lastTs < @cutoff AND NOT ${liveSql}`
+  const stmtExportOlder: Statement = sqlite.prepare(`
+    SELECT c.convId AS conversationId, c.name AS name, c.harnessTitle AS harnessTitle, c.firstPrompt AS firstPrompt, c.anyPrompt AS anyPrompt,
+           c.projectCwd AS projectCwd, r.configLabel AS configLabel, c.firstTs AS firstTs
+    FROM conversations c LEFT JOIN runs r ON r.runId = c.lastRunId
+    WHERE ${olderWhere} ORDER BY c.firstTs, c.convId
+  `)
+  const stmtOlderIds: Statement = sqlite.prepare(`
+    SELECT c.convId AS convId FROM conversations c WHERE ${olderWhere} ORDER BY c.lastTs, c.convId LIMIT @limit
+  `)
+  // one read of the live flag a row; the three ages nest, so each count is a sum over the same rows
+  const stmtStorageCounts: Statement = sqlite.prepare(`
+    SELECT COUNT(*) AS n,
+           COALESCE(SUM(x.lastTs < @c365 AND x.isLive = 0), 0) AS d365,
+           COALESCE(SUM(x.lastTs < @c90 AND x.isLive = 0), 0) AS d90,
+           COALESCE(SUM(x.lastTs < @c30 AND x.isLive = 0), 0) AS d30
+    FROM (SELECT c.lastTs AS lastTs, ${liveSql} AS isLive FROM conversations c WHERE c.nReply > 0 AND c.lastTs >= 0) x
+  `)
   // ---- an open conversation: its facts and lists, over the shown spans only ----
   const toolRows = `FROM conversation_spans s
     JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
@@ -2189,9 +2227,32 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       return { title: chooseTitle(h) }
     },
 
-    exportList() {
-      return (stmtExportList.all() as Array<Parameters<typeof chooseTitle>[0] & { conversationId: number; firstTs: number }>)
-        .map((r) => ({ conversationId: r.conversationId, title: chooseTitle(r), firstTs: r.firstTs }))
+    exportList(olderThan) {
+      const rows = (olderThan === undefined ? stmtExportList.all() : stmtExportOlder.all({ cutoff: olderThan })) as Array<Parameters<typeof chooseTitle>[0] & { conversationId: number; firstTs: number }>
+      return rows.map((r) => ({ conversationId: r.conversationId, title: chooseTitle(r), firstTs: r.firstTs }))
+    },
+
+    storage(now) {
+      const empty: LogsStorage = { bytes: fileShape().bytes, conversations: 0, older: { 365: 0, 90: 0, 30: 0 } }
+      if (metaValue('conversations') !== 'done') return empty
+      const cut = (d: (typeof KEEP_DAYS)[number]): number => keepCutoff(d, now)
+      const row = stmtStorageCounts.get({ c365: cut(365), c90: cut(90), c30: cut(30) }) as { n: number; d365: number; d90: number; d30: number }
+      return { bytes: empty.bytes, conversations: row.n, older: { 365: row.d365, 90: row.d90, 30: row.d30 } }
+    },
+
+    pruneOlderThan(cutoff, maxConversations) {
+      let deleted = 0
+      let deletedMessages = 0
+      if (metaValue('conversations') !== 'done') return { deleted, deletedMessages, more: false }
+      const limit = Math.max(1, Math.floor(maxConversations))
+      const ids = stmtOlderIds.all({ cutoff, limit }) as Array<{ convId: number }>
+      for (const { convId } of ids) {
+        const res = runDeleteConversation(convId)
+        // a conversation that turned live between the read and the delete is refused by deleteConversation itself
+        if (res.deleted) { deleted++; deletedMessages += res.deletedMessages }
+      }
+      // no progress (every candidate refused) ends the chain, so a conversation that cannot go never spins it
+      return { deleted, deletedMessages, more: deleted > 0 && ids.length === limit }
     },
 
     conversationDetail(conversationId) {
@@ -2270,7 +2331,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     },
 
     reclaimSpace(hasRoom) {
-      if (metaValue('cleanup') !== 'vacuum') return { state: 'idle', bytesBefore: 0, bytesAfter: 0, needBytes: 0 }
+      const atVacuum = metaValue('cleanup') === 'vacuum'
       const before = fileShape()
       let needBytes = 0
       if (Number(sqlite.pragma('auto_vacuum', { simple: true })) === 2) {
@@ -2283,7 +2344,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         sqlite.exec('VACUUM')
       }
       // Marked before the log is flushed, so the flush leaves nothing behind it.
-      stmtMetaSet.run('cleanup', 'done')
+      if (atVacuum) stmtMetaSet.run('cleanup', 'done')
       sqlite.pragma('wal_checkpoint(TRUNCATE)')
       return { state: 'done', bytesBefore: before.bytes, bytesAfter: fileShape().bytes, needBytes }
     },

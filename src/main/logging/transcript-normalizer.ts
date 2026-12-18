@@ -144,7 +144,7 @@ export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; ski
     const own = recordTime((entry as Record<string, unknown>)['timestamp'])
     if (own !== null) lastOwnTs = own
     if (skip(own ?? lastOwnTs)) {
-      if (yieldsRows(entry as Record<string, unknown>, opts.subagents !== false)) skipped = true
+      if (yieldsRows(entry as Record<string, unknown>, opts?.subagents !== false)) skipped = true
       return []
     }
     const out = inner.push(line)

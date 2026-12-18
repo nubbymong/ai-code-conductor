@@ -174,6 +174,10 @@ export const IPC = {
   LOGS2_EXPORT: 'logs2:export',
   LOGS2_RENAME_CONVERSATION: 'logs2:renameConversation',
   LOGS2_OPEN_PROJECT_FOLDER: 'logs2:openProjectFolder',
+  // LOGS40 PR 4 (Settings, Logs group): the index's size and the counts Keep for names, and Reclaim space.
+  // Neither takes an argument (strict): main reads and compacts its own file and never takes a path.
+  LOGS2_STORAGE: 'logs2:storage',
+  LOGS2_RECLAIM: 'logs2:reclaim',
 
   // Updates
   UPDATE_CHECK: 'update:check',

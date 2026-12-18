@@ -91,6 +91,11 @@ const ingestStatusSchema = z.object({ sessionId: z.string().min(1).max(200) }).s
 
 const followSchema = z.object({ on: z.boolean() }).strict()
 
+/** LOGS40 PR 4: Size and Reclaim space take no argument at all: main reads and compacts its own file. */
+const noArgs = z.tuple([])
+/** Reclaim space compacts the whole file in the worker: given its own time, not the usual 15 s. */
+const RECLAIM_TIMEOUT_MS = 10 * 60_000
+
 // ---------------------------------------------------------------------------
 // Supervisor query helper
 // ---------------------------------------------------------------------------
@@ -183,6 +188,21 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   handle(IPC.LOGS2_CLEAR_ALL, async () => {
     const rows = await q('clear-all', {})
     return rows[0] ?? { deletedRuns: 0, deletedMessages: 0 }
+  })
+
+  // LOGS40 PR 4 (Settings, Logs group): the index's size and the counts Keep for names, and Reclaim space. No argument.
+  handle(IPC.LOGS2_STORAGE, async (_e, ...args: unknown[]) => {
+    noArgs.parse(args)
+    const rows = await q('storage', {})
+    return rows[0] ?? { bytes: 0, conversations: 0, older: { 365: 0, 90: 0, 30: 0 } }
+  })
+
+  handle(IPC.LOGS2_RECLAIM, async (_e, ...args: unknown[]) => {
+    noArgs.parse(args)
+    const sup = getLogSupervisor()
+    if (!sup) throw new Error('logging service not running')
+    const rows = await sup.query('reclaim', {}, RECLAIM_TIMEOUT_MS)
+    return rows[0] ?? { before: 0, after: 0 }
   })
 
   // The actions on a conversation: what Resume needs, Export, Rename, Open project folder (each by the id alone).

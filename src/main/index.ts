@@ -147,7 +147,7 @@ import { startSessionSignals, onHookEvent, transcriptPath } from './session-sign
 import { ServiceSupervisor } from './services/service-supervisor'
 import { forkHooksChild } from './services/fork-hooks-child'
 import { start as startLoopStallMonitor, stop as stopLoopStallMonitor } from './services/loop-stall-monitor'
-import { initLogging, shutdownLogging, getTranscriptBinder, getLogSupervisor } from './logging/logging-service'
+import { initLogging, shutdownLogging, getTranscriptBinder, getLogSupervisor, applyLogRetention } from './logging/logging-service'
 import { backfillCompanionDirsAsync, nodeFsCompanionDeps } from './logging/companion-dir'
 import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from './hooks/boot-cleanup'
 import { isSentinelEnabled } from '../shared/sentinel-enabled'
@@ -974,6 +974,8 @@ if (!gotTheLock) {
         // P3.12 round 1 (V1): the logging switch turned off stops indexing the
         // sessions already running, both assistants.
         try { applyLoggingSwitches() } catch (err) { logError('[main] logging switches failed:', err) }
+        // LOGS40 PR 4: the age Keep for saved reaches the log worker, which deletes what is older in steps.
+        try { applyLogRetention() } catch (err) { logError('[main] log retention failed:', err) }
         // 2.1.3-beta.4: the Tokenomics switch stops or starts its worker at
         // once, and the accounts left out apply to the next query.
         try { applyTokenomicsSettings() } catch (err) { logError('[main] tokenomics settings apply failed:', err) }

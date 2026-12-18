@@ -62,6 +62,7 @@ import type {
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 import type { AgentToolsInUse } from '../../shared/agent-tools'
+import type { LogsReclaim, LogsStorage } from '../../shared/logs-retention'
 import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, PlacedHit, ResumeTarget } from '../../shared/logs-conversations'
 export type { ConversationBy, ConversationDetail, ConversationDetailFacts, ConversationFileCount, ConversationToolCount, ConversationGroup, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportFormat, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, OutlineItem, PlacedHit, ResumeTarget } from '../../shared/logs-conversations'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
@@ -559,9 +560,14 @@ export interface ElectronAPI {
      *  log worker reads live transcripts every second, else once a minute.
      *  lib/logs-follow.ts counts the views; nothing else calls this. */
     setFollow: (on: boolean) => Promise<void>
+    /** LOGS40 PR 4 (Settings, Logs group): the index's size, the conversations the page lists, and how many are older than 1 year, 90 and 30
+     *  days (none live): what Size and the Keep for dialog read. Takes no argument. */
+    storage: () => Promise<LogsStorage>
+    /** Reclaim space: the file's size before and after, or that the drive has no room (and the room it needs). Takes no argument. */
+    reclaim: () => Promise<LogsReclaim>
     /** Live push from the worker when a tailed transcript appends messages (with the
      *  conversation they went into), when a session's transcript is bound with nothing
-     *  stored yet (count 0), and once when the one-time build ends (built). */
+     *  stored yet (count 0), and once when the one-time build ends or Keep for has deleted conversations (built). */
     onNewMessages: (cb: (e: LogsNewMessages) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */
