@@ -1614,6 +1614,67 @@ describe('transcripts-worker', () => {
     })
   })
 
+  describe('LOGS40: Index subagents off', () => {
+    /** A subagent's line: the same shape as a main one, flagged isSidechain. */
+    const side = (text: string, ts = '2026-06-06T10:00:01.000Z'): string =>
+      JSON.stringify({ type: 'assistant', isSidechain: true, timestamp: ts, message: { role: 'assistant', content: text } }) + '\n'
+    const storedKinds = (): Array<{ idx: number; kind: string; content: string }> =>
+      inspect((raw) => raw.prepare('SELECT idx, kind, content FROM messages ORDER BY runId, idx').all()) as Array<{ idx: number; kind: string; content: string }>
+
+    function startRun(h: Harness, sessionId: string, subagents?: boolean): void {
+      h.send({
+        type: 'run-start',
+        meta: { sessionId, configId: 'cfg1', configLabel: 'APP', provider: 'claude', startedAt: 100, ...(subagents === undefined ? {} : { subagents }) },
+      })
+    }
+
+    it('a run started with subagents false stores no row of a subagent; the main rows keep their order', () => {
+      const h = makeWorker()
+      h.send({ type: 'open', dbPath })
+      startRun(h, 's1', false)
+      const tPath = join(dir, 't1.jsonl')
+      writeFileSync(tPath, jl('user', 'first') + side('from the subagent') + jl('assistant', 'second'))
+      h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      h.worker.tickNow()
+      expect(storedKinds()).toEqual([
+        { idx: 0, kind: 'message', content: 'first' },
+        { idx: 1, kind: 'message', content: 'second' },
+      ])
+    })
+
+    it('control: a run started with no word, or true, keeps the subagent rows (a run started before the change)', () => {
+      for (const flag of [undefined, true]) {
+        const h = makeWorker()
+        h.send({ type: 'open', dbPath })
+        startRun(h, flag === undefined ? 'sa' : 'sb', flag)
+        const tPath = join(dir, flag === undefined ? 'ta.jsonl' : 'tb.jsonl')
+        writeFileSync(tPath, jl('user', 'first') + side('from the subagent'))
+        h.send({ type: 'transcript-bind', sessionId: flag === undefined ? 'sa' : 'sb', path: tPath, confidence: 'exact' })
+        h.worker.tickNow()
+      }
+      expect(storedKinds().filter((r) => r.kind === 'sidechain').map((r) => r.content)).toEqual(['from the subagent', 'from the subagent'])
+    })
+
+    it('a worker restarted while the run is live goes on without the subagent rows (the run keeps the choice it started with)', () => {
+      const h1 = makeWorker()
+      h1.send({ type: 'open', dbPath })
+      startRun(h1, 's1', false)
+      const tPath = join(dir, 't1.jsonl')
+      writeFileSync(tPath, jl('user', 'alpha'))
+      h1.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+      h1.worker.tickNow()
+      h1.worker.stop() // worker-only death: no run-end
+      appendFileSync(tPath, side('from the subagent') + jl('assistant', 'beta'))
+      const h2 = makeWorker()
+      h2.send({ type: 'open', dbPath })
+      h2.worker.tickNow()
+      expect(storedKinds()).toEqual([
+        { idx: 0, kind: 'message', content: 'alpha' },
+        { idx: 1, kind: 'message', content: 'beta' },
+      ])
+    })
+  })
+
   describe('LOGS40: the kind of a stored row, by harness', () => {
     it('classifyUserRow reads a row with the rules of the harness that wrote it, and an unknown one as a message', () => {
       expect(classifyUserRow('claude', '<command-name>/x</command-name>')).toBe('command')

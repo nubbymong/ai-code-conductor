@@ -412,6 +412,40 @@ describe('isSidechain entries', () => {
 })
 
 // ---------------------------------------------------------------------------
+// LOGS40 PR 4: Index subagents off. A run started with the switch off stores no
+// row of a subagent (an entry flagged isSidechain: its text and its tool calls).
+// A normalizer with no say keeps them as before (a run started before the
+// change). The reader's own rows are never touched.
+// ---------------------------------------------------------------------------
+
+describe('Index subagents off (subagents: false)', () => {
+  it('stores no row for a subagent\'s text, and none for its tool calls', () => {
+    const n = makeNormalizer({ subagents: false })
+    expect(n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))).toEqual([])
+    expect(n.push(line(assistantEntry([{ type: 'text', text: 'More from the sub-agent.' }], { isSidechain: true })))).toEqual([])
+    expect(n.push(line(assistantEntry([{ type: 'tool_use', name: 'BashTool', input: { command: 'pwd' } }], { isSidechain: true })))).toEqual([])
+  })
+
+  it('the reader\'s words, the main reply and its tool calls are stored with the indexes in a row (a subagent entry between them leaves no gap)', () => {
+    const n = makeNormalizer({ subagents: false })
+    const a = n.push(line(userEntry('Please check the retry test.')))
+    const skipped = n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))
+    const b = n.push(line(assistantEntry([{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }])))
+    const c = n.push(line(assistantEntry('Done.')))
+    expect(skipped).toEqual([])
+    expect([...a, ...b, ...c].map((m) => [m.idx, m.kind])).toEqual([[0, 'message'], [1, 'tool_call'], [2, 'message']])
+  })
+
+  it('control: with subagents unsaid or true the subagent\'s rows are kept as they were', () => {
+    for (const opts of [undefined, {}, { subagents: true }]) {
+      const n = makeNormalizer(opts)
+      const msgs = n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))
+      expect(msgs.map((m) => m.kind)).toEqual(['sidechain'])
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
 // Skip-list — known metadata types
 // ---------------------------------------------------------------------------
 

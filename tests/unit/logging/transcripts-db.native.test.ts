@@ -511,6 +511,28 @@ describe('transcripts-db', () => {
     expect(db.getRunScope(99999)).toBeNull()
   })
 
+  it('LOGS40: a run started with Index subagents off says so (getRunScope subagents: false); on, unsaid or true says nothing more', () => {
+    const off = db.insertRun(runMeta({ sessionId: 's-off', subagents: false }))
+    expect(db.getRunScope(off)).toEqual({ sessionId: 's-off', configId: null, subagents: false })
+    for (const [sid, flag] of [['s-on', true], ['s-unsaid', undefined]] as const) {
+      const r = db.insertRun(runMeta({ sessionId: sid, ...(flag === undefined ? {} : { subagents: flag }) }))
+      expect(db.getRunScope(r)).toEqual({ sessionId: sid, configId: null })
+    }
+  })
+
+  it('LOGS40: a file made before the subagents column gets it, and its old runs read as on', () => {
+    const before = db.insertRun(runMeta({ sessionId: 's-old' }))
+    db.close()
+    inspect((raw) => {
+      expect((raw.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>).map((c) => c.name)).toContain('subagents')
+      raw.exec('ALTER TABLE runs DROP COLUMN subagents')
+    })
+    db = openTranscriptsDb(dbPath)
+    expect(db.getRunScope(before)).toEqual({ sessionId: 's-old', configId: null })
+    const off = db.insertRun(runMeta({ sessionId: 's-new', subagents: false }))
+    expect(db.getRunScope(off)).toEqual({ sessionId: 's-new', configId: null, subagents: false })
+  })
+
   it('lastMessageTs returns max(ts) for the run, null when it has no messages', () => {
     const r1 = db.insertRun(runMeta())
     expect(db.lastMessageTs(r1)).toBeNull()
