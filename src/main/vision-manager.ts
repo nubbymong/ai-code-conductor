@@ -578,9 +578,19 @@ export async function startGlobalVision(
   getWindow: () => BrowserWindow | null,
 ): Promise<void> {
   if (globalManager) await stopGlobalVision()
+  const stops = stopGeneration
   globalConfig = config
   const manager = new VisionManager(config.debugPort, config.browser)
   await manager.start(getWindow)
+  if (stopGeneration !== stops) {
+    // A Stop, the Vision switch turned off or the quit's end came while the manager
+    // was starting. That stop found no manager (it is assigned below), so it could
+    // not stop this one: it is stopped here, with its heartbeat timer and its CDP
+    // socket, and not kept, with the config the stop cleared left as it is.
+    logInfo('[vision] A stop came while vision was starting; the manager is stopped and not kept')
+    await manager.stop().catch(() => { /* best-effort */ })
+    return
+  }
   globalManager = manager
   cleanupLegacyVisionMarkers()
   logInfo(`[vision] Global vision started: CDP port ${config.debugPort}, MCP port ${getConductorMcpPort()}`)
@@ -593,6 +603,7 @@ export async function stopGlobalVision(): Promise<void> {
   // below, and one made by a start that began after it, which it never does
   // (a Start browser pressed while the manager is still stopping).
   const stop = ++startGeneration
+  stopGeneration++
   if (globalManager) {
     await globalManager.stop()
     globalManager = null
@@ -706,6 +717,13 @@ let startGeneration = 0
  *  tick of the heartbeat during that start would otherwise begin a relaunch
  *  at once, take a newer number, and cancel the user's own start. */
 let startsRunning = 0
+
+/** Moves on at every stop (stopGlobalVision, killSpawnedBrowser) and at no
+ *  start, unlike startGeneration: startGlobalVision compares it after
+ *  manager.start, since a stop that comes meanwhile cannot see a manager that is
+ *  not assigned yet. A browser start that begins meanwhile (the heartbeat's
+ *  relaunch, Start browser) must not read as a stop. */
+let stopGeneration = 0
 
 /** Set once the app has begun to quit (refuseVisionStartsAtQuit): no browser
  *  start begins from then on. The boot's timers (index.ts startVisionOnce,
@@ -1053,6 +1071,7 @@ async function endSpawnedBrowserAtStop(stop: number): Promise<void> {
 export function killSpawnedBrowser(): void {
   // The quit's end: a browser start still making ready is overtaken too.
   startGeneration++
+  stopGeneration++
   const t = spawnedBrowser
   spawnedBrowser = null
   if (!t) return
