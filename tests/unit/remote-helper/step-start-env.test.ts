@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { STEP_ENV_KEEP, STEP_START_MS, stepStartEnv, timedStart } from '../../helpers/step-start-env'
+import { STEP_ENV_KEEP, STEP_START_MS, WARM_UP_COMMAND, WARM_UP_STAY_S, stepStartEnv, timedStart, warmUpLine } from '../../helpers/step-start-env'
 
 const SYSTEM_ROOT = 'C:\\Windows'
 const NODE_FOLDER = 'C:\\tools\\node'
@@ -95,15 +95,47 @@ describe('the time a step start may take', () => {
   })
 })
 
+describe('the warm-up start of Windows PowerShell', () => {
+  it('stays longer than the ten seconds Windows PowerShell waits before it saves its module analysis cache, and not by much', () => {
+    expect(WARM_UP_STAY_S).toBeGreaterThan(10)
+    expect(WARM_UP_STAY_S).toBeLessThanOrEqual(15)
+  })
+
+  it('runs a cmdlet first, so the cache changes, and then stays', () => {
+    expect(WARM_UP_COMMAND).toBe(`Get-Date | Out-Null; Start-Sleep -Seconds ${WARM_UP_STAY_S}`)
+  })
+
+  it('prints its own time, and the cold-cache cost of a first start that is that time without the stay', () => {
+    expect(warmUpLine(25_931.4)).toBe(`WINPS40 warm-up: the Windows PowerShell start that stays ${WARM_UP_STAY_S} s took 25931 ms; the cold-cache cost of a first start on this runner is ${25_931 - WARM_UP_STAY_S * 1000} ms`)
+    expect(warmUpLine(WARM_UP_STAY_S * 1000 + 300)).toContain('is 300 ms')
+    expect(warmUpLine(500)).toContain('is 0 ms') // never a negative cost
+  })
+})
+
 describe('the PowerShell rows of the real-shell step test', () => {
   const source = readFileSync(resolve(__dirname, 'machine-step-real-shell.test.ts'), 'utf8')
   const row = source.slice(source.indexOf("describe(outer === 'powershell'"), source.indexOf('if (HAS_GIT_BASH) describe'))
+  const warm = row.slice(row.indexOf('function warmUpWindowsPowerShell'), row.indexOf("it('a clean command"))
 
-  it('start the shell only through timedStart, with the limit of the helper, at every one of the four starts', () => {
+  it('start the shell only through timedStart, with the limit of the helper, at every one of the four timed starts', () => {
     expect(row.length).toBeGreaterThan(200)
     expect(row.match(/\bquick\(/g)).toHaveLength(4)
-    expect(row.match(/\bstart\(outer/g)).toHaveLength(1) // the one inside `quick`
+    expect(row.match(/\bstart\(outer/g)).toHaveLength(2) // the one inside `quick`, and the warm-up's
     expect(row).toContain("timedStart(`${outer}: ${what}`, STEP_START_MS,")
+  })
+
+  it('warm Windows PowerShell, and only Windows PowerShell, once before its row, in a named hook that is not timed against the limit of a start', () => {
+    expect(row).toMatch(/if \(outer === 'powershell'\) beforeAll\(function warmUpWindowsPowerShell\(\) \{/)
+    expect(row.match(/\bbeforeAll\(/g)).toHaveLength(1)
+    expect(warm).toContain('start(outer, WARM_UP_COMMAND)')
+    expect(warm).toContain('console.log(warmUpLine(')
+    expect(warm).not.toContain('timedStart')
+    expect(warm).not.toContain('STEP_START_MS')
+  })
+
+  it('give the warm-up the time a cold start takes on the slowest runner and the stay, never the default hook limit', () => {
+    const limit = Number((/\n\s*\}, ([\d_]+)\)/.exec(warm)?.[1] ?? '0').replace(/_/g, ''))
+    expect(limit).toBeGreaterThanOrEqual(120_000)
   })
 
   it('take their environment from the helper, not a list of their own', () => {
