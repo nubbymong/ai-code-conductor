@@ -1382,11 +1382,9 @@ loads older and newer pages as you scroll, or when you press **Older** or
 
 **Resume**, in the head of an open conversation, opens a tab on the config the
 conversation last ran on and carries on in that conversation. When the
-conversation's file is gone and the harness carries the opening text it reads
-**Start from this** and opens a new tab on that config, with the conversation's
-summary (or its first prompt and its last 20 messages, on one line) as the
-tab's first message; on a Claude Code config it is off and says **File gone**
-for now, because that tab would open empty (see Known issues). It is off
+conversation's file is gone it reads **Start from this** and opens a new tab on
+that config, with the conversation's summary (or its first prompt and its last
+20 messages, on one line) as the tab's first message. It is off
 before you press it, with its reason beside the button: **No config**,
 **Other machine**, **Live**, **Already running** (a config that runs one
 session at a time), or **No folder**. **Export**, beside it, saves the
