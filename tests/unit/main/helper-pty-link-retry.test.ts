@@ -117,10 +117,15 @@ function rig(o: { local?: boolean; partner?: boolean; label?: string; holdThrows
       ;(conn as unknown as { request: typeof request }).request = (msg, ...rest) => (
         fail.attach && msg.t === 'term.attach' ? Promise.reject(fail.attach)
           : fail.launch && msg.t === 'term.launch' ? Promise.reject(fail.launch)
-            // Another connection takes the terminal right after the holder's reply to the attach: its notice and the close
-            // come before the attach is read as done.
+            // Another connection takes the terminal right after the holder's reply to the attach: its notice (the one the holder
+            // sends the older connection, which the connection hands up as a 'notice' of code 'replaced', so the terminal's own
+            // handler marks it taken, as in production) and the close come before the attach is read as done.
             : o.takenAfterAttachReply && msg.t === 'term.attach'
-              ? request(msg, ...rest).then((reply) => { (p as unknown as { replaced: boolean }).replaced = true; conn.close(); return reply })
+              ? request(msg, ...rest).then((reply) => {
+                (conn as unknown as { emit: (event: string, ...args: unknown[]) => boolean }).emit('notice', 'replaced', 'a newer connection attached to this terminal')
+                conn.close()
+                return reply
+              })
               : request(msg, ...rest)
       )
       return conn
