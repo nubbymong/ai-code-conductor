@@ -3514,7 +3514,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     // Review finding (HOOK40 PR 1): tabs restored before the boot probe answers go to the shell form for their whole life, and the one line a run did
     // not say how many; a count says how far the gain was cut, and when the version was read.
-    const BEFORE_LINE = (n: number): string => `[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read were written without the program form; the later ones read it`
+    const BEFORE_LINE = (n: number): string => `[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read ${n === 1 ? 'was' : 'were'} written without the program form; the later ones read it`
     const COUNT_LINE = (n: number): string => `[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each was written without the program form`
 
     it('says how many launches the unknown version covered once it is read: tabs restored before the probe answers, then the version', async () => {
@@ -3533,6 +3533,17 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       expect(logs.filter((l) => l === UNKNOWN_LINE)).toHaveLength(1)
       // Nothing about a path, a store or a session in it.
       expect(logs.filter((l) => l.includes('version of Claude Code')).every((l) => !/abcdef|\.json|store/.test(l))).toBe(true)
+    })
+
+    it('says the count in the number it has: one launch before the version was read was written, two or more were', async () => {
+      let version: string | null = null
+      const m = await startedWith(hooksManager({}, () => version), ON_AGENTS)
+      await launchTab(m, 'abcdef0123456789abcdef97')
+      version = HOOK_ARGS_MIN_CLAUDE
+      await launchTab(m, 'abcdef0123456789abcdef98')
+      expect(logs.filter((l) => l.includes('before the version of Claude Code was read'))).toEqual([BEFORE_LINE(1)])
+      expect(BEFORE_LINE(1)).toMatch(/: 1 launch before .* was written /)
+      expect(BEFORE_LINE(2)).toMatch(/: 2 launches before .* were written /)
     })
 
     it('says nothing about a count when the version was known from the first launch', async () => {
