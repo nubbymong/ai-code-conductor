@@ -189,6 +189,28 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
     expect(existsSync(asFile)).toBe(true)
   })
 
+  // A folder or a name that lstat cannot answer for (anything but "not there") is a refusal: it is not read as empty and it is not skipped,
+  // or Size would undercount and Delete all would report success with a file left behind (a delete-pending file, an ACL).
+  it('a data folder that lstat cannot inspect (EPERM) is refused, not read as empty: nothing is sized and nothing is deleted', async () => {
+    seed()
+    const lstat = (async (p: string) => {
+      if (p === dir) throw errno('EPERM')
+      return realLstat(p)
+    }) as never
+    await refuses(dbPath, deps({ lstat }))
+    expect(names()).toEqual([DB, JOURNAL, SHM, WAL].sort())
+  })
+
+  it('a name that lstat cannot inspect (EACCES on the -wal) is refused, not skipped: Size does not undercount, and Delete all does not say it is done with the file left', async () => {
+    seed()
+    const lstat = (async (p: string) => {
+      if (basename(p) === WAL) throw errno('EACCES')
+      return realLstat(p)
+    }) as never
+    await refuses(dbPath, deps({ lstat }))
+    expect(names()).toEqual([DB, JOURNAL, SHM, WAL].sort())
+  })
+
   it('a hard link is refused (a second name would keep the content): nlink above 1 at any of the names', async () => {
     seed()
     const lstat = (async (p: string) => {
