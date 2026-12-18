@@ -1607,6 +1607,24 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
+  // ── 2.1.3-beta.40, lane LOGS40: the Plain view of a conversation ─────────
+  {
+    id: 'tip.logs-plain-view',
+    category: 'advanced',
+    complexity: 'simple',
+    priority: 54,
+    requires: ['advanced.log-viewer'],
+    variants: {
+      primary: {
+        shortText: 'Logs reads as Chat or as Plain text -- switch beside More',
+        title: 'Chat and Plain in Logs',
+        body: 'An open conversation can be read two ways. **Chat** raises your prompts and folds the tool calls between messages. **Plain** is one line of text for each message: the time, who, and the words, with a tool call as its name and the start of its input, so a long conversation fits more of itself on the screen and reads like a log.\n\nPress **Chat** or **Plain** beside **More** at the top of the conversation. The line you were reading stays at the top when you switch, the choice is kept, and the Logs pane of a session tab draws its conversation the same way.\n\nThe chips under the title, **Messages**, **Tools** and **Files**, list what the conversation ran and the files it edited, most first.',
+        actionLabel: 'Open Logs',
+        actionTarget: 'logs',
+      },
+    },
+  },
+
   // ── beta.17: the one-row bar, canvas x-ray/zoom, the watchdog, GPU ──────
   // Added at the 2.1.0-beta.17 tips sweep (#377). Same rule as the block
   // above: gate only on ids this build records.

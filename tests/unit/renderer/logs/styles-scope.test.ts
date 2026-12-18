@@ -65,4 +65,38 @@ describe('the Logs page\'s block of styles.css', () => {
     expect(ring[0]).toMatch(/\.lg-row/)
     expect(ring[0]).not.toMatch(/\[tabindex\]|\(button/)
   })
+
+  it('draws the clamp\'s More, the log region and the view switch with the page\'s own focus ring, and the switch as the mockup does (24 px, the pressed segment raised)', () => {
+    const ring = logs.filter(([, d]) => /outline:\s*1px dashed/.test(d)).map(([s]) => s).join(',')
+    expect(ring).toMatch(/\.lg-more/)
+    expect(ring).toMatch(/\.lg-tx/)
+    expect(ring).toMatch(/\.lg-vsw \.t-seg/)
+    expect(logs.find(([s]) => s === '.lg-vsw')![1]).toMatch(/height:\s*24px/)
+    const pressed = logs.find(([s]) => /\.lg-vsw \.t-seg\[aria-pressed="true"\]/.test(s))
+    expect(pressed?.[1]).toMatch(/background-color:\s*var\(--surface-raised\)/)
+  })
+
+  it('clamps a long reply by the page\'s own line height with the mockup\'s fade, and keeps the transcript\'s own padding', () => {
+    const clamp = logs.find(([s]) => /\.lg-text \[data-clamped="true"\]/.test(s))
+    expect(clamp?.[1]).toMatch(/max-height:\s*calc\(var\(--lines[^)]*\) \* 20px\)/)
+    expect(clamp?.[1]).toMatch(/mask-image:\s*linear-gradient\(#000 calc\(100% - 22px\), transparent\)/)
+    expect(logs.find(([s]) => s === '.lg-tx')![1]).toMatch(/padding:\s*8px 20px 28px/)
+  })
+
+  it('keeps the messages in place, only unseen, while Tools or Files shows (the reader\'s place is kept), and lets the list lie over them', () => {
+    const away = logs.find(([s]) => /\.lg-main\[data-away/.test(s))
+    expect(away?.[1]).toMatch(/visibility:\s*hidden/)
+    expect(away?.[1]).not.toMatch(/display:\s*none/)
+    expect(logs.find(([s]) => s === '.lg-over')![1]).toMatch(/position:\s*absolute/)
+  })
+})
+
+describe('the notice of a jump that could not be read (LOGS40 second review round)', () => {
+  it('stays at the top of the scroller\'s view as the reader scrolls, over the rows, opaque', () => {
+    const notice = logs.find(([s]) => s === '.lg-jumpfail')
+    expect(notice?.[1]).toMatch(/position:\s*sticky/)
+    expect(notice?.[1]).toMatch(/top:\s*0/)
+    expect(notice?.[1]).toMatch(/z-index:\s*\d+/)
+    expect(notice?.[1]).toMatch(/background(?:-color)?:\s*var\(--surface-stage\)/)
+  })
 })

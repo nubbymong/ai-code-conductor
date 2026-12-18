@@ -32,9 +32,9 @@
 import Database from 'better-sqlite3'
 import { createHash } from 'crypto'
 import { normaliseFolder } from './folder-key'
-import { CONVERSATIONS_PAGE_MAX, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '../../shared/logs-conversations'
+import { CONVERSATIONS_PAGE_MAX, CONVERSATION_FILES_MAX, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '../../shared/logs-conversations'
 import type {
-  ConversationBy, ConversationGroup, ConversationOutline, ConversationRef, ConversationRow, DeleteConversationResult, OutlineItem, PlacedHit,
+  ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationRef, ConversationRow, DeleteConversationResult, OutlineItem, PlacedHit,
 } from '../../shared/logs-conversations'
 import {
   JOIN_SCAN_ROWS, SUMMARY_MAX_CHARS, chooseTitle, decideJoin, isClearRow, isNamingPrompt, isRotationDivider, labelText, leadingCopies, pairParts, rowKey, splitParts,
@@ -82,7 +82,7 @@ export interface ResumableTranscript {
 
 // LOGS40: the shapes the page and the worker share live in shared/logs-conversations.ts.
 export { CONVERSATIONS_PAGE_MAX }
-export type { ConversationBy, ConversationGroup, ConversationOutline, ConversationRef, ConversationRow, DeleteConversationResult, OutlineItem }
+export type { ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationRef, ConversationRow, DeleteConversationResult, OutlineItem }
 
 /** Shape returned by searchMessages(): a hit placed in the conversation it is read in. */
 export type TranscriptSearchHit = PlacedHit
@@ -354,6 +354,13 @@ export interface TranscriptsDb {
 
   /** LOGS40: the conversation of the session's latest run, with its title and whether it is live (null when it has none). */
   conversationForSession(sessionId: string): ConversationRef | null
+
+  /**
+   * LOGS40: what the head of an open conversation says, and its Tools and Files lists,
+   * counted over its shown spans (never the copies a replay stored). Null when there is
+   * no such conversation (or the one-time build is not done).
+   */
+  conversationDetail(conversationId: number): ConversationDetail | null
 
   /**
    * LOGS40: delete a conversation: every row of its spans (the copies too), the
@@ -1041,7 +1048,12 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const r = range(s)
       if (r === null || r.hi < r.lo) continue
       const rows = (fromEnd ? stmtSpanRowsDesc : stmtSpanRowsAsc).all({ runId: s.runId, lo: r.lo, hi: r.hi, limit: p.limit - out.length }) as PageRow[]
-      for (const row of rows) out.push(row)
+      // A divider between two runs stands where the stretch that is shown starts (that is when the conversation was taken
+      // up again), not where the run started: a run that read the file again before it went on started long before.
+      for (const row of rows) {
+        if (s.startTs >= 0) row.runStartedAt = s.startTs
+        out.push(row)
+      }
     }
     return out
   }
@@ -1065,6 +1077,11 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // A divider (idx -1) stands at the start of the run's first shown span.
   const stmtFirstSpanOfRun: Statement = sqlite.prepare(
     'SELECT startTs FROM conversation_spans WHERE convId = ? AND runId = ? AND shown = 1 ORDER BY fromIdx LIMIT 1',
+  )
+  // A row inside a replayed stretch (a copy) of a run that has no shown span before it stands where the run's
+  // next shown span starts: the row before the first one that is shown, asked "newer", reads that row.
+  const stmtNextShownSpan: Statement = sqlite.prepare(
+    'SELECT startTs FROM conversation_spans WHERE convId = @convId AND runId = @runId AND shown = 1 AND fromIdx > @idx ORDER BY fromIdx LIMIT 1',
   )
 
   /** One page, from the tail or from an anchor pair; `keyOf` is where the anchor stands in the scope's order. */
@@ -1098,7 +1115,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       // and the anchor is not itself a divider (idx === -1), synthesize a
       // trailing divider so consumers concatenating pages see the boundary.
       if (rows.length > 0 && rows[rows.length - 1].runId !== page.anchor.runId && page.anchor.idx !== -1) {
-        stitchOpts.trailingDivider = { runId: page.anchor.runId, ts: anchorRun.startedAt, provider: anchorRun.provider }
+        // dated by the stretch the anchor is in (aKey is where it stands in the scope's order), as the divider of a tail read is
+        stitchOpts.trailingDivider = { runId: page.anchor.runId, ts: aKey >= 0 ? aKey : anchorRun.startedAt, provider: anchorRun.provider }
       }
     } else {
       rows = stmts.newer(params)
@@ -1692,6 +1710,35 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
            c.projectCwd AS projectCwd, r.configLabel AS configLabel, ${liveSql} AS isLive
     FROM conversations c LEFT JOIN runs r ON r.runId = c.lastRunId WHERE c.convId = ?
   `)
+  // ---- an open conversation: its facts and lists, over the shown spans only ----
+  const toolRows = `FROM conversation_spans s
+    JOIN messages m ON m.runId = s.runId AND m.idx >= s.fromIdx AND (s.toIdx IS NULL OR m.idx <= s.toIdx)
+    WHERE s.convId = ? AND s.shown = 1 AND m.kind = 'tool_call'`
+  const stmtDetailHead: Statement = sqlite.prepare(`
+    SELECT c.convId AS conversationId, c.provider AS provider, c.projectCwd AS projectCwd, c.machineId AS machineId,
+           r.sessionId AS sessionId, c.firstTs AS firstTs, c.lastTs AS lastTs, c.nPrompt AS nPrompt, c.nReply AS nReply, c.nTool AS nTool,
+           ${liveSql} AS isLive
+    FROM conversations c LEFT JOIN runs r ON r.runId = c.lastRunId WHERE c.convId = ?`)
+  // ONE pass over the shown calls gives both lists: each tool and how often it ran, and each file an edit tool touched
+  // (a row for each tool with no path, and for each path of an edit tool). The path is the one key of the tool's input
+  // the app kept (file_path, in a JSON object; each kept value is cut to a length, and a cut one is listed as it was
+  // kept). A tool whose input is not JSON, or has no file_path, names no file.
+  const stmtDetailCalls: Statement = sqlite.prepare(
+    `SELECT m.toolName AS name,
+            CASE WHEN m.toolName IN ('Edit', 'Write', 'MultiEdit') AND json_valid(m.toolMeta) THEN json_extract(m.toolMeta, '$.file_path') END AS path,
+            COUNT(*) AS n
+     ${toolRows} GROUP BY name, path`,
+  )
+  const stmtDetailSpans: Statement = sqlite.prepare(`
+    SELECT s.runId AS runId, s.fromIdx AS fromIdx, s.toIdx AS toIdx, s.startTs AS startTs, r.accountEmail AS accountEmail
+    FROM conversation_spans s JOIN runs r ON r.runId = s.runId
+    WHERE s.convId = ? AND s.shown = 1 ORDER BY s.startTs, s.runId, s.fromIdx`)
+  const stmtDetailKeys: Statement = sqlite.prepare('SELECT fileKey FROM conversation_files WHERE convId = ? ORDER BY fileKey')
+  // The last row a span draws: by its place in the run's order, not a scan of the span.
+  const stmtSpanLastTs: Statement = sqlite.prepare(`
+    SELECT ts FROM messages WHERE runId = @runId AND idx >= @from AND idx <= @to AND kind <> 'unknown' AND NOT (role = 'system' AND kind = 'clear')
+    ORDER BY idx DESC LIMIT 1`)
+
   // A hit is placed through the span its row is in; a copy (shown 0) is left out.
   const stmtSearchMessages: Statement = sqlite.prepare(`
     SELECT m.runId AS runId, m.idx AS idx, s.convId AS conversationId, m.ts AS ts, m.role AS role,
@@ -1993,7 +2040,9 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       if ('conversationId' in scope) {
         const convId = scope.conversationId
         return readPage(conversationPage, convId, (runId, idx) => {
-          const at = (idx < 0 ? stmtFirstSpanOfRun.get(convId, runId) : stmtAnchorSpan.get({ convId, runId, idx })) as { startTs: number } | undefined
+          const at = (idx < 0
+            ? stmtFirstSpanOfRun.get(convId, runId)
+            : (stmtAnchorSpan.get({ convId, runId, idx }) ?? stmtNextShownSpan.get({ convId, runId, idx }))) as { startTs: number } | undefined
           return at ? at.startTs : null
         }, page)
       }
@@ -2074,6 +2123,46 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         | { conversationId: number; name: string | null; harnessTitle: string | null; firstPrompt: string | null; anyPrompt: string | null; projectCwd: string | null; configLabel: string | null; isLive: number }
         | undefined
       return c ? { conversationId: c.conversationId, title: chooseTitle(c), live: c.isLive === 1 } : null
+    },
+
+    conversationDetail(conversationId) {
+      if (metaValue('conversations') !== 'done') return null
+      const head = stmtDetailHead.get(conversationId) as
+        | { conversationId: number; provider: string; projectCwd: string | null; machineId: string | null; sessionId: string | null
+            firstTs: number; lastTs: number; nPrompt: number; nReply: number; nTool: number; isLive: number }
+        | undefined
+      if (!head) return null
+      const spans = stmtDetailSpans.all(conversationId) as Array<{ runId: number; fromIdx: number; toIdx: number | null; startTs: number; accountEmail: string | null }>
+      const runs = new Set<number>()
+      const accounts: string[] = []
+      let activeMs = 0
+      for (const s of spans) {
+        runs.add(s.runId)
+        if (s.accountEmail && !accounts.includes(s.accountEmail)) accounts.push(s.accountEmail)
+        const last = stmtSpanLastTs.get({ runId: s.runId, from: s.fromIdx, to: s.toIdx ?? Number.MAX_SAFE_INTEGER }) as { ts: number } | undefined
+        if (last && s.startTs >= 0 && last.ts > s.startTs) activeMs += last.ts - s.startTs
+      }
+      const byTool = new Map<string | null, number>()
+      const byPath = new Map<string, number>()
+      for (const c of stmtDetailCalls.all(conversationId) as Array<{ name: string | null; path: unknown; n: number }>) {
+        byTool.set(c.name, (byTool.get(c.name) ?? 0) + c.n)
+        if (c.path !== null && c.path !== undefined) byPath.set(String(c.path), (byPath.get(String(c.path)) ?? 0) + c.n)
+      }
+      // most used first, a tie by name as the database orders text (by its bytes; a call with no name first)
+      const byBytes = (a: string, b: string): number => (a === b ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b)))
+      const tools = [...byTool].sort((a, b) => b[1] - a[1] || byBytes(a[0] ?? '', b[0] ?? '')).map(([name, count]) => ({ name: name ?? 'tool', count }))
+      const files = [...byPath].sort((a, b) => b[1] - a[1] || byBytes(a[0], b[0])).slice(0, CONVERSATION_FILES_MAX).map(([path, count]) => ({ path, count }))
+      const nFile = byPath.size
+      const fileKeys = (stmtDetailKeys.all(conversationId) as Array<{ fileKey: string }>).map((k) => k.fileKey)
+      return {
+        facts: {
+          conversationId: head.conversationId, provider: head.provider, projectCwd: head.projectCwd, machineId: head.machineId, sessionId: head.sessionId,
+          live: head.isLive === 1, firstTs: head.firstTs, lastTs: head.lastTs, nPrompt: head.nPrompt, nReply: head.nReply, nTool: head.nTool,
+          nFile, activeMs, runs: runs.size, accounts, fileKeys,
+        },
+        tools,
+        files,
+      }
     },
 
     deleteConversation(conversationId) {

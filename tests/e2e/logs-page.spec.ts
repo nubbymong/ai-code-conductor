@@ -19,6 +19,10 @@
  *   prompt, a longer one where it was resumed, a line for a new day, and a mark
  *   where the search matched.
  *
+ * - logs-chat.png, logs-plain.png and logs-tools.png: the open conversation with its head
+ *   (where it ran, the chips with their counts, the facts with the cost Tokenomics
+ *   answered), drawn as Chat, then as Plain with the same line at the top, then its Tools.
+ *
  * Every shot is at rest: the pointer is moved off everything and the focus is
  * off the rows, so no hover or focus fill is in it.
  *
@@ -150,6 +154,23 @@ const HITS = [
   { runId: 5, idx: 2, conversationId: 5, ts: noon(1, 10, 41), role: 'assistant', provider: 'claude', projectCwd: '/work/alpha', machineId: 'pi', title: 'Review the parser change', live: false, snippet: `The parser change is the ${M('cause')} of the extra allocation.` },
 ]
 
+/** What the worker answers for the open conversation's head: its facts, its tools and its files (made-up names). */
+const DETAIL = {
+  facts: {
+    conversationId: 2, provider: 'claude', projectCwd: '/work/alpha', machineId: null, sessionId: 's2', live: false,
+    firstTs: noon(1, 17, 40), lastTs: noon(0, 11, 20), nPrompt: 7, nReply: 9, nTool: 14, nFile: 3, activeMs: 2.5 * HOUR, runs: 2,
+    accounts: ['dev@example.test'], fileKeys: ['k-7', 'k-8'],
+  },
+  tools: [{ name: 'Bash', count: 6 }, { name: 'Read', count: 5 }, { name: 'Edit', count: 3 }],
+  files: [
+    { path: '/work/alpha/tests/helpers/server.ts', count: 2 },
+    { path: '/work/alpha/tests/retry.test.ts', count: 1 },
+    { path: '/work/alpha/CHANGELOG.md', count: 1 },
+  ],
+}
+/** What Tokenomics answers for each of the conversation's files: a cost and a model id. */
+const COST = { costUsd: 1.84, model: 'claude-opus-4-8' }
+
 /** The window on the primary display at this size, shown; what was drawn is recorded. */
 async function size(width: number, height: number): Promise<void> {
   const app = ctx!.app
@@ -176,12 +197,14 @@ async function takeOver(): Promise<void> {
       'logs2:readMessages': () => data.messages,
       'logs2:search': () => data.hits,
       'logs2:conversationForSession': () => null,
+      'logs2:conversation': () => data.detail,
+      'tokenomics2:sessionDetail': () => data.cost,
     }
     for (const [channel, answer] of Object.entries(answers)) {
       ipcMain.removeHandler(channel)
       ipcMain.handle(channel, (_e, args) => answer(args ?? {}))
     }
-  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
+  }, { groups: GROUPS, rows: ROWS, outline: OUTLINE, messages: MESSAGES, hits: HITS, detail: DETAIL, cost: COST, keys: { today: dayKey(noon(0)), yesterday: dayKey(noon(1)), month: monthKey(noon(45)) } })
 }
 
 /** The pointer off everything and the focus off the rows, so a shot shows no hover or focus fill. */
@@ -236,8 +259,13 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await expect(list().locator('button[data-testid="log-conversation"]')).toHaveCount(5)
     await expect(list().locator('[data-testid="log-conversation"][aria-current="true"]')).toContainText('Fix the flaky retry test')
     await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
-    // The transcript is drawn, the command as one quiet line, and the outline beside it.
+    // The transcript is drawn, and the outline beside it.
     await expect(page().locator('[data-testid="chat-transcript"]')).toBeVisible()
+    // Everything between two messages is one folded line, here the command that took the conversation up again; it opens to its
+    // one quiet line, and is closed again before the shots.
+    const commandFold = open().locator('[data-fold] .lg-run', { hasText: '1 command' })
+    await expect(commandFold).toHaveCount(1)
+    await commandFold.click()
     await expect(open().locator('[data-quiet="command"]')).toHaveCount(1)
     await expect(page().locator('.lg-rail')).toHaveAttribute('aria-hidden', 'true')
     // The page's own CSS must not take the padding off a row, the border off a chip, or the padding off the transcript's
@@ -257,8 +285,10 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     expect(chip.border).toBeGreaterThanOrEqual(1)
     expect(chip.left).toBeGreaterThanOrEqual(8)
     expect(chip.height).toBeGreaterThanOrEqual(26)
-    const tool = await page().locator('[data-testid="chat-transcript"] button[aria-expanded]').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
+    const tool = await page().locator('[data-testid="chat-transcript"] .lg-qline').first().evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
     expect(tool.left).toBeGreaterThanOrEqual(8)
+    await commandFold.click()
+    await expect(commandFold).toHaveAttribute('aria-expanded', 'false')
     const fold = await list().locator('[data-testid="log-group-earlier"]').evaluate((el) => ({ left: parseFloat(getComputedStyle(el).paddingLeft) }))
     expect(fold.left).toBeGreaterThanOrEqual(8)
     await atRest()
@@ -320,7 +350,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await page().screenshot({ path: path.join(OUT, 'logs-search.png') })
   })
 
-  test('the outline: a tick for each prompt, a longer one for the resume, a line for the new day, the match marked', async () => {
+  test('the outline, then the open conversation as Chat, as Plain and its Tools', async () => {
     const rail = page().locator('.lg-rail')
     await expect(rail.locator('i[data-k="prompt"]')).toHaveCount(3)
     await expect(rail.locator('i[data-k="resume"]')).toHaveCount(1)
@@ -340,5 +370,61 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await expect(open().locator('h2')).toHaveText('Fix the flaky retry test')
     await atRest()
     await page().screenshot({ path: path.join(OUT, 'logs-outline.png') })
+    // The open conversation, drawn two ways: Chat and Plain, the same conversation with the same line at the top,
+    // then its Tools. The search is cleared first, so the list stands as it did and the shots are of the page at rest.
+    await searchBox().click()
+    await page().keyboard.press('Escape')
+    await expect(searchBox()).toHaveValue('')
+    const messages = page().locator('[data-testid="chat-transcript"]')
+    await expect(messages).toHaveAttribute('data-mview', 'chat')
+    await expect(page().locator('[data-testid="logs-chip-messages"]')).toHaveAttribute('aria-pressed', 'true')
+    // The head: where it ran, the chips with their counts, the facts with the cost Tokenomics answered.
+    await expect(page().locator('[data-testid="logs-chip-tools"]')).toHaveText('Tools14')
+    await expect(page().locator('[data-testid="logs-chip-files"]')).toHaveText('Files3')
+    const facts = page().locator('[data-testid="logs-facts"] .lg-fact')
+    await expect(facts).toHaveCount(5, { timeout: 10_000 })
+    expect(await facts.allTextContents()).toEqual(['7prompts', '9replies', '2.5h', '2runs', '$3.68'])
+    await expect(page().locator('[data-testid="logs-meta"] .lg-where')).toHaveText('alpha')
+    // a group named View of two buttons, one pressed (the sidebar's switch look, 24 px)
+    await expect(page().locator('[data-testid="logs-view"]')).toHaveAttribute('role', 'group')
+    const switchButtons = page().locator('[data-testid="logs-view"] button[aria-pressed]')
+    expect(await switchButtons.allTextContents()).toEqual(['Chat', 'Plain'])
+    // The line at the top: the first message in view, by its key.
+    const topKey = (): Promise<string | null> => messages.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      for (const n of Array.from(el.querySelectorAll('[data-msgkey]'))) if (n.getBoundingClientRect().bottom > box.top) return n.getAttribute('data-msgkey')
+      return null
+    })
+    await messages.evaluate((el) => { el.scrollTop = 0 })
+    await page().waitForTimeout(300)
+    const chatTop = await topKey()
+    expect(chatTop).toBe('7:0')
+    await atRest()
+    record('conversation-chat', { top: chatTop, head: await page().locator('[data-testid="logs-chip-tools"]').evaluate((el) => ({ height: el.getBoundingClientRect().height })) })
+    await page().screenshot({ path: path.join(OUT, 'logs-chat.png') })
+    await page().locator('[data-testid="logs-view-plain"]').click()
+    await expect(messages).toHaveAttribute('data-mview', 'plain')
+    await expect(page().locator('[data-testid="logs-view-plain"]')).toHaveAttribute('aria-pressed', 'true')
+    await expect(messages.locator('.lg-plain')).toBeVisible()
+    const plainTop = await topKey()
+    expect(plainTop).toBe(chatTop)
+    await atRest()
+    record('conversation-plain', { top: plainTop, switchHeight: await page().locator('[data-testid="logs-view"]').evaluate((el) => el.getBoundingClientRect().height) })
+    await page().screenshot({ path: path.join(OUT, 'logs-plain.png') })
+    // Tools: the list in the place of the messages, with no view switch while it is shown.
+    await page().locator('[data-testid="logs-chip-tools"]').click()
+    await expect(page().locator('[data-testid="logs-tools"] .lg-li')).toHaveCount(3)
+    expect(await page().locator('[data-testid="logs-tools"] .lg-li .lg-nm').allTextContents()).toEqual(['Bash', 'Read', 'Edit'])
+    await expect(page().locator('[data-testid="logs-view"]')).toHaveCount(0)
+    // the messages stay in place, unseen, under the list (the reader's place is kept)
+    await expect(messages).toBeHidden()
+    await atRest()
+    await page().screenshot({ path: path.join(OUT, 'logs-tools.png') })
+    // Back to the messages, to the same line at the top, and to Chat (the saved choice).
+    await page().locator('[data-testid="logs-chip-messages"]').click()
+    await expect(messages).toBeVisible()
+    expect(await topKey()).toBe(plainTop)
+    await page().locator('[data-testid="logs-view-chat"]').click()
+    await expect(messages).toHaveAttribute('data-mview', 'chat')
   })
 })

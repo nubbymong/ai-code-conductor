@@ -96,6 +96,46 @@ describe('MarkdownMessage', () => {
     expect(less).toBeTruthy()
   })
 
+  it('a long paragraph counts as the lines it wraps to: one source line of 3000 characters is clamped at six lines', () => {
+    act(() => root.render(React.createElement(MarkdownMessage, { content: 'word '.repeat(600), clampLines: 6 })))
+    expect(container.querySelector('[data-clamped]')?.getAttribute('data-clamped')).toBe('true')
+    // control: a short paragraph is not
+    act(() => root.render(React.createElement(MarkdownMessage, { content: 'word '.repeat(20), clampLines: 6 })))
+    expect(container.querySelector('[data-clamped]')?.getAttribute('data-clamped')).toBe('false')
+  })
+
+  it('the expander says the words it is given (the Logs page says More and Less)', () => {
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n\n')
+    act(() => root.render(React.createElement(MarkdownMessage, { content: long, clampLines: 6, words: { more: 'More', less: 'Less' } })))
+    const btn = Array.from(container.querySelectorAll('button'))[0]
+    expect(btn.textContent).toBe('More')
+    act(() => btn.click())
+    expect(Array.from(container.querySelectorAll('button'))[0].textContent).toBe('Less')
+  })
+
+  it('the clamp is a count of lines in a custom property: the page\'s own CSS gives it the line height and the fade (no height of its own in rem)', () => {
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n\n')
+    act(() => root.render(React.createElement(MarkdownMessage, { content: long, clampLines: 6 })))
+    const wrap = container.querySelector('[data-clamped="true"]') as HTMLElement
+    expect(wrap.style.getPropertyValue('--lines')).toBe('6')
+    expect(wrap.style.maxHeight).toBe('')
+  })
+
+  it('the body takes the text size and line height of the page it is drawn in, not its own', () => {
+    act(() => root.render(React.createElement(MarkdownMessage, { content: 'hello' })))
+    const body = container.querySelector('.logs-md-body') as HTMLElement
+    expect(body.className).not.toMatch(/text-sm|leading-relaxed/)
+  })
+
+  it('the expander says whether it is open', () => {
+    const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n\n')
+    act(() => root.render(React.createElement(MarkdownMessage, { content: long, clampLines: 6, words: { more: 'More', less: 'Less' } })))
+    const btn = container.querySelector('button') as HTMLElement
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    act(() => btn.click())
+    expect((container.querySelector('button') as HTMLElement).getAttribute('aria-expanded')).toBe('true')
+  })
+
   it('does not show an expander for short content', () => {
     act(() => root.render(React.createElement(MarkdownMessage, { content: 'just one line' })))
     const expander = Array.from(container.querySelectorAll('button')).find((b) =>

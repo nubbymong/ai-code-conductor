@@ -1111,6 +1111,20 @@ export function createTranscriptsWorker(
     }
   }
 
+  /** The rows whose project is the home folder, marked as the project groups are (the list names it 'Home folder'). */
+  function withHome<T extends { projectCwd: string | null }>(items: T[]): Array<T & { projectIsHome?: true }> {
+    const home = homeFolderKey()
+    if (home === '') return items
+    return items.map((it) => {
+      if (!it.projectCwd) return it
+      try {
+        return normaliseFolder(it.projectCwd) === home ? { ...it, projectIsHome: true as const } : it
+      } catch {
+        return it
+      }
+    })
+  }
+
   function handleQuery(id: number, kind: string, args: Record<string, unknown>): void {
     let rows: unknown[]
     switch (kind) {
@@ -1126,19 +1140,24 @@ export function createTranscriptsWorker(
       }
       case 'conversations': {
         const before = args.before as Record<string, unknown> | null | undefined
-        rows = db!.conversations({
+        rows = withHome(db!.conversations({
           by: byFromArgs(args),
           key: typeof args.key === 'string' ? args.key : '',
           before: before && typeof before.lastTs === 'number' && typeof before.conversationId === 'number'
             ? { lastTs: before.lastTs, conversationId: before.conversationId }
             : undefined,
           limit: typeof args.limit === 'number' ? args.limit : 50,
-        })
+        }))
         break
       }
       case 'outline':
         rows = [db!.outline(typeof args.conversationId === 'number' ? args.conversationId : -1)]
         break
+      case 'conversation-detail': {
+        const detail = db!.conversationDetail(typeof args.conversationId === 'number' ? args.conversationId : -1)
+        rows = detail === null ? [] : [{ ...detail, facts: withHome([detail.facts])[0] }]
+        break
+      }
       case 'conversation-for-session': {
         const ref = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
         rows = ref === null ? [] : [ref]
@@ -1170,7 +1189,7 @@ export function createTranscriptsWorker(
       case 'search': {
         const query = typeof args.query === 'string' ? args.query : ''
         const limit = typeof args.limit === 'number' ? args.limit : undefined
-        rows = db!.searchMessages(query, limit)
+        rows = withHome(db!.searchMessages(query, limit))
         break
       }
       case 'ingest-stats': {

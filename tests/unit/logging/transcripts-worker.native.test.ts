@@ -678,6 +678,28 @@ describe('transcripts-worker', () => {
     expect(ask(12, 'conversations', { by: 'recent', key: 'live', limit: 10 })).toEqual([])
   })
 
+  it('serves the facts and lists of an open conversation: its counts, and nothing for one that is not there', () => {
+    const h = makeWorker()
+    bootWithRun(h)
+    const tPath = join(dir, 'd1.jsonl')
+    writeFileSync(tPath, jl('user', 'please summarise the open questions in the notes') + jl('assistant', 'two remain'))
+    h.send({ type: 'transcript-bind', sessionId: 's1', path: tPath, confidence: 'exact' })
+    h.worker.tickNow()
+    const ask = (id: number, kind: string, args: Record<string, unknown>): unknown[] => {
+      h.send({ type: 'query', id, kind, args })
+      return (h.out.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] }).rows
+    }
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    const convId = (ask(1, 'conversations', { by: 'recent', key: 'live', limit: 10 }) as Array<{ conversationId: number }>)[0].conversationId
+    const rows = ask(2, 'conversation-detail', { conversationId: convId }) as Array<{ facts: Record<string, unknown>; tools: unknown[]; files: unknown[] }>
+    expect(rows).toHaveLength(1)
+    expect(rows[0].facts).toMatchObject({ conversationId: convId, provider: 'claude', nPrompt: 1, nReply: 1, nTool: 0, nFile: 0, runs: 1, live: true, sessionId: 's1' })
+    expect(rows[0].tools).toEqual([])
+    expect(rows[0].files).toEqual([])
+    expect(ask(3, 'conversation-detail', { conversationId: convId + 1000 })).toEqual([])
+    expect(ask(4, 'conversation-detail', { conversationId: 'x' })).toEqual([])
+  })
+
   it('the project groups mark the home folder, and a question that names no grouping is answered with an error', () => {
     const h = makeWorker()
     h.send({ type: 'open', dbPath })
@@ -695,6 +717,36 @@ describe('transcripts-worker', () => {
     expect(res).toHaveLength(2)
     h.send({ type: 'query', id: 2, kind: 'conversation-groups', args: { by: 'sideways' } })
     expect(h.out.find((m) => m.type === 'error' && m.id === 2)).toBeDefined()
+  })
+
+  it('the home folder is marked on an open conversation\'s facts, on a list row and on a match, as it is on a project group', () => {
+    const h = makeWorker()
+    h.send({ type: 'open', dbPath })
+    h.send({ type: 'run-start', meta: { sessionId: 'sh', configId: 'cfgH', configLabel: 'APP', provider: 'claude', projectCwd: homedir(), startedAt: 100 } })
+    h.send({ type: 'run-start', meta: { sessionId: 'sw', configId: 'cfgW', configLabel: 'APP', provider: 'claude', projectCwd: '/work/alpha', startedAt: 101 } })
+    writeFileSync(join(dir, 'h1.jsonl'), jl('user', 'one in the home folder zebra') + jl('assistant', 'ok'))
+    writeFileSync(join(dir, 'w1.jsonl'), jl('user', 'one in a work folder zebra') + jl('assistant', 'ok'))
+    h.send({ type: 'transcript-bind', sessionId: 'sh', path: join(dir, 'h1.jsonl'), confidence: 'exact' })
+    h.send({ type: 'transcript-bind', sessionId: 'sw', path: join(dir, 'w1.jsonl'), confidence: 'exact' })
+    h.worker.tickNow()
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    let id = 0
+    const ask = (kind: string, args: Record<string, unknown>): any[] => {
+      id++
+      h.send({ type: 'query', id, kind, args })
+      return (h.out.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] }).rows
+    }
+    const rows = ask('conversations', { by: 'recent', key: 'live', limit: 10 }) as Array<{ conversationId: number; sessionId: string | null; projectIsHome?: boolean }>
+    expect(rows).toHaveLength(2)
+    const home = rows.find((r) => r.sessionId === 'sh')!
+    const work = rows.find((r) => r.sessionId === 'sw')!
+    expect([home.projectIsHome === true, work.projectIsHome === true]).toEqual([true, false])
+    const detail = (n: number) => (ask('conversation-detail', { conversationId: n })[0] as { facts: { projectIsHome?: boolean } }).facts
+    expect(detail(home.conversationId).projectIsHome).toBe(true)
+    expect(detail(work.conversationId).projectIsHome === true).toBe(false)
+    const hits = ask('search', { query: 'zebra' }) as Array<{ conversationId: number; projectIsHome?: boolean }>
+    expect(hits.length).toBe(2)
+    expect(hits.map((x) => [x.conversationId === home.conversationId, x.projectIsHome === true]).sort()).toEqual([[false, false], [true, true]])
   })
 
   it('the re-entrancy guard clears in finally even when a drain throws (next tick still runs)', () => {

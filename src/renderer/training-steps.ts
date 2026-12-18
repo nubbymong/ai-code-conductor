@@ -845,6 +845,8 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Browse conversations as a chat, grouped five ways: Recent, Projects, Machines, Accounts and Dates',
       'An outline beside the open conversation has a tick for each of your prompts; click one to jump',
+      'Read a conversation as Chat or as Plain, one line of text for each message; the choice is kept',
+      'Its head says where it ran, and lists the tools it ran and the files its edits touched',
       'Full-text search across all conversations; its matches stay in the list, and a click opens one at that turn',
       'Per-session Conversation tab that live-follows the running session while it is on screen',
       "Deleting an index never touches your conversations -- those stay in ~/.claude/projects, and in each Codex account's sessions folder",

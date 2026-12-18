@@ -9,8 +9,9 @@
 // sentence (2.1.3-beta.39): the machine's own name over Not read, the words
 // the Memory page uses for a machine it cannot read.
 //
-// Pure/presentational; Catppuccin tokens; a 200ms fade matches the rest of the
+// Pure/presentational (but for logging-off, which is the page's own LogState); Catppuccin tokens; a 200ms fade matches the rest of the
 // logs UI.
+import LogState from './LogState'
 
 /** The distinct empty reasons a transcript surface can render. */
 export type LogEmptyReason =
@@ -27,6 +28,8 @@ export interface LogEmptyStateProps {
   agentName?: string
   /** For 'ssh': the machine's short name (its own name, else its host). */
   machine?: string
+  /** For 'logging-off': Turn on, when the global switch is what is off; none for a session's own opt-out. */
+  onTurnOn?: () => void
   className?: string
 }
 
@@ -45,10 +48,8 @@ function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName =
     case 'ssh':
       return { title: machine?.trim() || 'Remote', body: 'Not read' }
     case 'logging-off':
-      return {
-        title: 'Conversation indexing is off',
-        body: 'Turn indexing on in Settings (or for this session) to record and browse the conversation.',
-      }
+      // the page's words (LogState says them); no sentence
+      return { title: 'Logging is off', body: '' }
     case 'no-transcript':
     default:
       return {
@@ -61,7 +62,7 @@ function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName =
 }
 
 /** A centred, muted empty state matching the Layout C transcript chrome. */
-export default function LogEmptyState({ reason, watchedCwd, agentName, machine, className }: LogEmptyStateProps) {
+export default function LogEmptyState({ reason, watchedCwd, agentName, machine, onTurnOn, className }: LogEmptyStateProps) {
   const { title, body } = copyFor(reason, watchedCwd, agentName, machine)
   return (
     <div
@@ -70,10 +71,14 @@ export default function LogEmptyState({ reason, watchedCwd, agentName, machine, 
       className={`flex h-full flex-1 items-center justify-center bg-[var(--surface-stage)] ${className ?? ''}`}
       style={{ transition: 'opacity 200ms ease' }}
     >
-      <div className="max-w-[300px] px-6 text-center">
-        <h3 className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">{title}</h3>
-        <p className="text-xs leading-relaxed text-[var(--text-muted)] break-words">{body}</p>
-      </div>
+      {reason === 'logging-off' ? (
+        <LogState className="lg-off" words={title} action={onTurnOn ? 'Turn on' : undefined} onAction={onTurnOn} />
+      ) : (
+        <div className="max-w-[300px] px-6 text-center">
+          <h3 className="mb-1.5 text-sm font-medium text-[var(--text-secondary)]">{title}</h3>
+          <p className="text-xs leading-relaxed text-[var(--text-muted)] break-words">{body}</p>
+        </div>
+      )}
     </div>
   )
 }

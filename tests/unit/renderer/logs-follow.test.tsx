@@ -31,7 +31,7 @@ import { useConfigStore } from '../../../src/renderer/stores/configStore'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 // ---------------------------------------------------------------- the bridge
-type NewMessages = { sessionId: string; configId: string | null; count: number }
+type NewMessages = { sessionId: string; configId: string | null; count: number; conversationId?: number | null; mergedFrom?: number | null }
 let calls: string[] = []
 let answers: Record<string, (...a: any[]) => unknown> = {}
 const listeners = new Set<(e: NewMessages) => void>()
@@ -309,18 +309,19 @@ describe('a session\'s Logs pane', () => {
         expect(emptyReason()).toBeUndefined()
       })
 
-      it('a first question that is rejected does not say there is no conversation: the transcript view reads for itself, and the bind\'s push (count 0) brings the messages', async () => {
+      it('a first question that is rejected does not say there is no conversation: grey bars stand there (no conversation to read yet), and the bind\'s push (count 0) names it and brings the messages', async () => {
         let held: unknown[] = []
         answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => held }
         await show(pane(true))
         expect(emptyReason()).toBeUndefined()
-        expect(callsTo('logs2.readMessages')).toBe(1)
+        expect(container.querySelector('[data-testid="logs-skeleton"]')).toBeTruthy()
+        expect(callsTo('logs2.readMessages')).toBe(0)
         held = [{ runId: 1, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'the first line of the conversation', toolName: null, toolMeta: null }]
-        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0 }) })
+        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0, conversationId: 7 }) })
         await settle()
         expect(emptyReason()).toBeUndefined()
         expect(callsTo('logs2.ingestStatus')).toBe(1)
-        expect(callsTo('logs2.readMessages')).toBe(2)
+        expect(callsTo('logs2.readMessages')).toBeGreaterThan(0)
         expect(container.textContent).toContain('the first line of the conversation')
       })
     })
@@ -334,6 +335,7 @@ describe('a session\'s Logs pane', () => {
         down = true
         answers = {
           'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')),
+          'logs2.conversationForSession': () => ({ conversationId: 7, title: 'A title', live: true }),
           'logs2.readMessages': () => (down ? Promise.reject(new Error('logging worker not available')) : []),
         }
         await show(pane(true))
@@ -343,7 +345,7 @@ describe('a session\'s Logs pane', () => {
 
       it('the first question and the first read rejected, then the bind\'s push (count 0) and a read that finds no rows: no error line', async () => {
         await rejectedAtFirst()
-        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0 }) })
+        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0, conversationId: 7 }) })
         await settle()
         expect(callsTo('logs2.readMessages')).toBe(2)
         expect(container.textContent).not.toMatch(COULDNT)

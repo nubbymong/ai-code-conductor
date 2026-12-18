@@ -148,11 +148,12 @@ export const IPC = {
   // ever called. LOGS2_NEW_MESSAGES is a PUSH (main -> renderer) forwarding the
   // worker's new-messages fan-out so the open chat view can live-tail.
   // LOGS40: the page lists conversations. Groups (by: recent | projects | machines |
-  // accounts | dates), a page of one group, the outline of one conversation, the
-  // conversation a session is in, and the delete of one.
+  // accounts | dates), a page of one group, the outline of one conversation, the facts and
+  // lists of one (read only), the conversation a session is in, and the delete of one.
   LOGS2_CONVERSATION_GROUPS: 'logs2:conversationGroups',
   LOGS2_CONVERSATIONS: 'logs2:conversations',
   LOGS2_OUTLINE: 'logs2:outline',
+  LOGS2_CONVERSATION: 'logs2:conversation',
   LOGS2_CONVERSATION_FOR_SESSION: 'logs2:conversationForSession',
   LOGS2_DELETE_CONVERSATION: 'logs2:deleteConversation',
   LOGS2_READ_MESSAGES: 'logs2:readMessages',

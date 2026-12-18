@@ -69,6 +69,8 @@ export interface ConversationRow {
   firstTs: number
   lastTs: number
   live: boolean
+  /** The project is the home folder (the list names it 'Home folder'), as a project group's isHome says. */
+  projectIsHome?: boolean
 }
 
 /** A place in a conversation the outline marks. */
@@ -87,6 +89,48 @@ export interface ConversationOutline {
 /** One mark of the outline strip, in reading order (the two lists of the answer, merged by time). */
 export interface OutlineItem extends OutlinePlace {
   kind: 'prompt' | 'resume'
+}
+
+/** The most files an open conversation lists (its count of files is the whole count). */
+export const CONVERSATION_FILES_MAX = 500
+
+/**
+ * What the head of an open conversation says (LOGS40), counted over the spans that are
+ * shown, never over the copies a run that read the file again stored. activeMs: the time
+ * each shown stretch ran, added up (the time from the first row to the last would count
+ * the days nobody was there). accounts: the accounts that wrote it, in order of first use.
+ * fileKeys: the harness files it is made of (the cost is read through them).
+ */
+export interface ConversationDetailFacts {
+  conversationId: number
+  provider: string
+  projectCwd: string | null
+  machineId: string | null
+  sessionId: string | null
+  live: boolean
+  firstTs: number
+  lastTs: number
+  nPrompt: number
+  nReply: number
+  nTool: number
+  nFile: number
+  activeMs: number
+  runs: number
+  accounts: string[]
+  fileKeys: string[]
+  /** The project is the home folder (the head names it 'Home folder'). */
+  projectIsHome?: boolean
+}
+
+/** A tool and how often it ran, or a file and how often an edit tool touched it. */
+export interface ConversationToolCount { name: string; count: number }
+export interface ConversationFileCount { path: string; count: number }
+
+/** An open conversation's facts, and its Tools and Files lists. */
+export interface ConversationDetail {
+  facts: ConversationDetailFacts
+  tools: ConversationToolCount[]
+  files: ConversationFileCount[]
 }
 
 /** What names a conversation the page has not read a group row of: its id, its title, whether it is live. */
@@ -119,6 +163,7 @@ export interface PlacedHit {
   snippet: string
   title: string
   live: boolean
+  projectIsHome?: boolean
 }
 
 /**

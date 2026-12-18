@@ -78,7 +78,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const [read, setRead] = useState<{ by: ConversationBy; res: ConversationGroups | 'failed' } | null>(null)
   // Moves when the list is to be read again: a push, the end of the build, a delete, a Retry.
   const [version, setVersion] = useState(0)
+  // Moves when the OPEN conversation did: a push that names it, the end of the one-time build. Its head and outline read then, not for every other conversation that moved.
+  const [changed, setChanged] = useState(0)
   const [openId, setOpenId] = useState<number | null>(null)
+  const openIdRef = useRef<number | null>(null)
+  openIdRef.current = openId
   const [known, setKnown] = useState<Known>({})
   const [jump, setJump] = useState<JumpRequest | null>(null)
   const [query, setQuery] = useState('')
@@ -129,8 +133,10 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   useEffect(() => {
     if (loggingEnabled === false) return
     let timer: ReturnType<typeof setTimeout> | null = null
+    let openMoved = false
     const off = window.electronAPI.logs2.onNewMessages((e) => {
-      if (e.built) { setVersion((v) => v + 1); return }
+      if (e.built) { setVersion((v) => v + 1); setChanged((c) => c + 1); return }
+      if (typeof e.conversationId === 'number' && e.conversationId === openIdRef.current) openMoved = true
       // Rows joined this conversation into an older one: the one that was open is gone, and the page goes on in the one that took it.
       if (typeof e.mergedFrom === 'number' && typeof e.conversationId === 'number') {
         const from = e.mergedFrom
@@ -138,7 +144,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
         setOpenId((cur) => (cur === from ? into : cur))
       }
       if (timer) return
-      timer = setTimeout(() => { timer = null; setVersion((v) => v + 1) }, LIST_REFRESH_MS)
+      timer = setTimeout(() => {
+        timer = null
+        setVersion((v) => v + 1)
+        if (openMoved) { openMoved = false; setChanged((c) => c + 1) }
+      }, LIST_REFRESH_MS)
     })
     return () => { off(); if (timer) clearTimeout(timer) }
   }, [loggingEnabled])
@@ -380,9 +390,10 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
             conversationId={openId}
             title={open?.title ?? 'Conversation'}
             live={open?.live ?? false}
-            version={version}
+            changed={changed}
             hits={here}
             jumpRequest={jump}
+            accountName={accountName}
             onDelete={() => setAsk('one')}
           />
         ) : (

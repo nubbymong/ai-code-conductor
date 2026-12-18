@@ -1403,6 +1403,171 @@ describe('transcripts-db', () => {
       })
     })
 
+    describe('a page anchored in a copy (the first row after a replay)', () => {
+      const page = (a: number, p: { anchor: { runId: number; idx: number }; dir: 'older' | 'newer'; limit: number }) => db.readMessagesPage({ conversationId: a }, p)
+
+      it('newer from a row that lies in a replayed stretch reads the first row of the run that is shown, and older from it reads what came before the replay', () => {
+        const a = conv('r1')
+        // run 2 read file A again: its rows 0 to 5 are copies, so no shown span of the run starts at or before row 5
+        const newer = page(a, { anchor: { runId: runIds.r2, idx: 5 }, dir: 'newer', limit: 5 })
+        expect(newer.map((r) => [r.runId, r.idx])).toEqual([[runIds.r2, 6], [runIds.r2, 7]])
+        const older = page(a, { anchor: { runId: runIds.r2, idx: 5 }, dir: 'older', limit: 20 })
+        expect(older.filter((r) => r.kind !== 'relaunch').map((r) => [r.runId, r.idx])).toEqual([0, 1, 2, 3, 4, 5].map((i) => [runIds.r1, i]))
+      })
+
+      it('a run with no shown span at all reads nothing from its own rows (control: the answer was empty and still is)', () => {
+        expect(page(conv('r1'), { anchor: { runId: runIds.r3, idx: 0 }, dir: 'newer', limit: 5 })).toEqual([])
+      })
+    })
+
+    describe('the facts and lists of an open conversation', () => {
+      const F_DAY = 6 * DAY
+      const at = (s: number): number => D0 + F_DAY + s * 1000
+      const msgsOf = (list: Array<[number, string, string, string, string?, string?]>): Msg[] =>
+        list.map(([s, role, kind, content, toolName, toolMeta], i) => ({ idx: i, ts: at(s), role, kind, content, ...(toolName ? { toolName } : {}), ...(toolMeta ? { toolMeta } : {}) }))
+      const edit = (s: number, file: string): [number, string, string, string, string, string] => [s, 'assistant', 'tool_call', '', 'Edit', JSON.stringify({ file_path: file })]
+      const FILE = 41
+      /** Run `name` writes file 41: the rows as its own idx 0..n (a later run starts with the rows of the earlier: a replay). */
+      function put(name: string, o: { sessionId: string; account: string; startedAt: number; rows: Array<[number, string, string, string, string?, string?]> }): void {
+        const runId = db.insertRun({ sessionId: o.sessionId, configLabel: `F_${name}`, projectCwd: '/work/delta', accountEmail: o.account, provider: 'claude', startedAt: o.startedAt })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(FILE), { confidence: 'exact', parserVersion: 3 })
+        const msgs = msgsOf(o.rows)
+        db.appendBatch(runId, transcriptId, msgs, msgs.length, undefined, { fileKey: keyOf(fileOf(FILE)), facts: {} })
+        db.closeRun(o.sessionId, o.startedAt + 3_000_000, 'exited')
+        runIds[name] = runId
+      }
+      const FIRST: Array<[number, string, string, string, string?, string?]> = [
+        [0, 'user', 'message', 'make the settings page remember the view'],
+        [60, 'assistant', 'message', 'on it'],
+        edit(120, '/work/delta/src/a.ts'),
+        edit(180, '/work/delta/src/a.ts'),
+        [240, 'assistant', 'tool_call', '', 'Write', JSON.stringify({ file_path: '/work/delta/src/b.ts' })],
+        [300, 'assistant', 'tool_call', '', 'Bash', JSON.stringify({ command: 'npm test' })],
+      ]
+      /** A run that reads the file again from its start (copies), then writes two more rows an hour later. */
+      const SECOND: Array<[number, string, string, string, string?, string?]> = [...FIRST, edit(3600, '/work/delta/src/a.ts'), [3720, 'assistant', 'message', 'done']]
+      let fid: number
+      beforeEach(() => {
+        put('f1', { sessionId: 'f1', account: 'e@example.test', startedAt: at(0), rows: FIRST })
+        put('f2', { sessionId: 'f2', account: 'f@example.test', startedAt: at(3500), rows: SECOND })
+        fid = db.conversationForSession('f2')!.conversationId
+      })
+
+      it('the facts: counts over the shown rows, the runs and accounts that wrote them, the file keys, and where it ran', () => {
+        const d = db.conversationDetail(fid)!
+        expect(d.facts).toMatchObject({
+          conversationId: fid, provider: 'claude', projectCwd: '/work/delta', machineId: null, sessionId: 'f2', live: false,
+          nPrompt: 1, nReply: 2, nTool: 5, nFile: 2, runs: 2,
+          accounts: ['e@example.test', 'f@example.test'], fileKeys: [keyOf(fileOf(FILE))],
+          firstTs: at(0), lastTs: at(3720),
+        })
+      })
+
+      it('hours: the time each shown stretch ran, added up, not the time from the first row to the last', () => {
+        // the first run: 0 to 300 s; the second shows only its last two rows: 3600 to 3720 s
+        expect(db.conversationDetail(fid)!.facts.activeMs).toBe(300_000 + 120_000)
+      })
+
+      it('the tools are counted over the shown rows (a replay is not counted again), most used first, a tie by name', () => {
+        expect(db.conversationDetail(fid)!.tools).toEqual([{ name: 'Edit', count: 3 }, { name: 'Bash', count: 1 }, { name: 'Write', count: 1 }])
+      })
+
+      it('the files are the ones an edit tool touched, counted over the shown rows, most touched first, and counted once each', () => {
+        const d = db.conversationDetail(fid)!
+        expect(d.files).toEqual([{ path: '/work/delta/src/a.ts', count: 3 }, { path: '/work/delta/src/b.ts', count: 1 }])
+        expect(d.facts.nFile).toBe(2)
+      })
+
+      it('a tool\'s input that is not JSON (cut where it was kept) is no file and no error', () => {
+        const runId = db.insertRun({ sessionId: 'f3', configLabel: 'F3', projectCwd: '/work/delta', provider: 'claude', startedAt: at(7200) })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(42), { confidence: 'exact', parserVersion: 3 })
+        const msgs = msgsOf([[7200, 'user', 'message', 'cut input here please'], [7260, 'assistant', 'tool_call', '', 'Edit', '{"file_path":"/work/delta/src/c.ts","old_str":"abc'], [7320, 'assistant', 'message', 'ok']])
+        db.appendBatch(runId, transcriptId, msgs, msgs.length, undefined, { fileKey: keyOf(fileOf(42)), facts: {} })
+        const id = db.conversationForSession('f3')!.conversationId
+        const d = db.conversationDetail(id)!
+        expect(d.files).toEqual([])
+        expect(d.tools).toEqual([{ name: 'Edit', count: 1 }])
+      })
+
+      it('the list of files is cut at 500 and the count of files is not', () => {
+        const runId = db.insertRun({ sessionId: 'f4', configLabel: 'F4', projectCwd: '/work/delta', provider: 'claude', startedAt: at(9000) })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(43), { confidence: 'exact', parserVersion: 3 })
+        const rows: Array<[number, string, string, string, string?, string?]> = [[9000, 'user', 'message', 'touch very many files please']]
+        for (let i = 0; i < 520; i++) rows.push(edit(9001 + i, `/work/delta/gen/f${String(i).padStart(3, '0')}.ts`))
+        rows.push([9600, 'assistant', 'message', 'done'])
+        const msgs = msgsOf(rows)
+        db.appendBatch(runId, transcriptId, msgs, msgs.length, undefined, { fileKey: keyOf(fileOf(43)), facts: {} })
+        const d = db.conversationDetail(db.conversationForSession('f4')!.conversationId)!
+        expect(d.files).toHaveLength(500)
+        expect(d.facts.nFile).toBe(520)
+      })
+
+      it('a conversation with no tool has none of either, and an unknown one is null', () => {
+        const d = db.conversationDetail(conv('r3'))!
+        expect(d.tools).toEqual([])
+        expect(d.files).toEqual([])
+        expect(d.facts).toMatchObject({ nPrompt: 1, nReply: 1, nTool: 0, nFile: 0, runs: 1, accounts: ['c@example.test'], activeMs: 10 })
+        expect(db.conversationDetail(999_999)).toBeNull()
+      })
+
+      it('a conversation that is being written says so', () => {
+        expect(db.conversationDetail(conv('r4'))!.facts).toMatchObject({ live: true, runs: 2, accounts: ['a@example.test'] })
+      })
+
+      // The second run started at 3500 s and read the file again (copies), then went on at 3600 s: the stretch that is
+      // shown starts at 3600, and that is when the conversation was taken up again, not when the run started.
+      describe('where a divider stands: at the start of the stretch that is shown', () => {
+        const dividers = (rows: Array<{ runId: number; idx: number; ts: number; kind: string }>) => rows.filter((r) => r.kind === 'relaunch').map((r) => [r.runId, r.idx, r.ts])
+
+        it('read from the tail: the divider between the runs is dated by the stretch it opens', () => {
+          const rows = db.readMessagesPage({ conversationId: fid }, { anchor: 'tail', dir: 'older', limit: 100 })
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)]])
+        })
+
+        it('an Older page that ends at the first row of a run puts the divider at the end of the page, dated by the stretch', () => {
+          const rows = db.readMessagesPage({ conversationId: fid }, { anchor: { runId: runIds.f2, idx: 6 }, dir: 'older', limit: 3 })
+          expect(rows.map((r) => [r.runId, r.idx])).toEqual([[runIds.f1, 3], [runIds.f1, 4], [runIds.f1, 5], [runIds.f2, -1]])
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)]])
+        })
+
+        it('a Newer page that starts in the next run puts the divider at its start, dated by the stretch', () => {
+          const rows = db.readMessagesPage({ conversationId: fid }, { anchor: { runId: runIds.f1, idx: 5 }, dir: 'newer', limit: 5 })
+          expect(rows.map((r) => [r.runId, r.idx])).toEqual([[runIds.f2, -1], [runIds.f2, 6], [runIds.f2, 7]])
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)]])
+        })
+
+        it('a run that has a stretch before and after another run is dated by each stretch\'s own start', () => {
+          // run f1 wrote file 41 up to 300 s; run f3 (file 44) is a different conversation; a later run f5 reads file 41 again, then goes on at 9900 s
+          put('f5', { sessionId: 'f5', account: 'e@example.test', startedAt: at(9800), rows: [...FIRST, [9900, 'user', 'message', 'and one more thing please'], [9960, 'assistant', 'message', 'done again']] })
+          const id = db.conversationForSession('f5')!.conversationId
+          expect(id).toBe(fid)
+          const rows = db.readMessagesPage({ conversationId: id }, { anchor: 'tail', dir: 'older', limit: 100 })
+          expect(dividers(rows)).toEqual([[runIds.f2, -1, at(3600)], [runIds.f5, -1, at(9900)]])
+        })
+      })
+
+      it('the files are counted once each across the tools that edit them, and a path the app cut short is listed as it was kept', () => {
+        const runId = db.insertRun({ sessionId: 'f6', configLabel: 'F6', projectCwd: '/work/delta', provider: 'claude', startedAt: at(12000) })
+        const { transcriptId } = db.bindTranscript(runId, fileOf(45), { confidence: 'exact', parserVersion: 3 })
+        const longPath = `/work/delta/${'d'.repeat(230)}/z.ts`
+        const cut = JSON.stringify({ file_path: longPath.slice(0, 200) })
+        const msgs = msgsOf([
+          [12000, 'user', 'message', 'edit and write the same file and a long one'],
+          [12010, 'assistant', 'tool_call', '', 'Edit', JSON.stringify({ file_path: '/work/delta/src/same.ts' })],
+          [12020, 'assistant', 'tool_call', '', 'Write', JSON.stringify({ file_path: '/work/delta/src/same.ts' })],
+          [12030, 'assistant', 'tool_call', '', 'MultiEdit', JSON.stringify({ file_path: '/work/delta/src/same.ts' })],
+          [12040, 'assistant', 'tool_call', '', 'Edit', cut],
+          [12050, 'assistant', 'tool_call', '', 'NotebookEdit', JSON.stringify({ notebook_path: '/work/delta/n.ipynb' })],
+          [12060, 'assistant', 'message', 'done'],
+        ])
+        db.appendBatch(runId, transcriptId, msgs, msgs.length, undefined, { fileKey: keyOf(fileOf(45)), facts: {} })
+        const d = db.conversationDetail(db.conversationForSession('f6')!.conversationId)!
+        expect(d.files).toEqual([{ path: '/work/delta/src/same.ts', count: 3 }, { path: longPath.slice(0, 200), count: 1 }])
+        expect(d.facts.nFile).toBe(2)
+        expect(d.tools).toEqual([{ name: 'Edit', count: 2 }, { name: 'MultiEdit', count: 1 }, { name: 'NotebookEdit', count: 1 }, { name: 'Write', count: 1 }])
+      })
+    })
+
     describe('the facts a live batch brings', () => {
       it('a custom title is kept against an automatic one from a later batch, even a later tail', () => {
         const runId = db.insertRun({ sessionId: 'live1', configLabel: 'L', projectCwd: '/work/alpha', provider: 'claude', startedAt: D0 + 9 * DAY })

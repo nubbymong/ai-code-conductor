@@ -85,6 +85,11 @@ export function projectName(cwd: string | null): string | null {
   return parts.length ? parts[parts.length - 1] : null
 }
 
+/** What a conversation's project is called: its folder's name, Home folder for the home folder (as its group is), nothing for none. */
+export function projectWords(cwd: string | null, isHome?: boolean): string | null {
+  return isHome ? 'Home folder' : projectName(cwd)
+}
+
 /** What a group is called in the list. */
 export function groupLabel(by: ConversationBy, g: ConversationGroup, now: number, accountName?: (email: string) => string | null): string {
   switch (by) {
@@ -126,4 +131,67 @@ export function splitMarks(snippet: string): Array<{ text: string; mark: boolean
 /** 1 conversation, 2,493 conversations. */
 export function countOf(n: number, one: string): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`
+}
+
+/** 1,204, a count with its thousands. */
+export function numOf(n: number): string {
+  return n.toLocaleString('en-US')
+}
+
+/** Thu 17 Dec 09:25: a time with its day (and its year when that is not this one). */
+export function stampOf(ts: number, now: number): string {
+  const d = new Date(ts)
+  const year = d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${year} ${timeOf(ts)}`
+}
+
+/** When a conversation ran: "Thu 17 Dec 09:25 – 11:40", with the day again when it ended on another, and "now" while it is live. */
+export function whenOf(firstTs: number, lastTs: number, live: boolean, now: number): string {
+  const to = live ? 'now' : dayKeyOf(firstTs) === dayKeyOf(lastTs) ? timeOf(lastTs) : stampOf(lastTs, now)
+  return `${stampOf(firstTs, now)} \u2013 ${to}`
+}
+
+/** The time a conversation was worked on, as a number and its short word: 42 min, 2.5 h (as the facts row draws them). */
+export function hoursOf(ms: number): { n: string; word: string } {
+  if (ms < 60_000) return { n: '<1', word: 'min' }
+  if (ms < 3_600_000) return { n: String(Math.round(ms / 60_000)), word: 'min' }
+  const h = ms / 3_600_000
+  return { n: h < 10 ? String(Math.round(h * 10) / 10) : String(Math.round(h)), word: 'h' }
+}
+
+/**
+ * A path cut to `max` characters at its START: its name and the folders nearest it stay, whole folders only
+ * (a name that alone is too long loses its own start, so its end, the extension, is read). The cut is marked
+ * by an ellipsis; the caller keeps the whole path for the title.
+ */
+export function pathTail(path: string, max: number): string {
+  if (path.length <= max) return path
+  const cuts: number[] = []
+  for (let i = 0; i < path.length; i++) if (path[i] === '/' || path[i] === '\\') cuts.push(i)
+  // the longest tail that starts after a separator and fits with the ellipsis and that separator before it
+  for (const at of cuts) {
+    if (path.length - at - 1 + 2 <= max && at < path.length - 1) return `\u2026${path[at]}${path.slice(at + 1)}`
+  }
+  return `\u2026${path.slice(path.length - (max - 1))}`
+}
+
+/** What a conversation cost: $0.42, $12.3, $123, $1.2k (the Tokenomics page's own steps). */
+export function costOf(usd: number): string {
+  if (usd >= 1000) return `$${(usd / 1000).toFixed(1)}k`
+  if (usd >= 100) return `$${usd.toFixed(0)}`
+  if (usd >= 10) return `$${usd.toFixed(1)}`
+  return `$${usd.toFixed(2)}`
+}
+
+/** A file's path with the conversation's project folder taken off its front when it lies under it; any other path is given as it is. */
+export function inProject(path: string, cwd: string | null): string {
+  if (!cwd) return path
+  const slash = (s: string): string => s.split('\\').join('/')
+  const root = slash(cwd).replace(/\/+$/, '')
+  const file = slash(path)
+  if (!root) return path
+  const windows = /^[a-z]:/i.test(root)
+  const head = file.slice(0, root.length + 1)
+  const under = windows ? head.toLowerCase() === `${root}/`.toLowerCase() : head === `${root}/`
+  return under && file.length > root.length + 1 ? file.slice(root.length + 1) : path
 }

@@ -16,7 +16,7 @@ import { MachineGlyph } from '../MachineMark'
 import LogState from './LogState'
 import Skeleton from './Skeleton'
 import {
-  ageOf, countOf, FIRST_ROWS, groupLabel, isFresh, MORE_ROWS, projectName, shortDate, splitMarks, timeOf,
+  ageOf, countOf, FIRST_ROWS, groupLabel, isFresh, MORE_ROWS, projectWords, shortDate, splitMarks, timeOf,
 } from './list-words'
 import { useEmailChipColourKey } from '../../hooks/useAccountChip'
 import { useResolvedTheme } from '../../hooks/useThemeController'
@@ -57,7 +57,7 @@ const CHEVRON = (
  * span many days.
  */
 function Row({ row, by, inDay, now, current, onOpen }: { row: ConversationRow; by: ConversationBy; inDay: boolean; now: number; current: boolean; onOpen: (r: ConversationRow) => void }) {
-  const project = projectName(row.projectCwd)
+  const project = projectWords(row.projectCwd, row.projectIsHome)
   return (
     <button type="button" className="lg-row" aria-current={current} data-testid="log-conversation" data-conversation={row.conversationId} onClick={() => onOpen(row)}>
       <HarnessPill harness={row.provider} mark label={harnessName(row.provider)} />
@@ -77,7 +77,7 @@ function Row({ row, by, inDay, now, current, onOpen }: { row: ConversationRow; b
 }
 
 function Hit({ hit, current, onOpen }: { hit: PlacedHit; current: boolean; onOpen: (h: PlacedHit) => void }) {
-  const project = projectName(hit.projectCwd)
+  const project = projectWords(hit.projectCwd, hit.projectIsHome)
   return (
     <button type="button" className="lg-row lg-hit" aria-current={current} data-testid="log-hit" onClick={() => onOpen(hit)}>
       <HarnessPill harness={hit.provider} mark label={harnessName(hit.provider)} />
@@ -92,7 +92,7 @@ function Hit({ hit, current, onOpen }: { hit: PlacedHit; current: boolean; onOpe
 }
 
 /** The dot of an account's own colour, as the Accounts page draws it. */
-function AccountDot({ email }: { email: string }) {
+export function AccountDot({ email }: { email: string }) {
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const overrides = useSettingsStore((s) => s.settings.accountColourOverrides)
   const key = useEmailChipColourKey(email, { profiles, overrides }, undefined)
@@ -101,7 +101,7 @@ function AccountDot({ email }: { email: string }) {
 }
 
 /** The system of a machine, drawn small before its name: this computer's own, or a machine the app holds. */
-function MachineHeadMark({ id }: { id: string }) {
+export function MachineHeadMark({ id }: { id: string }) {
   const machines = useHostAccountsStore((s) => s.machines)
   const kind = id === '' ? thisComputerKind(undefined, window.electronPlatform) : machines.find((m) => m.did === id || m.name === id)?.kind
   return kind ? <span className="lg-mk" aria-hidden="true"><MachineGlyph kind={kind} size={12} /></span> : null

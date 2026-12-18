@@ -3,7 +3,7 @@
 // fixed "now" (noon on Wednesday 16 December 2026, local time) and made-up folders.
 import { describe, it, expect } from 'vitest'
 import {
-  ageOf, CLOCK_TICK_MS, countOf, dayName, FIRST_ROWS, groupLabel, isFresh, LIST_REFRESH_MS, monthName, MORE_ROWS, projectName, RECENT_DAYS, SEARCH_LIMIT, shortDate, splitMarks, timeOf,
+  ageOf, CLOCK_TICK_MS, countOf, dayName, FIRST_ROWS, groupLabel, hoursOf, isFresh, LIST_REFRESH_MS, monthName, MORE_ROWS, pathTail, projectName, projectWords, RECENT_DAYS, SEARCH_LIMIT, shortDate, splitMarks, timeOf,
 } from '../../../../src/renderer/components/logs/list-words'
 import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../../src/shared/logs-conversations'
 
@@ -94,6 +94,50 @@ describe('projectName', () => {
     expect(projectName(null)).toBeNull()
     expect(projectName('')).toBeNull()
     expect(projectName('/')).toBeNull()
+  })
+})
+
+describe('projectWords', () => {
+  it('the folder\'s own name; Home folder for the home folder, as the list\'s group says it; nothing for none', () => {
+    expect(projectWords('/work/alpha', false)).toBe('alpha')
+    expect(projectWords('/work/alpha', undefined)).toBe('alpha')
+    expect(projectWords('/home/someone', true)).toBe('Home folder')
+    expect(projectWords(null, false)).toBeNull()
+  })
+})
+
+describe('hoursOf', () => {
+  it('minutes in min, hours in a short h (as the mockup\'s facts row), a tenth under ten, whole above', () => {
+    expect(hoursOf(30_000)).toEqual({ n: '<1', word: 'min' })
+    expect(hoursOf(42 * 60_000)).toEqual({ n: '42', word: 'min' })
+    expect(hoursOf(2.5 * 3_600_000)).toEqual({ n: '2.5', word: 'h' })
+    expect(hoursOf(3_600_000)).toEqual({ n: '1', word: 'h' })
+    expect(hoursOf(112 * 3_600_000)).toEqual({ n: '112', word: 'h' })
+  })
+})
+
+describe('pathTail', () => {
+  it('a path that fits is as it is', () => {
+    expect(pathTail('src/a.ts', 40)).toBe('src/a.ts')
+  })
+  it('a path too long loses its start: the name and the folders nearest it stay, whole folders only', () => {
+    const p = 'src/renderer/components/logs/very/deeply/nested/ConversationParts.tsx'
+    const out = pathTail(p, 40)
+    expect(out.length).toBeLessThanOrEqual(40)
+    expect(out.startsWith('\u2026/')).toBe(true)
+    expect(out.endsWith('/nested/ConversationParts.tsx')).toBe(true)
+    expect(p.endsWith(out.slice(2))).toBe(true)
+  })
+  it('a name that alone is too long is cut at its start, so its end (the extension) is read', () => {
+    const out = pathTail('dir/' + 'x'.repeat(80) + '.ts', 30)
+    expect(out.length).toBeLessThanOrEqual(30)
+    expect(out.startsWith('\u2026')).toBe(true)
+    expect(out.endsWith('xxx.ts')).toBe(true)
+  })
+  it('a Windows path is read by its own slashes', () => {
+    const out = pathTail('C:\\work\\alpha\\src\\renderer\\components\\ConversationParts.tsx', 36)
+    expect(out.length).toBeLessThanOrEqual(36)
+    expect(out.endsWith('ConversationParts.tsx')).toBe(true)
   })
 })
 

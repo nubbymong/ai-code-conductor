@@ -8,9 +8,10 @@ import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-// Mock the windowing hook so the transcript view renders without real IPC reads.
+// Mock the windowing hook so the transcript view renders without real IPC reads; it records the scope it is asked for.
+const hookScopes: unknown[] = []
 vi.mock('../../../src/renderer/hooks/useWindowedTurns', () => ({
-  useWindowedTurns: () => ({
+  useWindowedTurns: (scope: unknown) => (hookScopes.push(scope), {
     messages: [{ runId: 1, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'hi', toolName: null, toolMeta: null }],
     pageCount: 1, follow: true, loading: false, loadingOlder: false, error: null,
     setFollow: vi.fn(), loadOlder: vi.fn().mockResolvedValue(undefined), jumpTo: vi.fn(), prependToken: 0,
@@ -32,9 +33,22 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => ({
 vi.mock('../../../src/renderer/stores/configStore', () => ({
   useConfigStore: (sel: any) => sel({ configs: config ? [config] : [] }),
 }))
-vi.mock('../../../src/renderer/stores/settingsStore', () => ({
-  useSettingsStore: (sel: any) => sel({ settings: { loggingEnabled: globalLogging } }),
-}))
+// The saved Chat or Plain choice: the store tells the pane when it changes, as the real one does.
+let logsView: 'chat' | 'plain' | undefined
+const updateSettings = vi.fn()
+const settingsListeners = new Set<() => void>()
+vi.mock('../../../src/renderer/stores/settingsStore', async () => {
+  const react = await import('react')
+  let cache: any = null
+  let cacheKey = ''
+  const state = () => {
+    const key = `${globalLogging}|${logsView}`
+    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled: globalLogging, logsView }, updateSettings } }
+    return cache
+  }
+  const subscribe = (l: () => void) => { settingsListeners.add(l); return () => { settingsListeners.delete(l) } }
+  return { useSettingsStore: Object.assign((sel: any) => react.useSyncExternalStore(subscribe, () => sel(state())), { getState: state }) }
+})
 // The machines the user added: a session on another machine is named by its machine's
 // own name (LG1). build-box is a made-up machine at a made-up address.
 let machines: any[] = []
@@ -47,13 +61,23 @@ let ingestStatus = vi.fn().mockResolvedValue({ transcripts: [{ path: 'p', status
 // stored line of its session (no 2 s poll), and holds the Logs follow while it is on
 // screen, so its bridge carries those two as well.
 const setFollow = vi.fn().mockResolvedValue(undefined)
-const onNewMessages = vi.fn(() => () => {})
-const bridge = () => { ;(globalThis as any).window.electronAPI = { logs2: { ingestStatus, setFollow, onNewMessages } } }
+// A push the worker sends: the pane hears it as it hears the page's own.
+let pushed: (e: Record<string, unknown>) => void = () => {}
+const onNewMessages = vi.fn((cb: (e: Record<string, unknown>) => void) => { pushed = cb; return () => {} })
+const conversationForSession = vi.fn().mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
+const bridge = () => { ;(globalThis as any).window.electronAPI = { logs2: { ingestStatus, setFollow, onNewMessages, conversationForSession } } }
 
 beforeEach(() => {
   session = { id: 's1', status: 'working', label: 'APP', provider: 'claude', configId: 'c1', workingDirectory: 'C:/work' }
   config = { id: 'c1', label: 'APP', provider: 'claude', workingDirectory: 'C:/work', claudeOptions: {} }
   globalLogging = true
+  logsView = undefined
+  hookScopes.length = 0
+  updateSettings.mockReset()
+  updateSettings.mockImplementation(async (patch: Record<string, unknown>) => {
+    if ('logsView' in patch) { logsView = patch.logsView as 'chat' | 'plain'; settingsListeners.forEach((l) => l()) }
+  })
+  conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
   machines = []
   ingestStatus = vi.fn().mockResolvedValue({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 })
   ;(globalThis as any).ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
@@ -216,6 +240,170 @@ describe('LogsPane (logs2)', () => {
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(emptyReason(container)).toBe('no-transcript')
     expect(container.textContent).toMatch(/C:\/work/)
+    cleanup()
+  })
+})
+
+// LOGS40 PR 2: the pane reads the tab's conversation, as the Logs page reads one, in the same view.
+describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
+  const REF = { conversationId: 7, title: 'A title', live: true }
+  const scopesAsked = () => hookScopes.map((s) => JSON.stringify(s))
+  const tabOf = (c: HTMLElement, v: 'chat' | 'plain') => c.querySelector(`[data-testid="logs-view-${v}"]`) as HTMLElement
+  const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await new Promise((r) => setTimeout(r, 20)) }) }
+
+  beforeEach(() => {
+    conversationForSession.mockReset()
+    conversationForSession.mockResolvedValue(REF)
+  })
+
+  it('opens the conversation of the tab\'s session, by its conversation, and never by the session', async () => {
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(conversationForSession).toHaveBeenCalledWith({ sessionId: 's1' })
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(scopesAsked()).toContain(JSON.stringify({ conversationId: 7 }))
+    expect(scopesAsked().some((s) => s.includes('sessionId'))).toBe(false)
+    cleanup()
+  })
+
+  it('while the conversation is not known yet there are grey bars, no words, and the window is not read', async () => {
+    conversationForSession.mockResolvedValue(null)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(container.querySelector('[data-testid="logs-skeleton"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
+    expect(hookScopes).toEqual([])
+    cleanup()
+  })
+
+  it('a conversation that was not stored yet when the pane opened is taken up when its first line is stored (the push names it)', async () => {
+    conversationForSession.mockResolvedValue(null)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
+    await act(async () => { pushed({ sessionId: 's1', configId: null, count: 1, conversationId: 12 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(scopesAsked()).toContain(JSON.stringify({ conversationId: 12 }))
+    cleanup()
+  })
+
+  it('a rotation moves the pane on to the conversation the push names; another session\'s push does not', async () => {
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    await act(async () => { pushed({ sessionId: 'other', configId: null, count: 1, conversationId: 99 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(scopesAsked()).not.toContain(JSON.stringify({ conversationId: 99 }))
+    await act(async () => { pushed({ sessionId: 's1', configId: null, count: 1, conversationId: 9 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(scopesAsked()[scopesAsked().length - 1]).toBe(JSON.stringify({ conversationId: 9 }))
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    // rows joined this conversation into an older one: the pane goes on in the one that took it
+    await act(async () => { pushed({ sessionId: 's1', configId: null, count: 1, conversationId: 3, mergedFrom: 9 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(scopesAsked()[scopesAsked().length - 1]).toBe(JSON.stringify({ conversationId: 3 }))
+    cleanup()
+  })
+
+  it('the same view switch as the page: Chat and Plain in the chrome, the page\'s choice, and a press is saved for the page too', async () => {
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const chrome = container.querySelector('[data-testid="logs-pane-chrome"]') as HTMLElement
+    const sw = chrome.querySelector('[data-testid="logs-view"]') as HTMLElement
+    expect(sw.getAttribute('aria-label')).toBe('View')
+    expect(sw.getAttribute('role')).toBe('group')
+    expect(tabOf(container, 'chat').getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelector('[data-testid="chat-transcript"]')!.getAttribute('data-mview')).toBe('chat')
+    await press(tabOf(container, 'plain'))
+    expect(updateSettings).toHaveBeenCalledWith({ logsView: 'plain' })
+    expect(container.querySelector('[data-testid="chat-transcript"]')!.getAttribute('data-mview')).toBe('plain')
+    const close = [...chrome.querySelectorAll('button')].find((b) => b.textContent === 'Close')!
+    expect(sw.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    cleanup()
+  })
+
+  it('a pane opened with Plain saved is Plain', async () => {
+    logsView = 'plain'
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(container.querySelector('[data-testid="chat-transcript"]')!.getAttribute('data-mview')).toBe('plain')
+    expect(tabOf(container, 'plain').getAttribute('aria-pressed')).toBe('true')
+    cleanup()
+  })
+
+  it('no switch while there is no transcript to switch (an empty state draws none)', async () => {
+    globalLogging = false
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(container.querySelector('[data-testid="logs-view"]')).toBeNull()
+    cleanup()
+  })
+
+  it('logging off is said in the page\'s words, and with the page\'s Turn on when it is the global switch that is off', async () => {
+    globalLogging = false
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
+    expect(container.textContent).not.toMatch(/indexing/i)
+    expect(emptyReason(container)).toBe('logging-off')
+    expect(conversationForSession).not.toHaveBeenCalled()
+    await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)) })
+    expect(updateSettings).toHaveBeenCalledWith({ loggingEnabled: true })
+    cleanup()
+  })
+
+  it('a session whose own configuration has logging off says so with no Turn on (the switch is not the page\'s)', async () => {
+    config = { ...config, claudeOptions: { loggingEnabled: false } }
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
+    expect(state.querySelector('button')).toBeNull()
+    cleanup()
+  })
+})
+
+// Added with the code, after it (not red first): the two edges of the pane's one read of its conversation.
+describe('LogsPane: the edges of its read of the tab\'s conversation', () => {
+  const scopesAsked = () => hookScopes.map((s) => JSON.stringify(s))
+
+  it('a read that is rejected says Could not load with Retry, and Retry asks again', async () => {
+    conversationForSession.mockReset()
+    conversationForSession.mockRejectedValue(new Error('busy'))
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
+    expect(state.textContent).toBe('Could not loadRetry')
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
+    expect(container.querySelector('[data-testid="logs-view"]')).toBeNull()
+    conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
+    await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 20)) })
+    expect(conversationForSession).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(scopesAsked()).toContain(JSON.stringify({ conversationId: 7 }))
+    cleanup()
+  })
+
+  it('a pane opened during the one-time build gets its conversation when the build ends (the end is announced with no session)', async () => {
+    conversationForSession.mockReset()
+    conversationForSession.mockResolvedValueOnce(null)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
+    expect(container.querySelector('.lg-skel, [data-testid="logs-skeleton"]')).toBeTruthy()
+    conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
+    await act(async () => { pushed({ sessionId: '', configId: null, count: 0, built: true }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(conversationForSession).toHaveBeenCalledTimes(2)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(scopesAsked().at(-1)).toBe(JSON.stringify({ conversationId: 7 }))
+    cleanup()
+  })
+
+  it('the end of the build changes nothing for a pane that already has its conversation', async () => {
+    conversationForSession.mockClear()
+    const { cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(conversationForSession).toHaveBeenCalledTimes(1)
+    await act(async () => { pushed({ sessionId: '', configId: null, count: 0, built: true }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(conversationForSession).toHaveBeenCalledTimes(1)
+    cleanup()
+  })
+
+  it('an answer that was on its way when a push named the conversation does not take it back', async () => {
+    let answer: (v: unknown) => void = () => {}
+    conversationForSession.mockReset()
+    conversationForSession.mockImplementation(() => new Promise((r) => { answer = r }))
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    await act(async () => { pushed({ sessionId: 's1', configId: null, count: 1, conversationId: 9 }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(scopesAsked().at(-1)).toBe(JSON.stringify({ conversationId: 9 }))
+    await act(async () => { answer({ conversationId: 7, title: 'The one before', live: false }); await new Promise((r) => setTimeout(r, 20)) })
+    expect(scopesAsked().at(-1)).toBe(JSON.stringify({ conversationId: 9 }))
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
     cleanup()
   })
 })
