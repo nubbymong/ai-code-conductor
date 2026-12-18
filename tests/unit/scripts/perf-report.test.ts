@@ -1283,4 +1283,3 @@ describe('report.cjs --builds, run as the CI job runs it', () => {
     expect(run(['--builds', 'a', 'b', 'c', 'd']).status).not.toBe(0)
   })
 })
-

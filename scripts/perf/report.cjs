@@ -1193,8 +1193,8 @@ function readBuild(dir, serviceMap) {
     // The processors of the probes and of the day, as each results folder's own readings say: the builds' tables do not compare across them.
     processors: { probes: distinctProcessors(analysed.filter((j) => j.kind === 'probes').map((j) => j.processor)), day: distinctProcessors(analysed.filter((j) => j.kind === 'day').map((j) => j.processor)) },
     probes: analysed.filter((j) => j.kind === 'probes'),
-    day: analysed.filter((j) => j.kind === 'day'),
     drawing: analysed.filter((j) => j.kind === 'drawing').flatMap((j) => j.drawing.map((r) => ({ ...r, build: first.label || path.basename(dir) }))),
+    day: analysed.filter((j) => j.kind === 'day'),
     folders: subs,
   }
 }
