@@ -803,11 +803,19 @@ describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', 
   const RUN = 'Run the title bar statuses shots'
   const CHECK = 'Fail a title bar statuses run Playwright retried or reported flaky'
 
-  /** Whether the spec drives the Settings row with every group un-pinned in the fly-out and with every group pinned. */
-  const rowDrivesAllPins = (spec: string) => ({
-    unPinAll: spec.includes('every group un-pinned in the fly-out reads Hidden'),
-    pinAll: spec.includes('every group pinned in the fly-out reads Always shown'),
-  })
+  /** The spec's code: its block comments and its whole-line comments dropped, so a phrase they hold stands for no step. */
+  const codeOf = (spec: string) => spec.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  /**
+   * Whether the spec drives the Settings row with every group un-pinned in the fly-out and with every group pinned: its code
+   * waits for the saved pins to be each group's own pin over the default (an expect.poll that cannot pass without the steps).
+   */
+  const rowDrivesAllPins = (spec: string) => {
+    const code = codeOf(spec)
+    return {
+      unPinAll: /\.toEqual\(\{ '\*': true, aicc: false, \[A\]: false, \[B\]: false \}\)/.test(code),
+      pinAll: /\.toEqual\(\{ '\*': false, aicc: true, \[A\]: true, \[B\]: true \}\)/.test(code),
+    }
+  }
   /** The spec with every line of code between the line holding `from` and the line holding `to` taken out; the comments stay. */
   const codeBetweenRemoved = (spec: string, from: string, to: string) => {
     const lines = spec.split('\n')
