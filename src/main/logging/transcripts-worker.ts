@@ -687,6 +687,9 @@ export function createTranscriptsWorker(
       startIdx: db!.nextIdx(meta.runId),
       startTs: db!.lastMessageTs(meta.runId) ?? 0,
     }
+    // LOGS40: a run started with Index subagents off goes on without the rows of a subagent, however
+    // many times the worker restarts (the run keeps the choice it started with).
+    const subagents = db!.getRunScope(meta.runId)?.subagents !== false
     const codex = sourceFormat === 'codex-rollout'
     // P3.12 round 6 (Z4): the conversation's key, worked out once for this
     // tail. P3.16 (M1): a Claude transcript's too (its file name is the
@@ -722,7 +725,7 @@ export function createTranscriptsWorker(
       // its conversation was not indexed, by record time, whatever its offset.
       normalizer: codex
         ? makeCodexRolloutNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER })
-        : makeNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER }),
+        : makeNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER, ...(subagents ? {} : { subagents: false }) }),
       ...(codex && identity ? { identity } : {}),
       vouches,
       // D1: a tail that read some of its file, or a Codex rollout its watcher

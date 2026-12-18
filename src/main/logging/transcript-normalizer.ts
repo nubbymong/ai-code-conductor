@@ -122,8 +122,12 @@ export interface Normalizer {
  * (`skippedLabel`) goes where a skipped run of records was, before the next
  * rows kept. The rule a Codex rollout's records are read by
  * (codex-rollout-normalizer.ts), for a Claude transcript.
+ *
+ * LOGS40: `subagents: false` (Settings, Logs group: Index subagents off) leaves out every entry a
+ * subagent wrote (isSidechain): no row, so the indexes of the rows around it stay in a row. Absent
+ * or true keeps them, as a run started before the choice did.
  */
-export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; skip?: (recordTs: number | null) => boolean; skippedLabel?: string }): Normalizer {
+export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; skip?: (recordTs: number | null) => boolean; skippedLabel?: string; subagents?: boolean }): Normalizer {
   const inner = makeRecordNormalizer(opts)
   if (!opts?.skip) return inner
   const skip = opts.skip
@@ -140,7 +144,7 @@ export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; ski
     const own = recordTime((entry as Record<string, unknown>)['timestamp'])
     if (own !== null) lastOwnTs = own
     if (skip(own ?? lastOwnTs)) {
-      if (yieldsRows(entry as Record<string, unknown>)) skipped = true
+      if (yieldsRows(entry as Record<string, unknown>, opts.subagents !== false)) skipped = true
       return []
     }
     const out = inner.push(line)
@@ -176,8 +180,9 @@ function recordTime(value: unknown): number | null {
  *  (text, an image, a tool call). Metadata, an entry of any other type (a
  *  record the app does not read gives no row) and a conversation entry it
  *  cannot read give none. */
-function yieldsRows(obj: Record<string, unknown>): boolean {
+function yieldsRows(obj: Record<string, unknown>, subagents: boolean): boolean {
   if (obj['isMeta'] === true) return false
+  if (!subagents && obj['isSidechain'] === true) return false
   const type = typeof obj['type'] === 'string' ? obj['type'] : undefined
   if (type === 'queue-operation') return obj['operation'] === 'enqueue' && typeof obj['content'] === 'string' && obj['content'].trim() !== ''
   if (type !== 'user' && type !== 'assistant') return false
@@ -193,7 +198,7 @@ function yieldsRows(obj: Record<string, unknown>): boolean {
   })
 }
 
-function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): Normalizer & { advanceIdx(): void } {
+function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number; subagents?: boolean }): Normalizer & { advanceIdx(): void } {
   let nextIdx = opts?.startIdx ?? 0
   let lastTs = opts?.startTs ?? 0
   // LOGS40: the facts not yet taken; a custom title seen is never replaced by an automatic one.
@@ -324,6 +329,11 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
 
     // 4. Conversation entries: user / assistant
     if (entryType === 'user' || entryType === 'assistant') {
+      // LOGS40: Index subagents off: what a subagent wrote is read as metadata (counted, no row).
+      if (opts?.subagents === false && obj['isSidechain'] === true) {
+        stats.skippedMeta++
+        return []
+      }
       return processConversationEntry(obj, entryType)
     }
 

@@ -201,6 +201,9 @@ export interface TranscriptsDb {
     profileId?: string
     provider: string
     startedAt: number
+    /** LOGS40: false = Index subagents was off when the run started (stored on the run: it
+     *  keeps the choice). Absent or true = on, as every run before the choice was. */
+    subagents?: boolean
   }): number
 
   /** Close the LATEST OPEN run (status='running') for sessionId; no-op if none. */
@@ -241,8 +244,9 @@ export interface TranscriptsDb {
   reopenRun(runId: number): void
 
   /** sessionId + configId for a run (new-messages attribution on tail resume);
-   *  null when the run does not exist. */
-  getRunScope(runId: number): { sessionId: string; configId: string | null } | null
+   *  null when the run does not exist. LOGS40: `subagents: false` is said only when the run
+   *  started with Index subagents off (a tail goes on without the rows of a subagent). */
+  getRunScope(runId: number): { sessionId: string; configId: string | null; subagents?: false } | null
 
   /** max(ts) over a run's messages, or null when it has none (normalizer startTs seed). */
   lastMessageTs(runId: number): number | null
@@ -820,6 +824,9 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // LOGS40: a conversations table made before the first prompt of any length was kept.
   const conversationCols = new Set((sqlite.prepare('PRAGMA table_info(conversations)').all() as Array<{ name: string }>).map((c) => c.name))
   if (!conversationCols.has('anyPrompt')) sqlite.exec('ALTER TABLE conversations ADD COLUMN anyPrompt TEXT')
+  // LOGS40: a runs table made before Index subagents: NULL = on (every run before the choice), 0 = off.
+  const runCols = new Set((sqlite.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>).map((c) => c.name))
+  if (!runCols.has('subagents')) sqlite.exec('ALTER TABLE runs ADD COLUMN subagents INTEGER')
 
   // ---------------------------------------------------------------------------
   // Prepared statements (prepared once; reused across calls for performance)
@@ -827,8 +834,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
 
   // ---- runs ----
   const stmtInsertRun: Statement = sqlite.prepare(`
-    INSERT INTO runs (sessionId, configId, configLabel, projectCwd, accountEmail, profileId, provider, startedAt)
-    VALUES (@sessionId, @configId, @configLabel, @projectCwd, @accountEmail, @profileId, @provider, @startedAt)
+    INSERT INTO runs (sessionId, configId, configLabel, projectCwd, accountEmail, profileId, provider, startedAt, subagents)
+    VALUES (@sessionId, @configId, @configLabel, @projectCwd, @accountEmail, @profileId, @provider, @startedAt, @subagents)
   `)
 
   // "Latest open run" = max(startedAt) tie-broken by runId among status='running'.
@@ -880,7 +887,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     `UPDATE runs SET endedAt = @endedAt, status = @status WHERE runId = @runId`,
   )
 
-  const stmtGetRunScope: Statement = sqlite.prepare(`SELECT sessionId, configId FROM runs WHERE runId = ?`)
+  const stmtGetRunScope: Statement = sqlite.prepare(`SELECT sessionId, configId, subagents FROM runs WHERE runId = ?`)
 
   const stmtLastMessageTs: Statement = sqlite.prepare(`SELECT MAX(ts) AS t FROM messages WHERE runId = ?`)
 
@@ -1963,6 +1970,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         profileId: meta.profileId ?? null,
         provider: meta.provider,
         startedAt: meta.startedAt,
+        subagents: meta.subagents === false ? 0 : null,
       })
       return Number(info.lastInsertRowid)
     },
@@ -1999,8 +2007,9 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     },
 
     getRunScope(runId) {
-      const row = stmtGetRunScope.get(runId) as { sessionId: string; configId: string | null } | undefined
-      return row ?? null
+      const row = stmtGetRunScope.get(runId) as { sessionId: string; configId: string | null; subagents: number | null } | undefined
+      if (!row) return null
+      return { sessionId: row.sessionId, configId: row.configId, ...(row.subagents === 0 ? { subagents: false as const } : {}) }
     },
 
     lastMessageTs(runId) {

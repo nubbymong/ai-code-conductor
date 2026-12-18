@@ -33,6 +33,9 @@ export type ToTranscriptsWorker =
         profileId?: string
         provider: string
         startedAt: number
+        /** LOGS40: Index subagents is off for this run (Settings, Logs group). Said only when off;
+         *  the run keeps it, so it holds across a worker restart. Absent = on, as before. */
+        subagents?: boolean
       }
     }
   | { type: 'run-end'; sessionId: string; ts: number; status: string }
