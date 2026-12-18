@@ -17,6 +17,15 @@
  * named in one line. A reading only: it ends nothing, raises no limit, and the
  * run is as red as it was. A close that comes costs nothing but the wait for it.
  *
+ * Before all that, the close itself is two quits (quitApp, 2.1.3-beta.40, lane
+ * QUITTIME40): Playwright's app.close() sends ONE app.quit(), which the app holds
+ * behind its "Close the app" dialog whenever a tab is open (window-close-coordinator.ts),
+ * and no test answers the dialog, so every close of such an app sat out its whole
+ * 5 s and was ended by the tree kill ('App quitting...' was never written; CI run
+ * 50221260618: held at 2.5 s in 9 of 9 closes with tabs open, a second quit ended the
+ * app 232-538 ms after it). A second quit is the user overriding their own dialog,
+ * which the coordinator lets through.
+ *
  * No Playwright import, so the unit suite reads this directly
  * (tests/unit/e2e-app-end.test.ts). What it prints goes into a public CI log,
  * so each command line goes through the scrub the caller gives (launch-evidence.ts).
@@ -36,6 +45,22 @@ export const CLOSE_WAIT_MS = 2_000
  * so it takes the room from the terms with the most slack: the wait above (5 s against closes of 80 ms) and not the tree kill's limit.
  */
 export const END_LIST_LIMIT_MS = 7_000
+/**
+ * The first quit's wait. A first quit the app answers ended the app in 145-790 ms (CI run 50221260618, 7 closes with no tab open; 179-304 ms and one of
+ * 1489 ms in the next two runs), so 2.5 s is the room for a slow runner; one still held then is the close dialog, which a second quit goes through. The
+ * probe sent that second quit at 2.5 s and it ended all 9 closes with tabs 232-538 ms later (window-motion, 8 tabs: 538 ms; cloud-agents, 4 tabs: 354 ms).
+ * At 1.5 s the same two specs were the ones nothing ended in 5 s (CI runs 50226136044 and 50231240331: the app log of the second shows the teardown
+ * reached the PTYs and the process then did not end in the 3.5 s left), so the second quit goes where it was shown to end the app.
+ */
+export const QUIT_FIRST_WAIT_MS = 2_500
+/**
+ * The second quit's wait. The two waits together are the 5 s the close always had (the close race of closeIsolatedApp), so the hook's sum is the same
+ * (tests/unit/e2e-app-end.test.ts reads both). The probe's slowest end after a second quit was 790 ms and the slowest here 3148 - 1514 = 1634 ms, so
+ * 2.5 s is the room.
+ */
+export const QUIT_SECOND_WAIT_MS = 2_500
+/** How long the second quit's own return is waited for once the app has closed (Playwright finishes its own close after the process ends). */
+const QUIT_RETURN_WAIT_MS = 500
 /** How much of a command line is kept, and how many of the other processes are named. */
 const COMMAND_MAX = 300
 const OTHERS_MAX = 30
@@ -53,21 +78,119 @@ export interface EndedChild {
 /** The app's own process has exited (its output may still be held). */
 export const hasExited = (c: Pick<EndedChild, 'exitCode' | 'signalCode'>): boolean => c.exitCode !== null || c.signalCode !== null
 
-/** Watch for the child's `close` from now on; a child that closed before this reads as closed (it exited, and each of its streams has ended). */
+/**
+ * Watch for the child's `close` from now on; a child that closed before this reads as closed (it exited, and each of its streams has ended). A wait that
+ * ran out lets go of the child, so no wait leaves a listener; the next wait reads the child's state again, and listens again, so a close that came in
+ * between is not lost (quitApp waits twice before readAppEnd waits a third time, and the tree kill between them holds the event loop).
+ */
 export function watchClose(child: EndedChild): { wait(limitMs: number): Promise<boolean> } {
-  let closed = hasExited(child) && (child.stdio ?? []).every((s) => !s || s.destroyed === true)
+  const ended = (): boolean => hasExited(child) && (child.stdio ?? []).every((s) => !s || s.destroyed === true)
+  let closed = ended()
   let tell: (() => void) | null = null
-  const onClose = (): void => { closed = true; tell?.() }
-  if (!closed) child.once('close', onClose)
+  let listening = false
+  const onClose = (): void => { closed = true; listening = false; tell?.() }
+  const listen = (): void => { if (!closed && !listening) { listening = true; child.once('close', onClose) } }
+  listen()
   return {
     wait(limitMs) {
+      if (!closed && ended()) closed = true
       if (closed) return Promise.resolve(true)
+      listen()
       return new Promise((resolve) => {
-        const timer = setTimeout(() => { tell = null; child.removeListener('close', onClose); resolve(closed) }, limitMs)
+        const timer = setTimeout(() => { tell = null; listening = false; child.removeListener('close', onClose); resolve(closed) }, limitMs)
         tell = () => { clearTimeout(timer); resolve(true) }
       })
     },
   }
+}
+
+/** Which quit ended the app, and how many ms after the first was sent. */
+export interface QuitReading {
+  how: 'first quit' | 'second quit' | 'no end' | 'already ended'
+  ms: number
+}
+
+export interface AppQuit {
+  child: Pick<EndedChild, 'exitCode' | 'signalCode'>
+  watch: { wait(limitMs: number): Promise<boolean> }
+  /** The first quit: must be an evaluate in the app's main (Playwright closes its inspector right after its own quit, so nothing can follow app.close()). */
+  firstQuit: () => Promise<unknown>
+  /** The second quit: Playwright's app.close(), which the app lets through while the first is held. */
+  secondQuit: () => Promise<unknown>
+  say: (line: string) => void
+}
+
+/**
+ * Whether the tree kill may end the app's root pid. Not once the app has exited (a graceful quit does it in 15 of 17 closes in CI run 50226136044):
+ * Windows may give the pid to another process once Node has closed the handle, and taskkill /pid /T /F on it would end that process's tree. What an exited
+ * app leaves is named by the reading after (readAppEnd, from the process list) and not ended here, except the vision browser the group kill's sweep reads
+ * by its own profile and start time. No child held: the pid that was read is all there is, and it is ended as before.
+ */
+export function treeKillMayEndRoot(child: Pick<EndedChild, 'exitCode' | 'signalCode'> | undefined): boolean {
+  return !(child && hasExited(child))
+}
+
+/** A promise's end, of either kind, or the limit: whichever comes first. Leaves no timer. */
+function settled(p: Promise<unknown>, limitMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, limitMs)
+    const done = (): void => { clearTimeout(timer); resolve() }
+    p.then(done, done)
+  })
+}
+
+/**
+ * End the app by its own quit, inside QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS (5 s): one quit; when the app has not ended QUIT_FIRST_WAIT_MS after it
+ * (a quit held behind the close dialog), a second. Says one line (which quit ended it, and when) and answers it. Sends no quit to an app that already
+ * ended, or whose first quit threw because it ended meanwhile. Never throws; a quit nothing ends is left to the tree kill that follows.
+ */
+export async function quitApp(q: AppQuit): Promise<QuitReading> {
+  const { child } = q
+  const began = Date.now()
+  const since = (): number => Date.now() - began
+  const gone = (): QuitReading => {
+    q.say(`[app-end] quit: the app had already ended (${child.exitCode !== null ? `code ${child.exitCode}` : `signal ${child.signalCode}`})`)
+    return { how: 'already ended', ms: since() }
+  }
+  if (hasExited(child)) return gone()
+  const sent: { threw?: boolean } = {}
+  await settled(new Promise((res) => res(q.firstQuit())).then(() => { sent.threw = false }, () => { sent.threw = true }), QUIT_FIRST_WAIT_MS)
+  if (sent.threw === true && hasExited(child)) return gone()
+  // The first quit's wait is for the app's close (its process ended and its output closed); one whose process ended with its output still held is
+  // ended too, and the reading after the tree kill (readAppEnd) says what holds it. A first quit that threw (the inspector is gone, the app alive)
+  // is not waited on: the second goes at once.
+  if (sent.threw !== true) {
+    const left = QUIT_FIRST_WAIT_MS - since()
+    if ((left > 0 && await q.watch.wait(left)) || hasExited(child)) {
+      const ms = since()
+      q.say(`[app-end] quit: first quit, ended in ${ms} ms`)
+      return { how: 'first quit', ms }
+    }
+  }
+  const held = since()
+  const second = new Promise((res) => res(q.secondQuit())).then(() => undefined, () => undefined)
+  const ended = await q.watch.wait(QUIT_SECOND_WAIT_MS) || hasExited(child)
+  const ms = since()
+  if (!ended) {
+    const first = sent.threw === undefined ? `was not answered in ${QUIT_FIRST_WAIT_MS} ms` : sent.threw ? 'threw' : 'was sent'
+    q.say(`[app-end] quit: no end in ${ms} ms (the first quit ${first}): the tree kill ends it`)
+    return { how: 'no end', ms }
+  }
+  // The quit's own return comes a moment after the app's close; not waited for longer than that.
+  await settled(second, QUIT_RETURN_WAIT_MS)
+  q.say(`[app-end] quit: the first quit ${sent.threw === true ? 'did not go through' : `was held for ${held} ms`}; second quit, ended in ${ms} ms`)
+  return { how: 'second quit', ms }
+}
+
+/**
+ * The app's log from its quit, as lines to print for a close nothing ended (the lines are scrubbed by the caller): whether the teardown began
+ * ('App quitting...') and how far it got. Printed for those closes only, so a run's log is not buried in a line for each close.
+ */
+export function noEndLines(log: { fromQuit: boolean; lines: readonly string[] }): string[] {
+  const rows = log.lines.map((l) => `[app-end]   ${l}`)
+  if (log.fromQuit) return [`[app-end] app.log from App quitting... (${log.lines.length} lines):`, ...rows]
+  if (log.lines.length === 0) return ['[app-end] app.log has no App quitting... line and none was read']
+  return [`[app-end] app.log has no App quitting... line: the quit never reached its teardown; the log's last line (${log.lines.length} lines):`, ...rows]
 }
 
 /** The processes `taskkill /T` named, ended or not: each line's process and its parent. Read by the numbers alone, as the words are the system's language. */
