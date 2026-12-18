@@ -214,6 +214,28 @@ describe('O3: the last page promises only what is true', () => {
     expect(notes().getAttribute('data-hint')).toBe('Next: the settings this release added, and nothing else.')
   })
 
+  // The Codex question comes after the run (codex-reconfirm-gate), so a hint that says "and nothing else" before it is untrue.
+  // The pages that follow the notes since 2.1.3-beta.40 moved the notes off the end for nearly everyone, so the case this rule
+  // was written for (O3: an upgrader whose Codex question is still open) now takes this branch, and is held here.
+  it('2.1.3-beta.40: names the Codex question after the settings this release added, while it is still to come', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexAnswered: false }, isLoaded: true })
+    await mountNotes('2.1.0')
+    const hint = notes().getAttribute('data-hint')!
+    expect(hint).toBe('Next: the settings this release added, then one question about Codex.')
+    expect(hint).not.toMatch(/nothing else/)
+  })
+
+  it('2.1.3-beta.40: the same from the build before it, and never "nothing else" with the question still to come', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexAnswered: false }, isLoaded: true })
+    await mountNotes('2.1.3-beta.39')
+    expect(notes().getAttribute('data-hint')).toBe('Next: the settings this release added, then one question about Codex.')
+  })
+
+  it('2.1.3-beta.40: with the Codex question answered, the settings this release added are all that follow ("and nothing else" is true)', async () => {
+    await mountNotes('2.1.0')
+    expect(notes().getAttribute('data-hint')).toBe('Next: the settings this release added, and nothing else.')
+  })
+
   it('2.1.3-beta.38: names the update\'s Machines page when it follows the notes, never the settings', async () => {
     useUpgradeMoveStore.setState({ plan: { due: true, rows: [], left: [] } })
     try {
