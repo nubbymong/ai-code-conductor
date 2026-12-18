@@ -341,8 +341,10 @@ describe('the drawing plan (--drawing)', () => {
     expect(() => M.parseOptions(['--probes', '--draw-trace', '5'])).toThrow(/--draw-trace needs --drawing/)
     const draws = (...argv: string[]) => M.planMatrix(M.parseOptions(argv)).flatMap((r) => r.phases.filter((p: Rec) => p.draw))
     for (const argv of [[], ['--day']]) expect(draws(...argv), argv.join(' ')).toEqual([])
-    // The probes count the frames of their busy windows with the same short trace, and take nothing away.
-    expect(draws('--probes').map((p) => [p.tag, p.draw])).toEqual([1, 8, 25].map((n) => [`n${n}-busy`, { switch: null, trace: 0 }]))
+    // The probes count the frames of their busy windows with a short trace (20 s: one reading of a figure that comes and goes is too
+    // few seconds for the guard's tenth), and take nothing away; the drawing part's readings are 4 s, set against their neighbours.
+    expect(draws('--probes').map((p) => [p.tag, p.draw])).toEqual([1, 8, 25].map((n) => [`n${n}-busy`, { switch: null, trace: 0, count: 20 }]))
+    expect(plan('--n', '1').runs[0].phases.map((p: Rec) => p.draw.count)).toEqual(Array(1 + 2 * D.SWITCHES.length).fill(4))
   })
 })
 
