@@ -382,9 +382,12 @@ export class LogSupervisor {
   }
 
   /** LOGS40 PR 4: Keep for: 1 year, 90 or 30 days, or null for Forever. A value that is none of those is
-   *  ignored (it is neither kept nor sent). Kept, and sent again at every ready when it is an age. */
+   *  ignored (it is neither kept nor sent). Kept, and sent again at every ready when it is an age. An age the
+   *  worker already has is not sent again: main says it at every settings save, whatever the save was for, and each
+   *  word starts the delete over from now (a restarted worker is told by its ready, not by this). */
   setRetention(days: number | null): void {
     if (days !== null && !isKeepDays(days)) return
+    if (days === this.retention) return
     this.retention = days
     if (this.sup.isShuttingDown() || !this.isListening()) return
     this.postRetention(days)

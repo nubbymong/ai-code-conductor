@@ -1376,7 +1376,7 @@ export function createTranscriptsWorker(
       return
     }
 
-    // LOGS40 PR 4: Keep for. Main sends the saved age at every start and when the setting changes. The same word
+    // LOGS40 PR 4: Keep for. The supervisor sends the saved age at every worker start and when it changes (never for an unchanged age). The same word
     // again starts the chain again from now; Forever, or a value that is none of the three ages, stops it.
     if (msg.type === 'retention') {
       retentionDays = isKeepDays(msg.days) ? msg.days : null
