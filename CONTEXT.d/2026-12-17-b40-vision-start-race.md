@@ -189,13 +189,13 @@ Windows, and Changelog in sync. 28 jobs were skipped by the workflow's own condi
 matrix jobs of the other systems (Test, Paste e2e, Escape stall stress, Helper); nothing in this run ran
 the POSIX close with real processes.
 
-Snap e2e lost D6 NOT LOADED BY THE NEW SNAP (tests/e2e/snap-windows.spec.ts:1620) and nothing else in
+Snap e2e lost D6 NOT LOADED BY THE NEW SNAP (tests/e2e/snap-windows.spec.ts:1637 at the merged beta.40 tree, 1620 when the run ran) and nothing else in
 the Snap spec (19 passed, 27 skipped and 11 did not run behind the failed one; the Accounts, window
 motion, tab toast, sidebar, Services shots, Sentinel and later checks all passed). The loss is the known
 baseline of CONTEXT.d/2026-12-17-b40-app-end.md ("CI on the lane's tip, and one test it loses",
 SNAPD740), in a different test: the app exited by itself with code 3221226356 (0xC0000374), the test then
 threw "electronApplication.evaluate: Target page, context or browser has been closed" (the spec's
-loadedModules, line 561, called at 1621), the worker's teardown ran out at 30 s, and the end reading named
+loadedModules, line 561 when the run ran and 570 at the merged tree, called at 1638), the worker's teardown ran out at 30 s, and the end reading named
 the vision browser the app had started directly ("The session helper is not in this install"): a
 chrome.exe with 12 processes of its own whose parent, pid 9176, no longer ran. The app's log ends at the
 last Snap press and prints no quit line, so the quit path this lane changed (quitTeardown, the start
