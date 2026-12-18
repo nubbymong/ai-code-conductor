@@ -1503,7 +1503,9 @@ function startOvertaken(where: string): VisionStartCancelledError {
  *  this one's): that one is the wanted browser, and its record is the one that
  *  stands. An older tracked browser (one whose own end could not tell either)
  *  is replaced: one browser is tracked at a time, and the next launch's scan by
- *  profile ends the other if it still runs. Never throws. */
+ *  profile ends the other if it still runs. A definite answer removes this
+ *  browser's record and writes again the record of the browser still tracked,
+ *  which this one's record had replaced. Never throws. */
 async function endBrowserOfOvertakenStart(started: { pid: number; created: string }, mine: number): Promise<void> {
   const browser: StartedBrowser = { kind: 'started', pid: started.pid, created: started.created, start: mine }
   const newerTracked = (): boolean => spawnedBrowser !== null && spawnedBrowser.start > mine
@@ -1519,6 +1521,9 @@ async function endBrowserOfOvertakenStart(started: { pid: number; created: strin
   }
   if (result.answer === 'ended') logInfo(`[vision] Ended the browser (pid ${started.pid}) whose start was overtaken`)
   forgetStartedBrowser(browser)
+  // The record above was this browser's, written over the one of a tracked browser that is not newer; that browser is still tracked, and
+  // a quit whose own end cannot tell, or an exit, would leave nothing for the next start-up to end it by. Its record is written again.
+  if (spawnedBrowser?.kind === 'started') recordStartedBrowser(spawnedBrowser)
 }
 
 /** A browser start, from the line that takes its number to the line that ends it,
