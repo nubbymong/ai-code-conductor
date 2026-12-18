@@ -61,7 +61,7 @@ afterEach(() => {
 const setPins = (statusPins: Record<string, boolean> | undefined) => useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, statusPins }, isLoaded: true })
 const pinsNow = () => useSettingsStore.getState().settings.statusPins
 const settingsWrites = () => saves.filter((c) => c.key === 'settings')
-const mount = (props: { onNext?: () => void; onBack?: () => void } = {}) => {
+const mount = (props: { onNext?: () => void; onBack?: () => void; isLast?: boolean } = {}) => {
   const p = { onNext: vi.fn(), ...props }
   act(() => { root.render(React.createElement(StatusesStep, p)) })
   return p
@@ -235,6 +235,32 @@ describe('the two choices, by keyboard', () => {
     expect(checked('hidden')).toBe('true')
   })
 
+  // The arrow keys step from the card that has focus. With a mix nothing is chosen and the Tab stop is the first card, so the
+  // first press must move to the other card, in either direction (two cards: forwards and backwards meet), never always to Hidden.
+  it('step from the card that has focus: with a mix, an arrow key from the first card takes Always shown', () => {
+    for (const key of ['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp']) {
+      setPins({ '*': true, claude: false })
+      mount()
+      byTest('statuses-choice-hidden')!.focus()
+      act(() => { byTest('statuses-choice-hidden')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+      expect(checked('shown'), key).toBe('true')
+      expect(checked('hidden'), key).toBe('false')
+      expect(document.activeElement, key).toBe(byTest('statuses-choice-shown'))
+      act(() => { root.unmount() })
+      root = createRoot(container)
+    }
+  })
+
+  it('step from the card that has focus, not from the one chosen: a card focused ahead of the choice moves on from itself', () => {
+    setPins({ '*': false })
+    mount()
+    // Hidden is chosen; focus is on Always shown (as after a click away and back); the next arrow goes on from it, to Hidden.
+    byTest('statuses-choice-shown')!.focus()
+    act(() => { byTest('statuses-choice-shown')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+    expect(checked('hidden')).toBe('true')
+    expect(document.activeElement).toBe(byTest('statuses-choice-hidden'))
+  })
+
   it('give a mix a Tab stop on the first choice, so the group can be reached', () => {
     setPins({ '*': true, claude: false })
     mount()
@@ -322,10 +348,40 @@ describe('the page', () => {
     expect(container.querySelector('.cta')!.textContent).toBe('Continue →')
   })
 
-  it('has the choices named for assistive technology, and the strip is not among its labels', () => {
+  it('has the choices named by the page title, not by a second copy of its words, and the strip is not among its labels', () => {
     setPins({ '*': false })
     mount()
-    expect(byTest('statuses-choices')!.getAttribute('aria-label')).toBe('Title bar statuses')
+    const heading = container.querySelector('h2.h2')!
+    expect(heading.id).not.toBe('')
+    expect(byTest('statuses-choices')!.getAttribute('aria-labelledby')).toBe(heading.id)
+    expect(byTest('statuses-choices')!.hasAttribute('aria-label')).toBe(false)
+  })
+
+  // The strip is the page's only picture of what the choice is about, and it is for the eye. A screen reader hears the choices
+  // and must hear what each does, in words that are not on the page (the page has no sentence).
+  it('says what each choice does to assistive technology only: in aria-description, with no visible word added', () => {
+    setPins({ '*': false })
+    mount()
+    const described = Object.fromEntries(Array.from(byTest('statuses-choices')!.querySelectorAll('[role="radio"]')).map((b) => [b.textContent, b.getAttribute('aria-description')]))
+    expect(described).toEqual({
+      Hidden: 'Folded into the Statuses button. News slides out.',
+      'Always shown': 'Every group stays on the bar.',
+    })
+    expect(byTest('statuses-choices')!.textContent).toBe('HiddenAlways shown')
+  })
+
+  it('says Continue, with no arrow, when it ends the run, and Continue → when a page follows', () => {
+    setPins({ '*': false })
+    mount({ isLast: true })
+    expect(container.querySelector('.cta')!.textContent).toBe('Continue')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    mount({ isLast: false })
+    expect(container.querySelector('.cta')!.textContent).toBe('Continue →')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    mount()
+    expect(container.querySelector('.cta')!.textContent).toBe('Continue →')
   })
 })
 

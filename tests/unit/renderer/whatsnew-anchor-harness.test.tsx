@@ -44,8 +44,17 @@ vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', () => ({
   ),
 }))
 vi.mock('../../../src/renderer/onboarding/WelcomeStep', async () => ({ WelcomeStep: (await import('./onboarding-flow-stubs')).stub('welcome') }))
+vi.mock('../../../src/renderer/onboarding/AssistantsStep', async () => ({ AssistantsStep: (await import('./onboarding-flow-stubs')).stub('assistants') }))
 vi.mock('../../../src/renderer/onboarding/CommandBarStep', async () => ({ CommandBarStep: (await import('./onboarding-flow-stubs')).stub('commandBar') }))
-vi.mock('../../../src/renderer/onboarding/StatusesStep', async () => ({ StatusesStep: (await import('./onboarding-flow-stubs')).stub('statuses') }))
+// The Title bar statuses page, as a stand-in that shows whether the harness told it that it ends the run (its button reads
+// Continue then, as the notes page's does, and Continue → while a page follows).
+vi.mock('../../../src/renderer/onboarding/StatusesStep', () => ({
+  StatusesStep: (props: { onNext: () => void; isLast?: boolean }) => (
+    <div data-testid="page" data-page="statuses" data-islast={props.isLast ? 'true' : 'false'}>
+      <button type="button" data-testid="stub-next" onClick={() => props.onNext()}>Next</button>
+    </div>
+  ),
+}))
 vi.mock('../../../src/renderer/onboarding/FindClaudeStep', async () => ({ FindClaudeStep: (await import('./onboarding-flow-stubs')).stub('findClaude') }))
 vi.mock('../../../src/renderer/onboarding/CompatibilityStep', async () => ({ CompatibilityStep: (await import('./onboarding-flow-stubs')).stub('compatibility') }))
 vi.mock('../../../src/renderer/onboarding/AccountsStep', async () => ({ AccountsStep: (await import('./onboarding-flow-stubs')).stub('accounts') }))
@@ -246,6 +255,28 @@ describe('O3: the last page promises only what is true', () => {
     } finally {
       useUpgradeMoveStore.setState({ plan: null })
     }
+  })
+})
+
+describe('the Title bar statuses page is told whether it ends the run', () => {
+  const statusesPage = () => container.querySelector('[data-page="statuses"]') as HTMLElement | null
+
+  it('is last in an upgrade\'s notes run: its button says Continue', async () => {
+    await mountNotes('2.1.2')
+    await pageIds()
+    expect(statusesPage()!.getAttribute('data-islast')).toBe('true')
+  })
+
+  it('is not last in a new install\'s full setup, where the pages after it follow: its button says Continue →', async () => {
+    useAppMetaStore.setState({ meta: {} })
+    await act(async () => { root.render(<OnboardingHarness onComplete={vi.fn()} />) })
+    for (let i = 0; i < 20 && !statusesPage(); i++) {
+      const n = byTest('stub-next')
+      if (!n) break
+      await act(async () => { n.click() })
+    }
+    expect(statusesPage()).not.toBeNull()
+    expect(statusesPage()!.getAttribute('data-islast')).toBe('false')
   })
 })
 
