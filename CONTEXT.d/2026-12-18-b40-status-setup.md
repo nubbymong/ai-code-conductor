@@ -59,7 +59,8 @@ Four findings of the second merge check (carried into this PR), each red then gr
 And the PR's own: the step (red `fd72c5e80`, green `e03674494`) and the row (red
 `3225810f7`, green `6d36f54ed`). An update's notes run now ends on this page, so the notes'
 button reads `Set it up` and its hint reads "Next: the settings this release added, and
-nothing else."; four harness tests and three built-app specs that ended a notes run on the
+nothing else." (or "..., then one question about Codex." while that question is still to come,
+see the review round); four harness tests and three built-app specs that ended a notes run on the
 notes page now end it on this page's Continue (`e03674494`).
 
 ### Mutants, each killed by a named test
@@ -134,7 +135,10 @@ review (a move of two declarations, and a sentence).
   reconfirm spec reads the hint in the built app (`301d60a13`).
 - **The Settings row's two choices are two filled buttons** (MINOR; red `eaa64b838`, green
   `6e5791162`): drawn as Settings draws Cursor Style (the pressed one `bg-blue/20 text-blue`),
-  each taking the room its words need, not the header's bordered track across the column. The
+  each taking the room its words need, not the header's bordered track across the column, and
+  with the strong focus ring Settings gives every control (the first take had the translucent
+  one; `settings-select-focus.test.ts` caught it in the broad run, red `76f542060`, green
+  `9bf3e167e`). The
   header's `Segmented` is left in `rows/RowParts.tsx` (no other file uses it now; it is not
   mine to remove). The built-app spec takes a light shot of the row too
   (`statuses-settings-row-light-1600.png`).
