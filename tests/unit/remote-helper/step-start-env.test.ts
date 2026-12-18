@@ -24,8 +24,15 @@ describe('the environment the step rows give a Windows shell', () => {
     expect(Object.values(env)).not.toContain('undefined')
   })
 
-  it('leaves out every other name of the worker, its own PSModulePath and NODE_OPTIONS among them', () => {
-    const env = stepStartEnv({ SystemRoot: SYSTEM_ROOT, PSModulePath: 'C:\\Program Files\\PowerShell\\7\\Modules', NODE_OPTIONS: '--require x', VITEST: 'true' }, {}, SYSTEM_ROOT, NODE_FOLDER)
+  it('keeps the module path as well as the cache\'s place: the place alone left a Windows PowerShell start on windows-11-arm at 25 s (run 50225726606)', () => {
+    const modules = 'C:\\Program Files\\WindowsPowerShell\\Modules;C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules'
+    const env = stepStartEnv({ PSModulePath: modules, PSModuleAnalysisCachePath: 'C:\\PSModuleAnalysisCachePath\\ModuleAnalysisCache' }, {}, SYSTEM_ROOT, NODE_FOLDER)
+    expect(env.PSModulePath).toBe(modules)
+    expect(Object.keys(stepStartEnv({ SystemRoot: SYSTEM_ROOT }, {}, SYSTEM_ROOT, NODE_FOLDER))).not.toContain('PSModulePath')
+  })
+
+  it('leaves out every other name of the worker, NODE_OPTIONS and VITEST among them', () => {
+    const env = stepStartEnv({ SystemRoot: SYSTEM_ROOT, NODE_OPTIONS: '--require x', VITEST: 'true', PSModulePathX: 'x' /* not a PSModule* pattern */ }, {}, SYSTEM_ROOT, NODE_FOLDER)
     expect(Object.keys(env).sort()).toEqual(['Path', 'SystemRoot'])
   })
 
