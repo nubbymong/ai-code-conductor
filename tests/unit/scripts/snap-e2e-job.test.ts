@@ -828,8 +828,12 @@ describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', 
     expect(spec).toContain("'title-bar-statuses-readings.json'")
     expect(spec).toContain("'title-bar-statuses-1600.png'")
     for (const prefix of ['statuses-rest', 'statuses-flyout', 'statuses-pinned', 'statuses-provider', 'statuses-sentinel']) expect(spec, prefix).toContain(`'${prefix}'`)
-    // PR 3: the setup page's frames and the Settings row's two shots.
-    for (const shot of ['statuses-setup-in-1600.png', 'statuses-setup-out-1600.png', 'statuses-setup-out-light-1600.png', 'statuses-settings-row-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
+    // PR 3: the setup page's frames and the Settings row's shots (dark, light, and with a mix of pins).
+    for (const shot of ['statuses-setup-in-1600.png', 'statuses-setup-out-1600.png', 'statuses-setup-out-light-1600.png', 'statuses-settings-row-1600.png', 'statuses-settings-row-light-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
+    // The row follows the groups the bar has: every group un-pinned over an Always shown default reads Hidden, every group pinned
+    // over a Hidden default reads Always shown (the built app's fly-out, not only the unit test's).
+    expect(spec).toContain('every group un-pinned in the fly-out reads Hidden')
+    expect(spec).toContain('every group pinned in the fly-out reads Always shown')
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
