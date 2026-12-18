@@ -7,7 +7,7 @@ import type { TerminalConfig } from '../../stores/configStore'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
-import { codexModelLine, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
+import { codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
@@ -283,6 +283,8 @@ export const codexDescriptor: RendererProviderDescriptor = {
     home: '~/.codex',
     endItThere: 'in your ChatGPT account settings on chatgpt.com',
   },
+  // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says; no background count (Codex draws none).
+  turnOnScreen: (lines, title) => codexTurnOnScreen(lines as never, title),
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
   configForm: codexConfigForm,

@@ -367,6 +367,17 @@ export function codexTitleBusy(title: string | null | undefined): boolean {
   const first = title.charCodeAt(0)
   return first >= 0x2800 && first <= 0x28ff && title.charCodeAt(1) === 0x20
 }
+/**
+ * QWARN40: whether Codex shows a turn running: the busy reading of its screen,
+ * its status row or queue hint, or the title's spinner (above). The close
+ * dialog and the Restart warning say "working" by it (renderer/lib/sessionSign.ts,
+ * through the descriptor's turnOnScreen). The title counts: a warning that
+ * misses a turn is worse than one a start-up flicker (1 to 27 ms) raises. The
+ * model is read in any shape, as the footer is for a count of nothing.
+ */
+export function codexTurnOnScreen(lines: ScreenLine[] | null | undefined, title?: string | null): boolean {
+  return readCodexScreen(lines, null, { title }).screen === 'busy'
+}
 /** The screen shows a turn running: its status row, or the title (above). */
 const turnShown = (lines: ScreenLine[], title?: string | null): boolean => codexTitleBusy(title) || lines.some((l) => BUSY_RE.test(l.text))
 /** Codex still starting (round 3, V1): 0.153.4 boots its MCP servers after

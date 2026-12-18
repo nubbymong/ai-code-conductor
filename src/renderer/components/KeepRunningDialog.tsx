@@ -5,6 +5,16 @@ import { TerminalMark } from './TerminalMark'
 import { useContainFocus } from '../onboarding/contain-focus'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { useSessionStore } from '../stores/sessionStore'
+import { useActiveStore } from '../stores/activeStore'
+import { useCloseTellStore } from '../stores/closeTellStore'
+import { readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
+import { NO_WATCH, canTell, isWorking, rowChip, stepWatch, type RowWatch, type Signs } from '../lib/closeRows'
+import { CLOSE_TELL_WORDS, RESTART_WORDS } from '../lib/restartControl'
+import { submitTell } from '../lib/submitTell'
+import { goToSession } from '../lib/goToSession'
+import { MACHINE_ACTIONS } from '../../shared/machine-reason-words'
+import { tabRunStamp } from './TabToast'
 import { getResolvedTheme } from '../hooks/useThemeController'
 import type { HostMachineRef } from '../utils/hostAccounts'
 import { sshKeepsRunning, updateKeepQuestion } from '../utils/closeDialogText'
@@ -23,6 +33,19 @@ import { TAB_WHERE_WORDS, harnessName, tabHarness, tabMachine, type ChipHarness,
  * lit in the session's own colour, with the kept mark), counts by harness
  * and by machine where there are many, and Close all (apart, on the left),
  * Cancel and Keep running (focused). Under Close all every light goes off.
+ *
+ * QWARN40 (the owner's decision of 18 Dec 2026: "Users should be ending their
+ * own sessions gracefully ... We should detect its running and warn the user
+ * they should end it first"): a session that is working, or holds background
+ * tasks, and that the close would end, is a full-width ROW above the chips: its
+ * name and machine, its state chip (the Restart warning's words), Tell session
+ * (the approved Restart v2 action: it types "Closing soon: ..." into the
+ * session and does nothing else) and Go to tab. Nothing waits on Tell: agents
+ * take minutes. The rows are read again every few seconds and on each change of
+ * the activity store (lib/sessionSign.ts, never session.status, which nothing
+ * sets to working); focus never moves by itself, and nothing proceeds by
+ * itself. Close all and Keep running go on at once, rows or no rows: that is
+ * "quit anyway", so there is no third button.
  * Keep running saves the sessions and goes on (what Save sessions did); Close
  * all closes them (Close sessions). A click on the dim does not close it;
  * Escape is Cancel. Its overlay and buttons keep CloseDialog's test ids
@@ -37,7 +60,7 @@ export type KeepRunningTab = WhereTab
 /** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
  *  the approved mockup's .btn, with its hover), so it is a plain button and
  *  not a DialogButton, whose variants write their own colours inline. */
-function KeepRunningButton({ testId, className = '', ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { testId: string }) {
+function KeepRunningButton({ testId, className = '', ...rest }: React.ComponentPropsWithRef<'button'> & { testId: string }) {
   return <button type="button" className={`kr-btn inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs ${className}`} data-testid={testId} {...rest} />
 }
 
@@ -100,6 +123,134 @@ export function keptTabIds(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRun
 export function keptCount(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>, here: UpdateKeepCounts): number {
   const remote = tabs.filter((t) => t.sessionType === 'ssh' && sshKeepsRunning(t)).length
   return remote + (mode === 'update' ? here.agents + here.terminals : 0)
+}
+
+/** The tabs a close can list as rows: an agent tab that runs (not Terminal only, not a sign-in or install tab, started). */
+const rowable = (t: KeepRunningTab): boolean => !t.shellOnly && !t.transient && !t.neverStarted
+
+/** One reading of every rowable tab, its process read from the session store as it is now. */
+function readSigns(tabs: ReadonlyArray<KeepRunningTab>): Signs {
+  const live = useSessionStore.getState().sessions
+  const out: Record<string, SessionSign> = {}
+  for (const t of tabs) {
+    if (!rowable(t)) continue
+    const s = live.find((x) => x.id === t.id)
+    out[t.id] = readSign({ id: t.id, provider: s?.provider ?? t.provider, neverStarted: s?.neverStarted ?? t.neverStarted, ptyExited: s?.ptyExited })
+  }
+  return out
+}
+
+/** What the open tabs say now: read once before the first paint, then every SIGN_READ_MS and on each change of the
+ *  activity store. `ready` false (an update's question to main not answered): no tab is yet a row, as which tabs the
+ *  update keeps is not known. */
+function useRowWatch(tabs: ReadonlyArray<KeepRunningTab>, kept: ReadonlySet<string>, ready: boolean): RowWatch {
+  const eligible = useMemo(() => (id: string) => ready && !kept.has(id), [ready, kept])
+  const [watch, setWatch] = useState<RowWatch>(() => stepWatch(NO_WATCH, readSigns(tabs), eligible))
+  useEffect(() => {
+    const read = () => {
+      const next = readSigns(tabs)
+      setWatch((prev) => stepWatch(prev, next, eligible))
+    }
+    read()
+    const timer = setInterval(read, SIGN_READ_MS)
+    const off = useActiveStore.subscribe(read)
+    return () => { clearInterval(timer); off() }
+  }, [tabs, eligible])
+  return watch
+}
+
+/** How long after it opens the dialog still opens on the first Tell session, where its rows come late (an update
+ *  waits for main's answer to which sessions it keeps). Later than that the keyboard is the user's. */
+const OPEN_WINDOW_MS = 1500
+
+function TickMark(): React.ReactElement {
+  return (
+    <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="M3.2 8.6l3 3 6.4-7.2" />
+    </svg>
+  )
+}
+
+/** A session the close would end that works or holds background tasks: its name and machine, its state chip, and
+ *  Tell session and Go to tab. Tell types the closing heads-up into the session and does nothing else. */
+function SessionRow({ tab, machine, sign, theme, tellRef, autoFocusTell, onGoTo }: {
+  tab: KeepRunningTab
+  machine: string
+  sign: SessionSign | undefined
+  theme: 'dark' | 'light'
+  tellRef?: React.Ref<HTMLButtonElement>
+  autoFocusTell: boolean
+  onGoTo: () => void
+}): React.ReactElement {
+  const harness = tabHarness(tab)
+  const name = tabName(tab)
+  const own = ownColour(tab, theme)
+  const chip = rowChip(sign)
+  const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === tab.id)))
+  const told = useCloseTellStore((s) => s.told[tab.id] === stamp)
+  const [notTold, setNotTold] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const live = useRef(true)
+  useEffect(() => () => { live.current = false; if (timer.current) clearTimeout(timer.current) }, [])
+  const tell = (): void => {
+    const at = stamp
+    void submitTell(tab.id, CLOSE_TELL_WORDS).then((went) => {
+      if (went) {
+        useCloseTellStore.getState().setTold(tab.id, at)
+        if (live.current) setNotTold(false)
+        return
+      }
+      if (!live.current) return
+      setNotTold(true)
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(() => { timer.current = null; if (live.current) setNotTold(false) }, 5000)
+    })
+  }
+  const where = [harnessName(harness), machine].join(', ')
+  return (
+    <div
+      role="listitem"
+      title={where}
+      aria-label={name ? `${name}, ${where}, ${chip.text}` : `${where}, ${chip.text}`}
+      data-testid="keep-running-row"
+      data-session-id={tab.id}
+      className="relative flex items-center min-w-0 overflow-hidden"
+      style={{
+        ['--own' as string]: own,
+        gap: 8,
+        height: 34,
+        padding: '0 5px 0 11px',
+        borderRadius: 7,
+        border: '1px solid color-mix(in srgb, var(--own) 42%, var(--border-strong))',
+        background: 'linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) no-repeat, radial-gradient(ellipse 52% 135% at 0% 50%, color-mix(in srgb, var(--own) 23%, transparent) 0%, color-mix(in srgb, var(--own) 10%, transparent) 46%, transparent 100%) no-repeat, color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised))',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,.04), 0 6px 12px -8px rgba(0,0,0,.6)',
+      }}
+    >
+      <HarnessPill harness={harness} />
+      <span className="flex-1 truncate text-xs font-semibold" style={{ minWidth: 96, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
+      <span className="truncate text-[10.5px]" style={{ flex: '0 1 auto', minWidth: 0, maxWidth: 84, color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
+      <span className="restart-chip shrink-0" data-kind="state" {...(chip.working ? { 'data-tone': 'working' } : {})} data-testid="keep-running-row-state">{chip.text}</span>
+      {(told || notTold) && (
+        <span
+          className="inline-flex items-center shrink-0 text-[10.5px] font-semibold"
+          style={{ gap: 3, color: notTold ? 'var(--status-danger)' : 'var(--brand)' }}
+          {...(notTold ? { 'data-bad': '' } : {})}
+          data-testid="keep-running-row-told"
+        >
+          {!notTold && <TickMark />}
+          {notTold ? RESTART_WORDS.notTold : RESTART_WORDS.told}
+        </span>
+      )}
+      {canTell(sign) && (
+        <button ref={tellRef} type="button" autoFocus={autoFocusTell} className="restart-btn shrink-0" style={{ height: 24, padding: '0 9px', fontSize: 11.5 }} onClick={tell} data-testid="keep-running-row-tell">
+          {told ? RESTART_WORDS.tellAgain : RESTART_WORDS.tell}
+        </button>
+      )}
+      <button type="button" className="kr-btn kr-btn--quiet shrink-0 whitespace-nowrap" style={{ height: 24, minWidth: 0, padding: '0 9px', fontSize: 11.5 }} onClick={onGoTo} data-testid="keep-running-row-goto">
+        {MACHINE_ACTIONS.goToTab}
+      </button>
+    </div>
+  )
 }
 
 function counted<T>(items: T[], key: (t: T) => string): Array<[T, number]> {
@@ -233,6 +384,23 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   const kept = useMemo(() => (here ? keptTabIds(mode, open, here) : new Set<string>()), [here, mode, open])
   const keptN = here ? keptCount(mode, open, here) : null
   const many = open.length > CHIPS_MAX
+  // QWARN40: the sessions this close would end that work or hold background tasks.
+  const watch = useRowWatch(open, kept, here !== null)
+  const rowTabs = open.filter((t) => watch.seen.has(t.id))
+  const chipTabs = open.filter((t) => !watch.seen.has(t.id))
+  const working = rowTabs.some((t) => isWorking(watch.signs[t.id]))
+  // Opened with a row already there (a close: the first reading is before the first paint): it opens on that row's Tell session.
+  const [openedOnRowAtMount] = useState(rowTabs.length > 0)
+  const handledOpening = useRef(openedOnRowAtMount)
+  const openedAt = useRef(Date.now())
+  const keepRef = useRef<HTMLButtonElement>(null)
+  const firstTell = useRef<HTMLButtonElement>(null)
+  // Rows that come late (an update's answer from main) still open on the first Tell session, if the keyboard has not been moved.
+  useEffect(() => {
+    if (rowTabs.length === 0 || handledOpening.current) return
+    handledOpening.current = true
+    if (Date.now() - openedAt.current <= OPEN_WINDOW_MS && document.activeElement === keepRef.current) firstTell.current?.focus()
+  }, [rowTabs.length])
   const machineOf = (t: KeepRunningTab): string => tabMachine(t, machines as readonly HostMachineRef[])
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
   return (
@@ -256,6 +424,22 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
             )}
           </div>
           <div className="mt-[11px] rounded-[10px]" style={{ padding: 4, border: '1px solid color-mix(in srgb, var(--border-strong) 72%, var(--surface-panel))', background: 'color-mix(in srgb, var(--surface-panel) 64%, var(--surface-raised))', boxShadow: 'inset 0 1px 2px rgba(0,0,0,.22)' }} data-testid="keep-running-tray">
+            {rowTabs.length > 0 && (
+              <div role="list" aria-label={KEEP_RUNNING_WORDS.sessions} className="flex flex-col" style={{ gap: 3, maxHeight: 4 * 34 + 3 * 3, overflowY: 'auto', marginBottom: chipTabs.length > 0 || many ? 3 : 0 }} data-testid="keep-running-rows">
+                {rowTabs.map((t, i) => (
+                  <SessionRow
+                    key={t.id}
+                    tab={t}
+                    machine={machineOf(t)}
+                    sign={watch.signs[t.id]}
+                    theme={theme}
+                    tellRef={i === 0 ? firstTell : undefined}
+                    autoFocusTell={i === 0 && canTell(watch.signs[t.id]) && openedOnRowAtMount}
+                    onGoTo={() => { onCancel(); goToSession(t.id) }}
+                  />
+                ))}
+              </div>
+            )}
             {many ? (
               <div role="list" aria-label={KEEP_RUNNING_WORDS.sessions} className="flex items-center flex-wrap" style={{ gap: 6, padding: '7px 8px' }} data-testid="keep-running-counts">
                 {counted(open.map(tabHarness), harnessKey).map(([h, n]) => (
@@ -269,9 +453,9 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
                   </span>
                 ))}
               </div>
-            ) : (
+            ) : chipTabs.length > 0 && (
               <div role="list" aria-label={KEEP_RUNNING_WORDS.sessions} className="grid grid-cols-2" style={{ gap: 3 }} data-testid="keep-running-chips">
-                {open.map((t) => <SessionChip key={t.id} tab={t} machine={machineOf(t)} kept={kept.has(t.id)} quiet={closingAll} theme={theme} />)}
+                {chipTabs.map((t) => <SessionChip key={t.id} tab={t} machine={machineOf(t)} kept={kept.has(t.id)} quiet={closingAll} theme={theme} />)}
               </div>
             )}
           </div>
@@ -282,9 +466,9 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
             running an outlined one in the brand colour (styles.css
             .kr-btn); Close all takes the danger tint while it is pointed at
             or has the keyboard. */}
-        <DialogFooter plain left={<KeepRunningButton data-danger={closingAll ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</KeepRunningButton>}>
+        <DialogFooter plain left={<KeepRunningButton data-danger={closingAll || working ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</KeepRunningButton>}>
           <KeepRunningButton onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</KeepRunningButton>
-          <KeepRunningButton className="kr-btn--go" onClick={onKeepRunning} testId="close-dialog-save" autoFocus>{KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
+          <KeepRunningButton ref={keepRef} className="kr-btn--go" data-danger={working ? '' : undefined} onClick={onKeepRunning} testId="close-dialog-save" autoFocus={!openedOnRowAtMount}>{KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

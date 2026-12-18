@@ -141,6 +141,12 @@ export interface RendererProviderDescriptor {
    *  harness's screen says it runs, which a restart ends (the warning's
    *  chip). Absent: none is read. */
   readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number
+  /** QWARN40: whether the harness's screen (and its window title, where it
+   *  keeps one) shows a turn running. The close dialog and the Restart warning
+   *  say "working" by it (renderer/lib/sessionSign.ts), where nothing in the
+   *  app sets a session's status to working. Absent: the harness has no such
+   *  rule, and output moving says it. */
+  readonly turnOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined, title: string | null) => boolean
   /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
    *  and how a pick of either is applied: the status strip's Model and Effort
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.
