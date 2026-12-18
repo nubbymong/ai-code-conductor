@@ -80,7 +80,8 @@ function wordOfExport(res: ExportResult | null | undefined, all: boolean): { wor
     return res.failed ? { word: `${saved}, ${numOf(res.failed)} failed`, keep: true, bad: true } : { word: saved, keep: true }
   }
   if ('copied' in res) return { word: 'Copied' }
-  if ('busy' in res) return { word: 'Exporting', keep: true, bad: false }
+  // Another run is going on in main (this page was opened again meanwhile): the word is not kept, since nothing here would ever clear it.
+  if ('busy' in res) return { word: 'Exporting' }
   if ('cancelled' in res) return { word: '' }
   return { word: 'Gone' }
 }

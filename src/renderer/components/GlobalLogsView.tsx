@@ -27,7 +27,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { acquireLogsFollow } from '../lib/logs-follow'
-import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { usePageKeep, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import type { ConversationBy, ConversationGroups, ConversationRow, DeleteConversationResult, PlacedHit } from '../../shared/logs-conversations'
 
 const logsIcon = (
@@ -106,6 +106,9 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   // What the page's own Export all did, in a word (the open conversation says its own).
   const [flash, say, dismissFlash] = useFlash()
   const [exporting, setExporting] = useState(false)
+  // An Export all can take minutes, and a page another page replaces is closed: its count would be answered to nothing.
+  // While it runs the page holds unfinished work, so opening another page keeps this one, as it keeps a form half filled.
+  usePageKeep(exporting)
   // The page's clock moves once a minute while it is on screen (the age of a live row, Today and Yesterday).
   const [, setTick] = useState(0)
   const seq = useRef(0)
