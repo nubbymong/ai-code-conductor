@@ -13,7 +13,7 @@ import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
+  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
   type EndedChild, type Running,
 } from '../e2e/helpers/app-end'
 
@@ -82,6 +82,10 @@ describe('watchClose', () => {
     // The data dir's retries are counted at their options' own bound, the waits they name; they are a wait only while a program holds the folder.
     const worst = closeRace + treeKill + CLOSE_WAIT_MS + END_LIST_LIMIT_MS + retries * delay
     expect(worst).toBeLessThan(hook)
+    // Linux and macOS read the process list before the group kill and have no taskkill: the read takes the place of the tree kill's term in the sum above,
+    // so it holds only while the read is no longer than that term (a longer read would break the hook with the sum above still green).
+    expect(PROCESS_READ_LIMIT_MS).toBeLessThanOrEqual(treeKill)
+    expect(closeRace + PROCESS_READ_LIMIT_MS + CLOSE_WAIT_MS + END_LIST_LIMIT_MS + retries * delay, 'the POSIX sum, with the list read in the tree kill\'s place').toBeLessThan(hook)
   })
 })
 
