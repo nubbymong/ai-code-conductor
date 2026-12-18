@@ -188,3 +188,27 @@ too, since the three remote and helper fixes of the merge check change the bridg
 reconnect on the main side; that run is named in the report of this round (a fragment cannot
 name the run of its own head). Not run here: the Opus reviews and the Fable look at the shots,
 which are the orchestrator's.
+
+### The merge into beta.40: the recheck's three NITs
+
+Taken in the merge round on the integration branch (the recheck passed with these three).
+
+- **The row writes the choice it shows when the pins are not that choice alone** (`92abb82e4` red,
+  `5ad064aa0` green; the cases were reworded in `dc17e1659` so the file names no second
+  assistant and the WP1 gate does not match it). The row reads the choice over the groups that
+  are on, so `{'*': false, aicc: true, claude: true}` with the second assistant off reads Always
+  shown while the saved default is Hidden. A press of that choice used to write nothing, so a
+  group added later (the second assistant switched on) arrived folded under a row that read Always
+  shown. `pinsAreChoice` (`lib/titleStatus.ts`) says when the pins already are the default alone;
+  only then does a press write nothing. A press that writes uses the same `writePinsChoice` as the
+  page's Continue.
+- **The row selects its groups through `statusGroupIdsOn` alone** (same commits): it selects
+  `statusGroupIdsOn(s.settings).join(',')`, a string the store compares by value, so
+  `SettingsPage` names no assistant's setting; a source check holds that, and
+  `titlebar-provider-status.test.tsx` still holds `statusGroupIdsOn` to the groups the bar draws.
+  `TitleBar` keeps its own `on` flags, as before.
+- **The Snap job test reads the statuses spec's code for un-pin all and pin all** (`d7127d9e3`
+  red, `16f73d46d` green): it dropped the comments of the spec and looks for the two
+  `expect.poll` lines that wait for the saved pins of each case. A copy of the spec with the code
+  of either step taken out, its comments left, reads as not driving it (red against the phrase
+  check it replaces).
