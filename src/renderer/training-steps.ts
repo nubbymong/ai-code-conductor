@@ -846,6 +846,7 @@ export const trainingSteps: TrainingStep[] = [
       'Browse conversations as a chat, grouped five ways: Recent, Projects, Machines, Accounts and Dates',
       'An outline beside the open conversation has a tick for each of your prompts; click one to jump',
       'Read a conversation as Chat or as Plain, one line of text for each message; the choice is kept',
+      'Resume opens a tab on the config the conversation last ran on; Export saves it as Markdown or JSON, or copies it as text',
       'Its head says where it ran, and lists the tools it ran and the files its edits touched',
       'Full-text search across all conversations; its matches stay in the list, and a click opens one at that turn',
       'Per-session Conversation tab that live-follows the running session while it is on screen',
@@ -855,6 +856,8 @@ export const trainingSteps: TrainingStep[] = [
     howToTrigger: [
       { label: 'Open', value: 'Click the Logs icon in the sidebar nav' },
       { label: 'Search', value: 'Header search box, or press / (full-text across all conversations)' },
+      { label: 'Resume', value: 'Resume in an open conversation\'s head; Export beside it' },
+      { label: 'Rename', value: 'More on an open conversation, then Rename' },
       { label: 'Per-session', value: 'Click Logs in the session command bar' },
     ],
     proTip:
