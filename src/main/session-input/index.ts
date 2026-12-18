@@ -859,11 +859,7 @@ function exitKeysOf(agent: ProviderId | null | undefined): readonly ExitKey[] {
  * Code's are Escape (cancel any pending input) at once, Ctrl-C (interrupt
  * anything) at 100 ms, then /exit and Enter at 300 ms, as before; Codex's are
  * Escape at once, Ctrl-C at 30 ms and Ctrl-C again at 1,500 ms, and no /exit
- * (providers/codex/index.ts says why). Issue 803: Claude Code's also include
- * Enter at 800 ms (again at 1,600, 2,400, 3,200 and 4,000 ms), a key that waits for the
- * run's screen (screenKey below): typed once, and only when the tab's held
- * screen shows the CLI's own "Background work is running" question with
- * "Exit and stop tasks" marked, which `/exit` leaves open. A session with no agent,
+ * (providers/codex/index.ts says why). A session with no agent,
  * or whose provider names none, gets none: its quit ends at gracefulExitPty's
  * timeout. gracefulExitPty itself hands keys only to a session whose CLI the
  * app started on this computer (appStartedCli, which is false for a Terminal
@@ -886,94 +882,10 @@ export function sendExitKeys(sessionId: string, proc: IPty, agent: ProviderId | 
     if (!live()) return
     try { proc.write(data) } catch { /* already gone */ }
   }
-  for (const exitKey of exitKeysOf(agent)) {
-    const { data, atMs } = exitKey
-    if (exitKey.onScreen) {
-      // Issue 803: a key that waits for the run's own screen, at its time and at each retry.
-      const tally: ExitTally = { tries: 0, failed: 0, answered: 0, titleSeen: false, typed: false }
-      exitTallies.set(proc, tally)
-      const tryKey = screenKey(sessionId, proc, exitKey, live, tally)
-      for (const at of [atMs, ...(exitKey.retryAtMs ?? [])]) setTimeout(tryKey, at)
-      continue
-    }
+  for (const { data, atMs } of exitKeysOf(agent)) {
     if (atMs > 0) setTimeout(() => key(data), atMs)
     else key(data)
   }
-}
-
-/**
- * Issue 803: one try of a quit key that waits for the run's screen
- * (ExitKey.onScreen), as a function to call at each of its times. It types the
- * key once, at the first try whose read of the run's held screen
- * (HelperPty.screenRead, the holder's own copy of what the program drew:
- * the renderer's view may be hidden or at another size) passes the key's
- * check, while `proc` is still the session's terminal process, both before
- * the read and after it (a run can end while the read is on its way). It
- * types nothing, and says nothing, for a tab through the session helper on
- * ANOTHER machine (the quit's Enter goes only to a CLI this computer
- * started: no SSH path is read or typed into), for a run with no holder read
- * (node-pty started it; or its connection reads no screen now), for a read
- * that fails or throws, and for a check that throws; none of these throws out
- * of a timer. A read still on its way when the next try starts is not waited
- * for: whichever answers first and passes types, and the once-only flag keeps
- * the other from typing again. The one line it logs when it types names the
- * session and the choice (ExitKey.typedBecause), never a row of the screen.
- */
-function screenKey(sessionId: string, proc: IPty, key: ExitKey, live: () => boolean, tally: ExitTally): () => void {
-  const check = key.onScreen
-  let typed = false
-  return () => {
-    if (typed || !check || !live()) return
-    if (isRemoteHelperTab(sessionId)) return
-    tally.tries++
-    let answer: Promise<HeldScreenRows>
-    try {
-      const read = (proc as { readonly screenRead?: unknown }).screenRead
-      if (typeof read !== 'function') { tally.failed++; return }
-      answer = Promise.resolve((read as () => Promise<HeldScreenRows>)())
-    } catch { tally.failed++; return }
-    answer.then((screen) => {
-      tally.answered++
-      if (typed || !live()) return
-      // For the cap's one line only: a yes or no, and a title check that throws says nothing.
-      try { if (key.titleOnScreen?.(screen.lines) === true) tally.titleSeen = true } catch { /* nothing to count */ }
-      let asked = false
-      try { asked = check(screen.lines) === true } catch { tally.failed++; return }
-      if (!asked) return
-      typed = true
-      tally.typed = true
-      try { proc.write(key.data) } catch { return /* already gone */ }
-      logInfo(`[quit-keys] ${sessionId}: typed Enter, ${key.typedBecause ?? 'the screen asked for it'}`)
-    }, () => { tally.failed++ /* no screen could be read now: nothing is typed */ })
-  }
-}
-
-/** What a run's screen-gated quit key has done so far, for the one line the cap logs (noteQuitCapped). */
-interface ExitTally { tries: number; failed: number; answered: number; titleSeen: boolean; typed: boolean }
-/** By run, not by session: nothing here outlives its run, and no session's teardown has to clear it. */
-const exitTallies = new WeakMap<object, ExitTally>()
-
-/**
- * Issue 803: the 5 s cap of the quit is ending `proc` (gracefulExitPty's
- * forced kill). If a key of this run waited for its screen and was never
- * typed, say why in ONE line of counts: the tries made (a read counts when it
- * is started), the reads that failed (a read that failed, threw or did not
- * exist, and a check that threw), whether any read held the question's title
- * row (a yes or no), and the reads that answered. Never a row of the screen.
- * The next health sweep reads it: tries all failed is a tab with no held
- * screen; none failed and the title seen is a reader to look at; none failed,
- * no title and every try answered is a screen that never showed the question;
- * fewer reads answered than tried, without failures, is a holder that had not
- * answered some read by the cap (a loaded quit), which says nothing of the
- * screen. Says nothing for a run whose key typed, for one that has no such key,
- * and the second time.
- */
-export function noteQuitCapped(sessionId: string, proc: object): void {
-  const tally = exitTallies.get(proc)
-  if (!tally) return
-  exitTallies.delete(proc)
-  if (tally.typed) return
-  logInfo(`[quit-keys] ${sessionId}: the cap ended it without an answer to its background work question: ${tally.tries} tries, ${tally.failed} reads failed, the question's title ${tally.titleSeen ? 'was' : 'was not'} on a screen read, ${tally.answered} reads answered`)
 }
 
 /** beta.34 S2.1.2: whether each of this module's

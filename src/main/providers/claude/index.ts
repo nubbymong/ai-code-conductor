@@ -3,7 +3,6 @@
 // holds the deep imports at zero.
 import type { SessionProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
 import type { LegacyVersion, StatuslineData } from '../../../shared/types'
-import { readClaudeExitQuestion, claudeExitQuestionTitleShown } from '../../../shared/claude-screen'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
@@ -91,35 +90,11 @@ export interface ClaudePackageDeps {
  *  Code the app started, as they were before they moved here from the session
  *  input module: Escape (cancel any pending input) at once, Ctrl-C (interrupt
  *  anything) at 100 ms, then /exit and Enter at 300 ms.
- *
- *  Issue 803: with background work running (a background shell, a Monitor, a
- *  background agent or workflow, a scheduled task) `/exit` does not end Claude
- *  Code: it asks "Background work is running" (1. Exit and stop tasks, 2. Move
- *  to background and exit, 3. Stay) and waits, so the quit waited out its 5 s
- *  cap and killed the tab. Enter is the fourth key, its own write at 800 ms
- *  and again at 1,600, 2,400, 3,200 and 4,000 ms, typed at most once, and only
- *  while the tab's held screen shows that question with choice 1 marked
- *  (readClaudeExitQuestion). The time does not tell the cases apart: a Claude
- *  Code still up at 800 ms is at the question or still ending on its own
- *  (about 0.4 s on a runner, 1.2 to 4.5 s on the owner's PC), and only the
- *  screen read decides; the later tries are for a question drawn late or a
- *  slow machine, and none of them can lengthen the quit. Choice 1 is the one
- *  that leaves nothing running (choice 2 hands the session to a background
- *  worker that outlives the app), and Enter into anything else would answer
- *  whatever it asks. It also ends the session's scheduled tasks, so they do
- *  not run again on resume; the conversation still resumes. */
+ */
 const CLAUDE_EXIT_KEYS: readonly ExitKey[] = [
   { data: '\x1b', atMs: 0 },
   { data: '\x03', atMs: 100 },
   { data: '/exit\r', atMs: 300 },
-  {
-    data: '\r',
-    atMs: 800,
-    retryAtMs: [1600, 2400, 3200, 4000],
-    onScreen: readClaudeExitQuestion,
-    titleOnScreen: claudeExitQuestionTitleShown,
-    typedBecause: 'asked about its background work at the quit: Exit and stop tasks',
-  },
 ]
 
 export class ClaudeProvider implements SessionProvider {

@@ -66,7 +66,7 @@ on:
         required: false
         default: false
       quit_exit_real_cli:
-        description: 'Run the quit-exit-real-cli job on the Windows runner (issue 803): the real Claude Code 2.1.351 with a background shell running, ended by the app''s own quit keys (the real session-input module over the keys the Claude Code package names, its screen read off a headless pane): it must end inside 2 s with code 0, its transcript whole, the shell gone and a SessionEnd hook run to its end; a control with today''s keys alone must stay up; the readings are uploaded'
+        description: 'Run the quit-exit-real-cli job on the Windows runner (QWARN40): the real Claude Code 2.1.351 with a background shell running, quit by the app''s own keys (the real session-input module over the keys the Claude Code package names): the app types three keys, no Enter and no screen read, Claude Code''s own question about background work stays up, and the cap''s kill ends the tab with its transcript whole; an idle one ends by itself; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -3429,19 +3429,21 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_CONFIG_DIR: ${{ steps.home.outputs.config }}
         run: npx vitest run tests/integration/claude-cli-conformance.test.ts
 
-  # Issue 803: the quit answers Claude Code's own exit question, against the
-  # real CLI. With a background shell, a Monitor, a background agent or a
-  # scheduled task running, `/exit` does not end Claude Code: it asks "Background
-  # work is running" and waits, and the quit waited out its 5 s cap and killed
-  # the tab (the scratch probe's run 50233665447: nothing ended within 8 s;
-  # every other state ended in under 0.4 s). The app's quit now types Enter,
-  # once, when the tab's held screen shows that question with "Exit and stop
-  # tasks" marked. This job holds the whole of it on the real thing:
+  # QWARN40: the quit types no answer to Claude Code's own question about
+  # background work, against the real CLI. With a background shell, a Monitor, a
+  # background agent or a scheduled task running, `/exit` does not end Claude Code:
+  # it asks "Background work is running" and waits (the scratch probe's run
+  # 50233665447: nothing ended within 8 s; every other state ended in under
+  # 0.4 s). The owner's decision of 18 Dec 2026: users end their own sessions, so
+  # the close dialog lists a session with background work and warns first, and the
+  # app never answers that question; a quit asks each session to exit and stops
+  # what still runs at the 5 s cap. This job holds that on the real thing:
   # tests/integration/claude-quit-exit-question.test.ts starts Claude Code 2.1.351
   # on node-pty's bundled ConPTY against a loopback model stand-in (no sign-in,
   # no network, no secret), a background shell running, and quits it with the
-  # app's own session-input module over the keys the Claude Code package names,
-  # the screen read off a headless pane. It dispatches only (`quit_exit_real_cli`):
+  # app's own session-input module over the keys the Claude Code package names:
+  # three keys, no Enter, no screen read, the question still up at 4.9 s, and the
+  # cap's kill at 5 s ending the tab. It dispatches only (`quit_exit_real_cli`):
   # nothing a pull request changes can change what the published CLI asks, and
   # the CLI version is pinned here. Windows only, as the tabs the quit was timed
   # on are. The CLI is installed from its PLATFORM package (the native binary,
@@ -3449,7 +3451,7 @@ jobs:
   # claude-conformance does, and the job holds no secret.
   quit-exit-real-cli:
     if: github.event_name == 'workflow_dispatch' && inputs.quit_exit_real_cli == true
-    name: Quit exit question, real Claude Code (windows-2025)
+    name: Quit with background work, real Claude Code (windows-2025)
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:

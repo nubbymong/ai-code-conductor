@@ -1,7 +1,8 @@
 // HOST QUARANTINE: starts the REAL Claude Code CLI on a pseudo-terminal, against a loopback model stand-in, with a background shell running. [CI] only -- never run on the owner's machine.
 //
-// [CI] The quit answers Claude Code's own exit question (issue 803), against the
-// real CLI. It runs only in CI's `quit-exit-real-cli` job (a dispatch with
+// [CI] The quit types no answer to Claude Code's own question about background work,
+// against the real CLI (QWARN40, the owner's decision of 18 Dec 2026, which reverses
+// issue 803). It runs only in CI's `quit-exit-real-cli` job (a dispatch with
 // `quit_exit_real_cli`), which installs Claude Code 2.1.351 into a prefix of its
 // own and sets CCC_QUIT_EXIT_CLAUDE_BIN; without it every case is skipped. Windows
 // only: the tabs the quit was timed on are Windows tabs. Never on the owner's
@@ -12,29 +13,24 @@
 //
 // What it holds. With a background shell running, `/exit` does not end Claude Code:
 // it asks "Background work is running" (1. Exit and stop tasks, 2. Move to
-// background and exit, 3. Stay) and waits. CI run 50233665447 (the probe this file
-// grew from): nothing ended within 8 s; every other state ended 376-395 ms after
-// the first key. The cases run the app's own quit keys: the real session-input
-// module (sendExitKeys) over the keys the real Claude Code package names, a run
-// whose screen read is the headless pane the CLI's output feeds (what a held tab
-// gets from its holder), and the real reader (readClaudeExitQuestion):
-//   idle        no background work: it ends by itself at about 400 ms, before the
-//               Enter key's time, so Enter is not typed (the reading counts the
-//               screen reads the quit made: `screenReads`);
-//   bg          a background shell running, with the app's own status line stanza
-//               and its per-session hook set in the settings, as a local tab has
-//               them: the question is on the screen before the Enter key's time
-//               and the reader reads it; Enter is typed once and Claude Code ends
-//               with code 0 inside 2 s, the transcript whole, no `/exit` sent to
-//               the model, and the shell's process gone;
-//   hooks-bg    the same with a SessionEnd hook of 1.2 s: it runs to its end;
-//   control     today's three keys alone (Enter left out): the question stays up
-//               and nothing ends within the cap (the red of run 50233665447), so
-//               a Claude Code that stops asking would say so here.
-// The probe's other states (unsent text, the slash menu, a streaming turn, a
-// running tool, an AskUserQuestion dialog) ended by themselves in 14 of 14 runs
-// (6 states, the idle one twice in each of two variants of the app's settings)
-// and are not repeated.
+// background and exit, 3. Stay) and waits (CI run 50233665447: nothing ended within
+// 8 s). The app does not answer it: users end their own sessions, and the close
+// dialog warns them first (components/KeepRunningDialog.tsx). A quit still asks every
+// session to exit and stops what still runs at the 5 s cap. The cases run the app's
+// own quit keys: the real session-input module (sendExitKeys) over the keys the real
+// Claude Code package names, a run whose screen read is the headless pane the CLI's
+// output feeds (what a held tab gets from its holder), counting how often it is read:
+//   idle  no background work: Claude Code ends by itself, inside 2 s, with code 0;
+//   bg    a background shell running, with the app's own status line stanza and its
+//         per-session hook set in the settings, as a local tab has them: the three
+//         keys are written (Escape, Ctrl-C, /exit and Enter, nothing after them), the
+//         screen is never read, the question is up at 700 ms, at 4,900 ms and still up
+//         at 4,990 ms, and the cap's kill (this file does what gracefulExitPty does at
+//         5 s) ends the tab, with the transcript whole and no `/exit` sent to the model.
+// The shell the kill leaves behind is PRINTED, not asserted: this job kills through
+// node-pty, not through the session helper's holder, which ends its process tree.
+// The product has no reader of the question any more; a local check of the question's
+// title row and its marked first choice stands in, so the file imports none.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { execFile, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -44,7 +40,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { Terminal } from '@xterm/headless'
 import type { IPty } from 'node-pty'
-import { readClaudeExitQuestion } from '../../src/shared/claude-screen'
 
 const h = vi.hoisted(() => ({ logs: [] as string[], keys: [] as unknown[] }))
 vi.mock('../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false, remoteTabScreen: () => undefined }))
@@ -67,8 +62,10 @@ const ROOT = path.resolve(__dirname, '..', '..')
 
 const COLS = 120
 const ROWS = 40
-/** The quit's own cap (gracefulExitPty's 5 s) and a margin over it: a run still going after this is not ending. */
-const CAP_MS = 8000
+/** The quit's own cap (gracefulExitPty's 5 s): a tab still up then is killed, as the app does. */
+const CAP_MS = 5000
+/** What the app types at a quit into a Claude Code it started: Escape, Ctrl-C, then /exit and Enter. Nothing else. */
+const THREE_KEYS = ['\x1b', '\x03', '/exit\r']
 const API_KEY = 'sk-ant-qx-quit-placeholder-not-a-key-000000000000'
 const SLEEP_SECONDS = 297
 const SID = 'quit-real-claude'
@@ -172,6 +169,14 @@ const START_RULES = [
   { label: 'enter', re: /Press Enter to continue/i, keys: ['\r'] },
 ]
 
+/** Whether the pane shows Claude Code's question about background work with its first choice marked: a check made
+ *  here, in the test, on the rows of the pane. The app reads nothing of the kind and types no answer to it. */
+const QUESTION_TITLE = /Background work is running/i
+const QUESTION_ANSWER = /[\u276f>] *1\. *Exit and stop tasks/u
+function questionShown(rows: string[]): boolean {
+  return rows.some((l) => QUESTION_TITLE.test(l)) && rows.some((l) => QUESTION_ANSWER.test(l))
+}
+
 // -- processes -------------------------------------------------------------
 interface ListedProcess { pid: number; name: string; cmd: string }
 function listProcesses(): Promise<ListedProcess[]> {
@@ -204,23 +209,28 @@ function spawnPty(file: string, args: string[], cwd: string, env: Record<string,
 }
 
 // -- one run ---------------------------------------------------------------
-type Case = 'idle' | 'bg' | 'hooks-bg' | 'control'
+type Case = 'idle' | 'bg'
 interface QuitRun {
   /** ms from the quit's start to node-pty's exit, or null when the cap was reached. */
   goneMs: number | null
   exitCode: number | null
-  /** The reader's answer on the screen 700 ms into the quit, before the Enter key's time. */
+  /** What the quit wrote into the tab, in order. */
+  writes: string[]
+  /** The question is on the screen 700 ms into the quit, 4,900 ms into it, and the tab is still up at 4,990 ms. */
   questionAt700: boolean
+  questionAt4900: boolean
+  upAt4990: boolean
   endedBefore700: boolean
-  /** The quit's log lines that name the question. */
-  enterLogged: number
+  /** ms from the cap's kill (at 5 s, done here as gracefulExitPty does) to node-pty's exit, or null when it did not end. */
+  killedGoneMs: number | null
   /** A turn whose prompt held /exit reached the stand-in. */
   strayExit: boolean
   transcriptWhole: boolean | null
-  sessionEnd: { started: boolean; ended: boolean } | null
   leftovers: string[]
-  /** How many times the quit read the run's screen (the keys that wait for it, at their tries). */
+  /** How many times the quit read the run's screen: none. */
   screenReads: number
+  /** Log lines the quit wrote for the session: none. */
+  logged: number
   /** The run's settings held the app's status line stanza and its per-session hook set (the background shell case). */
   appSettings: boolean
   couldNot?: string
@@ -240,19 +250,8 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     hasAcknowledgedCostThreshold: true, customApiKeyResponses: { approved: [API_KEY.slice(-20)], rejected: [] },
     projects: { [d.work]: proj, [d.work.replace(/\\/g, '/')]: proj },
   }, null, 2))
-  const node = process.execPath.replace(/\\/g, '/')
-  const hookScript = path.join(d.base, 'qx-hook.cjs')
-  const mark = path.join(d.base, 'sessionend.txt').replace(/\\/g, '/')
-  fs.writeFileSync(hookScript, [
-    "'use strict';",
-    "const fs = require('fs');",
-    'const ms = Number(process.argv[2] || 0); const mark = process.argv[3];',
-    "process.stdin.on('data', () => {}); process.stdin.on('error', () => {});",
-    "try { fs.appendFileSync(mark, `start ${Date.now()}\\n`); } catch {}",
-    "setTimeout(() => { try { fs.appendFileSync(mark, `end ${Date.now()}\\n`); } catch {} process.exit(0); }, ms);",
-  ].join('\n'))
   const settings: Record<string, unknown> = {}
-  if (state !== 'idle') settings.permissions = { allow: ['Bash'] }
+  if (state === 'bg') settings.permissions = { allow: ['Bash'] }
   let appSettings = false
   // Every local tab of the app has its status line and its per-session hooks (the Claude package's status line, the
   // hook block the app injects), so the background shell case has them too: a status row under the question's hint,
@@ -267,7 +266,6 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     // null when the folder's path is one a shell reads as more than a path: the case then fails on this reading.
     if (settings.statusLine !== null) appSettings = true
   }
-  if (state === 'hooks-bg') settings.hooks = { SessionEnd: [{ matcher: '', hooks: [{ type: 'command', command: node, args: [hookScript.replace(/\\/g, '/'), '1200', mark] }] }] }
   const settingsFile = path.join(d.claude, 'qx-settings.json')
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2))
   const env: Record<string, string> = {}
@@ -280,7 +278,7 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   })
 
-  const out: QuitRun = { goneMs: null, exitCode: null, questionAt700: false, endedBefore700: false, enterLogged: 0, strayExit: false, transcriptWhole: null, sessionEnd: null, leftovers: [], screenReads: 0, appSettings }
+  const out: QuitRun = { goneMs: null, exitCode: null, writes: [], questionAt700: false, questionAt4900: false, upAt4990: false, endedBefore700: false, killedGoneMs: null, strayExit: false, transcriptWhole: null, leftovers: [], screenReads: 0, logged: 0, appSettings }
   const pane = new Terminal({ cols: COLS, rows: ROWS, scrollback: 500, allowProposedApi: true })
   const term = spawnPty(BIN, ['--settings', settingsFile], d.work, env)
   spawnedTerms.push(term)
@@ -316,7 +314,7 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     why = await until((t) => idleAtPrompt(t) && events.some((e) => e.kind === 'hello' && e.run === runId) && /qx ok hello/.test(t), 'the hello turn', 30_000)
     if (why) { out.couldNot = why; return out }
     await sleep(1200)
-    if (state !== 'idle') {
+    if (state === 'bg') {
       const eventsAtBg = events.length
       await submit(`qx bg ${runId}`)
       why = await until((t) => idleAtPrompt(t) && events.slice(eventsAtBg).some((e) => e.kind === 'result') && /shell still running|1 shell/i.test(t), 'the background shell started', 30_000)
@@ -325,29 +323,41 @@ async function quitFrom(state: Case): Promise<QuitRun> {
     }
     const eventsBefore = events.length
 
-    // The quit: the app's own keys through the app's own module, over a run whose screen read is this pane.
+    // The quit: the app's own keys through the app's own module, over a run whose screen read is this pane. The pane's
+    // screen is never read by the quit (screenReads stays 0), and nothing is written but the package's keys.
     let screenReads = 0
-    const proc = { write: (data: string) => term.write(data), screenRead: () => { screenReads++; return heldRows(pane) } } as unknown as IPty
+    const writes: string[] = []
+    const proc = { write: (data: string) => { writes.push(data); term.write(data) }, screenRead: () => { screenReads++; return heldRows(pane) } } as unknown as IPty
     let current: IPty | undefined = proc
     portsRun = (id) => (id === SID ? current : undefined)
-    const keys = createClaudePackage().session.exitKeys
-    h.keys = state === 'control' ? keys.filter((k) => !k.onScreen) : [...keys]
+    h.keys = [...createClaudePackage().session.exitKeys]
     h.logs.length = 0
     const t0 = now()
     sendExitKeys(SID, proc, 'claude')
-    setTimeout(() => { void heldRows(pane).then((s) => { out.endedBefore700 = exitedAt !== null; out.questionAt700 = readClaudeExitQuestion(s.lines) }) }, 700)
+    const look = (): Promise<boolean> => settled(pane).then(() => questionShown(rowsOf(pane)))
+    setTimeout(() => { void look().then((q) => { out.endedBefore700 = exitedAt !== null; out.questionAt700 = q }) }, 700)
+    setTimeout(() => { void look().then((q) => { out.questionAt4900 = q }) }, CAP_MS - 100)
+    setTimeout(() => { out.upAt4990 = exitedAt === null }, CAP_MS - 10)
     while (exitedAt === null && now() - t0 < CAP_MS) await sleep(25)
-    current = undefined
     out.goneMs = exitedAt !== null ? exitedAt - t0 : null
     out.exitCode = exitCode
+    // The cap: gracefulExitPty kills a tab that has not ended at 5 s. Here the kill is the file's own, through node-pty.
+    if (exitedAt === null) {
+      const killedAt = now()
+      try { term.kill() } catch { /* gone */ }
+      while (exitedAt === null && now() - killedAt < 2000) await sleep(25)
+      out.killedGoneMs = exitedAt !== null ? exitedAt - killedAt : null
+    }
+    current = undefined
+    out.writes = writes
     out.screenReads = screenReads
-    if (exitedAt === null) { try { term.kill() } catch { /* gone */ } }
-    out.enterLogged = h.logs.filter((l) => /background work/.test(l) && l.includes(SID)).length
+    out.logged = h.logs.filter((l) => l.includes(SID)).length
     await sleep(2000)
     out.strayExit = events.slice(eventsBefore).some((e) => e.turn && e.exitText)
-    if (state !== 'idle') {
+    if (state === 'bg') {
       const after = await listProcesses()
       out.leftovers = after.filter((p) => new RegExp(`\\bsleep(\\.exe)?\\b.*\\b${SLEEP_SECONDS}\\b`).test(p.cmd)).map((p) => `${p.name} ${p.pid}`)
+      console.log(`QUIT-EXIT leftovers: ${JSON.stringify(out.leftovers)}`)
     }
     const files: string[] = []
     const projDir = path.join(d.claude, 'projects')
@@ -359,11 +369,6 @@ async function quitFrom(state: Case): Promise<QuitRun> {
       let whole = text.endsWith('\n')
       try { JSON.parse(lines[lines.length - 1] ?? '') } catch { whole = false }
       out.transcriptWhole = whole
-    }
-    if (state === 'hooks-bg') {
-      let se = ''
-      try { se = fs.readFileSync(path.join(d.base, 'sessionend.txt'), 'utf8') } catch { se = '' }
-      out.sessionEnd = { started: /start/.test(se), ended: /end/.test(se) }
     }
     return out
   } finally {
@@ -381,7 +386,7 @@ const report = (state: Case, r: QuitRun): void => {
   if (OUT_FILE) { try { fs.writeFileSync(OUT_FILE, JSON.stringify({ version, results }, null, 2)) } catch { /* the console has it */ } }
 }
 
-describe.skipIf(!LIVE)('the quit answers Claude Code\'s background work question (real CLI, Windows)', () => {
+describe.skipIf(!LIVE)('the quit types no answer to Claude Code\'s background work question (real CLI, Windows)', () => {
   beforeAll(async () => {
     setSessionInputPorts({ write: () => {}, run: (id) => portsRun(id), tmuxWrapped: () => false, providerOf: () => 'claude', isAskSession: () => false })
     version = (execFileSync(BIN, ['--version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }).match(/\d+\.\d+\.\d+/) ?? [''])[0]
@@ -396,53 +401,34 @@ describe.skipIf(!LIVE)('the quit answers Claude Code\'s background work question
     server.closeAllConnections?.()
   })
 
-  it('idle: it ends by itself before the Enter key\'s time, so Enter is not typed', async () => {
+  it('idle: it ends by itself inside 2 s with code 0, after the three keys and no screen read', async () => {
     const r = await quitFrom('idle')
     report('idle', r)
     expect(r.couldNot, 'the state was reached').toBeUndefined()
+    expect(r.writes, 'the three keys and nothing else').toEqual(THREE_KEYS)
+    expect(r.screenReads, 'the screen was not read').toBe(0)
     expect(r.goneMs, 'ended').not.toBeNull()
     expect(r.goneMs as number).toBeLessThan(2000)
     expect(r.exitCode).toBe(0)
-    expect(r.enterLogged).toBe(0)
-    expect(r.strayExit).toBe(false)
-    expect(r.transcriptWhole).toBe(true)
+    expect(r.strayExit, 'no /exit reached the model').toBe(false)
+    expect(r.transcriptWhole, 'the conversation is whole').toBe(true)
   }, CASE_MS)
 
-  it('a background shell running: the question is read off the screen, Enter answers it, and Claude Code ends inside 2 s with code 0', async () => {
+  it('a background shell running: the three keys, no answer to the question, no screen read; the question stays up to the cap, and the cap\'s kill ends the tab', async () => {
     const r = await quitFrom('bg')
     report('bg', r)
     expect(r.couldNot, 'the state was reached').toBeUndefined()
     expect(r.appSettings, 'run with the app\'s status line and hook set').toBe(true)
+    expect(r.writes, 'the three keys and nothing else: no Enter for the question').toEqual(THREE_KEYS)
+    expect(r.screenReads, 'the screen was not read').toBe(0)
+    expect(r.logged, 'the quit wrote no line for it').toBe(0)
     expect(r.endedBefore700, 'still up, asking, 700 ms into the quit').toBe(false)
-    expect(r.questionAt700, 'the reader reads the real question').toBe(true)
-    expect(r.goneMs, 'ended within the cap').not.toBeNull()
-    expect(r.goneMs as number).toBeLessThan(2000)
-    expect(r.exitCode).toBe(0)
-    expect(r.enterLogged, 'Enter typed once').toBe(1)
+    expect(r.questionAt700, 'the question is on the screen at 700 ms').toBe(true)
+    expect(r.questionAt4900, 'and still at 4,900 ms: nothing answered it').toBe(true)
+    expect(r.upAt4990, 'the tab is still up just before the cap').toBe(true)
+    expect(r.goneMs, 'not ended by itself within the cap').toBeNull()
+    expect(r.killedGoneMs, 'the cap\'s kill ends it within 2 s').not.toBeNull()
     expect(r.strayExit, 'no /exit reached the model').toBe(false)
     expect(r.transcriptWhole, 'the conversation is whole').toBe(true)
-    expect(r.leftovers, 'the background shell is gone').toEqual([])
-  }, CASE_MS)
-
-  it('with a SessionEnd hook of 1.2 s: it still runs to its end, and Claude Code ends with code 0', async () => {
-    const r = await quitFrom('hooks-bg')
-    report('hooks-bg', r)
-    expect(r.couldNot, 'the state was reached').toBeUndefined()
-    expect(r.questionAt700).toBe(true)
-    expect(r.goneMs, 'ended within the cap').not.toBeNull()
-    expect(r.goneMs as number).toBeLessThan(4500)
-    expect(r.exitCode).toBe(0)
-    expect(r.enterLogged).toBe(1)
-    expect(r.sessionEnd).toEqual({ started: true, ended: true })
-    expect(r.transcriptWhole).toBe(true)
-  }, CASE_MS)
-
-  it('control, today\'s keys without Enter: the question stays up and nothing ends within the cap (the red of run 50233665447)', async () => {
-    const r = await quitFrom('control')
-    report('control', r)
-    expect(r.couldNot, 'the state was reached').toBeUndefined()
-    expect(r.questionAt700, 'the same question is on the screen').toBe(true)
-    expect(r.goneMs, 'not ended by itself').toBeNull()
-    expect(r.enterLogged).toBe(0)
   }, CASE_MS)
 })
