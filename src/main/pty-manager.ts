@@ -4,7 +4,7 @@ import { runChunkedWrite, WRITE_CHUNK_SIZE } from './pty-chunked-write'
 import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
 
-import { isProviderId, type RealmOwnership, type ProviderId } from '../shared/providers'
+import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
@@ -56,7 +56,6 @@ import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidPro
 export { withProfileHome } from './account-profiles'
 import { gateManagedLaunchDirs, gatePickerSiblingDirs, recordManagedLaunchPreflight, displayPath } from './managed-launch-diagnostics'
 import { stripSpoofableText, describePathForLog } from '../shared/safe-text'
-import type { ProjectGateResult } from '../shared/providers'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
@@ -271,7 +270,6 @@ export function applyLoggingSwitches(): void {
   const settings = readConfig<{ loggingEnabled?: boolean; loggingOffProviders?: unknown }>('settings') ?? {}
   const configs = readConfig<unknown>('configs')
   for (const [sessionId, run] of held) {
-    // LOGS40: a harness turned off in Settings stops its running sessions the way the global switch does.
     const off = settings.loggingEnabled === false || providerIndexingOff(settings, run.provider) || savedConfigLoggingOff(configs, run.configId, run.provider) === true
     if (off) stopIndexingRun(sessionId)
   }
