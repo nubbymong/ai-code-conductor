@@ -12,7 +12,8 @@
  *
  * QWARN40: the stubborn stand-in also draws a Claude Code screen with a turn running and two background tasks (rows the app's own
  * reader reads as working, with a count of 2), so the Close all test's dialog lists a row for the tab (the shot of the dialog with a
- * working row). The plain stand-in draws none of it.
+ * working row). The plain stand-in draws none of it. Round 2: on the dialog's closing note it draws Claude Code idle with the same
+ * two background tasks, once, so the test can measure and shoot a row in a wider state.
  *
  * Mutations to prove this can fail: remove the `if (!process.stdin.isTTY) process.exit(0)` line of the script (a run with no terminal
  * then writes held-<pid>), or move the held- write above it.
@@ -37,11 +38,13 @@ function standInSource(stubborn: boolean): string {
 
 class Exit extends Error { constructor(readonly code: number) { super(`exit ${code}`) } }
 
-/** Run the stand-in's source against a fake process: `tty` says whether its input is a terminal. Nothing real is touched. */
-function run(stubborn: boolean, args: string[], tty: boolean): { code: number | null; out: string; held: string[] } {
+/** Run the stand-in's source against a fake process: `tty` says whether its input is a terminal; `input`, the chunks then typed
+ *  into it, one data event each. Nothing real is touched. */
+function run(stubborn: boolean, args: string[], tty: boolean, input: string[] = []): { code: number | null; out: string; held: string[] } {
   const written: string[] = []
   let out = ''
-  const stdin = { isTTY: tty ? true : undefined, setRawMode: () => {}, setEncoding: () => {}, on: () => {} }
+  const onData: Array<(chunk: string) => void> = []
+  const stdin = { isTTY: tty ? true : undefined, setRawMode: () => {}, setEncoding: () => {}, on: (event: string, fn: (chunk: string) => void) => { if (event === 'data') onData.push(fn) } }
   const fake = {
     process: { argv: ['node', 'stand-in.js', ...args], pid: 4242, stdin, stdout: { write: (s: string) => { out += s } }, exit: (c: number) => { throw new Exit(c) }, on: () => {} },
     require: (m: string) => (m === 'fs' ? { writeFileSync: (p: string) => { written.push(p) } } : m === 'path' ? { join: (...a: string[]) => a.join('/') } : {}),
@@ -51,7 +54,10 @@ function run(stubborn: boolean, args: string[], tty: boolean): { code: number | 
     setInterval: () => 0,
   }
   let code: number | null = null
-  try { vm.runInNewContext(standInSource(stubborn), fake, { timeout: 5000 }) } catch (err) { if (err instanceof Exit) code = err.code; else throw err }
+  try {
+    vm.runInNewContext(standInSource(stubborn), fake, { timeout: 5000 })
+    for (const chunk of input) for (const fn of onData) fn(chunk)
+  } catch (err) { if (err instanceof Exit) code = err.code; else throw err }
   return { code, out, held: written.filter((p) => p.includes('held-')) }
 }
 
@@ -75,6 +81,30 @@ describe('the stubborn stand-in draws a Claude Code screen with a turn running a
     expect(run(false, [], true).out).not.toContain('esc to interrupt')
     expect(run(true, [], false).out).not.toContain('esc to interrupt')
     expect(run(true, ['--version'], true).out).not.toContain('esc to interrupt')
+  })
+})
+
+// QWARN40 round 2 (the check's MINOR 3): the Close all test presses Tell session on the row, so that the row reaches a wide state (Told,
+// Tell again, idle + 2 background tasks) whose layout it measures and shoots. The stubborn stand-in takes the closing note (in whatever
+// chunks it comes) and draws Claude Code idle with the same two background tasks, once; an exit key draws nothing (it stays stubborn).
+const ESC = String.fromCharCode(27)
+const NOTE = 'Closing soon: stop background agents, write a resume prompt, then say ready.'
+const CLEAR = `${ESC}[2J${ESC}[H`
+
+describe('the stubborn stand-in takes the close dialog\'s Tell (QWARN40 round 2)', () => {
+  it('on the closing note it draws Claude Code idle with 2 background tasks, read so by the app\'s own reader, once', () => {
+    const r = run(true, [], true, [ESC, 'Closing so', NOTE.slice('Closing so'.length), '\r', NOTE])
+    expect(r.code, 'it stays up').toBeNull()
+    expect(r.out.split(CLEAR), 'drawn once').toHaveLength(2)
+    const rows = rowsOf(r.out.split(CLEAR)[1])
+    expect(readClaudeScreen(rows).screen).toBe('ready')
+    expect(claudeBackgroundTasks(rows)).toBe(2)
+  })
+
+  it('its exit keys draw nothing, and it does not end on them', () => {
+    const r = run(true, [], true, [ESC, String.fromCharCode(3), '/exit', '\r'])
+    expect(r.code).toBeNull()
+    expect(r.out).not.toContain(CLEAR)
   })
 })
 
