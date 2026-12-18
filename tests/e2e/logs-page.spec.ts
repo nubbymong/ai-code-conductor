@@ -34,11 +34,12 @@
  *   text (the button says Start from this); the title as a field. The field is closed with Escape. (Light mode is not
  *   shot: it waits for the light-mode pass.)
  *
- * - settings-logs.png and settings-logs-keep.png (PR 4, the fourth test): the page's More, Logging settings, opens Settings on
- *   General with the Logs group scrolled into view; the group after Sentinel (Logging, an Index row for each assistant,
- *   Index subagents, Keep for, Size with Reclaim space), shot as it is; then Keep for 90 days, which asks first (the count,
- *   Export first, Delete, Cancel), shot with the dialog open, and closed again with Escape with nothing saved. Nothing that
- *   does something is pressed: the sizes are a made-up answer.
+ * - settings-logs.png, settings-logs-keep.png and settings-logs-noroom.png (PR 4, the fourth test): the page's More, Logging
+ *   settings, opens Settings on General with the Logs group scrolled into view; the group after Sentinel (Logging, an Index
+ *   row for each assistant in use, Index subagents, Keep for, Size with Reclaim space and Delete all), shot as it is; then Keep
+ *   for 90 days, which asks first (the count, Export first, Delete, Cancel; focus is on Cancel), shot with the dialog open, and
+ *   closed again with Escape with nothing saved; then Reclaim space with no room for it, shot with its word. Nothing that
+ *   deletes anything is pressed: the sizes, and the answer that there is no room, are made up.
  *
  * Every shot is at rest: the pointer is moved off everything and the focus is
  * off the rows, so no hover or focus fill is in it.
@@ -255,7 +256,7 @@ async function takeOver(): Promise<void> {
 }
 
 /** What the Settings Logs group reads: a made-up size and counts (nothing older than a year is two hundred and more). */
-const STORAGE = { bytes: 412_000_000, conversations: 2493, older: { 365: 31, 90: 412, 30: 988 } }
+const STORAGE = { bytes: 412_000_000, conversations: 2493, ready: true, older: { 365: 31, 90: 412, 30: 988 } }
 
 /** The pointer off everything and the focus off the rows, so a shot shows no hover or focus fill. */
 async function atRest(): Promise<void> {
@@ -609,10 +610,11 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     // After Sentinel; the words of each row; the switches on; Forever; the size as it reads it.
     await expect(page().locator('[data-testid="settings-sentinel"] + [data-testid="settings-logs"]')).toHaveCount(1)
     await expect(section.locator('[data-testid="settings-logs-row-logging"]')).toHaveText('Logging')
-    for (const id of PROVIDER_IDS) {
-      await expect(section.locator(`[data-testid="settings-logs-row-${id}"]`)).toHaveText(`Index ${PROVIDER_NAMES[id]}`)
-      await expect(section.locator(`[data-testid="settings-logs-switch-${id}"]`)).toHaveAttribute('aria-checked', 'true')
-    }
+    // An Index row for each assistant in use: this app's one config is for the first assistant, so the others have none.
+    const [first, ...others] = PROVIDER_IDS
+    await expect(section.locator(`[data-testid="settings-logs-row-${first}"]`)).toHaveText(`Index ${PROVIDER_NAMES[first]}`)
+    await expect(section.locator(`[data-testid="settings-logs-switch-${first}"]`)).toHaveAttribute('aria-checked', 'true')
+    for (const id of others) await expect(section.locator(`[data-testid="settings-logs-row-${id}"]`)).toHaveCount(0)
     await expect(section.locator('[data-testid="settings-logs-row-subagents"]')).toHaveText('Index subagents')
     for (const name of ['logging', 'subagents']) await expect(section.locator(`[data-testid="settings-logs-switch-${name}"]`)).toHaveAttribute('aria-checked', 'true')
     const keep = section.locator('[data-testid="settings-logs-keep"]')
@@ -620,6 +622,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await expect(keep).toHaveValue('')
     await expect(section.locator('[data-testid="settings-logs-size"]')).toHaveText(formatPictureBytes(STORAGE.bytes))
     await expect(section.locator('[data-testid="settings-logs-reclaim"]')).toHaveText('Reclaim space')
+    await expect(section.locator('[data-testid="settings-logs-delete-all"]')).toHaveText('Delete all')
     // Security no longer holds the switch or Clear index.
     await expect(page().getByText('Index conversation logs')).toHaveCount(0)
     await expect(page().getByText('Clear index')).toHaveCount(0)
@@ -630,13 +633,29 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     const dialog = page().locator('[data-testid="settings-logs-keep-dialog"]')
     await expect(dialog).toBeVisible({ timeout: 15_000 })
     await expect(dialog.locator('h2')).toHaveText('Keep for 90 days')
-    await expect(dialog.locator('[data-testid="settings-logs-keep-count"]')).toHaveText(`${STORAGE.older[90]} conversations`)
+    await expect(dialog.locator('[data-testid="settings-logs-keep-count"]')).toHaveText(`${STORAGE.older[90]} conversations older`)
+    // a modal: focus is inside it, on Cancel (never on the red Delete)
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
     expect((await dialog.locator('button').allTextContents()).map((t) => t.trim()).filter((t) => t)).toEqual(['Export first', 'Cancel', 'Delete'])
     await atRest()
     await page().screenshot({ path: path.join(OUT, 'settings-logs-keep.png') })
     await page().keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     await expect(keep).toHaveValue('')
+    // Reclaim space with no room for it says so, with the room it needs, beside the buttons and inside the group (a made-up answer).
+    const NEED = 1_800_000_000
+    await ctx!.app.evaluate(({ ipcMain }, need) => {
+      ipcMain.removeHandler('logs2:reclaim')
+      ipcMain.handle('logs2:reclaim', () => ({ noRoom: true, need }))
+    }, NEED)
+    await section.locator('[data-testid="settings-logs-reclaim"]').click()
+    const word = section.locator('[data-testid="settings-logs-reclaimed"]')
+    await expect(word).toHaveText(`Not enough room, needs ${formatPictureBytes(NEED)}`)
+    const wordBox = (await word.boundingBox())!
+    const sectionBox = (await section.boundingBox())!
+    expect(wordBox.x + wordBox.width, 'the word stays inside the group').toBeLessThanOrEqual(sectionBox.x + sectionBox.width)
+    await atRest()
+    await section.screenshot({ path: path.join(OUT, 'settings-logs-noroom.png') })
     record('settings-logs', { top, size: formatPictureBytes(STORAGE.bytes) })
   })
 })
