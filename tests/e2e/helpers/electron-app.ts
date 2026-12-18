@@ -23,6 +23,7 @@ import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
+import { readAppEnd, taskkillPids, watchClose, type EndedChild } from './app-end'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
   pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
@@ -80,18 +81,27 @@ export function rearmStaleSweepForTest(): void {
  *  terminates only the root process -- a node-pty child (shell + conhost)
  *  reparents and survives, keeping open handles inside dataDir (including the
  *  debug log the app writes there), which is exactly what made the dataDir
- *  rmSync below fail silently and leak multi-GB temp dirs (#487 audit). */
-function killProcessTree(pid: number | undefined): void {
-  if (!pid) return
+ *  rmSync below fail silently and leak multi-GB temp dirs (#487 audit).
+ *  Answers the ids taskkill named, ended or not, for readAppEnd (app-end.ts):
+ *  a process left under one of them is the app's. */
+function killProcessTree(pid: number | undefined): number[] {
+  if (!pid) return []
   try {
     if (process.platform === 'win32') {
-      execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 10000 })
-    } else {
-      process.kill(-pid, 'SIGKILL')
+      return taskkillPids(execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 10000 }))
     }
-  } catch {
-    /* already gone, or never had children -- either way, nothing left to kill */
+    process.kill(-pid, 'SIGKILL')
+  } catch (err) {
+    /* already gone, or never had children -- either way, nothing left to kill. One it could not end is named too. */
+    const e = err as { stdout?: unknown; stderr?: unknown }
+    return taskkillPids(`${String(e.stdout ?? '')}\n${String(e.stderr ?? '')}`)
   }
+  return []
+}
+
+/** When this app instance started, or a moment before: its data dir is made just before the launch. */
+function startedAbout(dataDir: string): number {
+  try { return fs.statSync(dataDir).birthtimeMs } catch { return 0 }
 }
 
 export interface IsolatedApp {
@@ -392,11 +402,14 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   // running (the shell keeps the app alive), which blows the afterAll hook
   // timeout and fails an otherwise-passing run. Race it, then kill.
   let pid: number | undefined
+  let child: EndedChild | undefined
   try {
-    pid = a.app.process().pid
+    child = a.app.process()
+    pid = child.pid
   } catch {
     /* process already gone */
   }
+  const watch = child && watchClose(child)
   try {
     await Promise.race([
       a.app.close(),
@@ -407,11 +420,18 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   }
   // Tree-kill: a plain root-process kill leaves node-pty's shell (+ conhost on
   // Windows) alive, still holding handles inside dataDir (#487 audit).
-  killProcessTree(pid)
+  const ended = killProcessTree(pid)
   try {
     a.app.process().kill()
   } catch {
     /* already gone */
+  }
+  // Playwright waits at the worker's end for this process's `close`, which a
+  // program that outlived the app and holds its output keeps back: name it here
+  // (app-end.ts). Before the data dir goes, as a program holding it holds that too.
+  if (child && watch) {
+    const scrub = localEvidenceScrub(a.dataDir, REPO_ROOT)
+    await readAppEnd({ child, watch, since: startedAbout(a.dataDir), ended, scrub: (s) => scrubEvidence(s, scrub), say: (line) => console.warn(line) })
   }
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
   // Retry across the brief window where a just-killed shell's handle (or
