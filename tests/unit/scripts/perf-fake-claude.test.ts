@@ -29,7 +29,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createRequire } from 'module'
 import { readFileSync } from 'fs'
 import path from 'path'
-import { helperHooksBlockFor } from '../../../src/main/hooks/helper-hook-commands'
+import { HOOK_ARGS_MIN_CLAUDE, helperHooksBlockFor } from '../../../src/main/hooks/helper-hook-commands'
 
 const STAGE_DIR = path.resolve(__dirname, '..', '..', '..', 'scripts', 'readme-shots', 'stage')
 const SRC = readFileSync(path.join(STAGE_DIR, 'fake-claude.js'), 'utf8')
@@ -908,16 +908,16 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
   const entryOf = (version: string | null, kind = 'PreToolUse') => (nine(version)[kind][0] as { hooks: Array<Record<string, unknown>> }).hooks[0]
 
   it('reads the program form as a target: the helper\'s path as it is, the arguments as written, the entry\'s timeout', () => {
-    const t = firstTarget(file(nine('2.1.139')), ROOT)
+    const t = firstTarget(file(nine(HOOK_ARGS_MIN_CLAUDE)), ROOT)
     expect(t).toEqual({ kind: 'command', form: 'program', program: HELPER, args: ['hook', '--store', STORE, '--session', SID], timeoutMs: 10_000 })
-    const slow = { ...entryOf('2.1.139'), timeout: 3 }
+    const slow = { ...entryOf(HOOK_ARGS_MIN_CLAUDE), timeout: 3 }
     expect(firstTarget(file({ Stop: [{ matcher: '', hooks: [slow] }] }), ROOT)!.timeoutMs).toBe(3000)
   })
 
   it('reads the same event kind\'s own entry, each kind apart, in either form, and an http hook', () => {
     const http = { type: 'http', url: 'http://localhost:1234/hook/' + SID, headers: { 'X-CCC-Hook-Token': 't' } }
     const shell = entryOf(null)
-    const program = entryOf('2.1.139')
+    const program = entryOf(HOOK_ARGS_MIN_CLAUDE)
     const t = MODE.hookTargets(file({ PreToolUse: [{ matcher: '', hooks: [program] }], PostToolUse: [{ matcher: '', hooks: [shell] }], Stop: [{ matcher: '', hooks: [http] }], PreCompact: [{ matcher: '', hooks: [{ type: 'command', command: 'calc.exe' }] }] }), ROOT)
     expect(Object.keys(t).sort()).toEqual(['PostToolUse', 'PreToolUse', 'Stop'])
     expect([t.PreToolUse.form, t.PostToolUse.form, t.Stop.kind]).toEqual(['program', 'shell', 'http'])
@@ -929,7 +929,7 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
 
   // Mutation to prove this can fail: take the program form's \`command\` without the guard the shell form has.
   it('refuses a program form that is not exactly the helper\'s hook mode inside the staging root', () => {
-    const ok = entryOf('2.1.139')
+    const ok = entryOf(HOOK_ARGS_MIN_CLAUDE)
     const w = (entry: Record<string, unknown>) => firstTarget(file({ PreToolUse: [{ matcher: '', hooks: [entry] }] }), ROOT)
     expect(w(ok)).not.toBeNull()
     const inRoot = (p: string) => (WIN ? ROOT + '\\data\\' + p : ROOT + '/data/' + p)
@@ -953,7 +953,7 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
   })
 
   it('starts the program form directly: the program and its arguments, no shell, whatever the path holds', () => {
-    const t = firstTarget(file(nine('2.1.139')), ROOT)
+    const t = firstTarget(file(nine(HOOK_ARGS_MIN_CLAUDE)), ROOT)
     for (const platform of ['win32', 'linux', 'darwin']) expect(MODE.hookStart(t, platform, {}, () => false), platform).toEqual({ program: HELPER, args: ['hook', '--store', STORE, '--session', SID] })
   })
 
@@ -995,7 +995,7 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
   })
 
   it('sends each event to the entry its own kind has: the program form for one kind, the shell form for another, nothing for a kind with none', async () => {
-    const program = entryOf('2.1.139')
+    const program = entryOf(HOOK_ARGS_MIN_CLAUDE)
     const shell = entryOf(null)
     const { f, child } = await run(file({ PreToolUse: [{ matcher: '', hooks: [program] }], PostToolUse: [{ matcher: '', hooks: [shell] }] }))
     for (let i = 0; i < 40; i++) { tick(f, 500); child.exitAll() }
@@ -1015,7 +1015,7 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
   })
 
   it('starts the entry of a rare kind when the file has one: the fortieth event is a UserPromptSubmit', async () => {
-    const { f, child } = await run(file(nine('2.1.139')))
+    const { f, child } = await run(file(nine(HOOK_ARGS_MIN_CLAUDE)))
     for (let i = 0; i < 40; i++) { tick(f, 500); child.exitAll() }
     const kinds = child.calls.map((c) => JSON.parse(c.input).hook_event_name)
     expect(kinds).toHaveLength(40)
@@ -1025,7 +1025,7 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
 
   // Mutation to prove this can fail: start any command the file names, in either form.
   it('starts nothing a file merely names, in either form: no program of the helper\'s name outside the root, no other program, no other mode', async () => {
-    const ok = entryOf('2.1.139')
+    const ok = entryOf(HOOK_ARGS_MIN_CLAUDE)
     const bad = [
       { ...ok, command: WIN ? 'C:\\elsewhere\\aicc-helper.exe' : '/elsewhere/aicc-helper' },
       { ...ok, command: WIN ? 'C:\\Windows\\System32\\calc.exe' : '/usr/bin/xcalc' },
@@ -1041,7 +1041,7 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
   })
 
   it('holds its events while the mode is busy-nohooks, and sends them again when the mode goes back to busy; the rest of busy is unchanged', async () => {
-    const { f, child } = await run(file(nine('2.1.139')), { mode: 'busy-nohooks', load: { ...LOAD, chunksPerSec: 30 } })
+    const { f, child } = await run(file(nine(HOOK_ARGS_MIN_CLAUDE)), { mode: 'busy-nohooks', load: { ...LOAD, chunksPerSec: 30 } })
     for (let i = 0; i < 6; i++) tick(f, 500)
     expect(child.calls).toHaveLength(0)
     // Busy in every other respect: it draws its output chunks while its hook events are held.
@@ -1058,7 +1058,7 @@ describe('the hooks knob: both forms of the helper\'s hook command, each kind\'s
   })
 
   it('writes a record of its own every five seconds, once something changed: events sent and waits for each route, what it dropped, and the kinds', async () => {
-    const { f, child } = await run(file(nine('2.1.139')))
+    const { f, child } = await run(file(nine(HOOK_ARGS_MIN_CLAUDE)))
     expect(f.intervals.map((i) => i.ms)).toContain(5000)
     tick(f, 5000)
     expect(f.writes.filter((w) => w.file.includes('hook-record'))).toHaveLength(0)

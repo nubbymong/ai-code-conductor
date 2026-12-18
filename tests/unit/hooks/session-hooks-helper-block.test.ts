@@ -33,6 +33,8 @@ import {
   switchHooksToHelper,
   type HelperHookTarget,
 } from '../../../src/main/hooks/session-hooks-writer'
+import { compareVersions } from '../../../src/shared/version-order'
+import { CLAUDE_MIN_MANAGED_CLI_VERSION } from '../../../src/main/providers/claude/managed-launch'
 import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHookCommandForPowerShell, helperHookCommandFromEnv, helperHookEntry, isClaudeVersion } from '../../../src/main/hooks/helper-hook-commands'
 
 const SID = 'ag0123456789abcdef0123456789abcd'
@@ -315,7 +317,9 @@ describe('switchHooksToHelper: the per-session settings file, in place', () => {
 // "args" and would start the helper with no mode, which exits 2 and REFUSES
 // every tool call: the new form is written only when the version this tab will
 // run is known and at least the floor, and every other case keeps the shell
-// form byte for byte.
+// form byte for byte. The floor is the larger of 2.1.139 and the oldest Claude
+// Code the app has proved (CLAUDE_MIN_MANAGED_CLI_VERSION), so a version between
+// them, which knows `args` and which the app has not proved, gets the shell form.
 const SHELL_WORD_RE = /(^|\s)(bash|sh|cmd|powershell|pwsh)(\.exe)?(\s|$)|\s-c\s|\bhook --store\b/i
 
 /** The nine entries as the program form writes them, for `exe` and `store`. */
@@ -325,12 +329,24 @@ function programEntries(exe: string, store: string): Record<string, unknown[]> {
   return out
 }
 
-describe('the hook mode as a program and its arguments (Claude Code 2.1.139 and later)', () => {
-  it('the floor is 2.1.139 and nothing under it is taken for new enough', () => {
-    expect(HOOK_ARGS_MIN_CLAUDE).toBe('2.1.139')
-    for (const v of ['2.1.139', '2.1.140', '2.1.290', '2.2.0', '3.0.0', '2.1.1000', '2.1.139+build.5']) expect(claudeStartsHookWithArgs(v), v).toBe(true)
-    for (const v of ['2.1.138', '2.1.0', '2.0.999', '1.9.9', '2.1.139-rc.1', '2.1.139-beta.2']) expect(claudeStartsHookWithArgs(v), v).toBe(false)
-    for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2', 'v', '2.1.139 (Claude Code)', '2.1.x', '2.1.139; rm -rf ~', 7 as unknown as string]) expect(claudeStartsHookWithArgs(v), String(v)).toBe(false)
+describe('the hook mode as a program and its arguments (Claude Code at the floor and later)', () => {
+  it('the floor is the larger of 2.1.139 and the minimum the app has proved, and nothing under it is taken for new enough', () => {
+    // The constant is written out in helper-hook-commands.ts (WP1 R2 and R4 refuse an import of the Claude package there): this pins it.
+    const larger = compareVersions(CLAUDE_MIN_MANAGED_CLI_VERSION, '2.1.139') >= 0 ? CLAUDE_MIN_MANAGED_CLI_VERSION : '2.1.139'
+    expect(HOOK_ARGS_MIN_CLAUDE).toBe(larger)
+    for (const v of [HOOK_ARGS_MIN_CLAUDE, '2.1.290', '2.2.0', '3.0.0', '2.1.1000', `${HOOK_ARGS_MIN_CLAUDE}+build.5`]) expect(claudeStartsHookWithArgs(v), v).toBe(true)
+    for (const v of ['2.1.277', '2.1.0', '2.0.999', '1.9.9', `${HOOK_ARGS_MIN_CLAUDE}-rc.1`, `${HOOK_ARGS_MIN_CLAUDE}-beta.2`]) expect(claudeStartsHookWithArgs(v), v).toBe(false)
+    for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2', 'v', `${HOOK_ARGS_MIN_CLAUDE} (Claude Code)`, '2.1.x', `${HOOK_ARGS_MIN_CLAUDE}; rm -rf ~`, 7 as unknown as string]) expect(claudeStartsHookWithArgs(v), String(v)).toBe(false)
+  })
+
+  it('a version between 2.1.139 and the minimum the app has proved gets the shell form: it knows `args`, and the app has not proved it', () => {
+    const before = buildHelperHooksBlock(win)!
+    for (const v of ['2.1.139', '2.1.140', '2.1.200', '2.1.277']) {
+      expect(claudeStartsHookWithArgs(v), v).toBe(false)
+      expect(JSON.stringify(helperHookEntry(win, v)), v).toBe(JSON.stringify({ type: 'command', command: helperHookCommand(win), timeout: 10 }))
+      expect(JSON.stringify(buildHelperHooksBlock(win, v)), v).toBe(JSON.stringify(before))
+      expect(JSON.stringify(buildHelperHooksBlock(nix, v)), v).toBe(JSON.stringify(buildHelperHooksBlock(nix)))
+    }
   })
 
   it('a text is a version when it reads as one (an old one is a version; null and a text that is not one are not known)', () => {
@@ -338,9 +354,9 @@ describe('the hook mode as a program and its arguments (Claude Code 2.1.139 and 
     for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2.1.139 (Claude Code)', 7, {}]) expect(isClaudeVersion(v), String(v)).toBe(false)
   })
 
-  it('with 2.1.139 the nine entries are the helper program with its arguments, a timeout of 10, and no shell word', () => {
+  it('at the floor the nine entries are the helper program with its arguments, a timeout of 10, and no shell word', () => {
     for (const [target, exe, store] of [[win, WIN_EXE, WIN_STORE], [nix, NIX_EXE, NIX_STORE]] as const) {
-      const block = buildHelperHooksBlock(target, '2.1.139')!
+      const block = buildHelperHooksBlock(target, HOOK_ARGS_MIN_CLAUDE)!
       expect(Object.keys(block)).toEqual(MVP_EVENTS)
       expect(block).toEqual(programEntries(exe, store))
       // The command is the program alone; every other word is an argument; no shell is named anywhere.
@@ -357,33 +373,33 @@ describe('the hook mode as a program and its arguments (Claude Code 2.1.139 and 
   })
 
   it('a newer Claude Code takes it too', () => {
-    for (const v of ['2.1.140', '2.1.290', '2.2.0', '3.0.0']) expect(buildHelperHooksBlock(win, v), v).toEqual(programEntries(WIN_EXE, WIN_STORE))
+    for (const v of ['2.1.279', '2.1.290', '2.2.0', '3.0.0']) expect(buildHelperHooksBlock(win, v), v).toEqual(programEntries(WIN_EXE, WIN_STORE))
   })
 
-  it('with 2.1.138, with null, with nothing and with a text that is no version, the shell form byte for byte as before', () => {
+  it('with 2.1.277, with null, with nothing and with a text that is no version, the shell form byte for byte as before', () => {
     const before = buildHelperHooksBlock(win)!
     // As this build wrote it before the program form: nine entries of the command string and a timeout of 10.
     const command = helperHookCommand(win)
     for (const kind of MVP_EVENTS) expect(JSON.stringify(before[kind]), kind).toBe(JSON.stringify([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }]))
-    for (const v of ['2.1.138', '2.0.0', null, undefined, '', 'not a version', '2.1', '2.1.139-rc.1', '2.1.139 (Claude Code)']) {
+    for (const v of ['2.1.277', '2.0.0', null, undefined, '', 'not a version', '2.1', `${HOOK_ARGS_MIN_CLAUDE}-rc.1`, `${HOOK_ARGS_MIN_CLAUDE} (Claude Code)`]) {
       expect(JSON.stringify(buildHelperHooksBlock(win, v)), String(v)).toBe(JSON.stringify(before))
       expect(JSON.stringify(buildHelperHooksBlock(nix, v)), String(v)).toBe(JSON.stringify(buildHelperHooksBlock(nix)))
     }
   })
 
   it('a path with a space, an accent, an apostrophe, a dollar sign and a percent sign goes in as it is: no quoting, no forward slashes made', () => {
-    const hook = (helperHookEntry(win, '2.1.139') as { command: string; args: string[] })
+    const hook = (helperHookEntry(win, HOOK_ARGS_MIN_CLAUDE) as { command: string; args: string[] })
     expect(hook.command).toBe(WIN_EXE)
     expect(hook.command).toContain("Zoë O'Brien $x %y%")
     expect(hook.args[2]).toBe(WIN_STORE)
-    const nixHook = (helperHookEntry(nix, '2.1.139') as { command: string; args: string[] })
+    const nixHook = (helperHookEntry(nix, HOOK_ARGS_MIN_CLAUDE) as { command: string; args: string[] })
     expect(nixHook.command).toBe(NIX_EXE)
     expect(nixHook.args[2]).toBe(NIX_STORE)
     // The second Windows path (brackets aside, everything a shell cares about) the same.
-    expect((helperHookEntry(win2, '2.1.139') as { command: string }).command).toBe(win2.helperPath)
+    expect((helperHookEntry(win2, HOOK_ARGS_MIN_CLAUDE) as { command: string }).command).toBe(win2.helperPath)
     // A bracket needs no refusal here: no shell reads the path, so PowerShell's wildcard reading never meets it.
     const bracket: HelperHookTarget = { ...win2, helperPath: 'C:\\Users\\a[1]\\aicc-helper.exe' }
-    expect((helperHookEntry(bracket, '2.1.139') as { command: string }).command).toBe('C:\\Users\\a[1]\\aicc-helper.exe')
+    expect((helperHookEntry(bracket, HOOK_ARGS_MIN_CLAUDE) as { command: string }).command).toBe('C:\\Users\\a[1]\\aicc-helper.exe')
   })
 
   it('a path the launcher cannot take safely, or a session id that breaks its pattern, still gives null, in both forms', () => {
@@ -401,7 +417,7 @@ describe('the hook mode as a program and its arguments (Claude Code 2.1.139 and 
       ['a session id that breaks its pattern', { ...win, sid: 'ag 0123; rm -rf ~' }],
     ]
     for (const [what, t] of bad) {
-      for (const v of ['2.1.139', '2.1.138', null]) {
+      for (const v of [HOOK_ARGS_MIN_CLAUDE, '2.1.277', null]) {
         expect(helperHookEntry(t, v), `${what} / ${String(v)}`).toBeNull()
         expect(buildHelperHooksBlock(t, v), `${what} / ${String(v)}`).toBeNull()
       }
@@ -409,8 +425,8 @@ describe('the hook mode as a program and its arguments (Claude Code 2.1.139 and 
   })
 
   it('the entry a kind gets is the same for every kind of the nine (a later step gives two of them an address)', () => {
-    const entry = helperHookEntry(win, '2.1.139')
-    for (const kind of MVP_EVENTS) expect(((buildHelperHooksBlock(win, '2.1.139')![kind][0]) as { hooks: unknown[] }).hooks[0], kind).toEqual(entry)
+    const entry = helperHookEntry(win, HOOK_ARGS_MIN_CLAUDE)
+    for (const kind of MVP_EVENTS) expect(((buildHelperHooksBlock(win, HOOK_ARGS_MIN_CLAUDE)![kind][0]) as { hooks: unknown[] }).hooks[0], kind).toEqual(entry)
   })
 })
 
@@ -440,7 +456,7 @@ describe('switchHooksToHelper with the program form', () => {
 
   it('the file holds the program form for all nine, the user\'s own hooks stay in their order (one of them with args of its own), and nothing of the gateway is left', () => {
     writeAsSpawned()
-    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139' })).toBe('switched')
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: HOOK_ARGS_MIN_CLAUDE })).toBe('switched')
     const text = fs.readFileSync(file, 'utf8')
     const after = JSON.parse(text)
     const block = programEntries(WIN_EXE, WIN_STORE)
@@ -459,7 +475,7 @@ describe('switchHooksToHelper with the program form', () => {
     expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win })).toBe('switched')
     const unknown = fs.readFileSync(file, 'utf8')
     writeAsSpawned()
-    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.138' })).toBe('switched')
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.277' })).toBe('switched')
     expect(fs.readFileSync(file, 'utf8')).toBe(unknown)
     writeAsSpawned()
     expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: null })).toBe('switched')
@@ -471,7 +487,7 @@ describe('switchHooksToHelper with the program form', () => {
   it('switching back after a launch the holder refused takes the program form out too, and the gateway\'s hooks return in the place the app put them', () => {
     writeAsSpawned()
     let back: (() => boolean) | undefined
-    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139', onSwitched: (b) => { back = b } })).toBe('switched')
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: HOOK_ARGS_MIN_CLAUDE, onSwitched: (b) => { back = b } })).toBe('switched')
     expect(back).toBeTypeOf('function')
     // Before it: the file held the program form.
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PreToolUse.slice(-1)).toEqual(programEntries(WIN_EXE, WIN_STORE).PreToolUse)
@@ -491,9 +507,9 @@ describe('switchHooksToHelper with the program form', () => {
 
   it('a second switch changes nothing: the file holds no gateway hooks any more', () => {
     writeAsSpawned()
-    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139' })).toBe('switched')
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: HOOK_ARGS_MIN_CLAUDE })).toBe('switched')
     const once = fs.readFileSync(file, 'utf8')
-    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: '2.1.139' })).toBe('no-gateway-hooks')
+    expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: HOOK_ARGS_MIN_CLAUDE })).toBe('no-gateway-hooks')
     expect(fs.readFileSync(file, 'utf8')).toBe(once)
   })
 })

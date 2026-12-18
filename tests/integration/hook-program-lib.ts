@@ -2,7 +2,7 @@
 // 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1), CI conformance: does the real
 // Claude Code CLI start a command hook that names a program and a list of
 // arguments (`command` and `args`, no shell), as the app writes the helper's
-// hook mode for a Claude Code of 2.1.139 or later (helper-hook-commands.ts
+// hook mode for a Claude Code at HOOK_ARGS_MIN_CLAUDE or later (helper-hook-commands.ts
 // helperHookEntry)?
 //
 // claude-cli-conformance.test.ts writes a settings file with the app's own

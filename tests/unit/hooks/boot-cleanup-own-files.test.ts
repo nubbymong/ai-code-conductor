@@ -32,6 +32,7 @@ vi.mock('../../../src/main/account-profiles', async () => {
 
 const { cleanupStaleHookEntries, cleanupStaleMcpConfigs } = await import('../../../src/main/hooks/boot-cleanup')
 const { buildHooksBlock, buildHelperHooksBlock, MVP_EVENTS } = await import('../../../src/main/hooks/session-hooks-writer')
+const { HOOK_ARGS_MIN_CLAUDE } = await import('../../../src/main/hooks/helper-hook-commands')
 const { buildStatuslineSetting } = await import('../../../src/main/providers/claude/statusline-command')
 const { heldAgentSessionId } = await import('../../../src/main/session-helper/protocol')
 
@@ -152,7 +153,7 @@ describe('the start-up sweep removes a settings file this install\'s launch left
 // and (in a later step) one with both. Each is known as this install's for its
 // session by what it runs, never by a shell word.
 describe('the start-up sweep knows the program form of the hook mode too', () => {
-  const FROM = '2.1.139'
+  const FROM = HOOK_ARGS_MIN_CLAUDE
   const own = (sid: string): { command: string; args: string[] } => (heldHooks(sid, sid, FROM).Stop[0] as { hooks: Array<{ command: string; args: string[] }> }).hooks[0]
 
   // Mutation to prove this can fail: read the command only, as before.

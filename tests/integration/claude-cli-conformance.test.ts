@@ -49,7 +49,8 @@
 //      is signed in: nobody completes the sign-in, and the folder is removed.
 //   7. 2.1.3-beta.40 (OPT40 PR 8, lane HOOK40 PR 1): a command hook that names
 //      a program and a list of arguments (`command` and `args`), as the app
-//      writes the helper's hook mode for a Claude Code of 2.1.139 or later
+//      writes the helper's hook mode for a Claude Code at HOOK_ARGS_MIN_CLAUDE or
+//      later (the larger of 2.1.139 and the oldest the app has proved)
 //      (helper-hook-commands.ts helperHookEntry), is started by the CLI itself
 //      with no shell: the nine entries the app writes, the program a copy of
 //      this process's node in a folder whose name holds a space, an accent, an
@@ -63,7 +64,7 @@
 //      session's canvas decisions over (hook-handover-lib.ts; promise P8), and
 //      the stand-in model is asked whether that text reached it: the CLI reads
 //      the standard output of a program-form hook as it reads a shell form's.
-//      At the floor and at the newest the leg runs (both are 2.1.139 or later).
+//      At the floor and at the newest the leg runs (both are at HOOK_ARGS_MIN_CLAUDE or later).
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
@@ -86,7 +87,7 @@ import {
 } from './claude-conformance-lib.mjs'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
 import { endSpawned } from '../helpers/started-processes'
-import { claudeStartsHookWithArgs, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
+import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { HELPER_HOOK_KINDS } from '../../src/main/session-helper/protocol'
 import { hookProgramProblems, hookRecorderSource, readHookRecords } from './hook-program-lib'
 import { HANDOVER_MARKER, handOverLine, handOverProblems } from './hook-handover-lib'
@@ -279,10 +280,10 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
     }
   }, CASE_MS + PLUGIN_TEST_MS)
 
-  it('2.1.139 and later: a hook entry of a program and its arguments is started by the CLI itself, with the arguments as written and no shell between', async () => {
+  it('at the floor and later: a hook entry of a program and its arguments is started by the CLI itself, with the arguments as written and no shell between', async () => {
     const version = parseClaudeVersion(printed.version.stdout)
     if (!claudeStartsHookWithArgs(version)) {
-      console.log(`[claude-conformance] hook program form: ${version} is before 2.1.139, so the app writes it the command string and this case has nothing to start`)
+      console.log(`[claude-conformance] hook program form: ${version} is before ${HOOK_ARGS_MIN_CLAUDE}, so the app writes it the command string and this case has nothing to start`)
       expect(PROVE_RED ? 'prove red' : '', 'the hook program form (prove red)').toBe('')
       return
     }
