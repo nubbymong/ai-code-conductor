@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "0dcb2bc4cbf044c6f4f197110182bac3f1ecc1443f0f27552cc27ed54d5b4275",
-  "manifestHead": "405780ceaa6552785b77ccc4d073abc1bccfa2f0",
+  "manifestPathDigest": "f7747f38a7e8bfd51557ad994d1d3feb52bc04b4fbc15a6b4c4bcedbeaec575c",
+  "manifestHead": "47d491617bc0351ac91360cfa2be0d23e019586a",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -5175,7 +5175,9 @@
       "category": "UI-ONLY",
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a Codex run's assistant turn reads codex with the Codex mark; tests/unit/renderer/logs/chat-transcript.test.tsx",
-      "note": "newly names Codex in WP2 PR 3 P3.12"
+      "note": "newly names Codex in WP2 PR 3 P3.12",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.40, LOGS40 PR 2 (the Logs page reading side, WP1.68): ChatTranscriptView.tsx was rewritten and no longer names any harness: a reply reads the name and mark the harness registry gives its run (harnessName and HarnessPill from sidebar/Badges, with the registry default for a row stored without a provider), so the file no longer names Codex; tests/unit/renderer/logs/chat-transcript.test.tsx (\"a reply of a run of the other harness reads that harness's name and mark\"), tests/unit/architecture/provider-name-ratchet.test.ts with tests/wp1/provider-name-ceilings.json (the file left the ceilings list, total 216 to 215)"
     },
     {
       "path": "src/renderer/components/logs/LogEmptyState.tsx",
