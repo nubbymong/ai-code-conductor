@@ -887,7 +887,7 @@ function isPortListening(port: number, timeoutMs = 300): Promise<boolean> {
  *  is ended by its recorded pid and creation time, through the helper's end
  *  mode alone (endRecordedVisionBrowser); the scan by profile is the second
  *  step, for what was not recorded. */
-async function freeDebugPort(debugPort: number, tmpDir: string): Promise<void> {
+async function freeDebugPort(debugPort: number, tmpDir: string, stillWanted: () => boolean = () => true): Promise<void> {
   await endRecordedVisionBrowser()
   const ports = ownerPorts()
   const profileDirs = visionProfileDirs(debugPort, tmpDir)
@@ -905,6 +905,9 @@ async function freeDebugPort(debugPort: number, tmpDir: string): Promise<void> {
   const deadline = Date.now() + PORT_FREE_WAIT_MS
   let leftoversRunning = leftovers.length > 0
   for (let polls = 0; ; polls++) {
+    // A start overtaken while it waits ends here, with the cancel, not after the
+    // wait with a port held by the browser of the start that overtook it.
+    if (!stillWanted()) throw startOvertaken('while the debug port was freed')
     const portHeld = await isPortListening(debugPort)
     if (leftoversRunning) leftoversRunning = await anyStillRunning(leftovers, ports)
     const lockHeld = (leftovers.length > 0 || !answered) && locks().some((s) => s === 'held' || (!answered && s === 'unknown'))
@@ -1550,7 +1553,7 @@ async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: num
   // checked after, and an overtaken start starts nothing.
   await killSpawnedBrowserForRelaunch()
   if (startGeneration !== mine) throw startOvertaken('while the previous browser was ended')
-  await freeDebugPort(debugPort, tmpDir)
+  await freeDebugPort(debugPort, tmpDir, () => startGeneration === mine)
   if (startGeneration !== mine) throw startOvertaken('while the debug port was freed')
 
   const other: 'chrome' | 'edge' = browser === 'edge' ? 'chrome' : 'edge'
