@@ -24,7 +24,6 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {} }))
 vi.mock('../../../src/main/logging/session-name-sidecar', () => ({
   getRememberedName: () => undefined, forgetSessionName: () => {}, writeNameSidecar: () => {}, nodeNameSidecarDeps: {}, writeRealmNameSidecar: () => {}, nodeRealmNameFs: {},
 }))
-vi.mock('../../../src/main/logging/codex-log-binder', () => ({ makeCodexLogBinder: () => ({}), setCodexLogBinder: () => {} }))
 vi.mock('../../../src/main/logging/indexing-gaps', () => ({ notIndexedSnapshot: () => ({ conversations: {}, before: null }), setNotIndexedListener: () => {} }))
 
 const { initLogging, applyLogRetention, _resetLoggingForTest } = await import('../../../src/main/logging/logging-service')
