@@ -13,7 +13,7 @@ import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
+  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, treeKillMayEndRoot, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
   type EndedChild, type Running,
 } from '../e2e/helpers/app-end'
 
@@ -417,6 +417,31 @@ describe('quitApp: the close ends the app by its own quit, and says which quit d
     await vi.advanceTimersByTimeAsync(20)
     await r.done
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('the tree kill after a graceful quit (QUITTIME40 check, issue 801)', () => {
+  // A close that ended the app by its own quit (15 of 17 closes in CI run 50226136044) leaves a pid that Windows may give to another process once Node has
+  // closed the handle: 'taskkill /pid X /T /F' on it ends an unrelated process tree. Before the quit was the app's own, a close with tabs was tree-killed
+  // while the app was alive; now the root is ended only while it is alive.
+  it('ends the root only while the app has not exited: not after an exit code, not after a signal', () => {
+    const alive = new Child()
+    expect(treeKillMayEndRoot(alive)).toBe(true)
+    const exited = new Child()
+    exited.exitCode = 0
+    expect(treeKillMayEndRoot(exited)).toBe(false)
+    const signalled = new Child()
+    signalled.signalCode = 'SIGKILL'
+    expect(treeKillMayEndRoot(signalled)).toBe(false)
+    expect(treeKillMayEndRoot(undefined), 'a close that never held the child still ends the pid it read').toBe(true)
+  })
+
+  it('closeIsolatedApp asks it before the tree kill, and the tree kill ends the root only when it says so', () => {
+    const text = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const close = text.slice(text.indexOf('export async function closeIsolatedApp'), text.indexOf('/** Best-effort recursive size'))
+    expect(close).toMatch(/killProcessTree\(pid, startedAbout\(a\.dataDir\), treeKillMayEndRoot\(child\)\)/)
+    const kill = text.slice(text.indexOf('function killProcessTree'), text.indexOf('function killProcessTree') + 1500)
+    expect(kill).toMatch(/const ended = mayEndRoot \? killTree\(pid\) : \[\]/)
   })
 })
 
