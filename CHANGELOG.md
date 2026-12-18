@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Warnings
 - The Host screenshots switch in Agent tools is gone, with the tool it turned on: a session, one on another machine included, can no longer read a picture from this computer's screenshots folder. A choice saved in your settings stays in the file and does nothing. Alt+V and Snap are unchanged: they put the picture on the machine through the session helper.
+- On a Windows machine whose Windows PowerShell has a very large set of modules (the Az modules, for example) and has not run there lately, a step the app runs there, such as an After connecting command or a container config's command on the machine, can take about 25 seconds or more to start, until PowerShell has been open there for about 10 seconds. If steps there are slow, open Windows PowerShell on that machine once, run any command in it and leave it open for about 10 seconds. A machine where PowerShell has run lately is not affected.
 
 > The older way of starting a tab on another machine is removed. Every tab there runs through the session helper on its machine, so the app no longer types setup into a host's terminal or opens a reverse tunnel. Your saved configs are read as before and nothing in them is rewritten.
 
