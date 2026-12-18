@@ -250,7 +250,7 @@ function summariseTrace(events, { pid, seconds, nodes = {}, named: namingRan }) 
     seconds, kinds,
     forcedLayouts: { ...rate(forced), by: [...byScript].map(([script, evs]) => ({ script, ...rate(evs) })).sort((a, b) => b.perSec - a.perSec).slice(0, 12) },
     threads: [...byThread].map(([thread, us]) => ({ thread, msPerSec: round(us / 1000 / seconds) })).filter((t) => t.msPerSec >= 0.1).sort((a, b) => b.msPerSec - a.msPerSec),
-    animations: animationsOf(main, seconds, nodes),
+    animations: animationsOf(main, seconds, nodes, list.filter((e) => e.ph !== 'M' && finite(e.ts)).reduce((m, e) => Math.min(m, e.ts), Infinity)),
     causes: causesOf(main, layouts, seconds, nodes, namingRan === undefined ? Object.keys(nodes || {}).length > 0 : !!namingRan),
   }
 }
@@ -264,15 +264,20 @@ function nameNode(id, traceName, nodes) {
 }
 
 /** The animations and transitions that ran: for each name and node how many began a second and the
- *  share of the trace at least one ran; `anyShare` is the same for all of them together. */
-function animationsOf(main, seconds, nodes) {
+ *  share of the trace at least one ran; `anyShare` is the same for all of them together. One still running at the end of the
+ *  trace is counted to its last event, and one that was already running when it began (an end with no begin in it) from `first`,
+ *  the trace's first event, so neither end of the trace reads low by a transition. */
+function animationsOf(main, seconds, nodes, first) {
   const open = new Map()
+  const seen = new Set()
   const runs = []
   const last = main.reduce((m, e) => Math.max(m, e.ts || 0), 0)
   for (const e of main.filter((x) => x.name === 'Animation').sort((a, b) => a.ts - b.ts)) {
     const key = JSON.stringify(e.id2 || e.id || null)
-    if (e.ph === 'b') open.set(key, e)
+    if (e.ph === 'b') { open.set(key, e); seen.add(key) }
     else if (e.ph === 'e' && open.has(key)) { runs.push([open.get(key), e.ts]); open.delete(key) }
+    // An end with no begin, of an animation not seen in this trace: it began before the trace did.
+    else if (e.ph === 'e' && !seen.has(key) && finite(first)) { runs.push([{ ts: first, args: e.args }, e.ts]); seen.add(key) }
   }
   for (const b of open.values()) runs.push([b, last])
   const groups = new Map()
@@ -428,6 +433,9 @@ function renderTrace(trace, causes) {
   }
   if (causes && causes.error) md.push(`The causes' trace could not be read: ${causes.error}`, '')
   if (causes && causes.namingError) md.push(`The causes' nodes could not be named (the trace's own names stand): ${causes.namingError}`, '')
+  // The causes come from a trace of their own (3 s, with the invalidation tracking on), not the long one above: its own length and the share of
+  // it a transition or animation ran, so a reader does not put its rows beside the long trace's share.
+  if (causes && causes.causes) md.push(`What asked for each layout, from a second trace${finite(causes.seconds) ? ` of ${num(causes.seconds, 0)} s` : ''}${causes.animations && finite(causes.animations.anyShare) ? ` (a transition or animation ran ${num(causes.animations.anyShare * 100, 0)} % of it)` : ''}.`, '')
   if (causes && causes.causes) md.push('| Asked for a layout | part | layouts a second it had a part in | alone |', '| --- | --- | ---: | ---: |', ...causes.causes.slice(0, 15).map((c) => `| ${c.cause} | ${c.part || ''} | ${num(c.perSec)} | ${num(c.alonePerSec)} |`), '')
   return md
 }
