@@ -426,3 +426,60 @@ describe('the names a merge with the hooks lane keeps free', () => {
     expect(body).not.toMatch(/\bDEF\b/)
   })
 })
+
+// Review findings 4 and 17: where the drawing part runs, and what a switch that cannot be put on does to a run.
+describe('where the drawing part runs, and the legs it takes', () => {
+  const G = req('./lib/guard.cjs') as { testVmRefusal: (o: Rec) => string | null }
+  const CM = req('./ci-measure.cjs') as { oneLegRounds: (part: string) => number | null }
+  const HOSTED = { CCC_PERF_TEST_VM: '1', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }
+  const VM = { model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' }
+
+  it('runs on a GitHub-hosted Windows runner only: the Hyper-V test VM that may run the rest of the harness is refused', () => {
+    expect(G.testVmRefusal({ platform: 'win32', env: HOSTED, drawing: true })).toBeNull()
+    expect(G.testVmRefusal({ platform: 'win32', env: { CCC_PERF_TEST_VM: '1' }, ...VM })).toBeNull()
+    expect(G.testVmRefusal({ platform: 'win32', env: { CCC_PERF_TEST_VM: '1' }, ...VM, drawing: true })).toMatch(/what draws the window runs only on a GitHub-hosted Windows runner/)
+    // The other refusals still come first, with their own words.
+    expect(G.testVmRefusal({ platform: 'linux', env: HOSTED, drawing: true })).toMatch(/only on the Windows test VM or a GitHub-hosted Windows runner/)
+    expect(G.testVmRefusal({ platform: 'win32', env: {}, drawing: true })).toMatch(/CCC_PERF_TEST_VM=1 is not set/)
+  })
+
+  it('has run-matrix.cjs ask that of --drawing, and the documented command say so', () => {
+    expect(readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')).toMatch(/G\.testVmRefusal\(\{[^}]*drawing: opts\.drawing/)
+    const readme = readFileSync(join(PERF, 'README.md'), 'utf8').replace(/\r\n/g, '\n')
+    const section = readme.slice(readme.indexOf('## What draws the window'), readme.indexOf('\n## ', readme.indexOf('## What draws the window') + 5))
+    expect(section).toMatch(/the drawing part runs only on a GitHub-hosted Windows runner/)
+  })
+
+  it('takes a part for a leg of one round each only when the part is one of its own names, not a name every object has', () => {
+    expect([CM.oneLegRounds('probes'), CM.oneLegRounds('drawing')]).toEqual([2, 1])
+    for (const part of ['day', 'constructor', 'toString', '__proto__', 'hasOwnProperty', '']) expect(CM.oneLegRounds(part), part).toBeNull()
+  })
+})
+
+describe('a switch that cannot be put on', () => {
+  const put = (D as unknown as { putSwitchOn: (id: string, hold: (id: string) => Promise<Rec>, record: Rec) => Promise<{ hold: Rec | null; why?: string }> }).putSwitchOn
+  const rec = (): Rec => ({ errors: [] })
+
+  it('is held when the page has parts for it', async () => {
+    const hold = { id: 'no-tabs', nodes: 1, release: async () => null }
+    const r = rec()
+    await expect(put('no-tabs', async () => hold, r)).resolves.toEqual({ hold })
+    expect(r).toEqual({ errors: [] })
+  })
+
+  it('is passed over, and said to be, when this build has nothing for it to take away', async () => {
+    const r = rec()
+    const out = await put('no-tabs', async () => ({ id: 'no-tabs', nodes: 0, release: async () => null }), r)
+    expect(out.hold).toBeNull()
+    expect(r).toEqual({ errors: [], notApplied: ['no-tabs'] })
+  })
+
+  it('is recorded as an error of the run, and the run goes on with the next switch, when putting it on failed', async () => {
+    const r = rec()
+    const out = await put('still-meters', async () => { throw new Error('CDP Runtime.evaluate: timed out') }, r)
+    expect(out.hold).toBeNull()
+    expect(r.errors).toEqual(['switch still-meters: CDP Runtime.evaluate: timed out'])
+    // It is not a switch this build has nothing for: the table does not say that of it.
+    expect(r.notApplied).toBeUndefined()
+  })
+})
