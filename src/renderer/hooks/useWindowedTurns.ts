@@ -181,8 +181,12 @@ function joinTail(held: Held, tail: Logs2Message[]): Held {
 /**
  * Windowed transcript pager. Pass a stable-ish scope; the hook re-initializes
  * (reloads at tail) whenever the scope identity changes.
+ *
+ * `opening`: a line the window OPENS on instead of the tail (a match the reader picked in a conversation that was not
+ * open). Its first read is then the jump's own two reads, so no tail page is read to be thrown away by the jump that
+ * follows. It is for the scope the hook was first given: a later scope opens at its tail, as ever.
  */
-export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
+export function useWindowedTurns(scope: Logs2Scope, opening: { runId: number; idx: number } | null = null): WindowedTurns {
   const [held, setHeldState] = useState<Held>(NONE)
   const [follow, setFollowState] = useState(true)
   const [loading, setLoading] = useState(true)
@@ -228,6 +232,8 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
   // referential identity, which a caller may recreate every render.
   const scopeRef = useRef(scope)
   scopeRef.current = scope
+  // The line the first window of the first scope opens on (see `opening` above), with the scope it is for.
+  const openingRef = useRef<{ sk: string; line: { runId: number; idx: number } } | null>(opening ? { sk, line: opening } : null)
 
   const read = useCallback(
     (anchor: ReadAnchor, dir?: 'older' | 'newer', limit: number = PAGE_SIZE): Promise<Logs2Message[]> => {
@@ -307,6 +313,14 @@ export function useWindowedTurns(scope: Logs2Scope): WindowedTurns {
     // jump machinery's reset consistent with the pages/follow/loading resets.
     setJumpTarget(null)
     let cancelled = false
+    // A window that opens on a line reads that line's window and nothing else (a failure of it is the jump's: Retry repeats it).
+    const line = openingRef.current
+    if (line !== null && line.sk === sk) {
+      void jumpTo(line.line)
+      return () => {
+        cancelled = true
+      }
+    }
     read('tail')
       .then((tail) => {
         if (cancelled || genRef.current !== myGen) return

@@ -89,7 +89,10 @@ export default function OpenConversation({ conversationId, title, live, changed,
   /** Open in Tokenomics has chosen the session: the page goes on to Tokenomics. */
   onOpenTokenomics?: () => void
 }) {
-  const win = useWindowedTurns({ conversationId })
+  // A match the reader picked in a conversation that was not open opens the window ON that line: it is not read at its tail
+  // and jumped afterwards. Only for this mount: a request an earlier mount of the conversation took (`taken`) is not run again.
+  const [openAt] = useState(() => (jumpRequest && !jumpRequest.taken ? { runId: jumpRequest.runId, idx: jumpRequest.idx } : null))
+  const win = useWindowedTurns({ conversationId }, openAt)
   const [mview, chooseView] = useLogsView()
   // What is shown, and the match the page had asked for when it was chosen: a match that comes after
   // (a new one picked in the search) takes the reader back to the messages, where it is.
@@ -133,8 +136,9 @@ export default function OpenConversation({ conversationId, title, live, changed,
   }
 
   // A jump is taken once: a page that was hidden has this effect set up again when
-  // it is shown (PageHost), and the reader is not taken back to a place they left.
-  const taken = useRef<number | null>(jumpRequest?.taken ? jumpRequest.seq : null)
+  // it is shown (PageHost), and the reader is not taken back to a place they left. The request this mount opened on is
+  // taken already (the window opened on it, or an earlier mount took it): only a later one jumps.
+  const taken = useRef<number | null>(jumpRequest?.seq ?? null)
   useEffect(() => {
     if (!jumpRequest || taken.current === jumpRequest.seq) return
     taken.current = jumpRequest.seq
