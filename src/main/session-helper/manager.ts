@@ -2030,7 +2030,10 @@ export class SessionHelperManager implements MachinesSource {
    * entries are the command string, as before the program form. The
    * launches it covered are counted: said once when the version is read
    * (tabs restored before the boot probe answered keep the shell form for
-   * their whole life), and at the 10th, 100th, ... where it never is.
+   * their whole life), and at the 10th, 100th, ... where it never is. The count is
+   * of the launches asked while the version was not known: one whose switch is then
+   * refused, so it stays on the gateway, is counted too, which is why the lines say
+   * `written without the program form` and not that a shell started them.
    */
   private claudeVersionFor(deps: HelperHookDeps): string | null {
     let asked: unknown = null
@@ -2041,7 +2044,7 @@ export class SessionHelperManager implements MachinesSource {
       if (this.claudeVersionUnknownLaunches > this.claudeVersionUnknownSaid) {
         const n = this.claudeVersionUnknownLaunches
         this.claudeVersionUnknownSaid = n
-        this.deps.log(`[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read started through a shell; the later ones read it`)
+        this.deps.log(`[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read were written without the program form; the later ones read it`)
       }
       return asked
     }
@@ -2052,7 +2055,7 @@ export class SessionHelperManager implements MachinesSource {
         this.deps.log('[session-helper] hook events start through a shell: the version of Claude Code is not known (this line is written once a run)')
       } else if (/^10+$/.test(String(n))) {
         // A run that never learns the version says how far it reached at the 10th, 100th, ... launch, not at each.
-        this.deps.log(`[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each started through a shell`)
+        this.deps.log(`[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each was written without the program form`)
       }
     }
     return null
