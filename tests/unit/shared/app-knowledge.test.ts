@@ -5023,3 +5023,32 @@ describe('2.1.3-beta.40: the Feature Guide holds no word of the old SSH start', 
     expect(body('sessions')).not.toContain('Run post-connect command?')
   })
 })
+
+// 2.1.3-beta.40, lane WINPS40: this merge's CI read the cold-cache cost of a first Windows PowerShell 5.1 start on windows-11-arm
+// (a runner with 103 Az modules and 54 in Program Files): 26.6 s, and 0.3 s on windows-2025, whose image ships a cache. A machine
+// like the first pays it at each step start until PowerShell has been open there for about 10 s, so the Feature Guide names it with its workaround.
+describe('2.1.3-beta.40 (lane WINPS40): the known issue of a Windows machine with a very large set of PowerShell modules', () => {
+  const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
+  const entry = issues.split('\n\n').filter((para) => para.includes('a very large set of modules'))
+
+  it('is one entry of the known issues, which says what happens, how long, to whom, and the workaround', () => {
+    expect(entry).toHaveLength(1)
+    expect(entry[0]).toContain('Windows PowerShell')
+    expect(entry[0]).toContain('about 25 seconds')
+    expect(entry[0]).toContain('a container config\'s command on the machine')
+    expect(entry[0]).toContain('about 10 seconds')
+    expect(entry[0]).toContain('Workaround: on that machine open Windows PowerShell once, run any command in it and leave it open for about 10 seconds')
+  })
+
+  it('says the machines it does not concern: an ordinary PC starts a step in about a second, and PowerShell 7 is not affected', () => {
+    expect(entry[0]).toContain('about a second')
+    expect(entry[0]).toContain('PowerShell 7')
+  })
+
+  it('is told in What\'s New as a warning of 2.1.3-beta.40, in the words of the entry\'s workaround', () => {
+    const w = changelog.find((e) => e.version === '2.1.3-beta.40')!.warnings ?? []
+    const mine = w.filter((line) => line.includes('a very large set of modules'))
+    expect(mine).toHaveLength(1)
+    expect(mine[0]).toContain('open Windows PowerShell on that machine once, run any command in it and leave it open for about 10 seconds')
+  })
+})
