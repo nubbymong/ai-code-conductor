@@ -86,6 +86,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A session\'s Logs pane opens the conversation of its tab, the same one the Logs page lists, and moves to the new one when the session is restarted or switched to another account.' },
       { type: 'improvement', description: 'The first start after this update builds the conversations once, in the background, and asks nothing. The list is grey bars while it runs and opens on the latest conversation when it ends; a search typed meanwhile waits for it, and if it stops on an error the list says Could not load, with Retry.' },
       { type: 'improvement', description: 'Claude Code sessions do less in the background: on Windows each step of a tool call started four small processes to tell the app about it, and now starts two. Claude Code 2.1.278 and later, the oldest version the app has proved, start the app\'s small helper program themselves instead of going through a shell. A session on a Claude Code the app cannot identify, or an older one, keeps the way it had, so nothing stops working.' },
+      { type: 'improvement', description: 'Closing the app with tabs open (Keep running or Close all) no longer leaves the window on screen, showing Closing..., while your sessions end. That took about 5 seconds when a CLI did not end at once. The window goes at once and the app ends the sessions behind it, with the same 5 second limit.' },
     ],
   },
   {

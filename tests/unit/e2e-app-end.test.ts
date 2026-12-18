@@ -424,7 +424,7 @@ describe('the close helper', () => {
   })
 
   it('hands the log from the quit and the reading to the caller, and does not print the log (a line each, for every close of a run, would bury the run)', () => {
-    expect(fn).toMatch(/return \{ quit, log/)
+    expect(fn).toMatch(/return \{ quit, log \}/)
     expect(fn).not.toMatch(/console\.(log|warn)\([^)]*log\.lines/)
   })
 })
