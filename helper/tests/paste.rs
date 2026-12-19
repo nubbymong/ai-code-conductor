@@ -1016,6 +1016,34 @@ mod mac {
         Value::obj(vec![("t", Value::str("file.done")), ("put", Value::uint(put))])
     }
 
+    /// The pid of a picture writer the holder `holder` started and that is
+    /// alive now: a child of the holder whose command line names the hidden
+    /// `__clipboard` mode. None when there is none.
+    fn writer_of(holder: u32) -> Option<u32> {
+        let listing = Command::new("ps").args(["-A", "-o", "pid=,ppid=,command="]).output().ok()?;
+        let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+        let found = text.lines().find_map(|line| {
+            let mut words = line.split_whitespace();
+            let pid: u32 = words.next()?.parse().ok()?;
+            let parent: u32 = words.next()?.parse().ok()?;
+            (parent == holder && words.any(|w| w == picture::COMMAND)).then_some(pid)
+        });
+        found
+    }
+
+    /// Wait until the holder `holder` has a writer alive, and give its pid: a
+    /// test that cuts a link or kills a holder "during" a writer shows there
+    /// was one, instead of sleeping and assuming it.
+    fn the_writer_of(holder: u32) -> u32 {
+        let mut writer = None;
+        let seen = until(WAIT, || {
+            writer = writer_of(holder);
+            writer.is_some()
+        });
+        assert!(seen, "the holder started no writer");
+        writer.expect("a writer")
+    }
+
     fn kill_9(pid: u32) {
         let status = Command::new("kill").args(["-9", &pid.to_string()]).status().expect("run kill");
         assert!(status.success(), "kill -9 {pid} failed");
@@ -1192,21 +1220,20 @@ mod mac {
     fn a_link_cut_during_a_slow_writer_does_not_free_the_turn_under_it() {
         let _serial = one_at_a_time();
         let folder = Folder::new("mac-slow-cut");
-        let (_a, mut app_a) = session(&folder, "mac-slow-cut-a", &[("AICC_PICTURE_WRITER_DELAY_MS", "1500")]);
+        let (a, mut app_a) = session(&folder, "mac-slow-cut-a", &[("AICC_PICTURE_WRITER_DELAY_MS", "1500")]);
         let (_b, mut app_b) = session(&folder, "mac-slow-cut-b", &[]);
         let png_a = picture(3_000);
-        let id = app_a.put("paste-1.png", png_a.len() as u64, &sha_of(&png_a)).expect("taken");
+        app_a.put("paste-1.png", png_a.len() as u64, &sha_of(&png_a)).expect("taken");
         app_a.chunks(&png_a);
-        // The writer sleeps 1.5 s: the link is cut meanwhile.
-        std::thread::sleep(Duration::from_millis(300));
+        // The writer sleeps 1.5 s: the link is cut while it is seen alive.
+        let writer = the_writer_of(a.0.pid);
         drop(app_a);
-        let _ = id;
         assert!(is_busy(&mut app_b, "paste-1.png"), "the turn was free under a writer that was still alive");
-        // Then B's own, after A's writer and A's turn; the pasteboard ends with B's.
+        // Then B's own, once A's writer has gone; the pasteboard ends with B's.
         let png_b = picture(2_000);
         b_gets_the_turn(&mut app_b, Instant::now(), "paste-1.png", &png_b);
+        assert!(!pids::alive(writer), "B was given the turn while A's writer was alive");
         assert!(pasteboard_is("public.png", &png_b, WAIT));
-        std::thread::sleep(Duration::from_millis(1500));
         assert_eq!(pasteboard("public.png").as_deref(), Some(&png_b[..]), "a late writer replaced the newer picture");
     }
 
@@ -1219,15 +1246,16 @@ mod mac {
         let png_a = picture(3_001);
         app_a.put("paste-1.png", png_a.len() as u64, &sha_of(&png_a)).expect("taken");
         app_a.chunks(&png_a);
-        std::thread::sleep(Duration::from_millis(400));
-        let started = Instant::now();
+        // The holder is killed while its writer is seen alive (it sleeps 2.5 s).
+        let writer = the_writer_of(a.0.pid);
         kill_9(a.0.pid);
         // The system freed the lock with the holder: B takes the turn and writes.
         let png_b = picture(2_002);
         b_gets_the_turn(&mut app_b, Instant::now(), "paste-1.png", &png_b);
         assert!(pasteboard_is("public.png", &png_b, WAIT));
-        // A's writer, a child of nobody now, wakes 2.5 s after it started and must write nothing.
-        std::thread::sleep((started + Duration::from_millis(2500 + 1200)).saturating_duration_since(Instant::now()));
+        // A's writer, a child of nobody now, wakes and must write nothing: it
+        // is waited for until it has ended, and then the pasteboard is read.
+        assert!(until(WAIT, || !pids::alive(writer)), "the orphaned writer did not end");
         assert_eq!(pasteboard("public.png").as_deref(), Some(&png_b[..]), "the orphaned writer replaced the newer picture");
     }
 
