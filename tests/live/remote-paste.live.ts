@@ -274,8 +274,9 @@ function route(onClipboard: Buffer) {
     readPicture: async () => asPicture(onClipboard),
     readCopiedImage: async () => ({ error: 'no-image' }),
     write: async () => 'written',
-    // The key goes through the press the picture's own connection bound (the app's door does the same).
-    door: (sessionId, key, sentence, press) => CLAUDE_RUN_SCREEN.clipboard!(sessionId, key, sentence, WAITS, press ? { ...typing, pressKey: (k) => press.press(k) } : typing),
+    // The key goes through the press the picture's own connection bound (the app's door does the same); it is recorded
+    // with the other typed writes once it was written to that connection.
+    door: (sessionId, key, sentence, press) => CLAUDE_RUN_SCREEN.clipboard!(sessionId, key, sentence, WAITS, press ? { ...typing, pressKey: async (k) => { const o = await press.press(k); if (o === 'sent') typed.push(k); return o } } : typing),
     log: (l) => { logs.push(l) },
   })
 }
@@ -307,7 +308,7 @@ function codexRoute(onClipboard: Buffer) {
     readPicture: async () => asPicture(onClipboard),
     readCopiedImage: async () => ({ error: 'no-image' }),
     write: async () => 'written',
-    door: (sessionId, key, sentence, press) => submitCodexClipboard(sessionId, key, sentence, { readyWaitMs: WAITS.readyWaitMs, placeholderWaitMs: WAITS.placeholderWaitMs, ...(press ? { pressKey: (k: string) => press.press(k) } : {}) }),
+    door: (sessionId, key, sentence, press) => submitCodexClipboard(sessionId, key, sentence, { readyWaitMs: WAITS.readyWaitMs, placeholderWaitMs: WAITS.placeholderWaitMs, ...(press ? { pressKey: async (k: string) => { const o = await press.press(k); if (o === 'sent') codexTyped.push(k); return o } } : {}) }),
     log: (l) => { logs.push(l) },
   })
 }

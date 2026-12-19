@@ -1761,7 +1761,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // found the stand-in the launch above wrote, so the tab takes pictures
       // again (2.1.3-beta.25).
       expect(second.clipStandInReady, standInLines()).toBe(standIn)
-      expect(second.pasteStandIn, standInLines()).toBe(standIn)
+      // A Mac has no stand-in, but its holder offers the picture request (2.1.3-beta.41), so its tab is ready for pictures too.
+      expect(second.pasteStandIn, standInLines()).toBe(standIn || LEG.os === 'Darwin')
       // 1.1's contract: the attach ran the host reads and the field read again
       // (section 3's readHostForStart), through this machine's real helper.
       note('kept-account-reads', accountsOf(id))
