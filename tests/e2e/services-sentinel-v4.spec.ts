@@ -836,8 +836,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // time from the press to the process's end is the user's quit time with this code: it is printed. The first app is closed first, by the e2e quit (its
   // graceful close is held to account here), so two apps do not share the machine's ports.
   // What is judged is the press to the app's 'quit' event (7 s: the 5 s cap, the teardown, the will-quit wait for terminals the quit killed), and that the
-  // window is not shown again; the process's end after it is Chromium's own shutdown, printed, and a problem only past a hang ceiling (QSTALL40, issue 808).
-  test('Close all with a tab that does not end: the window goes off the screen at once and the app ends at the 5 s cap', async () => {
+  // window is not shown again; the process's end after it is Chromium's own shutdown, printed, and a problem only when it has not come in 20 s (issue 808).
+  test('Close all with a tab that does not end: the window goes off the screen at once and the app\'s quit event comes at the 5 s cap', async () => {
     test.setTimeout(120_000)
     holdToAGracefulClose(await closeIsolatedApp(ctx))
     ctx = undefined

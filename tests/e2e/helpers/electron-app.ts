@@ -18,13 +18,13 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { execFileSync } from 'child_process'
-import { browserProcesses, endVisionLeftovers, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
+import { browserProcesses, endVisionLeftovers, lineKeeper, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunning, listRunningNow, noEndLines, quitApp, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
+import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
 import { appLogFromQuit } from './quit-reading'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
@@ -349,6 +349,7 @@ export async function launchIsolatedApp(opts?: {
     })
     reach('launched')
     keepVisionLines(app)
+    keepQuitLines(app)
     const output = probe?.output
     if (output) {
       const child = app.process()
@@ -481,6 +482,8 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   } catch {
     /* no log to read: the quit's reading stands alone */
   }
+  // What the will-quit hold did, at every close (app-end.ts quitHoldLines): that it ended because the terminals had, or at its bound, is in the run's log.
+  for (const line of quitHoldLines(quitLines.get(a.app)?.lines() ?? [], log)) console.warn(scrubEvidence(line, scrub))
   // A close nothing ended (neither quit): where the teardown got to, once, so the next run names the step it stopped at.
   if (quit.how === 'no end') for (const line of noEndLines(log)) console.warn(line)
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
@@ -537,6 +540,19 @@ function keepVisionLines(app: ElectronApplication): void {
     visionLines.set(app, keeper)
   } catch {
     /* no output to read: nothing is ended for it at its close */
+  }
+}
+
+/** Each launched app's '[quit]' lines, read from its own output from its launch on (app-end.ts quitHoldLines). */
+const quitLines = new WeakMap<ElectronApplication, ReturnType<typeof lineKeeper>>()
+
+function keepQuitLines(app: ElectronApplication): void {
+  try {
+    const keeper = lineKeeper(QUIT_LINE)
+    app.process().stdout?.on('data', (b: Buffer) => keeper.add(b.toString('utf8')))
+    quitLines.set(app, keeper)
+  } catch {
+    /* no output to read: the close says the hold was none */
   }
 }
 

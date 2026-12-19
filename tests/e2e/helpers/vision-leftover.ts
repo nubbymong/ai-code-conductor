@@ -146,17 +146,20 @@ export function endVisionLeftovers(starts: readonly VisionStart[], say: (line: s
 export const VISION_START_LINE = new RegExp(`${LAUNCH.source}|${STARTED.source}`)
 
 /** Keeps the vision start lines of a stream (an app's stdout), whole lines only. */
-export function visionLineKeeper(): { add: (chunk: string) => void; lines: () => string[] } {
+export const visionLineKeeper = (): ReturnType<typeof lineKeeper> => lineKeeper(VISION_START_LINE)
+
+/** Keeps the lines of a stream that `pattern` names, whole lines only. */
+export function lineKeeper(pattern: RegExp): { add: (chunk: string) => void; lines: () => string[] } {
   const kept: string[] = []
   let rest = ''
-  const keep = (line: string): void => { if (VISION_START_LINE.test(line)) kept.push(line) }
+  const keep = (line: string): void => { if (pattern.test(line)) kept.push(line) }
   return {
     add: (chunk) => {
       const parts = (rest + chunk).split(/\r?\n/)
       rest = parts.pop() ?? ''
       for (const line of parts) keep(line)
     },
-    lines: () => (rest && VISION_START_LINE.test(rest) ? [...kept, rest] : [...kept]),
+    lines: () => (rest && pattern.test(rest) ? [...kept, rest] : [...kept]),
   }
 }
 

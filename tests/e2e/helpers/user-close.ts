@@ -10,9 +10,9 @@
  * code as it is.
  *
  * What is judged (2.1.3-beta.40, lane QSTALL40, issue 808, round 2): the press to the 'quit' event, which is the app's own part (the 5 s cap, a moment for the
- * sessions' end, the teardown), with 7 s as the bound. The process's end after it is Chromium's own shutdown (the network service's flush of cookies and cache,
+ * sessions' end, the teardown, the will-quit hold), with 7 s as the bound. The process's end after it is Chromium's own shutdown (the network service's flush of cookies and cache,
  * then its storage databases, which the disk decides): 2 of 10 closes of one probe run lingered to 7.8 and 10.7 s with the quit on time at 5.2 s, so a bound on
- * the exit would be red for what the app does not hold. The exit is printed, with a hang ceiling above Chromium's own wait.
+ * the exit would be red for what the app does not hold. The exit is printed; the spec waits for it up to a hang ceiling above Chromium's own wait.
  */
 
 /** With a tab that does not end, the sessions' wait is the 5 s cap: the window must have been off the screen for at least this much of it (a slow runner's start of the wait is not counted against it). */
@@ -21,7 +21,7 @@ export const HIDDEN_FOR_WAIT_MIN_MS = 3_000
 /** The press to the app's 'quit' event may take this long at most: the 5 s cap, about 0.3 to 2 s for the sessions' end and the teardown, and the will-quit hold (1 s at most) for terminals the quit killed. */
 export const USER_CLOSE_QUIT_MAX_MS = 7_000
 
-/** The press to the process's end is a reading, not a bound; it is a problem only past this: the 5 s cap, Chromium's own 10 s wait for its network service, and a margin. */
+/** How long the spec waits for the process's end, which is a reading, not a bound: the 5 s cap, Chromium's own 10 s wait for its network service, and a margin. Not ended by then is a hang. */
 export const USER_CLOSE_HANG_MS = 20_000
 
 /** What armHideStamp uses of the main window. */
@@ -128,13 +128,12 @@ export function userCloseReading(i: { pressedAt: number; hide: { at: number; vis
 /** Why the reading is not a pass, each as a sentence; none: it is. */
 export function userCloseProblems(r: UserClose): string[] {
   const out: string[] = []
-  if (r.exitMs === null) out.push('the process did not end by itself after Close all')
+  if (r.exitMs === null) out.push(`the process did not end by itself within ${USER_CLOSE_HANG_MS} ms of Close all`)
   if (r.hiddenMs === null) out.push("the window's hide was not read: the hook did not fire, or its file was not written")
   if (r.visibleAtHide === true) out.push('the window was still visible when it was hidden (isVisible true)')
   if (r.shownAfterHide) out.push('the window was shown again after it was hidden: it came back during the quit')
   if (r.quitMs === null) out.push("the app's quit event was not read: the hook did not fire, or its file was not written")
   else if (r.quitMs > USER_CLOSE_QUIT_MAX_MS) out.push(`the app took ${r.quitMs} ms from the press to its quit event; ${USER_CLOSE_QUIT_MAX_MS} ms or less were expected (the 5 s cap, a moment for the sessions' end and the teardown)`)
-  if (r.exitMs !== null && r.exitMs > USER_CLOSE_HANG_MS) out.push(`the process ended ${r.exitMs} ms after the press, ${USER_CLOSE_HANG_MS} ms or less were expected even with Chromium's own shutdown`)
   if (r.hiddenForMs !== null && r.hiddenForMs < HIDDEN_FOR_WAIT_MIN_MS) {
     out.push(`the window was off the screen for only ${r.hiddenForMs} ms before the process ended; ${HIDDEN_FOR_WAIT_MIN_MS} ms or more were expected with a tab that does not end`)
   }
