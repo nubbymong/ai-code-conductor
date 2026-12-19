@@ -24,6 +24,16 @@ strip, as beta.40 left it) and the page; the other layers are later PRs.
 - Test ids added: `tab-rename`, `session-tab-close`, `page-tab-close` (TabBar); ids on the eight tour
   steps. Nothing else in the renderer changed.
 
+### The legacy-harness manifest
+
+The repository-wide manifest of harness mentions (tests/wp1) reads every tracked code file. The first CI run
+failed on it: two new files named the second harness. The page test now uses a made-up harness id and so
+matches nothing. `src/shared/feature-map/index.ts` cannot avoid it: six of the screen files its table counts
+are named after that harness. It has one ledger row (`added`), and the committed manifest and the ledger's
+digest are rebound in one commit of their own, so it can be dropped or redone without touching the rest.
+Every later map PR that adds a file naming that harness needs the same row; whether the map's data files
+belong in that gate at all is for the owner of the manifest to say.
+
 ### Counts at this tip (scan of `src/renderer`)
 
 - Sites: 1,328 in 251 files, of which 612 have a literal or prefix test id and 716 are loose. The rough
