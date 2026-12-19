@@ -9,7 +9,9 @@
  *  - on Windows' own the call starts the output's end: the event comes when the host lets go of the output, or 1,000 ms after the call or the kill at most
  *    (windowsPtyAgent.js:250-262 and windowsConoutConnection.js:109-115, both FLUSH_DATA_INTERVAL).
  * At a kill the call came first in 20 of 20 on real hosts in CI (run 50449139111): on Windows' own 19-41 ms after the kill and the event 52-70 ms after the
- * call; on the bundled one 1-2 ms after the kill and no event within 2.5 s (tests/unit/native/node-pty-exit-call.native.test.ts prints them).
+ * call; on the bundled one 1-2 ms after the kill and the event about 2.85 s after it in 8 of the 10 kills (not seen in the other 2, the last kill on each
+ * machine, where the test stopped looking), so a hold on the event would always run to its bound there (tests/unit/native/node-pty-exit-call.native.test.ts
+ * prints them).
  * So the code is the sign that the call has run, and the event is not. macOS and Linux: the event is the call's own (lib/unixTerminal.js:67-92).
  *
  * Reads the agent the terminal keeps (WindowsTerminal._agent, as pty-input-guard.ts and console-host-end.ts do). tests/unit/main/node-pty-exit-call.test.ts

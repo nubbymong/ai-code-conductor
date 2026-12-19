@@ -332,7 +332,8 @@ describe('an exit with no known code is not finished: node-pty\'s exit call is s
 })
 
 // The other order, Windows' own console host: the call runs a few ms after the kill, and 'exit' waits for the output to close, at most node-pty's own
-// 1,000 ms flush. On the bundled host no event came within 2.5 s of a kill (run 50449139111): a hold on 'exit' would run to its bound there.
+// 1,000 ms flush. On the bundled host the event came about 2.85 s after a kill in 8 of 10 (run 50449139111) and was not seen in the other 2: a hold on
+// 'exit' would always run to its bound there.
 describe('a terminal whose exit call has run holds nothing, whether or not its exit event has come', () => {
   it('answers null when node-pty has the code of every killed terminal already', () => {
     const r = run(undefined, true, { _agent: agentOf(1) })
