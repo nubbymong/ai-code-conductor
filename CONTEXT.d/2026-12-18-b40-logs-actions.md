@@ -39,7 +39,8 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
   written by main, exactly the lines Plain shows (`plainText`). An export reads the conversation in steps of 500
   rows (`EXPORT_STEP_ROWS`) with a `setImmediate` pause between them, so a page read waits behind at most one
   step; it is written as it goes to a new file beside the one it becomes (`.export-<hex>.part`, made with `wx`), which
-  gets its name by a rename only when it is whole, so a failure removes that new file and nothing else: the file the
+  gets its name by a rename only when it is whole and on the disk (synced: what it was exported for may be deleted
+  next), so a failure removes that new file and nothing else: the file the
   user picked to replace stays as it was (one that is read-only is refused before anything is read, and one in use on
   Windows fails at the rename, after the same short waits the app's other writes take; the press says Failed). The file
   name is the day, then the

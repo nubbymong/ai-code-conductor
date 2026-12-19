@@ -243,6 +243,63 @@ describe('Resume: what a new tab needs', () => {
   })
 })
 
+/** Every file opened from now on, as `change` makes its handle; what was there is put back by `off`. */
+function handles(change: (h: fsPromises.FileHandle, path: string) => void): { off: () => void } {
+  const real = fsPromises.open
+  const spy = vi.spyOn(fsPromises, 'open').mockImplementation((async (...a: Parameters<typeof real>) => {
+    const h = await real.apply(fsPromises, a)
+    change(h, String(a[0]))
+    return h
+  }) as typeof real)
+  return { off: () => spy.mockRestore() }
+}
+
+describe('an export is whole on the disk before it has its name', () => {
+  beforeEach(() => {
+    fake.places.set(1, place())
+    fake.rows.set(1, rowsOf(6))
+    fake.list = [{ conversationId: 1, title: 'Add a login form', firstTs: at(14, 9, 0) }]
+    ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(dir, 'out.md') })
+    ui.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [project] })
+  })
+  const ONE = { conversationId: 1, format: 'markdown' }
+  const ALL = { all: true, format: 'markdown' }
+
+  // Mutation to prove this can fail: leave out the sync, or put it after the close.
+  it.each([['one conversation', ONE], ['Export first and Export all', ALL]])('%s: synced after its last write, then closed, then named', async (_name, args) => {
+    const did: string[] = []
+    const h = handles((fh, path) => {
+      if (!path.endsWith('.part')) return
+      for (const what of ['write', 'sync', 'close'] as const) {
+        const real = fh[what].bind(fh) as (...a: unknown[]) => unknown
+        ;(fh as unknown as Record<string, unknown>)[what] = (...a: unknown[]) => { did.push(what); return real(...a) }
+      }
+    })
+    const rename = fsPromises.rename
+    const named = vi.spyOn(fsPromises, 'rename').mockImplementation((a, b) => { did.push('name'); return rename.call(fsPromises, a, b) })
+    try { expect(await invoke(IPC.LOGS2_EXPORT, args)).toEqual({ written: 1 }) } finally { h.off(); named.mockRestore() }
+    expect(did.slice(did.lastIndexOf('write') + 1)).toEqual(['sync', 'close', 'name'])
+  })
+
+  it('a sync that fails is an export that fails, and leaves nothing', async () => {
+    const h = handles((fh) => { fh.sync = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }) } })
+    try { await expect(invoke(IPC.LOGS2_EXPORT, ONE)).rejects.toThrow('full') } finally { h.off() }
+    expect(readdirSync(dir).sort()).toEqual(['project'])
+  })
+
+  // Mutation to prove this can fail: take a write for done whatever it says it wrote.
+  it('a write that takes a part of its bytes is carried on until all of them are there', async () => {
+    expect(await invoke(IPC.LOGS2_EXPORT, ONE)).toEqual({ written: 1 })
+    const whole = readFileSync(join(dir, 'out.md'), 'utf8')
+    const h = handles((fh) => {
+      const real = fh.write.bind(fh) as (b: Buffer, o: number, n: number, p: number | null) => Promise<unknown>
+      ;(fh as unknown as Record<string, unknown>).write = (data: string | Buffer, from = 0, length = Buffer.byteLength(data) - from, at: number | null = null) => real(Buffer.from(data as string), from, Math.ceil(length / 2), at)
+    })
+    try { expect(await invoke(IPC.LOGS2_EXPORT, ONE)).toEqual({ written: 1 }) } finally { h.off() }
+    expect(readFileSync(join(dir, 'out.md'), 'utf8')).toBe(whole)
+  })
+})
+
 describe('Export of one conversation', () => {
   const chosen = (name: string) => ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(dir, name) })
 

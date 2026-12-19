@@ -20,6 +20,7 @@ import { dialog, shell, clipboard, type BrowserWindow, type IpcMainInvokeEvent }
 import { z } from 'zod'
 import { randomBytes } from 'crypto'
 import { constants, promises as fsp } from 'fs'
+import type { FileHandle } from 'fs/promises'
 import { basename, dirname, extname, join, relative, resolve, isAbsolute } from 'path'
 import { renameWithRetryAsync } from '../atomic-write'
 import { IPC } from '../../shared/ipc-channels'
@@ -80,6 +81,11 @@ async function mayBeBundle(folder: string): Promise<boolean> {
 
 const isDivider = (r: LogRow): boolean => r.kind === 'relaunch' && r.idx < 0
 
+/** All of `bytes` into `fh`, after what is in it or from `at`: one write may take a part of them (a drive that is nearly full). */
+async function writeAll(fh: FileHandle, bytes: Buffer, at: number | null = null): Promise<void> {
+  for (let done = 0; done < bytes.length;) done += (await fh.write(bytes, done, bytes.length - done, at === null ? null : at + done)).bytesWritten
+}
+
 /** A file or folder of that name is already there. */
 const isExists = (err: unknown): boolean => (err as NodeJS.ErrnoException | null)?.code === 'EEXIST'
 
@@ -134,16 +140,17 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     let open = true
     try {
       let first = true
-      await fh.write(format === 'json' ? jsonHead(target.title, target.provider) : markdownHead(target.title))
+      await writeAll(fh, Buffer.from(format === 'json' ? jsonHead(target.title, target.provider) : markdownHead(target.title)))
       await eachLines(target.conversationId, harnessName, Date.now(), async (lines, rows) => {
         const text = format === 'json' ? jsonRows(rows, first) : markdownBody(lines)
         if (text === '') return
         first = false
-        await fh.write(text)
+        await writeAll(fh, Buffer.from(text))
       }, true)
       // Nothing of it was there to write (it was deleted since it was listed): a file with only its heading is no export.
       if (first) throw new Error('nothing to export')
-      if (format === 'json') await fh.write(JSON_TAIL)
+      if (format === 'json') await writeAll(fh, Buffer.from(JSON_TAIL))
+      await fh.sync() // on the disk before it has its name: what it was exported for may be deleted next (Export first)
       open = false
       await fh.close()
       await place(part)
