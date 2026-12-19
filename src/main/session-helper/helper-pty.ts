@@ -114,8 +114,10 @@ export interface HelperPtyDriver {
   hold(sid: string, label: string, abandoned: () => boolean): Promise<HolderRecord>
   /** Open a checked connection to a holder. */
   connect(record: HolderRecord): Promise<HolderConnection>
-  /** The terminal the usual way: node-pty with the spawn's own arguments. */
-  direct(): IPty
+  /** The terminal the usual way: node-pty with the spawn's own arguments. `answered`: whether the far machine answered the
+   *  start that failed (fallBack's), the value the tab's `back` or `gaveup` was said with, so a driver that only says why
+   *  names the control that word leaves live. */
+  direct(answered?: boolean): IPty
   /** True: `direct` starts no program, it only says why (a take-over of a
    *  session an update kept running, 2.1.3-beta.17), so the log says nothing
    *  is started, never that it starts the usual way. */
@@ -1993,7 +1995,7 @@ export class HelperPty implements IPty {
     if (this.ending) { this.finish(0); this.resolveEnded(); return }
     let inner: IPty
     try {
-      inner = this.driver.direct()
+      inner = this.driver.direct(answered)
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: the usual start failed too: ${(err as Error).message}`)
       this.finish(LOST_EXIT_CODE)

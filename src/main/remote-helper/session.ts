@@ -123,7 +123,7 @@ import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile } from './host-accounts'
+import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
@@ -2855,11 +2855,12 @@ export class RemoteDriver implements HelperPtyDriver {
     // tab still goes on (prepare), as for any refusal here.
     let profiles: readonly HostProfile[] | null
     try { profiles = await a.via.profiles() } catch { profiles = null }
-    const stopped = stoppedAccountText(profiles, a.profileId, a.aliases) ?? (await this.archivedAccountText(a, profiles))
+    // `accountsAnswered` is false until the read below: an account stopped here is refused with the machine not asked.
+    const stopped = stoppedAccountText(profiles, a.profileId, a.aliases, this.press(this.accountsAnswered)) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
     const accounts = await readMachineAccounts(ctx, m, a.via)
     this.accountsAnswered = accounts.ok
-    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases)
+    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered))
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
@@ -2881,7 +2882,7 @@ export class RemoteDriver implements HelperPtyDriver {
     let archived: ReadonlyArray<{ id: string; name?: string }>
     try { archived = await a.via.archived() } catch { return null }
     const it = archived.find((p) => p.id === a.profileId)
-    return it ? stoppedAccountText([...profiles, { ...it, stopped: true }], a.profileId, a.aliases) : null
+    return it ? stoppedAccountText([...profiles, { ...it, stopped: true }], a.profileId, a.aliases, this.press(this.accountsAnswered)) : null
   }
 
   /** The tab starts nothing for its account: its note, and the renderer's
@@ -3380,11 +3381,23 @@ export class RemoteDriver implements HelperPtyDriver {
     }
   }
 
-  direct(): IPty {
+  /**
+   * 2.1.3-beta.40: the control this tab's note names, the one rule for every note that names one. `answered` is whether the
+   * machine answered the start that failed: the value its error carries (FinalError, StartFailure) to HelperPty.fallBack,
+   * which says `back` or `gaveup` with it, and on `gaveup` the window holds back the Restart of a tab its machine keeps
+   * (renderer utils/keptLink.ts). So such a tab's note names Reconnect then, the one control that takes a press. Where the
+   * machine answered, its Restart is live; a tab its machine does not keep draws no Reconnect at all. Both: Restart.
+   */
+  private press(answered: boolean): NotePress {
+    return this.untilEnded && !answered ? 'Reconnect' : 'Restart'
+  }
+
+  direct(answered = false): IPty {
     const m = this.o.machine
     // 2.1.3-beta.39: a tab whose container could not be used says its state.
     if (this.containerRefused) return new NoticePty(this.containerRefused, this.o.spec.cols, this.o.spec.rows)
-    // 2.1.3-beta.20 section 3.1.7: a tab that started nothing for its account says only why, and its steps.
+    // 2.1.3-beta.20 section 3.1.7: a tab that started nothing for its account says only why, and its steps (the control they
+    // name is press's too, from the same `answered` its FinalError carries here: refuseForAccount).
     if (this.accountRefused) return new NoticePty(this.accountRefused.text, this.o.spec.cols, this.o.spec.rows)
     // A tab whose session the helper keeps never took the usual path
     // (2.1.3-beta.19; deleted in 2.1.3-beta.40): its note names only the steps that reach it again.
@@ -3396,15 +3409,10 @@ export class RemoteDriver implements HelperPtyDriver {
       ? ''
       : this.o.account?.signIn
         ? 'Press Check on the Machines page, then choose Sign in on this machine again.'
-        : this.untilEnded
-          // 2.1.3-beta.40 (issue 805, review MAJOR 1): a tab kept until it is ended draws Reconnect, the re-attach
-          // and, once this start ends with nothing started (a Reconnect that found the machine still down), the one
-          // control that takes a press: its Restart is held back, so the note names Reconnect.
-          ? 'Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.'
-          // 2.1.3-beta.25 phase 2: a provider with no usual SSH path names
-          // none; 2.1.3-beta.38 (the remote cutover): no tab names one, as
-          // the remote sessions switch that chose it is gone.
-          : 'Press Check on the Machines page, then Restart.'
+        // 2.1.3-beta.25 phase 2: a provider with no usual SSH path names
+        // none; 2.1.3-beta.38 (the remote cutover): no tab names one, as
+        // the remote sessions switch that chose it is gone.
+        : `Press Check on the Machines page, then ${this.press(answered)}${this.untilEnded ? '; a session it keeps there is listed on that page, with End.' : '.'}`
     return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 
