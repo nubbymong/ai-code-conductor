@@ -301,13 +301,18 @@ pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
 pub const PICTURE_CAP: &str = picture::CAP;
 /// The one capability each system offers for its own part of the picture,
 /// at the same place in `HOLDER_CAPS` on every system: Linux's `wayland`
-/// (the Codex socket), Windows' `clipboard`, and the Mac's `picture`.
+/// (the Codex socket), Windows' `clipboard`, and the Mac's `picture`. The
+/// helper is built for those three systems only, and `picture::OFFERED` is
+/// true on exactly the one whose capability this is `picture` (a build for
+/// any other system stops here, so it never claims what it cannot do).
 #[cfg(target_os = "linux")]
 pub const SYSTEM_CAP: &str = WAYLAND_CAP;
 #[cfg(windows)]
 pub const SYSTEM_CAP: &str = CLIPBOARD_CAP;
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
 pub const SYSTEM_CAP: &str = PICTURE_CAP;
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+compile_error!("the helper is built for Linux, macOS and Windows: another system has no part in picture.rs and no capability of its own in HOLDER_CAPS");
 /// The capability that allows the session's sudo asks (from 2.1.3-beta.26;
 /// `sudo.rs`): `sudo.ask` from a connection that acked it
 /// without `local` (the asker mode's), passed to the connection attached to
@@ -2446,7 +2451,7 @@ impl Serve {
             let prepared = *lock(&self.picture_why);
             picture::ready(re, prepared)?;
             let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
-            let ticket = self.turn.take(conn.id, put.id, Instant::now())?;
+            let ticket = self.turn.take(conn.id, put.id)?;
             return Upload::begin_unnamed(put, dir, slot, ticket);
         }
         let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
@@ -3534,7 +3539,7 @@ mod tests {
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox", "health", "usage"]);
         #[cfg(windows)]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo", "inbox", "health", "usage"]);
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
@@ -3965,7 +3970,7 @@ mod tests {
     #[test]
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(target_os = "macos")]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![PICTURE_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };

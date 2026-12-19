@@ -18,8 +18,8 @@
 //! `pictures` and the app's `file.done` (which they have no turn to end).
 //!
 //! The Mac part. Nobody signed in at the Mac's desktop has no clipboard, and
-//! the holder does not load the pasteboard service to make one (design
-//! section 4): a look-up of the service in the holder's own bootstrap, before
+//! the holder does not load the pasteboard service to make one (ADR-032, the
+//! 2.1.3-beta.41 amendment): a look-up of the service in the holder's own bootstrap, before
 //! any byte is asked for, says so (`signed-out`). The picture never has a
 //! name: the upload's partial file is made in the session's own folder and
 //! its name removed before the first byte, and the holder starts itself once
@@ -57,8 +57,8 @@
 //!
 //! Unsafe code: on a Mac only, the calls the writer cannot make otherwise:
 //! the service look-up, loading the two libraries, and sending the
-//! Objective-C messages. Each block holds one call and says why it is sound
-//! (`// SAFETY:`); `tests/unsafe_notes.rs` keeps that so. Nothing here
+//! Objective-C messages. Each block holds one call or one short run of them
+//! and says why it is sound (`// SAFETY:`); `tests/unsafe_notes.rs` keeps that so. Nothing here
 //! unwraps anything that came from the wire.
 #![allow(unsafe_code)]
 
@@ -571,7 +571,7 @@ impl Turn {
     /// and before a byte. `busy` when another holder (or another turn
     /// of this account) holds it; the same session may take it again. The
     /// ticket ends the turn when it is dropped before `Ticket::stored`.
-    pub fn take(self: &Arc<Turn>, conn: u64, put: u64, _now: Instant) -> Result<Ticket, Refusal> {
+    pub fn take(self: &Arc<Turn>, conn: u64, put: u64) -> Result<Ticket, Refusal> {
         let re = Some(put);
         let mut st = locked(&self.state);
         if st.open {
@@ -1220,7 +1220,7 @@ mod tests {
             let run = Run::new("lock");
             let a = Turn::new(run.0.clone());
             let b = Turn::new(run.0.clone());
-            let ticket = a.take(2, 8, at(0)).expect("the first turn");
+            let ticket = a.take(2, 8).expect("the first turn");
             // Which place the runner's system allowed: recorded for the report.
             let kind = a.lock_kind().expect("held");
             {
@@ -1234,10 +1234,10 @@ mod tests {
                     }
                 }
             }
-            assert!(busy(b.take(2, 8, at(0))), "a second holder on the account took the turn");
+            assert!(busy(b.take(2, 8)), "a second holder on the account took the turn");
             drop(ticket);
             assert!(!a.held(), "a refused or closed upload frees the turn at once");
-            assert!(b.take(2, 8, at(0)).is_ok(), "the turn is free again");
+            assert!(b.take(2, 8).is_ok(), "the turn is free again");
         }
 
         #[test]
@@ -1246,18 +1246,18 @@ mod tests {
             let run = Run::new("fallback");
             let a = Turn::with(run.0.clone(), How::FileOnly);
             let b = Turn::with(run.0.clone(), How::FileOnly);
-            let t = a.take(2, 8, at(0)).expect("the first turn");
+            let t = a.take(2, 8).expect("the first turn");
             assert_eq!(a.lock_kind(), Some(LockKind::File));
             let lock = run.0.join(LOCK_FILE);
             assert_eq!(fs::metadata(&lock).unwrap().permissions().mode() & 0o777, 0o600);
-            assert!(busy(b.take(2, 8, at(0))));
+            assert!(busy(b.take(2, 8)));
             drop(t);
-            let held = b.take(2, 8, at(0)).expect("the turn is free again");
+            let held = b.take(2, 8).expect("the turn is free again");
             // Never removed: it stays while it is held and after the turn ends.
             assert!(lock.exists());
             drop(held);
             assert!(lock.exists());
-            assert!(Turn::with(run.0.clone(), How::FileOnly).take(2, 8, at(0)).is_ok(), "the file is taken again");
+            assert!(Turn::with(run.0.clone(), How::FileOnly).take(2, 8).is_ok(), "the file is taken again");
         }
 
         #[test]
@@ -1268,14 +1268,14 @@ mod tests {
             fs::write(&elsewhere, b"x").unwrap();
             std::os::unix::fs::symlink(&elsewhere, run.0.join(LOCK_FILE)).unwrap();
             let t = Turn::with(run.0.clone(), How::FileOnly);
-            assert_eq!(t.take(2, 8, at(0)).err().map(|e| e.code), Some(CODE_IO), "a link was followed");
+            assert_eq!(t.take(2, 8).err().map(|e| e.code), Some(CODE_IO), "a link was followed");
             fs::remove_file(run.0.join(LOCK_FILE)).unwrap();
             fs::write(run.0.join(LOCK_FILE), b"").unwrap();
             fs::set_permissions(run.0.join(LOCK_FILE), fs::Permissions::from_mode(0o666)).unwrap();
-            assert_eq!(t.take(2, 8, at(0)).err().map(|e| e.code), Some(CODE_IO), "a file open to others was used");
+            assert_eq!(t.take(2, 8).err().map(|e| e.code), Some(CODE_IO), "a file open to others was used");
             // A run folder open to others is refused as a whole.
             fs::set_permissions(&run.0, fs::Permissions::from_mode(0o755)).unwrap();
-            assert_eq!(Turn::new(run.0.clone()).take(2, 8, at(0)).err().map(|e| e.code), Some(CODE_IO));
+            assert_eq!(Turn::new(run.0.clone()).take(2, 8).err().map(|e| e.code), Some(CODE_IO));
         }
 
         #[test]
@@ -1283,13 +1283,13 @@ mod tests {
             let run = Run::new("thirty");
             let a = Turn::new(run.0.clone());
             let b = Turn::new(run.0.clone());
-            a.take(2, 8, at(0)).unwrap().stored(at(10));
+            a.take(2, 8).unwrap().stored(at(10));
             // A link closed after file.stored changes nothing: there is nothing to close here.
             a.tick(at(10) + TURN_AFTER_STORED - Duration::from_millis(1));
-            assert!(a.held() && busy(b.take(2, 8, at(0))));
+            assert!(a.held() && busy(b.take(2, 8)));
             a.tick(at(10) + TURN_AFTER_STORED);
             assert!(!a.held());
-            assert!(b.take(2, 8, at(0)).is_ok());
+            assert!(b.take(2, 8).is_ok());
             assert_eq!(TURN_RELEASE, Duration::from_secs(30));
             assert!(TURN_TEST < Duration::from_secs(30));
         }
@@ -1300,15 +1300,15 @@ mod tests {
             let a = Turn::new(run.0.clone());
             let b = Turn::new(run.0.clone());
             // Connection 6 sends picture 8.
-            let t = a.take(6, 8, at(0)).unwrap();
+            let t = a.take(6, 8).unwrap();
             assert!(!a.done(6, 8, at(1)), "ended while the upload is open");
             t.stored(at(2));
             assert!(!a.done(4, 8, at(3)), "another connection ended it");
             assert!(!a.done(6, 10, at(3)), "another picture's done ended it");
-            assert!(busy(b.take(2, 8, at(3))));
+            assert!(busy(b.take(2, 8)));
             assert!(a.done(6, 8, at(3)));
             assert!(!a.held());
-            assert!(b.take(2, 8, at(3)).is_ok());
+            assert!(b.take(2, 8).is_ok());
         }
 
         #[test]
@@ -1317,21 +1317,21 @@ mod tests {
             let a = Turn::new(run.0.clone());
             let b = Turn::new(run.0.clone());
             // A first picture, stored at 0: its turn lasts until TURN_AFTER_STORED.
-            a.take(6, 8, at(0)).unwrap().stored(at(0));
+            a.take(6, 8).unwrap().stored(at(0));
             let first_end = at(0) + TURN_AFTER_STORED;
             // Its key showed no placeholder, and a retry in the same session is
             // refused or fails 1 s later: the earlier end comes back, not an
             // end at once, so the first picture is still protected.
-            let retry = a.take(6, 10, at(1)).expect("the same session takes the turn again");
+            let retry = a.take(6, 10).expect("the same session takes the turn again");
             retry.failed(at(1));
             assert!(a.held(), "a refused retry freed the turn the first picture still needed");
-            assert!(busy(b.take(2, 8, at(1))));
+            assert!(busy(b.take(2, 8)));
             a.tick(first_end);
             assert!(!a.held());
             // A retry that is stored starts a new end, from its own time.
             let b2 = Turn::new(run.0.clone());
-            b2.take(6, 8, at(0)).unwrap().stored(at(0));
-            b2.take(6, 10, at(2)).unwrap().stored(at(2));
+            b2.take(6, 8).unwrap().stored(at(0));
+            b2.take(6, 10).unwrap().stored(at(2));
             b2.tick(first_end);
             assert!(b2.held(), "a stored retry did not start a new end");
             b2.tick(at(2) + TURN_AFTER_STORED);
@@ -1342,8 +1342,8 @@ mod tests {
         fn a_failed_retry_after_the_earlier_end_has_passed_frees_the_turn() {
             let run = Run::new("late");
             let a = Turn::new(run.0.clone());
-            a.take(6, 8, at(0)).unwrap().stored(at(0));
-            let retry = a.take(6, 10, at(1)).unwrap();
+            a.take(6, 8).unwrap().stored(at(0));
+            let retry = a.take(6, 10).unwrap();
             // The earlier end passes while the retry's upload is open: nothing frees it then.
             a.tick(at(0) + TURN_AFTER_STORED + Duration::from_secs(5));
             assert!(a.held(), "the turn was freed under an open upload");
@@ -1355,10 +1355,10 @@ mod tests {
         fn one_upload_at_a_time_is_the_turns_too() {
             let run = Run::new("open");
             let a = Turn::new(run.0.clone());
-            let t = a.take(6, 8, at(0)).unwrap();
-            assert!(busy(a.take(6, 10, at(0))), "a second upload while one is open");
+            let t = a.take(6, 8).unwrap();
+            assert!(busy(a.take(6, 10)), "a second upload while one is open");
             drop(t);
-            assert!(a.take(6, 10, at(0)).is_ok());
+            assert!(a.take(6, 10).is_ok());
         }
 
         /// The lock is taken on the folder; the file is only for a system that
@@ -1435,17 +1435,17 @@ mod tests {
             let a = Turn::new(run.0.clone());
             let b = Turn::new(run.0.clone());
             // The link is cut during a slow writer: the upload is dropped.
-            let t = a.take(6, 8, at(0)).unwrap();
+            let t = a.take(6, 8).unwrap();
             let guard = a.writer();
             drop(t);
             assert!(a.held(), "freed while a writer was alive");
-            assert!(busy(b.take(2, 8, at(0))));
+            assert!(busy(b.take(2, 8)));
             // The end is time too: a stored turn whose end passes under a writer.
             // The writer ends, and the turn nobody waits for goes with it.
             drop(guard);
             assert!(!a.held(), "the turn stayed after its writer ended and nothing waited for it");
             let c = Turn::new(run.0.clone());
-            c.take(6, 8, at(0)).unwrap().stored(at(0));
+            c.take(6, 8).unwrap().stored(at(0));
             let guard = c.writer();
             c.tick(at(0) + TURN_AFTER_STORED + Duration::from_secs(1));
             assert!(c.held(), "the clock freed the turn under a writer");

@@ -1076,7 +1076,7 @@ mod tests {
 
         impl Rig {
             fn begin(&self, name: &str, bytes: &[u8]) -> Upload {
-                let ticket = self.turn.take(2, 2, Instant::now()).expect("the turn");
+                let ticket = self.turn.take(2, 2).expect("the turn");
                 Upload::begin_unnamed(put_of(name, bytes), &self.dir, self.slot.take().expect("the slot"), ticket).expect("an upload")
             }
 
@@ -1183,7 +1183,7 @@ mod tests {
             let bytes = png(1000);
             let mut put = put_of("paste-1.png", &bytes);
             put.sha256 = digest(b"another");
-            let ticket = r.turn.take(2, 2, Instant::now()).unwrap();
+            let ticket = r.turn.take(2, 2).unwrap();
             let mut up = Upload::begin_unnamed(put, &r.dir, r.slot.take().unwrap(), ticket).unwrap();
             r.send(&mut up, &bytes);
             assert_eq!(code(up.finish_unnamed(|_, _| panic!("a picture with a bad hash was delivered"))), CODE_BAD_FIELD);
