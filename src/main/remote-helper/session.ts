@@ -257,6 +257,12 @@ export function hostClipboardPaste(m: Pick<RemoteMachineRecord, 'flavour'>, cli:
  *  words, after "Image paste is not available in this tab: ". */
 export const HOST_CLIPBOARD_OLD_HELPER = 'the session helper on that machine is from an earlier version of the app, which does not put a picture on that machine\'s clipboard. Press Check on the Machines page to update it, then Restart this tab'
 
+/** 2.1.3-beta.40 (issue 813): why a Mac's tab has no image paste, in the paste hint's words (after "Image paste is not
+ *  available in this tab: "). The session helper has no way yet to put a picture where the CLI on a Mac reads it, so a
+ *  paste or a Snap sends and types nothing; the route for it is a later version's. Not one of the socket's reasons, and
+ *  no Check or Restart: nothing there helps. */
+export const HOST_CLIPBOARD_MAC = 'the session helper does not paste pictures into a Mac yet'
+
 /**
  * The clipboard stand-in's folder for a launch, `<session folder>/bin`, when
  * the launch asks for the stand-in, machine `m` is a Linux host (where Claude
@@ -3690,7 +3696,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  (the paste hint's line); undefined otherwise. */
   get pasteNotAvailable(): string | undefined {
     // 2.1.3-beta.30 (lane L8 part 2): or its Windows machine's clipboard.
-    const why = this.driver.waylandReady || this.driver.hostClipboardReady ? undefined : this.driver.waylandWhy ?? this.driver.hostClipboardWhy
+    // 2.1.3-beta.40 (issue 813): or a Mac, where nothing serves it yet and no reason was read.
+    const why = this.driver.waylandReady || this.driver.hostClipboardReady
+      ? undefined
+      : this.driver.waylandWhy ?? this.driver.hostClipboardWhy ?? (!this.pasteStandIn && this.o.machine.os === 'Darwin' ? HOST_CLIPBOARD_MAC : undefined)
     return why === undefined ? undefined : `Image paste is not available in this tab: ${why}.`
   }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
