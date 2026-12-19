@@ -118,7 +118,7 @@ run again on resume. The changelog line says so.
 
 ### The quit time now
 
-Job "Quit exit question, real Claude Code (windows-2025)", all four cases green in each run, ms from the quit's
+Job "Quit exit question, real Claude Code (windows-2025)" (named Quit with background work, real Claude Code (windows-2025) since QWARN40, whose cases pin three keys and no Enter), all four cases green in each run, ms from the quit's
 start to the process's exit. Run 50245461821 (head 9033436ef) is this lane's own; run 50299732429 (head
 ec03119b1) is the aggregate's, after the check's changes (the screen read count, the app's status line and hook
 set for the background shell case):
