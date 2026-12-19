@@ -275,7 +275,8 @@ export function onQuitGone(proc: IPty, wait: () => void): void {
 }
 
 /** 2.1.3-beta.40 (QSTALL40): how long the will-quit hold waits at most for node-pty's exit calls of the terminals the quit killed. A program node-pty
- *  never reports must not hold a quit, so the hold lets go at this bound, the session helper's own wait (1.5 s) being the longer. */
+ *  never reports must not hold a quit, so the hold lets go at this bound, the session helper's own wait (1.5 s) being the longer. Measured in CI (run
+ *  50449139111, 11 held closes): the calls came 43-322 ms after their kills, and no quit was held longer than 224 ms. */
 export const KILLED_END_WAIT_MS = 1_000
 /** How often the hold looks whether those calls have run (nothing tells it: node-pty says only its exit event, which is another moment). */
 export const KILLED_END_LOOK_MS = 10
@@ -312,8 +313,8 @@ function exitCallOver(end: ProcessEnd): boolean { return exitCallRan(end.proc) ?
  * Why: node-pty reports a Windows process's end from a thread of its own, queued as a call into JS. A shell that ends just as the app quits has its
  * call run while Node frees its environment, when JS can no longer run; the call fails, node-addon-api's rethrow fails too, and the process aborts
  * (exit code c0000409; the same stack in two dumps of one Snap run and a third close of the next). The app cannot change node-pty's C++, so it keeps
- * Node's teardown from starting while such a call is still to come. The exit EVENT does not say that (node-pty-exit-call.ts): on the bundled console
- * host it can come before the call, on Windows' own up to a second after it. So a terminal is over when its call has run, whatever its event did.
+ * Node's teardown from starting while such a call is still to come. The exit EVENT does not say that (node-pty-exit-call.ts): it can come
+ * before the call or long after it. So a terminal is over when its call has run, whatever its event did.
  *
  * Not waited for: a terminal that runs through the session helper (`throughHelper`, or process id 0 for a remote machine's): its holder reports its end,
  * within the session helper's own wait, and node-pty has no call of its own for it; and one whose code cannot be read and whose exit cannot be heard (no

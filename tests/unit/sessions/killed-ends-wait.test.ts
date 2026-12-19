@@ -7,8 +7,9 @@
 // promise the will-quit hold waits on, or null when nothing is left to wait for, and is bounded.
 //
 // What it waits for is the exit CALL, not the 'exit' event (round 3): node-pty keeps the code its exit call brings, and emits 'exit' when the
-// terminal's output closes, which can come before the call (its bundled console host: an exit with no known code) or up to a second after it
-// (Windows' own). So a terminal is over when node-pty has its code; only one whose code cannot be read is over at its 'exit'.
+// terminal's output closes, which can come before the call (its bundled console host: an exit with no known code) or after it. In CI the calls of the
+// terminals a quit killed came 43-322 ms after their kills, and the longest of 11 held closes was held 224 ms (run 50449139111). So a terminal
+// is over when node-pty has its code; only one whose code cannot be read is over at its 'exit'.
 //
 // Real session directory and real process-gone; the process table and the log are the stand-ins. No provider, no window, no process.
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -331,7 +332,7 @@ describe('an exit with no known code is not finished: node-pty\'s exit call is s
 })
 
 // The other order, Windows' own console host: the call runs a few ms after the kill, and 'exit' waits for the output to close, at most node-pty's own
-// 1,000 ms flush. A hold on 'exit' ran to 0.86 s in one close of run 50340048694 for a call that had long run.
+// 1,000 ms flush. On the bundled host no event came within 2.5 s of a kill (run 50449139111): a hold on 'exit' would run to its bound there.
 describe('a terminal whose exit call has run holds nothing, whether or not its exit event has come', () => {
   it('answers null when node-pty has the code of every killed terminal already', () => {
     const r = run(undefined, true, { _agent: agentOf(1) })
