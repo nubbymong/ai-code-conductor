@@ -9,8 +9,8 @@ on Windows that takes a hook event from four processes (Git's launcher, Git's ba
 console host) to two, and on macOS and Linux from two to one. Anything else keeps the command string
 byte for byte: a Claude Code the app has not read yet, one that does not read as a version, an older one,
 and a container tab (its Claude Code is the container's own). A Claude Code before 2.1.139 does not know
-`args`: it would start the helper with no mode, which exits 2 and refuses every tool call, so the program
-form is written only for a version known to be at least that floor (`HOOK_ARGS_MIN_CLAUDE`,
+`args`: it would start the helper with no mode, which ends with 1, so its events would be lost (a helper from
+before beta.40 ends with 2, which refuses every tool call), and the program form is written only for a version known to be at least that floor (`HOOK_ARGS_MIN_CLAUDE`,
 `helper-hook-commands.ts`; `compareVersions` counts a text that is no version as older than all).
 The status line command and the other provider's hook path are not touched.
 
@@ -82,8 +82,10 @@ host is its record's, so a host whose Claude Code was downgraded after its last 
 program form it cannot read: the Check refreshes the record. The local side has the same window:
 `peekClaudeCliVersion` keeps the version it first read for the whole run (`ensureClaudeCliVersion` returns
 at once when it holds one), so a Claude Code downgraded below 2.1.139 while the app runs (after the run read 2.1.278 or later) gets a held tab the
-program form from a CLI that does not know `args` (the helper starts with no mode and exits 2, which refuses
-every tool call on macOS and Linux; on Windows the path fails in bash with 127 and the events are lost).
+program form from a CLI that does not know `args`. The events are then lost and no tool call is refused: the helper
+started with no mode ends with 1 (it ended with 2 until this beta), and on Windows the path fails in bash with 127. The
+version is also read only from Claude Code's own line of `--version` (`parseClaudeCliVersion`), so a version another
+program printed first is not taken for it, and a text with no such line is a version not known: the shell form.
 **Decided at the merge (the orchestrator):** `HOOK_ARGS_MIN_CLAUDE` is the larger of 2.1.139 and the app's
 proved minimum (`CLAUDE_MIN_MANAGED_CLI_VERSION`, 2.1.278: the app's preflight blocks versions under it and the
 real CLI is run in CI at 2.1.278 and at the newest only), so a Claude Code between the two, which knows `args` by
@@ -186,7 +188,7 @@ change no number and no code the run measured.**
 - Promise P8 on the new route: the real-CLI case now has the program print, for a prompt only, the one line the hook mode prints to hand decisions over, and the stand-in model says whether it reached the model
   (`tests/integration/hook-handover-lib.ts`; the stand-in's `watch` option, test-only code). In a prove-red dispatch the program prints nothing and the check goes red naming itself.
 - The boot sweep's tests write a file with both forms.
-- `HOOK_ARGS_MIN_CLAUDE` was not changed by the fix round (a constant the plan names); it was changed at the merge, by the orchestrator's decision (see the defaults). The hook mode's own answer to a start with no mode (exit 0 instead of 2) is PR 2's.
+- `HOOK_ARGS_MIN_CLAUDE` was not changed by the fix round (a constant the plan names); it was changed at the merge, by the orchestrator's decision (see the defaults). A start of the helper with no mode ends with 1 instead of 2 since the fixes of the release's review.
 
 **What the merge changed (the recheck's findings and the orchestrator's rulings).**
 - `HOOK_ARGS_MIN_CLAUDE` is 2.1.278, the larger of 2.1.139 and the app's proved minimum (see the defaults); the What's New line and `CHANGELOG.md` say 2.1.278.

@@ -210,8 +210,9 @@ export const HELPER_HOOK_TIMEOUT_SECS = 10
  * processes (Git's launcher, Git's bash, the helper and its console host) to
  * two (the helper and its console host); on macOS and Linux from two to one. A
  * Claude Code before it does not know `args`: it would start the helper with no
- * mode, which exits 2 and REFUSES every tool call, so the program form is
- * written only for a version known to be at least this one.
+ * mode, which ends with 1, so the session's events would be lost (a helper from
+ * before 2.1.3-beta.40 ends with 2, which REFUSES every tool call), and the
+ * program form is written only for a version known to be at least this one.
  *
  * The larger of two floors: 2.1.139, the first Claude Code that starts a hook
  * from `command` and `args` (its documentation), and 2.1.278, the oldest Claude
