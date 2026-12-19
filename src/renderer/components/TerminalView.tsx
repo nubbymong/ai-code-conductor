@@ -67,7 +67,7 @@ import { createGeometryResync, type GeometryResync } from './terminal/geometryRe
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
-import { tabRunStamp } from './TabToast'
+import { tabRunStamp, sessionRunStamp } from './TabToast'
 import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
@@ -186,7 +186,12 @@ interface Props {
  * its partner's) lost again within a minute, so nothing started it again
  * (utils/heldTerminalLost.ts): its tab's toast says Disconnected (tone error,
  * the unplugged mark), with Reconnect, until it is answered or a Restart of
- * the tab resolves it (its run, TabToast tabRunStamp). Reconnect is the tab's
+ * the tab resolves it (its run, TabToast tabRunStamp). The toast of the tab's
+ * own terminal is raised on the session's run alone (sessionRunStamp), as the
+ * Disconnected of utils/keptLink.ts and utils/heldLink.ts is: a restart of its
+ * partner terminal does not resolve it while its own terminal is still lost.
+ * A partner terminal's own toast keeps the whole run, because Reconnect
+ * restarts that partner, which must resolve it. Reconnect is the tab's
  * own Restart of that terminal, the start its first loss had: a partner's
  * alone, a session's leaving a partner that runs running. No More menu, as
  * the approved mockup draws it (review MINOR, fix round 1): the words of the
@@ -213,7 +218,7 @@ function raiseDisconnected(ptyId: string, sentence: string): void {
     icon: 'off',
     ms: null,
     origin: 'lost',
-    run: tabRunStamp(tab),
+    run: partnerOf === null ? sessionRunStamp(tab) : tabRunStamp(tab),
     action: { label: TOAST_WORDS.reconnect, run: reconnect },
   })
 }
