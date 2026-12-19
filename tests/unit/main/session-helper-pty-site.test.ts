@@ -95,10 +95,13 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     // The Claude Code start: one spawn, in the same folder, size and options,
     // for the shell its launch line is typed into, as before, and
     // for Claude Code itself with its exact command line, started
-    // directly on Windows. Each of the two calls it.
+    // directly on Windows. Each of the two calls it, the shell at one of two
+    // moments: at once, or, when its opening text is cut to the room its line
+    // has, once that line is built.
     expect(claudeLaunch).toMatch(/claudeLaunchedAt = Date\.now\(\)\n\s+const started = spawnAgentPty\(\{ sessionId, kind: 'claude' \}, file, args, \{\n\s+name: 'xterm-256color',\n\s+cols,\n\s+rows,\n\s+cwd: claudeCwd,\n\s+env,\n\s+useConpty: true\n\s+\}\)/)
-    expect(claudeLaunch.match(/startClaudePty\(/g)).toHaveLength(2)
-    expect(claudeLaunch).toContain('const shellPty = startWay.direct ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)\n')
+    expect(claudeLaunch.match(/startClaudePty\(/g)).toHaveLength(3)
+    expect(claudeLaunch).toContain('const shellPty = startWay.direct || fitsText ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)\n')
+    expect(claudeLaunch).toContain('ptyProcess = shellPty ?? startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)\n')
     expect(claudeLaunch).toContain('ptyProcess = startClaudePty(direct.file, direct.args, direct.env)\n')
     // The Codex start: its exact command line when there is one, and the
     // ConPTY choice's own options (spawnCodexPty is called with the bundled
