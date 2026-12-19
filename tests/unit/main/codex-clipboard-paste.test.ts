@@ -286,3 +286,47 @@ describe('what the rule never writes', () => {
     }
   })
 })
+
+// Lane MACP41 (stage 2, issue 813): on a tab through the session helper on another machine the key is
+// not typed: it goes through the one-use press of the picture just stored (session-helper/picture-press.ts),
+// which writes it to the connection that got `file.stored`, or says it could not. The placeholder wait
+// starts once the key is written; the sentence and Enter go as before.
+describe('the key through a press (a tab on another machine)', () => {
+  it('with a press: the key is pressed, never typed by the rule; the sentence and Enter go through write as before', async () => {
+    const s = sim()
+    const rule: string[] = []
+    const pressed: string[] = []
+    const deps: Deps = { ...s.deps, write: (d) => { rule.push(d); s.deps.write(d) } }
+    const pressKey = async (k: string) => { pressed.push(k); s.deps.write(k); return 'sent' as const }
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, { ...OPTS, pressKey })).toEqual({ outcome: 'sent' })
+    expect(pressed).toEqual([ESC_V])
+    expect(rule).toEqual([` ${SENTENCE}`, ENTER])
+  })
+
+  it('the placeholder wait starts once the key is written, not when it was handed over', async () => {
+    const s = sim()
+    // The press waits 3 s behind a ping; the wait is 1 s from the key being written.
+    const pressKey = async (k: string) => { await s.deps.sleep(3_000); s.deps.write(k); return 'sent' as const }
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, s.deps, { readyWaitMs: 5_000, placeholderWaitMs: 1_000, pressKey })).toEqual({ outcome: 'placeholder' })
+  })
+
+  it('a key that expired (past its window) is never typed: busy, nothing written', async () => {
+    const s = sim()
+    const pressKey = async () => 'expired' as const
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, { ...OPTS, pressKey })).toEqual({ outcome: 'busy' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('a link that changed before the key: not connected, nothing written', async () => {
+    const s = sim()
+    const pressKey = async () => 'link-changed' as const
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, { ...OPTS, pressKey })).toEqual({ outcome: 'not-connected' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('without a press the key is typed as it was', async () => {
+    const s = sim()
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sent' })
+    expect(datas(s.writes)[0]).toBe(ESC_V)
+  })
+})

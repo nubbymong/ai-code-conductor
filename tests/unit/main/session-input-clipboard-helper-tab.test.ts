@@ -133,3 +133,48 @@ describe('a tab through the session helper on its machine', () => {
     expect(h.asks.every((a) => a.sessionId === id && a.mode === 'read')).toBe(true)
   })
 })
+
+// Lane MACP41 (stage 2, issue 813): the door is handed the picture's one-use press; the Claude Code
+// package presses the key through it (never through the write port), reads the placeholder from the
+// moment the key is written, and types the sentence and Enter as before.
+describe('a tab on another machine: the key through the press of the picture just stored', () => {
+  const pressOf = (_run: FakeRun, outcome: 'sent' | 'expired' | 'link-changed', log: string[]) => ({
+    press: async (key: string) => { log.push(key); return outcome },
+    settle: () => false,
+    done: () => {},
+  })
+
+  it('the key is pressed through the press, not written; the sentence and Enter go through the write port', async () => {
+    const { id, run } = helperTab()
+    const pressed: string[] = []
+    h.screens.set(id, [prompt(0), prompt(0), prompt(1)])
+    const result = await settle(input.pasteFromClipboard(id, CTRL_V, SENTENCE, pressOf(run, 'sent', pressed) as never))
+    expect(result).toEqual({ outcome: 'sent' })
+    expect(pressed).toEqual([CTRL_V])
+    expect(datas(run)).toEqual([` ${SENTENCE}`, '\r'])
+  })
+
+  it('a press from the terminal: the key pressed, nothing more typed', async () => {
+    const { id, run } = helperTab()
+    const pressed: string[] = []
+    h.screens.set(id, [prompt(1), prompt(2)])
+    expect(await settle(input.pasteFromClipboard(id, CTRL_V, null, pressOf(run, 'sent', pressed) as never))).toEqual({ outcome: 'placeholder' })
+    expect(pressed).toEqual([CTRL_V])
+  })
+
+  it('a key past its window: busy, and nothing typed', async () => {
+    const { id, run } = helperTab()
+    const pressed: string[] = []
+    h.screens.set(id, [prompt(0)])
+    expect(await settle(input.pasteFromClipboard(id, CTRL_V, SENTENCE, pressOf(run, 'expired', pressed) as never))).toEqual({ outcome: 'busy' })
+    expect(datas(run)).toEqual([])
+  })
+
+  it('a link that changed before the key: not connected, and nothing typed', async () => {
+    const { id, run } = helperTab()
+    const pressed: string[] = []
+    h.screens.set(id, [prompt(0)])
+    expect(await settle(input.pasteFromClipboard(id, CTRL_V, SENTENCE, pressOf(run, 'link-changed', pressed) as never))).toEqual({ outcome: 'not-connected' })
+    expect(datas(run)).toEqual([])
+  })
+})
