@@ -70,5 +70,20 @@ session's picture").
 - `no-reader` from a real launch, `pictures` acted on by anything, Windows and Linux behind `picture`, the app's use of
   the capability or of `file.done`: stage 2 and later.
 - No helper version bump: Cargo.toml still says 0.4.0 while this feature's docs and comments say 0.5.0.
-- The ADR-009 adversarial pass and the independent double review are still to run before merge; the threat-model
-  document's rows are not yet updated.
+- The ADR-009 adversarial pass is still to run before merge. The independent review of this stage is answered below.
+
+### The independent review of this stage, and what closed each point
+
+- The turn is settled after `file.stored` is written, not before: a link cut while the writer ran now ends the turn
+  with the writer (`Ticket::failed`) instead of keeping it a whole turn. Test: `mac::a_link_cut_during_a_slow_writer_does_not_free_the_turn_under_it`
+  (its first version failed on a Mac runner, 7.8 s kept after the cut), and the unit tests `a_delivered_picture_keeps_the_turn_only_once_its_answer_is_written`
+  and `a_delivered_picture_whose_ticket_is_let_go_ends_the_turn_as_a_failed_answer`.
+- The file lock is taken only where the system refuses a lock on the folder; a folder that changed meanwhile is tried
+  again, then `io`, and the file lock checks the folder again after its lock (4 tests in `picture::tests::turns`).
+- A writer that fails is answered `signed-out` when the pasteboard service is gone by then, else `io` with its fixed text
+  (`delivery_for`, 2 unit tests).
+- The two slow-writer tests wait for the writer process by its parent (helpers `writer_of`, `the_writer_of`), not by a fixed sleep.
+- ADR-032 carries the ruling on the no-desktop case with its five reasons and the probe runs; the threat model has the
+  Mac writer and the turn; the protocol and the ADR say the key window is 15 to 30 s.
+- Small: `Turn::take` lost its unused clock, `SYSTEM_CAP` names macOS (a build for any other system stops at compile
+  time), the module note says one call or one short run of them and points to ADR-032.
