@@ -19,7 +19,7 @@ const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t
 describe('the 2.1.3-beta.40 changelog lines for This week', () => {
   const entry = changelog.find((e) => e.version === '2.1.3-beta.40')!
   const lines = entry.changes.map((c) => c.description)
-  const mine = lines.filter((l) => /This week|PC busy|freeze-counts|usage index|replaced/.test(l))
+  const mine = lines.filter((l) => /This week|PC busy/.test(l))
 
   it('says This week, Slow, the thresholds, and that a stable build shows none', () => {
     const week = lines.find((l) => l.startsWith('Services, Advanced has This week'))!
@@ -27,13 +27,16 @@ describe('the 2.1.3-beta.40 changelog lines for This week', () => {
     for (const w of ['Freezes today', 'New mark', 'Copy', '3 times', '60 seconds', '5 percent of a core', 'six hours in a row', 'Slow in amber', 'never as a toast', 'A stable build shows none of this']) expect(week).toContain(w)
   })
 
-  it('names the CPU fields, the hour\'s new counts, the usage index count and the replaced load', () => {
+  // The release sweep: the fields of the record files, the usage index's count and the replaced load are in no line, as no
+  // user sees them; the Feature Guide names the files' fields (below).
+  it('names whose a freeze was, and nothing that only a log file shows', () => {
     const all = flat(lines.join(' '))
-    for (const w of ['App when the app\'s own work used most of it', 'PC busy', 'Not tracked', 'watchdog\'s worst late look', 'the programs the app started', 'minutes the window was hidden, unfocused and in front', 'no longer counts all its stored events again', 'another navigation replaced']) expect(all).toContain(w)
+    for (const w of ['App when the app\'s own work used most of it', 'PC busy', 'Not tracked']) expect(all).toContain(w)
+    for (const w of ['freeze-counts.jsonl', 'freezes.jsonl', 'usage index', 'another navigation replaced']) expect(all).not.toContain(w)
   })
 
   it('uses no em dash', () => {
-    expect(mine.length).toBeGreaterThanOrEqual(5)
+    expect(mine.length).toBeGreaterThanOrEqual(2)
     for (const l of mine) expect(l).not.toContain('\u2014')
   })
 })

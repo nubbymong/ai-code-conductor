@@ -27,13 +27,12 @@ describe('the 2.1.3-beta.40 changelog lines of a tab that lost its machine', () 
     expect(l).toMatch(/Updating helper/)
   })
 
-  it('says the Mac paste notice names its reason, in a line and as a warning with the workaround', () => {
-    const l = lines.find((x) => x.startsWith('A picture pasted into a tab on a Mac you added is still not sent'))!
-    expect(l).toBeTruthy()
-    expect(l).toMatch(/Image paste not available here/)
-    expect(l).toMatch(/Not on Macs yet/)
+  // The release sweep: told once, as the warning; it was told again as a change.
+  it('says the Mac paste notice names its reason, once, as a warning with the workaround', () => {
+    expect(lines.filter((x) => /Image paste not available here/.test(x))).toEqual([])
     const w = (entry.warnings ?? []).find((x) => x.startsWith('Image paste and Snap into a tab through the session helper on a Mac you added are still not available'))!
     expect(w).toBeTruthy()
+    expect(w).toMatch(/Image paste not available here, with Not on Macs yet/)
     expect(w).toMatch(/AirDrop or scp/)
     expect(w).toMatch(/type its path in the prompt/)
   })

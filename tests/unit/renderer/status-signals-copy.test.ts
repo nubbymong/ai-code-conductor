@@ -22,14 +22,13 @@ const read = (p: string): string => flat(readFileSync(resolve(ROOT, p), 'utf8'))
 const lines = flat(changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.map((c) => c.description).join(' '))
 
 describe('the 2.1.3-beta.40 changelog lines for the title bar signals', () => {
-  it('says the lost machine, Slow on every build, the 10 s wait, app.log and the keepers', () => {
+  it('says the lost machine, Slow on every build, the 10 s wait and the keepers', () => {
     for (const w of [
       'names a machine whose link is lost, and the session that needs it, while a tab is open on that machine',
       'Reconnecting', 'Unreachable', 'Not reporting',
       'says Slow for a freeze that is slow now, on every build, in place of the beta Froze toast',
       '20 seconds or more, or three of 5 seconds or more ending within 10 minutes',
       'says Down, Degraded or Fallback only after 10 seconds',
-      'app.log says each change of a service\'s state once',
       'says which tabs its session helper keeps running',
     ]) expect(lines, w).toContain(w)
     expect(lines).not.toContain('\u2014')
