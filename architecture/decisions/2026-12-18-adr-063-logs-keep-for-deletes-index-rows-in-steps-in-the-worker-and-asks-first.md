@@ -33,7 +33,7 @@ Three things make the obvious answer wrong:
    read are one module (`src/shared/logs-retention.ts`), used by main, the worker and the Settings
    group.
 2. **One rule says what "older" means, and the count, the export and the delete all use it.** A
-   conversation is older than a cutoff when it was shown on the page (it has a reply and a time), its
+   conversation is older than a cutoff when it was shown on the page (it has a reply and a time; a last time of 0 is one that is not known, and never old), its
    last time is before the cutoff, and it is NOT live (no open span on a run that is running). The
    rule is one SQL fragment in `transcripts-db.ts`, shared by `storage()` (the count the dialog
    names), `exportList(cutoff)` (Export first) and `pruneOlderThan(cutoff, max)` (the delete), so the

@@ -1775,8 +1775,10 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     WHERE c.nReply > 0 AND c.lastTs >= 0 ORDER BY c.firstTs, c.convId
   `)
   // LOGS40 PR 4: the conversations older than a time. ONE rule for the count (storage), Export first (exportList) and the
-  // delete (pruneOlderThan): listed by the page (a reply, a time), last written before the cutoff, and not live.
-  const olderWhere = `c.nReply > 0 AND c.lastTs >= 0 AND c.lastTs < @cutoff AND NOT ${liveSql}`
+  // delete (pruneOlderThan): listed by the page (a reply, a time), last written before the cutoff, and not live. A last time
+  // of 0 or less is one that is not known (a transcript whose lines carry none): never old.
+  const isOlder = (lastTs: string, cutoff: string): string => `${lastTs} > 0 AND ${lastTs} < ${cutoff}`
+  const olderWhere = `c.nReply > 0 AND ${isOlder('c.lastTs', '@cutoff')} AND NOT ${liveSql}`
   const stmtExportOlder: Statement = sqlite.prepare(`
     SELECT c.convId AS conversationId, c.name AS name, c.harnessTitle AS harnessTitle, c.firstPrompt AS firstPrompt, c.anyPrompt AS anyPrompt,
            c.projectCwd AS projectCwd, r.configLabel AS configLabel, c.firstTs AS firstTs
@@ -1789,9 +1791,9 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // one read of the live flag a row; the three ages nest, so each count is a sum over the same rows
   const stmtStorageCounts: Statement = sqlite.prepare(`
     SELECT COUNT(*) AS n,
-           COALESCE(SUM(x.lastTs < @c365 AND x.isLive = 0), 0) AS d365,
-           COALESCE(SUM(x.lastTs < @c90 AND x.isLive = 0), 0) AS d90,
-           COALESCE(SUM(x.lastTs < @c30 AND x.isLive = 0), 0) AS d30
+           COALESCE(SUM(${isOlder('x.lastTs', '@c365')} AND x.isLive = 0), 0) AS d365,
+           COALESCE(SUM(${isOlder('x.lastTs', '@c90')} AND x.isLive = 0), 0) AS d90,
+           COALESCE(SUM(${isOlder('x.lastTs', '@c30')} AND x.isLive = 0), 0) AS d30
     FROM (SELECT c.lastTs AS lastTs, ${liveSql} AS isLive FROM conversations c WHERE c.nReply > 0 AND c.lastTs >= 0) x
   `)
   // ---- an open conversation: its facts and lists, over the shown spans only ----
