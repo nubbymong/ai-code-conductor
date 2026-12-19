@@ -650,11 +650,40 @@ describe('on macOS an export to the file the user picked makes nothing beside it
     expect(left()).toEqual(kept)
   })
 
-  it('what a crash left in the app\'s folder goes at the next export; nothing else there does', async () => {
+  // Mutation to prove this can fail: remove a left .old as a left .part is removed.
+  it('of what a run that ended in the middle left in the app\'s folder, the unfinished export goes; the old content is kept, over the next exports too, and the log names it once', async () => {
     mkdirSync(parts(), { recursive: true })
-    for (const n of ['.export-0011223344556677.part', '.export-0011223344556677.old', '.export-0011223344556677.kept', 'mine.md']) writeFileSync(join(parts(), n), 'left')
+    for (const n of ['.export-0011223344556677.part', '.export-0011223344556677.old', '.export-8899aabbccddeeff.kept', 'mine.md']) writeFileSync(join(parts(), n), n)
+    for (let i = 0; i < 2; i++) {
+      expect(await ask()).toEqual({ written: 1 })
+      expect(left()).toEqual(['.export-0011223344556677.kept', '.export-8899aabbccddeeff.kept', 'mine.md'])
+      expect(readFileSync(join(parts(), '.export-0011223344556677.kept'), 'utf8')).toBe('.export-0011223344556677.old')
+      expect(own.log).toHaveLength(1)
+      expect(own.log[0]).toContain('sessions/export-parts/.export-0011223344556677.kept')
+    }
+  })
+
+  it('two exports that start at the same moment both find it: it is kept once and named once', async () => {
+    mkdirSync(parts(), { recursive: true })
+    writeFileSync(join(parts(), '.export-0011223344556677.old'), OLD)
+    expect(await Promise.all([ask(), ask()])).toEqual([{ written: 1 }, { written: 1 }])
+    expect(left()).toEqual(['.export-0011223344556677.kept'])
+    expect(own.log).toHaveLength(1)
+    expect(own.log[0]).toContain('.export-0011223344556677.kept')
+  })
+
+  // Mutation to prove this can fail: let the log say the name it wanted.
+  it('an old content that cannot get its kept name stays under the one it has, and the log says that one', async () => {
+    mkdirSync(parts(), { recursive: true })
+    writeFileSync(join(parts(), '.export-0011223344556677.old'), OLD)
+    const rename = vi.spyOn(fsPromises, 'rename').mockRejectedValue(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+    try { expect(await ask()).toEqual({ written: 1 }) } finally { rename.mockRestore() }
+    expect(left()).toEqual(['.export-0011223344556677.old'])
+    expect(readFileSync(join(parts(), '.export-0011223344556677.old'), 'utf8')).toBe(OLD)
+    expect(own.log).toHaveLength(1)
+    expect(own.log[0]).toContain('sessions/export-parts/.export-0011223344556677.old')
     expect(await ask()).toEqual({ written: 1 })
-    expect(left()).toEqual(['.export-0011223344556677.kept', 'mine.md'])
+    expect(left()).toEqual(['.export-0011223344556677.kept'])
   })
 
   it('four at once to one file: it holds one whole export, and none takes another\'s files away', async () => {

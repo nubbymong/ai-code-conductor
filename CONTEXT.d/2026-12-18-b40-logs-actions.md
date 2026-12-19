@@ -46,8 +46,9 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
   export to a file the user picked makes nothing beside it (`writeOver`): it is first made whole in the app's own
   `sessions/export-parts` folder (this user's only), then written into the picked file. A file that is there has its old content
   kept in that folder meanwhile, and put back when the writing fails; a new one that fails is left empty. The two files in
-  the app's folder are then removed, and what a crash left there goes at the next export. One exception: an old content
-  that could not be put back either exists nowhere else, so it stays there under a `.kept` name and the log names it. A
+  the app's folder are then removed. One exception: an old content that could not be put back either exists nowhere else, so
+  it stays there under a `.kept` name and the log names it. Of what a run that ended in the middle left there, the next
+  export removes the unfinished export and keeps the old content the same way, because the picked file may be half written. A
   folder the user picked (Export all, Export first) keeps the new file and the rename on every system. The file
   name is the day, then the
   title cleaned of every separator and reserved character, cut at 80 characters, with ` (2)` on a clash, never

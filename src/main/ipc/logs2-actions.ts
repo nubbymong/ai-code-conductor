@@ -126,12 +126,27 @@ const LEFT_PART_RE = /^\.export-([0-9a-f]{8})[0-9a-f]{8}\.(part|old)$/
  *  In one the app makes at its setup (and the uninstaller knows), not one more beside it. */
 const partsFolder = (): string => join(getDataDirectory(), 'sessions', 'export-parts')
 
-/** What an earlier run left there goes (macOS; no other system has the folder). */
-async function clearLeftParts(): Promise<void> {
+/** An old content that may exist nowhere else gets a name nothing removes, and the log says the name it has. */
+async function keepOld(old: string): Promise<void> {
+  const kept = old.replace(/old$/, 'kept')
+  const is = await fsp.rename(old, kept).then(() => kept, () => old)
+  logWarn(`[logs] an export failed and the file it was written over could not be put back; its content is kept in the app's data folder: sessions/export-parts/${basename(is)}`)
+}
+
+/**
+ * What a run that ended in the middle left there (macOS; no other system has the folder): its unfinished export goes. Its
+ * old content is kept: the file that run was writing over may be half written, and then this is the only whole copy.
+ * Two exports started together look one after the other, so each is kept, and named in the log, once.
+ */
+let clearing: Promise<void> = Promise.resolve()
+const clearLeftParts = (): Promise<void> => (clearing = clearing.then(clearLeftPartsNow))
+async function clearLeftPartsNow(): Promise<void> {
   if (process.platform !== 'darwin') return
   for (const name of await fsp.readdir(partsFolder()).catch(() => [])) {
     const m = LEFT_PART_RE.exec(name)
-    if (m && m[1] !== PART_RUN) await fsp.unlink(join(partsFolder(), name)).catch(() => undefined)
+    if (!m || m[1] === PART_RUN) continue
+    if (m[2] === 'old') await keepOld(join(partsFolder(), name))
+    else await fsp.unlink(join(partsFolder(), name)).catch(() => undefined)
   }
 }
 
@@ -245,11 +260,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
         throw err
       }
     } finally {
-      if (old !== null && keep) {
-        const kept = old.replace(/old$/, 'kept')
-        await fsp.rename(old, kept).catch(() => undefined)
-        logWarn(`[logs] an export failed and the file it was written over could not be put back; its content is kept in the app's data folder: sessions/export-parts/${basename(kept)}`)
-      } else if (old !== null) await fsp.unlink(old).catch(() => undefined)
+      if (old !== null) await (keep ? keepOld(old) : fsp.unlink(old).catch(() => undefined))
       await fsp.unlink(part).catch(() => undefined)
     }
   }
