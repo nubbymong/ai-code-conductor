@@ -2622,6 +2622,20 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(dialog).toContain('>Save sessions</DialogButton>')
   })
 
+  // QWARN40 recheck 2 (NIT): "Closing asks each session to exit and stops what still runs after 5 seconds" is not true of
+  // every row. A working SSH session its host does not keep is a row too, and at a close it gets no exit keys and no 5
+  // seconds: gracefulExitPty closes its connection at once, as session-input types into no SSH tab. The Feature Guide and
+  // What's New say so in the same words.
+  it('the Feature Guide and What\'s New say that a close asks the sessions on this computer to exit, and disconnects an SSH session its host does not keep at once', () => {
+    const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sessions')!.body
+    const said = changelog[0].changes.find((c) => c.description.startsWith('Closing or updating the app now lists'))!.description
+    const WORDS = 'Closing asks each session on this computer to exit and stops what still runs after 5 seconds; an SSH session its host does not keep is disconnected at once; an update ends the sessions it does not keep at once.'
+    expect(sessions).toContain(WORDS)
+    expect(said).toContain(WORDS)
+    expect(sessions).not.toContain('Closing asks each session to exit')
+    expect(said).not.toContain('Closing asks each session to exit')
+  })
+
   it('the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
     const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
     const sessions = body('sessions')
