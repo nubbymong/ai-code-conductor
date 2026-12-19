@@ -62,6 +62,8 @@ vi.mock('../../../src/main/first-start-warmup', () => ({
   },
 }))
 
+// The will-quit hold's wait is the real one (sessions/process-gone.ts).
+const { killedEndsWait } = await import('../../../src/main/sessions/process-gone')
 // The quit hold is the real one (quit-hold.ts).
 const { beginQuitHold, _resetQuitHoldForTest } = await import('../../../src/main/quit-hold')
 
@@ -275,5 +277,45 @@ describe('macOS: the last window closing (the red button on a setup screen) ends
     })()).toThrow('a session would not end')
     expect(pty.kill).toHaveBeenCalledTimes(1) // before this change: 0, the throw came first
     expect(real.countCliSetupInUse()).toBe(0)
+  })
+})
+
+// QSTALL40 (issue 808, round 3): node-pty reports this terminal's end by a call into JS like any session's, which aborts the app when it runs at Node's
+// teardown. It is in no session's record, so the will-quit hold has to be told of it by its kill.
+describe('the will-quit hold waits for the setup terminal the quit killed', () => {
+  /** Starts it as node-pty's Windows terminal: a process id, and an agent with no exit code yet. */
+  const withAgent = async () => {
+    const agent: { exitCode: number | undefined } = { exitCode: undefined }
+    const pty = Object.assign(await started(), { pid: 7_300_001, _agent: agent })
+    return { pty, agent, exit: (exitCode?: number) => { for (const [cb] of pty.onExit.mock.calls) (cb as (e: { exitCode?: number }) => void)({ exitCode }) } }
+  }
+
+  it('holds until node-pty\'s exit call has run, then lets go', async () => {
+    const { agent } = await withAgent()
+    expect(killedEndsWait(), 'running: nothing was killed').toBeNull()
+    quitTeardown()
+    const wait = killedEndsWait()
+    expect(wait, 'killed, its end not reported').not.toBeNull()
+    expect(await stateOf(wait)).toBe('pending')
+    agent.exitCode = 1
+    await expect(wait).resolves.toBeUndefined()
+    expect(killedEndsWait()).toBeNull()
+  })
+
+  it('one whose exit was reported before the hold, the setup screen\'s own Exit, is not waited for', async () => {
+    const { agent, exit } = await withAgent()
+    await killCliSetupIpc({ sender: {} })
+    agent.exitCode = 1
+    exit(1)
+    quitTeardown()
+    expect(killedEndsWait()).toBeNull()
+  })
+
+  it('a kill that throws (the terminal has already gone) still ends the teardown, and the hold only ever waits to its bound', async () => {
+    const { agent } = await withAgent()
+    h.killThrows = true
+    expect(() => quitTeardown()).not.toThrow()
+    agent.exitCode = 0
+    expect(killedEndsWait()).toBeNull()
   })
 })

@@ -23,7 +23,10 @@ import { MAIN_INDEX, runCut, quitTeardownSource } from '../../helpers/main-index
 
 const RESOLVED = 'C:\\Users\\A\\.local\\bin\\claude.exe'
 type FakePty = {
-  exit: ((e: { exitCode: number }) => void) | null
+  pid: number
+  /** Its exit listeners, as node-pty keeps them: every one is told. */
+  exits: Array<(e: { exitCode: number }) => void>
+  exit: (e: { exitCode: number }) => void
   onData: ReturnType<typeof vi.fn>
   onExit: ReturnType<typeof vi.fn>
   write: ReturnType<typeof vi.fn>
@@ -64,14 +67,16 @@ vi.mock('../../../src/main/pty-manager', async () => ({
 vi.mock('node-pty', () => ({
   spawn: () => {
     const p: FakePty = {
-      exit: null,
+      pid: 7_400_000 + h.ptys.length,
+      exits: [],
+      exit: (e) => { for (const cb of [...p.exits]) cb(e) },
       onData: vi.fn(),
-      onExit: vi.fn((cb: (e: { exitCode: number }) => void) => { p.exit = cb }),
+      onExit: vi.fn((cb: (e: { exitCode: number }) => void) => { p.exits.push(cb) }),
       write: vi.fn(),
       kill: vi.fn(() => {
         if (h.killThrows) throw new Error('the terminal has already gone')
         const exitCode = h.killExitCode
-        setTimeout(() => p.exit?.({ exitCode }), 0)
+        setTimeout(() => p.exit({ exitCode }), 0)
       }),
     }
     h.ptys.push(p)
@@ -96,6 +101,7 @@ vi.mock('../../../src/main/first-start-warmup', () => ({
 import * as insights from '../../../src/main/insights-runner'
 import { logInfo } from '../../../src/main/debug-logger'
 import { beginQuitHold, _resetQuitHoldForTest } from '../../../src/main/quit-hold'
+import { killedEndsWait } from '../../../src/main/sessions/process-gone'
 import { composeProviders } from '../../../src/main/providers/compose'
 import { _resetProfileConsumersForTest } from '../../../src/main/profile-consumers'
 import { _resetProjectScanStateForTest } from '../../../src/main/managed-launch-diagnostics'
@@ -295,5 +301,31 @@ describe('no Insights report terminal starts once the quit teardown has run', ()
   it('before the teardown, the same report makes its terminal (the control)', async () => {
     await reportRunning()
     expect(h.ptys).toHaveLength(1)
+  })
+})
+
+// QSTALL40 (issue 808, round 3): as the setup terminal, it is in no session's record, and node-pty reports its end by a call into JS that must not be left to
+// run at Node's teardown: its kill at the quit tells the will-quit hold.
+describe('the will-quit hold waits for the report terminals the quit killed', () => {
+  it('holds until every one has reported its end, then lets go', async () => {
+    const [a, b] = [await reportRunning(), await reportRunning()]
+    expect(killedEndsWait(), 'running: nothing was killed').toBeNull()
+    for (const { pty } of [a, b]) pty.kill.mockImplementation(() => {}) // a kill whose end is still to come
+    quitTeardown()
+    const wait = killedEndsWait()
+    expect(wait).not.toBeNull()
+    a.pty.exit({ exitCode: 1 })
+    expect(await stateOf(wait), 'one of two has ended').toBe('pending')
+    b.pty.exit({ exitCode: 1 })
+    await expect(wait).resolves.toBeUndefined()
+  })
+
+  it('one through the session helper is not waited for: its holder reports its end, in the helper\'s own wait', async () => {
+    const { pty } = await reportRunning()
+    Object.assign(pty, { throughHelper: true })
+    pty.kill.mockImplementation(() => {})
+    quitTeardown()
+    expect(pty.kill).toHaveBeenCalledTimes(1)
+    expect(killedEndsWait()).toBeNull()
   })
 })
