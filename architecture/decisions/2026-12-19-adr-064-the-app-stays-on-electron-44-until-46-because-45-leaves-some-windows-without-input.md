@@ -10,8 +10,8 @@
 
 From 2.1.3-beta.33 to beta.39 the app ran on Electron 45.6.1. On it a few starts in a thousand give
 a window that draws, whose page runs, and that takes no click and no key until its page is loaded
-again. A person sees an app that looks normal and does not answer, and closing it from the taskbar
-asks its question in the same page. It happens with no test tool attached (2 of 944 starts). Measured
+again. A person sees an app that looks normal and does not answer, and with a session open,
+closing it from the taskbar asks its question in the same page. It happens with no test tool attached (2 of 944 starts). Measured
 on the same hosted Windows runners, the build drawn at random: 45.6.1 15 of 1,498 starts, 45.8.2 (the
 newest 45 then) 13 of 1,500, 44.13.3 (the newest 44) 0 of 1,503. The input is lost inside Chromium,
 between the browser process and the page's process; why is not known.
@@ -42,9 +42,9 @@ Windows x64 together: 1 of 7,159.
    read before it was built: when Electron says the window is not answering, ask the page whether a press has
    reached it, and load the page again when none has. The event is there: it came about 16 seconds after every
    press in 11 such windows. But a healthy window can give the same answer, a frame of another origin that hangs
-   for one, and the whole app would have been loaded again for it. Loading the page again also ends a local tab
-   that is open. So it is not built, and the known issues name the way out. A question that counts mouse moves
-   and the window's focus as well told every case of that run apart, and is the one to read further if a net is
+   for one, and the whole app would have been loaded again for it. After the page is loaded again, an open local
+   tab is lost: Resume ends its shell and starts another. So it is not built, and the known issues name the way
+   out. A question that counts mouse moves and the window's focus as well told every case of that run apart, and is the one to read further if a net is
    wanted later (CONTEXT.d/2026-12-19-b40-input-net.md has the readings).
 4. **What was written for 45 stays**, because 46 needs it and 44 is not changed by it: the Buffer
    given to the previous Snap's page, and the trace reader that takes both formats.
