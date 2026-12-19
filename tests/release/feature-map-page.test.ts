@@ -139,7 +139,7 @@ describe('names are escaped, and nothing is fetched', () => {
 
   it('with a code URL, a file name links to the code at its line, and nothing else is a URL', () => {
     const html = renderFeatureMapPage(input({ codeUrl: 'https://example.test/repo/blob/abc123/' }))
-    const link = parse(html).querySelector<HTMLAnchorElement>('a[href^="https://"]')!
+    const link = parse(html).querySelector<HTMLAnchorElement>('a[href$="#L12"]')!
     expect(link.getAttribute('href')).toBe('https://example.test/repo/blob/abc123/src/renderer/components/One.tsx#L12')
     expect([...html.matchAll(/https?:\/\/[^"'\s<]+/g)].every((m) => m[0].startsWith('https://example.test/repo/blob/abc123/'))).toBe(true)
   })
