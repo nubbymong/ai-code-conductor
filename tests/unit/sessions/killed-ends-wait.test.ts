@@ -3,9 +3,12 @@
 // What round 2 read in the crash dumps of a Snap run: now and then a shell ends just as the app quits. node-pty's exit watcher (conpty.cc,
 // SetupExitCallback) then queues its JS call, Node runs that call while it frees its environment, JS cannot run any more, the call fails, and
 // the process aborts (exit code c0000409, the same stack in two dumps, and a third close in the next run). The app cannot change node-pty's
-// C++; it can keep Node's teardown from starting while a terminal it killed has not told the app it ended. Shells end 5-50 ms after the
-// pseudo-console is closed, so the wait is a moment: killedEndsWait (sessions/process-gone.ts) answers the promise the will-quit hold waits
-// on, or null when nothing is left to wait for, and is bounded.
+// C++; it can keep Node's teardown from starting while that call is still to come. killedEndsWait (sessions/process-gone.ts) answers the
+// promise the will-quit hold waits on, or null when nothing is left to wait for, and is bounded.
+//
+// What it waits for is the exit CALL, not the 'exit' event (round 3): node-pty keeps the code its exit call brings, and emits 'exit' when the
+// terminal's output closes, which can come before the call (its bundled console host: an exit with no known code) or up to a second after it
+// (Windows' own). So a terminal is over when node-pty has its code; only one whose code cannot be read is over at its 'exit'.
 //
 // Real session directory and real process-gone; the process table and the log are the stand-ins. No provider, no window, no process.
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -24,18 +27,21 @@ let n = 0
 const made: Array<() => void> = []
 /** A terminal that records its exit listeners; `exit` reports an exit to each, as node-pty does. `pid` 0 is a helper tab's. */
 function stand(pid = 7_100_000 + ++n, canListen = true, more: Record<string, unknown> = {}) {
-  const cbs: Array<(e: { exitCode: number }) => void> = []
+  const cbs: Array<(e: { exitCode: number | undefined }) => void> = []
   const proc = {
     ...more,
     pid,
-    onExit: (cb: (e: { exitCode: number }) => void) => {
+    onExit: (cb: (e: { exitCode: number | undefined }) => void) => {
       if (!canListen) throw new Error('no listener can be added')
       cbs.push(cb)
       return { dispose() {} }
     },
   }
-  return { proc: proc as never, exit: (exitCode = 0) => { for (const cb of [...cbs]) cb({ exitCode }) } }
+  const report = (exitCode: number | undefined): void => { for (const cb of [...cbs]) cb({ exitCode }) }
+  return { proc: proc as never, exit: (exitCode = 0) => report(exitCode), exitNoCode: () => report(undefined) }
 }
+/** node-pty's Windows agent as the terminal holds it: `exitCode` is undefined until its exit call has run (windowsPtyAgent.js). */
+const agentOf = (exitCode?: number): { exitCode: number | undefined } => ({ exitCode })
 /** A run of a fresh tab with its session's exit point armed. `kill` then drops it as a kill does: it is `ending`, its exit not yet heard. */
 function run(pid?: number, canListen = true, more: Record<string, unknown> = {}) {
   const id = `killed-${++n}`
@@ -43,7 +49,7 @@ function run(pid?: number, canListen = true, more: Record<string, unknown> = {})
   const r = dir.adoptRun(id, { ptyProcess: p.proc, window: {} as never, agent: null, appStartedCli: false })
   if (canListen) gone.armSessionExit(r, () => {})
   made.push(p.exit)
-  return { id, run: r, exit: p.exit, kill: () => dir.dropRun(id, 'ending') }
+  return { id, run: r, exit: p.exit, exitNoCode: p.exitNoCode, kill: () => dir.dropRun(id, 'ending') }
 }
 /** Whether a promise has settled by now (a real timer turn is let by, which every microtask chain finishes within). Real timers only. */
 async function settled(p: Promise<unknown>): Promise<boolean> {
@@ -223,5 +229,172 @@ describe('killedEndsWait: what the will-quit hold waits on', () => {
       expect(line).not.toContain(r.id)
       expect(line).not.toMatch(/\d{6,}/)
     }
+  })
+})
+
+// Round 3 (the round-2 check's first finding): the crash is node-pty's exit CALL, not its 'exit' event. The call brings the code; the event comes when the
+// output closes. On the bundled console host (every in-app tab of the second provider) the event can come first, with no code: the call is still to come.
+describe('an exit with no known code is not finished: node-pty\'s exit call is still to come', () => {
+  /** Whether `p` has settled, read after `ms` of the fake clock. */
+  async function doneAfter(state: { done: boolean }, ms: number): Promise<boolean> { await vi.advanceTimersByTimeAsync(ms); return state.done }
+  const watch = (p: Promise<void>): { done: boolean } => { const s = { done: false }; void p.then(() => { s.done = true }); return s }
+
+  it('a killed terminal that reports exit(undefined) holds the quit until node-pty has the code', async () => {
+    vi.useFakeTimers()
+    const agent = agentOf()
+    const r = run(undefined, true, { _agent: agent })
+    r.kill()
+    const s = watch(gone.killedEndsWait() as Promise<void>)
+    r.exitNoCode()
+    expect(await doneAfter(s, 300), 'its exit was heard, its code is not known').toBe(false)
+    agent.exitCode = 1
+    expect(await doneAfter(s, 2 * gone.KILLED_END_LOOK_MS), 'the exit call has run').toBe(true)
+  })
+
+  it('and lets go at the bound, not before, when the code never comes', async () => {
+    vi.useFakeTimers()
+    const r = run(undefined, true, { _agent: agentOf() })
+    r.kill()
+    const s = watch(gone.killedEndsWait() as Promise<void>)
+    await vi.advanceTimersByTimeAsync(400)
+    r.exitNoCode()
+    expect(await doneAfter(s, gone.KILLED_END_WAIT_MS - 401), 'one ms before the bound').toBe(false)
+    expect(await doneAfter(s, 1), 'at the bound').toBe(true)
+  })
+
+  it('holds for a killed run whose exit with no code was walked just before will-quit: it left `ending` already', async () => {
+    vi.useFakeTimers()
+    const agent = agentOf()
+    const r = run(undefined, true, { _agent: agent })
+    r.kill()
+    r.exitNoCode()
+    expect(dir.endingRuns(r.id), 'it is ending no more').toEqual([])
+    const wait = gone.killedEndsWait()
+    expect(wait, 'it is waited for all the same').not.toBeNull()
+    const s = watch(wait as Promise<void>)
+    expect(await doneAfter(s, 200)).toBe(false)
+    agent.exitCode = 0
+    expect(await doneAfter(s, 2 * gone.KILLED_END_LOOK_MS)).toBe(true)
+  })
+
+  it('holds for a program that quit by itself with no code just before will-quit (never killed, never `ending`)', async () => {
+    vi.useFakeTimers()
+    const agent = agentOf()
+    const r = run(undefined, true, { _agent: agent })
+    r.exitNoCode()
+    const wait = gone.killedEndsWait()
+    expect(wait).not.toBeNull()
+    const s = watch(wait as Promise<void>)
+    agent.exitCode = 0
+    expect(await doneAfter(s, 2 * gone.KILLED_END_LOOK_MS)).toBe(true)
+  })
+
+  it('an exit with no code heard longer ago than the bound is not waited for: a tab that ended so an hour ago never holds a quit', async () => {
+    vi.useFakeTimers()
+    const r = run(undefined, true, { _agent: agentOf() })
+    r.kill()
+    r.exitNoCode()
+    await vi.advanceTimersByTimeAsync(gone.KILLED_END_WAIT_MS - 1)
+    expect(gone.killedEndsWait(), 'inside it').not.toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(gone.killedEndsWait(), 'past it').toBeNull()
+  })
+
+  it('a code-less exit whose code came since is not waited for', () => {
+    const agent = agentOf()
+    const r = run(undefined, true, { _agent: agent })
+    r.kill()
+    r.exitNoCode()
+    agent.exitCode = 1
+    expect(gone.killedEndsWait()).toBeNull()
+  })
+
+  it('a code that cannot be read (no agent on the terminal): the terminal is let go of the bound\'s length after its exit, inside the hold\'s own bound', async () => {
+    vi.useFakeTimers()
+    const r = run()
+    r.kill()
+    r.exitNoCode()
+    await vi.advanceTimersByTimeAsync(400)
+    const s = watch(gone.killedEndsWait() as Promise<void>)
+    expect(await doneAfter(s, gone.KILLED_END_WAIT_MS - 401)).toBe(false)
+    expect(await doneAfter(s, 1 + gone.KILLED_END_LOOK_MS)).toBe(true)
+  })
+
+  it('an exit with no code of a terminal through the session helper is not waited for: node-pty has no call for it', () => {
+    const r = run(undefined, true, { throughHelper: true })
+    r.kill()
+    r.exitNoCode()
+    expect(gone.killedEndsWait()).toBeNull()
+  })
+})
+
+// The other order, Windows' own console host: the call runs a few ms after the kill, and 'exit' waits for the output to close, at most node-pty's own
+// 1,000 ms flush. A hold on 'exit' ran to 0.86 s in one close of run 50340048694 for a call that had long run.
+describe('a terminal whose exit call has run holds nothing, whether or not its exit event has come', () => {
+  it('answers null when node-pty has the code of every killed terminal already', () => {
+    const r = run(undefined, true, { _agent: agentOf(1) })
+    r.kill()
+    expect(dir.endingRuns(r.id), 'its exit event is still to come').toHaveLength(1)
+    expect(gone.killedEndsWait()).toBeNull()
+  })
+
+  it('lets go as soon as node-pty has the code, with no exit event', async () => {
+    vi.useFakeTimers()
+    const agent = agentOf()
+    const r = run(undefined, true, { _agent: agent })
+    r.kill()
+    const wait = gone.killedEndsWait() as Promise<void>
+    let done = false
+    void wait.then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(30)
+    expect(done).toBe(false)
+    agent.exitCode = 1
+    await vi.advanceTimersByTimeAsync(2 * gone.KILLED_END_LOOK_MS)
+    expect(done).toBe(true)
+    expect(vi.getTimerCount(), 'and leaves no timer').toBe(0)
+  })
+
+  it('waits for a terminal whose exit cannot be heard when its code can be read', async () => {
+    vi.useFakeTimers()
+    const agent = agentOf()
+    const r = run(undefined, false, { _agent: agent })
+    r.kill()
+    const wait = gone.killedEndsWait()
+    expect(wait).not.toBeNull()
+    agent.exitCode = 1
+    await vi.advanceTimersByTimeAsync(2 * gone.KILLED_END_LOOK_MS)
+    await expect(wait).resolves.toBeUndefined()
+  })
+
+  it('reads the code of the app\'s own terminal under a helper tab that fell back to it (usualPty)', async () => {
+    vi.useFakeTimers()
+    const agent = agentOf()
+    const r = run(undefined, true, { throughHelper: false, usualPty: { _agent: agent } })
+    r.kill()
+    const wait = gone.killedEndsWait() as Promise<void>
+    r.exitNoCode()
+    let done = false
+    void wait.then(() => { done = true })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(done).toBe(false)
+    agent.exitCode = 0
+    await vi.advanceTimersByTimeAsync(2 * gone.KILLED_END_LOOK_MS)
+    expect(done).toBe(true)
+  })
+
+  it('the line at the end says how long after their kills the terminals ended, the first and the last', async () => {
+    vi.useFakeTimers()
+    const [first, last] = [agentOf(), agentOf()]
+    const a = run(undefined, true, { _agent: first })
+    const b = run(undefined, true, { _agent: last })
+    for (const r of [a, b]) { r.kill(); gone.confirmEndAtGrace(r.run) }
+    await vi.advanceTimersByTimeAsync(100)
+    expect(gone.killedEndsWait()).not.toBeNull()
+    first.exitCode = 1
+    await vi.advanceTimersByTimeAsync(gone.KILLED_END_LOOK_MS)
+    last.exitCode = 1
+    await vi.advanceTimersByTimeAsync(gone.KILLED_END_LOOK_MS)
+    const [l1, l2] = [100 + gone.KILLED_END_LOOK_MS, 100 + 2 * gone.KILLED_END_LOOK_MS]
+    expect(h.lines.filter((l) => l.includes('[quit]')).pop()).toBe(`[quit] all 2 reported their ends after ${l2 - 100} ms (${l1} to ${l2} ms after their kills)`)
   })
 })
