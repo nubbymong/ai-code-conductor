@@ -121,39 +121,26 @@ export function getConductorMcpSecret(): string {
  *  one. Never written, logged or sent. */
 const RUN_NONCE_HEX = crypto.randomBytes(32).toString('hex')
 
-/** How a session's credential is formed for its launch:
- *  - 'run': HMAC(secret, 'run:' + this run's nonce + ':' + sessionId), valid
- *    in this app run only (every local launch, every non-persistent remote);
- *  - 'stable': HMAC(secret, sessionId), the same in every run, for a remote
- *    session kept running across an app restart that reconnects still holding
- *    the credential it was given. */
-export type McpCredentialForm = 'run' | 'stable'
-
-function tokenOfForm(sessionId: string, form: McpCredentialForm): string {
-  const input = form === 'stable' ? sessionId : `run:${RUN_NONCE_HEX}:${sessionId}`
-  return crypto.createHmac('sha256', getConductorMcpSecret()).update(input, 'utf8').digest('hex')
-}
-
 /**
- * The token a given session presents to the MCP server now: an HMAC of the
- * session id under the secret, in the form its launch was issued (a run
- * credential when it holds none).
+ * The token a given session presents to the MCP server now: HMAC(secret,
+ * 'run:' + this run's nonce + ':' + sessionId), valid in this app run only.
+ * There is no other form: no credential outlives the run that issued it.
  *
  * This replaces the install-wide secret in every session config (local
- * --mcp-config, the SSH remote shim, the Codex env token). It commits to the
+ * --mcp-config, the Codex env token). It commits to the
  * session id: a party holding one session's token cannot compute another
  * session's without the key, which never leaves this process. That is the whole
  * of the GHSA-q83v-phcc-hgv4 fix — the session id stops being an
  * independently-supplied, unauthenticated parameter.
  */
 export function mcpSessionToken(sessionId: string): string {
-  return tokenOfForm(sessionId, sessionRecords.get(sessionId)?.form ?? 'run')
+  return crypto.createHmac('sha256', getConductorMcpSecret()).update(`run:${RUN_NONCE_HEX}:${sessionId}`, 'utf8').digest('hex')
 }
 
 export type McpClientProvider = 'claude' | 'codex'
 
 /** What each session's credential was issued as for its current launch: the
- *  provider it went to and the form it takes. Recorded when the app hands the
+ *  provider it went to. Recorded when the app hands the
  *  session its token and read back on every request: a connection's tool set
  *  follows the session it authenticated as, and a session that holds no
  *  record is served nothing. The latest issue's provider stands, except that
@@ -165,7 +152,6 @@ export type McpClientProvider = 'claude' | 'codex'
  *  session id. */
 interface McpSessionRecord {
   provider: McpClientProvider
-  form: McpCredentialForm
   /** Which launch this record is for: a number given when a launch's first
    *  issue makes the record, kept by every later issue in that launch, and
    *  never given again in this app run. A request is served for the launch
@@ -211,24 +197,16 @@ export function noteUpdateHandOver(): void {
 }
 
 /** Hand a session its MCP credential, recording the provider it goes to.
- *  Every writer of a session's MCP config, SSH shim or Codex environment
- *  issues through here, never through `mcpSessionToken` directly.
- *
- *  The launch's first issue fixes the credential's form: `persistent` for a
- *  remote session kept running across an app restart, a run credential
- *  otherwise. Every later issue in the same launch keeps that form, so a
- *  credential already handed out stays the one the session holds. */
-export function issueMcpSessionToken(sessionId: string, provider: McpClientProvider, opts?: { persistent?: boolean }): string {
+ *  Every writer of a session's MCP config or Codex environment
+ *  issues through here, never through `mcpSessionToken` directly. A later
+ *  issue in the same launch gives the same credential, so one already handed
+ *  out stays the one the session holds. */
+export function issueMcpSessionToken(sessionId: string, provider: McpClientProvider): string {
   const held = sessionRecords.get(sessionId)
-  const asked: McpCredentialForm = opts?.persistent === true ? 'stable' : 'run'
-  const form: McpCredentialForm = held?.form ?? asked
-  if (held && typeof opts?.persistent === 'boolean' && asked !== held.form) {
-    logWarn(`[vision-mcp] sid=${sessionId}: a later credential issue asked for the ${asked} form; the launch keeps the ${held.form} form it was first issued`)
-  }
-  sessionRecords.set(sessionId, { ...held, provider: held?.provider === 'codex' ? 'codex' : provider, form, launch: held?.launch ?? ++lastSessionLaunch })
+  sessionRecords.set(sessionId, { ...held, provider: held?.provider === 'codex' ? 'codex' : provider, launch: held?.launch ?? ++lastSessionLaunch })
   noRecordLogged.delete(sessionId)
   handedOverAtUpdate.delete(sessionId)
-  return tokenOfForm(sessionId, form)
+  return mcpSessionToken(sessionId)
 }
 
 /** 2.1.3-beta.17 (S16 step 5): the record of a session
@@ -236,12 +214,12 @@ export function issueMcpSessionToken(sessionId: string, provider: McpClientProvi
  *  over, with no credential made or handed out: its tool streams come
  *  through its holder (serveToolStream checks no credential), and its CLI
  *  holds the last run's credential, which this run refuses. The record is
- *  for a launch of its own, in the run form, as a launch's first issue makes
+ *  for a launch of its own, as a launch's first issue makes
  *  it; a credential issued later in that launch (its status line's address)
- *  keeps the record's launch and form. */
+ *  keeps the record's launch. */
 export function recordHeldToolSession(sessionId: string, provider: McpClientProvider): void {
   const held = sessionRecords.get(sessionId)
-  sessionRecords.set(sessionId, { ...held, provider: held?.provider ?? provider, form: held?.form ?? 'run', launch: held?.launch ?? ++lastSessionLaunch })
+  sessionRecords.set(sessionId, { ...held, provider: held?.provider ?? provider, launch: held?.launch ?? ++lastSessionLaunch })
   noRecordLogged.delete(sessionId)
   handedOverAtUpdate.delete(sessionId)
 }
@@ -451,9 +429,8 @@ function tokensMatch(presented: string, expected: string): boolean {
  *
  * The bound session comes from the token, never from the query string. The
  * request must carry a `cccSessionId`, and the presented token must equal
- * `mcpSessionToken(that id)` — the HMAC of that id in the form its launch was
- * issued, so a run credential from another app run, or a credential of the
- * other form, never verifies. Because only this process holds the key, a
+ * `mcpSessionToken(that id)` — the HMAC of that id and this run's nonce, so a
+ * credential from another app run never verifies. Because only this process holds the key, a
  * presented token PROVES the caller was issued that exact session's
  * credential: claiming another session's id fails the HMAC compare. Whether
  * the session still holds a credential at all is the request handler's next
