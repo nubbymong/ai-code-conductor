@@ -17,7 +17,7 @@ import * as path from 'path'
 
 const h = vi.hoisted(() => ({
   procs: [] as Array<{ exit: () => void }>,
-  spawns: [] as Array<{ cwd: string }>,
+  spawns: [] as Array<{ cwd: string; file: string; args: unknown }>,
   writes: [] as string[],
   logs: [] as string[],
   /** The binder's live owner of each conversation, by conversation id. */
@@ -32,11 +32,13 @@ const h = vi.hoisted(() => ({
   runs: [] as Array<{ projectCwd?: string }>,
   /** The resources folder the launch reads the deployed resume list script from (the temp folder: none there). */
   res: '',
+  /** The Claude Code the provider resolves: a bare name (through PowerShell), or a native claude.exe by its full path (a direct start, Windows). */
+  bin: 'claude',
 }))
 
 vi.mock('node-pty', () => ({
-  spawn: (_cmd: string, _args: unknown, opts: { cwd: string }) => {
-    h.spawns.push({ cwd: opts.cwd })
+  spawn: (cmd: string, args: unknown, opts: { cwd: string }) => {
+    h.spawns.push({ cwd: opts.cwd, file: cmd, args })
     const exits: Array<(e: { exitCode: number }) => void> = []
     let ended = false
     h.procs.push({ exit: () => { if (ended) return; ended = true; for (const cb of [...exits]) cb({ exitCode: 1 }) } })
@@ -79,10 +81,10 @@ vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
   providerCapability: () => ({ enabled: true }),
-  getProvider: () => ({ resolveBinary: () => ({ cmd: 'claude', source: 'system' }), buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
+  getProvider: () => ({ resolveBinary: () => ({ cmd: h.bin, source: 'system' }), buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
 }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
-vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
+vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: h.bin, source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
 vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
@@ -113,6 +115,7 @@ const { claudeProjectDirName } = await import('../../../src/main/logging/transcr
 const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
 const { _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
 const { armLaunchLookups, _resetLaunchLookupsArmedForTest } = await import('../../../src/main/launch-lookups-armed')
+const { _configureLoginEnvForTest, _setProfileReadingForTest } = await import('../../../src/main/login-env')
 
 type SpawnOpts = NonNullable<Parameters<typeof spawnPty>[2]>
 const fakeWin = { isDestroyed: () => false, webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } } } as unknown as Parameters<typeof spawnPty>[0]
@@ -159,6 +162,7 @@ beforeEach(() => {
   h.exactPath = null
   h.sup = null; h.binds = []; h.runs = []
   // The resources folder: its scripts folder made this user's alone, as the start does, and no resume list script in it.
+  h.bin = 'claude'
   h.res = path.join(tmp, 'res')
   fs.mkdirSync(path.join(h.res, 'scripts'), { recursive: true, mode: 0o700 })
   __markScriptFoldersCheckedForTests(h.res)
@@ -169,6 +173,7 @@ afterEach(() => {
   __resetScriptFoldersForTests()
   _resetPickerNodeFoundForTest()
   _resetLaunchLookupsArmedForTest()
+  _configureLoginEnvForTest(null)
   for (const p of h.procs) p.exit()
   try { killPty(SID, { reason: 'close' }) } catch { /* not started */ }
   fs.rmSync(path.join(os.homedir(), '.claude', 'projects'), { recursive: true, force: true })
@@ -372,9 +377,9 @@ describe('a conversation that still cannot be found is said to the tab', () => {
   const LIST = 'conversation-not-found'
   const NO_LIST = 'conversation-not-found-no-list'
   const DEPLOY = (): void => { fs.writeFileSync(path.join(h.res, 'scripts', 'resume-picker.js'), '// picker\n', { mode: 0o600 }) }
-  /** Windows: the node.exe the list is started with, found on a PATH of its own (none when `withNode` is false). */
-  const NODE_ON_PATH = (withNode: boolean): void => {
-    const bin = path.join(tmp, 'bin')
+  /** Windows: the node.exe the list is started with, found on a PATH of its own, in `folder` (none when `withNode` is false). */
+  const NODE_ON_PATH = (withNode: boolean, folder = 'bin'): void => {
+    const bin = path.join(tmp, folder)
     fs.mkdirSync(bin, { recursive: true })
     if (withNode) fs.writeFileSync(path.join(bin, 'node.exe'), '')
     vi.stubEnv('PATH', bin)
@@ -426,6 +431,73 @@ describe('a conversation that still cannot be found is said to the tab', () => {
       expect(notes()).toEqual([LIST])
     })
   }
+
+  // Windows, a direct start (a native claude.exe named by its full path, with the profile's reading in hand): nothing is typed and
+  // the program is started by its path, so a PowerShell line's refusal of a path holding [ or ] does not apply. The list's node is
+  // asked about with `direct`, and the tab's word comes from that same answer: node.exe in a folder named like b[1] starts the list
+  // (and is no reason to say the list cannot start), no node.exe is told once. Through PowerShell the same folder cannot start it.
+  describe.skipIf(!WIN)('Windows, Claude Code named by its full path (a direct start)', () => {
+    const BRACKETS = 'b[1]'
+    const nodeIn = (folder: string): string => path.join(tmp, folder, 'node.exe')
+    beforeEach(() => {
+      h.bin = path.join(tmp, 'native', 'claude.exe')
+      _configureLoginEnvForTest(null)
+      _setProfileReadingForTest(null)
+    })
+    /** The program node-pty was started with (lower case: a path is compared, not its spelling). */
+    const started = (): string => (h.spawns[0]?.file ?? '').toLowerCase()
+    const argsOf = (): string => String(h.spawns[0]?.args ?? '')
+
+    for (const [route, go] of ROUTES) {
+      it(`${route}, the list asked for and its node.exe in a folder named like ${BRACKETS}: the list starts, directly, and nothing is said`, () => {
+        DEPLOY()
+        NODE_ON_PATH(true, BRACKETS)
+        go({ useResumePicker: true })
+        expect(lastResume()).toBe('none')
+        expect(h.writes).toEqual([])
+        expect(started()).toBe(nodeIn(BRACKETS).toLowerCase())
+        expect(argsOf()).toContain('resume-picker.js')
+        expect(notes()).toEqual([])
+      })
+
+      it(`${route}, the list asked for and no node.exe: Claude Code starts by its path, and the tab is told once that the list cannot start`, () => {
+        DEPLOY()
+        NODE_ON_PATH(false, BRACKETS)
+        go({ useResumePicker: true })
+        expect(lastResume()).toBe('none')
+        expect(h.writes).toEqual([])
+        expect(started()).toBe(h.bin.toLowerCase())
+        expect(argsOf()).not.toContain('resume-picker.js')
+        expect(notes()).toEqual([NO_LIST])
+      })
+
+      it(`${route}, the list not asked for and its node.exe in a folder named like ${BRACKETS}: Claude Code starts, and the tab is offered Pick one`, () => {
+        DEPLOY()
+        NODE_ON_PATH(true, BRACKETS)
+        go({})
+        expect(lastResume()).toBe('none')
+        expect(started()).toBe(h.bin.toLowerCase())
+        expect(notes()).toEqual([LIST])
+      })
+
+      it(`${route}, the list not asked for and no node.exe: the tab is told it cannot start`, () => {
+        DEPLOY()
+        NODE_ON_PATH(false, BRACKETS)
+        go({})
+        expect(started()).toBe(h.bin.toLowerCase())
+        expect(notes()).toEqual([NO_LIST])
+      })
+    }
+
+    it(`the same ${BRACKETS} node.exe through PowerShell (a bare claude): the line does not start a program from such a path, the list cannot start, and the tab is told so`, async () => {
+      h.bin = 'claude'
+      DEPLOY()
+      NODE_ON_PATH(true, BRACKETS)
+      restarted({ useResumePicker: true })
+      expect(await launchLine()).not.toContain('resume-picker.js')
+      expect(notes()).toEqual([NO_LIST])
+    })
+  })
 
   it('a conversation found, the list asked for: nothing to say, whatever starts', () => {
     fs.mkdirSync(sub, { recursive: true })
