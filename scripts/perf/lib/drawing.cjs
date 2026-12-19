@@ -266,18 +266,20 @@ function nameNode(id, traceName, nodes) {
 /** The animations and transitions that ran: for each name and node how many began a second and the
  *  share of the trace at least one ran; `anyShare` is the same for all of them together. One still running at the end of the
  *  trace is counted to its last event, and one that was already running when it began (an end with no begin in it) from `first`,
- *  the trace's first event, so neither end of the trace reads low by a transition. */
+ *  the trace's first event, so neither end of the trace reads low by a transition. That one is counted in `anyShare` only: nothing
+ *  began in the trace, so it gives no group a start, and its end names nothing, so it is no row of its own. */
 function animationsOf(main, seconds, nodes, first) {
   const open = new Map()
   const seen = new Set()
   const runs = []
+  const before = []
   const last = main.reduce((m, e) => Math.max(m, e.ts || 0), 0)
   for (const e of main.filter((x) => x.name === 'Animation').sort((a, b) => a.ts - b.ts)) {
     const key = JSON.stringify(e.id2 || e.id || null)
     if (e.ph === 'b') { open.set(key, e); seen.add(key) }
     else if (e.ph === 'e' && open.has(key)) { runs.push([open.get(key), e.ts]); open.delete(key) }
     // An end with no begin, of an animation not seen in this trace: it began before the trace did.
-    else if (e.ph === 'e' && !seen.has(key) && finite(first)) { runs.push([{ ts: first, args: e.args }, e.ts]); seen.add(key) }
+    else if (e.ph === 'e' && !seen.has(key) && finite(first)) { before.push([first, e.ts]); seen.add(key) }
   }
   for (const b of open.values()) runs.push([b, last])
   const groups = new Map()
@@ -291,7 +293,7 @@ function animationsOf(main, seconds, nodes, first) {
   }
   const share = (spans) => Math.min(1, Math.round((covered(spans) / 1000 / seconds) * 100) / 100)
   return {
-    anyShare: share(runs.map(([b, end]) => [b.ts, end])),
+    anyShare: share([...runs.map(([b, end]) => [b.ts, end]), ...before]),
     by: [...groups.values()].map((g) => ({ name: g.name, node: g.node, part: g.part, startsPerSec: Math.round((g.spans.length / seconds) * 100) / 100, share: share(g.spans) })).sort((a, b) => b.share - a.share || b.startsPerSec - a.startsPerSec).slice(0, 20),
   }
 }
