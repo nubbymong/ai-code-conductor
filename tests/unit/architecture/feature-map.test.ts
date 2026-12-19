@@ -31,6 +31,7 @@ import {
   type ListName, type World,
 } from './feature-map-world'
 import { MENUS, MOUNTS } from './menu-inventory'
+import type { Site } from './renderer-scan'
 
 // --- what the rest of each list may be -------------------------------------------
 // A ceiling is the count of what is not on the map yet. It is exact, and it only
@@ -364,7 +365,15 @@ describe('the feature map holds on the real map', () => {
 
 // --- the mutants ---------------------------------------------------------------------------------
 
-type Mutant = { name: string; rule: keyof typeof RULES; mutate: (w: World) => void; says: string }
+/** says: every piece must be in what the rule prints; notSays: none may be. */
+type Mutant = { name: string; rule: keyof typeof RULES; mutate: (w: World) => void; says: string | readonly string[]; notSays?: readonly string[] }
+/** A screen file the real renderer does not have, with n loose sites, and NOT_YET saying how many. */
+const FIXTURE = 'src/renderer/components/FixtureScreen.tsx'
+const counted = (w: World, sites: number, says: number): void => {
+  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i)), testIds: [], functions: [] })
+  w.notYet = { elements: { ...w.notYet.elements, [FIXTURE]: says } }
+}
+const site = (file: string, line: number, extra: Partial<Site> = {}): Site => ({ file, line, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'], emptyTitle: false, ...extra })
 
 const MUTANTS: Mutant[] = [
   { name: 'a feature naming a setting that does not exist', rule: 'links', says: 'is not an AppSettings key', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { setting: ['noSuchSetting'] } } },
@@ -384,6 +393,38 @@ const MUTANTS: Mutant[] = [
   { name: 'a file whose count of unmapped sites rises (a site with no test id appears)', rule: 'coverage', says: 'src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push({ file: 'src/renderer/components/TabBar.tsx', line: 1, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'], emptyTitle: false }) } },
   { name: 'an element taken off the map while its site stays on screen', rule: 'coverage', says: 'src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', mutate: (w) => { feature(w, 'tab-strip.session-tab').elements = feature(w, 'tab-strip.session-tab').elements.filter((e: any) => e.id !== 'tab-strip.session-tab.close') } },
   { name: 'a site whose title is an empty literal', rule: 'consistency', says: 'src/renderer/components/TabBar.tsx: an empty title', mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites[0].emptyTitle = true } },
+  {
+    name: 'a new button with a test id in a fully mapped file: the count never rises, and the element to paste is printed',
+    rule: 'coverage',
+    says: ['src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', 'the count never rises', "tab-strip.session-tab", "anchor: { testid: 'tab-new-thing' }", "kinds: ['action', 'hover']"],
+    notSays: ["set 'src/renderer/components/TabBar.tsx': 1"],
+    mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push(site('src/renderer/components/TabBar.tsx', 9001, { anchors: [{ value: 'tab-new-thing', prefix: false }], loose: false, kinds: ['action', 'hover'] })) },
+  },
+  {
+    name: 'a new status mark with a test id prefix: the stub names the states to list',
+    rule: 'coverage',
+    says: ["anchor: { testid: 'tab-new-mark-*' }", "kinds: ['status']", 'states: [', 'tab-strip.more-tabs'],
+    mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push(site('src/renderer/components/TabBar.tsx', 9002, { tag: 'span', anchors: [{ value: 'tab-new-mark-', prefix: true }], loose: false, kinds: ['status'] })) },
+  },
+  {
+    name: 'a new button with no test id in a file still counted: the count never rises, every site of the file is listed, and a test id is asked for',
+    rule: 'coverage',
+    says: [`${FIXTURE}: 4 site(s) not on the map, NOT_YET says 3`, 'the count never rises', '9003:button', 'data-testid'],
+    notSays: [`set '${FIXTURE}': 4`],
+    mutate: (w) => { counted(w, 3, 3); w.scan.get(FIXTURE)!.sites.push(site(FIXTURE, 9003)) },
+  },
+  {
+    name: 'a count that falls: it is lowered to what the scan finds',
+    rule: 'coverage',
+    says: [`NOT_YET says 3, there are 2; lower it: set '${FIXTURE}': 2`],
+    mutate: (w) => { counted(w, 2, 3) },
+  },
+  {
+    name: 'a NOT_YET row of 0',
+    rule: 'coverage',
+    says: ['NOT_YET lists src/renderer/components/TabBar.tsx at 0: delete the line'],
+    mutate: (w) => { w.notYet = { elements: { ...w.notYet.elements, 'src/renderer/components/TabBar.tsx': 0 } } },
+  },
   { name: 'a NOT_YET count for a file that has no site', rule: 'coverage', says: 'which has no site', mutate: (w) => { w.notYet = { elements: { ...w.notYet.elements, 'src/renderer/components/NoSuchScreen.tsx': 2 } } } },
   { name: 'an anchor test id that no source carries', rule: 'links', says: 'no source carries the test id no-such-test-id', mutate: (w) => { find(w, 'tab-strip.session-tab.lamp').anchor = { testid: 'no-such-test-id' } } },
   { name: 'an anchor test id that is written in another feature\'s file', rule: 'links', says: 'which is not one of its feature\'s files', mutate: (w) => { find(w, 'tab-strip.session-tab.lamp').anchor = { testid: 'services-panel-menu' } } },
@@ -407,7 +448,9 @@ describe('the judge refuses its own mutants (each a map or a source a rule exist
     const w = clone(world)
     m.mutate(w)
     const found = RULES[m.rule](w)
-    expect(found.some((line) => line.includes(m.says)), `${m.rule} should say "${m.says}"; it said: ${JSON.stringify(found.slice(0, 4))}`).toBe(true)
+    const said = found.join('\n')
+    for (const piece of [m.says].flat()) expect(said.includes(piece), `${m.rule} should say "${piece}"; it said: ${JSON.stringify(found.slice(0, 4))}`).toBe(true)
+    for (const piece of m.notSays ?? []) expect(said.includes(piece), `${m.rule} should not say "${piece}"; it said: ${JSON.stringify(found.slice(0, 4))}`).toBe(false)
   })
 
   it('the real map is untouched by the mutants (each worked on a clone)', () => {
