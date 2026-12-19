@@ -12,8 +12,8 @@
  *   - no error carries a path.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readdirSync } from 'fs'
-import { lstat as realLstat, unlink as realUnlink } from 'fs/promises'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readdirSync, symlinkSync } from 'fs'
+import { lstat as realLstat, realpath as realRealpath, unlink as realUnlink } from 'fs/promises'
 import { basename, join } from 'path'
 import { tmpdir } from 'os'
 import { INDEX_NAMES, ClosedIndexError, closedIndexBytes, deleteClosedIndex } from '../../../src/main/logging/closed-index'
@@ -44,8 +44,9 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
   afterEach(() => { rmSync(root, { recursive: true, force: true }) })
 
   /** Real files, a fake `unlink` that records and (unless told) really deletes. */
-  const deps = (over: { unlink?: (p: string) => Promise<void>; lstat?: typeof realLstat } = {}) => ({
+  const deps = (over: { unlink?: (p: string) => Promise<void>; lstat?: typeof realLstat; realpath?: (p: string) => Promise<string> } = {}) => ({
     lstat: over.lstat ?? (realLstat as never),
+    realpath: over.realpath ?? ((p: string) => realRealpath(p)),
     unlink: over.unlink ?? realUnlink,
     homedir: () => home,
   })
@@ -232,6 +233,54 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
     mkdirSync(join(home, 'notes'))
     bytes(join(home, 'notes', DB), 10)
     expect((await deleteClosedIndex(join(home, 'notes', DB), deps())).removed).toEqual([DB])
+  })
+
+  describe('the folder is compared by its real path', () => {
+    const refusedBoth = async (p: string): Promise<void> => {
+      const before = readdirSync(inClaude).sort()
+      await expect(closedIndexBytes(p, deps())).rejects.toMatchObject({ reason: 'refused' })
+      await expect(deleteClosedIndex(p, deps())).rejects.toMatchObject({ reason: 'refused' })
+      expect(readdirSync(inClaude).sort()).toEqual(before)
+    }
+    let inClaude: string
+    beforeEach(() => {
+      inClaude = join(home, '.claude', 'data')
+      mkdirSync(inClaude, { recursive: true })
+      bytes(join(inClaude, DB), 10)
+    })
+
+    it('reached through a folder above it that is a link, it is still the one under <home>/.claude', async () => {
+      symlinkSync(home, join(root, 'alias'), 'junction')
+      await refusedBoth(join(root, 'alias', '.claude', 'data', DB))
+    })
+
+    it('and so is one whose own <home>/.claude is a link to another place', async () => {
+      rmSync(join(home, '.claude'), { recursive: true })
+      const other = join(root, 'dotfiles')
+      inClaude = join(other, 'data')
+      mkdirSync(inClaude, { recursive: true })
+      bytes(join(inClaude, DB), 10)
+      symlinkSync(other, join(home, '.claude'), 'junction')
+      await refusedBoth(join(inClaude, DB))
+    })
+
+    it.skipIf(process.platform !== 'win32')('on Windows the other spellings of a path are read as the path they name', async () => {
+      for (const p of ['\\\\?\\', '\\\\.\\', '//?/']) await refusedBoth(p + join(inClaude, DB))
+      // A folder that may be used is, however it is spelled.
+      seed()
+      expect(await closedIndexBytes('\\\\?\\' + dbPath, deps())).toBe(1175)
+    })
+
+    it('a folder on the network stays allowed, also where its real path cannot be read', async () => {
+      const share = process.platform === 'win32' ? '\\\\server\\share\\data' : '/mnt/share/data'
+      const at = (p: string): string => p.replace(share, dir)
+      const lstat = ((p: string) => realLstat(at(p))) as never
+      seed()
+      for (const realpath of [async (p: string) => p, async () => { throw errno('EISDIR') }]) {
+        expect(await closedIndexBytes(join(share, DB), deps({ lstat, realpath }))).toBe(1175)
+      }
+      expect((await deleteClosedIndex(join(share, DB), deps({ lstat, realpath: async (p) => p, unlink: (p) => realUnlink(at(p)) }))).removed).toHaveLength(4)
+    })
   })
 
   it('a path that is not the index\'s own is refused: relative, :memory:, another name (and that file stays)', async () => {

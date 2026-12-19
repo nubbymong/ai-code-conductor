@@ -15,7 +15,8 @@
  *     directory where a file is expected. Other reparse points (a volume mount point, a cloud-file placeholder) read as
  *     a plain folder to lstat and are NOT refused; they give no more reach, as the log worker opens the same path.
  *     Sizes come from lstat only. `unlink` does not follow a last-component link.
- *   - Anything at or under ~/.claude, and any path that is not named transcripts.db, is refused.
+ *   - Anything at or under ~/.claude, by its real path and whatever way it is spelled, and any path that is not named
+ *     transcripts.db, is refused.
  *   - Every check runs for every name BEFORE the first delete, so a refusal deletes nothing.
  *   - The database goes first. SQLite deletes a -wal or -journal it finds beside an empty or missing database,
  *     so nothing a delete left behind can bring rows back. On Windows SQLite opens a file without delete
@@ -26,7 +27,7 @@
  * Imports node:fs/promises, node:os and node:path only: never transcripts-db (the native dependency lives only
  * in the log worker) and never electron. No default export (project convention).
  */
-import { lstat, unlink } from 'fs/promises'
+import { lstat, realpath, unlink } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path'
 
@@ -66,12 +67,13 @@ export interface ClosedIndexStat {
 /** The file calls, injectable as logs-wipe.ts injects its own. */
 export interface ClosedIndexDeps {
   lstat: (path: string) => Promise<ClosedIndexStat>
+  realpath: (path: string) => Promise<string>
   unlink: (path: string) => Promise<void>
   homedir: () => string
 }
 
 function defaultDeps(): ClosedIndexDeps {
-  return { lstat, unlink, homedir }
+  return { lstat, realpath: (p) => realpath(p), unlink, homedir }
 }
 
 const codeOf = (err: unknown): string | undefined => {
@@ -79,17 +81,24 @@ const codeOf = (err: unknown): string | undefined => {
   return typeof code === 'string' ? code : undefined
 }
 
+/** The path a Windows `\\?\` or `\\.\` spelling names (`\\?\UNC\server\share` is `\\server\share`); any other as it is. */
+function plainPath(p: string): string {
+  const m = process.platform === 'win32' ? /^[\\/]{2}[?.][\\/](UNC[\\/])?/i.exec(p) : null
+  return m ? (m[1] ? '\\\\' : '') + p.slice(m[0].length) : p
+}
+
 /** True when `p` is `root` or anything under it. Both are compared in lower case (a case-blind drive or a differently
  *  written folder name must not slip past the rule). */
 function isAtOrUnder(p: string, root: string): boolean {
-  const rel = relative(resolve(root).toLowerCase(), resolve(p).toLowerCase())
+  const rel = relative(resolve(plainPath(root)).toLowerCase(), resolve(plainPath(p)).toLowerCase())
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
 /** The names of the index files that are there, with their sizes, after every check has passed; throws `refused` otherwise. */
 async function inspect(dbPath: string, deps: ClosedIndexDeps): Promise<Array<{ name: string; path: string; size: number }>> {
   if (typeof dbPath !== 'string' || !isAbsolute(dbPath) || basename(dbPath) !== INDEX_NAMES[0]) throw new ClosedIndexError('refused')
-  if (isAtOrUnder(dbPath, join(deps.homedir(), '.claude'))) throw new ClosedIndexError('refused')
+  const claude = join(deps.homedir(), '.claude')
+  if (isAtOrUnder(dbPath, claude)) throw new ClosedIndexError('refused')
   const dir = dirname(dbPath)
   let folder: ClosedIndexStat
   try {
@@ -99,6 +108,10 @@ async function inspect(dbPath: string, deps: ClosedIndexDeps): Promise<Array<{ n
     throw new ClosedIndexError('refused', { code: codeOf(err) })
   }
   if (folder.isSymbolicLink() || !folder.isDirectory()) throw new ClosedIndexError('refused')
+  // The same by the real paths: a folder above it can be a link. One whose real path cannot be read (some network and
+  // memory drives cannot say it) is compared as it is written, as above.
+  const real = (p: string): Promise<string> => deps.realpath(p).catch(() => p)
+  if (isAtOrUnder(await real(dir), await real(claude))) throw new ClosedIndexError('refused')
   const found: Array<{ name: string; path: string; size: number }> = []
   for (const name of INDEX_NAMES) {
     const path = join(dir, name)

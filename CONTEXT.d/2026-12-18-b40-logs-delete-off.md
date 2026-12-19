@@ -31,7 +31,7 @@ Deleting the whole file is a stronger erase than the worker's clear-all.
   `-wal`, `-shm`, `-journal`. Injectable `lstat`, `unlink` and `homedir`, as logs-wipe.ts is. It refuses (a
   `ClosedIndexError` with reason `refused`, and nothing deleted): a data folder that is a link or not a folder, a link
   (symlink or junction), a hard link (`nlink` above 1) or a directory at any of the four names, anything at or under
-  `~/.claude` (compared in lower case), and any path that is not absolute or is not named `transcripts.db`. Only symlinks and junctions are
+  `~/.claude` (compared in lower case, by the real paths, with a `\\?\` spelling read as the path it names), and any path that is not absolute or is not named `transcripts.db`. Only symlinks and junctions are
   refused as links (on Windows lstat says a junction is a symlink; the real-junction test ran on windows-2025 in CI). Other reparse points
   (a volume mount point, a cloud-file placeholder) make libuv's readlink fail, and lstat then reads them as a plain folder: they are not
   refused, and they give no more reach, because the log worker opens the same path. Every check
