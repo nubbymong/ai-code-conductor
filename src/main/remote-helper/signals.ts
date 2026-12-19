@@ -33,7 +33,7 @@
  * once the tab let go of a session kept until it is ended, which runs on):
  * the app's hook state for the tab's id goes (`ended`), as a held session's
  * on this computer does, so a Restart, which reuses the tab's id, starts
- * with an empty Hooks feed and its overflow and lost-event notices armed.
+ * as a tab nothing was heard from, with its lost-event line armed.
  *
  * This file imports nothing of Electron: the app's side comes in as
  * RemoteSignalDeps (ipc/remote-machines-handlers.ts gives it).
@@ -74,8 +74,8 @@ export interface RemoteSignalDeps {
    *  which account the tab's usage is filed under). Absent: not told. */
   started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
-   *  (session-signals/hooks.ts endHelperHooks: its feed ring, and its overflow
-   *  and lost-event marks). Once per run, before a Restart's run starts.
+   *  (session-signals/hooks.ts endHelperHooks: the mark that an event was
+   *  heard from it, and its lost-event mark). Once per run, before a Restart's run starts.
    *  `runsOn`: the tab only let go of a session kept until it is ended (its
    *  link stayed down, or another connection took it), whose holder runs on
    *  there and which a Restart attaches to again; absent or false: its

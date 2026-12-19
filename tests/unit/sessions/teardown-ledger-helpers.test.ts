@@ -592,7 +592,7 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
     log: () => {},
-    // The app's wiring of the hook feed (ipc/remote-machines-handlers.ts): events into the feed ring, its end at the holder's.
+    // The app's wiring of the hook feed (ipc/remote-machines-handlers.ts): events heard as the tab's, its end at the holder's.
     signals: { toolsServed: () => true, status: () => {}, event: (id: string, e: unknown) => { helperHookEvent(id, e as never, { remote: true }) }, serve: () => false, ended: (id: string) => { endHelperHooks(id) } } as never,
     // The app's Watchdog side for a helper tab (watchdog/remote-helper-tab.ts), for the late-latch rows only.
     ...(o.watchdog ? { watchdog: remoteHelperWatchdog } : {}),

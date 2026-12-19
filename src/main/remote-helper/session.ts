@@ -3400,9 +3400,9 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   ending(sid: string, done: Promise<void>): void {
-    // Once the holder ended, the app's hook state for the tab goes (its feed
-    // ring and its overflow and lost-event marks, as a held session's on this
-    // computer go), then the session's own folder, when its files were sent;
+    // Once the holder ended, the app's hook state for the tab goes (the mark
+    // that an event was heard from it, and its lost-event mark, as a held
+    // session's on this computer go), then the session's own folder, when its files were sent;
     // a new holder for the same id (a Restart, which reuses the tab's id)
     // waits for all of it.
     // A session kept until it is ended and only let go of keeps its folder.

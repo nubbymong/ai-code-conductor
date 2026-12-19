@@ -3159,7 +3159,7 @@ async function directPhase(held: boolean): Promise<void> {
     expect(s.pid, `${phase}, ${as}: no run of the fake CLI started`).not.toBeNull()
     expect(s.firstScreenMs, `${phase}, ${as}: the fake CLI's ready prompt did not show`).not.toBeNull()
     // Its SessionStart hook: the holder's, run and its event at the app; or the hooks gateway's, given to the run (the fake CLI sends no http hook),
-    // and a SessionStart posted to the URL, with the headers, in the run's own --settings taken by the app's gateway into the tab's feed.
+    // and a SessionStart posted to the URL, with the headers, in the run's own --settings taken by the app's gateway, which tells the window of it.
     if (holderHooks) expect(s.hookArrived, `${phase}, ${as}: no SessionStart hook event reached the app through its holder (${s.hookAs ?? 'no hook'})`).toBe(true)
     else {
       expect(s.hookAs, `${phase}, ${as}: the run was not given the hooks gateway's SessionStart hook`).toBe('given http')
