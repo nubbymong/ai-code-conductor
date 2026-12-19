@@ -122,8 +122,9 @@ const PART_RUN = randomBytes(4).toString('hex')
 const partName = (): string => `.export-${PART_RUN}${randomBytes(4).toString('hex')}.part`
 const LEFT_PART_RE = /^\.export-([0-9a-f]{8})[0-9a-f]{8}\.(part|old)$/
 
-/** macOS: the app's own folder where an export to a picked file is made, and that file's old content kept while it is written over. */
-const partsFolder = (): string => join(getDataDirectory(), 'export-parts')
+/** macOS: the app's own folder where an export to a picked file is made, and that file's old content kept while it is written over.
+ *  In one the app makes at its setup (and the uninstaller knows), not one more beside it. */
+const partsFolder = (): string => join(getDataDirectory(), 'sessions', 'export-parts')
 
 /** What an earlier run left there goes (macOS; no other system has the folder). */
 async function clearLeftParts(): Promise<void> {
@@ -247,7 +248,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
       if (old !== null && keep) {
         const kept = old.replace(/old$/, 'kept')
         await fsp.rename(old, kept).catch(() => undefined)
-        logWarn(`[logs] an export failed and the file it was written over could not be put back; its content is kept in the app's data folder: export-parts/${basename(kept)}`)
+        logWarn(`[logs] an export failed and the file it was written over could not be put back; its content is kept in the app's data folder: sessions/export-parts/${basename(kept)}`)
       } else if (old !== null) await fsp.unlink(old).catch(() => undefined)
       await fsp.unlink(part).catch(() => undefined)
     }

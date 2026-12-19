@@ -522,7 +522,7 @@ describe('on macOS an export to the file the user picked makes nothing beside it
   const on = (platform: string) => Object.defineProperty(process, 'platform', { value: platform, configurable: true })
   const OLD = 'OLD TEXT, longer than one export of two short messages is, so a cut would show. '.repeat(40)
   const file = () => join(dir, 'notes.md')
-  const parts = () => join(own.dir, 'export-parts')
+  const parts = () => join(own.dir, 'sessions', 'export-parts')
   const left = () => (existsSync(parts()) ? readdirSync(parts()).sort() : [])
   const ask = (conversationId = 1) => invoke(IPC.LOGS2_EXPORT, { conversationId, format: 'markdown' })
   const full = () => Object.assign(new Error('full'), { code: 'ENOSPC' })
