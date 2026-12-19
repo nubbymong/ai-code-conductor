@@ -502,6 +502,35 @@ export const WAYLAND_CAP = 'wayland'
  *  it, and takes a Windows tab's image paste only from a holder that offers
  *  it (remote-helper/session.ts). */
 export const CLIPBOARD_CAP = 'clipboard'
+/** Helper 0.5.0 (lane MACP41, issue #813; helper/src/picture.rs;
+ *  docs/remote/helper-protocol.md section 15, "The session's picture"): the
+ *  capability whose offer says the holder's system part of the picture is
+ *  complete, so `file.stored` means the picture is where the session's
+ *  assistant reads it, and the holder keeps the turn on a clipboard the
+ *  account's sessions share. Offered by a Mac holder first; Windows and Linux
+ *  offer it when their part moves behind it. Only offered: the app acks
+ *  nothing for it. */
+export const PICTURE_CAP = 'picture'
+/** How a launch says its assistant reads a picture (`pictures`, helper
+ *  0.5.0): it runs clipboard programs, the same with this launch running no
+ *  shell text, or it reads the system's clipboard itself. */
+export const PICTURE_READERS = ['programs', 'programs-path', 'clipboard'] as const
+export type PictureReader = (typeof PICTURE_READERS)[number]
+/** The closed words `no-reader` carries as `why` (those `term.launched`
+ *  carries for a socket that could not be made, `WAYLAND_ANSWERS`). */
+export const PICTURE_NO_READER_WHYS = ['path-too-long', 'not-private', 'in-the-way', 'io'] as const
+/** The closed answers a holder gives a `file.put` besides today's, helper 0.5.0. */
+export const PICTURE_ANSWERS = ['signed-out', 'no-reader', 'wrong-type'] as const
+/** The turn on a shared clipboard lasts this long after `file.stored` unless
+ *  `file.done` ends it, and the holder waits this long for its writer. */
+export const PICTURE_TURN_MS = 30_000
+export const PICTURE_WRITER_MS = 8_000
+/** `file.done`: the app's word that the turn of the picture whose `file.put`
+ *  had id `put` may end. From the connection that sent the picture only; no
+ *  answer. */
+export function fileDoneFrame(put: number): { t: 'file.done'; put: number } {
+  return { t: 'file.done', put }
+}
 /** What `term.launched` says of the socket a launch asked for: `ok`, or why
  *  there is none (the program still started, without `WAYLAND_DISPLAY`). */
 export const WAYLAND_ANSWERS = ['ok', 'path-too-long', 'not-private', 'in-the-way', 'io'] as const

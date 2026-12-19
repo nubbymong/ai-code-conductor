@@ -238,7 +238,7 @@ pub fn is_app_type(t: &str) -> bool {
 }
 
 fn refuse<T>(re: Option<u64>, code: &'static str, text: &str) -> Result<T, Refusal> {
-    Err(Refusal { code, re, text: text.to_string() })
+    Err(Refusal { code, re, text: text.to_string(), why: None })
 }
 
 /// Check one of the app's frames (`is_app_type`): its fields exactly, each

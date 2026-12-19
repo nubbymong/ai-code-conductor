@@ -112,17 +112,29 @@ pub const CODE_NOT_FOUND: &str = "not-found";
 pub const CODE_NOT_CONNECTED: &str = "not-connected";
 pub const CODE_REPLACED: &str = "replaced";
 pub const CODE_TIMEOUT: &str = "timeout";
+/// Nobody is signed in at the machine's own desktop, so a picture has no
+/// clipboard to go to (a Mac, `picture.rs`; from helper 0.5.0).
+pub const CODE_SIGNED_OUT: &str = "signed-out";
+/// This session could not be given pictures when it started; its `why` is
+/// one of `picture::Why`'s closed words (from helper 0.5.0).
+pub const CODE_NO_READER: &str = "no-reader";
+/// A picture of a type this session does not take, or bytes that do not begin
+/// as the picture's own type does (from helper 0.5.0).
+pub const CODE_WRONG_TYPE: &str = "wrong-type";
 
-/// Why a message was refused, as the `error` the holder answers with.
+/// Why a message was refused, as the `error` the holder answers with. `why`
+/// is a closed word the app may read besides the code (only `no-reader` has
+/// one, `picture::Why`); `text` is for a log and is never shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
     pub code: &'static str,
     pub re: Option<u64>,
     pub text: String,
+    pub why: Option<&'static str>,
 }
 
 fn refuse<T>(code: &'static str, re: Option<u64>, text: &str) -> Result<T, Refusal> {
-    Err(Refusal { code, re, text: text.to_string() })
+    Err(Refusal { code, re, text: text.to_string(), why: None })
 }
 
 /// A launch, checked: `env` is the child's whole environment, unless
@@ -155,6 +167,9 @@ pub struct Launch {
     /// The launch asked for the session's inbox (`inbox`, from
     /// 2.1.3-beta.31; `inbox.rs`).
     pub inbox: bool,
+    /// How the session's assistant reads a picture (`pictures`, from helper
+    /// 0.5.0; `picture.rs`), on every system; None: not given.
+    pub pictures: Option<crate::picture::Reader>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -208,7 +223,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -395,7 +410,15 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         Some(Value::Bool(true)) => true,
         Some(_) => return refuse(CODE_BAD_FIELD, re, "inbox must be true, or left out"),
     };
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox })
+    // `pictures` (from helper 0.5.0): one of three words, on every system.
+    let pictures = match v.get("pictures") {
+        None => None,
+        Some(value) => match value.as_str().and_then(crate::picture::Reader::from_word) {
+            Some(reader) => Some(reader),
+            None => return refuse(CODE_BAD_FIELD, re, "pictures must be programs, programs-path or clipboard, or left out"),
+        },
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures })
 }
 
 /// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030
