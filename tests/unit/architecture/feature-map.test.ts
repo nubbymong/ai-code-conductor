@@ -58,6 +58,8 @@ const LONG_NAMES: readonly string[] = []
 // --- rule 1: shape ------------------------------------------------------------------------
 
 const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
+/** Nothing, or only blanks. */
+const blank = (s: string | undefined): boolean => s === undefined || s.trim() === ''
 function shape(w: World): string[] {
   const out: string[] = []
   const seen = new Set<string>()
@@ -69,18 +71,26 @@ function shape(w: World): string[] {
   }
   const element = (el: MapElement, parent: string, depth: number): void => {
     add(el.id, parent, el.id.slice(parent.length + 1))
+    if (blank(el.name)) out.push(`${el.id}: no name`)
     const ks = el.kinds as readonly string[]
+    // What an action does is said; what any other element does, if it says, is not blank.
+    if (ks.includes('action') && blank(el.does)) out.push(`${el.id}: an action that says nothing of what it does`)
+    else if (el.does !== undefined && blank(el.does)) out.push(`${el.id}: a "does" with nothing in it`)
     for (const k of ks) if (!(KINDS as readonly string[]).includes(k)) out.push(`${el.id}: "${k}" is not one of the nine kinds`)
     if (new Set(ks).size !== ks.length) out.push(`${el.id}: a kind twice`)
     if (ks.length === 0 && !(el.items?.length)) out.push(`${el.id}: no kind, and no items to hold`)
     if (depth > 0 && el.items) out.push(`${el.id}: items go one level deep`)
     for (const item of el.items ?? []) element(item, el.id, depth + 1)
   }
+  for (const [id, s] of Object.entries(w.vocabulary)) if (blank(s.word) || blank(s.means)) out.push(`state ${id}: says nothing of what it means`)
   for (const layer of w.map) {
     add(layer.id, null, layer.id)
+    if (blank(layer.name)) out.push(`${layer.id}: no name`)
+    if (blank(layer.where)) out.push(`${layer.id}: no words for where it is on screen`)
     if (layer.features.length === 0) out.push(`${layer.id}: no feature`)
     for (const f of layer.features) {
       add(f.id, layer.id, f.id.slice(layer.id.length + 1))
+      if (blank(f.name)) out.push(`${f.id}: no name`)
       if (f.files.length === 0) out.push(`${f.id}: no file`)
       for (const file of f.files) if (w.texts[file] === null || w.texts[file] === undefined) out.push(`${f.id}: ${file} does not exist`)
       if (f.elements.length === 0) out.push(`${f.id}: no element`)
@@ -311,7 +321,7 @@ function consistency(w: World): string[] {
     const k = el.kinds as readonly string[]
     if (k.includes('hover') && !el.hover?.trim()) out.push(`${el.id}: a hover that says nothing of what it shows`)
     if (k.includes('action')) {
-      const words = el.name.replace(/(…|\.\.\.)$/, '').trim().split(/\s+/)
+      const words = el.name.replace(/(…|\.\.\.)$/, '').trim().split(/\s+/).filter((x) => x !== '')
       if (!el.name.startsWith('[') && (words.length < 1 || words.length > 3) && !LONG_NAMES.includes(el.id)) out.push(`${el.id}: the action "${el.name}" is ${words.length} words, not one to three`)
     }
     if ((k.includes('status') || k.includes('choice')) && !(el.states?.length)) out.push(`${el.id}: a ${k.includes('status') ? 'status' : 'choice'} that lists no states`)
