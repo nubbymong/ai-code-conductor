@@ -5045,6 +5045,36 @@ describe('2.1.3-beta.40: the Feature Guide holds no word of the old SSH start', 
   })
 })
 
+// 2.1.3-beta.40, the release sweep: four limits that ship with a workaround, and what Keep for does after a gap (ADR-063),
+// said the same in the three places that say it.
+describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and Keep for after a gap', () => {
+  const issues = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n')
+
+  it('Logging after a start with it off, a Reconnect that starts anew, Files of a Codex conversation, a browser left after a close', () => {
+    for (const [start, way] of [
+      ['Logging turned on after the app was started with it off does nothing until the app restarts', 'Workaround: restart the app after you turn Logging on.'],
+      ['Reconnect on a tab on another machine whose session is no longer kept there', 'Workaround: after a Reconnect, read the last lines in the tab'],
+      ['Logs, a Codex conversation: Files reads 0', 'Workaround: press Tools to see what it ran'],
+      ['On Windows, a browser that Vision was still starting when the app closed', 'Workaround: start the app again'],
+    ]) {
+      const own = issues().filter((p) => p.startsWith(start))
+      expect(own, start).toHaveLength(1)
+      expect(own[0]).toContain(way)
+    }
+  })
+
+  it('Keep for counts from when the app was last open, and a gap of more than 60 days waits again', () => {
+    const flat = (s: string) => s.replace(/\s+/g, ' ')
+    const line = changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.find((c) => c.description.startsWith('Keep for removes'))!.description
+    const guide = flat(fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8'))
+    for (const text of [line, flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'privacy')!.body), guide]) {
+      expect(text).toMatch(/[Ww]hen the app was last open more than a week ago, or the computer's clock has gone back/)
+      expect(text).toContain('a gap of more than 60 days between two starts waits again')
+      expect(text).not.toContain('when the last start was more than a week ago')
+    }
+  })
+})
+
 // 2.1.3-beta.40, lane WINPS40: this merge's CI read the cold-cache cost of a first Windows PowerShell 5.1 start on windows-11-arm
 // (a runner with 103 Az modules and 54 in Program Files): 26.6 s, and 0.3 s on windows-2025, whose image ships a cache. A machine
 // like the first pays it at each step start until PowerShell has been open there for about 10 s, so the Feature Guide names it with its workaround.
