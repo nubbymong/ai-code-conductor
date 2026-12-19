@@ -26,6 +26,10 @@ const h = vi.hoisted(() => ({
   exactPath: null as string | null,
   /** What the window was sent, as [channel, payload]. */
   sent: [] as Array<[string, unknown]>,
+  /** The logging service: a supervisor that takes every call (null: logging off), and what the launch told its binder and its run row. */
+  sup: null as unknown,
+  binds: [] as Array<[string, string]>,
+  runs: [] as Array<{ projectCwd?: string }>,
 }))
 
 vi.mock('node-pty', () => ({
@@ -55,12 +59,12 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (m: string) => { h.logs.push(m) }, logWarn: (m: string) => { h.logs.push(m) }, logError: (m: string) => { h.logs.push(m) }, logDebug: () => {},
 }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
-  getLogSupervisor: () => null,
+  getLogSupervisor: () => h.sup,
   getTranscriptBinder: () => ({
     getExactResumeTarget: () => h.exactPath,
     getLatestTranscriptPath: () => null,
-    registerRun: () => {},
-    notifyTranscriptPath: () => {},
+    registerRun: (_sid: string, cwd: string) => { h.binds.push(['registerRun', cwd]) },
+    notifyTranscriptPath: (_sid: string, p: string) => { h.binds.push(['notifyTranscriptPath', p]) },
     endRun: () => {},
     liveOwnerOf: (uuid: string) => h.owners.get(uuid) ?? null,
   }),
@@ -144,6 +148,7 @@ beforeEach(() => {
   h.procs = []; h.spawns = []; h.writes = []; h.logs = []; h.sent = []
   h.owners.clear()
   h.exactPath = null
+  h.sup = null; h.binds = []; h.runs = []
 })
 afterEach(() => {
   for (const p of h.procs) p.exit()
@@ -337,5 +342,30 @@ describe('a conversation that still cannot be found is said to the tab', () => {
     fs.mkdirSync(sub, { recursive: true })
     claude({ resume: { uuid: X, cwd: sub }, useResumePicker: true })
     expect(notes()).toEqual([])
+  })
+})
+
+describe('every consumer of the launch folder gets the tab\'s own folder and the transcript found there', () => {
+  // The logging run's folder (the Logs page's Resume reads it back), the transcript bind that is made at once, and the
+  // heuristic bind's scan folder are all the launch folder and the conversation the launch resumed: with the resume
+  // found under the tab's own folder, that is the tab's own folder and the transcript under it, never the recorded one.
+  it('the run row, the heuristic bind\'s folder and the transcript bind', () => {
+    h.sup = new Proxy({}, { get: (_t, k) => (k === 'runStart' ? (r: { projectCwd?: string }) => { h.runs.push(r) } : () => {}) })
+    fs.mkdirSync(sub, { recursive: true })
+    const file = writeTranscript(project, sub)
+    claude({ resume: { uuid: X, cwd: sub } })
+    expect(lastResume()).toBe(X)
+    expect(h.runs.map((r) => r.projectCwd)).toEqual([project])
+    expect(h.binds).toContainEqual(['registerRun', project])
+    expect(h.binds).toContainEqual(['notifyTranscriptPath', file])
+    expect(h.binds.filter(([k]) => k === 'registerRun').map(([, v]) => v)).not.toContain(sub)
+  })
+
+  it('a start that dropped the conversation binds nothing at once, as before', () => {
+    h.sup = new Proxy({}, { get: (_t, k) => (k === 'runStart' ? (r: { projectCwd?: string }) => { h.runs.push(r) } : () => {}) })
+    fs.mkdirSync(sub, { recursive: true })
+    claude({ resume: { uuid: X, cwd: sub } })
+    expect(h.binds.filter(([k]) => k === 'notifyTranscriptPath')).toEqual([])
+    expect(h.runs.map((r) => r.projectCwd)).toEqual([project])
   })
 })
