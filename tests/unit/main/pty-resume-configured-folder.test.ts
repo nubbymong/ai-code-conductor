@@ -181,6 +181,28 @@ describe('a transcript kept under the tab\'s own folder, its first line naming a
     expect(routesSaid()).toEqual(['T8b configured-folder resume for'])
   })
 
+  it('its log line says only what is true: not resumable in the folder the transcript names', () => {
+    fs.mkdirSync(sub, { recursive: true })
+    writeTranscript(project, sub)
+    claude({ resume: { uuid: X, cwd: sub } })
+    const line = h.logs.find((l) => l.includes('T8b configured-folder resume for')) ?? ''
+    expect(line).toContain('(not resumable in the folder its transcript names, ')
+    expect(line).not.toContain('holds none')
+  })
+
+  it('the folder the transcript names is gone yet its projects folder holds a copy: the same line, which does not say the folder holds none', () => {
+    // The exact check fails because the FOLDER is missing, not because the transcript is, and the tab's own folder holds one too.
+    writeTranscript(sub, sub)
+    writeTranscript(project, sub)
+    claude({ resume: { uuid: X, cwd: sub } })
+    expect(lastResume()).toBe(X)
+    expect(h.spawns[0].cwd).toBe(project)
+    expect(routesSaid()).toEqual(['T8b configured-folder resume for'])
+    const line = h.logs.find((l) => l.includes('T8b configured-folder resume for')) ?? ''
+    expect(line).toContain('(not resumable in the folder its transcript names, ')
+    expect(line).not.toContain('holds none')
+  })
+
   it('a Restart (the conversation self-captured from the transcript) finds it the same way', async () => {
     fs.mkdirSync(sub, { recursive: true })
     h.exactPath = writeTranscript(project, sub)
