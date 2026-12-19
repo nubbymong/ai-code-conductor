@@ -46,6 +46,13 @@ instance of it. You can run many sessions from the same config.
   `Ctrl+Tab` / `Ctrl+1`–`Ctrl+9`.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
+- **Close or update the app** with sessions open and it asks first: **Keep
+  running**, **Close all** or **Cancel**. A session it would end that is still
+  working, or has background tasks, is a row of its own with **Tell session**
+  (it asks that session to stop its background agents and write a resume
+  prompt) and **Go to tab**. Nothing waits for an answer: close when you are
+  ready. A close asks each session on this computer to exit and stops what still
+  runs after 5 seconds.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
   (Tokenomics, Logs, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
@@ -360,7 +367,9 @@ instance of it. You can run many sessions from the same config.
   helper) and then restarts; an update that fails ends nothing, and **Restart
   without update** is in its More menu. A tab its machine keeps has
   **Reconnect** beside Restart, which attaches to the session there again, as
-  it runs. Codex has no install step on a Windows machine, nor when it was
+  it runs. When the link stays down and every try to attach again has failed,
+  the tab says *Disconnected*, and Reconnect is the control to press.
+  Codex has no install step on a Windows machine, nor when it was
   installed with OpenAI's own installer: install its update yourself, press
   **Check** on the Machines page so the app reads the new version, then press
   Restart (the Feature Guide's known issues have the detail). The machine's
@@ -591,7 +600,9 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 - **Notices.** A tab's notices rise as a toast out of the top-left of its
   status line, so the terminal never moves: a paste hint, a prompt that was
   not sent, a start's notes (**CLI arguments left out**, **Plan mode not
-  on**, **Conversation not carried**), **Disconnected**,
+  on**, **Conversation not carried**), **Conversation not found** (a restored
+  tab began a new one; **Pick one** opens the list, and where the list cannot
+  start here, type `/resume` in the tab), **Disconnected**,
   and a canvas decision that did not reach the agent. Point at one for the
   whole sentence. One that needs you stays with its action (**Send again**,
   **Reconnect**); the others go after a few seconds, and stay while the
@@ -1363,7 +1374,8 @@ the word marked; they stay until you clear the field. **More** on the page has
 never over a file already there), **Logging settings** (opens Settings, General,
 at the Logs group) and **Delete all**, and **More** on an open
 conversation has **Rename** (the title becomes a field; an empty name puts the
-title back), **Open project folder**, **Open in Tokenomics** and **Delete**,
+title back), **Open project folder** (on a Mac, one that may be a bundle is
+shown in Finder), **Open in Tokenomics** and **Delete**,
 which is off while the conversation is live; both Deletes ask first, and delete
 the app's index only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
@@ -1372,7 +1384,8 @@ grey bars in the list until it ends.
 The head of an open conversation says where it ran (its project, machine,
 harness, account and when). The chips under it, **Messages**, **Tools** and
 **Files**, show the messages or a list of what the conversation ran or of the
-files its edits touched, most first, each with its count; beside them are its
+files its edits touched (none yet for a Codex conversation), most first, each
+with its count; beside them are its
 prompts, replies, hours of work and runs, and its cost when Tokenomics has it.
 **Chat** and **Plain**, beside **More**, draw the messages as chat or as one
 line of text each (the time, who and the words); the line at the top stays
@@ -1393,7 +1406,8 @@ button is off before you press it, with its reason beside the button: **No confi
 **Other machine**, **Live**, **Already running** (a config that runs one
 session at a time), or **No folder**. **Export**, beside it, saves the
 conversation as **Markdown** or **JSON** through the save dialog, or **Copy
-text** copies exactly what Plain shows; the page keeps answering while an
+text** copies exactly what Plain shows; an export takes the place of a file
+only when it is whole, and the page keeps answering while an
 export runs. **Export all**, in the page's More, writes a Markdown file for
 each conversation into a new folder named Logs and the day, inside the folder
 you pick, says **Exporting** while it works, then how many it saved and how
@@ -1409,7 +1423,9 @@ another machine is not read: its Logs pane says the machine's name over
 
 **Logging** (Settings, General, in the Logs group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running
-too; turning it on applies to sessions started after. What a session writes
+too; turning it on applies to sessions started after, and after a start with
+Logging off it takes effect once you restart the app (until then the Logs page
+says *Could not load*). What a session writes
 while indexing is off is never indexed, and a conversation a session resumes
 carries on in the index where it left off, for Claude and Codex alike. The same
 group has an **Index** row for each assistant (one assistant left out the same
@@ -1417,7 +1433,8 @@ way), **Index subagents** (what a conversation's subagents wrote; turning it
 off applies to sessions started after) and **Size** with **Reclaim space**,
 which gives the index's unused room back to the drive and says how much it
 freed, or says **Not enough room** with how much it needs, and **Delete all**,
-which empties the index after a dialog. A row is shown for the assistants you use.
+which removes every conversation but a live one from the index, after a dialog.
+A row is shown for the assistants you use.
 With **Logging** off the group keeps only Logging and Size, with Reclaim space and
 Delete all: the Logs page cannot be opened then. They work when Logging is on, or
 was turned off during the same run. After the app is started with Logging off there
@@ -1435,10 +1452,10 @@ the button reads **Delete anyway**.
 **Keep for** is off until the conversations are built (the first start after an
 update), as they cannot be counted before then. It never touches a
 conversation you are in now and never runs on a timer: it works in small steps
-when you choose it and when the app starts. When the last start was more than a
-week ago, or the computer's clock has gone back, it deletes nothing at that
-start and deletes at the next one that is at least a day later; after more than
-60 days between two starts it waits once more. A choice you make meanwhile
+when you choose it and when the app starts. When the app was last open more than
+a week ago, or the computer's clock has gone back, it deletes nothing at that
+start and deletes at the next one that is at least a day later; a gap of more
+than 60 days between two starts waits again. A choice you make meanwhile
 waits with it. It deletes the app's index only. A
 conversation that Claude Code's or Codex's own files no longer hold exists
 nowhere else once it is gone from the index, which is what **Export first** is
