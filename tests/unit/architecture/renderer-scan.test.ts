@@ -13,6 +13,7 @@ const only = (code: string): Site => {
   return found[0]
 }
 const anchors = (s: Site) => s.anchors.map((a) => (a.prefix ? `${a.value}*` : a.value))
+const lines = (code: string): number[] => sites(code).map((s) => s.line)
 
 describe('a site of each derived kind', () => {
   it('action: a button, a link with an href, an element with onClick or onDoubleClick, a role of button, link or tab', () => {
@@ -104,7 +105,6 @@ describe('props spread onto an element, and the disclosure toggle', () => {
   })
 
   it('a spread name is read in the function the element is in first: two objects of one name in a file are two', () => {
-    const lines = (code: string) => sites(code).map((s) => s.line)
     // Two components each hold a const common; only the first has a handler, so only its element is a site.
     expect(lines('const A = () => {\n  const common = { onClick: go }\n  return <div {...common} />\n}\nconst B = () => {\n  const common = { className: \'x\' }\n  return <div {...common} />\n}')).toEqual([3])
     // A prop the component receives is not another function's const of the same name.
@@ -113,6 +113,21 @@ describe('props spread onto an element, and the disclosure toggle', () => {
     expect(lines('const common = { onClick: go }\nconst A = () => {\n  const common = { className: \'x\' }\n  return <div {...common} />\n}\nconst B = () => <div {...common} />')).toEqual([6])
     // The function around it: a callback inside the component reads the component's const.
     expect(lines('const A = () => {\n  const common = { onClick: go }\n  return items.map((i) => <div key={i} {...common} />)\n}')).toEqual([3])
+  })
+
+  it('a name inside an object is read where that object is written, not where the element is: its own local const, its local function, and a file const the component shadows', () => {
+    // handlers() returns an object that spreads its own local const.
+    expect(only(`function handlers(x) {\n  const base = { onClick: x }\n  return { ...base }\n}\nconst A = () => <div {...handlers(go)} />`).kinds).toEqual(['action'])
+    expect(only(`const handlers = (x) => {\n  const base = { title: x }\n  return { ...base }\n}\nconst A = () => <div {...handlers(go)} />`).kinds).toEqual(['hover'])
+    // ... or the object that a local function of its own returns.
+    expect(only(`function handlers(x) {\n  const make = () => ({ onClick: x })\n  return { ...make() }\n}\nconst A = () => <div {...handlers(go)} />`).kinds).toEqual(['action'])
+    // A function nested in a component reads the component's const (the object is written inside both).
+    expect(lines('const A = () => {\n  const base = { onClick: go }\n  const props = () => ({ ...base })\n  return <div {...props()} />\n}')).toEqual([4])
+    // A file object that spreads a file const reads that const, not a component's const of the same name.
+    expect(lines('const common = { onClick: go }\nconst shared = { ...common }\nconst A = () => {\n  const common = { className: \'x\' }\n  return <div {...shared} />\n}')).toEqual([5])
+    expect(lines('const common = { className: \'x\' }\nconst shared = { ...common }\nconst A = () => {\n  const common = { onClick: go }\n  return <div {...shared} />\n}')).toEqual([])
+    // The element's own spread is still read where the element is: its own function's const first.
+    expect(lines('const common = { className: \'x\' }\nconst A = () => {\n  const common = { onClick: go }\n  return <div {...common} />\n}')).toEqual([4])
   })
 
   it('what a function returns is its own return, not a function nested inside it', () => {
