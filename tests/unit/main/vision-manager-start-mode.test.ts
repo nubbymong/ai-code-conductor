@@ -126,7 +126,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: log.error, logWarn: vi.fn() }))
 
 const {
-  launchBrowser, killSpawnedBrowser, stopGlobalVision, buildBrowserLaunchArgs, parseHelperStart, endRecordedVisionBrowser, _setVisionOwnerPortsForTest,
+  launchBrowser, killSpawnedBrowser, stopGlobalVision, buildBrowserLaunchArgs, parseHelperStart, endRecordedVisionBrowser, _setVisionOwnerPortsForTest, _resetVisionQuitForTest,
 } = await import('../../../src/main/vision-manager')
 const { HELPER_END_TIMEOUT_MS } = await import('../../../src/main/vision-browser-owner')
 const { hardExitTeardown } = await import('../../../src/main/hard-exit')
@@ -247,6 +247,7 @@ beforeEach(() => {
   sys.helperEndFails = null
   sys.failAsync = false
   killSpawnedBrowser() // drop anything tracked by an earlier test
+  _resetVisionQuitForTest() // the hard exit's refusal outlives a test otherwise
   _forgetCheckedHelperCopyForTest()
   sys.copyExe = ''
   sys.isPackaged = true

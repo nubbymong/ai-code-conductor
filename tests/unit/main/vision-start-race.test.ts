@@ -530,6 +530,15 @@ describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a star
     expect(recordText()).toBeNull()
   })
 
+  it('starts nothing after an exit that skips the quit either (an update install, SIGTERM)', async () => {
+    const { hardExitTeardown } = await import('../../../src/main/hard-exit')
+    hardExitTeardown()
+    expect(await begin()).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+    expect(sys.execFiles).toEqual([])
+    expect(sys.spawns).toEqual([])
+    expect(browsersRunning()).toEqual([])
+  })
+
   it('is refused at once, before it takes a number or reads the port', async () => {
     refuseVisionStartsAtQuit()
     const gate = holdPort()
