@@ -54,6 +54,9 @@ the resume list itself. The tab's toast shows `Conversation not found` with one 
 the tab's existing Restart with its resume list open. No new channel, no preload change, no new UI, no
 sentence on screen (the hover sentence is the toast's usual title). The renderer acts on that exact word only.
 The channel's second sender is a local launch, so an adversarial pass is the orchestrator's call.
+One existing test changed meaning: terminalview-account-launch.test.tsx pinned that a tab on this computer
+listens for no start note at all; it now pins that such a tab shows no SSH route line (its listener takes the one
+word only).
 
 ### Remote tabs: the same mistake cannot happen
 
