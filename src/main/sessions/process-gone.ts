@@ -96,6 +96,7 @@ function gracedWaiting(end: ProcessEnd): boolean { return end.closer !== null ||
 function exited(end: ProcessEnd, exitCode: number): void {
   if (end.gone) return
   end.gone = true
+  killedOutside.delete(end)
   if (exitCode === undefined) noteNoCode(end)
   try {
     walkProcessGone(GONE_ROWS, (g) => { if (!end.sessionEnded) end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
@@ -288,13 +289,23 @@ function noteNoCode(end: ProcessEnd): void {
   ;(timer as unknown as { unref?: () => void }).unref?.()
 }
 
+/** The terminals of the app's own outside the session directory (the Claude Code setup terminal, an Insights report's), killed, their exit not heard yet. */
+const killedOutside = new Set<ProcessEnd>()
+/** One of them is about to be killed: the will-quit hold waits for its end as for a session's. Never throws. */
+export function noteKilledOutside(proc: IPty): void {
+  const end = processEnd(proc)
+  end.killedAt ??= Date.now()
+  try { listen(end) } catch { /* its exit cannot be heard: killedEndsWait asks the same again */ }
+  if (!end.gone) killedOutside.add(end)
+}
+
 /** Whether node-pty has no exit call left to make for the process: its call has run; where that cannot be read, its exit was heard, with a code or
  *  KILLED_END_WAIT_MS ago. */
 function exitCallOver(end: ProcessEnd): boolean { return exitCallRan(end.proc) ?? (end.gone && !noCodeYet.has(end)) }
 
 /**
- * What the will-quit hold waits on: node-pty's exit calls still to come, of the terminals this quit killed (their runs are `ending`) and of those that
- * reported an exit with no known code a moment ago. Null when none is left, so a quit with nothing to wait for is not held. Otherwise a promise that
+ * What the will-quit hold waits on, and the update install before its own exit: node-pty's exit calls still to come, of the terminals just killed (their
+ * runs are `ending`, or they are the app's own outside the directory) and of those that reported an exit with no known code a moment ago. Null when none is left, so a quit with nothing to wait for is not held. Otherwise a promise that
  * settles when every call has run, or `limitMs` after the call, never rejecting.
  *
  * Why: node-pty reports a Windows process's end from a thread of its own, queued as a call into JS. A shell that ends just as the app quits has its
@@ -309,7 +320,7 @@ function exitCallOver(end: ProcessEnd): boolean { return exitCallRan(end.proc) ?
  */
 export function killedEndsWait(limitMs: number = KILLED_END_WAIT_MS): Promise<void> | null {
   let look = (): void => {}
-  const waited = [...new Set([...allEndingRuns().map((run) => run.end), ...noCodeYet])].filter((end) => {
+  const waited = [...new Set([...allEndingRuns().map((run) => run.end), ...killedOutside, ...noCodeYet])].filter((end) => {
     if (!end.proc.pid || (end.proc as { throughHelper?: boolean }).throughHelper === true || exitCallOver(end)) return false
     // Its exit, when it comes, is looked at then; one that cannot be heard is waited for only when its code can be read.
     try { onQuitGone(end.proc, () => look()) } catch { return exitCallRan(end.proc) !== null }

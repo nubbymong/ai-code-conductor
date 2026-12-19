@@ -182,6 +182,7 @@ afterEach(async () => {
   h.killThrows = false
   insights.killInsightsPty()
   await new Promise((r) => setTimeout(r, 5))
+  for (const p of h.ptys) p.exit({ exitCode: 1 }) // each has ended, also one whose kill threw: none is left for the next case's wait
   _resetQuitHoldForTest()
   _resetProjectScanStateForTest()
   try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* ignore */ }
