@@ -139,7 +139,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
       claudeCwd = own.claudeCwd
       effectiveLaunchCwd = claudeCwd
       resumeUuidForBind = own.resumeUuid
-      logInfo(`[pty] T8b configured-folder resume for ${sessionId}: uuid=${resumeUuid} cwd=${describePathForLog(claudeCwd)} (the folder its transcript names, ${describePathForLog(effectiveTarget.cwd)}, holds none of it)`)
+      logInfo(`[pty] T8b configured-folder resume for ${sessionId}: uuid=${resumeUuid} cwd=${describePathForLog(claudeCwd)} (not resumable in the folder its transcript names, ${describePathForLog(effectiveTarget.cwd)})`)
     } else {
       // #535: the exact gate failed. When the ONLY reason is a deleted
       // worktree cwd, the conversation transcript still exists under the
