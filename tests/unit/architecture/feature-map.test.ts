@@ -272,6 +272,8 @@ function explainersProblems(w: World, at: string, e: { guide?: readonly string[]
 
 // --- rule 4: kinds match the code -------------------------------------------------------------
 
+/** The kinds a site's own code shows (a handler, a title, a role): an element that declares one needs a site that does. */
+const SHOWN_BY_SITE: readonly string[] = ['action', 'choice', 'input', 'hover', 'context']
 function kinds(w: World): string[] {
   const out: string[] = []
   for (const { feature: f, el } of everyElement(w)) {
@@ -280,6 +282,9 @@ function kinds(w: World): string[] {
       const derived = new Set<Kind>()
       for (const file of f.files) for (const site of w.scan.get(file)?.sites ?? []) if (site.anchors.some((a) => patternTakes(tid, a))) site.kinds.forEach((k) => derived.add(k))
       for (const k of derived) if (!(el.kinds as readonly string[]).includes(k)) out.push(`${el.id}: its site shows the kind ${k} and the element does not carry it`)
+      // And the other way: a kind a site can show is declared only where a site shows it. Key and notice are declared and
+      // backed otherwise; a status, or a drag, may be one the site cannot show (a mark drawn by a part, a window's edge).
+      for (const k of el.kinds) if (SHOWN_BY_SITE.includes(k) && !derived.has(k)) out.push(`${el.id}: the element says ${k} and no site of ${tid} shows it`)
     }
     const isKey = (el.kinds as readonly string[]).includes('key')
     const backed = 'shortcut' in el.anchor || 'chord' in el.anchor || (el.keys?.length ?? 0) > 0
