@@ -92,6 +92,7 @@
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { StringDecoder } from 'string_decoder'
 import { HolderError, type HolderConnection } from './connection'
+import type { PictureKey } from './picture-press'
 import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { TERMINAL_SCROLLBACK_LINES } from '../../shared/terminal-scrollback'
@@ -744,10 +745,12 @@ export class HelperPty implements IPty {
    * (`unknown-type`). Rejects `not-connected` on the usual way and while no
    * connection is attached.
    */
-  putFile(name: string, bytes: Buffer): Promise<{ sha256: string }> {
+  putFile(name: string, bytes: Buffer): Promise<{ sha256: string; put: number; press: PictureKey }> {
     const conn = this.conn
     if (this.inner || this.exited || !this.attached || !conn || conn.isClosed) return Promise.reject(new HolderError('not-connected', 'no connection is attached to the holder now'))
-    return conn.putFile(name, bytes)
+    // Lane MACP41: the answer carries the one-use press of the picture's paste key, tied to THIS connection:
+    // it presses only while this connection is still the tab's, attached and open (never through write()).
+    return conn.putPicture(name, bytes, { current: () => this.conn === conn && this.attached && !this.exited && !this.inner && !conn.isClosed })
   }
 
   write(data: string | Buffer): void {

@@ -82,7 +82,7 @@ export function helperRouteDeps(): HelperRouteDeps {
       } catch { return { error: 'no-image' } }
     },
     write: (picture) => writeClipboardPicture(picture),
-    door: (sessionId, key, sentence) => pasteFromClipboard(sessionId, key, sentence),
+    door: (sessionId, key, sentence, press) => pasteFromClipboard(sessionId, key, sentence, press),
     log: (line) => logInfo(line),
   }
 }

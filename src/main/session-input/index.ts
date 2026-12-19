@@ -110,6 +110,7 @@ import { hold } from '../sessions/release-table'
 import { runChunkedWrite, WRITE_CHUNK_SIZE, WRITE_CHUNK_DELAY } from '../pty-chunked-write'
 import { isRemoteHelperTab, remoteTabScreen } from '../remote-helper'
 import type { OwedWritesRun } from '../remote-helper/session'
+import type { PictureKey } from '../session-helper/picture-press'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from './enter-delay'
 
 /** What the PTY manager lends this module, registered when it loads. */
@@ -593,7 +594,7 @@ export function providerOfSession(sessionId: string): ProviderId | null {
  * the PTY manager registers its ports, as every door does; otherwise never
  * rejects.
  */
-export function pasteFromClipboard(sessionId: string, key: string, sentence: string | null): Promise<ClipboardPasteDoorResult> {
+export function pasteFromClipboard(sessionId: string, key: string, sentence: string | null, press?: PictureKey): Promise<ClipboardPasteDoorResult> {
   const p = port()
   const done = (result: ClipboardPasteDoorResult): ClipboardPasteDoorResult => {
     logInfo(`[clipboard-paste] ${sessionId}: ${sentence === null ? 'a press in the terminal' : 'a press from outside the terminal'}: ${result.outcome}`)
@@ -608,7 +609,11 @@ export function pasteFromClipboard(sessionId: string, key: string, sentence: str
   const screen = screenOf(sessionId)
   const go = async (): Promise<ClipboardPasteDoorResult> => {
     try {
-      const typing = typingFor(sessionId, pressedFor)
+      const base = typingFor(sessionId, pressedFor)
+      // Lane MACP41 (stage 2): a picture into a tab on another machine presses its key through the picture's
+      // one-use press (session-helper/picture-press.ts), never through the write port: that port queues
+      // while the link is off and a reconnect carries its queue to the next connection.
+      const typing: RunScreenTyping = press ? { ...base, pressKey: (k) => press.press(k) } : base
       if (!typing.live()) return done({ outcome: 'session-gone' })
       if (!screen?.clipboard) {
         notTaken(sessionId, 'a clipboard image paste')

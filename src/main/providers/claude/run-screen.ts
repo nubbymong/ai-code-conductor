@@ -430,7 +430,15 @@ export async function pasteClaudeClipboard(key: string, sentence: string | null,
   let before: number | null = null
   try { before = await deps.placeholders() } catch { before = null }
   if (!typing.live()) return { outcome: 'session-gone' }
-  typing.write(key)
+  if (typing.pressKey) {
+    // Lane MACP41: a tab on another machine presses the key through the picture's one-use press, which
+    // writes it to the connection that got file.stored, or says it could not; the wait runs from the write.
+    const pressed = await typing.pressKey(key)
+    if (pressed === 'expired') return { outcome: 'busy' }
+    if (pressed === 'link-changed') return { outcome: 'not-connected' }
+  } else {
+    typing.write(key)
+  }
   const keyAt = deps.now()
   const until = keyAt + Math.max(0, opts.placeholderWaitMs)
   /** The lowest count read below the start, once one was. */

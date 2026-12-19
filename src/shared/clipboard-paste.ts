@@ -12,6 +12,7 @@
  * was deleted in 2.1.3-beta.22, with its answers.
  */
 import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
+import { PICTURE_ROWS } from './picture-words'
 
 /** The renderer's report of one press (paste:imageKey). It carries no
  *  clipboard content and no path: main reads the clipboard itself. */
@@ -64,6 +65,10 @@ export type PasteNotPastedReason =
   | 'not-available'
   /** The session has no terminal, or its run ended. */
   | 'session-gone'
+  /** Lane MACP41: nobody is signed in at the machine's own screen (a picture needs the account's pasteboard). */
+  | 'signed-out'
+  /** Lane MACP41: another image held the machine's one turn for a picture for the whole wait. */
+  | 'machine-busy'
 
 /** Main's answer to one press, and to Snap's capture. */
 export type PasteKeyResult =
@@ -112,6 +117,8 @@ export const PASTE_NOTES: Readonly<Record<PasteNotPastedReason, string>> = {
   'not-written': 'The picture could not be put on the clipboard, so nothing was pasted.',
   'not-available': 'Image paste into this session is not available yet.',
   'session-gone': 'This session is not running, so nothing was pasted.',
+  'signed-out': PICTURE_ROWS['signed-out'].note,
+  'machine-busy': PICTURE_ROWS['machine-busy'].note,
 }
 
 /** The image paste key as the paste hint names it on `platform`: Option+V on

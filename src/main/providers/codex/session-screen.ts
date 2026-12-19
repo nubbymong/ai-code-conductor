@@ -61,7 +61,7 @@ import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScree
 import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
-import type { HeldScreenRows, RunScreenClipboardResult } from '../types'
+import type { HeldScreenRows, PressKey, RunScreenClipboardResult } from '../types'
 import {
   submitToCodexComposer,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
@@ -583,7 +583,7 @@ function draftPlaceholders(draft: string | null): number {
  * A prompt up after the key: nothing more typed (`prompt-on-screen`). Never
  * sends Ctrl+C. A run that ends meanwhile: `session-gone`.
  */
-export async function pasteClipboardIntoCodexComposer(key: string, sentence: string | null, deps: ComposerSubmitDeps, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
+export async function pasteClipboardIntoCodexComposer(key: string, sentence: string | null, deps: ComposerSubmitDeps, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult> {
   const models = deps.models ?? null
   const read = async (): Promise<ImageShot> => {
     if (deps.settle) {
@@ -623,8 +623,15 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     before = draftPlaceholders(draft)
   }
 
-  // 2. The key, in one write.
-  deps.write(key)
+  // 2. The key, in one write. Lane MACP41: on a tab on another machine, pressed through the picture's
+  // one-use press (written to the connection that got file.stored, or not at all); the wait runs from the write.
+  if (opts.pressKey) {
+    const pressed = await opts.pressKey(key)
+    if (pressed === 'expired') return { outcome: 'busy' }
+    if (pressed === 'link-changed') return { outcome: 'not-connected' }
+  } else {
+    deps.write(key)
+  }
   const keyAt = deps.now()
 
   // 3. Codex's placeholder for the picture.
@@ -674,7 +681,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
  * is a picture or a copied image file (which Codex reads itself), and only
  * the paste module's own line knows which.
  */
-export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
+export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult> {
   return onRun<RunScreenClipboardResult>(sessionId, 'codex-paste', { outcome: 'session-gone' }, async (deps, screen) => {
     try {
       const result = await pasteClipboardIntoCodexComposer(key, sentence, deps, opts)

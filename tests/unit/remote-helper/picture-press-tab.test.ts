@@ -80,18 +80,27 @@ describe('the key goes through the press of the picture just stored', () => {
     await t.pty.ended
   })
 
-  it('a link cut between file.stored and the key: no key, then or after the tab reconnects', async () => {
+  it('a link cut between file.stored and the key, seen by the app: no key, then or after the tab reconnects', async () => {
     const t = tab('press-cut', NEW)
     await until('attached', () => t.holder.attached !== null)
     const stored = await t.pty.putPicture(PNG, 'png')
     t.holder.attached!.close()
-    await expect(stored.press.press(KEY)).resolves.toBe('link-changed')
     await until('the tab to attach again', () => t.holder.attaches >= 2)
+    await expect(stored.press.press(KEY)).resolves.toBe('link-changed')
     await tick(80)
     expect(typed(t.holder)).toEqual([])
-    // The press of the old connection stays used up on the new one.
-    await expect(stored.press.press(KEY)).resolves.not.toBe('sent')
-    await tick(40)
+    t.pty.kill()
+    await t.pty.ended
+  })
+
+  it('a link cut just before the app has seen it: the key is not on the next connection either, whatever the press says', async () => {
+    const t = tab('press-cut-early', NEW)
+    await until('attached', () => t.holder.attached !== null)
+    const stored = await t.pty.putPicture(PNG, 'png')
+    t.holder.attached!.close()
+    void stored.press.press(KEY)
+    await until('the tab to attach again', () => t.holder.attaches >= 2)
+    await tick(120)
     expect(typed(t.holder)).toEqual([])
     t.pty.kill()
     await t.pty.ended
@@ -113,15 +122,15 @@ describe('file.done: from the connection that sent the picture, to a holder that
     await t.pty.ended
   })
 
-  it('an older holder, with no picture: none is sent, and the key still goes through the press', async () => {
+  it('an older holder, with no picture: the key still goes through the press, and none is sent', async () => {
     const t = tab('done-old', OLD)
     await until('attached', () => t.holder.attached !== null)
     const stored = await t.pty.putPicture(PNG, 'png')
+    await expect(stored.press.press(KEY)).resolves.toBe('sent')
+    await until('the key', () => typed(t.holder).length === 1)
     stored.press.done()
     await tick(60)
     expect(t.holder.requests.filter((m) => m.t === 'file.done')).toEqual([])
-    await expect(stored.press.press(KEY)).resolves.toBe('sent')
-    await until('the key', () => typed(t.holder).length === 1)
     t.pty.kill()
     await t.pty.ended
   })

@@ -114,6 +114,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
+import type { PictureKey } from '../session-helper/picture-press'
 import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
@@ -3739,15 +3740,15 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    * from before 2.1.3-beta.21 that offers no `paste` (`unknown-type`), and
    * with the holder's own refusal.
    */
-  async putPicture(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string }> {
+  async putPicture(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press: PictureKey }> {
     const inner = this.inner
     if (!inner) throw new HolderError('not-connected', 'the tab has not reached its holder yet')
     const n = this.nextPicture
     this.nextPicture = n >= 999_999_999 ? 1 : n + 1
     const name = `paste-${n}.${kind}`
     this.driver.pictureSent()
-    const { sha256 } = await inner.putFile(name, bytes)
-    return { name, sha256 }
+    const { sha256, press } = await inner.putFile(name, bytes)
+    return { name, sha256, press }
   }
 
   write(data: string | Buffer): void {

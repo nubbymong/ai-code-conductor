@@ -45,9 +45,10 @@ export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<Ses
      *  submit primitive (session-screen.ts, pasteClipboardIntoCodexComposer,
      *  says how). A session whose screen main does not read is not asked
      *  (`no-screen`). */
-    async clipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
+    async clipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }, typing?: RunScreenTyping): Promise<RunScreenClipboardResult> {
       if (!base.submitClipboard || !base.has(sessionId)) return { outcome: 'no-screen' }
-      return base.submitClipboard(sessionId, key, sentence, { readyWaitMs: opts.readyWaitMs, placeholderWaitMs: opts.placeholderWaitMs })
+      // Lane MACP41: a tab on another machine presses its key through the picture's one-use press.
+      return base.submitClipboard(sessionId, key, sentence, { readyWaitMs: opts.readyWaitMs, placeholderWaitMs: opts.placeholderWaitMs, ...(typing?.pressKey ? { pressKey: typing.pressKey } : {}) })
     },
     /** The Watchdog's retry: the submit primitive, which types it only at
      *  Codex's ready, empty composer (ready on two reads 300 ms apart), its
