@@ -22,7 +22,11 @@
 // the file, {...handlers(x)} where handlers is a function of the file that
 // returns an object, or an inline object. A spread of a prop the file receives
 // ({...rest}) cannot be seen from here, and stays unseen: that one gap is named
-// in docs/agent-conventions.md and ADR-065.
+// in docs/agent-conventions.md and ADR-065. A name is read where the element is
+// written: in its own function first, then each function around it, then the file,
+// so two consts of one name in two components are two, and a received prop is not
+// another function's const (a parameter that shares its name with a const of an
+// outer function is read as that const).
 // Its ANCHOR is the test id the app already gives it: a literal, or the
 // literal start of a template (a prefix). A test id that comes from a prop
 // (loose) or no test id at all is an unanchored site: the map cannot hold it
@@ -222,10 +226,27 @@ function kindsOf(tag: string, attrs: Map<string, N | null>): SiteKind[] {
 
 // --- the objects a file spreads onto its elements ---------------------------------
 
-/** Each name of a file, and the object expressions it can hold: a const object, or (as "name()") what a function of the file returns. */
-type Objects = Map<string, N[]>
+/** Each name of a file, and what it can hold: a const object, or (as "name()") what a function of the file returns, with the
+ *  function it is declared in (null: the file itself). */
+type Objects = Map<string, Array<{ scope: N | null; objs: N[] }>>
+/** What a name stands for where one element is written. */
+type Lookup = (name: string) => N[]
 const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'])
 const isFunction = (n: N | null | undefined): n is N => !!n && (n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression' || n.type === 'FunctionDeclaration')
+/** A node that holds names of its own: a function, or a method. */
+const isScope = (n: N): boolean => isFunction(n) || n.type === 'ObjectMethod' || n.type === 'ClassMethod' || n.type === 'ClassPrivateMethod'
+
+/** walk, saying of each node the functions it is inside (the innermost last). */
+function walkWithin(node: N, visit: (n: N, within: readonly N[]) => void, within: readonly N[] = []): void {
+  visit(node, within)
+  const inside = isScope(node) ? [...within, node] : within
+  for (const key of Object.keys(node)) {
+    if (SKIP_KEYS.has(key)) continue
+    const v = node[key]
+    if (Array.isArray(v)) { for (const c of v) if (c && typeof c.type === 'string') walkWithin(c, visit, inside) }
+    else if (v && typeof v === 'object' && typeof v.type === 'string') walkWithin(v, visit, inside)
+  }
+}
 
 /** The object expressions a value can be. */
 function objectsIn(n: N | null | undefined): N[] {
@@ -254,8 +275,10 @@ function returnedObjects(fn: N): N[] {
 }
 function objectsOfFile(program: N): Objects {
   const out: Objects = new Map()
-  const add = (name: string, objs: N[]): void => { if (objs.length > 0) out.set(name, [...(out.get(name) ?? []), ...objs]) }
-  walk(program, (n) => {
+  walkWithin(program, (n, within) => {
+    const add = (name: string, objs: N[]): void => {
+      if (objs.length > 0) out.set(name, [...(out.get(name) ?? []), { scope: within.length > 0 ? within[within.length - 1] : null, objs }])
+    }
     if (n.type === 'FunctionDeclaration' && n.id) add(n.id.name + '()', returnedObjects(n))
     else if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init) {
       if (isFunction(n.init)) add(n.id.name + '()', returnedObjects(n.init))
@@ -264,35 +287,49 @@ function objectsOfFile(program: N): Objects {
   })
   return out
 }
+/** A name is read where the element is written: in its own function first, then each function around it, then the file.
+ *  Two objects of one name in two functions are two. A prop the function receives is never looked up, so it is not read as
+ *  a const of that name in another function (a parameter that shares its name with a const of an outer function is read as the const). */
+function lookupIn(objects: Objects, within: readonly N[]): Lookup {
+  return (name) => {
+    const declared = objects.get(name)
+    if (!declared) return []
+    for (let i = within.length; i >= 0; i--) {
+      const here = declared.filter((d) => d.scope === (i === 0 ? null : within[i - 1]))
+      if (here.length > 0) return here.flatMap((d) => d.objs)
+    }
+    return []
+  }
+}
 /** The object expressions a spread's argument can be, in this file (depth-limited: a spread inside a spread is followed a few times). */
-function spreadObjects(arg: N | null | undefined, objects: Objects, depth = 0): N[] {
+function spreadObjects(arg: N | null | undefined, lookup: Lookup, depth = 0): N[] {
   if (!arg || depth > 4) return []
   if (arg.type === 'ObjectExpression') return [arg]
-  if (arg.type === 'Identifier') return objects.get(arg.name) ?? []
-  if (arg.type === 'CallExpression' && arg.callee?.type === 'Identifier') return objects.get(arg.callee.name + '()') ?? []
-  if (arg.type === 'ConditionalExpression') return [...spreadObjects(arg.consequent, objects, depth + 1), ...spreadObjects(arg.alternate, objects, depth + 1)]
-  if (arg.type === 'LogicalExpression') return [...spreadObjects(arg.left, objects, depth + 1), ...spreadObjects(arg.right, objects, depth + 1)]
-  if (WRAPPERS.has(arg.type)) return spreadObjects(arg.expression, objects, depth + 1)
+  if (arg.type === 'Identifier') return lookup(arg.name)
+  if (arg.type === 'CallExpression' && arg.callee?.type === 'Identifier') return lookup(arg.callee.name + '()')
+  if (arg.type === 'ConditionalExpression') return [...spreadObjects(arg.consequent, lookup, depth + 1), ...spreadObjects(arg.alternate, lookup, depth + 1)]
+  if (arg.type === 'LogicalExpression') return [...spreadObjects(arg.left, lookup, depth + 1), ...spreadObjects(arg.right, lookup, depth + 1)]
+  if (WRAPPERS.has(arg.type)) return spreadObjects(arg.expression, lookup, depth + 1)
   return []
 }
 /** The props one object holds, as a prop map (its own, then what it spreads). */
-function propsOfObject(obj: N, objects: Objects, into: Map<string, N | null>, depth = 0): void {
+function propsOfObject(obj: N, lookup: Lookup, into: Map<string, N | null>, depth = 0): void {
   for (const m of obj.properties ?? []) {
     if (m.type === 'ObjectProperty' || m.type === 'ObjectMethod') {
       const k = keyName(m.key)
       if (k !== undefined) into.set(k, m.type === 'ObjectProperty' ? m.value : null)
-    } else if (m.type === 'SpreadElement' && depth <= 4) for (const o of spreadObjects(m.argument, objects, depth + 1)) propsOfObject(o, objects, into, depth + 1)
+    } else if (m.type === 'SpreadElement' && depth <= 4) for (const o of spreadObjects(m.argument, lookup, depth + 1)) propsOfObject(o, lookup, into, depth + 1)
   }
 }
 
-function siteOf(el: N, file: string, objects: Objects): Site | null {
+function siteOf(el: N, file: string, lookup: Lookup): Site | null {
   const name = el.name?.type === 'JSXIdentifier' ? (el.name.name as string) : null
   if (!name) return null
   const attrs = new Map<string, N | null>()
   // In the order written: a prop written after a spread wins over the spread's.
   for (const a of el.attributes ?? []) {
     if (a.type === 'JSXAttribute' && a.name?.type === 'JSXIdentifier') attrs.set(a.name.name, a.value ?? null)
-    else if (a.type === 'JSXSpreadAttribute') for (const o of spreadObjects(a.argument, objects)) propsOfObject(o, objects, attrs)
+    else if (a.type === 'JSXSpreadAttribute') for (const o of spreadObjects(a.argument, lookup)) propsOfObject(o, lookup, attrs)
   }
   let anchor: N | null | undefined
   for (const k of TEST_ID_ATTRS) if (attrs.has(k)) anchor = attrs.get(k)
@@ -373,9 +410,9 @@ export function scanFile(code: string, file: string): FileScan {
   const program = parseSource(code, file)
   const sites: Site[] = []
   const objects = objectsOfFile(program)
-  walk(program, (n) => {
+  walkWithin(program, (n, within) => {
     if (n.type !== 'JSXOpeningElement') return
-    const site = siteOf(n, file, objects)
+    const site = siteOf(n, file, lookupIn(objects, within))
     if (site) sites.push(site)
   })
   return { read: readMenus(program), sites, testIds: testIdsOf(program), functions: menuFunctions(program) }
