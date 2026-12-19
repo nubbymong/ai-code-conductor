@@ -174,15 +174,28 @@ export function unmappedSites(w: World): Map<string, Site[]> {
   return out
 }
 
-/** The element to paste for one test id of a site: an id stub, the anchor, the kinds the scan derived, and a slot where a kind needs one (what an action does, states for a status or choice, the hover's words). The lane fills the slots and the name. */
-export function elementStub(site: Site, anchor: SiteAnchor, featureId: string): string {
+/** The element the judge prints for one test id of a site, as data: an id stub, the anchor, the kinds the scan derived, and a slot where a kind needs one (what an action does, states for a status or choice, the hover's words). Every slot is a <...> placeholder, which the judge refuses until a lane fills it. */
+export interface Stub { id: string; name: string; anchor: { testid: string }; kinds: string[]; does?: string; states?: string[]; hover?: string }
+export function stubOf(site: Site, anchor: SiteAnchor, featureId: string): Stub {
   const slug = anchor.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
   const own = slug === '' ? 'element' : /^[a-z]/.test(slug) ? slug : `e-${slug}`
-  const kinds = site.kinds.map((k) => `'${k}'`).join(', ')
-  const does = site.kinds.includes('action') ? ", does: '<what it does>'" : ''
-  const states = site.kinds.includes('status') || site.kinds.includes('choice') ? ", states: ['<state>']" : ''
-  const hover = site.kinds.includes('hover') ? ", hover: '<what it shows>'" : ''
-  return `{ id: '${featureId}.${own}', name: '<as seen>', anchor: { testid: '${anchor.value}${anchor.prefix ? '*' : ''}' }, kinds: [${kinds}]${does}${states}${hover} }`
+  return {
+    id: `${featureId}.${own}`,
+    name: '<as seen>',
+    anchor: { testid: `${anchor.value}${anchor.prefix ? '*' : ''}` },
+    kinds: [...site.kinds],
+    ...(site.kinds.includes('action') ? { does: '<what it does>' } : {}),
+    ...(site.kinds.includes('status') || site.kinds.includes('choice') ? { states: ['<state>'] } : {}),
+    ...(site.kinds.includes('hover') ? { hover: '<what it shows>' } : {}),
+  }
+}
+/** The entry to paste for one test id of a site: stubOf, written as the map writes it. The lane fills the slots and the name. */
+export function elementStub(site: Site, anchor: SiteAnchor, featureId: string): string {
+  const e = stubOf(site, anchor, featureId)
+  const does = e.does !== undefined ? `, does: '${e.does}'` : ''
+  const states = e.states !== undefined ? `, states: [${e.states.map((s) => `'${s}'`).join(', ')}]` : ''
+  const hover = e.hover !== undefined ? `, hover: '${e.hover}'` : ''
+  return `{ id: '${e.id}', name: '${e.name}', anchor: { testid: '${e.anchor.testid}' }, kinds: [${e.kinds.map((k) => `'${k}'`).join(', ')}]${does}${states}${hover} }`
 }
 
 /** The rest of each list: what is not on a node yet. */

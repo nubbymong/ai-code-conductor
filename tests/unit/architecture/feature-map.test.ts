@@ -27,7 +27,7 @@
 import { describe, it, expect } from 'vitest'
 import { KINDS, PLACES, type Anchor, type Kind, type MapElement, type MapFeature, type MapLayer } from '../../../src/shared/feature-map/types'
 import {
-  elementStub, everyElement, everyFeature, loadWorld, norm, patternTakes, patternsOverlap, readFile, rests, testIdOf, unmappedSites,
+  elementStub, everyElement, everyFeature, loadWorld, norm, patternTakes, patternsOverlap, readFile, rests, stubOf, testIdOf, unmappedSites,
   type ListName, type World,
 } from './feature-map-world'
 import { MENUS, MOUNTS } from './menu-inventory'
@@ -454,6 +454,12 @@ const countedWithIds = (w: World, sites: number, says: number): void => {
 }
 const site = (file: string, line: number, extra: Partial<Site> = {}): Site => ({ file, line, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'], emptyTitle: false, ...extra })
 
+/** The entry the judge prints for a new site of the session tab, pasted into the map as it stands: nothing filled in. */
+const pasted = (w: World, kinds: Site['kinds']): void => {
+  const s = site('src/renderer/components/TabBar.tsx', 9010, { anchors: [{ value: 'tab-new-thing', prefix: false }], loose: false, kinds })
+  feature(w, 'tab-strip.session-tab').elements.push(stubOf(s, s.anchors[0], 'tab-strip.session-tab'))
+}
+
 const MUTANTS: Mutant[] = [
   { name: 'a feature naming a setting that does not exist', rule: 'links', says: 'is not an AppSettings key', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { setting: ['noSuchSetting'] } } },
   { name: 'a tip naming a map node that does not exist', rule: 'links', says: 'its map node tab-strip.nothing does not exist', mutate: (w) => { w.all.tips.push({ id: 'tip.mutant', map: 'tab-strip.nothing' }) } },
@@ -498,6 +504,21 @@ const MUTANTS: Mutant[] = [
     notSays: ["does: '"],
     mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push(site('src/renderer/components/TabBar.tsx', 9002, { tag: 'span', anchors: [{ value: 'tab-new-mark-', prefix: true }], loose: false, kinds: ['status'] })) },
   },
+  {
+    name: 'the entry the judge prints for a new button, pasted unedited: its name and what it does are slots, not words',
+    rule: 'shape',
+    says: ['tab-strip.session-tab.tab-new-thing: no name', 'tab-strip.session-tab.tab-new-thing: an action that says nothing of what it does'],
+    mutate: (w) => pasted(w, ['action', 'hover']),
+  },
+  {
+    name: 'the entry the judge prints for a new button, pasted unedited: its hover is a slot, not words',
+    rule: 'consistency',
+    says: 'tab-strip.session-tab.tab-new-thing: a hover that says nothing of what it shows',
+    mutate: (w) => pasted(w, ['action', 'hover']),
+  },
+  { name: 'the entry the judge prints for a new status, pasted unedited: its state is a slot, not one of the vocabulary', rule: 'links', says: 'tab-strip.session-tab.tab-new-thing: state <state> is not in the vocabulary', mutate: (w) => pasted(w, ['status']) },
+  { name: 'a layer whose words for where it is on screen are a slot', rule: 'shape', says: 'tab-strip: no words for where it is on screen', mutate: (w) => { (w.map[0] as any).where = '<where it is on screen>' } },
+  { name: 'a state of the vocabulary whose meaning is a slot', rule: 'shape', says: 'state open: says nothing of what it means', mutate: (w) => { (w.vocabulary as any).open = { word: 'open', means: '<what it means>' } } },
   {
     name: 'a new button with no test id in a file still counted: the count never rises, every site of the file is listed, and a test id is asked for',
     rule: 'coverage',
