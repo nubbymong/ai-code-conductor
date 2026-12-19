@@ -261,4 +261,47 @@ describe('readSign: the screen, the activity and the flag as the app has them', 
     expect(writes).toEqual(['a'])
     q.dispose()
   })
+
+  // Recheck 2 (MINOR 1). TerminalView registers a title reader that calls prepareScreenRead too, so the sign's title
+  // read, made outside the quiet scope, wrote a hidden tab's queue and opened its 3 s live window: the dialog (a read
+  // every 3 s, and on each activity change) kept every hidden agent tab from batching while it was open. The screen
+  // and the title are read in ONE quiet scope.
+  it('reads a hidden tab\'s title quietly too, registered the way TerminalView registers it: its queue stays queued and no live window opens', async () => {
+    const { createHiddenOutputQueue } = await import('../../../src/renderer/components/terminal/hiddenOutputQueue')
+    const writes: string[] = []
+    const q = createHiddenOutputQueue({ write: (c) => { writes.push(c) }, isVisible: () => false })
+    q.push('a')
+    unregister.push(registerScreenReader(
+      'qt',
+      () => (q.prepareScreenRead().behind ? null : S.READY),
+      () => (q.prepareScreenRead().behind ? null : 'a title'),
+    ))
+    expect(live(readSign({ id: 'qt', ...claude }))).toMatchObject({ working: false, screen: true })
+    expect(writes, 'neither the screen read nor the title read wrote the queue').toEqual([])
+    // No live window was opened either: a chunk pushed now is queued, not written at once.
+    q.push('b')
+    expect(writes, 'a chunk after the sign is still batched').toEqual([])
+    // The control: an ordinary read (not quiet) of the same tab writes the queue.
+    q.prepareScreenRead()
+    expect(writes).toEqual(['ab'])
+    q.dispose()
+  })
+
+  // Recheck 2 (MINOR 1, the second probe): a hidden Codex tab streaming a reply has output queued and a spinner in its
+  // title, and a composer on screen with no busy row. The title read outside the quiet scope flushed the queue, found a
+  // batch xterm had not parsed and answered no title: the first read said idle. In the quiet scope it says working.
+  it('a hidden Codex tab with output queued and a spinner title reads working on its first read', async () => {
+    const { createHiddenOutputQueue } = await import('../../../src/renderer/components/terminal/hiddenOutputQueue')
+    const writes: string[] = []
+    const q = createHiddenOutputQueue({ write: (c) => { writes.push(c) }, isVisible: () => false })
+    q.push('streamed reply')
+    unregister.push(registerScreenReader(
+      'cx',
+      () => (q.prepareScreenRead().behind ? null : codexScreen()),
+      () => (q.prepareScreenRead().behind ? null : SPIN_TITLE),
+    ))
+    expect(live(readSign({ id: 'cx', ...codex })), 'on the first read').toMatchObject({ working: true, background: 0, screen: true })
+    expect(writes, 'and the queue was left alone').toEqual([])
+    q.dispose()
+  })
 })
