@@ -36,6 +36,9 @@ describe('a site of each derived kind', () => {
     expect(only(`const A = () => <input type="text" data-testid="i" />`).kinds).toEqual(['input'])
     expect(only(`const A = () => <input data-testid="i" />`).kinds).toEqual(['input'])
     expect(only(`const A = () => <textarea data-testid="t" />`).kinds).toEqual(['input'])
+    // A field's click handler is a stopPropagation, not a press.
+    expect(only(`const A = () => <input type="text" onClick={stop} onDoubleClick={stop} data-testid="i" />`).kinds).toEqual(['input'])
+    expect(only(`const A = () => <input type="submit" data-testid="i" />`).kinds).toEqual(['action'])
     expect(sites(`const A = () => <input type="hidden" name="x" />`)).toEqual([])
   })
 
