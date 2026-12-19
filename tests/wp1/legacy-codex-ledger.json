@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "64ccbc84deae8764fa76de854befa72e95cdaf1b14b9e6e27b01376664587991",
-  "manifestHead": "5cca143d1388fa39a2f1816bfae7cad11d4ba04a",
+  "manifestPathDigest": "811e5e9af2f0f8ba4961da57268b33fe579b0b8f6bb63223208d7168a24c7001",
+  "manifestHead": "e5ddfb742bcc2c2beed930c33f98bc3b0bf523fa",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8036,6 +8036,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.6 (row 58) test: the Codex web-session partition's isolation, the orphan-partition warning over both prefixes, and every profile-keyed accountWeb channel refusing an account id (WP1.33); tests/unit/account-web-codex-session.test.ts; WP2 PR 4 P4.6 second half (row 58; 9666004f): Claude's handler registration serves no codexWeb channel (WP1.33); tests/unit/account-web-codex-session.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/account-web-cookie-flush.test.ts",
+      "predicates": [
+        "P02",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new beta.40 test (issue 816): once a claude.ai or a chatgpt.com sign-in is recorded, that account's own partition is asked to write its cookies, once; a run with no session, or whose record could not be written, is not flushed, and a flush that fails or never ends leaves the sign-in done (WP1.33); tests/unit/account-web-cookie-flush.test.ts",
+      "note": "P02 and P13: the codexWeb sign-in channel and a Codex account's partition"
     },
     {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",

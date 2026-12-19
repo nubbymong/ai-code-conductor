@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-18T15:32:19.187Z",
-  "head": "5cca143d1388fa39a2f1816bfae7cad11d4ba04a",
-  "tree": "67e1afcaa66771bc5babe618f848a2a2fba74546",
+  "generatedAt": "2026-12-19T15:02:02.570Z",
+  "head": "e5ddfb742bcc2c2beed930c33f98bc3b0bf523fa",
+  "tree": "f8307b1b01bf5b1d8892ee18ac2cffeb42792793",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5750,
-  "excludedFileCount": 1066,
-  "scannedFileCount": 4684,
+  "trackedFileCount": 5779,
+  "excludedFileCount": 1073,
+  "scannedFileCount": 4706,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1270,
-  "pathDigest": "64ccbc84deae8764fa76de854befa72e95cdaf1b14b9e6e27b01376664587991",
+  "matchedPathCount": 1271,
+  "pathDigest": "811e5e9af2f0f8ba4961da57268b33fe579b0b8f6bb63223208d7168a24c7001",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1909,7 +1909,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 54
+      "lineCount": 56
     },
     {
       "path": "src/main/ipc/github-handlers.ts",
@@ -4134,7 +4134,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 241
+      "lineCount": 242
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5278,6 +5278,14 @@
         "P13"
       ],
       "lineCount": 39
+    },
+    {
+      "path": "tests/unit/account-web-cookie-flush.test.ts",
+      "predicates": [
+        "P02",
+        "P13"
+      ],
+      "lineCount": 13
     },
     {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
@@ -9290,7 +9298,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 30
     },
     {
       "path": "tests/unit/renderer/session-status-strip-codex-controls.test.tsx",
