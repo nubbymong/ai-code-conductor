@@ -484,7 +484,7 @@ const MUTANTS: Mutant[] = [
   {
     name: 'a new button with a test id in a fully mapped file: the count never rises, and the element to paste is printed',
     rule: 'coverage',
-    says: ['src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', 'the count never rises', "tab-strip.session-tab", "anchor: { testid: 'tab-new-thing' }", "kinds: ['action', 'hover']"],
+    says: ['src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', 'the count never rises', "tab-strip.session-tab", "anchor: { testid: 'tab-new-thing' }", "kinds: ['action', 'hover'], does: '<what it does>', hover: '<what it shows>' }", 'an action says what it does'],
     notSays: ["set 'src/renderer/components/TabBar.tsx': 1"],
     mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push(site('src/renderer/components/TabBar.tsx', 9001, { anchors: [{ value: 'tab-new-thing', prefix: false }], loose: false, kinds: ['action', 'hover'] })) },
   },
@@ -492,6 +492,7 @@ const MUTANTS: Mutant[] = [
     name: 'a new status mark with a test id prefix: the stub names the states to list',
     rule: 'coverage',
     says: ["anchor: { testid: 'tab-new-mark-*' }", "kinds: ['status']", 'states: [', 'tab-strip.more-tabs'],
+    notSays: ["does: '"],
     mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push(site('src/renderer/components/TabBar.tsx', 9002, { tag: 'span', anchors: [{ value: 'tab-new-mark-', prefix: true }], loose: false, kinds: ['status'] })) },
   },
   {
