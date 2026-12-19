@@ -1433,7 +1433,9 @@ way), **Index subagents** (what a conversation's subagents wrote; turning it
 off applies to sessions started after) and **Size** with **Reclaim space**,
 which gives the index's unused room back to the drive and says how much it
 freed, or says **Not enough room** with how much it needs, and **Delete all**,
-which removes every conversation but a live one from the index, after a dialog.
+which removes everything from the index, after a dialog, but what a running
+session has written since its tab, or the app, last started: a live conversation
+that was resumed loses its earlier part from Logs.
 A row is shown for the assistants you use.
 With **Logging** off the group keeps only Logging and Size, with Reclaim space and
 Delete all: the Logs page cannot be opened then. They work when Logging is on, or

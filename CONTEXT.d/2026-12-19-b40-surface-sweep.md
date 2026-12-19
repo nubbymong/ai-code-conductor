@@ -48,6 +48,10 @@ app closed, on Windows. The window that takes no click after a start was there a
 ### Open, for beta.41
 
 - The Logging switch reads on after a start with it off, though nothing is indexed until a restart.
-- The Delete all dialog counts the live conversations, which stay.
+- Delete all works on runs, not on conversations: of a live conversation it keeps only what was
+  written since its tab, or the app, last started, so one that was resumed loses its earlier part from
+  the index. The single Delete refuses a live conversation and Keep for skips it. Delete all should
+  skip every span of a live conversation too. The texts say what it does now.
+- The Delete all dialog counts the live conversations with the rest, though that part of them stays.
 - The Files chip reads 0 for a Codex conversation, as if it had touched no file.
 - The index switch has several names: Logging, Index conversation logs, Index logs.
