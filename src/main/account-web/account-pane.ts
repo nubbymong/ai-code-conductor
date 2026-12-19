@@ -635,7 +635,13 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
       entry.emailRetries++
       return
     }
-    if (email === null && prior && prior.accountEmail) { entry.backfilled = true; return }
+    if (email === null && prior && prior.accountEmail) {
+      // The record stays as it is, but this sign-in's cookies are in the
+      // partition's memory like any other: write them now too (#816).
+      flushPartitionCookies(entry.svc.partition(entry.ownerId), entry.ownerId)
+      entry.backfilled = true
+      return
+    }
     if (entry.svc.save(entry.ownerId, email, expiresAt, prior) === false) {
       logError(`[account-pane] the ${entry.svc.label} record for ${entry.ownerId} could not be written`)
       try { entry.svc.recordFailed?.(entry.ownerId) } catch { /* the clear reports its own failure */ }

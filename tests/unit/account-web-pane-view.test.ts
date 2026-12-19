@@ -519,6 +519,31 @@ describe('sign-in recording from the pane', () => {
     expect(ses.cookies.flushStore).not.toHaveBeenCalled()
     closeAccountPane('sess-gone')
   })
+
+  it('a sign-in again, over a record that has its email, whose page does not give it in time, still writes the cookies at once (#816)', async () => {
+    // The record is kept as it is (it is not clobbered with a null email), but the
+    // cookies of this new sign-in are in the partition's memory and Electron 44
+    // can lose them in a quit: the early return must not skip the flush.
+    fake.disk = { schemaVersion: 4, sessions: [{ profileId: 'profile-again1', accountEmail: 'old@example.com', acquiredAt: 1, expiresAt: null, origin: 'in-pane' }], authMethods: {}, authBrowsers: {}, webSignInModes: {} }
+    vi.useFakeTimers()
+    try {
+      const win = new FakeParentWindow()
+      openAccountPane(win as never, 'sess-again', 'profile-again1', BOUNDS)
+      const ses = partitions[webPartitionForProfile('profile-again1')]
+      const view = createdViews[0].view
+      await vi.advanceTimersByTimeAsync(0) // initial refreshAuthed: no cookie -> authed false
+      ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+      view.webContents.executeJavaScript.mockResolvedValue(null) // the page never gives the email
+      ses.cookies.listeners[0](null, { name: 'sessionKey' })
+      await vi.advanceTimersByTimeAsync(10_000) // past the 4 s the email is waited for
+      const rec = storedSessions()[0] as { accountEmail: string | null } | undefined
+      expect(rec?.accountEmail).toBe('old@example.com')
+      expect(ses.cookies.flushStore).toHaveBeenCalledTimes(1)
+      closeAccountPane('sess-again')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 // #501: the still image the renderer shows in the view's place while a menu is
