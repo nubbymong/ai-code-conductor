@@ -178,6 +178,18 @@ describe('a tab on another machine: the key through the press of the picture jus
     expect(datas(run)).toEqual([])
   })
 
+  // Review of stage 2, finding 3 (recheck item 1): the 10 s wait for the placeholder runs from the moment the key is
+  // WRITTEN, not from the moment the door handed it over. A key that waits 11 s behind a ping (inside its 15 s
+  // window) and then shows its placeholder a moment after it is written is a placeholder; a wait counted from the
+  // handover would be over before the first reading after the key. Like the Codex rule's test of the same name.
+  it('the placeholder wait runs from the key being written, not from its being handed over', async () => {
+    const { id, run } = helperTab()
+    h.screens.set(id, [prompt(0), prompt(0), prompt(0), prompt(0), prompt(1)])
+    const slow = { press: () => new Promise<'sent'>((resolve) => { setTimeout(() => resolve('sent'), input.CLIPBOARD_PLACEHOLDER_WAIT_MS + 1_000) }), settle: () => true, done: () => {} }
+    expect(await settle(input.pasteFromClipboard(id, CTRL_V, null, slow as never))).toEqual({ outcome: 'placeholder' })
+    expect(datas(run)).toEqual([])
+  })
+
   // Review of stage 2, finding 1: the program ends while the key still waits behind a ping. Its press then says
   // the link changed (or that the window is over), but the session is gone and will not come back: the tab says
   // that, as the write port did before this stage, never "not connected, retry once back".
