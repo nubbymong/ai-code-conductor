@@ -27,7 +27,7 @@ const FAKE_MAP = [
         elements: [
           { id: 'demo.one.go', name: 'Go <b>now</b>', anchor: { testid: 'go' }, kinds: ['action', 'hover'], hover: '[data]', does: 'Goes <script>alert(1)</script>', opens: 'demo.one.menu', when: { harness: ['claude'], place: ['local'] }, states: ['open'] },
           { id: 'demo.one.menu', name: 'The menu', anchor: { menu: 1 }, kinds: [], items: [{ id: 'demo.one.menu.pick', name: 'Pick', anchor: { menu: 1, item: 'pick' }, kinds: ['action'] }] },
-          { id: 'demo.one.dot', name: 'Dot', anchor: { testid: 'dot' }, kinds: ['status'], states: ['open', 'pinned'], when: { harness: ['codex'], place: ['machine', 'container'] } },
+          { id: 'demo.one.dot', name: 'Dot', anchor: { testid: 'dot' }, kinds: ['status'], states: ['open', 'pinned'], when: { harness: ['opencode'], place: ['machine', 'container'] } },
           { id: 'demo.one.key', name: 'Next', anchor: { shortcut: 'nextSession' }, kinds: ['key'], keys: [] },
         ],
       },
@@ -52,7 +52,7 @@ const input = (over: Partial<PageInput> = {}): PageInput => ({
   knowledge: [{ id: 'kn-a', title: 'Knowledge A' }, { id: 'kn-b', title: 'Knowledge B' }],
   guide: [{ id: 'gd-a', title: 'Guide A' }],
   tour: [{ id: 'tr-a', title: 'Tour A' }],
-  harnesses: ['claude', 'codex', 'terminal'],
+  harnesses: ['claude', 'opencode', 'terminal'],
   at: { 'demo.one.go': { file: 'src/renderer/components/One.tsx', line: 12 } },
   notYet: { lists: { menus: 4, tips: 9 }, sites: 30, files: 6, mappedSites: 5 },
   ...over,
@@ -170,7 +170,7 @@ describe('the filters', () => {
   it('there is a control for each kind, each harness, each place and each layer, and a search', () => {
     const options = (name: string) => [...document.querySelectorAll<HTMLOptionElement>(`[data-filter="${name}"] option`)].map((o) => o.value)
     expect(options('kind')).toEqual(['', ...KINDS])
-    expect(options('harness')).toEqual(['', 'claude', 'codex', 'terminal'])
+    expect(options('harness')).toEqual(['', 'claude', 'opencode', 'terminal'])
     expect(options('place')).toEqual(['', ...PLACES])
     expect(options('layer')).toEqual(['', 'demo', 'other'])
     expect(document.querySelector('[data-filter="q"]')).not.toBeNull()
@@ -190,7 +190,7 @@ describe('the filters', () => {
   })
 
   it('harness: an element that shows everywhere stays; one for another harness goes', () => {
-    choose('harness', 'codex')
+    choose('harness', 'opencode')
     expect(hiddenIds()).toEqual(['demo.one.go'])
     choose('harness', 'claude')
     expect(hiddenIds()).toEqual(['demo.one.dot'])
