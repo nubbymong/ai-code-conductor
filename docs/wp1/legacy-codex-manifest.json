@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-19T22:13:38.429Z",
-  "head": "d10e61a54e8c2544d65cdc58122cd970569be428",
-  "tree": "b0499b92f97181b36db0148dd17451b121971ab8",
+  "generatedAt": "2026-12-19T23:54:10.797Z",
+  "head": "a46dd4e836b67f58412063b6464c6331a1dce581",
+  "tree": "377b7d27271a4232a91a0b07249365f8245967e6",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -5831,7 +5831,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 38
+      "lineCount": 39
     },
     {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
@@ -7964,7 +7964,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 19
     },
     {
       "path": "tests/unit/pty-manager-watchdog-teardown.test.ts",
