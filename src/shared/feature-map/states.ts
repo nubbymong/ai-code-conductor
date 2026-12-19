@@ -1,0 +1,25 @@
+// The state vocabulary (2.1.3-beta.41, lane FMAP): the one place that says what
+// a state word means. A word is listed once, so one word means one thing
+// everywhere. Where the app draws a state from a table of its own words
+// (CARD_STATE_SAY, LINK_WORDS, TOAST_WORDS), an element names the table and its
+// key, and the judge checks the table's word is this word. It grows with each
+// layer mapped.
+export const STATES = {
+  'open': { word: 'open', means: 'the tab in front' },
+  'pinned': { word: 'pinned', means: 'a page kept as a tab of its own' },
+  'not-pinned': { word: 'not pinned', means: 'a page that is only in the page tab' },
+  'needs-you': { word: 'needs you', means: 'waits for an answer from you' },
+  'error': { word: 'error', means: 'the session hit an error' },
+  'disconnected': { word: 'disconnected', means: 'its link to the session is lost or off' },
+  'watchdog-retry': { word: 'Watchdog retry', means: 'the Watchdog is retrying for you' },
+  'watchdog-gave-up': { word: 'Watchdog gave up', means: 'the Watchdog stopped retrying' },
+  'attaching': { word: 're-attaching', means: 'a kept session is being joined again' },
+  'restarting': { word: 'restarting', means: 'the session starts again' },
+  'canvas-waiting': { word: 'canvas waiting', means: 'a canvas review is waiting on you' },
+  'decision-unsent': { word: 'decision unsent', means: 'a canvas decision has not reached the agent' },
+  'decision-failed': { word: 'decision failed', means: 'a canvas decision could not reach the agent' },
+  'channel': { word: 'channel', means: 'the session loads a channel, so messages can arrive that nobody typed' },
+  'left-out': { word: 'left out', means: 'a saved argument was left out of the start' },
+} as const satisfies Readonly<Record<string, { word: string; means: string }>>
+
+export type StateId = keyof typeof STATES
