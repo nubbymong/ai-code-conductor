@@ -756,7 +756,7 @@ describe('update:installAndRestart — the vision browser ends with the app (pla
 
 // QSTALL40 (issue 808, round 3): app.exit skips will-quit, so the hold that lets node-pty's exit calls run before Node's teardown is not on this path. An abort
 // there would leave the old process up under Windows Error Reporting while the installer runs. The wait is the hold's own, with its own bound (1 s).
-// It comes before the new version is started (the release's adversarial pass): after it, the new AppImage on Linux started up to 1 s before the old
+// It comes before the new version is started: after it, the new AppImage on Linux started up to 1 s before the old
 // process let go of the single-instance lock, could not take it, and ended, so the update was installed and nothing ran.
 describe('update:installAndRestart — the new version starts once the terminals it killed have ended', () => {
   beforeEach(() => { steps.order.length = 0; exitCalls.length = 0 })
