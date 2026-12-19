@@ -218,6 +218,13 @@ describe('app knowledge after P3.12', () => {
     expect(body('known-issues')).toMatch(/A conversation on another machine is not in Logs yet\./)
     expect(body('pages')).toMatch(/another machine/)
   })
+  // 2.1.3-beta.40 (issue 806, the release sweep): a gap that ships with a live workaround is a known issue.
+  it('says Restart to Update on a far tab that had ended can attach to the old program, and the workaround (Restart again)', () => {
+    const issues = body('known-issues')
+    expect(issues).toMatch(/Restart to Update on a tab on another machine that had ended \(from 2\.1\.3-beta\.40\)/)
+    expect(issues).toMatch(/attaches to the program still running there, so it keeps the old version and the app does not say Updated/)
+    expect(issues).toMatch(/once the tab runs again, press Restart on it/)
+  })
   it('says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
     expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)
     expect(body('known-issues')).toMatch(/A Codex conversation's name can drop out of Pick a conversation after its tab is closed/)
