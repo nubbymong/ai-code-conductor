@@ -66,6 +66,11 @@ describe('a site of each derived kind', () => {
     expect(sites(`const A = () => <div role={tone === 'button' ? undefined : undefined} />`)).toEqual([])
     expect(only(`const A = () => <input type={secret ? 'checkbox' : 'text'} data-testid="i" />`).kinds.sort()).toEqual(['choice', 'input'])
     expect(sites(`const A = () => <input type={x ? 'hidden' : 'hidden'} />`)).toEqual([])
+    // An input that is hidden in one branch only is a field in the other: it is a site.
+    expect(only(`const A = () => <input type={hide ? 'hidden' : 'text'} data-testid="i" />`).kinds).toEqual(['input'])
+    // The left of && is a test, not a result: only the right is a role.
+    expect(only(`const A = () => <div role={tone === 'a' && 'status'} data-testid="m" />`).kinds).toEqual(['status'])
+    expect(only(`const A = () => <div role={'button' && 'dialog'} data-testid="m" />`).kinds).toEqual([])
   })
 
   it('context and drag: onContextMenu, and draggable, onDragStart or onDrop', () => {
@@ -96,6 +101,12 @@ describe('props spread onto an element, and the disclosure toggle', () => {
     expect(anchors(viaCall)).toEqual(['card'])
     expect(only(`const handlers = (open) => ({ role: 'button', onClick: open })\nconst A = () => <div {...handlers(go)} />`).kinds).toEqual(['action'])
     expect(only(`const A = () => <div {...{ onClick: go, title: 'x' }} />`).kinds).toEqual(['action', 'hover'])
+  })
+
+  it('what a function returns is its own return, not a function nested inside it', () => {
+    // The inner arrow's onClick is the inner function's: handlers() itself returns only a class.
+    expect(sites(`function handlers(open) {\n  const inner = () => { return { onClick: open } }\n  return { className: 'x' }\n}\nconst A = () => <div {...handlers(go)} />`)).toEqual([])
+    expect(only(`function handlers(open) {\n  const inner = () => { return { className: 'y' } }\n  return { onClick: open }\n}\nconst A = () => <div {...handlers(go)} />`).kinds).toEqual(['action'])
   })
 
   it('a spread whose props are no site props, or that the file cannot see, is no site; a component\'s spread is the component\'s', () => {
