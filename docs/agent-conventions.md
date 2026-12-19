@@ -259,9 +259,10 @@ shortcut, a drag handle.
 - **Links live in the map.** A feature links the knowledge section (or one paragraph of it, by its opening
   words), the guide cards and the tour steps that explain it; a tip names its node with its `map` field (a
   tip's id never changes: a user's saved usage is keyed by it). `app-knowledge.ts` is not edited for the map.
-  A link by paragraph is `{ section, starts, covers }`: `covers` is the words of that paragraph that explain
-  the feature, and the judge fails a paragraph that does not begin or say them, so a link cannot point at text
-  about something else.
+  A link by paragraph is `{ section, starts, covers }`: `covers` quotes the words of that paragraph that explain
+  the feature, so a reader can see whether they do, and the judge fails the link when the paragraph no longer
+  begins with `starts` or says `covers`. It cannot tell whether the words you chose are about the feature: read
+  them.
 - **Say what each thing does.** Every name, `where`, state meaning and layer name is non-blank, and an action
   (a menu item included) has a `does`. A state a table has no word for is `null` in `says.keys`.
 - **What the scan sees.** A site is an intrinsic element a user can touch or read, with the props it writes and

@@ -54,8 +54,9 @@ export interface Where {
 }
 
 /** A link to what the Feature Guide and Ask Conductor read: a whole section, or one paragraph of it (its opening words)
- *  with the words of that paragraph that explain this feature. The judge checks the paragraph begins and says them, so
- *  a link cannot point at text that is about something else, nor stay after the text is rewritten. */
+ *  with the words of that paragraph that explain this feature. The link quotes those words so a reader can see whether
+ *  they do explain it; the judge fails the link when the paragraph no longer begins with the opening words or says the
+ *  quoted ones. It cannot tell whether the words chosen are about the feature: that is for the author and the reviewer. */
 export type KnowledgeLink = string | { section: string; starts: string; covers: string }
 
 export interface Explainers {
