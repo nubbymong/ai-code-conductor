@@ -5054,8 +5054,14 @@ describe('2.1.3-beta.40 (lane WINPS40): the known issue of a Windows machine wit
     expect(entry[0]).toContain('Workaround: on that machine open Windows PowerShell once, run any command in it and leave it open for about 10 seconds')
   })
 
+  it('says who is slow by whether Windows PowerShell has stayed open about 10 seconds since its modules last changed, not by how lately it ran', () => {
+    // The app's own steps are short Windows PowerShell runs and never stay open that long, so "has run lately" leaves such a machine slow.
+    expect(entry[0]).toContain('has not yet stayed open for about 10 seconds since its modules last changed')
+    expect(entry[0]).not.toContain('lately')
+  })
+
   it('says the machines it does not concern: an ordinary PC starts a step in about a second, and PowerShell 7 is not affected', () => {
-    expect(entry[0]).toContain('about a second')
+    expect(entry[0]).toContain('Once it has stayed open that long, steps there start in about a second')
     expect(entry[0]).toContain('PowerShell 7')
   })
 
@@ -5064,5 +5070,10 @@ describe('2.1.3-beta.40 (lane WINPS40): the known issue of a Windows machine wit
     const mine = w.filter((line) => line.includes('a very large set of modules'))
     expect(mine).toHaveLength(1)
     expect(mine[0]).toContain('open Windows PowerShell on that machine once, run any command in it and leave it open for about 10 seconds')
+    // The same condition as the entry's, and only a step run in Windows PowerShell: a shell of cmd.exe, PowerShell 7 or Git Bash is not concerned.
+    expect(mine[0]).toContain('has not yet stayed open there for about 10 seconds since its modules last changed')
+    expect(mine[0]).toContain('a step the app runs there in Windows PowerShell')
+    expect(mine[0]).toContain('Once it has stayed open that long, steps there start in about a second')
+    expect(mine[0]).not.toContain('lately')
   })
 })
