@@ -3815,7 +3815,10 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   byte; when not free the answer is `busy`, and the app asks again. The
   session that holds it may take it again, so a second press in one tab is
   not refused. It ends: at once, when an upload is refused, fails or its link
-  closes before `file.stored`; at `file.done`; 30 s after `file.stored` when
+  closes before `file.stored`, or when `file.stored` cannot be written (the
+  turn is settled after the answer is written, so a link cut while the writer
+  ran frees it when the writer has gone, not 30 s after); at `file.done`;
+  30 s after `file.stored` when
   nothing ended it sooner (a link closed after `file.stored` does not end it);
   when the holder ends. Two rules keep another tab's picture from being
   pasted: the turn is never freed while a writer this holder started is alive

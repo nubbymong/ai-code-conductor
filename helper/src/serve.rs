@@ -2456,8 +2456,10 @@ impl Serve {
     /// The last byte of a picture is in: stored in its folder (Windows and
     /// Linux today), or, where the holder keeps no name for it (a Mac), put
     /// on the clipboard by the writer, which is waited for and counted so the
-    /// turn is not freed under it. The answer to the `file.put`.
-    fn finish_upload(&self, u: Upload) -> Result<Value, Refusal> {
+    /// turn is not freed under it. The answer to the `file.put`, and with a
+    /// Mac's the turn's ticket, which the caller settles once the answer is
+    /// written (`picture_chunk`).
+    fn finish_upload(&self, u: Upload) -> Result<(Value, Option<picture::Ticket>), Refusal> {
         let id = u.id;
         if picture::OFFERED {
             let turn = &self.turn;
@@ -2466,9 +2468,9 @@ impl Serve {
                     let guard = turn.writer();
                     picture::deliver(file, kind, &guard)
                 })
-                .map(|sha| paste::stored_message(id, &sha));
+                .map(|d| (paste::stored_message(id, &d.sha), d.ticket));
         }
-        u.finish().map(|sha| paste::stored_message(id, &sha))
+        u.finish().map(|sha| (paste::stored_message(id, &sha), None))
     }
 
     /// One chunk of the picture `conn` is sending: raw bytes on the paste
@@ -2505,8 +2507,21 @@ impl Serve {
             }
         };
         match answer {
-            Ok(stored) => {
-                let _ = conn.send_json(stored);
+            Ok((stored, ticket)) => {
+                // The turn is kept for the key only when the app can have got
+                // `file.stored`: it is settled after the answer is written, by
+                // whether it was. A link cut meanwhile means no key and no
+                // `file.done` will come, so the turn ends with the writer. A
+                // `file.done` of this connection is read after this returns,
+                // so it cannot come before the turn is settled.
+                let sent = conn.send_json(stored).is_ok();
+                if let Some(ticket) = ticket {
+                    if sent {
+                        ticket.stored(Instant::now());
+                    } else {
+                        ticket.failed(Instant::now());
+                    }
+                }
                 Flow::Continue
             }
             Err(r) => {

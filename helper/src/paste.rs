@@ -425,7 +425,7 @@ pub struct Upload {
     /// file was unlinked before the first byte, so there is nothing to remove.
     unnamed: bool,
     /// The turn this upload holds on the account's clipboard (a Mac only);
-    /// dropped before `finish_unnamed` stores it, it ends the turn.
+    /// dropped before `finish_unnamed` hands it on, it ends the turn.
     ticket: Option<Ticket>,
     _slot: SlotGuard,
 }
@@ -476,7 +476,8 @@ impl Upload {
     /// write, whose name is removed before the first byte is taken. The bytes
     /// go to that open file and nowhere else, so nothing of the picture has
     /// a name on the disk whatever happens next. The turn `ticket` is held
-    /// until `finish_unnamed` stores it; every refusal comes before a byte.
+    /// until `finish_unnamed` hands it on to be settled; every refusal comes
+    /// before a byte.
     #[cfg(unix)]
     pub fn begin_unnamed(put: Put, dir: &Path, slot: SlotGuard, ticket: Ticket) -> Result<Upload, Refusal> {
         let re = Some(put.id);
@@ -581,11 +582,14 @@ impl Upload {
     /// After the last byte of a picture that never has a name: the SHA-256
     /// checked (`bad-field`), the first bytes checked against the name's type
     /// (`wrong-type`), then `deliver` is given the open file, read from its
-    /// start, and its type. Delivered, the turn is stored (it lasts from now,
-    /// before the caller answers `file.stored`) and the hash is the answer.
-    /// Any refusal ends the turn with the upload (the drop). The open file is
-    /// closed before this returns: nothing of the picture is left anywhere.
-    pub fn finish_unnamed<F>(mut self, deliver: F) -> Result<String, Refusal>
+    /// start, and its type. Delivered, the hash is the answer and the turn's
+    /// ticket comes back with it, not yet settled: the caller writes the
+    /// answer and then settles it (`Ticket::stored` when the answer was
+    /// written, `Ticket::failed` when it could not be), so the turn is never
+    /// kept for a `file.stored` the app did not get. Any refusal ends the
+    /// turn with the upload (the drop). The open file is closed before this
+    /// returns: nothing of the picture is left anywhere.
+    pub fn finish_unnamed<F>(mut self, deliver: F) -> Result<Delivered, Refusal>
     where
         F: FnOnce(&fs::File, Kind) -> Result<(), picture::Delivery>,
     {
@@ -612,11 +616,17 @@ impl Upload {
         deliver(&file, kind).map_err(|d| d.refusal(re))?;
         drop(file);
         self.stored = true;
-        if let Some(ticket) = self.ticket.take() {
-            ticket.stored(Instant::now());
-        }
-        Ok(got)
+        let ticket = self.ticket.take();
+        Ok(Delivered { sha: got, ticket })
     }
+}
+
+/// A picture that never has a name, put where its assistant reads it: the
+/// SHA-256 that answers its `file.put`, and the turn's ticket, which whoever
+/// writes the answer settles. Dropped unsettled, the ticket ends the turn.
+pub struct Delivered {
+    pub sha: String,
+    pub ticket: Option<Ticket>,
 }
 
 impl Drop for Upload {
@@ -1077,6 +1087,14 @@ mod tests {
                 }
                 assert!(whole);
             }
+
+            /// A whole picture sent and delivered by a writer that succeeds:
+            /// its ticket is unsettled.
+            fn delivered(&self, name: &str, bytes: &[u8]) -> Delivered {
+                let mut up = self.begin(name, bytes);
+                self.send(&mut up, bytes);
+                up.finish_unnamed(|_, _| Ok(())).ok().expect("delivered")
+            }
         }
 
         #[test]
@@ -1090,20 +1108,52 @@ mod tests {
             assert_eq!(names(&r.dir), Vec::<String>::new(), "a name was left at the end of the bytes");
             let mut seen: Vec<u8> = Vec::new();
             let mut kind_seen = None;
-            let sha = up
+            let delivered = up
                 .finish_unnamed(|file, kind| {
                     let mut f = file;
                     f.read_to_end(&mut seen).unwrap();
                     kind_seen = Some(kind);
                     Ok(())
                 })
+                .ok()
                 .expect("delivered");
-            assert_eq!(sha, digest(&bytes));
+            assert_eq!(delivered.sha, digest(&bytes));
             assert_eq!(seen, bytes, "the writer read other bytes than were sent");
             assert_eq!(kind_seen, Some(Kind::Png));
             assert_eq!(names(&r.dir), Vec::<String>::new());
             assert!(r.turn.held(), "a delivered picture keeps the turn");
             assert!(r.slot.take().is_some(), "the slot is given back");
+            assert!(delivered.ticket.is_some(), "the turn's ticket did not come back with the picture");
+        }
+
+        /// The ticket comes back unsettled: the turn is kept for the answer
+        /// only once the answer is written, and ends with the writer's end
+        /// when it could not be.
+        #[test]
+        fn a_delivered_picture_keeps_the_turn_only_once_its_answer_is_written() {
+            let r = rig("unnamed-settle");
+            let bytes = png(1000);
+            // Unsettled, the turn is held (no end is set): a clock does not free it.
+            let first = r.delivered("paste-1.png", &bytes);
+            r.turn.tick(Instant::now() + Duration::from_secs(3600));
+            assert!(r.turn.held(), "the turn was freed before its answer was written");
+            // The answer could not be written: the turn ends, nothing waits for a key that will not come.
+            first.ticket.expect("a ticket").failed(Instant::now());
+            assert!(!r.turn.held(), "the answer was not written and the turn was kept");
+            // The answer was written: the turn is kept for its length.
+            let second = r.delivered("paste-2.png", &bytes);
+            second.ticket.expect("a ticket").stored(Instant::now());
+            assert!(r.turn.held(), "a written answer did not keep the turn");
+        }
+
+        #[test]
+        fn a_delivered_picture_whose_ticket_is_let_go_ends_the_turn_as_a_failed_answer() {
+            let r = rig("unnamed-let-go");
+            let bytes = png(1000);
+            let delivered = r.delivered("paste-1.png", &bytes);
+            assert!(r.turn.held());
+            drop(delivered);
+            assert!(!r.turn.held(), "a ticket let go kept the turn");
         }
 
         #[test]
@@ -1125,7 +1175,10 @@ mod tests {
         #[test]
         fn every_end_but_a_delivered_picture_leaves_the_folder_empty_and_the_turn_free() {
             let r = rig("unnamed-ends");
-            let code = |res: Result<String, Refusal>| res.unwrap_err().code;
+            let code = |res: Result<Delivered, Refusal>| match res {
+                Err(refusal) => refusal.code,
+                Ok(_) => panic!("a refusal was expected"),
+            };
             // A bad hash: bad-field.
             let bytes = png(1000);
             let mut put = put_of("paste-1.png", &bytes);

@@ -43,9 +43,11 @@
 //! frees the lock when its holder ends. It is taken at `file.put`, before any
 //! byte (`busy` when not free); the session that holds it may take it again.
 //! It ends (`Turn`): at once, when an upload is refused, fails or its link
-//! closes before `file.stored`; when the app sends `file.done` for the
-//! picture, from the connection that sent it; else `TURN_AFTER_STORED` after
-//! `file.stored`; and when the holder ends. It is never freed while a writer
+//! closes before `file.stored`, `file.stored` that could not be written
+//! included (the turn is settled after the answer is written, so a link cut
+//! while the writer ran frees it when the writer has gone); when the app
+//! sends `file.done` for the picture, from the connection that sent it; else
+//! `TURN_AFTER_STORED` after `file.stored`; and when the holder ends. It is never freed while a writer
 //! this holder started is alive: the writer is ended and waited for first
 //! (`WriterGuard`), and a second put of the same session that fails gives
 //! back the earlier end time, one that is stored starts a new one.
@@ -641,14 +643,15 @@ pub struct Ticket {
 }
 
 impl Ticket {
-    /// The picture is stored (before `file.stored` is sent): the turn lasts
-    /// `TURN_AFTER_STORED` from `now`.
+    /// The picture is stored and `file.stored` has been written to the app:
+    /// the turn lasts `TURN_AFTER_STORED` from `now`.
     pub fn stored(mut self, now: Instant) {
         self.turn.stored(self.conn, self.put, now);
         self.settled = true;
     }
 
-    /// The upload failed: as a drop, with the clock named.
+    /// The upload failed, or `file.stored` could not be written to the app:
+    /// as a drop, with the clock named.
     pub fn failed(mut self, now: Instant) {
         self.turn.failed(self.earlier, now);
         self.settled = true;
