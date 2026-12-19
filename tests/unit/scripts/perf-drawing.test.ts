@@ -124,7 +124,17 @@ describe('a trace of the window, in counts and milliseconds a second', () => {
     // The first event is at 0 and the only transition's end is at 400 ms, with no begin: it ran for the first 400 ms of 10 s.
     const s = D.summariseTrace([...meta, x('Paint', 0, 1), anim('e', '1', 400_000)], { pid: WIN, seconds: 10 })
     expect(s.animations.anyShare).toBe(0.04)
-    expect(s.animations.by).toHaveLength(1)
+    // It is counted in the trace's whole share only: nothing began in the trace, so it gives no group a start, and its end names
+    // nothing, so there is no '? on ?' row with a start rate made up for it.
+    expect(s.animations.by).toEqual([])
+    // Beside a named transition that began in the trace, the named row keeps its own start and its own share, and the whole share has both.
+    const named = { displayName: 'width', nodeId: 7, nodeName: "DIV class='x'" }
+    const beside = D.summariseTrace([
+      ...meta, x('Paint', 0, 1), anim('e', '1', 400_000),
+      { ph: 'b', name: 'Animation', id2: { local: '2' }, ts: 5_000_000, pid: WIN, tid: MAIN, args: { data: named } }, anim('e', '2', 5_400_000),
+    ], { pid: WIN, seconds: 10 })
+    expect(beside.animations.anyShare).toBe(0.08)
+    expect(beside.animations.by).toEqual([{ name: 'width', node: 'div.x', part: null, startsPerSec: 0.1, share: 0.04 }])
     // A second end of an animation that began and ended in the trace is not one that was running before it.
     const twice = D.summariseTrace([...meta, x('Paint', 0, 1), anim('b', '2', 1_000_000), anim('e', '2', 1_500_000), anim('e', '2', 2_000_000)], { pid: WIN, seconds: 10 })
     expect(twice.animations.anyShare).toBe(0.05)
