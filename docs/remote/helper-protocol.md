@@ -3807,10 +3807,13 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   exclusive, non-waiting lock (`flock`) on the helper's own run folder
   (`/tmp/aicc-<uid>`, one per account, already checked private), opened by its
   path at each turn, close-on-exec so the writer never inherits it, and after
-  the lock the path must still name the folder locked. If the system refuses a
+  the lock the path must still name the folder locked (a folder that could not
+  be opened, or is not the one locked, is tried once more and then answered
+  `io`; it is never taken through the file). Only if the system refuses a
   lock on a folder, the same lock is taken on a file `picture.lock` in that
   folder, mode 0600, made once and never removed, with the same checks (a
-  plain file of the user's own, never through a link). The system frees it
+  plain file of the user's own, never through a link, and the folder checked
+  again after the file's lock). The system frees it
   when its holder ends, however it ends. It is taken at `file.put`, before any
   byte; when not free the answer is `busy`, and the app asks again. The
   session that holds it may take it again, so a second press in one tab is

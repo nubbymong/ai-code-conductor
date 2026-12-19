@@ -37,9 +37,12 @@
 //! exclusive, non-waiting lock on the helper's own run folder
 //! (`/tmp/aicc-<uid>`, one per account, already checked private), opened by
 //! its path at each turn and close-on-exec, so the writer never inherits it;
-//! after the lock the path must still name the folder locked. If macOS
-//! refuses a lock on a folder, a file `picture.lock` in that folder, 0600,
-//! made once and never removed, with the same checks (`Lock`). The system
+//! after the lock the path must still name the folder locked (a folder that
+//! could not be opened, or that is not the one locked, is tried once more and
+//! then answered `io`: never taken through the file). Only if macOS refuses a
+//! lock on a folder, a file `picture.lock` in that folder, 0600, made once and
+//! never removed, with the same checks, and the folder checked again after
+//! its lock (`Lock`). The system
 //! frees the lock when its holder ends. It is taken at `file.put`, before any
 //! byte (`busy` when not free); the session that holds it may take it again.
 //! It ends (`Turn`): at once, when an upload is refused, fails or its link
@@ -359,10 +362,21 @@ mod flock {
         pub kind: LockKind,
     }
 
-    /// The lock was refused for a reason the answer does not say (`why` is
-    /// for the reader of this code; no text of it leaves the holder).
-    fn io_err(_why: &str) -> Grab {
-        Grab::Io
+    /// How many times the folder is tried when it could not be opened or is
+    /// not the one that was locked.
+    const FOLDER_TRIES: usize = 2;
+
+    /// Why a lock on the folder was not taken.
+    enum Miss {
+        /// Another holds it.
+        Busy,
+        /// The system refuses a lock on a folder (an error of the lock call
+        /// itself): the one case in which the file `picture.lock` takes its place.
+        Refused,
+        /// The folder could not be opened, or the path no longer names the
+        /// folder that was locked (another was put in its place): no refusal
+        /// of the system's, so never a reason to take the file.
+        Changed,
     }
 
     /// True when `file` is the folder `dir` names now (never a link, and not
@@ -373,33 +387,44 @@ mod flock {
         Ok(by_path.file_type().is_dir() && by_path.dev() == by_file.dev() && by_path.ino() == by_file.ino())
     }
 
-    /// A lock on the folder `dir`: opened by its path (never through a link),
-    /// close-on-exec (std's own default), exclusive and non-waiting. `Err`
-    /// with `Io` when the system refuses a lock on a folder.
-    fn on_folder(dir: &Path, between: &dyn Fn()) -> Result<Lock, Grab> {
-        let file = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir).map_err(|_| Grab::Io)?;
+    /// The folder `dir` opened by its path, never through a link, close-on-exec
+    /// (std's own default).
+    fn open_folder(dir: &Path) -> io::Result<File> {
+        OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)
+    }
+
+    /// A lock on the folder `dir`: exclusive and non-waiting.
+    fn on_folder(dir: &Path, between: &dyn Fn()) -> Result<Lock, Miss> {
+        let file = open_folder(dir).map_err(|_| Miss::Changed)?;
         match file.try_lock() {
             Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
-            Err(TryLockError::Error(_)) => return Err(Grab::Io),
+            Err(TryLockError::WouldBlock) => return Err(Miss::Busy),
+            Err(TryLockError::Error(_)) => return Err(Miss::Refused),
         }
         between();
         match names_same(dir, &file) {
             Ok(true) => Ok(Lock { _file: file, kind: LockKind::Folder }),
-            Ok(false) => Err(io_err("the run folder changed while it was locked")),
-            Err(_) => Err(Grab::Io),
+            Ok(false) | Err(_) => Err(Miss::Changed),
         }
     }
 
     /// A lock on `picture.lock` in `dir`: made once with mode 0600, never
     /// removed, never opened through a link, a plain file of this user's own
     /// open to nobody else, checked again by its open handle after the lock.
+    /// The folder is held open from before the file is made, a real folder of
+    /// this user's own open to nobody else, and after the lock the path must
+    /// still name it: a folder (or a link) put in its place meanwhile is refused.
     fn on_file(dir: &Path, between: &dyn Fn()) -> Result<Lock, Grab> {
+        let folder = open_folder(dir).map_err(|_| Grab::Io)?;
+        let folder_md = folder.metadata().map_err(|_| Grab::Io)?;
+        if folder_md.uid() != crate::store::euid() || folder_md.mode() & 0o077 != 0 {
+            return Err(Grab::Io);
+        }
         let path = dir.join(LOCK_FILE);
         let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(|_| Grab::Io)?;
         let md = file.metadata().map_err(|_| Grab::Io)?;
         if !md.is_file() || md.uid() != crate::store::euid() || md.mode() & 0o077 != 0 {
-            return Err(io_err("the picture lock is not a plain file of this user's own, open to nobody else"));
+            return Err(Grab::Io);
         }
         match file.try_lock() {
             Ok(()) => {}
@@ -407,10 +432,13 @@ mod flock {
             Err(TryLockError::Error(_)) => return Err(Grab::Io),
         }
         between();
-        // The path must still name the file locked.
+        // The path must still name the folder opened above, and in it the file locked.
+        if !matches!(names_same(dir, &folder), Ok(true)) {
+            return Err(Grab::Io);
+        }
         let by_path = fs::symlink_metadata(&path).map_err(|_| Grab::Io)?;
         if !by_path.file_type().is_file() || by_path.dev() != md.dev() || by_path.ino() != md.ino() {
-            return Err(io_err("the picture lock changed while it was locked"));
+            return Err(Grab::Io);
         }
         Ok(Lock { _file: file, kind: LockKind::File })
     }
@@ -433,15 +461,25 @@ mod flock {
     /// before the check that the path still names what was locked: a test
     /// puts another folder, or a link, in the folder's place there.
     pub(super) fn take_with(dir: &Path, how: How, between: &dyn Fn()) -> Result<Lock, Grab> {
-        crate::transport::check_dir(dir).map_err(|_| Grab::Io)?;
         if how == How::Auto {
-            match on_folder(dir, between) {
-                Ok(lock) => return Ok(lock),
-                Err(Grab::Busy) => return Err(Grab::Busy),
-                // Refused (or the folder changed): the file, with its own checks.
-                Err(Grab::Io) => {}
+            // Only the system's own refusal of a lock on a folder sends the
+            // turn to the file: a lock on the file does not exclude one on the
+            // folder, so a holder that fell back for any other reason could
+            // hold the turn beside one that holds the folder. A folder that
+            // could not be opened, or changed under its lock, is tried once
+            // more, and then answered `io`.
+            for _ in 0..FOLDER_TRIES {
+                crate::transport::check_dir(dir).map_err(|_| Grab::Io)?;
+                match on_folder(dir, between) {
+                    Ok(lock) => return Ok(lock),
+                    Err(Miss::Busy) => return Err(Grab::Busy),
+                    Err(Miss::Refused) => return on_file(dir, between),
+                    Err(Miss::Changed) => {}
+                }
             }
+            return Err(Grab::Io);
         }
+        crate::transport::check_dir(dir).map_err(|_| Grab::Io)?;
         on_file(dir, between)
     }
 }
