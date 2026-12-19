@@ -88,7 +88,7 @@ const PROMPT_NOT_SENT: Record<SubmitNotDeliveredReason, string> = {
   'prompt-on-screen': 'Not sent: question on screen',
   'too-tall': 'Not sent: text too tall',
   'not-drawn': 'Not sent: check the prompt',
-  'refused-text': 'Not sent: text refused',
+  'refused-text': TOAST_WORDS.textRefused,
   'session-gone': 'Not sent: session not running',
 }
 

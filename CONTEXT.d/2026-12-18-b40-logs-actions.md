@@ -164,7 +164,13 @@ character, no lone surrogate, at most 8,000 characters) and travels as the exist
 - Claude's npm `claude.cmd` shim, which is the PowerShell route: the value is one quoted argument there too, and a percent
   sign in it stays as written instead of being read as a variable's name (`askPromptEnvValue` writes it as U+FF05 on
   Windows, as a session's name has it). An exclamation mark stays as written too: U+FF01 in the text and in the tab's name
-  where Claude Code is not a native .exe (`startsAsExe`, asked of the launcher this launch found).
+  where Claude Code is not a native .exe (`startsAsExe`, asked of the launcher this launch found). cmd.exe reads at most
+  8,191 characters of that line, so there the text is cut to the room the built line leaves (`openingTextRoom`: the
+  launcher, the options, the agent templates, the name and a reserve counted; `fitOpeningText`: at a word's end where one
+  is near, with an ellipsis), and the rest of the line is never cut. That is known once the options are built, so on this
+  route the shell starts after them, as a direct start does. A text that does not fit where under 200 characters are left is
+  not given at all: main sends the tab `opening-text-not-sent` (`shared/opening-text-note.ts`) and it says Not sent: text
+  refused, the words a prompt button has. A native .exe gets the whole text, and so do macOS and Linux.
 
 The text reached argv on the second harness's direct route only after the one-line rule (before it, it always held line
 breaks and was only ever typed). The guards on every route are the existing Ask ones. Tests: `claude-direct-launch.test.ts`

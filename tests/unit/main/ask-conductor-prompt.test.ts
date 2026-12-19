@@ -22,8 +22,8 @@
  * on Windows the value carries no `"` and no `%`, and always ends in a space.
  */
 import { describe, it, expect } from 'vitest'
-import { LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand } from '../../../src/main/spawn-claude-command'
-import { askPromptEnvValue, askPromptRef, secretRef } from '../../../src/main/terminal-launch-line'
+import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, openingTextRoom } from '../../../src/main/spawn-claude-command'
+import { CMD_EXE_LINE_LIMIT, OPENING_TEXT_MIN, askPromptEnvValue, askPromptRef, fitOpeningText, secretRef } from '../../../src/main/terminal-launch-line'
 import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
 import { sessionNameForWindowsShell } from '../../../src/shared/session-name'
 
@@ -295,6 +295,52 @@ describe('askPromptEnvValue — the value the reference expands to', () => {
       expect(cmd).not.toContain('CCC_ASK_PROMPT')
       expect(cmd).not.toContain(' -- ')
     }
+  })
+})
+
+describe('the opening text on a line cmd.exe reads: cut to the room the rest leaves', () => {
+  const words = (n: number): string => askPromptEnvValue('carry on from here '.repeat(Math.ceil(n / 19)).slice(0, n), true)
+
+  it('a text that fits goes whole, whatever room is left', () => {
+    for (const [text, room] of [[words(8000), 8001], [words(50), 60]] as const) expect(fitOpeningText(text, room)).toBe(text)
+  })
+
+  it('one that does not is cut at a word and ends in an ellipsis and the space the value always ends with', () => {
+    const text = words(8000)
+    for (const room of [OPENING_TEXT_MIN, 501, 502, 503, 7000]) {
+      const cut = fitOpeningText(text, room)!
+      expect(cut.length, String(room)).toBeLessThanOrEqual(room)
+      expect(cut.length, String(room)).toBeGreaterThan(room - 12)
+      expect(cut.endsWith('… ')).toBe(true)
+      const kept = cut.slice(0, -2)
+      expect(text.startsWith(kept)).toBe(true)
+      expect(text[kept.length], `a word's end at ${room}`).toBe(' ')
+      expect(kept).not.toMatch(/\s$/)
+    }
+  })
+
+  it('a run with no space near is cut itself, never between the two halves of a pair', () => {
+    for (const room of [400, 401]) {
+      const cut = fitOpeningText(`see ${'\u{1f600}'.repeat(1000)} `, room)!
+      expect(cut.length).toBeGreaterThan(room - 4)
+      expect(cut.length).toBeLessThanOrEqual(room)
+      expect(cut.isWellFormed()).toBe(true)
+    }
+  })
+
+  it('no text at all where under 200 characters are left for one that does not fit', () => {
+    expect(OPENING_TEXT_MIN).toBe(200)
+    for (const room of [199, 0, -50]) expect(fitOpeningText(words(8000), room)).toBeNull()
+  })
+
+  it('the room is what the whole line has left: the launcher, the options, the templates, the name and the reserve counted', () => {
+    const opts = { ...BASE, platform: 'win32' as const, claudeBin: 'C:\\Tools\\npm\\claude.cmd', extraFlags: " --settings 'C:/app data/settings.json'", askPrompt: true }
+    const run = `& 'C:\\Tools\\npm\\claude.cmd' --settings 'C:/app data/settings.json' -- `
+    const bare = CMD_EXE_LINE_LIMIT - run.length - AGENTS_LAUNCHER_ROOM - opts.claudeBin.length
+    expect(openingTextRoom(opts)).toBe(bare)
+    expect(openingTextRoom({ ...opts, nameFromEnv: true, nameValueLength: 40 })).toBe(bare - ' --name '.length - 40)
+    expect(openingTextRoom({ ...opts, agentsFlag: '', agentsFromEnv: true, agentsValueLength: 900 })).toBe(bare - ' --agents '.length - 900)
+    expect(openingTextRoom({ ...opts, userArgs: '--verbose' })).toBeLessThan(bare - '--verbose'.length)
   })
 })
 

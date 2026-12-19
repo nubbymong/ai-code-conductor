@@ -336,6 +336,14 @@ describe('a conversation main could not find: a local Claude Code tab says so in
     expect((found()[0] as { action?: unknown }).action).toBeUndefined()
   })
 
+  it('an opening text main could not give its start: the words a prompt that was not sent has, on the start note\'s own giver', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.('opening-text-not-sent'); usualPathCb?.('opening-text-not-sent '); usualPathCb?.('opening-text') }) })
+    const notes = hintNotes.list.filter((n) => n.id === 's-1')
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ text: 'Not sent: text refused', origin: 'start:s-1', queue: true, untilSeen: true, tone: 'info' })
+    expect((notes[0] as { action?: unknown }).action).toBeUndefined()
+  })
+
   it('a terminal-only tab listens for no such note', async () => {
     await mounted({ shellOnly: true })
     expect(usualPathCb).toBeUndefined()

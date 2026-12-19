@@ -181,6 +181,28 @@ export function startsAsExe(program: string | undefined): boolean {
 /** The longest command line cmd.exe reads, in characters. */
 export const CMD_EXE_LINE_LIMIT = 8_191
 
+/** An opening text that does not fit is sent cut where at least this many characters of it can go, and not at all below that. */
+export const OPENING_TEXT_MIN = 200
+/** How far back a cut looks for the end of a word; a longer run with no space in it is cut itself. */
+const OPENING_TEXT_WORD_MAX = 100
+
+/**
+ * An opening text as the variable holds it (askPromptEnvValue), cut to `room`
+ * characters: whole when it fits, else at a word's end where there is one near,
+ * with an ellipsis and the space the value always ends with; null where it does
+ * not fit and under OPENING_TEXT_MIN are left. The room on a line cmd.exe reads:
+ * openingTextRoom (spawn-claude-command.ts).
+ */
+export function fitOpeningText(value: string, room: number): string | null {
+  if (value.length <= room) return value
+  if (room < OPENING_TEXT_MIN) return null
+  let cut = room - 2 // the ellipsis and the space
+  const space = value.lastIndexOf(' ', cut)
+  if (space >= cut - OPENING_TEXT_WORD_MAX) cut = space
+  else if (/[\ud800-\udbff]/.test(value[cut - 1])) cut-- // never between the two halves of a pair
+  return `${value.slice(0, cut).trimEnd()}\u2026 `
+}
+
 /** The longest command line Windows lets `program`, the program a launch line
  *  starts, be handed, in characters: 32766 for an `.exe` started directly
  *  (CreateProcess's 32767, its terminating null included), and cmd.exe's

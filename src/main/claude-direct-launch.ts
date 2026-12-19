@@ -34,7 +34,7 @@
 // never through cmd.exe. node-pty (and the session helper, manager.ts
 // nodePtyCommandLine) put the program's own path in front, quoted the same
 // way; the whole must fit Windows' 32766 characters.
-import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, pickerNodeFor, powerShellWords, type PickerAnswer } from './spawn-claude-command'
+import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, openingTextRoom, pickerNodeFor, powerShellWords, type BuildClaudeLaunchCommandOptions, type PickerAnswer } from './spawn-claude-command'
 import { UUID_RE } from './logging/transcript-discovery'
 import { AGENTS_ENV, startsAsExe } from './terminal-launch-line'
 import { SESSION_NAME_ENV } from './session-name-launch'
@@ -321,7 +321,16 @@ export function claudeDirectStart(i: ClaudeDirectStartInputs): ClaudeDirectStart
  * That is `claude -- ""`, the blank opening prompt the env route exists to
  * avoid.
  */
-export function claudeShellLine(i: {
+export function claudeShellLine(i: ClaudeShellLineInput): string {
+  return buildClaudeLaunchCommand(shellLineOptions(i))
+}
+
+/** How many characters of the opening text the same line takes where cmd.exe reads it (openingTextRoom). */
+export function claudeShellLineTextRoom(i: ClaudeShellLineInput): number {
+  return openingTextRoom(shellLineOptions(i))
+}
+
+export interface ClaudeShellLineInput {
   platform: NodeJS.Platform | string
   cwd: string
   claudeBin: string
@@ -337,8 +346,10 @@ export function claudeShellLine(i: {
   pickerAnswer?: PickerAnswer
   resumeUuid?: string
   sessionId: string
-}): string {
-  return buildClaudeLaunchCommand({
+}
+
+function shellLineOptions(i: ClaudeShellLineInput): BuildClaudeLaunchCommandOptions {
+  return {
     platform: i.platform === 'win32' ? 'win32' : 'posix',
     cwd: i.cwd,
     claudeBin: i.claudeBin,
@@ -358,5 +369,5 @@ export function claudeShellLine(i: {
     nameValueLength: i.env[SESSION_NAME_ENV]?.length,
     // Named in the one log line a skipped resume list writes.
     sessionId: i.sessionId,
-  })
+  }
 }

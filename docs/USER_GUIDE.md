@@ -1385,8 +1385,11 @@ loads older and newer pages as you scroll, or when you press **Older** or
 conversation last ran on and carries on in that conversation. When the
 conversation's file is gone it reads **Start from this** and opens a new tab on
 that config, with the conversation's summary (or its first prompt and its last
-20 messages, on one line) as the tab's first message. It is off
-before you press it, with its reason beside the button: **No config**,
+20 messages, on one line, up to 8,000 characters) as the tab's first message.
+On Windows, with a Claude Code that is not a native .exe, that message is cut to
+what its command line has room for, and ends in an ellipsis; where hardly any
+room is left the tab opens without it and says **Not sent: text refused**. The
+button is off before you press it, with its reason beside the button: **No config**,
 **Other machine**, **Live**, **Already running** (a config that runs one
 session at a time), or **No folder**. **Export**, beside it, saves the
 conversation as **Markdown** or **JSON** through the save dialog, or **Copy

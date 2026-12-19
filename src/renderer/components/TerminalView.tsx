@@ -40,6 +40,7 @@ import { listenForHelperUpdates } from '../utils/helperUpdate'
 import { sayRouteNote } from '../lib/routeStateToast'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
 import { readResumeNotFoundNote } from '../../shared/resume-not-found'
+import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
@@ -2218,8 +2219,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if ((ssh || !shellOnly) && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
           if (disposed) return
-          // A tab on this computer is told one thing on this channel: the conversation it was asked to resume is nowhere, in one of two exact words (whether the resume list can start here; main: providers/claude/local-launch.ts). Any other text is no note.
-          if (!ssh) { const word = readResumeNotFoundNote(note); if (word) sayConversationNotFound(sessionId, word); return }
+          // A tab on this computer is told two things on this channel, in exact words (main: providers/claude/local-launch.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start here), or it started without its opening text. Any other text is no note.
+          if (!ssh) {
+            const word = readResumeNotFoundNote(note)
+            if (word) sayConversationNotFound(sessionId, word)
+            else if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
+            return
+          }
           if (!sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
         })
       }

@@ -273,6 +273,76 @@ describe.skipIf(!WIN)('Windows: an exclamation mark, by the Claude Code that wil
     }
   })
 
+  // Mutation to prove this can fail: start the shell before the options are built, or leave the text as it was.
+  it('an opening text too long for an npm launcher\'s line is cut to the room its own line leaves; the rest is whole, and an .exe gets every character', async () => {
+    const text = 'carry on from here '.repeat(430).slice(0, 7999).trimEnd() + '.'
+    const agentsConfig = [{ name: 'reviewer', description: 'Reviews a change', prompt: 'Read the change and say what is wrong. '.repeat(20) }]
+    h.spawnEnv = { CCC_ASK_PROMPT: 'set before the launcher was known' }
+    const start = async (bin: string) => {
+      h.bin = bin
+      h.lines = []
+      h.spawns = []
+      spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, configLabel: 'A tab', startFrom: true, askPrompt: text, agentsConfig, extraArgs: '--verbose', model: 'opus' } as never)
+      const got = await launched()
+      expect(h.spawns).toHaveLength(1)
+      killPty(SID)
+      return got
+    }
+    const exe = await start(NATIVE)
+    expect(exe.env.CCC_ASK_PROMPT).toBe(`${text} `)
+    const { line, env } = await start(NPM)
+    const value = env.CCC_ASK_PROMPT
+    expect(value.endsWith('… ')).toBe(true)
+    expect(text.startsWith(value.slice(0, -2))).toBe(true)
+    // the line is the one the .exe gets, but for the launcher itself and the program lookup before it
+    const options = (l: string) => l.slice(l.indexOf(" --"))
+    expect(options(line)).toBe(options(exe.line))
+    for (const part of [h.files.settings, h.files.mcp, h.files.plugin, '--verbose', 'opus']) expect(line).toContain(part)
+    // as cmd.exe reads it: the launcher and every option with the variables' values in their place
+    const run = line.slice(line.indexOf('& ') + 2, line.lastIndexOf('; exit'))
+      .replace('${env:CCC_AGENTS}', () => env.CCC_AGENTS).replace(sessionNameRef(true), () => env[SESSION_NAME_ENV]).replace('$env:CCC_ASK_PROMPT', () => `"${value}"`)
+    expect(run).toContain(value)
+    expect(run.length + NPM.length).toBeLessThan(8191 - 200)
+    expect(run.length + NPM.length).toBeGreaterThan(8191 - 300)
+  })
+
+  it('under 200 characters left: the tab starts without the opening text and is told so in one fixed word', async () => {
+    const sent: unknown[][] = []
+    const win = { isDestroyed: () => false, webContents: { send: (...a: unknown[]) => { sent.push(a) } } } as unknown as Parameters<typeof spawnPty>[0]
+    const told = () => sent.filter((a) => a[1] === 'opening-text-not-sent')
+    h.spawnEnv = { CCC_ASK_PROMPT: 'set before the launcher was known' }
+    h.bin = NPM
+    const start = async (askPrompt: string, agentsChars: number) => {
+      h.lines = []
+      spawnPty(win, SID, { cols: 100, rows: 30, cwd: tmp, startFrom: true, askPrompt, agentsConfig: [{ name: 'reviewer', description: 'Reviews', prompt: 'x'.repeat(agentsChars) }] } as never)
+      const got = await launched()
+      killPty(SID)
+      return got
+    }
+    const long = 'carry on '.repeat(400).trim()
+    // what the line leaves with a short template: the template then grows until 150 characters are left
+    const left = (await start('carry on '.repeat(880).trim(), 100)).env.CCC_ASK_PROMPT.length
+    expect(told()).toHaveLength(0)
+    const none = await start(long, 100 + left - 150)
+    expect(none.env.CCC_ASK_PROMPT).toBeUndefined()
+    expect(none.line).not.toContain('CCC_ASK_PROMPT')
+    expect(none.line).not.toContain(' -- ')
+    expect(none.line).toContain('--agents')
+    expect(told()).toEqual([[`pty:usualPathNote:${SID}`, 'opening-text-not-sent']])
+    // a text that does fit there goes as it is
+    expect((await start('carry on', 100 + left - 150)).env.CCC_ASK_PROMPT).toBe('carry on ')
+    expect(told()).toHaveLength(1)
+  })
+
+  it('a launch its line refuses starts no shell, also with an opening text', () => {
+    h.spawnEnv = { CCC_ASK_PROMPT: 'set before the launcher was known' }
+    h.bin = NPM
+    h.files.settings = path.join(tmp, '100% mine.json')
+    fs.writeFileSync(h.files.settings, '{}')
+    expect(() => spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, startFrom: true, askPrompt: 'carry on' } as never)).toThrow(/npm launcher/)
+    expect(h.spawns).toHaveLength(0)
+  })
+
   it('the resume list: by the Claude Code it starts', async () => {
     fs.writeFileSync(path.join(h.res, 'scripts', 'resume-picker.js'), '// picker\n', { mode: 0o600 })
     __markScriptFoldersCheckedForTests(h.res)

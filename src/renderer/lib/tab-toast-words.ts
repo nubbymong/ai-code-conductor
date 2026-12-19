@@ -42,6 +42,8 @@ export const TOAST_WORDS = {
   copied: 'Copied',
   noSession: 'No open agent session',
   menuLabel: 'Notice',
+  /** A text main did not send, of a prompt button or a start's opening text. */
+  textRefused: 'Not sent: text refused',
   /** A prompt button's prompt that Send again got through. */
   promptSent: 'Prompt sent',
   /** The needs-you mark on a tab (TabBar TabNeedsYouMark): its label. */

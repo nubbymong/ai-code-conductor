@@ -1142,6 +1142,24 @@ function cmdReadLineRefusal(launcher: string | null, args: string): string | nul
 }
 
 export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions): string {
+  return claudeLaunchLine(opts, () => {})
+}
+
+/**
+ * How many characters of an opening text (`opts.askPrompt`) go on the line
+ * these options build, when cmd.exe reads it: its limit less everything else
+ * on the line, counted as for the agent templates, with their room kept
+ * (AGENTS_LAUNCHER_ROOM). The text itself is never given here. Throws as the
+ * line does.
+ */
+export function openingTextRoom(opts: BuildClaudeLaunchCommandOptions): number {
+  let handed = 0
+  claudeLaunchLine(opts, (length) => { handed = length })
+  return CMD_EXE_LINE_LIMIT - (handed - askPromptRef(true).length)
+}
+
+/** The line; on Windows `counted` gets the length of the command line its program is handed, the opening text by its reference. */
+function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (length: number) => void): string {
   const { cwd, claudeBin, useResumePicker, pickerScript, resumeUuid } = opts
   const isWin32 = opts.platform === 'win32'
   // Windows, templates in the environment: the line names the variable, and
@@ -1235,16 +1253,16 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   // cmdlet is named with its module (PS_SET_LOCATION), so the line makes no
   // look through the module path for it.
   const windowsLine = (run: string, pre = '', measured = run): string => {
-    if (agentsFromEnv && opts.agentsValueLength !== undefined) {
-      // claudeLaunchProgram's answer, from this build's one look for node.
-      const program = startsPicker ? 'node' : claudeBin
-      const limit = windowsCommandLineLimit(program)
-      // A line cmd.exe reads may name the launcher's folder once more.
-      const again = limit === CMD_EXE_LINE_LIMIT ? claudeBin.length : 0
-      const named = nameFlag && opts.nameValueLength !== undefined ? opts.nameValueLength - sessionNameRef(true).length : 0
-      const length = measured.length - agentsRef().length + opts.agentsValueLength + named + AGENTS_LAUNCHER_ROOM + again
-      if (length > limit) throw new Error(agentsTooLongRefusal(length, limit, program))
-    }
+    // claudeLaunchProgram's answer, from this build's one look for node.
+    const program = startsPicker ? 'node' : claudeBin
+    const limit = windowsCommandLineLimit(program)
+    // A line cmd.exe reads may name the launcher's folder once more.
+    const again = limit === CMD_EXE_LINE_LIMIT ? claudeBin.length : 0
+    const named = nameFlag && opts.nameValueLength !== undefined ? opts.nameValueLength - sessionNameRef(true).length : 0
+    const templates = agentsFromEnv && opts.agentsValueLength !== undefined ? opts.agentsValueLength - agentsRef().length : null
+    const length = measured.length + (templates ?? 0) + named + AGENTS_LAUNCHER_ROOM + again
+    if (templates !== null && length > limit) throw new Error(agentsTooLongRefusal(length, limit, program))
+    counted(length)
     return `${lead}${PS_SET_LOCATION} -LiteralPath '${escapedCwd}'; ${pre}${run}; exit`
   }
   // The picker starts the Claude Code this line would start itself
