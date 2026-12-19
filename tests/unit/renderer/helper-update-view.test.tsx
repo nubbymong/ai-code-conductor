@@ -44,6 +44,7 @@ vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
 const h = React.createElement
 const { helperUpdateNotice, HELPER_UPDATE_WORDS, HELPER_UPDATE_ORIGIN } = await import('../../../src/renderer/utils/helperUpdate')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { runHolds, tabRunStamp } = await import('../../../src/renderer/components/TabToast')
 const {
   useTabLinkStore, heldBackStyle, HELD_BACK, linkAtStart, markRestarting, EARLY_OUTPUT_GRACE_MS,
   noteStartIssued, isStartAwaited, noteOutputBeforeLanding, noteStartAnswered,
@@ -112,6 +113,29 @@ describe('main\'s word on a tab\'s helper update', () => {
     expect(useTabLinkStore.getState().links['tab-1']).toBe('attaching')
     expect(toastOf()).toMatchObject({ text: 'Updating helper', tone: 'info', ms: null, origin: HELPER_UPDATE_ORIGIN })
     expect(restart.session).not.toHaveBeenCalled()
+  })
+
+  // 2.1.3-beta.40 (audit of the notices with no time, issue 811's sweep): main sends no word once a Restart or a
+  // close ended the wait (helper-update.ts: "if (wait.ended) return"), so this notice, with no run and no Dismiss,
+  // stayed up for good after the tab restarted by hand. Said on the run it was raised in, the tab's restart takes
+  // it; a partner terminal's restart leaves the session terminal's wait standing.
+  it('updating is said on the tab\'s session run: a Restart of the tab ends it, a partner terminal\'s restart does not', () => {
+    helperUpdateNotice({ sessionId: 'tab-1', state: 'updating' }, deps())
+    const run = toastOf().run
+    expect(run).toBe('1/0')
+    const stampOf = (over: Record<string, unknown>) => tabRunStamp({ createdAt: 1, ...over } as never)
+    expect(runHolds(run, stampOf({}))).toBe(true)
+    expect(runHolds(run, stampOf({ partnerGeneration: 2 }))).toBe(true)
+    expect(runHolds(run, stampOf({ createdAt: 2 }))).toBe(false)
+    expect(runHolds(run, stampOf({ sessionGeneration: 1 }))).toBe(false)
+  })
+
+  it('updating, of a partner terminal, is said on the tab\'s whole run: the partner\'s own restart ends it too', () => {
+    helperUpdateNotice({ sessionId: `tab-1${PARTNER_PTY_SUFFIX}`, state: 'updating' }, deps())
+    const run = toastOf().run
+    expect(run).toBe('1/0/0')
+    expect(runHolds(run, tabRunStamp({ createdAt: 1 } as never))).toBe(true)
+    expect(runHolds(run, tabRunStamp({ createdAt: 1, partnerGeneration: 1 } as never))).toBe(false)
   })
 
   it('updated: the tab\'s own Restart re-attaches it, and nothing more is said', () => {
