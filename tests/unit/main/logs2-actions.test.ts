@@ -307,6 +307,16 @@ describe('an export is whole on the disk before it has its name', () => {
   })
 })
 
+it('a write that takes nothing at all is an export that fails, not one that never ends', async () => {
+  fake.places.set(1, place())
+  fake.rows.set(1, rowsOf(6))
+  ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(dir, 'out.md') })
+  let n = 0
+  const h = handles((fh) => { (fh as unknown as Record<string, unknown>).write = async () => { if (++n > 50) throw new Error('it never ends'); return { bytesWritten: 0 } } })
+  try { await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' })).rejects.toThrow('no room') } finally { h.off() }
+  expect(readdirSync(dir).sort()).toEqual(['project'])
+})
+
 describe('Export of one conversation', () => {
   const chosen = (name: string) => ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(dir, name) })
 

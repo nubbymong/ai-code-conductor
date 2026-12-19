@@ -85,7 +85,11 @@ const isDivider = (r: LogRow): boolean => r.kind === 'relaunch' && r.idx < 0
 
 /** All of `bytes` into `fh`, after what is in it or from `at`: one write may take a part of them (a drive that is nearly full). */
 async function writeAll(fh: FileHandle, bytes: Buffer, at: number | null = null): Promise<void> {
-  for (let done = 0; done < bytes.length;) done += (await fh.write(bytes, done, bytes.length - done, at === null ? null : at + done)).bytesWritten
+  for (let done = 0; done < bytes.length;) {
+    const { bytesWritten } = await fh.write(bytes, done, bytes.length - done, at === null ? null : at + done)
+    if (bytesWritten === 0) throw new Error('no room for the export')
+    done += bytesWritten
+  }
 }
 
 /**
