@@ -1,0 +1,182 @@
+# The CI side of lane MACP41's probes (issues #813 and #814). It is kept here,
+# where no workflow runs, and was copied to .github/workflows/ on a probe
+# branch of its own, whose pushes started it. Hosted Macs only; no account, no
+# secret, no real machine. What it decides is in b41-mac-README.md.
+name: Probe b41 Mac paste
+on:
+  push:
+    branches: [probe/b41-mac-paste]
+permissions:
+  contents: read
+jobs:
+  paste:
+    name: Mac paste (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, target: aarch64-apple-darwin, helper_dir: helper-darwin-arm64, row: darwin-arm64, arch: arm64, rounds: 'png-here-only,png-here-only,jpeg-here-only' }
+          - { runner: xcode-27, target: aarch64-apple-darwin, helper_dir: helper-darwin-arm64, row: darwin-arm64, arch: arm64, rounds: 'png,png,png-tiff' }
+          - { runner: macos-15-intel, target: x86_64-apple-darwin, helper_dir: helper-darwin-x64, row: darwin-x64, arch: x86_64, rounds: 'png,png,png-tiff' }
+    env:
+      REMOTE_HELPER_ROW: ${{ matrix.row }}
+      REMOTE_HELPER_ARCH: ${{ matrix.arch }}
+      REMOTE_HELPER_TARGET: ${{ matrix.target }}
+      REMOTE_HELPER_RC_FILE: '~/.zshrc'
+      B41_DIR: /Users/Shared/b41
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Dependencies, the helper and the writer, the CLIs
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          HELPER_DIR: ${{ matrix.helper_dir }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$B41_DIR" "$RUNNER_TEMP/out"; chmod 755 "$B41_DIR"
+          (npm ci --ignore-scripts > "$RUNNER_TEMP/npm.log" 2>&1) & npm=$!
+          (
+            cd helper
+            rustup show active-toolchain || rustup toolchain install
+            rustup target add "$TARGET"
+            cargo build --locked --release --target "$TARGET" --bin aicc-helper
+            mkdir -p "target/$HELPER_DIR" && cp "target/$TARGET/release/aicc-helper" "target/$HELPER_DIR/"
+            codesign --force --sign - "target/$HELPER_DIR/aicc-helper"
+            # Question 4: the writer's size, AppKit loaded when it is needed and AppKit linked.
+            rustc --edition 2021 -C opt-level=s -C strip=symbols -C panic=abort -o "$B41_DIR/pb" probes/b41-mac-pasteboard.rs
+            rustc --edition 2021 -C opt-level=s -C strip=symbols -C panic=abort --cfg linked -o "$B41_DIR/pb-linked" probes/b41-mac-pasteboard.rs
+            printf 'fn main() {}\n' > "$RUNNER_TEMP/empty.rs"
+            rustc --edition 2021 -C opt-level=s -C strip=symbols -C panic=abort -o "$B41_DIR/empty" "$RUNNER_TEMP/empty.rs"
+          ) > "$RUNNER_TEMP/rust.log" 2>&1 & rust=$!
+          (
+            package=$(env -u GITHUB_OUTPUT node tests/integration/claude-conformance-ci.mjs package | sed -n 's/^package=//p' | tail -n 1)
+            echo "package $package"
+            for v in 2.1.332 2.1.351; do
+              npm install --global --prefix "$B41_DIR/claude-$v" --ignore-scripts --cache "$RUNNER_TEMP/npm-claude-$v" --no-audit --no-fund "$package@$v"
+              GITHUB_OUTPUT="$RUNNER_TEMP/claude-$v.out" node tests/integration/claude-conformance-ci.mjs bin "$B41_DIR/claude-$v" "$package"
+              cat "$RUNNER_TEMP/claude-$v.out"
+            done
+            npm install --global --prefix "$B41_DIR/codex" --ignore-scripts --cache "$RUNNER_TEMP/npm-codex" --no-audit --no-fund "@openai/codex@0.157.1"
+          ) > "$RUNNER_TEMP/clis.log" 2>&1 & clis=$!
+          bad=0
+          for j in npm rust clis; do wait "${!j}" || { bad=1; echo "::error::$j failed"; tail -n 60 "$RUNNER_TEMP/$j.log"; }; done
+          [ "$bad" = 0 ]
+          node scripts/write-helper-manifest.mjs --only-present
+          ls -l "$B41_DIR/pb" "$B41_DIR/pb-linked" "$B41_DIR/empty" "helper/target/$HELPER_DIR/aicc-helper" | tee "$RUNNER_TEMP/out/sizes.txt"
+          otool -L "$B41_DIR/pb" "$B41_DIR/pb-linked" "helper/target/$HELPER_DIR/aicc-helper" | tee -a "$RUNNER_TEMP/out/sizes.txt"
+
+      - name: Remote Login, the second account and the files the probes read
+        shell: bash
+        run: bash helper/probes/b41-mac-setup.sh "$B41_DIR"
+
+      - name: What starting the writer costs, AppKit loaded on demand and linked
+        shell: bash
+        run: |
+          python3 -I - "$B41_DIR" <<'PY' | tee "$RUNNER_TEMP/out/start-cost.txt"
+          import subprocess, sys, time, statistics
+          b = sys.argv[1]
+          def cost(args, n=40):
+              subprocess.run(args, capture_output=True)
+              t = []
+              for _ in range(n):
+                  a = time.perf_counter(); subprocess.run(args, capture_output=True); t.append((time.perf_counter() - a) * 1000)
+              return f'median {statistics.median(t):.1f} ms, worst {max(t):.1f} ms'
+          print('an empty program:', cost([b + '/empty']))
+          print('the writer, AppKit on demand, doing nothing:', cost([b + '/pb', 'noop']))
+          print('the writer, AppKit linked, doing nothing:', cost([b + '/pb-linked', 'noop']))
+          print('the writer, AppKit on demand, a PNG put:', cost([b + '/pb', 'put', 'public.png=' + b + '/pic.png']))
+          print('osascript, the same PNG put:', cost(['/usr/bin/osascript', '-e', 'set the clipboard to (read (POSIX file "' + b + '/pic.png") as \u00abclass PNGf\u00bb)']))
+          print('launchctl print gui:', cost(['/bin/launchctl', 'print', 'gui/501']))
+          PY
+
+      - name: The live probe
+        shell: bash
+        env:
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/out
+          B41_ROUNDS: ${{ matrix.rounds }}
+        run: |
+          set -euo pipefail
+          bin() { sed -n 's/^bin=//p' "$RUNNER_TEMP/claude-$1.out" | tail -n 1; }
+          export B41_CLAUDES="2.1.332=$(bin 2.1.332),2.1.351=$(bin 2.1.351)" B41_CODEX="$B41_DIR/codex/bin/codex" B41_USERS="$(whoami)=desktop,aiccnogui=none"
+          chmod -R a+rX "$B41_DIR"
+          sed "s#tests/live/\*\*/\*\.live\.ts#helper/probes/b41-mac-paste.live.ts#" vitest.live.config.ts > vitest.b41.config.ts
+          npx vitest run --config vitest.b41.config.ts --retry=0 --reporter=verbose
+
+      - name: Large pictures, a clear, and what keeps the Mac awake
+        if: always()
+        shell: bash
+        run: bash helper/probes/b41-mac-more.sh "$B41_DIR"
+
+      - name: The privacy probe, on this system too
+        if: always()
+        shell: bash
+        run: bash helper/probes/b41-mac-privacy.sh "$B41_DIR" "$RUNNER_TEMP/out/privacy"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: b41-mac-paste-${{ matrix.runner }}
+          path: ${{ runner.temp }}/out
+
+  privacy:
+    name: Mac privacy and sleep (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest]
+    env:
+      B41_DIR: /Users/Shared/b41
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Remote Login, the second account and the files the probes read
+        shell: bash
+        run: bash helper/probes/b41-mac-setup.sh "$B41_DIR"
+      - name: The privacy probe
+        shell: bash
+        run: bash helper/probes/b41-mac-privacy.sh "$B41_DIR" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: b41-mac-privacy-${{ matrix.runner }}
+          path: ${{ runner.temp }}/out
+
+  windows-reads:
+    name: Windows setup reads (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up the localhost sshd and the throwaway accounts
+        shell: powershell
+        run: '& .\tests\live\windows-host-setup.ps1 -Out "$env:RUNNER_TEMP\b41" -Leg windows-x64'
+      - name: Read each setting over ssh, as a standard account and as an administrator
+        shell: pwsh
+        run: node helper/probes/b41-windows-setup-reads.mjs "$env:RUNNER_TEMP\b41\windows-hosts.json" "$env:GITHUB_WORKSPACE"
+
+  linux-reads:
+    name: Linux setup reads (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Read each setting over ssh
+        run: bash helper/probes/b41-linux-setup-reads.sh
