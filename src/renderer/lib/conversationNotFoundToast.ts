@@ -18,9 +18,10 @@
  * it and resume it again, and cut off a turn that runs. The toast therefore
  * goes when the tab's first prompt is sent (utils/promptSent.ts, the listener
  * the paste hints use). The listener ends with the toast (its own time, or
- * taken away), with the tab's run and with the tab. With no hook feed (the
- * hooks switch off) nothing hears the prompt and the toast keeps its few
- * seconds, as the paste hints do.
+ * taken away), with the tab's run and with the tab. With the hooks switch off
+ * (or the gateway down) the listener is registered but hears nothing, and the
+ * toast keeps its few seconds, as the paste hints do; the listener ends with
+ * the toast.
  */
 import { usePasteHintStore, type TabNotice, type TabNoticeInput } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
@@ -52,7 +53,7 @@ export interface ConversationNotFoundDeps {
   dismiss: (tabId: string, key: number) => void
   /** `onChange` is called at every change to the notices or the tabs; returns how to stop it. */
   watch: (onChange: () => void) => () => void
-  /** `sent` is called once when the tab's prompt is sent; returns how to end that, or null when nothing can hear it. */
+  /** `sent` is called once when the tab's prompt is sent; returns how to end that, or null when the window has no hook feed at all. */
   onPrompt: (tabId: string, sent: () => void) => (() => void) | null
 }
 

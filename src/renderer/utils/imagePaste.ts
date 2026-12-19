@@ -72,8 +72,8 @@ const PROMPT_PICTURE_HINTS: ReadonlySet<PasteNotPastedReason> = new Set<PasteNot
  * session's prompt is sent: its main agent's UserPromptSubmit hook event (an
  * agent's, with an agent id, is not the user's prompt), while `note` is still
  * the hint shown. The watch ends when the hint goes, by its own timer or a
- * newer hint. With no hook feed (the hooks switch off) the hint keeps its few
- * seconds, as before. The one-shot listener for the prompt is
+ * newer hint. With the hooks switch off the listener hears nothing and the
+ * hint keeps its few seconds, as before. The one-shot listener for the prompt is
  * utils/promptSent.ts (2.1.3-beta.40: shared with a tab's Conversation not
  * found toast).
  */
