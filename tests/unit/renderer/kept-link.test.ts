@@ -241,6 +241,47 @@ describe('the exit of the loss', () => {
     say('back', 3)
     expect(keptLinkEndsExit(ID)).toBe(false)
   })
+
+  // 2.1.3-beta.40 (issue 805, recheck NIT 1): the entry is of the tab's session run. A restart that is
+  // not this module's press (the title bar's Reconnect, then Check, then restartSessionNow) moves the
+  // run on and says no word when its start starts nothing, so the entry it leaves is of an earlier run.
+  it('is of the run the loss was said in: a restart that is not its press (the title bar\'s Reconnect) ends the quiet, with no word since', () => {
+    say('gaveup')
+    expect(useKeptLinkStore.getState().off[ID]).toMatchObject({ terminal: 1, run: '1/0' })
+    expect(keptLinkEndsExit(ID)).toBe(true)
+    // restartSessionNow of the tab keeping its partner: its session generation moves on.
+    useSessionStore.setState({ sessions: [farTab({ sessionGeneration: 1 })] })
+    expect(keptLinkEndsExit(ID)).toBe(false)
+    // A whole Restart (a new createdAt) ends it as well.
+    say('gaveup', 2)
+    expect(keptLinkEndsExit(ID)).toBe(true)
+    useSessionStore.setState({ sessions: [farTab({ sessionGeneration: 1, createdAt: 2 })] })
+    expect(keptLinkEndsExit(ID)).toBe(false)
+  })
+
+  it('stays quiet through a restart of its partner terminal alone: the run of the terminal that gave up has not moved', () => {
+    say('gaveup')
+    useSessionStore.setState({ sessions: [farTab({ partnerGeneration: 1, herePartnerGeneration: 1 })] })
+    expect(keptLinkEndsExit(ID)).toBe(true)
+  })
+
+  it('both real paths stay quiet in their own run: the exit of the terminal that gave up, and after a press the next terminal\'s gaveup then its exit', () => {
+    say('gaveup', 1)
+    expect(keptLinkEndsExit(ID)).toBe(true)
+    // The press: the tab starts again (its run moves on), and the new terminal gives up too.
+    reconnectKeptTab(ID)
+    useSessionStore.setState({ sessions: [farTab({ sessionGeneration: 1 })] })
+    expect(keptLinkEndsExit(ID)).toBe(false)
+    say('gaveup', 2)
+    expect(useKeptLinkStore.getState().off[ID]).toMatchObject({ terminal: 2, run: '1/1' })
+    expect(keptLinkEndsExit(ID)).toBe(true)
+  })
+
+  it('is no exit of a tab the store no longer knows', () => {
+    say('gaveup')
+    useSessionStore.setState({ sessions: [] })
+    expect(keptLinkEndsExit(ID)).toBe(false)
+  })
 })
 
 describe('listening', () => {

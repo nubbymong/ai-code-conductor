@@ -560,6 +560,51 @@ describe('a kept far tab whose re-attach gave up', () => {
   })
 
   /**
+   * Recheck NIT 1 (round 2): the quiet exit is for the terminal that gave up, in the run it
+   * gave up in. The title bar's Reconnect (lib/linkRetry.ts reconnectPart, then Check, then
+   * restartSessionNow) starts the tab again with no press of this tab's own, so its entry stays;
+   * a start that starts nothing (a NoticePty with no retry to say) says no word either. The
+   * notice's exit 1 of that start is of the next run and keeps its exit line.
+   */
+  it('the title bar\'s Reconnect, then a start that starts nothing: its notice\'s exit 1, in the next run, writes its exit line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp(1)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    // restartSessionNow of the tab keeping its partner (the title bar's): the session's run moves on, no word follows.
+    H.sessionState.sessions = [{ ...farTab(), sessionGeneration: 1 }]
+    H.spawned.clear()
+    H.calls.length = 0
+    await mounted()
+    act(() => { H.subs.data!(NOTICE_TEXT) })
+    exitOf(1)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(1)).toBe(true)
+  })
+
+  it('a Reconnect press, then the next terminal\'s gaveup and exit 1 in the run it started: still no exit line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp(1)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    act(() => { toast()!.action!.run() })
+    // The press's restart moved the session's run on, as restartSessionNow does.
+    H.sessionState.sessions = [{ ...farTab(), sessionGeneration: 1 }]
+    H.spawned.clear()
+    H.calls.length = 0
+    await mounted()
+    gaveUp(2)
+    act(() => { H.subs.data!(NOTICE_TEXT) })
+    exitOf(1)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+  })
+
+  /**
    * Review NIT 4 (round 2): an exit held while this view's own start has not
    * settled ends the tab through settleOwnStart, which wrote
    * processExitLine without asking whether the tab is Disconnected. Here the
