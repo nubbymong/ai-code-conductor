@@ -35,6 +35,7 @@ import { endRemoteSession, endRemoteTab, forgetRemoteHelperTab, listRemoteSessio
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { untilEnded } from '../../../src/main/remote-helper/kept'
 import { readListing, readRecord } from '../../../src/main/session-helper/protocol'
+import { setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
 import type { HostAccountRead } from '../../../src/main/remote-helper/host-reads'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { HelperToolLink } from '../../../src/main/session-helper/manager'
@@ -417,6 +418,43 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     // The account its launch was on stays kept for the Restart's attach.
     await until('the tab\'s end told', () => s.endings.length > 0)
     expect(s.endings).toEqual([[id, true]])
+  })
+
+  // 2.1.3-beta.40 (issue 805, review NIT 3): the tab's strip reads Disconnected with Reconnect from the `gaveup` word, so
+  // main says it BEFORE the text the tab writes and before the exit, which carries no exit line of Restart's (the exit
+  // is -1 for a tab kept until it is ended, and the tab draws nothing for it).
+  it('a link that stays down says gaveup before the tab\'s note and before its exit', async () => {
+    const id = 'kept-lost-order'
+    const holder = holderFor(id)
+    const s = signals()
+    let bridges = 0
+    const ssh2 = new FakeSsh({
+      answer: (c) => {
+        const n = c.values[0]
+        if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(holder))}\n` }
+        return { stdout: result(n, {}) }
+      },
+      bridge: () => holder.connect(),
+      bridgeCut: () => { bridges++; return bridges >= 2 ? { code: 255 } : undefined },
+    })
+    const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
+    const events: string[] = []
+    setLinkRetryNotice((sid, word) => { if (sid === id) events.push(`word:${word}`) })
+    try {
+      const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+      let exit: number | null = null
+      pty.onData((d) => { if (d.includes('is no longer attached to its session')) events.push('note') })
+      pty.onExit((e) => { exit = e.exitCode; events.push(`exit:${e.exitCode}`) })
+      await until('attached', () => holder.attached !== null)
+      holder.attached!.close()
+      await until('given up', () => exit !== null)
+      expect(events.filter((e) => e === 'word:gaveup')).toHaveLength(1)
+      expect(events.indexOf('word:gaveup')).toBeLessThan(events.indexOf('note'))
+      expect(events.indexOf('note')).toBeLessThan(events.findIndex((e) => e.startsWith('exit:')))
+      expect(events.filter((e) => e.startsWith('exit:'))).toHaveLength(1)
+    } finally {
+      setLinkRetryNotice(undefined)
+    }
   })
 
   // Fix round 2: an attach again that finds no holder (the bridge's exit 3)
