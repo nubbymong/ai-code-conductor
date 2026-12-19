@@ -413,6 +413,14 @@ describe('the feature map holds on the real map', () => {
     expect(find(world, 'tab-strip.session-tab.needs-you-mark').explainedBy.knowledge.map((k: any) => k.starts)).toEqual(["A tab's notices rise as a toast"])
   })
 
+  it('the session tab lists the states its code draws: in front, and stepped back while asleep or ended, in the card table\'s words', () => {
+    const tab = find(world, 'tab-strip.session-tab.tab')
+    expect(tab.states).toEqual(['open', 'sleeping', 'ended'])
+    expect(tab.says).toEqual({ table: 'src/renderer/components/sidebar/Badges.tsx#CARD_STATE_SAY', keys: { open: null, sleeping: 'sleeping', ended: 'ended' } })
+    expect(world.vocabulary.sleeping.word).toBe(world.tables['src/renderer/components/sidebar/Badges.tsx#CARD_STATE_SAY'].sleeping)
+    expect(world.vocabulary.ended.word).toBe(world.tables['src/renderer/components/sidebar/Badges.tsx#CARD_STATE_SAY'].ended)
+  })
+
   it('what the map is made of is the nine kinds and four places', () => {
     expect(KINDS).toHaveLength(9)
     expect(PLACES).toHaveLength(4)
@@ -494,6 +502,8 @@ const MUTANTS: Mutant[] = [
   { name: 'an opens that names no node', rule: 'links', says: 'which is no node', mutate: (w) => { find(w, 'tab-strip.session-tab.tab').opens = 'tab-strip.session-tab.nothing' } },
   { name: 'a place outside its list', rule: 'links', says: 'is not in the list', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { place: ['the-moon'] } } },
   { name: 'a test id prefix that matches two elements', rule: 'links', says: 'both claim the test id', mutate: (w) => { find(w, 'tab-strip.more-tabs.count').anchor = { testid: 'tab-over*' } } },
+  { name: 'a state of an element that its table says nothing of', rule: 'links', says: 'tab-strip.more-tabs.count: its table says no word for error', mutate: (w) => { delete find(w, 'tab-strip.more-tabs.count').says.keys.error } },
+  { name: 'a word of the card table that differs from the vocabulary for asleep', rule: 'consistency', says: 'says "napping" for sleeping, the vocabulary\'s word is "sleeping"', mutate: (w) => { w.tables['src/renderer/components/sidebar/Badges.tsx#CARD_STATE_SAY'] = { ...w.tables['src/renderer/components/sidebar/Badges.tsx#CARD_STATE_SAY'], sleeping: 'napping' } } },
   { name: 'a state that is not in the vocabulary', rule: 'links', says: 'is not in the vocabulary', mutate: (w) => { find(w, 'tab-strip.session-tab.lamp').states = ['glowing'] } },
   { name: 'a call to an IPC key that does not exist', rule: 'links', says: 'which is no IPC key', mutate: (w) => { find(w, 'tab-strip.session-tab.close').calls = ['NO_SUCH_CHANNEL'] } },
   { name: 'a key element that names no shortcut', rule: 'kinds', says: 'a key with no shortcut behind it', mutate: (w) => { find(w, 'tab-strip.session-tab.rename').kinds = ['input', 'key']; find(w, 'tab-strip.session-tab.rename').keys = [] } },
