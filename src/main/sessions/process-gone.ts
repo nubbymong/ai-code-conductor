@@ -337,7 +337,7 @@ export function killedEndsWait(limitMs: number = KILLED_END_WAIT_MS): Promise<vo
       look = () => {}
       clearInterval(looks)
       clearTimeout(bound)
-      const range = afterKill.length > 0 ? ` (${afterKill[0]} to ${afterKill[afterKill.length - 1]} ms after their kills)` : ''
+      const range = afterKill.length > 0 ? ` (${Math.min(...afterKill)} to ${Math.max(...afterKill)} ms after their kills)` : ''
       logInfo(left.length === 0
         ? `[quit] all ${waited.length} reported their ends after ${Date.now() - began} ms${range}`
         : `[quit] ${left.length} of ${waited.length} had not reported their ends after ${Date.now() - began} ms${range}`)
