@@ -356,6 +356,7 @@ function TabLabelEditor({
       }}
       className="tab-edit"
       aria-label="Session name"
+      data-testid="tab-rename"
     />
   )
 }
@@ -594,6 +595,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
               // keyboard reaches it), where the needs-you mark gives it its
               // place (the approved mockup's .tab-x:focus-visible).
               className="session-tab-close tab-x"
+              data-testid="session-tab-close"
             >
               <CardGlyph name="x" />
             </button>
@@ -685,6 +687,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
                   aria-label={`Close ${meta.label}`}
                   title={`Close ${meta.label}`}
                   className="tab-x"
+                  data-testid="page-tab-close"
                 >
                   <CardGlyph name="x" />
                 </button>
